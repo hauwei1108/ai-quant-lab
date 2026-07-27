@@ -1,0 +1,55 @@
+impact_scan_schema_version: 1
+decision_id: tmf-cross-session-research-selection-20260727
+scanned_at: 2026-07-27T23:31:00+08:00
+owner: Governance Review Agent
+trigger: 更新決定
+decision_summary: 固定點重掃確認TMF跨Session研究已完整封存，缺少Engine已被明確記錄且所有受影響投資步驟停止
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 專用研究Context未被設為活動交易Context；Research Batch、Idea、Tool Gap、Run、Handoff、成本紀錄及最終掃描均已建立。正式Candidate、Backtest、Validation、Paper、Risk、Broker與Automation沒有變更，現行05:00歸零規則保持有效。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine.md
+    sha256: cb6f2ee896d1492cd952b990ef7bcf6a681949f267a98998cebccc16bf81a177
+    treatment: recorded_and_research_pipeline_stopped_before_candidate
+verification:
+  artifacts:
+    research_context:
+      path: workspace/context/tasks/research-tmf-cross-session-reversal-2026-07-27.yaml
+      sha256: c4ad79fd8542a0a0eda4451d60e098213183bb72248be23356ef23d42c70ee6b
+    research_batch:
+      path: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/autonomous-research-batch.yaml
+      sha256: 1440417577b40f797968a6bfd1c3aef7790d767935fd60bdbd1d8d13d3ff5af5
+    run:
+      path: workspace/runs/2026-07-27-research-tmf-cross-session-reversal.yaml
+      sha256: 78d75e320b67cf6474c105c8c0cb223e9ddf70b26832a0c86190fc387db7904c
+    handoff:
+      path: workspace/handoffs/2026-07-27-research-to-backtest-tmf-cross-session-reversal.md
+      sha256: 1bab6f7bd78874af37c744431517a17e4e1e698ee7c8202f42355c985bcbcac6
+    final_scan:
+      path: workspace/decision-impact-scans/tmf-cross-session-research-selection-20260727-final.yaml
+      sha256: 6985d25528fd074b108a209c67324c11e39c1d3d303b93a98ad2ddfc573efe26
+  audit:
+    run_id: 35600f8295ed487a83579cada78876a6
+    artifact: reports/audit/2026-07-27/audit-617a9be0e7d6.json
+    sha256: d4d83ab55f3cdb3adc5b94084612a1c9433a59b63d979c8321a5ae0d133c0c36
+    checks: 1336
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+rescan:
+  completed_at: 2026-07-27T23:31:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

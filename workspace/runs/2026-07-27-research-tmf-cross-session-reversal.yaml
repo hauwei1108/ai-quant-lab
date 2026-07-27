@@ -1,0 +1,54 @@
+run_schema_version: 1
+run_id: research-tmf-cross-session-reversal-20260727
+workflow: workflows/research/strategy-pipeline.md
+cycle: 2026-07-27
+started_at: 2026-07-27T23:24:20+08:00
+completed_at: 2026-07-27T23:25:30+08:00
+owner: Research Agent
+status: completed_with_tool_gap
+context:
+  path: workspace/context/tasks/research-tmf-cross-session-reversal-2026-07-27.yaml
+  sha256: c4ad79fd8542a0a0eda4451d60e098213183bb72248be23356ef23d42c70ee6b
+steps:
+  - step: 驗證活動Rules、Mandate、Policy與模型路由
+    status: completed
+  - step: 建立研究選擇前Memory Index與Recall
+    status: completed
+    note: 第一次Recall因截止時間邊界被拒絕；依成本政策只重試一次並成功。兩個有效Recall均為0筆。
+  - step: 盤點Strategy Library、Market資料與Engine Fingerprint
+    status: completed
+  - step: 事前固定跨Session可否證假設
+    status: completed
+  - step: 建立正式Candidate
+    status: stopped
+    reason: missing_registered_cross_session_engine
+  - step: 執行Backtest與Validation
+    status: not_started
+    reason: failed_deterministic_engine_gate
+outputs:
+  cycle: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/autonomous-research-batch.yaml
+  idea_briefs: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/idea-briefs.yaml
+  tool_gap: workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine.md
+  handoff: workspace/handoffs/2026-07-27-research-to-backtest-tmf-cross-session-reversal.md
+verification:
+  memory_audit:
+    checks_passed: 6
+    checks_total: 6
+  repository_audit:
+    run_id: a039cdf796e14d128909c46af814cdc6
+    checks: 1336
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+  ai_cost:
+    report_id: ai-cost-06a886940a4b788f9205
+    decision: within_operational_budget
+  tool_tests:
+    status: not_run
+    reason: 通用discover命令沒有找到巢狀測試；本輪未修改Tool程式且沒有重試。
+decision:
+  idea_selected_for_future_engine_feasibility: true
+  formal_candidate_created: false
+  current_strategy_or_paper_changed: false
+  risk_or_broker_effect: none
+human_approval_required: false
+next_action: 等待未來明確的平台開發任務解決Tool Gap；現行夜盤Paper照原規則運作

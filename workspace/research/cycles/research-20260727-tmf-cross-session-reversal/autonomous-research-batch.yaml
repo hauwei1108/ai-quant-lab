@@ -1,0 +1,109 @@
+research_batch_schema_version: 2
+cycle_id: research-20260727-tmf-cross-session-reversal
+created_at: 2026-07-27T23:25:30+08:00
+owner: Research Agent
+status: completed_with_tool_gap_no_formal_candidate
+context:
+  path: workspace/context/tasks/research-tmf-cross-session-reversal-2026-07-27.yaml
+  sha256: c4ad79fd8542a0a0eda4451d60e098213183bb72248be23356ef23d42c70ee6b
+knowledge_cutoff: 2026-07-27T23:24:59+08:00
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-27/memory-index-6e82b81e43725da8fd53.json
+    sha256: 1eb1fd7d6cbdd91f7162c0e44710f601d07b8a780176ff032ad12a3eb1aa35e4
+    source_count: 537
+  recalls:
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-6fb30d858fd76eb212ce.json
+      sha256: 006f010818166c6a217d4bbfd28bbadd6979c9bca95a9a282689cddda3a5d5fe
+      result_count: 0
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-a6e1ecd7b88961d4976a.json
+      sha256: 81ffac997e9ebecb3c9d647aef1ce0546d97e4a7d1f373c7e2a8bad43fc910dd
+      result_count: 0
+  audit:
+    run_id: 448ac62abaca463faac548779e5a9fd8
+    checks_passed: 6
+    checks_total: 6
+market_data:
+  product: TMF
+  status_run_id: c886e546fe81438d8bd01d06412de73b
+  data_start: 2024-07-29
+  data_end: 2026-07-27
+  day_summary_run_id: 577d28548db14522a095b56747dbdec8
+  latest_complete_day: 2026-07-27
+  night_summary_run_id: 7d398b84d9ba48eaa2f1d76143ea70aa
+  latest_complete_night: 2026-07-24
+  incomplete_night_skipped: true
+  all_session_run_id: 4007126a8e844dceb7697784cce56ad3
+  all_session_status: rejected_due_to_incomplete_current_night
+  research_history_partition:
+    path: workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2024-07-29_2026-07-24.jsonl
+    sha256: 82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d
+library_snapshot:
+  path: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/library-snapshot.yaml
+  sha256: 872ea948ba00701430c30d98880dd5b709707218cd64660e186627af4a13a89a
+  strategy_list_run_id: 518869c23ba7459ebabe86dc528be164
+  registered_strategy_versions: 19
+engine_evidence:
+  engine_id: tx-day-price-shock-night-reversal
+  fingerprint_run_id: 73afad6c0d204eeeb255d1c4cf019cec
+  fingerprint: 58be76e22dde77e9e4cfd82b20180fc38fd898532c1d47e6bd59974ee80bb204
+  verified_contract:
+    session: 1500_to_0500_force_flat
+    post_session_position: forbidden
+  cross_session_engine_available: false
+research_selection:
+  ideas_considered: 1
+  formal_candidates_selected: 0
+  maximum_idea_briefs: 15
+  maximum_formal_candidates: 2
+  idea_briefs:
+    path: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/idea-briefs.yaml
+    sha256: 1ac9826df3018c6dea7c068e82890563694f9ba061927f47a2cdcf9738ba05a4
+  selected_idea:
+    id: tmf-day-price-shock-cross-session-reversal
+    hypothesis_fingerprint: 3cd0051d2787843f8f252926bdec0a6347cfa6a0a77a0632a91bc206652bda4c
+    status: promising_but_blocked_by_registered_engine
+  formal_candidate_effect: none
+  backtest_runs: 0
+  validation_runs: 0
+  evaluation_use: prospective_required
+tool_gap:
+  path: workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine.md
+  sha256: cb6f2ee896d1492cd952b990ef7bcf6a681949f267a98998cebccc16bf81a177
+  status: identified_not_approved_for_platform_work
+governance:
+  selection_before_new_backtest: true
+  deterministic_failed_gate_short_circuit: true
+  current_strategy_changed: false
+  paper_context_changed: false
+  automation_changed: false
+  risk_or_broker_called: false
+  paper_or_live_effect: none
+decision_impact_scan:
+  initial:
+    path: workspace/decision-impact-scans/tmf-cross-session-research-selection-20260727-initial.yaml
+    sha256: 2ebf746b6f503647c8d50bc8f32972384d347b0ffd58ac3602a2ae84ae403f13
+  final:
+    path: workspace/decision-impact-scans/tmf-cross-session-research-selection-20260727-final.yaml
+    sha256: 6985d25528fd074b108a209c67324c11e39c1d3d303b93a98ad2ddfc573efe26
+    status: completed
+    unresolved_items: 0
+verification:
+  repository_audit:
+    run_id: a039cdf796e14d128909c46af814cdc6
+    artifact: reports/audit/2026-07-27/audit-617a9be0e7d6.json
+    sha256: d4d83ab55f3cdb3adc5b94084612a1c9433a59b63d979c8321a5ae0d133c0c36
+    checks: 1336
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+  ai_cost:
+    observation: workspace/cost/observations/2026-07-27/tmf-cross-session-research.yaml
+    observation_sha256: 19af891751f591b4e4ef03bb67971c20617d65a67e9c2fab72091028ccc425b6
+    report: reports/cost/2026-07-27/ai-cost-06a886940a4b788f9205.json
+    report_sha256: 6426e690d37706691911a785316e04a286279c257302656b0a03afbeb77807f6
+    decision: within_operational_budget
+next_action:
+  owner: Backtest Agent
+  state: blocked_until_registered_cross_session_engine_exists
+  human_approval_required_for_research: false
+  platform_development_authorized: false

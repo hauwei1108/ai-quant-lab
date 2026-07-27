@@ -1,0 +1,22 @@
+{
+  "as_of": "2026-07-27T23:24:59+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T23:25:10.236745+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-6e82b81e43725da8fd53",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-6e82b81e43725da8fd53.json",
+    "sha256": "1eb1fd7d6cbdd91f7162c0e44710f601d07b8a780176ff032ad12a3eb1aa35e4"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf 跨 session 隔夜 週末 持倉 策略 engine tool gap",
+  "recall_id": "memory-recall-6fb30d858fd76eb212ce",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

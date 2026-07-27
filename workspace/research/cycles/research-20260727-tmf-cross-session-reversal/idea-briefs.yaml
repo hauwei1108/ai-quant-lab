@@ -1,0 +1,94 @@
+cycle_id: research-20260727-tmf-cross-session-reversal
+created_at: 2026-07-27T23:25:30+08:00
+owner: Research Agent
+knowledge_cutoff: 2026-07-27T23:24:59+08:00
+objective: 判斷TMF日盤價格衝擊反轉是否值得研究為跨夜盤、閉市區間與下一完整日盤的策略
+context:
+  path: workspace/context/tasks/research-tmf-cross-session-reversal-2026-07-27.yaml
+  sha256: c4ad79fd8542a0a0eda4451d60e098213183bb72248be23356ef23d42c70ee6b
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-27/memory-index-6e82b81e43725da8fd53.json
+    sha256: 1eb1fd7d6cbdd91f7162c0e44710f601d07b8a780176ff032ad12a3eb1aa35e4
+    source_count: 537
+  recalls:
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-6fb30d858fd76eb212ce.json
+      sha256: 006f010818166c6a217d4bbfd28bbadd6979c9bca95a9a282689cddda3a5d5fe
+      query: TMF 跨 Session 隔夜 週末 持倉 策略 Engine Tool Gap
+      result_count: 0
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-a6e1ecd7b88961d4976a.json
+      sha256: 81ffac997e9ebecb3c9d647aef1ce0546d97e4a7d1f373c7e2a8bad43fc910dd
+      query: cross-session
+      result_count: 0
+  interpretation: Recall沒有找到可直接授權或否決本假設的既有記憶；仍以Library、活動規則與CLI證據為準。
+  authority_effect: none
+ideas:
+  - rank: 1
+    idea_id: tmf-day-price-shock-cross-session-reversal
+    proposed_version: 0.1.0
+    family_id: index-day-price-shock-cross-session-reversal
+    strategy_role: regime_specialist
+    hypothesis_fingerprint: 3cd0051d2787843f8f252926bdec0a6347cfa6a0a77a0632a91bc206652bda4c
+    canonical_hypothesis: 在Bull Normal或High行情中，TMF完整日盤若出現相對過去126個合格觀察前15%的絕對日內價格衝擊，且真實波幅不低於訊號日前20日ATR，該衝擊可能包含短期被迫成交與流動性失衡；同一明確near契約自當日夜盤15:00反向持有，跨越05:00至08:45不可交易區間，至下一完整日盤13:45退出，扣除成本及保守跳空後，應比05:00歸零版本提供正的增量樣本外優勢。
+    economic_mechanism: 極端日盤衝擊造成的流動性失衡可能不在夜盤05:00前完全消化；閉市後至下一日盤的參與者與流動性重新組成，可能延長價格回復。
+    novelty_vs_library: 不改寫既有05:00歸零策略；研究的核心是05:00之後的增量持有價值與閉市跳空風險。
+    falsification:
+      - 跨Session版本在相同訊號與相同契約下，扣除成本及保守跳空後，沒有優於05:00歸零基準的正增量優勢
+      - 05:00至08:45不可交易區間的保守損失超過20萬元Mandate單筆或單日絕對上限
+      - 週末、休市、換月、到期或明確契約缺價不能可靠地維持零未定義曝險
+      - long或short任一方向完全沒有足夠活動，或優勢只存在於未事前聲明的Regime
+    regime_eligibility:
+      applicable:
+        - direction: Bull
+          volatility: [Normal, High]
+          allowed_positions: [long, short]
+      prohibited:
+        direction: [Bear, Sideway, uncertain]
+        volatility: [Low, uncertain]
+      minimum_confidence: 0.70
+      regime_change_rule: 進場前若不再是Bull Normal或High則持有現金；持倉後不得因盤後重新分類而在閉市區間假裝可退出
+      cash_fallback: true
+    proposed_rules:
+      signal_cutoff: 完整日盤13:45後；衝擊、ATR與Regime只使用訊號日及以前資料，參考分布排除訊號日
+      direction_mapping: 正衝擊反向做空，負衝擊反向做多
+      entry: 同一明確near契約於訊號日夜盤15:00 open
+      holding: 持有夜盤、跨越05:00至08:45閉市區間及下一完整日盤
+      exit: 下一完整日盤13:45 close，或交易時段內可執行的保護性退出先發生
+      closed_interval_stop: 05:00至08:45無法成交；風險模型必須採下一可交易價的保守跳空成交，不得假設在停損價成交
+      weekend_policy: 禁止；若下一完整日盤需跨越週末或長假，訊號固定為cash
+      expiry_and_contract_policy: 日夜盤與下一日盤必須是同一明確契約；換月、到期不安全或任一Session缺價時cash或fail-closed，不得替換契約
+      maximum_position: 1口TMF
+    finite_parameter_space:
+      reference_observations: [63, 126]
+      shock_percentile: [0.85, 0.90]
+      atr_lookback: [14, 20]
+      minimum_true_range_atr_ratio: [1.0, 1.25]
+      exit_horizon:
+        - next_complete_day_close
+      weekend_policy:
+        - forbidden
+    predeclared_comparison:
+      benchmark: tmf-day-price-shock-night-reversal-0.1.0於相同訊號05:00歸零
+      primary_question: 05:00後至下一日盤13:45的增量損益是否足以補償閉市跳空、成本、保證金與尾部風險
+      pnl_attribution:
+        - 15:00至05:00夜盤
+        - 05:00至08:45閉市跳空
+        - 08:45至13:45次日日盤
+      realistic_cost_points_per_side: 8
+      extreme_cost_points_per_side: 12
+    data_reuse:
+      historical_data_through: 2026-07-24
+      evaluation_use: prospective_required
+      independent_oos_claim: forbidden
+      reason: 團隊已看過相同商品、相同價格衝擊家族與既有夜盤策略歷史結果。
+    disposition: promising_but_blocked_by_registered_engine
+    selected_for_formal_candidate: false
+    block_reason: Strategy與Backtest CLI沒有可登錄、可重現並能跨越05:00持有至下一完整日盤的Engine。
+formal_candidates_selected: 0
+maximum_formal_candidates: 2
+selection_completed_before_new_backtest: true
+backtests_started: 0
+paper_or_live_effect: none
+decision_impact_scan:
+  path: workspace/decision-impact-scans/tmf-cross-session-research-selection-20260727-initial.yaml
+  status: in_progress

@@ -1,0 +1,56 @@
+context_schema_version: 1
+context_id: research-tmf-cross-session-reversal
+version: 1.0.0
+task_id: research-tmf-cross-session-reversal-2026-07-27
+objective: 研究TMF日盤價格衝擊反轉是否值得從既有夜盤05:00歸零，延伸為跨越閉市區間並持有至下一完整日盤的獨立策略候選
+requested_at: 2026-07-27T23:24:20+08:00
+requested_by: AI Hedge Fund Manager
+market: 台灣期貨
+mode: autonomous_research
+status: active
+test_only: true
+live_trading_approved: false
+products:
+  - TMF
+investment_mandate:
+  id: taiwan-futures-agent-autonomy-mandate
+  version: 2.0.1
+  path: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+research_scope:
+  maximum_idea_briefs: 15
+  maximum_formal_candidates: 2
+  target_family: index-day-price-shock-cross-session-reversal
+  required_product: TMF
+  required_account_equity_twd: 200000
+  required_cross_session_evidence:
+    - 日盤、夜盤與下一完整日盤的明確契約資料
+    - 05:00至08:45不可交易區間的跳空與停損不可執行壓力
+    - 夜盤與日盤分段損益、成本、流動性及保證金
+    - 休市、週末、換月、到期與契約缺價處理
+    - 持倉監控、Risk及Broker退出能力
+permissions:
+  allowed_actions:
+    - 使用Memory CLI建立研究選擇前Index、Recall與Audit
+    - 使用Market CLI讀取及驗證TMF歷史資料
+    - 使用Strategy CLI盤點Library與已登錄Engine
+    - 使用Backtest CLI查詢已登錄Engine Fingerprint
+    - 由Research Agent建立Idea Brief、研究決定、Tool Gap、Run、Handoff與Report
+    - 若且僅若已有完整支援跨Session的登錄Engine，使用Strategy CLI登錄最多2個Schema v4 Candidate
+  prohibited_actions:
+    - 修改或借用日盤、夜盤Experimental Paper Context的交易權限
+    - 呼叫Portfolio、Risk或Broker CLI
+    - 建立Paper、Simulation、Live委託或任何資本曝險
+    - 以現有05:00歸零Engine冒充跨Session Engine
+    - 在缺少已登錄Engine時建立正式Candidate或執行Backtest
+    - 把已看過的歷史資料宣稱為獨立樣本外證據
+outputs:
+  cycle: workspace/research/cycles/research-20260727-tmf-cross-session-reversal/
+  tool_gaps: workspace/tool-gaps/
+  handoffs: workspace/handoffs/
+  reports: reports/research/
+failure_policy:
+  missing_registered_engine: record_tool_gap_and_stop_backtest
+  incomplete_or_partial_session: exclude
+  evidence_mismatch: stop
+  risk_or_trading_effect: forbidden
