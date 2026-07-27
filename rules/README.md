@@ -11,12 +11,13 @@
 5. `tool-boundaries.md`
 6. `memory-governance.md`
 7. `session-checkpoint.md`
-8. `strategy-lifecycle.md`
-9. `active-validation-policy.yaml` 指向的版本化 Validation Policy
-10. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
-11. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
-12. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
-13. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+8. `version-control.md`
+9. `strategy-lifecycle.md`
+10. `active-validation-policy.yaml` 指向的版本化 Validation Policy
+11. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
+12. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
+13. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
+14. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
 
 任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
 

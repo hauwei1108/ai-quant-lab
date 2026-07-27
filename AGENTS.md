@@ -19,7 +19,8 @@
 7. 將重大決策寫入 `workspace/decisions/`。
 8. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
 9. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
-9. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
+10. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
+11. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
 
 不得在投資作業中直接匯入 Python 模組、直接呼叫第三方 API，或臨時改程式。CLI 缺少能力時，記錄 Tool Gap 並停止該步驟。
 
@@ -56,3 +57,4 @@
 - 使用者說「這裡告一段落」時，依`workflows/governance/session-checkpoint.md`執行。
 - 只有自上次Checkpoint後存在實質狀態變化才建立新版；沒有變化時不製造重複摘要。
 - 收尾不會暫停既有Automation、不會改變交易狀態，也不代表已執行`/compact`。
+- Session收尾前仍須執行版本控制同步；Checkpoint不取代commit與push。

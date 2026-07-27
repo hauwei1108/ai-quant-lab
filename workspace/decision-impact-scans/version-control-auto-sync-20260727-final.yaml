@@ -1,0 +1,59 @@
+impact_scan_schema_version: 1
+decision_id: version-control-auto-sync-20260727
+scanned_at: 2026-07-27T20:29:42+08:00
+owner: AI Hedge Fund Manager
+trigger: 規則與Workflow同步完成後固定點重掃
+decision_summary: Repository存在本次任務實質變更時，Agent須在驗證後commit並push，確認本機與遠端SHA一致後才可宣稱完成。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_and_updated
+  mandate_and_policies: checked_no_investment_policy_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_root_contract_updated
+  skills: checked_no_change
+  workflows: checked_and_updated
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_no_tool_change
+  templates_artifacts_and_reports: checked_decision_and_scans_added
+  automations_hashes_and_schedules: checked_repository_agents_contract_inherited_no_schedule_change
+  tests_audit_notifications_and_live_gates: checked_and_verified
+updates_completed:
+  - 新增rules/version-control.md，定義實質變更、提交邊界、失敗關閉與安全例外
+  - 更新AGENTS.md，使所有Repository任務在完成前執行版本控制同步
+  - 新增workflows/governance/version-control-sync.md，定義stage、commit、push與SHA驗證步驟
+  - 更新Rules及Workflows索引
+  - 修正AGENTS.md重複編號並明定Checkpoint不取代commit與push
+  - 重新執行全部Tool測試、YAML與JSON解析、機密掃描及Repository Audit
+updates_required: []
+no_update_rationale: Investment Mandate、活動Context、Model Routing、AI Cost、Agent專業權限、Strategy Lifecycle、Risk Policy、Broker Policy、通知、Automation排程與Live Gate均未改變；版本控制同步只作用於Repository完成條件。
+immutable_artifacts_to_supersede:
+  - workspace/decision-impact-scans/version-control-auto-sync-20260727-initial.yaml
+tool_gaps: []
+verification:
+  tests:
+    - 8個Tool測試套件共219項全數通過
+    - 486個YAML完整解析，失敗0
+    - 272個JSON完整解析，失敗0
+    - 私鑰、GitHub Token、JWT、AWS Key及常見秘密賦值掃描命中0
+  audit:
+    command: report audit --cycle 2026-07-27
+    artifact: reports/audit/2026-07-27/audit-3bbb8fe7a14f.json
+    sha256: 0a9036bc57fda3ce5fd998f8067303369de564550ba2de63a6dd0e33a33ec54b
+    checks: 1224
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - AGENTS.md=9fb7bd26c7353a79f7e5bbd3b9b38ab3bdbd6ea36011cd93aaed90f50fd0432f
+    - rules/README.md=c8782ac0cdf8db4daf3002733d6fc1d69964fe2fc096355154bffb8802be9f9a
+    - rules/version-control.md=b8827ec01b70bc67168b3d7bdb7d3589ce5a6f0123b70cf9003c374b872b126c
+    - workflows/README.md=9e380ba2098f94517523dc2c07155cad765a330d56c922e7589242a4e9b23325
+    - workflows/governance/version-control-sync.md=e36ab6c145853a950d223e3e7ecacb38e1fa41abaaa2f722f04d9b4822d66fe6
+    - workspace/decision-impact-scans/version-control-auto-sync-20260727-initial.yaml=143f94b34a5867264dd888072313e5c6a8080fdc218f3f7896f92291fc2ae20a
+rescan:
+  completed_at: 2026-07-27T20:29:42+08:00
+  newly_discovered_items:
+    - Checkpoint流程原未明定版本控制同步；已在AGENTS.md補充Checkpoint不取代commit與push。
+    - 並行Agent或Automation可能產生混合工作樹；已加入不得擅自混入、reset或丟棄並行變更的提交邊界。
+    - 緊急降低風險不得等待Git；已加入安全動作優先、事後補同步的例外。
+  unresolved_items: 0
+impact_scan_status: completed
