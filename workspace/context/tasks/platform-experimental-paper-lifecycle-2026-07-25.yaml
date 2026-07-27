@@ -1,0 +1,17 @@
+task_id: platform-experimental-paper-lifecycle-2026-07-25
+requested_at: 2026-07-25T09:26:00+08:00
+requested_by: AI Hedge Fund Manager
+mode: platform_development
+status: completed
+test_only: true
+investment_mandate: workspace/context/investment-mandate-2.0.0.yaml
+scope:
+  - experimental_paper lifecycle
+  - Agent qualification evidence verification
+  - Strategy paper signal eligibility
+  - Portfolio and Risk lifecycle acceptance
+  - automatic tests and documentation
+prohibited_actions:
+  - 建立或送出Paper、Simulation或Live委託
+  - 修改既有Strategy State以假裝完成升級
+  - 啟用Live或投入資金

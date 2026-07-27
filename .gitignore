@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+dist/
+build/
+*.egg-info/
+
+# 即使有人誤建機密檔，也不得提交
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.crt
+shioaji.log
+
+# 工作資料與執行狀態
+workspace/data/**
+workspace/state/**
+workspace/logs/**
+reports/**
+!workspace/data/.gitkeep
+!workspace/state/.gitkeep
+!workspace/logs/.gitkeep
+!reports/.gitkeep
+
+# 編輯器與作業系統
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

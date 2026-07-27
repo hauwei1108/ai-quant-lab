@@ -1,0 +1,78 @@
+observation_schema_version: 3
+observation_id: tmf-bull-low-prior-day-carry-intraday-0.1.0-exploratory-20260727
+strategy_id: tmf-bull-low-prior-day-carry-intraday
+version: 0.1.0
+stage: backtested
+status: exploratory_rejected_no_aggregate_edge
+owner:
+  - Validation Agent
+  - Research Agent
+created_at: 2026-07-27T12:46:11+08:00
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+validation_policy:
+  path: rules/validation-policy-2.1.0.yaml
+  sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+evidence:
+  candidate:
+    path: workspace/candidates/tmf-bull-low-prior-day-carry-intraday-0.1.0.yaml
+    sha256: 7f846eb0bb66d924aa154780d5b0ae155f79e2e0fe5cc94ad96662b4f6cee49d
+  library:
+    path: strategies/library/tmf-bull-low-prior-day-carry-intraday/0.1.0.yaml
+    sha256: b161a2e369fbdf80fe218af9b1c79315e6d4a12a26ded1b8eb0d395e2e049c4e
+  lifecycle_state:
+    path: strategies/state/tmf-bull-low-prior-day-carry-intraday/0.1.0.json
+    sha256: 068abfa0ecffc36691a2e721d512db77ee35378830f3df240462ee0b12733a5e
+  baseline_config:
+    path: workspace/research/cycles/research-20260727-tmf-bull-low-carry/tmf-bull-low-carry-baseline.yaml
+    sha256: 8f6ad1e60a2256788e82f3fd9aae1f9efd292c8a8d678eaeae29aaeafd7846c7
+  baseline_run:
+    id: bt-c58efc47ae9869281988
+    path: workspace/backtests/runs/bt-c58efc47ae9869281988.json
+    sha256: aee7f4808881e993a9675a10d1daafdf9a4ee45244380d36495b80cec6a29ebb
+evaluation:
+  use: exploratory_only
+  historical_validation_allowed: false
+  sample:
+    start: 2025-01-02
+    end: 2026-07-24
+    observations: 375
+  metrics:
+    applicable_regime_observations: 50
+    total_return_price_normalized: -0.09149528591779332
+    sharpe_zero_rate: -1.9554597246352632
+    max_drawdown: -0.1036919775761973
+    total_pnl_points: -2788
+    total_pnl_twd_per_contract: -27880
+    round_trips: 28
+    long_round_trips: 0
+    short_round_trips: 28
+    win_rate: 0.35714285714285715
+    forbidden_regime_exposure_ratio: 0
+    uncertain_regime_exposure_ratio: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+decision:
+  result: rejected_for_further_assessment
+  hard_failures:
+    - 總報酬小於0
+    - Sharpe低於0.30
+    - 沒有long完整往返
+  short_circuit:
+    applied: true
+    unexecuted_groups:
+      - realistic_cost_8_points_per_side
+      - entry_percentile_parameter_neighborhood
+      - extreme_cost_12_points_per_side
+    reason: Baseline已否證整體優勢與方向完整性；增加成本不可能救回，繼續搜尋參數會提高事後挑選風險。
+restrictions:
+  portfolio_eligible: false
+  paper_eligible: false
+  live_eligible: false
+  lifecycle_transition_beyond_backtested: forbidden
+interpretation:
+  - 現行Carry排除Bull Low是合理的；低波動期極端期限結構在樣本中只產生空單，且方向性日內損益為負。
+  - 不得把28筆活動誤解為可用策略；活動充足但經濟優勢失敗。
+  - 0.1.0不得調參救回；若改變訊號機制必須使用新Family與新Engine。
+

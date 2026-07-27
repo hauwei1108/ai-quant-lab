@@ -1,0 +1,21 @@
+{
+  "active_stop_conditions": [],
+  "as_of": "2026-07-24T17:49:05.027736+08:00",
+  "available_margin": 0.0,
+  "current_total_contracts": 0,
+  "daily_realized_pnl": 0.0,
+  "daily_unrealized_pnl": 0.0,
+  "environment": "simulation",
+  "equity": 0.0,
+  "identifiers_redacted": true,
+  "position_count": 0,
+  "positions": [],
+  "production_accessed": false,
+  "schema_version": 1,
+  "shioaji_version": "1.2.8",
+  "simulation": true,
+  "snapshot_id": "broker-sim-snapshot-5030128308e946f3a1c1",
+  "source_tool": "broker",
+  "test_fixture": false,
+  "verified": true
+}

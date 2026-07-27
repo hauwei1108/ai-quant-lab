@@ -1,0 +1,97 @@
+run_id: tmf-experimental-paper-premarket-20260727
+workflow:
+  - workflows/memory/daily-memory-cycle.md
+  - workflows/paper/experimental-paper.md
+  - workflows/daily/pre-market.md
+task_id: experimental-paper-tmf-intraday
+cycle_date: 2026-07-27
+started_at: 2026-07-27T08:19:56+08:00
+updated_at: 2026-07-27T08:24:48+08:00
+status: portfolio_cash_recorded
+mode: paper
+product: TMF
+state_transitions:
+  - state: governance_and_context_verified
+    at: 2026-07-27T08:20:00+08:00
+  - state: memory_recall_completed
+    at: 2026-07-27T08:20:33+08:00
+  - state: market_data_ready
+    at: 2026-07-27T08:21:31+08:00
+  - state: regime_recorded
+    at: 2026-07-27T08:22:01+08:00
+  - state: flat_signal_recorded
+    at: 2026-07-27T08:23:20+08:00
+  - state: paper_snapshot_rebuilt
+    at: 2026-07-27T08:23:31+08:00
+  - state: portfolio_cash_recorded
+    at: 2026-07-27T08:24:25+08:00
+agents:
+  Memory Agent:
+    result: index_and_recall_verified
+    status: completed
+  Market Agent:
+    result: Bull × High
+    confidence: 0.95
+    status: completed
+  Strategy Runtime:
+    strategy: tmf-prior-day-carry-intraday 0.1.0
+    result: flat
+    status: completed
+  Portfolio Agent:
+    result: cash
+    status: completed
+  Risk Orchestration Agent:
+    result: no_proposal
+    status: not_called_by_design
+  Execution Agent:
+    result: no_authorization_no_order
+    status: completed_no_action
+cli_runs:
+  strategy_show: c11b781991bc4e1a90deeaa2f54ea691
+  strategy_evidence: 592932bbd79e4b6c8154a432d2fd7797
+  broker_health_no_login: 28dbbdd095b9486590d041c7f2d447c9
+  memory_health: e8bc0f2d76024289a90a5f534d98ee70
+  memory_index: bebca5dab09544929e04fa77acd9cf25
+  memory_recall_strategy: 63e92afb4a1549438ab9a833b065c1f8
+  memory_recall_broad: b8ebeba50e6746bfac24caaeb0276500
+  memory_audit: 765b09ed7aa944c68950b0498a2f4d57
+  market_health: 9f8a08dbf087467fae5450dea0e2c342
+  market_status: 21a05037e5de4d5286c41295050490c2
+  market_summary: 9dc16d4844544840ba46b82eae00cc22
+  market_indicators: 0c4c5a362a9c46a38f30d74d4e8f13fd
+  strategy_evaluate: 91060d722ebd41fdbd1ba37bf85f44b1
+  paper_snapshot: 56092a13fafc49b3a405a606392c9811
+  portfolio_record: 1063717c423d402a95a3af58a45c8c52
+artifacts:
+  memory_index:
+    path: workspace/memory/indexes/2026-07-27/memory-index-4f1ed267695917a73dab.json
+    sha256: 18edbd7baabafdb4bd9f4b786e586d32277ec1b581e53e025d58af8d27b8f360
+  market_regime:
+    path: workspace/market-regimes/2026-07-24/regime-tmf-20260724-bull-high.json
+    sha256: 16c7825ec147b092673eb629c4da6f7910c6fdeb83b59b6651149e0440ed86c0
+  signal:
+    path: workspace/signals/2026-07-24/sig-bf7835c62108ad4ecb70.json
+    sha256: 8f98b679b3990805149685d74697f67050faf5727fa39e93b70de4fca25d8ef5
+  paper_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260727-premarket.json
+    sha256: 690bfe2533a3be2a5c4ea65aba2a7b94e7983037e4ffd820c119cff960934b46
+  portfolio:
+    path: workspace/portfolio/decisions/2026-07-24/portfolio-20180250b6141f01e574.json
+    sha256: 5e9ea74f78ddf881a611ef18d396848aaf28cd225cc613cb6a5e96053e2f9395
+trade_effect:
+  risk_called: false
+  risk_reason: 無Risk Proposal
+  execution_authorization_created: false
+  broker_execution_submit_called: false
+  proposal_count: 0
+  order_count: 0
+  paper_position_count: 0
+  production_accessed: false
+  simulation_accessed: false
+  live_accessed: false
+notification:
+  normal_result: true
+  email_sent: false
+  alert_outbox_created: false
+pending_approval: []
+next_step: 等待下一個完整交易日重新執行盤前流程；本日無Paper委託需要盤中監控。

@@ -1,0 +1,18 @@
+---
+name: research-strategy
+description: 讓 Research Agent 研究台灣期貨策略構想，將市場現象轉成包含策略角色、Regime、明確規則、參數範圍與失效條件的可否證假設。當使用者要求研究新策略、Review Agent 提出研究題目或研究 Pipeline 需要 Idea 時使用。
+---
+
+# 研究策略構想
+
+1. 讀取 `rules/strategy-lifecycle.md`、任務 Context 與 `agents/research/AGENT.md`。
+2. 在看本週期新結果前使用 Memory Recall 與 Strategy Library 檢查相似假設、拒絕原因、Trial 及資料重用；保存 Recall Artifact。
+3. 使用 Market CLI 取得可驗證資料，不以單一近期圖形提出策略。
+4. 事前指定 `return_seeking`、`regime_specialist` 或 `hedge`；不得依結果改角色。
+5. 寫明經濟或行為假設、進出場概念、商品、頻率、成本與可能失效原因。
+6. 指定版本化 Regime 規格，並事前聲明適用 Regime、禁止 Regime、訊號衝突結果、Regime 改變時的退出規則、最低信心與現金退路。
+7. 定義有限參數空間，禁止先看回測結果再補寫理由。
+8. 將 Candidate 以 `idea` 狀態寫入 `workspace/candidates/`。
+9. 建立交接給 Backtest Agent。
+
+不得回測、驗證、決定資金或交易。

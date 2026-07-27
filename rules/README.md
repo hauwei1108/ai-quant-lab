@@ -1,0 +1,32 @@
+# 規則層
+
+規則層定義整個 AI 投資團隊不可違反的邊界，優先順序高於 Agent、Skill 與 Workflow。
+
+閱讀順序：
+
+1. `core-principles.md`
+2. `decision-change-control.md`
+3. `authority.md`
+4. `security.md`
+5. `tool-boundaries.md`
+6. `memory-governance.md`
+7. `session-checkpoint.md`
+8. `strategy-lifecycle.md`
+9. `active-validation-policy.yaml` 指向的版本化 Validation Policy
+10. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
+11. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
+12. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+
+任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
+
+衝突時依序採用：
+
+1. 安全與不可覆寫規則
+2. 使用者本次任務
+3. 使用者或 Automation 本次明確指定且通過驗證的版本化 Context
+4. 未明確指定時，`workspace/context/active-task.yaml` 選取的預設 Context及與其完全相同的 `workspace/context/current-task.yaml`
+5. Workflow
+6. Agent 與 Skill 的預設做法
+
+歷史 Policy、Context、Decision 與 Protocol 保留原路徑供稽核，不代表仍然生效。不得因檔名未含版本就假設它是活動版本。
+研究、Shadow 與 Paper 可以各自使用明確 Context 同時運行；Context 權限只作用於該次任務，不得跨 Workflow 借用。

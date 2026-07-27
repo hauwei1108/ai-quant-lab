@@ -1,0 +1,7 @@
+# Agent Team
+
+每份文件定義一個投資團隊角色。角色代表決策責任與權限邊界，不代表必須啟動獨立程序。
+
+每個 Agent 目錄包含 `AGENT.md`，並連到自己的 Skill。總控 Skill 按 Workflow 選用角色；角色只能使用已列出的 CLI Tool，並透過 `workspace/handoffs/` 正式交接。
+
+Memory Agent 是共享的組織記憶角色，只能依知識截止時間索引、召回及提出待驗證教訓。它不取代 Market、Portfolio、Validation、Risk、Execution 或 Review Agent，也不因歷史經驗取得新的投資權。

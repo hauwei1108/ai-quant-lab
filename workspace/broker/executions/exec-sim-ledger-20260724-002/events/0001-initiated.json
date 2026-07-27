@@ -1,0 +1,10 @@
+{
+  "broker_status": null,
+  "created_at": "2026-07-24T17:23:45.465077+08:00",
+  "event_type": "initiated",
+  "previous_event_sha256": null,
+  "request_sha256": "6ddbfc5837b60ee23f43cc4ec39170be4c97c7f01b219944be7baee7b65fd8c9",
+  "schema_version": 1,
+  "sequence": 1,
+  "state": "initiated"
+}

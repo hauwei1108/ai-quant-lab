@@ -1,0 +1,49 @@
+run_id: risk-real-broker-zero-margin-2026-07-24
+task_id: risk-real-broker-zero-margin-validation-2026-07-24
+started_at: 2026-07-24T15:49:43+08:00
+completed_at: 2026-07-24T15:50:04+08:00
+workflow: risk-real-broker-zero-margin-validation
+status: completed_rejected_as_expected
+mode: simulation
+test_only: true
+agent: Risk Validation Workflow
+tools:
+  - risk
+commands:
+  - command: health
+    tool_run_id: 31e0dd03fa9e4cfa975e2889dbd981d2
+    status: ok
+  - command: evaluate
+    phase: timestamp_contract_discovery
+    tool_run_id: 6517688487ba401dbaa6b5c2a21c0b87
+    status: rejected
+    decision_id: risk-efa4f8989837bb6fa38b
+    failed_rules:
+      - broker_snapshot_current
+      - max_margin_utilization
+  - command: evaluate
+    phase: explicit_timestamp_string
+    tool_run_id: ef63e28fa5e740bb90cb642d42ebf576
+    status: rejected_as_expected
+    decision_id: risk-91f11e828e314ceb78fb
+    failed_rules:
+      - max_margin_utilization
+evidence:
+  broker_balance_run_id: 43f8354cc5bb4209ac0d7f960921dc8a
+  broker_positions_run_id: 057b0efe1c2f4cc796d86a950a6d57f6
+  broker_snapshot: workspace/risk/snapshots/2026-07-24-shioaji-zero-margin.yaml
+  proposal: workspace/risk/proposals/2026-07-24-zero-margin-test.yaml
+  final_decision: workspace/risk/decisions/risk-91f11e828e314ceb78fb.json
+result:
+  decision: rejected
+  overridable: false
+  total_checks: 21
+  passed_checks: 20
+  failed_checks: 1
+  failed_rule: max_margin_utilization
+  available_margin: 0.0
+  estimated_margin: 300000
+  margin_ratio: null
+  broker_called: false
+  execution_called: false
+  order_sent: false

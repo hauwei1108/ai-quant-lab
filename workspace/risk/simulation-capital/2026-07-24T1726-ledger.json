@@ -1,0 +1,21 @@
+{
+  "available_capital": 1000000.0,
+  "broker_snapshot": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\2026-07-24T1726-shioaji-simulation.json",
+    "reported_available_margin": 0.0,
+    "reported_equity": 0.0,
+    "sha256": "70f97c4b560ebd20e55186bb2321f4acced153c75ba091123da7dd25b202e5e5"
+  },
+  "created_at": "2026-07-24T17:26:43.194174+08:00",
+  "currency": "TWD",
+  "current_total_contracts": 0,
+  "initial_equity": 1000000.0,
+  "ledger_id": "sim-cap-dddc5f0d6f9da8eae39d",
+  "live_usable": false,
+  "mode": "simulation",
+  "paper_usable": false,
+  "schema_version": 1,
+  "source_tool": "risk",
+  "task_id": "simulation-ledger-execution-retry4-2026-07-24",
+  "test_only": true
+}

@@ -1,0 +1,25 @@
+task_id: platform-backtest-held-leg-diagnostic-2026-07-24
+objective: 為 Backtest CLI 的持有腿缺價完整性錯誤補上可稽核定位證據，不改變策略或補值規則
+requested_at: 2026-07-24T18:14:00+08:00
+market: 台灣期貨
+mode: platform
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 修改 Backtest CLI 錯誤契約、實作、固定測試、文件與 Tool Registry
+    - 在錯誤 details 回傳日期、持有契約、缺失腿及可用契約
+    - 完成後回到同一個已凍結 Backtest Plan 重新執行
+  prohibited_actions:
+    - 修改 Candidate、Config、Validation Plan、Regime 或門檻
+    - 使用 close、新月份、補值或未來資料替代缺失結算價
+    - 執行其他參數績效、呼叫 Risk 或 Broker Tool
+inputs:
+  tool_gap: workspace/tool-gaps/2026-07-24-backtest-held-leg-diagnostic.md
+  original_error: held_leg_price_missing
+outputs:
+  implementation: tools/backtest/bin/backtest.py
+  tests: tools/backtest/tests/test_backtest_cli.py
+  contract: tools/backtest/CLI.md

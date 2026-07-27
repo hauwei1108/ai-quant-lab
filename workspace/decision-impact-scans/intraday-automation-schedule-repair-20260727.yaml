@@ -1,0 +1,85 @@
+impact_scan_schema_version: 1
+decision_id: intraday-automation-schedule-repair-2026-07-27
+scanned_at: 2026-07-27T09:01:51+08:00
+owner: Governance Review Agent
+trigger: 緊急Automation修復
+decision_summary: 修正TMF Experimental Paper盤中Automation的錯誤RRULE解析並在當日驗證實際喚醒
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 更新ai-quant-lab-tmf-experimental-paper RRULE
+  - 驗證Codex next_run_at為台北時間下一個5分鐘時點
+  - 驗證至少一筆自動no_exposure盤中Run落盤
+  - 同步tools/REGISTRY.yaml的排程驗證狀態
+  - 建立新版Experimental Paper Observation保留異常與修復證據
+  - 執行YAML驗證、相關測試、Report Audit及第二次影響掃描
+no_update_rationale: Context、Mandate、Protocol、Strategy、Risk Policy、Paper資本、Broker權限、Gmail政策與Live狀態不變
+immutable_artifacts_to_supersede:
+  - workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml
+tool_gaps: []
+verification:
+  tests:
+    - scope: tools
+      runner: python_unittest
+      passed: 189
+      failed: 0
+      errors: 0
+      skipped: 0
+    - scope: repository_yaml
+      parsed_files: 358
+      failed: 0
+  audit:
+    cycle: 2026-07-27
+    passed: true
+    check_count: 1053
+    failure_count: 0
+    legacy_gap_count: 4
+    legacy_gaps_blocking: false
+    artifact: reports/audit/2026-07-27/audit-7f89b60bb5f6.json
+    sha256: 40c2fea359416f7068452d6f9efa8b92463f6a1a2ed886548ead31eff237893c
+  automation:
+    id: ai-quant-lab-tmf-experimental-paper
+    status: ACTIVE
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,9,10,11,12,13;BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55
+    config_sha256: 51d4bc2a249d2453678e09b0e337d10ac789f8b336f844d5049741bb62d2480d
+    first_valid_automatic_wake_at: 2026-07-27T09:11:13+08:00
+    first_valid_no_exposure_at: 2026-07-27T09:12:16+08:00
+    consecutive_non_overlapping_runs_verified: 2
+  hashes_recalculated:
+    - path: tools/REGISTRY.yaml
+      sha256: d48daf8dd67d3feac399fc844a29ecc4891a854d4082109c9a66f44372477a79
+    - path: workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml
+      sha256: 303481304316ab7753123afa3661d1d8bf00041a90f3ff01f56de394a6c9d2e0
+    - path: workspace/runs/2026-07-27-tmf-experimental-paper-intraday-091216.yaml
+      sha256: 4700e2c6ff675b3d235ce5365436de342187af10ae1bfa6c9e95160291e80e9f
+    - path: workspace/handoffs/2026-07-27-intraday-market-risk-execution-no-exposure-091216.md
+      sha256: d6130078b65633dc75252ea9ae2ac4e67caeaacf5cbaae9b47575accd72b2bcd
+    - path: workspace/decision-impact-scans/tmf-intraday-no-exposure-20260727-091216.yaml
+      sha256: f3e0072a8890d5f6a73ab8558b94ec3a3adb0863ea9927653ec6709905c758d3
+  unchanged_active_sources:
+    - path: workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+      sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+    - path: workspace/context/current-task.yaml
+      sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+    - path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml
+      sha256: ccb6e5bd391d2b38abbcb34c3e5abc8319391ceba0e7cd917ee498d6160a2bcb
+rescan:
+  completed_at: 2026-07-27T09:20:22+08:00
+  newly_discovered_items:
+    - item: Automation模型將2026-07-27星期一誤判成星期日
+      resolution: Prompt強制使用PowerShell系統日期與版本化TAIFEX日曆，不得心算星期
+    - item: Prompt引用已不存在的agents/market-agent.md等舊路徑
+      resolution: 已改為agents/market/AGENT.md、agents/execution/AGENT.md及對應Skills
+  unresolved_items: 0
+impact_scan_status: completed

@@ -1,0 +1,55 @@
+{
+  "authorization_id": "exec-auth-0cf27b7a1a5f8c34e9ce",
+  "authorized": true,
+  "bindings": {
+    "broker_snapshot": {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\2026-07-24T1725-shioaji-simulation.json",
+      "sha256": "dc861b93e92f344501b877b63ef2e1c8a44c07f6d8e762b39a5009fa6ecca4b8"
+    },
+    "proposal": {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\proposals\\2026-07-24-simulation-ledger-retry3.yaml",
+      "sha256": "0d02cd702d64abf2c73cd835e0265747891f1f3130fd80faa8f47912f468697d"
+    },
+    "risk_decision": {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-b8b8df284d82335a8a63.json",
+      "sha256": "d278be9320214aa761e451826358b9d11471e52475243d2970f402eedfb59efa"
+    },
+    "risk_policy": {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\risk-policy.yaml",
+      "sha256": "1ba7b63af8e2cf0fde2aece622f52b2317b90bb76fdbf61777107eb363e1e438"
+    },
+    "simulation_capital_ledger": {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\simulation-capital\\2026-07-24T1725-ledger.json",
+      "sha256": "470c0cc52010154fd0a20469d71289fabd1523bc0b506ff7705bcce78d2ea2ff"
+    },
+    "task_context": {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\current-task.yaml",
+      "sha256": "ade9edff598f13eb686e7550481d56173db7ccdcd81f06451dfdb1959a70bf4a"
+    }
+  },
+  "expires_at": "2026-07-24T17:30:49.198045+08:00",
+  "issued_at": "2026-07-24T17:25:49.198045+08:00",
+  "mode": "simulation",
+  "order": {
+    "action": "Buy",
+    "contract": "TXFR1",
+    "estimated_margin": 300000,
+    "position_effect": "Open",
+    "price": 39433,
+    "price_type": "LMT",
+    "product": "TX",
+    "quantity": 1,
+    "time_in_force": "ROD"
+  },
+  "overridable": false,
+  "proposal_id": "simulation-ledger-retry3-20260724",
+  "risk_decision_id": "risk-b8b8df284d82335a8a63",
+  "schema_version": 1,
+  "source_tool": "risk",
+  "strategy": {
+    "lifecycle_status": "validated_candidate",
+    "strategy_id": "execution-integration-fixture",
+    "version": "0.0.0"
+  },
+  "task_id": "simulation-ledger-execution-retry3-2026-07-24"
+}

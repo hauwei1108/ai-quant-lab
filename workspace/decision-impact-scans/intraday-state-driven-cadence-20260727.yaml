@@ -1,0 +1,74 @@
+impact_scan_schema_version: 1
+decision_id: intraday-state-driven-cadence-20260727
+scanned_at: 2026-07-27T09:52:01+08:00
+owner: AI Hedge Fund Manager
+trigger: 更新決定
+decision_summary: flat且零委託零部位時只保留08:45與13:45狀態閘門，有submitted委託或開放Paper部位時才啟用每5分鐘曝險監控
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立Experimental Paper Protocol 6.0.0，明確定義狀態驅動頻率與失敗安全條件
+  - 更新盤前Workflow，依最終Paper委託與部位控制曝險監控Automation
+  - 更新盤中Workflow，區分狀態閘門與五分鐘曝險監控
+  - 更新盤後Workflow，完成歸零與對帳後暫停曝險監控
+  - 新增08:45與13:45狀態閘門Automation，並將既有五分鐘Automation改為曝險專用
+  - 更新tools/REGISTRY.yaml並建立新版Experimental Paper Observation
+  - 重新計算全部受影響SHA-256，執行測試、YAML／JSON解析與report audit後再掃描
+no_update_rationale: Context、Mandate、Risk Policy、策略、Qualification、Execution Profile、Paper Broker Policy、CLI契約、通知與Live Gate均不改變
+immutable_artifacts_to_supersede:
+  - workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml
+  - workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml
+tool_gaps: []
+verification:
+  tests:
+    - 189項Tool單元測試通過
+    - 376個YAML與273個JSON完成解析
+    - 4個Automation的狀態、RRULE、模型、推理強度、Protocol路徑與SHA-256契約通過
+    - Codex Automation資料庫確認曝險監控PAUSED且next_run_at為null，狀態閘門ACTIVE且具有下一次執行時間
+  audit:
+    artifact: reports/audit/2026-07-27/audit-433ebf513a52.json
+    sha256: 95d28be36370b5752bca27062921f74c5c5c619c4efb57b08a1b180823fb4e89
+    checks: 1060
+    new_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml
+      sha256: 312a672c067e3c15020405f396b5500755d91011a63f0d0776449cc6bc82a2ed
+    - path: workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml
+      sha256: dd61fddcb7726edc70e124201d6f35e353fe2b4acf168dc1d183e90256a51b6e
+    - path: workflows/daily/pre-market.md
+      sha256: 1c250848724bb9624604fc60b23fbd79b52cfc4064f12bff6897b0f02c51df9d
+    - path: workflows/daily/intraday.md
+      sha256: 37b127d96276f76dc77fd3de1bc5902bc8318dcf5eb41bd67c118fd37f5cd754
+    - path: workflows/daily/post-market.md
+      sha256: 73b2b00b0a1498739dbdce51498ad01f9c2574f19a9fda3d3c06d2b4cd37c93a
+    - path: workspace/checklists/2026-07-27-tmf-first-experimental-paper-session.yaml
+      sha256: b9de52dc96416595c81a666c53b7263e366646f60520171acabaf210a7bd4bcf
+    - path: tools/REGISTRY.yaml
+      sha256: efc0f5d96ef1d68d6ab5e5cea2cea40fa3145cc8b5a40bdb0667b3a50c9d7a5c
+    - automation_id: ai-quant-lab
+      sha256: 43e11d70b08ff684afb456e0201d9161c7096fbfb4f512615204d16206fe5c86
+    - automation_id: ai-quant-lab-tmf-experimental-paper
+      sha256: 16f4c744581e1373274d801b3f41bf74d823a38f3e11105b1f912661c03e1737
+    - automation_id: ai-quant-lab-tmf-experimental-paper-2
+      sha256: d3dce1df3b7c21c66a4392ca6fbd1412d37946266919f5033ec4b1602a02adf2
+    - automation_id: tmf-carry
+      sha256: 2172211cd2b0565e70ec5386c6edbc94e5156523fe7f9af76221a5839c6678ad
+rescan:
+  completed_at: 2026-07-27T09:58:30+08:00
+  newly_discovered_items:
+    - Codex建立狀態閘門時實際ID為ai-quant-lab-tmf-experimental-paper-2；Protocol、Registry、Observation與Automation Prompt已全部同步
+    - 通用unittest discover未找到巢狀測試；改以逐檔載入八個正式測試檔，189項全部通過
+  unresolved_items: 0
+impact_scan_status: completed

@@ -1,0 +1,65 @@
+# 決策變更控制鐵律
+
+## 不可跳過規則
+
+每一次人類或 Agent 做出決定、更新既有 Decision，或改變政策、Context、策略生命週期、風控、資金、商品、Tool 契約、Workflow、Automation、通知及報告方式時，都必須重新執行一次決策影響掃描。
+
+不得因變更看似很小、先前掃描過、由人類直接指示或只是文字更新而略過。
+
+## 必掃範圍
+
+至少逐項檢查：
+
+1. `rules/` 與活動 Policy／Mandate。
+2. `workspace/context/`、活動 Selector、版本化 Context及其 SHA-256 鏡像。
+3. `agents/` 的角色、權限與交接。
+4. `skills/` 的 SOP。
+5. `workflows/` 的步驟、停止條件與批准邊界。
+6. `strategies/` 的定義、狀態、Qualification、Protocol及生命週期。
+7. `tools/*/CLI.md`、Tool實作、Registry與上下游契約。
+8. `workspace/templates/`、Decision、Handoff、Run、Report與不可變Evidence。
+9. Codex Automations、排程、Prompt內的路徑、版本及SHA-256。
+10. 測試、Audit、通知、費率、保證金、Kill Switch與Live安全閘門。
+
+例行 Market、Portfolio、Validation 或 Review 決定也必須記錄影響掃描。若不需要改治理或平台，仍要明確記錄 `updates_required: []`、掃描範圍與理由，不能省略。
+
+## 固定點流程
+
+```text
+提出或更新決定
+→ 第一次影響掃描
+→ 列出所有需同步項目
+→ 完成同步或記錄阻塞
+→ 重新計算雜湊、更新排程與測試
+→ 第二次影響掃描
+→ 未處理項目為零才算完整生效
+```
+
+任何第二次掃描發現的新影響，都必須再完成同步並重掃，直到固定點。
+
+## 狀態規則
+
+- `pending`：尚未批准。
+- `approved_pending_propagation`：已批准，但影響掃描或同步尚未完成；不得依此擴大權限或開始新風險。
+- `approved`：已批准，且影響掃描完成、未處理項目為零。
+- `rejected`：不採用。
+- `superseded`：已由新版決定取代，歷史紀錄不得覆寫。
+
+Decision 的 `impact_scan_status` 只能是：
+
+- `pending`
+- `in_progress`
+- `blocked`
+- `completed`
+
+只有 `status: approved` 且 `impact_scan_status: completed`、`unresolved_items: 0` 的 Decision 才視為完整生效。
+
+## 緊急安全例外
+
+停損、取消委託、降低部位、Kill Switch或停止新風險可以先執行，以免等待掃描擴大損失；但只能降低風險，不得增加風險。事後必須立即補做影響掃描，且在掃描完成前不得恢復交易或提高曝險。
+
+## 不可變紀錄
+
+- 不修改既有不可變 Decision、Protocol、Execution Event或Evidence來假裝同步。
+- 需要改變時建立新版本、`supersedes`關係與新雜湊。
+- 缺少可確定驗證的 CLI 時建立 Tool Gap；不得用人工文字宣稱已通過Tool Gate。

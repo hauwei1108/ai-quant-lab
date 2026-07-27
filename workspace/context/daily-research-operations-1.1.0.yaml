@@ -1,0 +1,50 @@
+context_schema_version: 2
+context_id: daily-research-investment-team
+version: 1.1.0
+supersedes:
+  path: workspace/context/daily-research-operations.yaml
+  sha256: 97bf67a986a2906e7e008720180c85eca697134052271476a2d099fdf85eb934
+task_id: daily-research-investment-team
+objective: 每個交易日由AI投資團隊完成市場判斷、凍結策略訊號、現金決策、報告與稽核
+requested_at: 2026-07-24T20:10:00+08:00
+updated_at: 2026-07-25T10:50:00+08:00
+market: 台灣期貨
+mode: research_daily
+status: active
+test_only: true
+live_trading_approved: false
+products:
+  - TX
+permissions:
+  allowed_actions:
+    - 以Market CLI檢查、同步與分析TX完整日盤資料
+    - 由Market Agent建立兩維Market Regime Artifact
+    - 以Strategy CLI執行具確定性Runtime且符合本Research用途的策略Signal；不得借用Paper資格建立委託
+    - 由Portfolio Agent決定持有現金並以Portfolio CLI封存
+    - 建立Decision Impact Scan、Run、Handoff、Daily Report與Audit
+  prohibited_actions:
+    - 建立任何委託、Risk Proposal、Execution Authorization或交易
+    - 呼叫Risk CLI或Broker CLI
+    - 將策略升級至paper、live_eligible或live
+    - 修改策略、驗證門檻、資金或風險政策
+inputs:
+  regime_spec: rules/market-regime/tx-daily-1.0.0.yaml
+  strategy_library: strategies/library/
+  strategy_state: strategies/state/
+outputs:
+  market_regimes: workspace/market-regimes/
+  signals: workspace/signals/
+  portfolio_decisions: workspace/portfolio/decisions/
+  decision_impact_scans: workspace/decision-impact-scans/
+  runs: workspace/runs/
+  reports: reports/daily/
+failure_policy:
+  default_action: stop_downstream
+  no_complete_session: waiting
+  evidence_mismatch: stop
+  tool_gap: stop_affected_step
+  audit_failure: stop_and_report
+  impact_scan_incomplete: stop_and_report
+next_action:
+  state: scheduled_daily_research_cycle
+  requires_human_approval: false

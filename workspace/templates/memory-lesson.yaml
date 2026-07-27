@@ -1,0 +1,32 @@
+memory_schema_version: 1
+lesson_id: lesson-唯一識別碼
+created_at: 含時區ISO-8601
+created_by: Memory Agent
+status: proposed
+memory_type: strategy|research|operational|governance|agent_performance
+as_of: 含時區ISO-8601知識截止時間
+scope:
+  products: []
+  strategies: []
+  regimes: []
+  sessions: []
+facts:
+  - 只寫來源可直接證明的事實
+inferences:
+  - statement: 從多項事實推導、仍需驗證的結論
+    confidence: 0.0
+recommendations:
+  - 下一個Review、Research、Validation或Governance行動
+sources:
+  - path: workspace或reports內的來源路徑
+    sha256: 64字元SHA-256
+valid_until:
+recheck_conditions: []
+contradicts: []
+authority_effect:
+  policy: false
+  strategy_lifecycle: false
+  portfolio: false
+  risk: false
+  execution: false
+  broker: false

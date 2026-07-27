@@ -1,0 +1,22 @@
+task_id: platform-governance-alignment-2026-07-25
+objective: 對齊活動任務、Mandate 2.0、Agent、Skill、Workflow與TMF Experimental Paper委託契約
+requested_at: 2026-07-25T10:29:00+08:00
+requested_by: AI Hedge Fund Manager
+mode: platform_governance_maintenance
+status: completed
+authorization:
+  source: 使用者要求先把應該更新或整理的地方做好
+  actual_broker_order: forbidden
+scope:
+  - 建立活動任務Selector與版本化Context
+  - 使current-task與活動Context完全一致
+  - 更新Agent、Skill與Workflow至Mandate 2.0及Validation Policy 2.1
+  - 把無法由Risk重算的盤前MKT改成明確LMT成交邊界
+  - 將活動任務一致性加入Report Audit
+  - 記錄即時盤中監控與Deterministic Live Readiness Tool Gap
+verification:
+  required:
+    - Report測試
+    - 全平台自動測試
+    - Repository Audit
+  actual_orders_allowed: false

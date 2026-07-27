@@ -1,0 +1,60 @@
+plan_id: tx-directional-carry-0.1.0-tmf-execution-readiness
+created_at: 2026-07-25T02:05:00+08:00
+owner: Validation Agent
+status: design_fixed_before_mapped_readiness_run
+strategy_id: tx-directional-carry
+strategy_version: 0.1.0
+validation_id: val-5fbf79ccf40bae0a490d
+validated_baseline_run_id: bt-2cf4099dd4873ff7200e
+authorization: workspace/context/investment-mandate.yaml
+execution_instrument_model:
+  profile:
+    id: tx-signal-to-tmf
+    version: 1.0.0
+    path: rules/execution-profiles/tx-signal-to-tmf-1.0.0.yaml
+    sha256: 9e2d54363a3f6114b395af630908df4ce3fdb39e0e2ec56d11851d753275a809
+  interpretation: 保留 TX Alpha 與點數報酬，改以 TMF 每點10元及一口保證金重算20萬元帳戶；不假設盤中執行品質相同。
+account_equity_model:
+  scenario_role: mandate_bound_readiness_scenario_not_approved_paper_capital
+  initial_equity_twd: 200000
+  estimated_margin_per_contract_twd: 31800
+  maximum_margin_utilization: 0.40
+  maximum_account_drawdown: -0.20
+  maximum_daily_loss_twd: 10000
+  maximum_planned_loss_per_trade_twd: 4000
+  fixed_contract_quantity: 1
+  point_value_source: execution_profile
+protective_loss_control:
+  implemented: false
+  maximum_planned_loss_twd: null
+  missing_capability: Risk／Portfolio／Broker 尚未共同強制每筆開倉的最大預定損失與保護性退出
+selection_bias_model:
+  method: Bailey_Lopez_de_Prado_probabilistic_and_deflated_sharpe
+  family_trial_inventory: 沿用原 Validation 建立前、策略 ID／版本及完整樣本相同且有 Sharpe 的不可變 Backtest Run
+  minimum_psr: 0.95
+  minimum_dsr: 0.95
+  project_trial_disclosure: 統計原 Validation 前全部 Backtest Artifact 數量
+portfolio_marginal_model:
+  current_portfolio: cash_only
+  active_strategy_stages: [paper, live_eligible, live]
+  no_active_strategy_effect: Candidate 的 TMF 尺度帳戶報酬、Sharpe 與回撤即為相對現金的邊際結果
+  if_active_strategy_exists: 停止並記錄缺少對齊每日報酬的 Tool Gap
+decision_policy:
+  hard_failure: not_ready
+  dsr_failure_only: needs_prospective_evidence
+  all_checks_pass: ready_for_paper_decision
+  lifecycle_effect: none
+prospective_observation_if_needed:
+  start_date: 2026-07-24
+  minimum_complete_new_trading_days: 252
+  minimum_round_trips: 10
+  paper_minimum_calendar_months_after_human_approval: 6
+  paper_minimum_round_trips_after_human_approval: 20
+  rules_frozen: true
+  historical_validation_remains_immutable: true
+  paper_or_execution_approved: false
+prohibited_adjustments:
+  - 看過 Readiness 結果後變更資本、點值、保證金、回撤、每日損失、單筆損失、PSR或DSR門檻
+  - 把歷史點數縮放當成 TMF 實際成交、滑價或流動性證據
+  - 修改 Candidate、Validation、回測成本、方向、部位或到期規則
+  - 產生任何委託或升級策略生命週期

@@ -1,0 +1,25 @@
+{
+  "schema_version": "1",
+  "tool": "strategy",
+  "command": "list",
+  "run_id": "aac70ae879e748e8a3f7f07634570bc1",
+  "timestamp": "2026-07-24T20:31:43.069378+08:00",
+  "status": "ok",
+  "data": {
+    "count": 9,
+    "strategies": [
+      {"strategy_id":"tx-directional-carry","version":"0.1.0","stage":"validated_candidate","candidate_schema_version":3,"engine_id":"tx-directional-carry","strategy_role":"return_seeking"},
+      {"strategy_id":"tx-high-volatility-breakout","version":"0.1.0","stage":"backtested","candidate_schema_version":3,"engine_id":"tx-high-volatility-breakout","strategy_role":"regime_specialist"},
+      {"strategy_id":"tx-sideway-confirmed-reversion","version":"0.1.0","stage":"backtested","candidate_schema_version":3,"engine_id":"tx-sideway-confirmed-reversion","strategy_role":"regime_specialist"},
+      {"strategy_id":"tx-sideway-mean-reversion","version":"0.1.0","stage":"idea","candidate_schema_version":2,"engine_id":"tx-sideway-mean-reversion","strategy_role":null},
+      {"strategy_id":"tx-sideway-mean-reversion","version":"0.2.0","stage":"backtested","candidate_schema_version":3,"engine_id":"tx-sideway-mean-reversion","strategy_role":"regime_specialist"},
+      {"strategy_id":"tx-term-structure-carry","version":"0.1.0","stage":"idea","candidate_schema_version":3,"engine_id":"tx-term-structure-carry","strategy_role":"return_seeking"},
+      {"strategy_id":"tx-term-structure-carry","version":"0.2.0","stage":"backtested","candidate_schema_version":3,"engine_id":"tx-term-structure-carry","strategy_role":"return_seeking"},
+      {"strategy_id":"tx-trend-following","version":"0.1.0","stage":"backtested","candidate_schema_version":1,"engine_id":"tx-trend-following","strategy_role":null},
+      {"strategy_id":"tx-trend-following","version":"0.2.0","stage":"backtested","candidate_schema_version":2,"engine_id":"tx-trend-following","strategy_role":null}
+    ]
+  },
+  "evidence": [],
+  "warnings": [],
+  "error": null
+}

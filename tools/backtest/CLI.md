@@ -1,0 +1,195 @@
+# Backtest CLI
+
+Backtest CLI 執行已明確定義的策略，不研究、不調參數、不宣告策略合格。
+
+Candidate Schema v4 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。
+
+```text
+backtest health
+backtest run --strategy <id> --version <version> --data <product> --config <file>
+backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD>
+backtest compare --runs <run_id,run_id,...>
+backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
+backtest result --run <run_id>
+backtest validate --run <run_id> --plan <validation_plan.yaml>
+backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
+```
+
+目前支援：
+
+- `tx-trend-following`：雙均線基準與 Regime-aware 版本。
+- `tx-sideway-mean-reversion`：僅在 `Sideway × Low/Normal` 的有狀態雙向均值回歸。
+- `tx-sideway-confirmed-reversion`：先確認 Regime 持續，再由 armed state 等待價格反轉後進場。
+- `tx-high-volatility-breakout`：僅在 `Bull × High` 做多、`Bear × High` 做空的 Donchian／ATR 有狀態突破。
+- `tx-term-structure-carry`：近月／次近月 Calendar Spread 的期限結構極值收斂狀態機。
+- `tx-directional-carry`：以相鄰月份期限結構決定明確近月單一期貨方向的持有策略。
+- `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
+- `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
+
+`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday` 與 `tx-prior-day-price-shock-intraday-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出下一個完整日盤期間的 `long`／`short`／`flat` 原始訊號，不計算或讀取下一期報酬，不做 Portfolio 決策，也不產生委託。
+
+Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
+
+共同契約：
+
+- 讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily` Artifact。
+- 只使用日盤 `position` 與單一期貨契約，排除價差契約。
+- 每日選擇成交量最大的單一期貨契約。
+- 當日收盤形成訊號，套用至下一期收盤報酬。
+- Candidate 指定 Regime Specification 時，以當日及以前資料標記歷史方向與波動狀態，並套用 Candidate 的適用／禁止規則。
+- 歷史 Regime 標記是可重現的回測證據，不是 Market Agent 的每日最終判斷。
+- 成本按部位變化的單邊點數扣除。
+- 結果包含各 Regime 的觀察數、曝險、績效、現金比例及禁止狀態曝險。
+- 績效為期貨點數與價格正規化報酬，不代表以特定保證金投入後的資金報酬。
+- 結果保存於 `workspace/backtests/runs/<run_id>.json`。
+
+`tx-sideway-mean-reversion` 額外契約：
+
+- 只接受 Candidate 已凍結 `parameter_space` 內的 `lookback`、`entry_z`、`exit_z`、`stop_z` 與 `max_holding_days`。
+- z-score 使用包含訊號當日、但不含任何未來資料的 rolling mean 與樣本標準差。
+- 同時間最多一個方向；退出當期只平倉，不得反手，最早下一期才能建立相反方向。
+- 新訊號已超過 `stop_z` 時維持現金，不建立一筆一開始就違反停損邊界的部位。
+- 持倉退出優先序固定為：Regime 不適用、資料不可用、停損、回到均值、最長持有期間。
+- 每次完整往返保存方向、進出日期、持有期間、淨損益與退出原因。
+- 樣本結束仍有持倉時，必須納入單邊平倉成本，退出原因記為 `end_of_sample_exit`。
+- 必須輸出 `round_trips`、多空往返數、勝率、平均持有天數、停損退出比率與 Regime 退出比率。
+- Policy 2.0 Plan 宣告的 `required_metrics` 任一缺失時，Validation 必須拒絕，不得略過。
+
+`tx-sideway-confirmed-reversion` 額外契約：
+
+- Config 只能使用 Candidate 凍結的 `parameter_space`，且必須符合 `exit_z < confirmation_z < arm_z < stop_z`。
+- Regime 持續日數只使用當日及以前的歷史標記；評估期開始時可使用暖機期間的 Regime 歷史，但不得帶入暖機期間的部位或 armed state。
+- `Sideway × Low/Normal` 連續達到 `minimum_regime_days` 後，極端偏離只能建立 `armed_long` 或 `armed_short`，當期部位仍為零。
+- armed state 至少跨一個期間後，z-score 進入事前固定的確認區間才可進場；armed 與進場不得同期間發生。
+- armed state 的取消優先序固定為：Regime 不適用、資料不可用、停損邊界、到期、跨越均值。
+- `arm_expiry_days` 代表 armed 後最多等待的完整後續訊號期間；達到期限後的下一期先取消，不再確認進場。
+- 持倉退出優先序與 Mean Reversion 相同；退出當期不得反手或重新 armed。
+- 結果必須保存 `state_log`、armed 次數、多空 armed 次數、確認進場率、平均確認延遲、取消原因、完整往返與退出原因。
+- 樣本結束仍為 armed 時記錄 `end_of_sample_arm_cancel`，不產生成本或部位。
+- Candidate 有 `data_reuse_policy` 時，Artifact 必須原樣保存並警告同期間不是完全未見資料。
+
+`tx-high-volatility-breakout` 額外契約：
+
+- Config 只能使用 Candidate 凍結的 `entry_lookback`、`exit_lookback`、`atr_lookback`、`atr_stop_multiple` 與 `max_holding_days`，且必須符合 `exit_lookback < entry_lookback`。
+- 主力序列必須保留 FinMind 日盤真實 `open`、`max`、`min`、`close`；缺少任一 OHLC 欄位即停止，不得以 close 近似 high／low。
+- 進場與退出 Donchian 通道使用訊號日之前的完整交易日，不包含訊號日。
+- ATR 使用訊號日及以前的 OHLC 與前一日收盤，不得讀取未來資料。
+- `Bull × High` 只允許多單，`Bear × High` 只允許空單；其他、禁止或 uncertain Regime 必須零曝險。
+- 持倉退出優先序固定為：反向退出通道、ATR 追蹤停損、最長持有期間、Regime 不再允許、資料不可用；退出當期不得反手。
+- 多單追蹤進場後最高收盤、空單追蹤進場後最低收盤，逐日保存通道、ATR、追蹤價、停損價、Regime 與狀態事件。
+- 結果必須保存多空完整往返、方向別損益、失敗突破比例、平均持有期、各退出原因、各 Regime 曝險與 OHLC／無未來資料證據。
+- Candidate 有 `data_reuse_policy` 時，Artifact 必須原樣保存並警告既有歷史期間不是完全未見資料。
+
+`tx-term-structure-carry` 額外契約：
+
+- 使用與 Market CLI 一致的非價差、未過期、正成交量相鄰月份選約；訊號與兩腿標記使用日盤正值 `settlement_price`。
+- 每個訊號日的滾動曲線分位只使用該日以前最近的合格觀察；當日與未來資料不得進入參考分布。
+- `position = 1` 代表空近月／多次近月的 long Calendar Spread；`position = -1` 代表多近月／空次近月的 short Calendar Spread。
+- `cost_points_per_side` 在本策略解讀為「單腿單邊成本」；每次 Calendar Spread 進場或退出固定扣除兩個 leg-side。
+- 只有兩腿未平倉量為正，且 `minimum_next_to_near_volume_ratio <= next_volume / near_volume < 1` 時可持有。
+- 月份組合改變、流動性失效、資料不完整、Regime uncertain、分位收斂或達最長持有期時退出；退出當期不得反向進場。
+- 月份組合改變的訊號期間必須維持現金，最早下一個完整訊號期才能重新進場。
+- P&L 必須用原持有的兩個明確契約逐腿標記；任一持有腿缺少下一期有效結算價時以完整性錯誤停止，不得以新月份、補值或未來值替代。
+- `held_leg_price_missing` 的錯誤 `details` 必須包含評價日期、near／next 契約、缺失腿與當日可用結算價契約，讓 Backtest Agent 能在不直接讀原始資料下稽核。
+- 結果必須保存每日門檻、參考樣本數、兩腿契約、流動性、Regime、Calendar Spread 方向、換月事件、退出原因與完整往返。
+- `curve_integrity_evidence` 必須證明參考分布不含當日、兩腿比例固定一比一、單腿裸露為零、持有腿缺價為零及 pair-change 現金期已執行。
+- 績效以每日兩腿點數損益除以 near settlement 正規化；尚未代表帳戶權益、SPAN 保證金或實際跨月價差委託成交報酬。
+- Candidate 宣告 `product_spec` 時，CLI 必須驗證其 Repository 內路徑、ID、版本及 SHA-256，並把該雜湊納入不可變 Run ID 與 Artifact Evidence。
+- TX／TMF 最後交易日只依各自版本化 Product Spec 與本次資料內已驗證的日盤交易日計算：名目日為交割月第三個星期三，休市時取其後最近交易日；不得用契約最後出現日推測。
+- `trading_days_to_last_trading_day <= minimum_trading_days_to_expiry`、已到期或日曆無法驗證時，持倉以當日結算價優先退出，空手維持現金，且當期不得重新進場。
+- 到期不安全觀察不得進入滾動參考分布；結果必須保存最後交易日、交易日距離、退出／現金次數，並證明到期不安全曝險為零。
+- Backtest／Signal 會交叉驗證 Candidate 商品、`--data` 商品、Product Spec 商品與 `point_value_twd`；任一不一致即停止。
+
+`tx-directional-carry` Engine（包含 Schema v4 明確引用此 Engine 的其他 Strategy ID）延用相鄰月份曲線、滾動分位、Product Spec、流動性與到期安全契約，但交易與損益契約不同：
+
+- Engine 1.15.0 起允許 `return_seeking` 與 `regime_specialist`；前者仍須涵蓋全部確定 Regime，後者可使用事前聲明的非空子集合，但必須保留 uncertain 禁令、未匹配現金退路與 long／short 雙向能力。`hedge` 不得冒用此獨立報酬 Engine。
+- 曲線只產生訊號；`position = 1` 代表多一口訊號日明確 near 契約，`position = -1` 代表空一口。
+- P&L 必須逐日使用原持有 near 契約的 settlement-to-settlement，不得改用每日主力、新月份或 next 契約。
+- `cost_points_per_side` 是單一期貨每一 outright side 成本；每次進場或退出只扣一個 side。
+- 月份組合改變、到期不安全、曲線／流動性失效、Regime uncertain 或既定退出成立時，當日結算退出並維持現金期，不得同日反手或換約。
+- 原持有 near 契約缺少當日或下一期有效結算價時以 `held_contract_price_missing` 建立不可變 Failed Run；錯誤必須保存評價日、持有契約與當日可用結算契約。
+- 結果必須保存方向別往返、明確持有契約、單邊成本、到期不安全曝險、缺價、換月、Regime 與無契約替換證據。
+
+`tx-prior-day-carry-intraday` Engine延用期限結構、Regime、流動性及到期安全契約，但嚴格限制為日內：
+
+- 訊號日只使用該日完整日盤結束以前的資料，訊號套用至下一個可驗證的完整日盤。
+- 執行契約固定為訊號日明確near契約；執行日若契約改變、到期不安全或open／close缺失，一律持有現金或完整性失敗，不得替換、補值或使用settlement。
+- 多單損益為執行日`close - open`，空單為`open - close`；進場與收盤平倉各扣一個outright side成本。
+- 每個執行日日盤收盤後部位固定為零；Artifact必須證明`overnight_exposure_observations=0`與`end_of_day_open_positions=0`。
+- `signal`只預覽下一個完整日盤方向與明確契約，不讀取該日open、close或報酬，也不建立委託。
+- Engine 1.16.0的Golden Tests包含日盤收盤歸零與執行契約缺價fail-closed。
+
+`tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
+
+- 訊號日價格方向固定為該日明確 near 契約的 `close / open - 1`；正報酬衝擊映射為次日日盤空單，負報酬衝擊映射為次日日盤多單，零報酬維持現金。
+- 訊號日真實波幅固定為 `max(high-low, abs(high-previous_close), abs(low-previous_close))`；`previous_close` 必須是同一明確契約在訊號日前最後一個已知日盤 close。
+- 衝擊門檻是訊號日前最近 `reference_observations` 個合格觀察之絕對日內報酬 `shock_percentile`；ATR 基準是訊號日前最近 `atr_lookback` 個合格真實波幅的算術平均。當日與未來觀察均不得進入兩個參考分布。
+- 只有 `abs(intraday_return) >= shock_boundary` 且 `true_range / prior_atr >= minimum_true_range_atr_ratio` 時才形成反轉原始訊號；任一參考分布未暖機完成、資料不完整、Regime 不適用或 uncertain 時維持現金。
+- Config 必須事前凍結 `reference_observations`、`shock_percentile`、`atr_lookback`、`minimum_true_range_atr_ratio`、`minimum_trading_days_to_expiry`、成本、資料期間及評估期間；Candidate 另固定 `minimum_reference_observations`。
+- 訊號契約固定為訊號日明確 near 契約。執行日 near 契約改變、選約不完整或到期不安全時維持現金；不得替換、補值或改用新契約。
+- 已形成有效部位但執行日明確契約缺少 `open` 或 `close` 時，以 `intraday_contract_price_missing` 建立不可變 Failed Run；不得使用 settlement 或其他契約價格。
+- 多單損益為執行日 `close - open`，空單為 `open - close`；進場與收盤平倉各扣一個 outright side 成本，收盤後部位固定為零。
+- `signal` 只使用截至 `as-of` 的資料預覽下一個完整日盤方向與明確契約；不讀取未來 open、close、契約變更或報酬，也不建立委託。
+- Artifact 必須保存方向別完整往返、衝擊與 ATR 參考樣本數、門檻、真實波幅比、Regime、換月現金、到期安全、缺價、成本、`overnight_exposure_observations=0` 與 `end_of_day_open_position_observations=0`。
+- Engine 1.17.0 的 Golden Tests 必須涵蓋正衝擊映射空、負衝擊映射多、門檻不使用當日或未來資料、禁止／uncertain Regime 零曝險、換月與到期不安全現金、執行契約缺價硬失敗，以及每日日盤收盤歸零。
+
+## Multi-Strategy Portfolio Compare 契約
+
+`portfolio-compare`只讀取已成功完成且具有逐日`period_log`的不可變 Backtest Run，以及在任何比較結果前凍結的 Plan。它不選策略、不調參、不配置資金，也不產生 Signal、Portfolio Proposal、Risk Approval 或委託。
+
+強制規則：
+
+- 至少兩個 Run；每個 Run 的 ID、Strategy ID、版本及 SHA-256 必須與 Plan 完全一致。
+- 所有 Run 必須使用相同商品、Market Artifact、Regime Spec 與 Product Spec，且完整性錯誤為空。
+- Plan 明確指定共同起訖日；每個 Run 在該區間的`execution_date`集合必須完全一致，不接受缺日、重複日或外插。
+- 每日`position`只能是`-1`、`0`或`1`；隔夜曝險與收盤未平倉必須為0。
+- 同日兩策略都有部位時，明確契約必須一致；否則以契約衝突停止，不得以主力契約或新月份替代。
+- 情境只能使用 Plan 事前列出的確定性規則：`cash_on_overlap`、`agreement_then_cash`或`priority`。禁止逐日挑選事後獲利較高者。
+- `agreement_then_cash`在同向重疊時只保留優先序第一個策略的一口部位，反向重疊時持有現金。
+- `priority`在重疊時只保留事前固定優先序第一個有效策略；任何情境最大總口數固定為1。
+- 帳戶模型使用 Plan 的初始權益、TMF點值、保證金與風險上限，輸出期末權益、總報酬、Sharpe、最大回撤、最差單日與最高保證金使用率。
+- 輸出同時保留各策略共同區間基準、重疊／同向／反向／單策略活動日、每日P&L相關性、所有情境結果與事前 Gate。
+- 結果只能是`qualified_for_portfolio_agent_review`或`not_qualified`；生命週期與交易效果永遠為`none`。
+- Artifact 寫入`workspace/validation/portfolio-comparisons/`且不可覆寫。
+
+## Paper Readiness 契約
+
+`readiness` 只接受已是 `validated_candidate` 的 Strategy 與事前固定 Plan，並且：
+
+- 重新驗證 Enriched Run 與原 Validation 基準的 Strategy、版本、Config、Market、Regime、Product Spec 指紋及核心績效完全一致。
+- 使用完整每日損益紀錄，把期貨點數依固定口數與點值轉成帳戶權益、保證金使用率、帳戶報酬與最大回撤；情境資金不等於已批准資本。
+- Plan 可引用不可變 Execution Profile，把已驗證 TX 訊號的點數損益依官方商品映射改用 TMF 點值與保證金重算；Profile 必須驗證 Strategy、Signal Product、Execution Product、Product Spec 及 SHA-256，且此重算不構成 TMF 成交品質證據。
+- Plan 有每日損失與單筆預定損失上限時，Readiness 會把歷史最差單日損失及可強制執行的保護性損失控制列為硬閘門；沒有已實作控制即 `not_ready`。
+- 依 Bailey／López de Prado 方法，以樣本長度、偏態、Pearson 峰態、同策略家族試驗數與 Sharpe 分散度計算 PSR／DSR。
+- 同時揭露原 Validation 前全部專案 Backtest Artifact 數；異質策略、不同樣本窗與成本情境不強行視為同分布獨立試驗。
+- 只有目前 Portfolio 為現金時，Candidate 的帳戶結果可直接視為對現金的邊際結果；現金變異數為零，相關性回傳未定義。
+- 若偵測到既有 Paper／Live Strategy，但缺少日期對齊的每日報酬，必須停止並回傳 Tool Gap，不得假裝完成 Portfolio 邊際評估。
+- 結果只能是 `not_ready`、`needs_prospective_evidence` 或 `ready_for_paper_decision`，且 `lifecycle_effect` 永遠為 `none`。
+- Readiness Artifact 保存於 `workspace/validation/readiness/<readiness_id>.json`，不可覆寫，也不得建立委託。
+
+Engine 1.10.0 起，Directional Carry Run 保存完整 `period_log`，包含訊號日、評價日、明確持有契約、點數損益、成本、價格正規化報酬與 turnover，供 Readiness 重算與稽核。
+
+Backtest Agent 只能建立證據，不能把策略升級為 `validated_candidate`。
+`validate` 只依事前 Plan 判定 `rejected`、`needs_revision` 或 `validated_candidate`。
+驗證證據會同時比對策略 ID、策略版本與 Config，避免不同策略版本共用錯誤 Run。
+
+## 完整性失敗 Run
+
+策略執行遇到已分類的完整性硬失敗時，`backtest run`：
+
+- 仍以非零 Exit Code 與 `status=failed` 回傳。
+- 建立不可變 failed Run，保存 Engine、Strategy、Config、Market、Regime 雜湊與結構化錯誤。
+- `result` 與 `metrics` 必須為空，不得虛構績效。
+
+`backtest validate` 收到 failed Run 時，確認 Plan、策略版本及 Regime 版本後，直接以 `integrity` gate 輸出 `rejected`；Walk Forward、參數穩定性與成本群組標記為未執行，避免對已硬性失敗的設計浪費回測或暗示存在績效證據。
+
+Validation Policy：
+
+- 未指定 `validation_policy` 的舊 Plan 使用 Legacy v1，結果保持不可變。
+- 新 Plan 使用 `strategy-validation-policy` 2.0.0。
+- Policy 2.0 不要求每個 Walk Forward 窗口都獲利。
+- 完整性或 Return-seeking／Regime Specialist 的整體樣本外優勢失敗時為 `rejected`。
+- 窗口比例、連續失敗、參數穩定性或現實成本不足時為 `needs_revision`。
+- Plan 可用 `minimum_total_activity_across_windows` 檢查所有 Walk Forward 窗口合計活動，並以 `minimum_long_round_trips`、`minimum_short_round_trips` 檢查方向別最低證據；不足時為 `needs_revision`。
+- 極端成本可由 Plan 指定為 informational。
+- Hedge 需要尚未實作的 Portfolio 邊際風險驗證，不得以 standalone 結果升級。

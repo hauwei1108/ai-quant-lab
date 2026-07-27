@@ -1,0 +1,8 @@
+selection_schema_version: 1
+selected_at: 2026-07-25T10:50:00+08:00
+selected_by: AI Hedge Fund Manager
+policy_id: strategy-validation-policy
+version: 2.1.0
+path: rules/validation-policy-2.1.0.yaml
+sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+status: active

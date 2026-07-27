@@ -1,0 +1,25 @@
+task_id: platform-strategy-record-integrity-rejection-2026-07-24
+objective: 讓 Strategy CLI 可在 idea stage 記錄由 failed Run 產生的完整性 rejected Decision，且不升級 stage
+requested_at: 2026-07-24T18:19:00+08:00
+market: 台灣期貨
+mode: platform
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 修改 Strategy CLI 契約、實作、測試、文件與 Registry
+    - 僅允許 ID／版本相符的 integrity rejected Validation 在 idea stage 留存
+    - 驗證 stage 不變且 Portfolio eligibility 為 false
+  prohibited_actions:
+    - 將 failed Run transition 成 backtested
+    - 允許 needs_revision／validated_candidate 或一般 rejected 繞過 backtested stage
+    - 修改 Candidate、Validation Artifact 或任何投資規則
+inputs:
+  validation: workspace/validation/results/val-d2851724c33340fa1a29.json
+  tool_gap: workspace/tool-gaps/2026-07-24-strategy-record-integrity-rejection.md
+outputs:
+  implementation: tools/strategy/bin/strategy.py
+  tests: tools/strategy/tests/test_strategy_cli.py
+  contract: tools/strategy/CLI.md

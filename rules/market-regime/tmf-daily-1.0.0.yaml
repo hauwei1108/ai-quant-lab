@@ -1,0 +1,71 @@
+regime_spec_id: tmf-daily-two-dimensional
+version: 1.0.0
+created_at: 2026-07-25T02:01:00+08:00
+owner: Market Agent
+market:
+  product: TMF
+  session: day
+  frequency: daily
+purpose:
+  historical: 供 Backtest Tool 以一致、無未來資訊的方式標記 TMF 歷史 Regime
+  live: 供 Market Agent 作為每日判斷證據，不取代 Agent 的最終判斷
+economic_alignment:
+  underlying: 與 TX 相同，均為臺灣證券交易所發行量加權股價指數
+  settlement: TAIFEX 官方規格聲明 TMF 每日結算價與 TX 相同
+  threshold_policy: 第一版沿用已凍結的 TX 日頻門檻，避免因已見 TMF 資料事後調參
+  source: rules/product-specs/tmf-1.0.0.json
+dimensions:
+  direction:
+    labels:
+      - Bull
+      - Bear
+      - Sideway
+      - uncertain
+    close_sma_window: 120
+    return_lookback: 60
+    bull:
+      close_vs_sma: above
+      minimum_return: 0.05
+      condition: all
+    bear:
+      close_vs_sma: below
+      maximum_return: -0.05
+      condition: all
+    fallback: Sideway
+  volatility:
+    labels:
+      - High
+      - Normal
+      - Low
+      - uncertain
+    realized_window: 20
+    annualization_periods: 252
+    trailing_reference_window: 252
+    reference_includes_current: false
+    low_percentile: 0.30
+    high_percentile: 0.70
+    below_or_equal_low: Low
+    above_or_equal_high: High
+    fallback: Normal
+integrity:
+  historical_inputs:
+    - 當日及以前的 TMF 日盤收盤價
+  future_information_allowed: false
+  insufficient_history_result: uncertain
+  specification_changes_require_new_version: true
+live_decision:
+  final_decider: Market Agent
+  allowed_result:
+    direction:
+      - Bull
+      - Bear
+      - Sideway
+      - uncertain
+    volatility:
+      - High
+      - Normal
+      - Low
+      - uncertain
+  require_confidence: true
+  require_evidence: true
+  conflict_or_stale_data: uncertain

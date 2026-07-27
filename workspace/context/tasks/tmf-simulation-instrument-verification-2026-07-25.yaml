@@ -1,0 +1,24 @@
+task_id: tmf-simulation-instrument-verification-2026-07-25
+objective: 以永豐模擬環境唯讀確認TMFR1契約存在、單位與參考價可由Broker CLI取得
+requested_at: 2026-07-25T01:55:00+08:00
+market: 台灣期貨
+mode: simulation
+status: active
+test_only: true
+live_trading_approved: false
+products:
+  - TMF
+permissions:
+  allowed_actions:
+    - 使用Broker CLI登入永豐模擬環境
+    - 唯讀查詢TMFR1白名單合約欄位
+    - 建立不含帳號與秘密的驗證報告
+  prohibited_actions:
+    - 建立、修改或取消任何委託
+    - 啟用正式環境
+    - 輸出帳號、姓名、憑證或個人資料
+outputs:
+  reports: reports/platform/
+next_action:
+  state: verify_simulation_instrument_read_only
+  requires_human_approval: false

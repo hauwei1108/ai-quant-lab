@@ -1,0 +1,54 @@
+run_id: shioaji-futures-simulation-test-2026-07-24
+task_id: shioaji-futures-simulation-api-test-2026-07-24
+started_at: 2026-07-24T15:23:45+08:00
+completed_at: 2026-07-24T15:31:53+08:00
+workflow: broker-futures-simulation-test
+status: completed_waiting_broker_review
+mode: simulation
+agent: Execution Agent
+tool: broker
+commands:
+  - command: health
+    tool_run_id: a55e0c68bf5f4aacbdf278728dfe6bb2
+    status: ok
+  - command: simulation-test-futures-order
+    phase: dry_run
+    tool_run_id: 11761a24963240a3866d2c86f62e6068
+    status: ok
+    order_sent: false
+  - command: simulation-capabilities
+    tool_run_id: 635422dfb88d4d9eb3f93af1e72defc6
+    status: ok
+  - command: simulation-test-futures-order
+    phase: execute
+    tool_run_id: 2f367ea8e3cb4aeeb29df797ab356d58
+    status: ok
+    order_sent: true
+  - command: simulation-test-futures-order
+    phase: idempotent_replay
+    tool_run_id: d717f98249214a8798f39e658d4768cc
+    status: ok
+    order_resent: false
+verification:
+  shioaji_version: 1.2.8
+  simulation: true
+  production_accessed: false
+  futures_account_count: 1
+  contract: TXFR1
+  action: Buy
+  quantity: 1
+  price: 43814.0
+  price_type: LMT
+  order_type: ROD
+  octype: Auto
+  broker_order_status: Submitted
+  broker_status_code: "00"
+  deal_quantity: 0
+  ca_activated: false
+  general_trading_commands_exposed: false
+  automated_tests_passed: 56
+audit:
+  client_order_id: sim-txf-20260724-1532-001
+  artifact: workspace/broker/simulation-tests/sim-txf-20260724-1532-001.json
+  sha256: eeea57a2fe527db386ea9da79425a809e669821379fee0a10db40b35b1372b23
+next_step: 等待永豐審核後，以另一次明確授權的正式唯讀 broker accounts 確認 signed=true

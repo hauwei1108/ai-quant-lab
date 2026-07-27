@@ -1,0 +1,12 @@
+snapshot_id: risk-bootstrap-snapshot
+source_tool: broker
+verified: true
+simulation_fixture: true
+as_of: 2026-07-23T22:56:00+08:00
+available_margin: 1000000
+equity: 1200000
+current_total_contracts: 0
+daily_realized_pnl: 0
+daily_unrealized_pnl: 0
+active_stop_conditions:
+  - Broker 帳戶尚未完成 API 簽署或測試

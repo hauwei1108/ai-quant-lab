@@ -1,0 +1,88 @@
+policy_id: ai-investment-team-model-routing
+version: 1.0.0
+effective_at: 2026-07-25T11:00:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+objectives:
+  - 把高階判斷能力優先配置給研究、投資組合、驗證、檢討與治理
+  - 把確定性計算與執行交給CLI，避免用更強模型取代Tool Gate
+  - 固定Shadow及機械性工作成本，不降低資金安全
+available_models:
+  frontier:
+    id: gpt-5.6-sol
+    role: 高風險判斷、複雜證據整合、研究與治理
+  balanced:
+    id: gpt-5.6-terra
+    role: 確定性CLI編排、固定Protocol與例行監控
+agent_routes:
+  orchestrator:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  governance_review_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  market_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  research_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  backtest_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  validation_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+  portfolio_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  strategy_runtime_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  risk_orchestration_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    authority_note: Risk Tool是唯一裁決者，模型不得覆寫拒絕
+  execution_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  review_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+composite_automation_routes:
+  tmf_experimental_paper_pre_market:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: 包含Portfolio Agent，採該次流程最高風險角色需求
+  autonomous_nightly_research:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: Research Agent負責新假設與事前選擇
+  tmf_experimental_paper_post_market:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    routing_basis: 包含Validation Agent與Live Evidence Sufficiency
+  confirmed_reversion_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol與確定性Backtest CLI
+  directional_carry_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol、版本比較與確定性Backtest CLI
+governance:
+  tool_output_overrides_model_opinion: true
+  risk_rejection_overridable_by_model: false
+  broker_authorization_may_be_inferred_by_model: false
+  silent_model_downgrade_for_capital_decision: forbidden
+  model_change_requires_decision_impact_scan: true
+  composite_automation_uses_highest_risk_route: true
+  emergency_risk_reduction:
+    may_use_available_model: true
+    may_only_reduce_risk: true
+    impact_scan_required_before_risk_resume: true
+fallback:
+  target_model_unavailable:
+    research_or_shadow: stop_and_report
+    new_risk_or_live_readiness: stop_and_alert
+    emergency_risk_reduction: use_available_model_with_tool_gates

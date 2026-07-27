@@ -1,0 +1,72 @@
+run_id: daily-research-team-20260724
+workflow: workflows/daily/research-daily-cycle.md
+task_id: daily-research-investment-team
+cycle_date: 2026-07-24
+started_at: 2026-07-24T20:12:07+08:00
+updated_at: 2026-07-24T20:13:43+08:00
+status: audit_passed
+mode: research_daily
+product: TX
+state_transitions:
+  - state: initialized
+    at: 2026-07-24T20:12:07+08:00
+  - state: market_data_ready
+    at: 2026-07-24T20:12:13+08:00
+  - state: regime_recorded
+    at: 2026-07-24T20:12:30+08:00
+  - state: signals_recorded
+    at: 2026-07-24T20:12:43+08:00
+  - state: portfolio_cash_recorded
+    at: 2026-07-24T20:12:55+08:00
+  - state: report_generated
+    at: 2026-07-24T20:13:32+08:00
+  - state: audit_passed
+    at: 2026-07-24T20:13:43+08:00
+agents:
+  Market Agent:
+    result: Bull × High
+    confidence: 0.9
+    status: completed
+  Strategy Runtime:
+    strategy: tx-directional-carry 0.1.0
+    result: flat
+    status: completed
+  Portfolio Agent:
+    result: cash
+    status: completed
+  Review Agent:
+    result: audit_passed_with_4_legacy_pre_audit_gaps
+    status: completed
+cli_runs:
+  market_status: 49f8c9376ca84eebaaef44ad3b705d34
+  market_summary: 25b4e5ca29684650a4b4d4f8b0fa5437
+  market_indicators: ca8da16d505149dc8c5b8b8793f75ea2
+  strategy_list: d0caefb12ed847b3808e6186c175bd21
+  strategy_evaluate: 9399c820314543e6810dff2917229674
+  portfolio_record: 1a8b83a6fa1a4d10a553ee9f074ec5c9
+  report_daily: c5e17aec179846ab8d6ca88efe604c32
+  report_audit: 27ec2b4ae23f47fe853905d7a08e8be5
+artifacts:
+  market_regime:
+    path: workspace/market-regimes/2026-07-24/regime-tx-20260724-bull-high.json
+    sha256: cba8d95f9d3276432f71e2c5449eb487da2cfb8e9a8ebec2cd5fdb81a4d87c61
+  signal:
+    path: workspace/signals/2026-07-24/sig-3db4aee5e8dec64f0e28.json
+    sha256: da7e31c040ffda7ddf2aa399e8a905878a4cb111f6d89e568b6875b768ca1a06
+  portfolio:
+    path: workspace/portfolio/decisions/2026-07-24/portfolio-86be7ca49b5e4be951b0.json
+    sha256: a58a5c8be373cbeda984506f2c6d1a9e6ff9af4442e1a950d59965d70e2b65c9
+  daily_report:
+    path: reports/daily/2026-07-24/daily-summary-6650ae8cd833.md
+    sha256: 9c61529bad8190ac4d7a4c7b07ffb25f8e4ae41be672ef1dff1a24d478373148
+  audit:
+    path: reports/audit/2026-07-24/audit-733158b7d998.json
+    sha256: e25a8b01dac862f35876c584ca108bec3dc16abf0e3b72e31ba19ea3a09bbc71
+trade_effect:
+  risk_called: false
+  broker_called: false
+  proposal_count: 0
+  order_count: 0
+  live_accessed: false
+pending_approval: []
+next_step: 等待下一個完整交易日，由每日 Agent 排程重新執行

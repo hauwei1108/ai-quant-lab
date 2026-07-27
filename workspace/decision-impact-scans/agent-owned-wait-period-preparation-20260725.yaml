@@ -1,0 +1,74 @@
+impact_scan_schema_version: 1
+decision_id: agent-owned-wait-period-preparation-20260725
+scanned_at: 2026-07-25T13:13:17+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 在既有授權內完成極端成本壓力、第二策略研究漏斗及首次Paper與Live前置檢核，不新增交易權限
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 已以不可變Config執行TMF每邊12點極端成本壓力並保存比較證據
+  - 已建立新的自主研究Cycle、Library Snapshot、Idea去重與零正式Candidate結論
+  - 已補充首次Experimental Paper交易日、異常處理與第一次Live受控檢核清單
+  - 已建立Review報告與Handoff
+  - 已執行181項Tool測試、report audit及第二次影響掃描
+no_update_rationale: 本輪不改Mandate、Risk Policy、活動Context、Strategy規則或版本、Tool契約、Automation、通知權限與Live安全閘門，因此這些治理面只需驗證一致性
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-24-open-interest-term-structure-dislocation-engine.md
+  - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+verification:
+  tests:
+    - Market 19項通過
+    - Strategy 18項通過
+    - Backtest 52項通過
+    - Portfolio 8項通過
+    - Risk 25項通過
+    - Broker 43項通過
+    - Report 16項通過
+  audit:
+    command: report audit --cycle 2026-07-25
+    status: passed_with_4_legacy_gaps
+    checks: 1033
+    new_failures: 0
+    artifact: reports/audit/2026-07-25/audit-48dc22c03eba.json
+    sha256: 339916fbc2f14782f0fc65a812f1bb14806889595fe5ec116b4318b9598ad4ff
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.2.0.yaml=857c4b14aa42791ed629dffafdb52fb41a13522060c847091822599282704f93
+    - workspace/context/current-task.yaml=857c4b14aa42791ed629dffafdb52fb41a13522060c847091822599282704f93
+    - workspace/context/active-task.yaml=9ecf38b29830c37613eed1913d67470ab4bfb497e796156e3bff6d0846a55e03
+    - workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml=dd8c7e1daf591b1951d5cb3d1873111e8abd763521190ac287414f1b4dc1133b
+    - workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-cost12.yaml=27d1e81c4b4e6b5f27cd6f4436e124633e7f8906d184db860ce6fed8f65bdfad
+    - workspace/backtests/runs/bt-0f654edb7d6545e3f4e1.json=8020a2ae4522a835bf9e7e72a51b14897a3a9934943cfc9f719eb1748438defa
+    - workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-cost12-200k-mandate-2.0-stop-aware.json=04f29bdc2717a92aa61d4aa0436efc56d589976c47cc7f1eb8cf10c8a2eee479
+    - workspace/decision-impact-scans/research-20260725-independent-intraday-selection.yaml=7c9895b597883c01390927cca7347eda00cb31929cab066f1c1bae6cc038dc04
+    - workspace/research/cycles/research-20260725-independent-intraday/autonomous-research-batch.yaml=efce990f0ee9203c7171747343f7b9c728a6967a5fce655000e4486e349d746a
+    - workspace/checklists/2026-07-27-tmf-first-experimental-paper-session.yaml=af5ad614e0f9dcae4f0cdc94055c4825d0d85dcf4d347786339d034dfd7089aa
+    - workspace/checklists/tmf-experimental-paper-incident-response.yaml=7ca821c5764d033d7c297b6788a4a6fd76bc000333b01c1681cb0ed7c874214d
+    - workspace/checklists/tmf-first-live-controlled-preflight.yaml=289e4438399c1ab1952ec73839a79f41f803f10d70011a6e2324745152f3c9e9
+rescan:
+  completed_at: 2026-07-25T13:19:51+08:00
+  newly_discovered_items:
+    - Risk Stress會依Execution Profile的每邊40元費用重算停損帳戶路徑，不等同Backtest每邊12點極端成本
+    - 開盤區間突破需要分鐘資料與區間完成後可成交價，現有日線open不能同時作觀察與成交
+    - 第二策略研究若直接重用既有歷史，只能是exploratory_only或prospective_required
+    - 首次Paper成功不以必須成交為條件，現金決定與完整對帳同樣是有效營運證據
+  resolved_items:
+    - 在Review中分開揭露12點Backtest敏感度與Execution Profile帳戶壓力，未把12點稱為永豐實際費率
+    - 開盤區間突破於本Cycle淘汰，不建立Candidate或臨時資料
+    - 新價格衝擊反轉方向只建立Tool Gap，保留前瞻證據要求
+    - 首次Paper檢核明定現金是完整成功結果，不為取得成交而強迫交易
+    - 第二次全表面掃描確認Mandate、Risk、Context、Strategy、Tool、Automation、通知及Live閘門均不需更新
+  unresolved_items: 0
+impact_scan_status: completed

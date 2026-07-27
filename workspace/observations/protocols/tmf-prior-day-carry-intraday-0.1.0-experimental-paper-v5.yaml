@@ -1,0 +1,151 @@
+protocol_schema_version: 4
+protocol_id: tmf-prior-day-carry-intraday-0.1.0-experimental-paper
+version: 5.0.0
+created_at: 2026-07-26T00:15:20+08:00
+owner: Validation Agent
+status: active
+supersedes:
+  path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml
+  sha256: dd8c7e1daf591b1951d5cb3d1873111e8abd763521190ac287414f1b4dc1133b
+  reason: 同步已驗證Gmail異常通知、不可變送達回執、Mandate 2.0.1與Paper Context 1.3.0；策略、風險、商品及執行契約不變
+strategy_id: tmf-prior-day-carry-intraday
+strategy_version: 0.1.0
+stage: experimental_paper
+paper_start: 2026-07-27
+purpose: 以零真實資金直接累積可稽核的前瞻策略、成交、盤中風控、對帳、通知及帳戶適配證據，證據充分時立即提出第一次Live批准
+authority:
+  mandate:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  active_task:
+    path: workspace/context/active-task.yaml
+    selected_context_path: workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+    selected_context_sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+    sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  qualification:
+    path: workspace/validation/experimental-paper/tmf-prior-day-carry-intraday-0.1.0.yaml
+    sha256: b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9
+frozen_runtime:
+  strategy:
+    path: strategies/library/tmf-prior-day-carry-intraday/0.1.0.yaml
+    sha256: 5a32b95790b98d70af00584edf4dbb802926b379c714cedb3e8c3d4f0e808799
+  baseline_config:
+    path: workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-exploratory.yaml
+    sha256: e8aabd4f93485e41be8abc58f6f176b9b2f6a45ff90982867b875b6b477e23fb
+  execution_profile:
+    path: rules/execution-profiles/tmf-direct-1.0.0.yaml
+    sha256: cc5c3f72362ddb06a00944958fb9c984e159e924c32a77472ce9ebd8e808a879
+  paper_broker_policy:
+    path: rules/paper-broker-policy-tmf-1.1.0.yaml
+    sha256: 033fb53e449288f8384e78413dea2425669a2284546478b1dbc305df7073752f
+entry_execution_contract:
+  price_type: LMT
+  time_in_force: ROD
+  reference_source: latest_complete_day_close
+  agent_decision:
+    buy: 選擇最高可接受成交價
+    sell: 選擇最低可接受成交價
+  risk_calculation:
+    entry_price: order.price
+    protective_stop_required: true
+    planned_loss_must_cover_limit_to_stop_and_round_trip_cost: true
+    absolute_limit_twd: 4000
+    normal_target_twd: 3000
+  fill_behavior:
+    realtime_touched: 明確契約即時last觸及限價後依Paper Broker Policy在限價成交
+    realtime_not_touched: 維持submitted至後續盤中循環
+    complete_day_not_touched: expired_no_position
+    market_order_substitution: forbidden
+intraday_monitoring:
+  market_source: sinopac_shioaji_production_market_data
+  market_tool_only: true
+  account_queries: forbidden
+  broker_production_login: forbidden
+  explicit_contract_required: true
+  maximum_quote_age_seconds: 15
+  sequence:
+    - market_quote
+    - paper_mark_snapshot
+    - risk_monitor
+    - controlled_protective_exit_if_required
+    - execution_reconcile
+  stale_or_contract_mismatch_action: stop_and_alert
+  monitoring_interval_minutes: 5
+  sessions:
+    - day
+notification_delivery:
+  normal_activity_email: false
+  outbox_command: report alert
+  connector: Gmail OAuth Connector
+  connector_status: connected_and_verified
+  recipient: authenticated_account_self
+  send_gate:
+    outbox_status: pending_connector_delivery
+    existing_receipt: forbidden
+  allowed_content:
+    - severity
+    - category
+    - summary
+    - details
+    - recommended_action
+    - alert_id
+  receipt_command: report alert-receipt
+  raw_message_id_storage: forbidden
+  connector_failure_fallback:
+    - Codex
+    - workspace/notifications/outbox
+data_roles:
+  through_2026_07_24: exploratory_only
+  from_2026_07_25: prospective
+  paper_fills: operational_and_strategy_evidence
+observation_completion:
+  fixed_minimum_complete_sessions: null
+  fixed_minimum_round_trips: null
+  legacy_252_sessions_and_20_round_trips:
+    role: long_horizon_research_benchmark_only
+    lifecycle_gate: false
+  review_frequency: every_complete_paper_cycle
+live_evidence_domains:
+  - strategy_edge_and_regime_fit
+  - paper_execution_quality
+  - realized_and_unrealized_risk_behavior
+  - reconciliation_and_operational_reliability
+  - notification_and_incident_handling
+  - account_fit_and_margin_buffer
+required_integrity:
+  - 每個Signal只使用當時可得資料
+  - Strategy、Config、Context、Risk Policy與Execution Profile雜湊可驗證
+  - 明確TMF契約不得被主力契約或其他月份替換
+  - Market Tool只可取得即時行情，不得查詢帳戶或委託
+  - 即時行情必須含Asia/Taipei時間、資料年齡且不超過15秒
+  - Paper Broker不得登入永豐正式環境，production_accessed固定為false
+  - 每個開倉都有不可移遠的保護停損
+  - 開倉限價與停損足以讓Risk Tool重算預定損失
+  - 日盤收盤後部位固定為零
+  - 所有Proposal、Risk Decision、Authorization、Quote、Snapshot及Broker Event可對帳
+  - 異常Email必須由Report CLI Outbox產生且保存Connector送達回執
+  - 正常作業、投資訊號、帳號、地址與秘密不得進入Gmail
+fast_live_policy:
+  validation_and_portfolio_agents_may_recommend_immediately_when_sufficient: true
+  calendar_waiting_period: none
+  trade_count_gate: none
+  favorable_pnl_alone_is_sufficient: false
+  unresolved_integrity_or_operational_failure_blocks_recommendation: true
+  human_approval_required_for_first_live: true
+  actual_deposit_approval_required: true
+failure_actions:
+  strategy_or_runtime_integrity_failure: suspend_experimental_paper
+  stale_or_missing_quote: stop_and_alert
+  risk_rejection: no_order_or_controlled_exit_only
+  reconciliation_failure: stop_and_alert
+  end_of_day_position_not_zero: major_anomaly_stop_and_alert
+  maximum_drawdown: stop_and_request_human_restart
+  connector_delivery_or_receipt_failure: preserve_outbox_stop_claiming_delivery_and_alert_in_codex
+change_control:
+  parameter_or_rule_change_requires_new_strategy_version: true
+  context_or_execution_contract_change_requires_new_context_and_protocol_version: true
+  protocol_results_may_not_rewrite_this_protocol: true
+  agent_may_suspend_replace_or_retire_strategy: true
+

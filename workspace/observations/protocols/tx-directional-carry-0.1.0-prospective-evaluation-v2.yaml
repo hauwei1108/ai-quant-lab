@@ -1,0 +1,42 @@
+protocol_schema_version: 2
+protocol_id: tx-directional-carry-0.1.0-prospective-evaluation-v2
+created_at: 2026-07-24T20:23:30+08:00
+owner: Validation Agent
+status: frozen_before_first_post_start_complete_session
+strategy_id: tx-directional-carry
+strategy_version: 0.1.0
+prospective_start: 2026-07-24
+supersedes:
+  path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation.yaml
+  sha256: 230a44cdf7f8d9f0808e8b6535db2ee6c59758b92108e913dba4bafbd8d97012
+  inheritance: 所有 Observation Completion、Account Model、Confirmatory Gates、Selection Bias、Early Stop、Non-stop 與 Decision Effect 原樣繼承
+revision_reason:
+  outcome_based: false
+  new_post_start_complete_session_seen: false
+  change_scope: 補上原 v1 遺漏的 Backtest Runtime 與 Golden Test 雜湊；不改策略、Config、門檻、成本、開始日或決策效果
+runtime_contract:
+  engine_version: 1.12.0
+  implementation:
+    path: tools/backtest/bin/backtest.py
+    sha256: 0aed0fabec7e92e02e55b8aaac85bd88ac5c5da22971ada682650c5e94420cf2
+  golden_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: 5a3716c7aa7eda77164affbfcc314687845e69ac72f69a7965690ad1cdb8afa4
+    expected_test_count: 44
+    required_result: pass
+  allowed_change_effect:
+    - 任一 Runtime 或 Golden Test 雜湊改變時停止前瞻觀察
+    - 修正 Runtime 必須建立新 Protocol 版本，不得覆寫本檔
+    - 新版本必須證明沒有依 post-start 結果選擇變更
+sources:
+  strategy:
+    path: strategies/library/tx-directional-carry/0.1.0.yaml
+    sha256: 9fadb9993057dba80e6e1f714b890e25db583ac769080cd4cf994685992d2760
+  config:
+    path: workspace/observations/configs/tx-directional-carry-0.1.0-forward.yaml
+    sha256: 9dbf68f237ee3abd261adce56595746bdd58db4d1ed892357a276bf80b7e638f
+decision_effect:
+  inherited_without_change: true
+  automatic_validation: forbidden
+  automatic_paper_promotion: forbidden
+  risk_or_broker_use: forbidden

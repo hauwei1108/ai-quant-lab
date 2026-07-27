@@ -1,0 +1,43 @@
+run_id: market-bootstrap-2026-07-23
+task_id: market-bootstrap-2026-07-23
+started_at: 2026-07-23T22:20:43+08:00
+completed_at: 2026-07-23T22:21:26+08:00
+workflow: market-agent-bootstrap
+status: completed
+mode: read_only_research
+agent: Market Agent
+product: TX
+tool: market
+commands:
+  - command: health
+    tool_run_id: 43299ad093204a6eb4973f0cc6c8a669
+    status: ok
+  - command: data sync
+    parameters: 2025-01-01 至 2026-07-22
+    tool_run_id: dfb14d46fb554bda8f28bc27f443a118
+    status: ok
+  - command: data sync
+    parameters: 2026-07-23 至 2026-07-23
+    tool_run_id: 7d2b7e6678f2483885a1b0866eda770f
+    status: ok
+  - command: data status
+    tool_run_id: 9c65098ca5454d49835105da830e19d3
+    status: ok
+  - command: summary day
+    tool_run_id: 5d0d9dc911664ae188ced54e4e44dc0f
+    status: ok
+  - command: summary night
+    tool_run_id: e3b744c60d5d45198e0318731060cacb
+    status: ok
+  - command: indicators day
+    tool_run_id: 7836c80ca2ae47a083b73db59660d05a
+    status: ok
+  - command: indicators night
+    tool_run_id: 1431e827692c4c31a3b0a80bb9ed4a89
+    status: ok
+result:
+  regime: High Volatility
+  directional_bias: 中性／震盪
+  confidence: 0.78
+  data_cutoff: 2026-07-23
+downstream_status: 未啟動；等待基金經理決定下一階段

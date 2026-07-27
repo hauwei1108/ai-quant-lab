@@ -1,0 +1,108 @@
+impact_scan_schema_version: 1
+decision_id: memory-agent-1.0.0-20260725
+scanned_at: 2026-07-25T23:20:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 建立只負責可驗證組織記憶索引、召回、待驗證教訓與完整性檢查的Memory Agent
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立Memory治理規則並加入Rules閱讀順序
+  - 建立Memory Agent定義及更新Agent Team說明
+  - 建立Memory Agent專屬Skill並更新總控Skill
+  - 建立Memory Tool CLI契約、實作、launcher及測試
+  - 在Tool Registry登錄Memory Tool
+  - 建立workspace/memory結構說明與Memory Lesson模板
+  - 建立Memory日常Workflow
+  - 更新盤前Workflow加入事前召回
+  - 更新盤後Workflow加入週期保存與待驗證教訓
+  - 更新自主研究Workflow加入歷史研究記憶召回
+  - 建立Model Routing Policy 1.1.0及更新Selector雜湊
+  - 核對既有Automation模型、Prompt、Policy路徑與排程
+  - 更新根目錄AGENTS及README可見介面
+  - 建立Handoff與平台Report
+  - 執行全平台測試、Memory CLI smoke test與Repository Audit
+no_update_rationale: Investment Mandate、Risk Policy、活動Paper Context、Strategy State、Protocol、Broker權限、Live Gate、資本及風險限額均不因Memory Agent增加而改變
+immutable_artifacts_to_supersede:
+  - rules/model-routing-policy-1.0.0.yaml
+tool_gaps: []
+verification:
+  model_policy:
+    path: rules/model-routing-policy-1.1.0.yaml
+    sha256: d9d24a0c169c52a47f07414a28c96f7621af75a7949afe700f55694852cea31e
+    selector_match: true
+  automations:
+    ai-quant-lab:
+      memory_enabled: true
+      model: gpt-5.6-sol
+      reasoning_effort: high
+      schedule_unchanged: true
+    ai-quant-lab-2:
+      memory_enabled: true
+      model: gpt-5.6-sol
+      reasoning_effort: high
+      schedule_unchanged: true
+    tmf-carry:
+      memory_enabled: true
+      model: gpt-5.6-sol
+      reasoning_effort: xhigh
+      schedule_unchanged: true
+  tests:
+    - Market 19項通過
+    - Strategy 18項通過
+    - Backtest 52項通過
+    - Portfolio 8項通過
+    - Risk 25項通過
+    - Broker 43項通過
+    - Report 17項通過
+    - Memory 6項通過
+    - 全平台188項通過
+  audit:
+    command: report audit --cycle 2026-07-25
+    status: passed_with_4_legacy_gaps
+    checks: 1035
+    new_failures: 0
+    artifact: reports/audit/2026-07-25/audit-62e6aa642421.json
+    sha256: fbbe8eb780339de35c0ae6f89c79ebd5e092cc0b1984fab7de3737b7ef1b3be8
+  operational_memory_verification:
+    index:
+      artifact: workspace/memory/indexes/2026-07-25/memory-index-49bf0370b50c6621eb39.json
+      sha256: 212ab6385f8615f45194e847872510fb30e8322c05775ee35b8a266c25fe55f2
+      source_count: 363
+      unknown_time_excluded: 129
+      after_cutoff_excluded: 12
+    recall:
+      artifact: workspace/memory/recalls/2026-07-25/memory-recall-78ac6be8477e63f254d0.json
+      sha256: e402f3bdeede215cecd976ff99384a268af3cb98e0980395418d022a7a34b7b5
+      result_count: 2
+      authority_effect: none
+    memory_audit:
+      checks: 6
+      new_failures: 0
+  hashes_recalculated:
+    - rules/model-routing-policy-1.1.0.yaml=d9d24a0c169c52a47f07414a28c96f7621af75a7949afe700f55694852cea31e
+    - rules/active-model-routing-policy.yaml已選取並匹配Policy 1.1.0
+rescan:
+  completed_at: 2026-07-25T23:34:30+08:00
+  newly_discovered_items:
+    - 接收Recall的Market、Research、Portfolio、Validation與Review角色及專屬Skill需明載Memory非權威邊界
+    - 一般Strategy Pipeline與每日Research Workflow也需加入事前Recall，避免只有Automation流程受保護
+    - 盤後必須在Memory產物完成後再執行Memory Audit與Repository Audit
+  resolved_items:
+    - 已更新五個接收Agent與五個專屬Skill
+    - 已更新一般Strategy Pipeline、每日Research及Experimental Paper Workflow
+    - 已修正盤後順序並同步tmf-carry Automation
+    - 已再次執行188項測試與Repository Audit
+  unresolved_items: 0
+impact_scan_status: completed

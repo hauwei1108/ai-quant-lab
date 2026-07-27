@@ -1,0 +1,34 @@
+alignment_schema_version: 1
+task_id: <task_id>
+as_of: <YYYY-MM-DD>
+mode: <與Context一致>
+purpose: research_rehearsal
+owner: Portfolio Agent
+market_regimes:
+  - product: TMF
+    artifact: <Market Agent Regime Artifact路徑>
+    sha256: <SHA-256>
+signals:
+  - signal_product: TMF
+    artifact: <Signal Artifact路徑>
+    sha256: <SHA-256>
+allocations:
+  - signal_id: <signal_id>
+    disposition: cash
+    capital_weight: 0
+    planned_risk_budget_twd: 0
+    target_contracts: 0
+    reason_codes: [<Agent理由代碼>]
+conflict_resolution:
+  detected: true
+  result: cash
+  selected_signal_id:
+  rationale: <Agent判斷>
+notes:
+  - 本檔是Portfolio Agent決策，不是Tool自動選擇。
+  - research_rehearsal不得建立Risk Proposal或委託。
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/impact-scan-id.yaml
+  sha256: <SHA-256>
+  updates_required: []
+  unresolved_items: 0

@@ -1,0 +1,20 @@
+task_id: platform-market-regime-evidence-2026-07-24
+objective: 補齊 Market Agent 依 Regime Specification 1.0.0 每日判斷所需的確定性指標
+requested_at: 2026-07-24T17:47:00+08:00
+market: 台灣期貨
+mode: platform
+status: completed
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 新增 SMA120、60 日報酬與排除當日的 252 日波動分位
+    - 更新 Market CLI 契約、測試與 Registry
+  prohibited_actions:
+    - 由 Market CLI 決定 Regime
+    - 修改 Regime Specification 或交易
+outputs:
+  implementation: tools/market/bin/market.py
+  tests: tools/market/tests/test_market_cli.py
+  tool_gap: workspace/tool-gaps/2026-07-24-market-regime-evidence-inputs.md

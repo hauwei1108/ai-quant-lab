@@ -1,0 +1,75 @@
+assessment_schema_version: 2
+assessment_id: live-readiness-策略-版本-日期時間
+created_at: 含時區時間
+owner:
+  - Validation Agent
+  - Portfolio Agent
+strategy_id: 策略ID
+strategy_version: 版本
+paper_context:
+  path: 版本化Experimental Paper Context路徑
+  sha256: 64字元SHA-256
+protocol:
+  path: 版本化Experimental Paper Protocol路徑
+  sha256: 64字元SHA-256
+paper_evidence_cutoff: YYYY-MM-DD
+fixed_minimum_calendar_days: null
+fixed_minimum_round_trips: null
+domains:
+  strategy_edge_and_regime_fit:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: 不以單一盈虧或固定交易數決定
+  paper_execution_quality:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: 成交、滑價、未成交與停損模型是否符合預期
+  realized_and_unrealized_risk_behavior:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: 實際Paper風險是否在Agent操作目標與硬上限內
+  reconciliation_and_operational_reliability:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: Snapshot、Event Chain及每日對帳是否完整
+  notification_and_incident_handling:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: 異常是否能被偵測、留存並可靠通知
+  account_fit_and_margin_buffer:
+    conclusion: sufficient|insufficient|uncertain
+    evidence:
+      - path: Repository內不可變證據路徑
+        sha256: 64字元SHA-256
+    rationale: 20萬元帳戶、一口契約、最新保證金與費用是否匹配
+integrity_blockers: []
+uncertainties: []
+agent_decision: insufficient_evidence|continue_paper|recommend_first_live
+decision_rationale: Agent綜合證據判斷，不以固定日數或固定筆數機械決定
+proposed_first_live_constraints:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  live_capital_twd: 待人類批准
+  rollback_conditions: []
+human_approval:
+  required: true
+  status: not_requested|pending|approved|rejected
+tool_verification:
+  deterministic_cli_available: true
+  command: report live-readiness
+  note: 只有Report Tool輸出的verified結果可供strategy recommend-live使用
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/impact-scan-id.yaml
+  sha256: 64字元SHA-256
+  updates_required: []
+  unresolved_items: 0

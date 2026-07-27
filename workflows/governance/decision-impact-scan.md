@@ -1,0 +1,34 @@
+# 決策影響掃描 Workflow
+
+## 觸發條件
+
+任何人類或 Agent 決定、Decision 更新、政策／Context／策略／風控／資金／商品／Tool／Workflow／Automation／通知變更，以及例行 Market、Portfolio、Validation、Execution、Review決定。
+
+## 步驟
+
+1. 記錄決定ID、觸發來源、時間、決定內容及是否增加風險或權限。
+2. 讀取 `rules/decision-change-control.md`，使用 `workspace/templates/decision-impact-scan.yaml`逐項掃描。
+3. 使用Repository搜尋及現有CLI證據，列出直接、間接與無影響項目；不得只搜尋同名文字。
+4. 對每個受影響項目指定處置：更新、新版本、重新計算SHA-256、更新Automation、增加測試、建立Tool Gap或明確不需修改。
+5. 完成允許範圍內的同步。不可變Artifact一律建立新版本，不覆寫歷史。
+6. 執行相關測試、YAML／JSON驗證與`report audit`。
+7. 重新從第2步掃描一次。若發現新項目，回到第4步，直到`unresolved_items: 0`。
+8. 將掃描結果寫入Decision、Handoff或該例行決策Artifact，並回報同步項目、未處理缺口與下一步。
+
+## 例行決定
+
+Market Regime、cash、下單、拒絕、停損、Validation及Live Readiness都屬決定。通常不需要修改平台，但Artifact仍須記錄：
+
+- 已掃描的Context、Policy、Strategy、持倉與Workflow。
+- `updates_required: []`或具體更新清單。
+- 是否產生新風險、權限、雜湊或排程影響。
+- 第二次掃描結果。
+
+## 停止條件
+
+- 受影響項目無法確定。
+- 必要CLI、測試或Automation更新能力缺失。
+- 新舊Context、Policy、Protocol或SHA-256不一致。
+- 第二次掃描仍有未處理項目。
+
+遇到停止條件，Decision只能維持`pending`、`approved_pending_propagation`或`blocked`；不得開始新風險。

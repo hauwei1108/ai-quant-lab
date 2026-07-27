@@ -1,0 +1,42 @@
+impact_scan_schema_version: 1
+decision_id: tmf-intraday-no-exposure-20260727-135157
+scanned_at: 2026-07-27T13:54:45+08:00
+owner: Market、Risk、Execution Agent 團隊
+trigger: 異常通知與交接同步後的第二次固定點重掃
+decision_summary: 維持零曝險及停止新增風險；Automation Tool 狀態查詢逾時已以不可變 Outbox、Connector 回執、Run 與 Handoff 完整記錄，未變更任何風險、策略、Context、Policy、Tool 或排程。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 所有必要通知與稽核產物均已建立；Automation 狀態仍未知僅作為營運限制，並未產生未同步的變更或新增風險。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  prior_final_rescan:
+    path: workspace/decision-impact-scans/tmf-intraday-no-exposure-20260727-135157-final-rescan.yaml
+    unresolved_items: 0
+  audit:
+    run_id: f0cb9d17a04b4ca5b97d58defce57c00
+    artifact: reports/audit/2026-07-27/audit-09054fecce25.json
+    sha256: b55ed3386c6d40b7c02587b3144355b37d66c0e9bf17d8ab93b9d27b5b94d581
+    passed: true
+    blocking_failures: 0
+  no_exposure:
+    submitted_execution_count: 0
+    open_paper_position_count: 0
+  automation_status: unknown_after_codex_automation_tool_timeout
+rescan:
+  completed_at: 2026-07-27T13:54:45+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

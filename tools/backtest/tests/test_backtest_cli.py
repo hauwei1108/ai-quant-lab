@@ -1,0 +1,2709 @@
+import importlib.util
+import json
+import math
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+import yaml
+
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "backtest.py"
+SPEC = importlib.util.spec_from_file_location("backtest_cli_under_test", MODULE_PATH)
+BACKTEST = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(BACKTEST)
+
+
+class RegimeTests(unittest.TestCase):
+    def setUp(self):
+        self.spec = {
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 120,
+                    "return_lookback": 60,
+                    "bull": {"minimum_return": 0.05},
+                    "bear": {"maximum_return": -0.05},
+                },
+                "volatility": {
+                    "realized_window": 20,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 252,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            }
+        }
+        self.eligibility = {
+            "applicable": [
+                {
+                    "direction": "Bull",
+                    "volatility": ["Normal", "High"],
+                    "allowed_position": "long",
+                },
+                {
+                    "direction": "Bear",
+                    "volatility": ["Normal", "High"],
+                    "allowed_position": "short",
+                },
+            ]
+        }
+
+    def test_historical_tag_does_not_use_future_price(self):
+        series = [
+            {
+                "date": f"2020-01-{(index % 28) + 1:02d}",
+                "contract": "202001",
+                "close": 1000 + index * 2 + (index % 7) * 3,
+                "volume": 100,
+            }
+            for index in range(420)
+        ]
+        original = BACKTEST.tag_regimes(series, self.spec)
+        changed = [dict(row) for row in series]
+        changed[-1]["close"] *= 3
+        recalculated = BACKTEST.tag_regimes(changed, self.spec)
+        self.assertEqual(original[350], recalculated[350])
+
+    def test_regime_gate_requires_direction_and_signal_agreement(self):
+        long_position = BACKTEST.regime_position(
+            1,
+            {"direction": "Bull", "volatility": "High"},
+            self.eligibility,
+        )
+        conflict = BACKTEST.regime_position(
+            -1,
+            {"direction": "Bull", "volatility": "High"},
+            self.eligibility,
+        )
+        prohibited = BACKTEST.regime_position(
+            1,
+            {"direction": "Sideway", "volatility": "Normal"},
+            self.eligibility,
+        )
+        self.assertEqual(long_position, (1, True, "regime_and_signal_match"))
+        self.assertEqual(conflict, (0, True, "signal_conflicts_with_regime"))
+        self.assertEqual(prohibited, (0, False, "regime_not_applicable"))
+
+    def test_validation_run_lookup_isolated_by_strategy_version(self):
+        original_root = BACKTEST.RUN_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            config = temp / "config.yaml"
+            config.write_text("name: test\n", encoding="utf-8")
+            digest = BACKTEST.file_hash(config)
+            BACKTEST.RUN_ROOT = temp
+            for version in ("0.1.0", "0.2.0"):
+                artifact = {
+                    "strategy_id": "tx-trend-following",
+                    "strategy_version": version,
+                    "evidence": [{"type": "config", "sha256": digest}],
+                }
+                (temp / f"bt-{version}.json").write_text(
+                    json.dumps(artifact),
+                    encoding="utf-8",
+                )
+            run, _ = BACKTEST.find_run_for_config(
+                str(config),
+                "tx-trend-following",
+                "0.2.0",
+            )
+            self.assertEqual(run["strategy_version"], "0.2.0")
+        BACKTEST.RUN_ROOT = original_root
+
+    def test_autonomous_strategy_can_reuse_registered_engine_without_reusing_id(self):
+        self.assertEqual(
+            BACKTEST.strategy_engine_id(
+                {"engine_id": "tx-directional-carry"},
+                "tx-autonomous-carry",
+            ),
+            "tx-directional-carry",
+        )
+
+
+class MeanReversionTests(unittest.TestCase):
+    def setUp(self):
+        self.decision_args = {
+            "entry_z": 1.5,
+            "exit_z": 0.25,
+            "stop_z": 3.0,
+            "max_holding_days": 10,
+        }
+
+    def test_stateful_entry_and_exit_reasons(self):
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                0, 0, -1.5, True, **self.decision_args
+            ),
+            (1, "long_entry"),
+        )
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                1, 3, 0.2, True, **self.decision_args
+            ),
+            (0, "mean_exit"),
+        )
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                -1, 3, 3.1, True, **self.decision_args
+            ),
+            (0, "stop_exit"),
+        )
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                1, 10, -1.0, True, **self.decision_args
+            ),
+            (0, "max_holding_exit"),
+        )
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                -1, 2, 1.0, False, **self.decision_args
+            ),
+            (0, "regime_exit"),
+        )
+        self.assertEqual(
+            BACKTEST.mean_reversion_decision(
+                0, 0, -3.1, True, **self.decision_args
+            ),
+            (0, "stop_boundary_cash"),
+        )
+
+    def test_open_position_cannot_reverse_in_same_period(self):
+        position, reason = BACKTEST.mean_reversion_decision(
+            1,
+            2,
+            2.0,
+            True,
+            **self.decision_args,
+        )
+        self.assertEqual(position, 1)
+        self.assertEqual(reason, "hold")
+
+    def test_rolling_statistics_do_not_use_future_value(self):
+        values = [100 + math.sin(index) for index in range(30)]
+        original_mean = BACKTEST.moving_average(values, 20, 15)
+        original_deviation = BACKTEST.rolling_standard_deviation(values, 20, 15)
+        values[-1] = 9999
+        self.assertEqual(original_mean, BACKTEST.moving_average(values, 20, 15))
+        self.assertEqual(
+            original_deviation,
+            BACKTEST.rolling_standard_deviation(values, 20, 15),
+        )
+
+    def test_engine_outputs_round_trips_and_zero_forbidden_exposure(self):
+        pattern = [100, 100, 100, 100, 95, 100, 100, 100, 105, 100]
+        start = date(2020, 1, 1)
+        series = [
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "contract": "202001",
+                "close": float(pattern[index % len(pattern)]),
+                "volume": 100,
+            }
+            for index in range(180)
+        ]
+        config = {
+            "lookback": 15,
+            "entry_z": 1.5,
+            "exit_z": 0.25,
+            "stop_z": 3.0,
+            "max_holding_days": 5,
+            "comparison_warmup": 15,
+            "cost_points_per_side": 2,
+            "point_value_twd": 200,
+            "annualization_periods": 252,
+            "evaluation_start_date": series[14]["date"],
+            "evaluation_end_date": series[-1]["date"],
+        }
+        strategy = {
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Low", "Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ]
+            },
+            "parameter_space": {
+                "lookback": [15, 20, 30],
+                "entry_z": [1.25, 1.5, 2.0],
+                "exit_z": [0, 0.25, 0.5],
+                "stop_z": [2.5, 3.0],
+                "max_holding_days": [5, 10, 15],
+            },
+        }
+        original_tagger = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = lambda rows, _: [
+            {
+                "date": row["date"],
+                "direction": "Sideway",
+                "volatility": "Normal",
+                "evidence": {},
+            }
+            for row in rows
+        ]
+        try:
+            result = BACKTEST.run_mean_reversion(
+                series,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original_tagger
+        metrics = result["metrics"]
+        self.assertGreater(metrics["long_round_trips"], 0)
+        self.assertGreater(metrics["short_round_trips"], 0)
+        self.assertEqual(
+            metrics["round_trips"],
+            metrics["long_round_trips"] + metrics["short_round_trips"],
+        )
+        self.assertEqual(metrics["forbidden_regime_exposure_ratio"], 0)
+        self.assertEqual(metrics["uncertain_regime_exposure_ratio"], 0)
+        self.assertTrue(
+            all(item["holding_periods"] <= 5 for item in result["round_trip_log"])
+        )
+        self.assertTrue(
+            all(
+                abs(item["to_position"] - item["from_position"]) <= 1
+                for item in result["trade_log"]
+            )
+        )
+
+    def test_rejects_parameters_outside_frozen_space(self):
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_parameter_space(
+                {"parameter_space": {"lookback": [15, 20, 30]}},
+                {"lookback": 21},
+            )
+        self.assertEqual(context.exception.error_code, "parameter_outside_frozen_space")
+
+    def test_validation_configs_cover_frozen_plan(self):
+        plan, _, _ = BACKTEST.load_yaml(
+            str(
+                BACKTEST.ROOT
+                / "workspace"
+                / "validation"
+                / "plans"
+                / "tx-sideway-mean-reversion-0.2.0.yaml"
+            ),
+            "Validation Plan",
+        )
+        strategy, _, _ = BACKTEST.load_strategy(
+            "tx-sideway-mean-reversion",
+            "0.2.0",
+        )
+        groups = plan["evidence_configs"]
+        self.assertEqual(len(groups["walk_forward"]), 4)
+        self.assertEqual(len(groups["parameter_stability"]), 3)
+        self.assertEqual(len(groups["cost_stress"]), 3)
+        unique_configs = {
+            config_path
+            for config_paths in groups.values()
+            for config_path in config_paths
+        }
+        self.assertEqual(len(unique_configs), 9)
+        for config_path in unique_configs:
+            config, _, _ = BACKTEST.load_yaml(
+                str(BACKTEST.ROOT / config_path),
+                "Backtest Config",
+            )
+            BACKTEST.validate_parameter_space(
+                strategy,
+                {
+                    "lookback": config["lookback"],
+                    "entry_z": config["entry_z"],
+                    "exit_z": config["exit_z"],
+                    "stop_z": config["stop_z"],
+                    "max_holding_days": config["max_holding_days"],
+                },
+            )
+
+
+class ConfirmedReversionTests(unittest.TestCase):
+    def setUp(self):
+        self.transition_args = {
+            "minimum_regime_days": 3,
+            "arm_z": 2.0,
+            "confirmation_z": 1.25,
+            "exit_z": 0.25,
+            "stop_z": 3.0,
+            "arm_expiry_days": 5,
+            "max_holding_days": 10,
+        }
+
+    def transition(
+        self,
+        previous_position=0,
+        holding_periods=0,
+        armed_direction=0,
+        armed_age=0,
+        z_score=0.0,
+        regime_applicable=True,
+        regime_streak=3,
+    ):
+        return BACKTEST.confirmed_reversion_transition(
+            previous_position,
+            holding_periods,
+            armed_direction,
+            armed_age,
+            z_score,
+            regime_applicable,
+            regime_streak,
+            **self.transition_args,
+        )
+
+    def test_requires_regime_persistence_before_arming(self):
+        self.assertEqual(
+            self.transition(z_score=-2.1, regime_streak=2),
+            (0, 0, 0, "cash"),
+        )
+        self.assertEqual(
+            self.transition(z_score=-2.1, regime_streak=3),
+            (0, 1, 0, "long_armed"),
+        )
+
+    def test_arming_and_confirmation_must_span_periods(self):
+        armed = self.transition(z_score=-2.1)
+        self.assertEqual(armed, (0, 1, 0, "long_armed"))
+        waiting = self.transition(
+            armed_direction=armed[1],
+            armed_age=armed[2],
+            z_score=-1.5,
+        )
+        self.assertEqual(waiting, (0, 1, 1, "armed_wait"))
+        confirmed = self.transition(
+            armed_direction=waiting[1],
+            armed_age=waiting[2],
+            z_score=-1.0,
+        )
+        self.assertEqual(confirmed, (1, 0, 0, "long_confirmed_entry"))
+
+    def test_arm_cancellation_reasons_and_priority(self):
+        self.assertEqual(
+            self.transition(armed_direction=1, z_score=-1.0, regime_applicable=False),
+            (0, 0, 0, "regime_arm_cancel"),
+        )
+        self.assertEqual(
+            self.transition(armed_direction=1, z_score=-3.1),
+            (0, 0, 0, "stop_boundary_arm_cancel"),
+        )
+        self.assertEqual(
+            self.transition(armed_direction=1, armed_age=5, z_score=-1.0),
+            (0, 0, 0, "arm_expired"),
+        )
+        self.assertEqual(
+            self.transition(armed_direction=1, z_score=0.0),
+            (0, 0, 0, "mean_cross_arm_cancel"),
+        )
+
+    def test_exit_period_cannot_rearm_or_reverse(self):
+        self.assertEqual(
+            self.transition(
+                previous_position=1,
+                holding_periods=4,
+                z_score=0.0,
+            ),
+            (0, 0, 0, "mean_exit"),
+        )
+
+    def test_parameter_constraint_is_enforced(self):
+        BACKTEST.validate_confirmed_reversion_constraints(
+            exit_z=0.25,
+            confirmation_z=1.25,
+            arm_z=2.0,
+            stop_z=3.0,
+        )
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_confirmed_reversion_constraints(
+                exit_z=0.25,
+                confirmation_z=2.1,
+                arm_z=2.0,
+                stop_z=3.0,
+            )
+        self.assertEqual(context.exception.error_code, "parameter_constraint_failed")
+
+    def test_candidate_must_declare_frozen_constraint(self):
+        BACKTEST.validate_confirmed_reversion_declaration(
+            {
+                "parameter_constraints": [
+                    "exit_z < confirmation_z < arm_z < stop_z"
+                ]
+            }
+        )
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_confirmed_reversion_declaration({})
+        self.assertEqual(context.exception.error_code, "parameter_constraints_invalid")
+
+    def test_engine_records_arms_confirmations_cancellations_and_round_trips(self):
+        z_pattern = [
+            0.0,
+            0.0,
+            -2.1,
+            -1.5,
+            -1.0,
+            -0.1,
+            0.0,
+            2.1,
+            1.5,
+            1.0,
+            0.1,
+            -2.1,
+            -3.1,
+            0.0,
+        ]
+        z_scores = (z_pattern * 12) + [0.0]
+        start = date(2020, 1, 1)
+        series = [
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "contract": "202001",
+                "close": 100.0 + z_score,
+                "volume": 100,
+            }
+            for index, z_score in enumerate(z_scores)
+        ]
+        config = {
+            "lookback": 2,
+            "minimum_regime_days": 2,
+            "arm_z": 2.0,
+            "confirmation_z": 1.25,
+            "exit_z": 0.25,
+            "stop_z": 3.0,
+            "arm_expiry_days": 3,
+            "max_holding_days": 5,
+            "comparison_warmup": 2,
+            "cost_points_per_side": 0,
+            "point_value_twd": 200,
+            "annualization_periods": 252,
+            "evaluation_start_date": series[1]["date"],
+            "evaluation_end_date": series[-1]["date"],
+        }
+        strategy = {
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Low", "Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ]
+            },
+            "parameter_space": {
+                "lookback": [2],
+                "minimum_regime_days": [2],
+                "arm_z": [2.0],
+                "confirmation_z": [1.25],
+                "exit_z": [0.25],
+                "stop_z": [3.0],
+                "arm_expiry_days": [3],
+                "max_holding_days": [5],
+            },
+            "parameter_constraints": [
+                "exit_z < confirmation_z < arm_z < stop_z",
+                "armed state 必須至少跨一個期間才可確認進場",
+            ],
+            "data_reuse_policy": {"historical_data_through": "2019-12-31"},
+        }
+        original_tagger = BACKTEST.tag_regimes
+        original_mean = BACKTEST.moving_average
+        original_deviation = BACKTEST.rolling_standard_deviation
+        BACKTEST.tag_regimes = lambda rows, _: [
+            {
+                "date": row["date"],
+                "direction": "Sideway",
+                "volatility": "Normal",
+                "evidence": {},
+            }
+            for row in rows
+        ]
+        BACKTEST.moving_average = lambda _values, _index, _window: 100.0
+        BACKTEST.rolling_standard_deviation = (
+            lambda _values, _index, _window: 1.0
+        )
+        try:
+            result = BACKTEST.run_confirmed_reversion(
+                series,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original_tagger
+            BACKTEST.moving_average = original_mean
+            BACKTEST.rolling_standard_deviation = original_deviation
+        metrics = result["metrics"]
+        self.assertGreater(metrics["long_arms"], 0)
+        self.assertGreater(metrics["short_arms"], 0)
+        self.assertGreater(metrics["long_round_trips"], 0)
+        self.assertGreater(metrics["short_round_trips"], 0)
+        self.assertEqual(metrics["confirmed_entries"], metrics["round_trips"])
+        self.assertGreater(metrics["confirmation_rate"], 0)
+        self.assertLess(metrics["confirmation_rate"], 1)
+        self.assertGreater(
+            result["arm_cancellation_counts"]["stop_boundary_arm_cancel"],
+            0,
+        )
+        self.assertEqual(metrics["forbidden_regime_exposure_ratio"], 0)
+        self.assertEqual(metrics["uncertain_regime_exposure_ratio"], 0)
+        events = [item["event"] for item in result["state_log"]]
+        self.assertIn("long_armed", events)
+        self.assertIn("long_confirmed_entry", events)
+        self.assertIn("short_armed", events)
+        self.assertIn("short_confirmed_entry", events)
+        self.assertIn("stop_boundary_arm_cancel", events)
+        self.assertIsNotNone(result["data_reuse_evidence"])
+        self.assertTrue(any("完全未見資料" in item for item in result["warnings"]))
+        self.assertTrue(
+            all(
+                not (item["to_position"] and item["to_armed_direction"])
+                for item in result["state_log"]
+            )
+        )
+
+
+class HighVolatilityBreakoutTests(unittest.TestCase):
+    def setUp(self):
+        self.strategy = {
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["High"],
+                        "allowed_positions": ["long"],
+                    },
+                    {
+                        "direction": "Bear",
+                        "volatility": ["High"],
+                        "allowed_positions": ["short"],
+                    },
+                ]
+            },
+            "parameter_space": {
+                "entry_lookback": [3],
+                "exit_lookback": [1],
+                "atr_lookback": [2],
+                "atr_stop_multiple": [2.0],
+                "max_holding_days": [5],
+            },
+            "parameter_constraints": [
+                "exit_lookback < entry_lookback",
+                "ATR 與 Donchian 通道不得包含訊號日之後的資料",
+                "多單只允許 Bull × High，空單只允許 Bear × High",
+            ],
+            "data_reuse_policy": {"historical_data_through": "2019-12-31"},
+        }
+
+    def test_front_series_preserves_real_ohlc(self):
+        rows = [
+            {
+                "date": "2020-01-02",
+                "contract_date": "202001",
+                "trading_session": "position",
+                "open": 100,
+                "max": 112,
+                "min": 97,
+                "close": 108,
+                "volume": 200,
+            },
+            {
+                "date": "2020-01-02",
+                "contract_date": "202002",
+                "trading_session": "position",
+                "open": 101,
+                "max": 109,
+                "min": 99,
+                "close": 106,
+                "volume": 100,
+            },
+        ]
+        series = BACKTEST.front_series(rows, "day")
+        self.assertEqual(len(series), 1)
+        self.assertEqual(series[0]["contract"], "202001")
+        self.assertEqual(
+            (
+                series[0]["open"],
+                series[0]["high"],
+                series[0]["low"],
+                series[0]["close"],
+            ),
+            (100.0, 112.0, 97.0, 108.0),
+        )
+
+    def test_donchian_channel_excludes_signal_and_future_days(self):
+        series = [
+            {"high": 10.0 + index, "low": 5.0 + index}
+            for index in range(7)
+        ]
+        original = BACKTEST.trailing_channel(series, 4, 3)
+        series[4]["high"] = 999.0
+        series[4]["low"] = -999.0
+        series[6]["high"] = 2000.0
+        self.assertEqual(original, BACKTEST.trailing_channel(series, 4, 3))
+        self.assertEqual(original, (13.0, 6.0))
+
+    def test_atr_does_not_use_future_observation(self):
+        series = [
+            {
+                "close": 100.0 + index,
+                "high": 102.0 + index,
+                "low": 98.0 + index,
+            }
+            for index in range(8)
+        ]
+        original = BACKTEST.average_true_range(series, 5, 3)
+        series[7]["high"] = 9999.0
+        series[7]["low"] = -9999.0
+        self.assertEqual(original, BACKTEST.average_true_range(series, 5, 3))
+
+    def test_state_machine_respects_entry_direction_and_exit_priority(self):
+        long_entry = BACKTEST.breakout_transition(
+            0,
+            0,
+            110,
+            105,
+            90,
+            104,
+            95,
+            3,
+            1,
+            None,
+            atr_stop_multiple=2.0,
+            max_holding_days=5,
+        )
+        self.assertEqual(long_entry, (1, 110, "long_breakout_entry"))
+        long_exit = BACKTEST.breakout_transition(
+            1,
+            2,
+            99,
+            120,
+            80,
+            115,
+            100,
+            3,
+            -1,
+            112,
+            atr_stop_multiple=2.0,
+            max_holding_days=5,
+        )
+        self.assertEqual(long_exit, (0, None, "exit_channel"))
+        short_entry = BACKTEST.breakout_transition(
+            0,
+            0,
+            85,
+            110,
+            90,
+            105,
+            95,
+            3,
+            -1,
+            None,
+            atr_stop_multiple=2.0,
+            max_holding_days=5,
+        )
+        self.assertEqual(short_entry, (-1, 85, "short_breakout_entry"))
+        conflict = BACKTEST.breakout_transition(
+            0,
+            0,
+            110,
+            105,
+            90,
+            104,
+            95,
+            3,
+            -1,
+            None,
+            atr_stop_multiple=2.0,
+            max_holding_days=5,
+        )
+        self.assertEqual(conflict, (0, None, "cash"))
+
+    def test_engine_records_long_short_round_trips_and_zero_forbidden_exposure(self):
+        start = date(2020, 1, 1)
+        closes = [
+            100,
+            100,
+            100,
+            110,
+            112,
+            107,
+            105,
+            100,
+            90,
+            88,
+            93,
+            95,
+            100,
+            100,
+            100,
+            100,
+        ]
+        series = [
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "contract": "202001",
+                "open": float(close),
+                "high": float(close + 2),
+                "low": float(close - 2),
+                "close": float(close),
+                "volume": 100,
+            }
+            for index, close in enumerate(closes)
+        ]
+        config = {
+            "entry_lookback": 3,
+            "exit_lookback": 1,
+            "atr_lookback": 2,
+            "atr_stop_multiple": 2.0,
+            "max_holding_days": 5,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 0,
+            "point_value_twd": 200,
+            "annualization_periods": 252,
+            "evaluation_start_date": series[3]["date"],
+            "evaluation_end_date": series[-1]["date"],
+        }
+        original_tagger = BACKTEST.tag_regimes
+        original_channel = BACKTEST.trailing_channel
+        original_atr = BACKTEST.average_true_range
+
+        def fake_tags(rows, _):
+            result = []
+            for index, row in enumerate(rows):
+                if 3 <= index <= 6:
+                    direction, volatility = "Bull", "High"
+                elif 8 <= index <= 11:
+                    direction, volatility = "Bear", "High"
+                else:
+                    direction, volatility = "Sideway", "Normal"
+                result.append(
+                    {
+                        "date": row["date"],
+                        "direction": direction,
+                        "volatility": volatility,
+                        "evidence": {},
+                    }
+                )
+            return result
+
+        def fake_channel(_rows, index, window):
+            if window == 3:
+                if index == 3:
+                    return 105.0, 90.0
+                if index == 8:
+                    return 110.0, 95.0
+                return 200.0, 0.0
+            if index == 5:
+                return 120.0, 108.0
+            if index == 10:
+                return 92.0, 80.0
+            return 200.0, 0.0
+
+        BACKTEST.tag_regimes = fake_tags
+        BACKTEST.trailing_channel = fake_channel
+        BACKTEST.average_true_range = lambda _rows, _index, _window: 2.0
+        try:
+            result = BACKTEST.run_high_volatility_breakout(
+                series,
+                config,
+                self.strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original_tagger
+            BACKTEST.trailing_channel = original_channel
+            BACKTEST.average_true_range = original_atr
+        metrics = result["metrics"]
+        self.assertEqual(metrics["long_round_trips"], 1)
+        self.assertEqual(metrics["short_round_trips"], 1)
+        self.assertEqual(metrics["round_trips"], 2)
+        self.assertEqual(metrics["forbidden_regime_exposure_ratio"], 0)
+        self.assertEqual(metrics["uncertain_regime_exposure_ratio"], 0)
+        self.assertEqual(result["exit_reason_counts"]["exit_channel"], 2)
+        self.assertFalse(result["ohlc_evidence"]["entry_channel_includes_signal_day"])
+        self.assertTrue(
+            all(
+                abs(item["to_position"] - item["from_position"]) <= 1
+                for item in result["trade_log"]
+            )
+        )
+
+    def test_rejects_missing_ohlc(self):
+        series = [
+            {
+                "date": (date(2020, 1, 1) + timedelta(days=index)).isoformat(),
+                "contract": "202001",
+                "open": 100.0,
+                "high": None,
+                "low": 99.0,
+                "close": 100.0,
+                "volume": 100,
+            }
+            for index in range(10)
+        ]
+        config = {
+            "entry_lookback": 3,
+            "exit_lookback": 1,
+            "atr_lookback": 2,
+            "atr_stop_multiple": 2.0,
+            "max_holding_days": 5,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 0,
+            "point_value_twd": 200,
+            "annualization_periods": 252,
+        }
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.run_high_volatility_breakout(
+                series,
+                config,
+                self.strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        self.assertEqual(context.exception.error_code, "ohlc_data_missing")
+
+
+class TermStructureCarryTests(unittest.TestCase):
+    def setUp(self):
+        allowed = ["long_calendar_spread", "short_calendar_spread"]
+        self.strategy = {
+            "strategy_role": "return_seeking",
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": direction,
+                        "volatility": ["Low", "Normal", "High"],
+                        "allowed_positions": allowed,
+                    }
+                    for direction in ("Bull", "Bear", "Sideway")
+                ]
+            },
+            "parameters": {
+                "minimum_reference_observations": 3,
+                "maximum_next_to_near_volume_ratio": 1.0,
+            },
+            "parameter_space": {
+                "reference_observations": [5],
+                "lower_entry_percentile": [0.1],
+                "upper_entry_percentile": [0.9],
+                "lower_exit_percentile": [0.3],
+                "upper_exit_percentile": [0.7],
+                "minimum_next_to_near_volume_ratio": [0.01],
+                "max_holding_days": [10],
+            },
+            "parameter_constraints": [
+                "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+                "lower_entry_percentile + upper_entry_percentile = 1",
+                "lower_exit_percentile + upper_exit_percentile = 1",
+                "minimum_reference_observations <= reference_observations",
+                "所有滾動分位只使用訊號日前合格觀察",
+                "每個 Calendar Spread 固定一比一兩腿，不建立單邊裸露部位",
+            ],
+            "data_reuse_policy": {"historical_data_through": "2019-12-31"},
+        }
+        self.config = {
+            "reference_observations": 5,
+            "lower_entry_percentile": 0.1,
+            "upper_entry_percentile": 0.9,
+            "lower_exit_percentile": 0.3,
+            "upper_exit_percentile": 0.7,
+            "minimum_next_to_near_volume_ratio": 0.01,
+            "max_holding_days": 10,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 200,
+        }
+
+    def make_curve_series(self):
+        start = date(2020, 1, 1)
+        slopes = [-0.01, -0.005, 0.0, 0.005, 0.0, -0.02, 0.0, 0.02, 0.0, 0.0]
+        result = []
+        for index, slope in enumerate(slopes):
+            near = 1000.0
+            next_price = near * (1 + slope)
+            result.append(
+                {
+                    "date": (start + timedelta(days=index)).isoformat(),
+                    "complete": True,
+                    "incomplete_reason": None,
+                    "pair": ("202001", "202002"),
+                    "near_contract": "202001",
+                    "next_contract": "202002",
+                    "near_settlement": near,
+                    "next_settlement": next_price,
+                    "near_volume": 1000.0,
+                    "next_volume": 100.0,
+                    "near_open_interest": 5000.0,
+                    "next_open_interest": 1000.0,
+                    "volume_ratio": 0.1,
+                    "monthly_slope": slope,
+                    "settlement_by_contract": {
+                        "202001": near,
+                        "202002": next_price,
+                    },
+                }
+            )
+        return result
+
+    def make_regime_series(self, curve_series):
+        return [
+            {
+                "date": item["date"],
+                "contract": "202001",
+                "close": 1000.0 + index,
+                "volume": 1000,
+            }
+            for index, item in enumerate(curve_series)
+        ]
+
+    def make_directional_strategy(self):
+        strategy = json.loads(json.dumps(self.strategy))
+        strategy["strategy_id"] = "tx-directional-carry"
+        for rule in strategy["regime_eligibility"]["applicable"]:
+            rule["allowed_positions"] = ["long", "short"]
+        strategy["parameter_constraints"].remove(
+            "每個 Calendar Spread 固定一比一兩腿，不建立單邊裸露部位"
+        )
+        strategy["parameter_constraints"].append(
+            "每日只能持有單一明確 near 契約，不以主力契約替換持有契約"
+        )
+        return strategy
+
+    def constant_tags(self, rows, _spec):
+        return [
+            {
+                "date": row["date"],
+                "direction": "Sideway",
+                "volatility": "Normal",
+                "evidence": {},
+            }
+            for row in rows
+        ]
+
+    def test_term_structure_series_excludes_spread_and_uses_adjacent_settlements(self):
+        rows = [
+            {
+                "date": "2020-01-10",
+                "contract_date": contract,
+                "trading_session": "position",
+                "close": price,
+                "settlement_price": price,
+                "volume": volume,
+                "open_interest": 1000,
+            }
+            for contract, price, volume in (
+                ("202001", 1000, 5000),
+                ("202002", 1010, 500),
+                ("202001/202002", 10, 10000),
+            )
+        ]
+
+        series = BACKTEST.term_structure_series(rows, "day")
+
+        self.assertEqual(len(series), 1)
+        self.assertTrue(series[0]["complete"])
+        self.assertEqual(series[0]["pair"], ("202001", "202002"))
+        self.assertAlmostEqual(series[0]["monthly_slope"], 0.01)
+
+    def test_transition_forces_cash_when_contract_pair_changes(self):
+        result = BACKTEST.term_structure_transition(
+            1,
+            2,
+            slope=-0.01,
+            lower_entry_boundary=-0.02,
+            upper_entry_boundary=0.02,
+            lower_exit_boundary=-0.005,
+            upper_exit_boundary=0.005,
+            curve_eligible=True,
+            regime_applicable=True,
+            pair_changed=True,
+            max_holding_days=10,
+        )
+        cooldown = BACKTEST.term_structure_transition(
+            0,
+            0,
+            slope=-0.03,
+            lower_entry_boundary=-0.02,
+            upper_entry_boundary=0.02,
+            lower_exit_boundary=-0.005,
+            upper_exit_boundary=0.005,
+            curve_eligible=True,
+            regime_applicable=True,
+            pair_changed=True,
+            max_holding_days=10,
+        )
+        self.assertEqual(result, (0, "contract_pair_change_exit"))
+        self.assertEqual(cooldown, (0, "contract_pair_change_cash"))
+
+    def test_product_spec_loader_verifies_declared_id_and_version(self):
+        original_root = BACKTEST.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec_path = root / "rules" / "tx.json"
+            spec_path.parent.mkdir(parents=True)
+            spec_path.write_text(
+                json.dumps(
+                    {
+                        "product_spec_id": "taifex-tx-monthly-contract",
+                        "version": "1.0.0",
+                        "product": "TX",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            BACKTEST.ROOT = root
+            try:
+                value, loaded_path, digest = BACKTEST.load_product_spec(
+                    {
+                        "product_spec": {
+                            "id": "taifex-tx-monthly-contract",
+                            "version": "1.0.0",
+                            "path": "rules/tx.json",
+                        }
+                    }
+                )
+                self.assertEqual(value["product"], "TX")
+                self.assertEqual(loaded_path, spec_path)
+                self.assertEqual(digest, BACKTEST.file_hash(spec_path))
+                with self.assertRaises(BACKTEST.CliError) as context:
+                    BACKTEST.load_product_spec(
+                        {
+                            "product_spec": {
+                                "id": "wrong-id",
+                                "version": "1.0.0",
+                                "path": "rules/tx.json",
+                            }
+                        }
+                    )
+                self.assertEqual(context.exception.error_code, "product_spec_mismatch")
+            finally:
+                BACKTEST.ROOT = original_root
+
+    def test_contract_calendar_uses_nominal_and_next_trading_day_adjustment(self):
+        series = [
+            {"date": value, "near_contract": contract}
+            for value, contract in (
+                ("2012-02-14", "201202"),
+                ("2012-02-15", "201202"),
+                ("2012-06-19", "201206"),
+                ("2012-06-21", "201206"),
+            )
+        ]
+        spec = {
+            "product_spec_id": "taifex-tx-monthly-contract",
+            "version": "1.0.0",
+            "product": "TX",
+        }
+
+        BACKTEST.apply_contract_expiry_calendar(series, spec)
+
+        self.assertEqual(series[0]["verified_last_trading_day"], "2012-02-15")
+        self.assertEqual(series[0]["trading_days_to_last_trading_day"], 1)
+        self.assertEqual(series[2]["nominal_last_trading_day"], "2012-06-20")
+        self.assertEqual(series[2]["verified_last_trading_day"], "2012-06-21")
+        self.assertEqual(
+            series[2]["expiry_calendar_status"],
+            "adjusted_to_next_local_trading_day",
+        )
+
+    def test_tmf_contract_calendar_uses_same_official_expiry_rule(self):
+        series = [
+            {"date": value, "near_contract": "202608"}
+            for value in ("2026-08-18", "2026-08-19")
+        ]
+        spec = {
+            "product_spec_id": "taifex-tmf-monthly-contract",
+            "version": "1.0.0",
+            "product": "TMF",
+        }
+
+        BACKTEST.apply_contract_expiry_calendar(series, spec)
+
+        self.assertEqual(series[0]["verified_last_trading_day"], "2026-08-19")
+        self.assertEqual(series[0]["trading_days_to_last_trading_day"], 1)
+
+    def test_schema_v4_alias_uses_directional_carry_constraints(self):
+        strategy = {
+            "strategy_id": "tmf-directional-carry",
+            "engine_id": "tx-directional-carry",
+            "strategy_role": "return_seeking",
+            "parameter_constraints": [
+                "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+                "lower_entry_percentile + upper_entry_percentile = 1",
+                "lower_exit_percentile + upper_exit_percentile = 1",
+                "所有滾動分位只使用訊號日前合格觀察",
+                "每日只能持有單一明確 near 契約，不以主力契約替換持有契約",
+                "minimum_trading_days_to_expiry >= 1",
+            ],
+            "product_spec": {"id": "taifex-tmf-monthly-contract"},
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": direction,
+                        "volatility": ["Low", "Normal", "High"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                    for direction in ("Bull", "Bear", "Sideway")
+                ]
+            },
+        }
+
+        BACKTEST.validate_term_structure_declaration(strategy)
+
+    def test_directional_regime_specialist_accepts_subset_and_filters_other_regimes(self):
+        strategy = {
+            "strategy_id": "tx-directional-carry",
+            "engine_id": "tx-directional-carry",
+            "strategy_role": "regime_specialist",
+            "parameter_constraints": [
+                "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+                "lower_entry_percentile + upper_entry_percentile = 1",
+                "lower_exit_percentile + upper_exit_percentile = 1",
+                "所有滾動分位只使用訊號日前合格觀察",
+                "每日只能持有單一明確 near 契約，不以主力契約替換持有契約",
+            ],
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["Normal", "High"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["Low", "uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+        }
+        BACKTEST.validate_term_structure_declaration(strategy)
+        self.assertTrue(
+            BACKTEST.term_structure_regime_applicable(
+                {"direction": "Bull", "volatility": "High"},
+                strategy["regime_eligibility"],
+                directional=True,
+            )
+        )
+        self.assertFalse(
+            BACKTEST.term_structure_regime_applicable(
+                {"direction": "Sideway", "volatility": "Low"},
+                strategy["regime_eligibility"],
+                directional=True,
+            )
+        )
+
+    def test_directional_regime_specialist_rejects_hedge_role(self):
+        strategy = self.make_directional_strategy()
+        strategy["strategy_role"] = "hedge"
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_term_structure_declaration(strategy)
+        self.assertEqual(context.exception.error_code, "strategy_role_invalid")
+
+    def make_prior_day_intraday_strategy(self):
+        return {
+            "strategy_id": "tmf-prior-day-carry-intraday",
+            "engine_id": "tx-prior-day-carry-intraday",
+            "strategy_role": "regime_specialist",
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {
+                "minimum_reference_observations": 3,
+                "maximum_next_to_near_volume_ratio": 1.0,
+            },
+            "parameter_space": {
+                "reference_observations": [5],
+                "lower_entry_percentile": [0.1],
+                "upper_entry_percentile": [0.9],
+                "minimum_next_to_near_volume_ratio": [0.01],
+                "minimum_trading_days_to_expiry": [1],
+            },
+            "parameter_constraints": [
+                "lower_entry_percentile < upper_entry_percentile",
+                "lower_entry_percentile + upper_entry_percentile = 1",
+                "minimum_reference_observations <= reference_observations",
+                "minimum_trading_days_to_expiry >= 1",
+                "所有滾動分位只使用訊號日前合格觀察",
+                "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+                "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+            ],
+            "data_reuse_policy": {"role": "exploratory_only"},
+        }
+
+    def make_prior_day_intraday_curve(self):
+        series = self.make_curve_series()
+        for index, item in enumerate(series):
+            item["open_by_contract"] = {"202001": 1000.0}
+            item["close_by_contract"] = {"202001": 1005.0 if index % 2 else 995.0}
+            item["verified_last_trading_day"] = "2020-02-20"
+            item["trading_days_to_last_trading_day"] = 20
+        return series
+
+    def test_prior_day_intraday_forces_zero_position_after_every_session(self):
+        curve = self.make_prior_day_intraday_curve()
+        regime = self.make_regime_series(curve)
+        config = {
+            "reference_observations": 5,
+            "lower_entry_percentile": 0.1,
+            "upper_entry_percentile": 0.9,
+            "minimum_next_to_near_volume_ratio": 0.01,
+            "minimum_trading_days_to_expiry": 1,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 10,
+        }
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_prior_day_carry_intraday(
+                curve,
+                regime,
+                config,
+                self.make_prior_day_intraday_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["overnight_exposure_observations"], 0)
+        self.assertTrue(
+            all(item["end_of_day_position"] == 0 for item in result["period_log"])
+        )
+        self.assertEqual(
+            result["intraday_integrity_evidence"]["position_after_day_close"],
+            0,
+        )
+
+    def test_prior_day_intraday_fails_when_active_contract_open_is_missing(self):
+        curve = self.make_prior_day_intraday_curve()
+        for item in curve:
+            item["open_by_contract"] = {}
+        regime = self.make_regime_series(curve)
+        config = {
+            "reference_observations": 5,
+            "lower_entry_percentile": 0.1,
+            "upper_entry_percentile": 0.9,
+            "minimum_next_to_near_volume_ratio": 0.01,
+            "minimum_trading_days_to_expiry": 1,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 10,
+        }
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.run_prior_day_carry_intraday(
+                    curve,
+                    regime,
+                    config,
+                    self.make_prior_day_intraday_strategy(),
+                    {"regime_spec_id": "test", "version": "1"},
+                    {
+                        "product_spec_id": "taifex-tmf-monthly-contract",
+                        "version": "1.0.0",
+                    },
+                )
+            self.assertEqual(
+                context.exception.error_code,
+                "intraday_contract_price_missing",
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+    def make_price_shock_strategy(self):
+        return {
+            "strategy_id": "tmf-price-shock-intraday-reversal",
+            "engine_id": "tx-prior-day-price-shock-intraday-reversal",
+            "strategy_role": "regime_specialist",
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {"minimum_reference_observations": 3},
+            "parameter_space": {
+                "reference_observations": [5],
+                "shock_percentile": [0.8],
+                "atr_lookback": [3],
+                "minimum_true_range_atr_ratio": [0.5],
+                "minimum_trading_days_to_expiry": [1],
+            },
+            "parameter_constraints": [
+                "0 < shock_percentile < 1",
+                "minimum_reference_observations <= reference_observations",
+                "atr_lookback >= 2",
+                "minimum_true_range_atr_ratio > 0",
+                "minimum_trading_days_to_expiry >= 1",
+                "衝擊分位與ATR只使用訊號日前合格觀察",
+                "正報酬衝擊映射次日日盤空單，負報酬衝擊映射次日日盤多單",
+                "執行日契約改變或到期不安全時維持現金",
+                "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+                "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+            ],
+            "data_reuse_policy": {"role": "prospective_required"},
+        }
+
+    def make_price_shock_curve(self):
+        curve = self.make_curve_series()
+        returns = [
+            0.001,
+            -0.001,
+            0.002,
+            -0.002,
+            0.001,
+            0.050,
+            -0.060,
+            0.001,
+            0.055,
+            -0.050,
+        ]
+        for index, item in enumerate(curve):
+            open_price = 1000.0
+            close_price = open_price * (1 + returns[index])
+            item["open_by_contract"] = {"202001": open_price}
+            item["high_by_contract"] = {
+                "202001": max(open_price, close_price) + 2
+            }
+            item["low_by_contract"] = {
+                "202001": min(open_price, close_price) - 2
+            }
+            item["close_by_contract"] = {"202001": close_price}
+            item["verified_last_trading_day"] = "2020-02-20"
+            item["trading_days_to_last_trading_day"] = 20
+        return curve
+
+    def price_shock_config(self):
+        return {
+            "reference_observations": 5,
+            "shock_percentile": 0.8,
+            "atr_lookback": 3,
+            "minimum_true_range_atr_ratio": 0.5,
+            "minimum_trading_days_to_expiry": 1,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 10,
+        }
+
+    def test_price_shock_signal_maps_positive_to_short_and_negative_to_long(self):
+        curve = self.make_price_shock_curve()
+        regime = self.make_regime_series(curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            positive = BACKTEST.evaluate_price_shock_intraday_signal(
+                curve[:6],
+                regime[:6],
+                self.price_shock_config(),
+                self.make_price_shock_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                date.fromisoformat(curve[5]["date"]),
+            )
+            negative = BACKTEST.evaluate_price_shock_intraday_signal(
+                curve[:7],
+                regime[:7],
+                self.price_shock_config(),
+                self.make_price_shock_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                date.fromisoformat(curve[6]["date"]),
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(positive["raw_signal"], "short")
+        self.assertEqual(positive["decision_reason"], "positive_shock_intraday_short_next_session")
+        self.assertEqual(negative["raw_signal"], "long")
+        self.assertEqual(negative["decision_reason"], "negative_shock_intraday_long_next_session")
+        self.assertFalse(positive["future_execution_prices_read"])
+
+    def test_price_shock_references_exclude_current_and_future_observations(self):
+        curve = self.make_price_shock_curve()
+        baseline = BACKTEST.build_price_shock_observations(
+            curve,
+            reference_observations=5,
+            minimum_reference_observations=3,
+            shock_percentile=0.8,
+            atr_lookback=3,
+            minimum_expiry_days=1,
+        )
+        changed = json.loads(json.dumps(curve))
+        changed[-1]["close_by_contract"]["202001"] = 5000.0
+        changed[-1]["high_by_contract"]["202001"] = 5100.0
+        recalculated = BACKTEST.build_price_shock_observations(
+            changed,
+            reference_observations=5,
+            minimum_reference_observations=3,
+            shock_percentile=0.8,
+            atr_lookback=3,
+            minimum_expiry_days=1,
+        )
+        self.assertEqual(
+            baseline[8]["shock_boundary"],
+            recalculated[8]["shock_boundary"],
+        )
+        self.assertEqual(baseline[8]["prior_atr"], recalculated[8]["prior_atr"])
+        self.assertNotEqual(
+            recalculated[-1]["absolute_intraday_return"],
+            baseline[-1]["absolute_intraday_return"],
+        )
+
+    def test_price_shock_run_is_eod_flat_and_charges_two_sides(self):
+        curve = self.make_price_shock_curve()
+        regime = self.make_regime_series(curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_intraday_reversal(
+                curve,
+                regime,
+                self.price_shock_config(),
+                self.make_price_shock_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(result["metrics"]["long_round_trips"], 0)
+        self.assertGreater(result["metrics"]["short_round_trips"], 0)
+        self.assertEqual(result["metrics"]["overnight_exposure_observations"], 0)
+        self.assertTrue(
+            all(item["end_of_day_position"] == 0 for item in result["period_log"])
+        )
+        self.assertTrue(
+            all(item["cost_points"] == 4 for item in result["period_log"] if item["position"])
+        )
+        self.assertFalse(
+            result["intraday_integrity_evidence"]["shock_reference_includes_current"]
+        )
+
+    def test_price_shock_forbidden_and_uncertain_regime_has_zero_exposure(self):
+        curve = self.make_price_shock_curve()
+        regime = self.make_regime_series(curve)
+
+        def uncertain_tags(rows, _spec):
+            return [
+                {
+                    "date": row["date"],
+                    "direction": "uncertain",
+                    "volatility": "uncertain",
+                    "evidence": {},
+                }
+                for row in rows
+            ]
+
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = uncertain_tags
+        try:
+            result = BACKTEST.run_price_shock_intraday_reversal(
+                curve,
+                regime,
+                self.price_shock_config(),
+                self.make_price_shock_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["forbidden_regime_exposure_ratio"], 0)
+        self.assertEqual(result["metrics"]["uncertain_regime_exposure_ratio"], 0)
+
+    def test_price_shock_contract_change_and_expiry_unsafe_stay_cash(self):
+        curve = self.make_price_shock_curve()
+        curve[6]["near_contract"] = "202002"
+        curve[9]["trading_days_to_last_trading_day"] = 1
+        regime = self.make_regime_series(curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_intraday_reversal(
+                curve,
+                regime,
+                self.price_shock_config(),
+                self.make_price_shock_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertIn(
+            "execution_contract_changed_cash",
+            {item["event"] for item in result["state_log"]},
+        )
+        self.assertIn(
+            "expiry_safety_cash",
+            {item["event"] for item in result["state_log"]},
+        )
+        self.assertTrue(
+            all(
+                item["held_contract"] in (None, "202001")
+                for item in result["period_log"]
+            )
+        )
+
+    def test_price_shock_missing_execution_open_is_integrity_failure(self):
+        curve = self.make_price_shock_curve()
+        curve[6]["open_by_contract"] = {}
+        regime = self.make_regime_series(curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.run_price_shock_intraday_reversal(
+                    curve,
+                    regime,
+                    self.price_shock_config(),
+                    self.make_price_shock_strategy(),
+                    {"regime_spec_id": "test", "version": "1"},
+                    {
+                        "product_spec_id": "taifex-tmf-monthly-contract",
+                        "version": "1.0.0",
+                    },
+                )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(
+            context.exception.error_code,
+            "intraday_contract_price_missing",
+        )
+
+    def test_product_alignment_rejects_wrong_point_value(self):
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_product_alignment(
+                {"market": {"product": "TMF"}},
+                {"product": "TMF", "point_value_twd": 10},
+                "TMF",
+                {"point_value_twd": 200},
+            )
+        self.assertEqual(context.exception.error_code, "point_value_mismatch")
+
+    def test_readiness_execution_profile_verifies_mapped_product_point_value(self):
+        original_root = BACKTEST.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec_path = root / "rules" / "tmf.json"
+            profile_path = root / "rules" / "profile.yaml"
+            spec_path.parent.mkdir(parents=True)
+            spec_path.write_text(
+                json.dumps(
+                    {
+                        "product_spec_id": "tmf-spec",
+                        "version": "1",
+                        "product": "TMF",
+                        "point_value_twd": 10,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            spec_hash = BACKTEST.file_hash(spec_path)
+            profile_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "execution_profile_id": "tx-to-tmf",
+                        "version": "1",
+                        "status": "validated_for_paper_planning",
+                        "signal_product": "TX",
+                        "execution_product": "TMF",
+                        "eligible_strategies": [
+                            {"strategy_id": "strategy-a", "version": "1"}
+                        ],
+                        "execution_product_spec": {
+                            "id": "tmf-spec",
+                            "version": "1",
+                            "path": "rules/tmf.json",
+                            "sha256": spec_hash,
+                        },
+                        "accounting": {"point_value_twd": 10},
+                    },
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            profile_hash = BACKTEST.file_hash(profile_path)
+            BACKTEST.ROOT = root
+            try:
+                values = BACKTEST.load_readiness_execution_profile(
+                    {
+                        "execution_instrument_model": {
+                            "profile": {
+                                "id": "tx-to-tmf",
+                                "version": "1",
+                                "path": "rules/profile.yaml",
+                                "sha256": profile_hash,
+                            }
+                        }
+                    },
+                    {
+                        "strategy_id": "strategy-a",
+                        "strategy_version": "1",
+                        "data_product": "TX",
+                    },
+                )
+            finally:
+                BACKTEST.ROOT = original_root
+        self.assertEqual(values[0]["execution_product"], "TMF")
+        self.assertEqual(values[3]["point_value_twd"], 10)
+
+    def test_official_future_calendar_verifies_scheduled_expiry_without_future_prices(self):
+        series = [
+            {
+                "date": "2026-07-24",
+                "near_contract": "202608",
+                "expiry_calendar_status": "future_unverified",
+            }
+        ]
+        calendar = {
+            "year": 2026,
+            "scheduled_non_trading_dates": ["2026-09-25"],
+            "extraordinary_non_trading_dates": [
+                {"date": "2026-07-10", "reason": "颱風休市"}
+            ],
+        }
+
+        BACKTEST.apply_official_future_expiry_calendar(series, calendar)
+
+        self.assertEqual(series[0]["verified_last_trading_day"], "2026-08-19")
+        self.assertEqual(series[0]["expiry_calendar_status"], "official_schedule_nominal")
+        self.assertEqual(series[0]["trading_days_to_last_trading_day"], 18)
+
+    def test_transition_prioritizes_expiry_safety_exit_and_cash(self):
+        common = {
+            "slope": -0.03,
+            "lower_entry_boundary": -0.02,
+            "upper_entry_boundary": 0.02,
+            "lower_exit_boundary": -0.005,
+            "upper_exit_boundary": 0.005,
+            "curve_eligible": False,
+            "regime_applicable": True,
+            "pair_changed": True,
+            "max_holding_days": 10,
+            "expiry_safe": False,
+        }
+        self.assertEqual(
+            BACKTEST.term_structure_transition(1, 2, **common),
+            (0, "expiry_safety_exit"),
+        )
+        self.assertEqual(
+            BACKTEST.term_structure_transition(0, 0, **common),
+            (0, "expiry_safety_cash"),
+        )
+
+    def test_expiry_exit_prevents_next_day_missing_held_leg_failure(self):
+        trading_days = [
+            "2012-02-03",
+            "2012-02-06",
+            "2012-02-07",
+            "2012-02-08",
+            "2012-02-09",
+            "2012-02-10",
+            "2012-02-13",
+            "2012-02-14",
+            "2012-02-15",
+            "2012-02-16",
+        ]
+        slopes = [-0.01, -0.005, 0.0, 0.005, 0.0, -0.02, -0.02, -0.02, 0, 0]
+        curves = []
+        for index, (trading_day, slope) in enumerate(zip(trading_days, slopes)):
+            near = 1000.0
+            next_price = near * (1 + slope)
+            settlements = {"201202": near, "201203": next_price}
+            if trading_day == "2012-02-15":
+                settlements = {"201203": next_price}
+            curves.append(
+                {
+                    "date": trading_day,
+                    "complete": True,
+                    "pair": ("201202", "201203"),
+                    "near_contract": "201202",
+                    "next_contract": "201203",
+                    "near_settlement": near,
+                    "next_settlement": next_price,
+                    "near_volume": 1000.0,
+                    "next_volume": 100.0,
+                    "near_open_interest": 5000.0,
+                    "next_open_interest": 1000.0,
+                    "volume_ratio": 0.1,
+                    "monthly_slope": slope,
+                    "settlement_by_contract": settlements,
+                }
+            )
+        product_spec = {
+            "product_spec_id": "taifex-tx-monthly-contract",
+            "version": "1.0.0",
+            "product": "TX",
+        }
+        BACKTEST.apply_contract_expiry_calendar(curves, product_spec)
+        regimes = self.make_regime_series(curves)
+        strategy = json.loads(json.dumps(self.strategy))
+        strategy["product_spec"] = {
+            "id": "taifex-tx-monthly-contract",
+            "version": "1.0.0",
+            "path": "rules/product-specs/tx-1.0.0.json",
+        }
+        strategy["parameter_constraints"].append(
+            "minimum_trading_days_to_expiry >= 1"
+        )
+        strategy["parameter_space"]["minimum_trading_days_to_expiry"] = [1]
+        config = dict(self.config)
+        config["minimum_trading_days_to_expiry"] = 1
+        config["evaluation_start_date"] = "2012-02-10"
+        config["evaluation_end_date"] = "2012-02-16"
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_term_structure_carry(
+                curves,
+                regimes,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+                product_spec,
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+        exit_state = next(
+            item for item in result["state_log"] if item["signal_date"] == "2012-02-14"
+        )
+        self.assertEqual(exit_state["event"], "expiry_safety_exit")
+        self.assertEqual(exit_state["trading_days_to_last_trading_day"], 1)
+        self.assertEqual(result["metrics"]["expiry_unsafe_exposure_observations"], 0)
+        self.assertEqual(result["exit_reason_counts"]["expiry_safety_exit"], 1)
+        feb_15 = next(
+            item for item in result["state_log"] if item["signal_date"] == "2012-02-15"
+        )
+        self.assertEqual(feb_15["event"], "expiry_safety_cash")
+        self.assertEqual(
+            feb_15["reference_count"],
+            exit_state["reference_count"],
+        )
+
+    def test_directional_carry_uses_one_side_cost_and_explicit_near_pnl(self):
+        curves = self.make_curve_series()
+        for index, curve in enumerate(curves):
+            near = 1000.0 + index * 3
+            next_price = near * (1 + curve["monthly_slope"])
+            curve["near_settlement"] = near
+            curve["next_settlement"] = next_price
+            curve["settlement_by_contract"] = {
+                "202001": near,
+                "202002": next_price,
+            }
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["evaluation_start_date"] = curves[5]["date"]
+        config["evaluation_end_date"] = curves[-1]["date"]
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_term_structure_carry(
+                curves,
+                regimes,
+                config,
+                self.make_directional_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+        self.assertEqual(result["metrics"]["round_trips"], 2)
+        self.assertEqual(result["metrics"]["turnover_sides"], 4)
+        self.assertEqual(result["metrics"]["turnover_leg_sides"], 4)
+        self.assertTrue(
+            all(item["cost_points"] == 2 for item in result["trade_log"])
+        )
+        self.assertEqual(
+            result["curve_integrity_evidence"]["pnl_method"],
+            "explicit_near_contract_settlement_to_settlement",
+        )
+        self.assertEqual(
+            result["parameters"]["cost_interpretation"],
+            "per_outright_side",
+        )
+        self.assertEqual(
+            len(result["period_log"]),
+            result["sample"]["observations"],
+        )
+        self.assertAlmostEqual(
+            sum(item["net_pnl_points"] for item in result["period_log"]),
+            result["metrics"]["total_pnl_points"],
+        )
+
+    def test_directional_signal_uses_as_of_only_and_does_not_force_end_exit(self):
+        curves = self.make_curve_series()
+        for index, curve in enumerate(curves):
+            curve["verified_last_trading_day"] = "2020-01-31"
+            curve["nominal_last_trading_day"] = "2020-01-15"
+            curve["expiry_calendar_status"] = "verified_nominal"
+            curve["trading_days_to_last_trading_day"] = 20 - index
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["minimum_trading_days_to_expiry"] = 1
+        config["evaluation_start_date"] = curves[5]["date"]
+        strategy = self.make_directional_strategy()
+        strategy["parameter_space"]["minimum_trading_days_to_expiry"] = [1]
+        strategy["parameter_constraints"].append(
+            "minimum_trading_days_to_expiry >= 1"
+        )
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            signal = BACKTEST.evaluate_directional_carry_signal(
+                curves,
+                regimes,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+                date.fromisoformat(curves[-1]["date"]),
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+        self.assertEqual(signal["as_of"], curves[-1]["date"])
+        self.assertEqual(signal["effective_session"], "next_complete_day_session")
+        self.assertIn(signal["raw_signal"], ("long", "short", "flat"))
+        self.assertNotEqual(signal["decision_reason"], "end_of_sample_exit")
+        self.assertEqual(signal["reference_count"], 5)
+
+    def test_directional_carry_ignores_unheld_next_leg_but_rejects_missing_near(self):
+        curves = self.make_curve_series()
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["evaluation_start_date"] = curves[5]["date"]
+        config["evaluation_end_date"] = curves[-1]["date"]
+        strategy = self.make_directional_strategy()
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            missing_next = [dict(item) for item in curves]
+            missing_next[6] = dict(missing_next[6])
+            missing_next[6]["settlement_by_contract"] = {"202001": 1000.0}
+            result = BACKTEST.run_term_structure_carry(
+                missing_next,
+                regimes,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+            self.assertEqual(
+                result["metrics"]["missing_held_contract_price_observations"],
+                0,
+            )
+
+            missing_near = [dict(item) for item in curves]
+            missing_near[6] = dict(missing_near[6])
+            missing_near[6]["settlement_by_contract"] = {"202002": 1000.0}
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.run_term_structure_carry(
+                    missing_near,
+                    regimes,
+                    config,
+                    strategy,
+                    {"regime_spec_id": "test", "version": "1"},
+                )
+            self.assertEqual(
+                context.exception.error_code,
+                "held_contract_price_missing",
+            )
+            self.assertEqual(
+                context.exception.details["held_contract"],
+                "202001",
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+    def test_readiness_statistics_capture_non_normality(self):
+        values = [-0.03, -0.01, 0.0, 0.01, 0.08]
+        self.assertGreater(BACKTEST.sample_skewness(values), 0)
+        self.assertGreater(BACKTEST.sample_pearson_kurtosis(values), 1)
+        self.assertIsNotNone(BACKTEST.sharpe_ratio(values, 252))
+
+    def test_engine_uses_two_leg_costs_and_records_both_spread_directions(self):
+        curves = self.make_curve_series()
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["evaluation_start_date"] = curves[5]["date"]
+        config["evaluation_end_date"] = curves[-1]["date"]
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_term_structure_carry(
+                curves,
+                regimes,
+                config,
+                self.strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+        metrics = result["metrics"]
+        self.assertEqual(metrics["round_trips"], 2)
+        self.assertEqual(metrics["long_round_trips"], 1)
+        self.assertEqual(metrics["short_round_trips"], 1)
+        self.assertEqual(metrics["turnover_leg_sides"], 8)
+        self.assertEqual(metrics["total_pnl_points"], 24)
+        self.assertEqual(metrics["single_leg_exposure_observations"], 0)
+        self.assertEqual(metrics["uncertain_regime_exposure_ratio"], 0)
+        self.assertFalse(result["curve_integrity_evidence"]["reference_includes_current"])
+        self.assertTrue(
+            all(item["cost_points"] == 4 for item in result["trade_log"])
+        )
+
+    def test_rolling_boundaries_do_not_use_future_curve(self):
+        curves = self.make_curve_series()
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["evaluation_start_date"] = curves[5]["date"]
+        config["evaluation_end_date"] = curves[-1]["date"]
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            baseline = BACKTEST.run_term_structure_carry(
+                curves,
+                regimes,
+                config,
+                self.strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+            changed = [dict(item) for item in curves]
+            changed[-1] = dict(changed[-1])
+            changed[-1]["monthly_slope"] = 9.0
+            changed[-1]["next_settlement"] = 10000.0
+            changed[-1]["settlement_by_contract"] = {
+                "202001": 1000.0,
+                "202002": 10000.0,
+            }
+            recalculated = BACKTEST.run_term_structure_carry(
+                changed,
+                regimes,
+                config,
+                self.strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        first = baseline["state_log"][0]
+        second = recalculated["state_log"][0]
+        self.assertEqual(
+            (
+                first["lower_entry_boundary"],
+                first["upper_entry_boundary"],
+                first["reference_count"],
+            ),
+            (
+                second["lower_entry_boundary"],
+                second["upper_entry_boundary"],
+                second["reference_count"],
+            ),
+        )
+
+    def test_missing_held_leg_price_is_integrity_error(self):
+        curves = self.make_curve_series()
+        curves[6] = dict(curves[6])
+        curves[6]["settlement_by_contract"] = {"202001": 1000.0}
+        regimes = self.make_regime_series(curves)
+        config = dict(self.config)
+        config["evaluation_start_date"] = curves[5]["date"]
+        config["evaluation_end_date"] = curves[-1]["date"]
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.run_term_structure_carry(
+                    curves,
+                    regimes,
+                    config,
+                    self.strategy,
+                    {"regime_spec_id": "test", "version": "1"},
+                )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(context.exception.error_code, "held_leg_price_missing")
+        self.assertEqual(context.exception.details["valuation_date"], curves[6]["date"])
+        self.assertEqual(context.exception.details["missing_legs"], ["next"])
+        self.assertEqual(context.exception.details["near_contract"], "202001")
+        self.assertEqual(context.exception.details["next_contract"], "202002")
+
+    def test_command_run_persists_failed_integrity_artifact_without_metrics(self):
+        originals = {
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "load_strategy": BACKTEST.load_strategy,
+            "load_yaml": BACKTEST.load_yaml,
+            "load_regime_spec": BACKTEST.load_regime_spec,
+            "load_market": BACKTEST.load_market,
+            "front_series": BACKTEST.front_series,
+            "term_structure_series": BACKTEST.term_structure_series,
+            "run_term_structure_carry": BACKTEST.run_term_structure_carry,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_path = root / "artifact.yaml"
+            BACKTEST.RUN_ROOT = root / "runs"
+            BACKTEST.load_strategy = lambda _strategy, _version: (
+                {"stage": "idea", "market": {"product": "TX"}},
+                fake_path,
+                "strategy-hash",
+            )
+            BACKTEST.load_yaml = lambda _path, _label: (
+                {
+                    "start_date": "2020-01-01",
+                    "end_date": "2020-12-31",
+                    "session": "day",
+                },
+                fake_path,
+                "config-hash",
+            )
+            BACKTEST.load_regime_spec = lambda _strategy: (
+                {"regime_spec_id": "test", "version": "1"},
+                fake_path,
+                "regime-hash",
+            )
+            BACKTEST.load_market = lambda _product, _start, _end: (
+                [],
+                [{"type": "market_manifest", "sha256": "data-hash"}],
+            )
+            BACKTEST.front_series = lambda _rows, _session: []
+            BACKTEST.term_structure_series = lambda _rows, _session: []
+
+            def fail(*_args):
+                raise BACKTEST.CliError(
+                    4,
+                    "held_leg_price_missing",
+                    "missing",
+                    {"valuation_date": "2020-02-19"},
+                )
+
+            BACKTEST.run_term_structure_carry = fail
+            try:
+                payload, exit_code = BACKTEST.command_run(
+                    type(
+                        "Args",
+                        (),
+                        {
+                            "strategy": "tx-term-structure-carry",
+                            "version": "0.1.0",
+                            "data": "TX",
+                            "config": str(fake_path),
+                        },
+                    )()
+                )
+                artifact = json.loads(
+                    Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+        self.assertEqual(exit_code, 4)
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(artifact["execution_status"], "failed")
+        self.assertIsNone(artifact["result"])
+        self.assertEqual(
+            artifact["integrity_failure"]["code"],
+            "held_leg_price_missing",
+        )
+
+    def test_validate_short_circuits_failed_run_to_rejected(self):
+        original_run_root = BACKTEST.RUN_ROOT
+        original_validation_root = BACKTEST.VALIDATION_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            BACKTEST.RUN_ROOT = root / "runs"
+            BACKTEST.VALIDATION_ROOT = root / "validation"
+            BACKTEST.RUN_ROOT.mkdir()
+            failed = {
+                "run_id": "bt-failed",
+                "execution_status": "failed",
+                "strategy_id": "tx-term-structure-carry",
+                "strategy_version": "0.1.0",
+                "regime_spec_id": "test",
+                "regime_spec_version": "1",
+                "integrity_failure": {
+                    "code": "held_leg_price_missing",
+                    "message": "missing",
+                    "details": {"valuation_date": "2020-02-19"},
+                },
+            }
+            (BACKTEST.RUN_ROOT / "bt-failed.json").write_text(
+                json.dumps(failed),
+                encoding="utf-8",
+            )
+            plan = root / "plan.yaml"
+            plan.write_text(
+                "\n".join(
+                    (
+                        "strategy_id: tx-term-structure-carry",
+                        "strategy_version: 0.1.0",
+                        "regime_spec_id: test",
+                        "regime_spec_version: '1'",
+                        "validation_policy:",
+                        "  id: strategy-validation-policy",
+                        "  version: 2.0.0",
+                        "  strategy_role: return_seeking",
+                        "evidence_configs:",
+                        "  walk_forward: [missing.yaml]",
+                    )
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            try:
+                payload, exit_code = BACKTEST.command_validate(
+                    type(
+                        "Args",
+                        (),
+                        {"run": "bt-failed", "plan": str(plan)},
+                    )()
+                )
+            finally:
+                BACKTEST.RUN_ROOT = original_run_root
+                BACKTEST.VALIDATION_ROOT = original_validation_root
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "rejected")
+        self.assertEqual(payload["data"]["short_circuit_reason"], "integrity_failure")
+        self.assertEqual(
+            payload["data"]["unexecuted_evidence_groups"],
+            ["walk_forward", "parameter_stability", "cost_stress"],
+        )
+
+
+def validation_run(
+    run_id,
+    total_return,
+    sharpe=0.6,
+    drawdown=-0.2,
+    cost=2,
+    round_trips=12,
+):
+    return {
+        "run_id": run_id,
+        "config": {"cost_points_per_side": cost},
+        "result": {
+            "metrics": {
+                "total_return_price_normalized": total_return,
+                "sharpe_zero_rate": sharpe,
+                "max_drawdown": drawdown,
+                "round_trips": round_trips,
+                "long_round_trips": 5,
+                "short_round_trips": 5,
+                "applicable_regime_observations": 200,
+                "forbidden_regime_exposure_ratio": 0,
+                "uncertain_regime_exposure_ratio": 0,
+            }
+        },
+    }
+
+
+def policy_v2_plan():
+    return {
+        "validation_policy": {
+            "id": "strategy-validation-policy",
+            "version": "2.0.0",
+            "strategy_role": "regime_specialist",
+        },
+        "aggregate_thresholds": {
+            "minimum_total_return": 0,
+            "minimum_sharpe": 0.3,
+            "maximum_drawdown": -0.35,
+        },
+        "walk_forward_thresholds": {
+            "minimum_positive_window_ratio": 0.5,
+            "maximum_consecutive_negative_windows": 2,
+            "maximum_window_drawdown": -0.45,
+            "activity_metric": "round_trips",
+            "minimum_activity_per_window": 10,
+        },
+        "parameter_stability_thresholds": {
+            "minimum_positive_variant_ratio": 0.66,
+        },
+        "cost_resilience_thresholds": {
+            "realistic_cost_points_per_side": 4,
+            "realistic_cost_must_remain_positive": True,
+            "extreme_stress_cost_points_per_side": 8,
+            "extreme_stress_is_hard_gate": False,
+        },
+        "regime_thresholds": {
+            "maximum_forbidden_regime_exposure_ratio": 0,
+            "maximum_uncertain_regime_exposure_ratio": 0,
+            "minimum_applicable_regime_observations": 100,
+        },
+        "direction_evidence": {
+            "both_long_and_short_must_have_trades": True,
+        },
+    }
+
+
+class ValidationPolicyV2Tests(unittest.TestCase):
+    def evidence(self, walk_returns):
+        return {
+            "walk_forward": [
+                validation_run(f"wf-{index}", value)
+                for index, value in enumerate(walk_returns)
+            ],
+            "parameter_stability": [
+                validation_run("param-1", 0.10),
+                validation_run("param-2", 0.05),
+                validation_run("param-3", -0.01),
+            ],
+            "cost_stress": [
+                validation_run("cost-2", 0.10, cost=2),
+                validation_run("cost-4", 0.05, cost=4),
+                validation_run("cost-8", -0.02, cost=8),
+            ],
+        }
+
+    def test_policy_v2_allows_some_negative_windows_and_extreme_cost_failure(self):
+        baseline = validation_run("baseline", 0.15)
+        checks, decision = BACKTEST.evaluate_validation_v2(
+            baseline,
+            self.evidence([0.05, -0.02, 0.04, 0.03]),
+            policy_v2_plan(),
+        )
+        self.assertEqual(decision, "validated_candidate")
+        stress = next(
+            item for item in checks if item["rule"] == "extreme_stress_cost_positive"
+        )
+        self.assertFalse(stress["passed"])
+        self.assertEqual(stress["failure_effect"], "informational")
+
+    def test_policy_v2_rejects_missing_aggregate_edge(self):
+        baseline = validation_run("baseline", -0.01)
+        _, decision = BACKTEST.evaluate_validation_v2(
+            baseline,
+            self.evidence([0.05, -0.02, 0.04, 0.03]),
+            policy_v2_plan(),
+        )
+        self.assertEqual(decision, "rejected")
+
+    def test_policy_v2_marks_weak_walk_forward_as_needs_revision(self):
+        baseline = validation_run("baseline", 0.15)
+        _, decision = BACKTEST.evaluate_validation_v2(
+            baseline,
+            self.evidence([0.05, -0.02, -0.03, -0.01]),
+            policy_v2_plan(),
+        )
+        self.assertEqual(decision, "needs_revision")
+
+    def test_policy_v2_rejects_missing_required_metric(self):
+        baseline = validation_run("baseline", 0.15)
+        plan = policy_v2_plan()
+        plan["required_metrics"] = ["win_rate"]
+        checks, decision = BACKTEST.evaluate_validation_v2(
+            baseline,
+            self.evidence([0.05, -0.02, 0.04, 0.03]),
+            plan,
+        )
+        self.assertEqual(decision, "rejected")
+        required = next(
+            item for item in checks if item["rule"] == "required_metric_win_rate"
+        )
+        self.assertFalse(required["passed"])
+
+    def test_policy_v2_supports_total_activity_and_direction_minimums(self):
+        plan = policy_v2_plan()
+        plan["walk_forward_thresholds"][
+            "minimum_total_activity_across_windows"
+        ] = 40
+        plan["direction_evidence"].update(
+            {
+                "minimum_long_round_trips": 10,
+                "minimum_short_round_trips": 10,
+            }
+        )
+        baseline = validation_run("baseline", 0.15)
+        baseline["result"]["metrics"]["long_round_trips"] = 9
+        baseline["result"]["metrics"]["short_round_trips"] = 12
+        evidence = self.evidence([0.05, 0.04, 0.03, 0.02])
+        for run in evidence["walk_forward"]:
+            run["result"]["metrics"]["round_trips"] = 8
+        checks, decision = BACKTEST.evaluate_validation_v2(
+            baseline,
+            evidence,
+            plan,
+        )
+        self.assertEqual(decision, "needs_revision")
+        total_activity = next(
+            item
+            for item in checks
+            if item["rule"] == "minimum_total_walk_forward_activity"
+        )
+        long_direction = next(
+            item for item in checks if item["rule"] == "minimum_long_round_trips"
+        )
+        self.assertEqual(total_activity["actual"], 32)
+        self.assertFalse(total_activity["passed"])
+        self.assertFalse(long_direction["passed"])
+
+
+class PortfolioCompareTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.originals = {
+            "ROOT": BACKTEST.ROOT,
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "PORTFOLIO_COMPARISON_ROOT": BACKTEST.PORTFOLIO_COMPARISON_ROOT,
+        }
+        self.addCleanup(self.restore_globals)
+        BACKTEST.ROOT = self.root
+        BACKTEST.RUN_ROOT = self.root / "workspace" / "backtests" / "runs"
+        BACKTEST.PORTFOLIO_COMPARISON_ROOT = (
+            self.root / "workspace" / "validation" / "portfolio-comparisons"
+        )
+        BACKTEST.RUN_ROOT.mkdir(parents=True)
+        self.market = self.write_json(
+            "workspace/data/market.json",
+            {"source": "test"},
+        )
+        self.regime = self.write_yaml(
+            "rules/regime.yaml",
+            {"regime_spec_id": "test", "version": "1"},
+        )
+        self.product = self.write_json(
+            "rules/product.json",
+            {"product_spec_id": "test", "version": "1", "product": "TMF"},
+        )
+        self.profile = self.write_yaml(
+            "rules/profile.yaml",
+            {
+                "execution_profile_id": "tmf-direct",
+                "version": "1.1.0",
+                "status": "validated_for_paper_planning",
+                "eligible_strategies": [
+                    {"strategy_id": "carry", "version": "0.1.0"},
+                    {"strategy_id": "shock", "version": "0.1.0"},
+                ],
+                "accounting": {"point_value_twd": 10},
+            },
+        )
+        self.dates = [
+            "2026-07-20",
+            "2026-07-21",
+            "2026-07-22",
+            "2026-07-23",
+        ]
+        self.run_specs = [
+            {
+                "role": "incumbent_carry",
+                "run_id": "bt-carry",
+                "strategy_id": "carry",
+                "positions": [1, 0, 1, -1],
+                "pnl": [10, 0, -5, 8],
+                "contracts": ["202608", None, "202608", "202608"],
+            },
+            {
+                "role": "candidate_shock",
+                "run_id": "bt-shock",
+                "strategy_id": "shock",
+                "positions": [0, 1, -1, -1],
+                "pnl": [0, 7, 5, 8],
+                "contracts": [None, "202608", "202608", "202608"],
+            },
+        ]
+        for spec in self.run_specs:
+            self.write_state(spec["strategy_id"])
+            self.write_run(spec)
+        self.plan_path = self.write_plan()
+
+    def restore_globals(self):
+        for name, value in self.originals.items():
+            setattr(BACKTEST, name, value)
+
+    def write_json(self, relative, value):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(value, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return path
+
+    def write_yaml(self, relative, value):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        return path
+
+    def write_state(self, strategy_id):
+        return self.write_json(
+            f"strategies/state/{strategy_id}/0.1.0.json",
+            {
+                "strategy_id": strategy_id,
+                "version": "0.1.0",
+                "stage": "experimental_paper",
+                "portfolio_eligible": True,
+            },
+        )
+
+    def write_run(self, spec):
+        rows = [
+            {
+                "execution_date": day,
+                "position": position,
+                "held_contract": contract,
+                "net_pnl_points": pnl,
+                "end_of_day_position": 0,
+            }
+            for day, position, contract, pnl in zip(
+                self.dates,
+                spec["positions"],
+                spec["contracts"],
+                spec["pnl"],
+            )
+        ]
+        return self.write_json(
+            f"workspace/backtests/runs/{spec['run_id']}.json",
+            {
+                "run_id": spec["run_id"],
+                "execution_status": "completed",
+                "integrity_failure": None,
+                "strategy_id": spec["strategy_id"],
+                "strategy_version": "0.1.0",
+                "data_product": "TMF",
+                "result": {
+                    "metrics": {
+                        "overnight_exposure_observations": 0,
+                        "end_of_day_open_position_observations": 0,
+                    },
+                    "period_log": rows,
+                },
+                "evidence": [
+                    {
+                        "type": "market_manifest",
+                        "data_path": str(self.market),
+                        "sha256": BACKTEST.file_hash(self.market),
+                    },
+                    {
+                        "type": "regime_spec",
+                        "path": str(self.regime),
+                        "sha256": BACKTEST.file_hash(self.regime),
+                    },
+                    {
+                        "type": "product_spec",
+                        "path": str(self.product),
+                        "sha256": BACKTEST.file_hash(self.product),
+                    },
+                ],
+            },
+        )
+
+    def plan_value(self):
+        run_references = []
+        for spec in self.run_specs:
+            run_path = (
+                self.root
+                / "workspace"
+                / "backtests"
+                / "runs"
+                / f"{spec['run_id']}.json"
+            )
+            state_path = (
+                self.root / "strategies" / "state" / spec["strategy_id"] / "0.1.0.json"
+            )
+            run_references.append(
+                {
+                    "role": spec["role"],
+                    "run_id": spec["run_id"],
+                    "strategy_id": spec["strategy_id"],
+                    "strategy_version": "0.1.0",
+                    "artifact": str(run_path),
+                    "sha256": BACKTEST.file_hash(run_path),
+                    "lifecycle_state": {
+                        "artifact": str(state_path),
+                        "sha256": BACKTEST.file_hash(state_path),
+                    },
+                }
+            )
+        return {
+            "portfolio_comparison_schema_version": 1,
+            "plan_id": "portfolio-test",
+            "status": "frozen_before_comparison",
+            "historical_data_role": "exploratory_only",
+            "comparison": {
+                "product": "TMF",
+                "start_date": self.dates[0],
+                "end_date": self.dates[-1],
+                "alignment": "exact_common_execution_dates",
+                "minimum_common_observations": 4,
+            },
+            "runs": run_references,
+            "execution_profile": {
+                "id": "tmf-direct",
+                "version": "1.1.0",
+                "artifact": str(self.profile),
+                "sha256": BACKTEST.file_hash(self.profile),
+            },
+            "account": {
+                "initial_equity_twd": 200000,
+                "point_value_twd": 10,
+                "estimated_margin_per_contract_twd": 31800,
+                "maximum_total_contracts": 1,
+                "maximum_margin_utilization": 0.40,
+                "maximum_daily_loss_twd": 15000,
+                "maximum_drawdown_twd": 40000,
+            },
+            "scenario_policies": [
+                {
+                    "scenario_id": "agreement",
+                    "policy": "agreement_then_cash",
+                    "priority_order": ["carry:0.1.0", "shock:0.1.0"],
+                    "primary_for_qualification": True,
+                },
+                {
+                    "scenario_id": "carry_priority",
+                    "policy": "priority",
+                    "priority_order": ["carry:0.1.0", "shock:0.1.0"],
+                    "primary_for_qualification": False,
+                },
+            ],
+            "qualification_gates": {
+                "maximum_active_union_pnl_correlation": 0.90,
+                "maximum_overlap_ratio_of_active_union": 0.60,
+                "minimum_candidate_only_active_days": 1,
+                "primary_scenario_total_pnl_must_exceed_incumbent": True,
+                "primary_scenario_sharpe_must_not_be_below_incumbent": True,
+                "primary_scenario_maximum_drawdown_twd": 30000,
+                "primary_scenario_worst_daily_pnl_twd": -15000,
+                "maximum_contract_mismatch_days": 0,
+                "maximum_daily_total_contracts": 1,
+            },
+        }
+
+    def write_plan(self, mutate=None):
+        value = self.plan_value()
+        if mutate is not None:
+            mutate(value)
+        return self.write_yaml("workspace/plan.yaml", value)
+
+    def command(self):
+        return BACKTEST.command_portfolio_compare(
+            type(
+                "Args",
+                (),
+                {
+                    "runs": "bt-carry,bt-shock",
+                    "plan": str(self.plan_path),
+                },
+            )()
+        )
+
+    def test_agreement_policy_uses_signals_not_ex_post_pnl_and_caps_one_contract(self):
+        payload, exit_code = self.command()
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            payload["data"]["decision"],
+            "qualified_for_portfolio_agent_review",
+        )
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        daily = artifact["scenario_results"]["agreement"]["daily_log"]
+        self.assertIsNone(daily[2]["selected_strategy"])
+        self.assertEqual(daily[2]["net_pnl_points"], 0)
+        self.assertEqual(daily[3]["selected_strategy"], "carry:0.1.0")
+        self.assertEqual(
+            artifact["scenario_results"]["agreement"]["metrics"][
+                "maximum_daily_total_contracts"
+            ],
+            1,
+        )
+
+    def test_missing_execution_date_fails_closed(self):
+        shock = self.run_specs[1]
+        shock["positions"] = shock["positions"][:-1]
+        shock["pnl"] = shock["pnl"][:-1]
+        shock["contracts"] = shock["contracts"][:-1]
+        original_dates = self.dates
+        self.dates = self.dates[:-1]
+        self.write_run(shock)
+        self.dates = original_dates
+        self.plan_path = self.write_plan()
+        with self.assertRaises(BACKTEST.CliError) as context:
+            self.command()
+        self.assertEqual(
+            context.exception.error_code,
+            "portfolio_date_alignment_failed",
+        )
+
+    def test_overlap_contract_mismatch_fails_closed(self):
+        shock = self.run_specs[1]
+        shock["contracts"][-1] = "202609"
+        self.write_run(shock)
+        self.plan_path = self.write_plan()
+        with self.assertRaises(BACKTEST.CliError) as context:
+            self.command()
+        self.assertEqual(
+            context.exception.error_code,
+            "portfolio_contract_alignment_failed",
+        )
+
+    def test_ex_post_best_pnl_policy_is_rejected(self):
+        self.plan_path = self.write_plan(
+            lambda value: value["scenario_policies"][0].update(
+                {"policy": "best_pnl"}
+            )
+        )
+        with self.assertRaises(BACKTEST.CliError) as context:
+            self.command()
+        self.assertEqual(
+            context.exception.error_code,
+            "portfolio_scenarios_invalid",
+        )
+
+    def test_same_evidence_reuses_immutable_artifact(self):
+        first, first_exit = self.command()
+        second, second_exit = self.command()
+        self.assertEqual(first_exit, 0)
+        self.assertEqual(second_exit, 0)
+        self.assertEqual(first["data"]["artifact"], second["data"]["artifact"])
+        self.assertEqual(first["data"]["sha256"], second["data"]["sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()

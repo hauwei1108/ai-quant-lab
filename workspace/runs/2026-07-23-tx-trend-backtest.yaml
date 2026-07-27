@@ -1,0 +1,25 @@
+run_id: tx-trend-backtest-2026-07-23
+task_id: tx-trend-research-2026-07-23
+started_at: 2026-07-23T23:00:00+08:00
+completed_at: 2026-07-23T23:05:58+08:00
+workflow: strategy-pipeline
+status: completed
+agents:
+  - Research Agent
+  - Backtest Agent
+strategy:
+  id: tx-trend-following
+  version: 0.1.0
+  stage: backtested
+official_runs:
+  - bt-9baff499d7d6aef85db2
+  - bt-06b218b23c411942fc37
+  - bt-eb216e3caa5531fc972c
+comparison_run_id: e5f014dcbc364ae091d78f3ec715b5e9
+discarded_design_runs:
+  reason: 不同參數使用不同暖機期，樣本不可直接比較
+  runs:
+    - bt-435a4517254cee1ba351
+    - bt-ef4f5c175302c74dd717
+    - bt-0777ec7bded7142a1c75
+downstream_status: 等待 Validation Tool

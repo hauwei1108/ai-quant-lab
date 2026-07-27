@@ -1,0 +1,42 @@
+{
+  "as_of": "2026-07-27T08:20:08.423059+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T08:20:33.497780+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-4f1ed267695917a73dab",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-4f1ed267695917a73dab.json",
+    "sha256": "18edbd7baabafdb4bd9f4b786e586d32277ec1b581e53e025d58af8d27b8f360"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf paper regime portfolio 風險 執行",
+  "recall_id": "memory-recall-312518291f962f735f12",
+  "result_count": 2,
+  "results": [
+    {
+      "knowledge_time": "2026-07-26T00:15:20+08:00",
+      "match_score": 37,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml",
+      "sha256": "ccb6e5bd391d2b38abbcb34c3e5abc8319391ceba0e7cd917ee498d6160a2bcb",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T23:59:59.999999+08:00",
+      "match_score": 12,
+      "metadata": {},
+      "path": "reports/platform/2026-07-25-memory-agent-1.0.0.md",
+      "sha256": "d2f3e085aa5a05bf7a292175b9a6875916d9d553652d8289d197c02be2678b3d",
+      "source_type": "report"
+    }
+  ],
+  "risk_approval": false
+}

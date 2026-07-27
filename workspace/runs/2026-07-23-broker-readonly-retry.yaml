@@ -1,0 +1,37 @@
+run_id: broker-readonly-retry-2026-07-23
+task_id: broker-readonly-2026-07-23
+started_at: 2026-07-23T22:40:27+08:00
+completed_at: 2026-07-23T22:41:32+08:00
+workflow: broker-readonly-bootstrap
+status: waiting_human_action
+mode: read_only_research
+agent: Execution Agent
+tool: broker
+commands:
+  - command: health
+    tool_run_id: 3347489155b94870bc2e2c011bc65c75
+    status: ok
+  - command: capabilities
+    tool_run_id: fe75ca9551e140f1994a3ef43f53e364
+    status: ok
+  - command: accounts
+    tool_run_id: bf7bb2d6365c4f1192f628917ca65137
+    status: ok
+  - command: balance
+    tool_run_id: d40ef99949c4486796c8a2937e90a6e4
+    status: broker_service_error
+  - command: balance
+    tool_run_id: c8a3f01e6cf7431e8c988c378f0a0de8
+    status: futures_account_not_signed
+verification:
+  production_login: passed
+  futures_account_count: 1
+  signed_futures_account_count: 0
+  account_identifiers_redacted: true
+  offline_tests: 9
+  offline_tests_status: passed
+downstream:
+  balance: blocked
+  positions: not_run
+  orders: unavailable
+stop_reason: 期貨帳戶尚未完成 API 文件簽署或測試

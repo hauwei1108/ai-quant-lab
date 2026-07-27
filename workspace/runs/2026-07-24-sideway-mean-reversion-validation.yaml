@@ -1,0 +1,28 @@
+task_id: tx-sideway-mean-reversion-validation-2026-07-24
+completed_at: 2026-07-24T00:12:12+08:00
+market:
+  product: TX
+  data_source: finmind
+  data_start: 2010-01-04
+  data_end: 2026-07-23
+strategy:
+  id: tx-sideway-mean-reversion
+  version: 0.2.0
+  role: regime_specialist
+  final_stage: backtested
+backtest:
+  engine_version: 1.4.0
+  run_count: 9
+  baseline_run_id: bt-ddad100d1f08c7a1bdbf
+validation:
+  policy_version: 2.0.0
+  validation_id: val-488db59ae7866f5362bb
+  decision: rejected
+  portfolio_eligible: false
+  paper_eligible: false
+report: reports/daily/2026-07-24/tx-sideway-mean-reversion-0.2.0-validation-val-488db59ae7866f5362bb.md
+boundaries:
+  risk_called: false
+  broker_called: false
+  paper_started: false
+  live_started: false

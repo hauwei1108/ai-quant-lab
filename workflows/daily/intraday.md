@@ -1,0 +1,27 @@
+# 盤中 Workflow
+
+## 目標
+
+監控資料新鮮度、Risk 狀態、未成交委託、成交與實際部位，只在異常或政策觸發時行動。
+
+## 步驟
+
+1. 只在活動Context批准的交易時段內執行，並依狀態選擇節奏：
+   - `ai-quant-lab-tmf-intraday-state-gate`只在08:45與13:45核對不可變Paper Execution Request、Event Chain與部位。
+   - `flat`、零submitted委託且零開放部位時記錄`no_exposure`，不登入外部行情，且每5分鐘曝險監控必須為`PAUSED`。
+   - 存在submitted委託或開放部位時，狀態閘門必須透過Codex Automation Tool確認`ai-quant-lab-tmf-experimental-paper`為`ACTIVE`，不得直接修改Automation檔案。
+   - 每5分鐘曝險監控發現已驗證歸零時，保存最後一次Run後立即將自己設為`PAUSED`，避免重複`no_exposure`。
+2. 從不可變Execution Request取得明確契約，先執行`market quote`並保存唯一Artifact；不得用`R1`連續契約或自行換月。
+3. Quote必須是`status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過Context上限，且Vendor／Canonical Contract與委託一致。任一失敗停止標價，先建立去識別Outbox，再依活動Context透過Gmail傳送並保存`alert-receipt`。
+4. submitted Paper限價單執行`broker paper-settle`；未觸及保持submitted，觸及才建立Fill。
+5. 執行`broker paper-monitor-stops`；已核准保護停損具有優先權。
+6. 以同一Quote執行`broker paper-snapshot`，再以最新Snapshot執行非dry-run的`risk monitor`。
+7. Risk核准時維持現況；Risk拒絕且仍有部位時，只能以`broker paper-risk-exit`綁定拒絕Decision及同一Quote退出至零，不得新增或反轉。
+8. 對每筆Execution執行`execution-status`與`execution-reconcile`，保存Event Chain、Decision、Handoff與Run。
+9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並通知；零曝險但無法暫停時記錄異常，不得用持續重複Run假裝已完成成本控制。
+10. 收盤後仍使用完整日盤依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`與最終Snapshot；盤中Artifact不可冒充完整日盤。
+11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail失敗或無回執時保留Outbox，不得聲稱Email已送達，也不得因通知失敗恢復新風險。
+
+## 當前限制
+
+零曝險日只在台北時間工作日08:45與13:45執行狀態閘門；只有未完成Paper委託或開放部位存在時，曝險監控Automation才每5分鐘喚醒並呼叫外部行情。它是週期性Agent，不是常駐程序；正式Live前仍須在實際開盤時取得fresh Quote，完成資料中斷、停損與Risk拒絕退出演練，且Live停損不得只依賴五分鐘Agent。

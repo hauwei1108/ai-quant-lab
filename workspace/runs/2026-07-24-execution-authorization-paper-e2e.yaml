@@ -1,0 +1,78 @@
+run_id: execution-authorization-paper-e2e-2026-07-24
+task_id: execution-authorization-paper-e2e-2026-07-24
+started_at: 2026-07-24T16:12:38+08:00
+completed_at: 2026-07-24T16:13:56+08:00
+workflow: risk-authorized-paper-execution-lifecycle
+status: completed
+mode: paper
+test_only: true
+agents:
+  - Portfolio Agent
+  - Risk Tool
+  - Execution Agent
+  - Review Agent
+commands:
+  - command: risk evaluate
+    run_id: b66d0c11ae82475cb11aed8c896c9f85
+    result: approved
+  - command: risk authorize-execution
+    run_id: bee57a5b1807472ea23859e45dd990fb
+    result: authorized
+  - command: broker execution-submit
+    phase: dry_run
+    run_id: 2ebb7b6682c54c81a25c310d2f8d256f
+    result: ok_no_side_effect
+  - command: broker execution-submit
+    phase: paper
+    run_id: 2a6f1f07185c4f93a95708bc7113adca
+    result: submitted
+  - command: broker execution-status
+    phase: submitted
+    run_id: 1c3a1298489a46679ec811f5b29ba6fe
+    result: submitted
+  - command: broker execution-cancel
+    phase: dry_run
+    run_id: c9d92cf810a64d96a3d484c2f2b38233
+    result: eligible
+  - command: broker execution-cancel
+    phase: paper
+    run_id: 76283d881ff24f88832bc18109231c73
+    result: cancelled
+  - command: broker execution-status
+    phase: cancelled
+    run_id: 0deb3acbc5eb469890ec083ea065f9d5
+    result: cancelled
+  - command: broker execution-reconcile
+    run_id: 888856f6db8c44c9b3a4f0de2ccc4834
+    result: matched
+result:
+  risk_decision_id: risk-6df9643a6e5e62aaa016
+  risk_checks_passed: 22
+  authorization_id: exec-auth-e7b39a5d86a42fb8fb92
+  authorization_expires_at: 2026-07-24T16:18:19.309017+08:00
+  client_order_id: exec-paper-e2e-20260724-001
+  final_state: cancelled
+  reconciliation_checks_passed: 5
+  production_accessed: false
+  simulation_accessed: false
+  broker_order_sent: false
+artifacts:
+  risk_decision:
+    path: workspace/risk/decisions/risk-6df9643a6e5e62aaa016.json
+    sha256: 6fb19ea101c460debc26f195339a6807feb473361c1612c635c4d0dff409264f
+  authorization:
+    path: workspace/execution/authorizations/2026-07-24-execution-paper-e2e.json
+    sha256: c77b7f35fd46f4dfc7852fccaf45693c4288d0fe88e0e455b2d52a2fa566b222
+  request:
+    path: workspace/broker/executions/exec-paper-e2e-20260724-001/request.json
+    sha256: b6867a04387e5533d36303ad7f162d8e451cab2311ec376bdc9fbe5c547a213f
+  submitted_event:
+    path: workspace/broker/executions/exec-paper-e2e-20260724-001/events/0001-submitted.json
+    sha256: 28f4b894c2d735b1d96632fd6c730c81f4a284595b6035eed4e3a15605a00614
+  cancelled_event:
+    path: workspace/broker/executions/exec-paper-e2e-20260724-001/events/0002-cancelled.json
+    sha256: ad02c4c8641749c7f6c36b739fd9e81352115fae78c03192f3fb3a5f6aee4a0a
+verification:
+  risk_tests_passed: 13
+  broker_tests_passed: 27
+  all_platform_tests_passed: 73

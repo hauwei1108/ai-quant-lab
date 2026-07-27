@@ -1,0 +1,42 @@
+impact_scan_schema_version: 1
+decision_id: tmf-market-regime-20260727-premarket
+scanned_at: 2026-07-27T08:22:47+08:00
+owner: Market Agent
+trigger: 例行投資決定
+decision_summary: 依2026-07-24最新完整TMF日盤與固定Regime規格，判定方向Bull、波動High、信心0.95。
+risk_or_authority_change: false
+decision_artifact:
+  path: workspace/market-regimes/2026-07-24/regime-tmf-20260724-bull-high.json
+  sha256: 16c7825ec147b092673eb629c4da6f7910c6fdeb83b59b6651149e0440ed86c0
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 本決定只套用活動Regime Specification 1.0.0至不可變Market CLI證據；不變更規則、門檻、Context、策略資格、風險限額、Tool、Automation或通知。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - 不涉及程式或契約變更，無新增測試需求
+  audit:
+    artifact: reports/audit/2026-07-27/audit-f9e4c1cf6551.json
+    sha256: 4306cfd7fa8b6623fa8fbc2e1e5f7ea4b74d32358773172db453ff7031013296
+    passed: true
+    new_failures: 0
+    legacy_non_blocking_gaps: 4
+  hashes_recalculated:
+    - workspace/market-regimes/2026-07-24/regime-tmf-20260724-bull-high.json
+rescan:
+  completed_at: 2026-07-27T08:23:03+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

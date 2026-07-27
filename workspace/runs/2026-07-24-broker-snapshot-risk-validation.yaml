@@ -1,0 +1,48 @@
+run_id: broker-snapshot-risk-validation-2026-07-24
+task_id: risk-standard-broker-snapshot-validation-2026-07-24
+started_at: 2026-07-24T15:54:50+08:00
+completed_at: 2026-07-24T15:55:29+08:00
+workflow: broker-standard-snapshot-to-risk
+status: completed_rejected_as_expected
+mode: simulation
+test_only: true
+agents:
+  - Platform Agent
+  - Execution Agent
+  - Risk Validation Workflow
+tools:
+  - broker
+  - risk
+commands:
+  - command: broker snapshot
+    phase: dry_run
+    tool_run_id: 9a9f8733d8fa4449a44af838a18f6a81
+    status: ok
+  - command: broker snapshot
+    phase: execute
+    tool_run_id: 0c6a7c76e3ca48a3822bc1cd3d474d1b
+    status: ok
+  - command: risk evaluate
+    tool_run_id: 6e6218c6a8ad41f5be0aaa53807ee9a2
+    status: rejected_as_expected
+result:
+  snapshot_id: broker-snapshot-59b789d288784306900c
+  snapshot_artifact: workspace/risk/snapshots/2026-07-24T1554-shioaji-production.json
+  snapshot_sha256: a8cec239391ba7168fae5770bfec054ceb7380fdedb7953bcfe1befc7114a519
+  risk_decision_id: risk-54f0b47e66d908f7050d
+  risk_decision: rejected
+  overridable: false
+  total_checks: 21
+  passed_checks: 20
+  failed_checks: 1
+  failed_rule: max_margin_utilization
+  snapshot_age_minutes: 0.10587603333333333
+  available_margin: 0.0
+  estimated_margin: 300000
+  broker_order_sent: false
+  execution_called: false
+verification:
+  broker_tests_passed: 18
+  all_platform_tests_passed: 60
+  identifiers_redacted: true
+  snapshot_overwritten: false

@@ -1,0 +1,195 @@
+mandate_id: taiwan-futures-agent-autonomy-mandate
+version: 2.0.1
+approved_at: 2026-07-26T00:15:20+08:00
+owner: AI Hedge Fund Manager
+status: approved
+supersedes:
+  path: workspace/context/investment-mandate-2.0.0.yaml
+  version: 2.0.0
+  sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+market: 台灣期貨
+objectives:
+  primary: 在不可覆寫安全底線與20萬元絕對風險上限內，讓Agent自主研究、Paper與管理策略，儘快累積足以提出第一次Live批准的證據
+  speed_to_live_priority: high
+  fixed_live_waiting_period: none
+  fixed_live_trade_count: none
+  live_evidence_sufficiency_owner: Validation Agent_and_Portfolio Agent
+capital:
+  currency: TWD
+  amount: 200000
+  dedicated_ai_account: true
+  human_manual_orders_allowed: false
+  actual_live_deposit_approved: false
+agent_authority:
+  research:
+    autonomous: true
+    maximum_ideas_per_cycle: 15
+    maximum_formal_candidates_per_cycle: 2
+    minimum_quota: 0
+  experimental_paper:
+    activation: agent_autonomous_after_tool_gates
+    suspension: agent_autonomous
+    replacement: agent_autonomous
+    retirement: agent_autonomous
+    human_per_strategy_approval_required: false
+  portfolio:
+    market_regime_decision_owner: Market Agent
+    strategy_selection_owner: Portfolio Agent
+    capital_allocation_owner: Portfolio Agent
+    cash_decision_allowed: true
+    multi_strategy_allowed_after_overlap_and_risk_validation: true
+  execution:
+    normal_orders_after_risk_approval: automatic
+    human_approval_per_normal_order: false
+human_approval_required:
+  - first_live_activation
+  - actual_live_deposit_or_withdrawal
+  - increase_absolute_risk_limits
+  - add_new_asset_class
+  - restart_after_major_anomaly
+  - restart_after_maximum_drawdown
+strategy_lifecycle:
+  stages:
+    - idea
+    - backtested
+    - experimental_paper
+    - validated_candidate
+    - live_eligible
+    - live
+    - suspended
+    - retired
+  experimental_paper_entry:
+    fixed_forward_days_required: 0
+    fixed_round_trips_required: 0
+    required_gates:
+      - successful_backtest
+      - evidence_integrity
+      - realistic_cost_resilience
+      - actual_product_account_risk
+      - deterministic_signal_runtime
+      - paper_broker_and_reconciliation_available
+    decision_owner: Validation Agent_and_Portfolio Agent
+    real_capital: forbidden
+  live_readiness:
+    fixed_minimum_calendar_months: null
+    fixed_minimum_round_trips: null
+    decision_method: agent_evidence_sufficiency
+    required_evidence_domains:
+      - strategy_edge_and_regime_fit
+      - paper_execution_quality
+      - realized_and_unrealized_risk_behavior
+      - reconciliation_and_operational_reliability
+      - notification_and_incident_handling
+      - account_fit_and_margin_buffer
+    agent_may_recommend_as_soon_as_sufficient: true
+    activation_requires_human_approval: true
+risk_autonomy:
+  agent_dynamic_operating_limits: true
+  dynamic_limits_may_not_exceed_absolute_caps: true
+  absolute_caps:
+    maximum_planned_loss_per_trade:
+      ratio: 0.02
+      amount_twd: 4000
+    daily_new_risk_block:
+      ratio: 0.05
+      amount_twd: 10000
+    daily_forced_pause:
+      ratio: 0.075
+      amount_twd: 15000
+    daily_major_anomaly:
+      ratio: 0.10
+      amount_twd: 20000
+    drawdown_warning:
+      ratio: 0.10
+      amount_twd: 20000
+    drawdown_de_risk:
+      ratio: 0.15
+      amount_twd: 30000
+    drawdown_hard_stop:
+      ratio: 0.20
+      amount_twd: 40000
+    maximum_margin_utilization:
+      ratio: 0.40
+      amount_twd: 80000
+    maximum_contracts_per_order: 1
+    maximum_total_open_contracts: 1
+  normal_targets:
+    planned_loss_per_trade_ratio: 0.015
+    margin_utilization_ratio: 0.30
+  prohibited_methods:
+    - loss_averaging
+    - martingale
+    - unbounded_loss_without_invalidation
+    - raising_risk_to_recover_losses
+    - bypassing_risk_rejection
+risk_limits:
+  maximum_peak_to_trough_drawdown:
+    ratio: 0.20
+    reference_amount_twd: 40000
+    warning_ratio: 0.10
+    warning_amount_twd: 20000
+    de_risk_ratio: 0.15
+    de_risk_amount_twd: 30000
+  maximum_daily_loss:
+    ratio: 0.075
+    reference_amount_twd: 15000
+    new_risk_stop_ratio: 0.05
+    new_risk_stop_amount_twd: 10000
+    major_anomaly_ratio: 0.10
+    major_anomaly_amount_twd: 20000
+    includes_realized_and_unrealized: true
+  maximum_planned_loss_per_trade:
+    ratio: 0.02
+    reference_amount_twd: 4000
+    normal_target_ratio: 0.015
+  maximum_margin_utilization:
+    ratio: 0.40
+    reference_amount_twd: 80000
+    normal_target_ratio: 0.30
+  maximum_contracts_per_order: 1
+  maximum_total_open_contracts: 1
+stress_qualification:
+  historical_worst_loss_buffer_multiplier: 1.25
+  buffered_loss_must_not_exceed_daily_forced_pause: true
+  threshold_may_not_be_fitted_to_single_historical_worst_event: true
+session_policy:
+  day_and_night_strategy_selection_owner: Portfolio Agent
+  overnight_position: allowed_by_strategy_and_risk
+  weekend_position: allowed_by_strategy_and_risk
+  overnight_stress_required: true
+  monitoring_required_while_position_open: true
+instrument_policy:
+  selection_owner: Portfolio Agent
+  fixed_product: false
+  allowed_universe_rule: 只使用Tool完整支援且符合20萬元帳戶絕對風險上限的商品
+  new_asset_class_requires_human_approval: true
+notification_policy:
+  channel: email
+  provider: Gmail OAuth Connector
+  provider_approved: true
+  connection_status: connected_and_verified
+  external_delivery_enabled: true
+  recipient_alias: fund_manager
+  address_storage_in_repository: forbidden
+  normal_activity_codex_report: true
+  normal_activity_email: false
+  delivery_gate: report_alert_outbox_required
+  receipt_gate: report_alert_receipt_required
+  connector_failure_fallback:
+    - Codex
+    - workspace/notifications/outbox
+  human_attention_events:
+    - validated_alert_incident
+    - major_anomaly
+    - absolute_risk_limit_change
+    - capital_change
+    - new_asset_class
+    - first_live_activation
+governance:
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  immutable_audit_required: true
+  secrets_in_repository: forbidden
+  strategy_or_runtime_change_requires_new_version: true
+  historical_decisions_are_not_overwritten: true
+

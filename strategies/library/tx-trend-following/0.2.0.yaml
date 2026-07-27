@@ -1,0 +1,77 @@
+registration:
+  registered_at: '2026-07-23T23:33:06.232525+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\candidates\tx-trend-following-0.2.0.yaml
+  source_sha256: ee8332cd10bc5d284db986858929150dda9c2d8bc124039083d97c36af40b20c
+candidate:
+  candidate_schema_version: 2
+  strategy_id: tx-trend-following
+  version: 0.2.0
+  stage: idea
+  created_at: 2026-07-23 23:28:00+08:00
+  owner: Research Agent
+  name: TX Regime-aware 雙均線趨勢追蹤
+  hypothesis: 台指期的中期趨勢訊號只在方向明確且波動度不低的市場較可能延續；Sideway、Low Volatility 或資料不確定時持有現金，可降低假突破與反覆換向造成的損失
+  falsifiable_claim: 在事前定義的二維 Regime 閘門、固定成本及相同 20/60 趨勢參數下，策略必須跨多個歷史時間窗維持正報酬、足夠 Sharpe、可接受回撤與零禁止狀態曝險
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Normal
+      - High
+      allowed_position: long
+    - direction: Bear
+      volatility:
+      - Normal
+      - High
+      allowed_position: short
+    prohibited:
+      direction:
+      - Sideway
+      - uncertain
+      volatility:
+      - Low
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: next_period_close
+    minimum_live_market_agent_confidence: 0.7
+  rules:
+    signal_time: close
+    return_application: next_period
+    long_when: sma_fast > sma_slow and regime direction is Bull and volatility is
+      Normal or High
+    short_when: sma_fast < sma_slow and regime direction is Bear and volatility is
+      Normal or High
+    flat_when: signal conflicts with regime or regime is Sideway, Low, uncertain,
+      or history is insufficient
+  parameters:
+    fast_window: 20
+    slow_window: 60
+  parameter_space:
+    fast_window:
+    - 10
+    - 20
+    - 30
+    slow_window:
+    - 50
+    - 60
+    - 90
+  cost_assumptions:
+    cost_points_per_side: 2.0
+    description: 手續費、交易稅與滑價的合併研究假設，另以 4 點與 8 點做敏感度驗證
+  roll_assumption: 每日選擇該交易日成交量最大單一期貨契約，排除價差契約
+  failure_conditions:
+  - 任一 Walk Forward 時間窗的總報酬、Sharpe 或最大回撤未達事前門檻
+  - 禁止 Regime 或 uncertain Regime 出現非零曝險
+  - 績效集中於單一方向、波動狀態或少數交易
+  - 參數鄰近值失效
+  - 高成本情境失效
+  evidence: []

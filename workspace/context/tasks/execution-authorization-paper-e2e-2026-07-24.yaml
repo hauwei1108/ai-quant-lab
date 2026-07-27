@@ -1,0 +1,38 @@
+task_id: execution-authorization-paper-e2e-2026-07-24
+objective: 以 test_only Paper 流程驗證 Proposal、Risk Decision、Execution Authorization、委託事件鏈、取消與對帳
+requested_at: 2026-07-24T16:12:38+08:00
+market: 台灣期貨
+mode: paper
+status: active
+test_only: true
+live_trading_approved: false
+execution_authorization_ttl_minutes: 5
+products:
+  - TX
+risk:
+  max_contracts_per_order: 1
+  max_total_contracts: 1
+  max_daily_loss: 10000
+  max_margin_utilization: 0.50
+  max_snapshot_age_minutes: 15
+permissions:
+  allowed_actions:
+    - 使用一次 test_only Fixture 執行 risk evaluate
+    - 發行一次短效 Execution Authorization
+    - 執行一次 broker execution-submit dry-run
+    - 建立一筆本地 Paper 委託
+    - 查詢、預覽取消、取消並對帳該 Paper 委託
+    - 保存事件鏈、交接與報告
+  prohibited_actions:
+    - 登入永豐正式或模擬環境
+    - 送出、修改或取消任何券商委託
+    - 啟用 CA
+    - 使用正式帳戶資金或部位
+    - 將整合測試 Fixture 視為真實 Broker Snapshot
+    - 修改已產生的 Risk Decision、Authorization、Request 或 Event
+inputs:
+  proposal: workspace/risk/proposals/2026-07-24-execution-paper-e2e.yaml
+  snapshot: workspace/runs/fixtures/2026-07-24-execution-paper-snapshot.yaml
+outputs:
+  authorization: workspace/execution/authorizations/2026-07-24-execution-paper-e2e.json
+  client_order_id: exec-paper-e2e-20260724-001

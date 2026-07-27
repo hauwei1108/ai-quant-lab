@@ -1,0 +1,94 @@
+{
+  "config": {
+    "annualization_periods": 252,
+    "comparison_warmup": 90,
+    "cost_points_per_side": 2.0,
+    "end_date": "2026-07-23",
+    "evaluation_end_date": "2026-07-23",
+    "evaluation_start_date": "2026-01-01",
+    "fast_window": 30,
+    "point_value_twd": 200,
+    "run_name": "tx-trend-oos-2026-slow",
+    "session": "day",
+    "slow_window": 90,
+    "start_date": "2025-01-02"
+  },
+  "created_at": "2026-07-23T23:10:18.913589+08:00",
+  "data_method": "day_session_daily_max_volume_outright_contract",
+  "data_product": "TX",
+  "engine_version": "1.1.0",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tx-trend-following\\0.1.0.yaml",
+      "sha256": "45ec6a5383e216d73bf27888ec5a6786d7b3ef341b6958e1144a7aab65e21cfc",
+      "type": "strategy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\configs\\tx-trend-oos-2026-slow.yaml",
+      "sha256": "73749ac4b9e7f2a6e5de9caeb0ecea11b5cb5255fedc0380cf6d98e70c6383f3",
+      "type": "config"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.manifest.json",
+      "sha256": "250a2ff5c3e81bc9871585b9eef916f1b4b054d75c488da1e14b1f8680d9d3c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.manifest.json",
+      "sha256": "e6a1663dc818f17f221dbfc2a36b5991dcb67eb919a4202bc83445f9c248c541",
+      "type": "market_manifest"
+    }
+  ],
+  "lifecycle_effect": "none",
+  "result": {
+    "metrics": {
+      "annualized_return_price_normalized": 1.2498513062437029,
+      "annualized_volatility": 0.33011496313932265,
+      "benchmark_buy_hold_return": 0.5244461032131102,
+      "market_exposure_ratio": 1.0,
+      "max_drawdown": -0.11922417532480956,
+      "positive_period_ratio": 0.5725190839694656,
+      "sharpe_zero_rate": 2.6245200495465415,
+      "signal_changes": 1,
+      "total_pnl_points": 15453.0,
+      "total_pnl_twd_per_contract": 3090600.0,
+      "total_return_price_normalized": 0.5242776686202888,
+      "turnover_sides": 2
+    },
+    "parameters": {
+      "comparison_warmup": 90,
+      "cost_points_per_side": 2.0,
+      "fast_window": 30,
+      "point_value_twd": 200.0,
+      "slow_window": 90
+    },
+    "sample": {
+      "end": "2026-07-23",
+      "observations": 131,
+      "start": "2026-01-02"
+    },
+    "trade_log": [
+      {
+        "contract": "202601",
+        "cost_points": 2.0,
+        "effective_to": "2026-01-05",
+        "from_position": 0,
+        "signal_date": "2026-01-02",
+        "to_position": 1,
+        "turnover_sides": 1
+      }
+    ],
+    "warnings": [
+      "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+      "每日最大成交量契約換月可能造成非可交易跳動",
+      "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證"
+    ]
+  },
+  "run_id": "bt-95dd7418ab40f1b5dfd0",
+  "schema_version": "1",
+  "strategy_id": "tx-trend-following",
+  "strategy_stage": "idea",
+  "strategy_version": "0.1.0"
+}

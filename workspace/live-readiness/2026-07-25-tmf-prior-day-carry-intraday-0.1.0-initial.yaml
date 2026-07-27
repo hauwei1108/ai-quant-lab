@@ -1,0 +1,66 @@
+assessment_schema_version: 1
+assessment_id: live-readiness-tmf-prior-day-carry-intraday-0.1.0-20260725-initial
+created_at: 2026-07-25T10:35:00+08:00
+owner:
+  - Validation Agent
+  - Portfolio Agent
+strategy_id: tmf-prior-day-carry-intraday
+strategy_version: 0.1.0
+paper_context:
+  path: workspace/context/experimental-paper-tmf-intraday.yaml
+  sha256: aee44fb57db72cac50fd66701b461cc82d73743581b4e9fd2c991c227737c701
+paper_protocol:
+  path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v2.yaml
+  sha256: 88aa24220cedb8e503f279ff254914f7d41d8ab5539815be1293af8082c9720c
+paper_evidence_cutoff: 2026-07-25
+fixed_minimum_calendar_days: null
+fixed_minimum_round_trips: null
+domains:
+  strategy_edge_and_regime_fit:
+    conclusion: uncertain
+    evidence:
+      - workspace/validation/experimental-paper/tmf-prior-day-carry-intraday-0.1.0.yaml
+    rationale: 歷史探索與成本韌性已支持進Paper，但尚無2026-07-25後的實際Paper訊號或交易。
+  paper_execution_quality:
+    conclusion: insufficient
+    evidence: []
+    rationale: 尚無Paper委託、成交、滑價、未成交或停損事件。
+  realized_and_unrealized_risk_behavior:
+    conclusion: uncertain
+    evidence:
+      - workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-200k-mandate-2.0-stop-aware.json
+    rationale: 帳戶壓力測試通過，但尚無實際時間順序的Paper Snapshot與Risk Monitor。
+  reconciliation_and_operational_reliability:
+    conclusion: insufficient
+    evidence: []
+    rationale: 尚無本活動Context的完整下單、結算、Snapshot與對帳週期。
+  notification_and_incident_handling:
+    conclusion: insufficient
+    evidence:
+      - workspace/notifications/outbox/alert-da5491ab6a1586287cda.json
+    rationale: Outbox可用，但Gmail Connector仍待安裝或OAuth連線，尚無實際送達證據。
+  account_fit_and_margin_buffer:
+    conclusion: sufficient
+    evidence:
+      - workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-200k-mandate-2.0-stop-aware.json
+      - rules/execution-profiles/tmf-direct-1.0.0.yaml
+    rationale: 20萬元、一口TMF、31,800元參考保證金與40%硬上限的歷史壓力測試通過；Live前仍須更新當時保證金與實際費率。
+integrity_blockers: []
+uncertainties:
+  - 尚無任何完整Experimental Paper運行週期
+  - 尚無Paper成交品質與對帳證據
+  - Gmail Connector尚未完成連線與送達測試
+agent_decision: insufficient_evidence
+decision_rationale: 可以立即開始Experimental Paper，但今天尚不能負責任地建議第一次Live；不設定等待天數，取得足夠實際證據後隨即重評。
+proposed_first_live_constraints:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  live_capital_twd: 待人類批准
+  rollback_conditions:
+    - 任一Risk Tool拒絕或重大異常
+    - 對帳失敗、通知失敗或日盤收盤後未歸零
+    - 最新保證金或費率使帳戶不再符合硬上限
+human_approval:
+  required: true
+  status: not_requested
+

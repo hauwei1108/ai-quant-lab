@@ -1,0 +1,837 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from argparse import Namespace
+from pathlib import Path
+
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "strategy.py"
+SPEC = importlib.util.spec_from_file_location("strategy_cli_under_test", MODULE_PATH)
+STRATEGY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(STRATEGY)
+
+
+def candidate():
+    return {
+        "candidate_schema_version": 3,
+        "strategy_role": "regime_specialist",
+        "strategy_id": "tx-test-strategy",
+        "version": "0.1.0",
+        "stage": "idea",
+        "hypothesis": "可驗證假設",
+        "falsifiable_claim": "可否證主張",
+        "rules": {"signal": "defined"},
+        "parameters": {"window": 20},
+        "failure_conditions": ["失效"],
+        "regime_spec": {
+            "id": "tx-daily-two-dimensional",
+            "version": "1.0.0",
+            "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+        },
+        "regime_eligibility": {
+            "applicable": [{"direction": "Bull"}],
+            "prohibited": {"direction": ["Sideway"]},
+            "signal_conflict_result": "cash",
+            "no_matching_regime_result": "cash",
+            "exit_on_regime_change": "next_period_close",
+            "minimum_live_market_agent_confidence": 0.7,
+        },
+    }
+
+
+def autonomous_candidate():
+    value = candidate()
+    value.update(
+        {
+            "candidate_schema_version": 4,
+            "strategy_id": "tx-autonomous-carry",
+            "engine_id": "tx-directional-carry",
+            "research_lineage": {
+                "family_id": "tx-carry-family",
+                "cycle_id": "research-20260724",
+                "hypothesis_fingerprint": "a" * 64,
+                "prior_result_access": "full_library_seen",
+                "evaluation_use": "prospective_required",
+                "trial_declared_before_backtest": True,
+            },
+            "trial_governance": {
+                "ideas_considered": 15,
+                "formal_candidates_selected": 2,
+                "formal_candidate_rank": 1,
+                "family_trial_number": 3,
+                "selection_basis": "經濟機制、差異性與 Tool 可執行性",
+                "data_reuse_disclosure": "已看過既有家族結果，只能作探索與前瞻觀察。",
+            },
+            "parameter_constraints": [
+                "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+                "lower_entry_percentile + upper_entry_percentile = 1",
+                "lower_exit_percentile + upper_exit_percentile = 1",
+                "minimum_reference_observations <= reference_observations",
+                "minimum_trading_days_to_expiry >= 1",
+                "所有滾動分位只使用訊號日前合格觀察",
+                "每日只能持有單一明確 near 契約，不以主力契約替換持有契約",
+            ],
+        }
+    )
+    return value
+
+
+class CandidateSchemaTests(unittest.TestCase):
+    def test_show_distinguishes_historical_restriction_from_experimental_paper_authority(self):
+        payload, code = STRATEGY.command_show(
+            Namespace(id="tmf-prior-day-carry-intraday", version="0.1.0")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            payload["data"]["lifecycle_interpretation"][
+                "experimental_paper_authority"
+            ],
+            "Mandate 2.0 Qualification",
+        )
+        self.assertFalse(
+            payload["data"]["lifecycle_interpretation"][
+                "historical_validation_claim"
+            ]
+        )
+        self.assertTrue(payload["warnings"])
+
+    def test_regime_gate_requires_confidence_and_allowed_position(self):
+        value = candidate()
+        value["regime_eligibility"]["applicable"][0].update(
+            {
+                "volatility": ["Normal"],
+                "allowed_positions": ["long"],
+            }
+        )
+        allowed, reason = STRATEGY.regime_allows_signal(
+            value,
+            {
+                "direction": "Bull",
+                "volatility": "Normal",
+                "confidence": 0.8,
+            },
+            "long",
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(reason, "market_regime_applicable")
+        denied, denied_reason = STRATEGY.regime_allows_signal(
+            value,
+            {
+                "direction": "Bull",
+                "volatility": "Normal",
+                "confidence": 0.6,
+            },
+            "long",
+        )
+        self.assertFalse(denied)
+        self.assertEqual(denied_reason, "market_regime_confidence_below_minimum")
+
+    def test_directional_carry_research_signal_is_not_portfolio_or_execution_decision(self):
+        payload, code = STRATEGY.command_evaluate(
+            Namespace(
+                id="tx-directional-carry",
+                version="0.1.0",
+                data="TX",
+                config=str(
+                    STRATEGY.ROOT
+                    / "workspace"
+                    / "observations"
+                    / "configs"
+                    / "tx-directional-carry-0.1.0-forward.yaml"
+                ),
+                as_of="2026-07-24",
+                purpose="research",
+                market_regime=None,
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["effective_signal"], "flat")
+        self.assertFalse(payload["data"]["portfolio_eligible"])
+        self.assertFalse(payload["data"]["portfolio_decision"])
+        self.assertFalse(payload["data"]["risk_approved"])
+        self.assertFalse(payload["data"]["execution_authorized"])
+
+    def test_schema_v3_accepts_complete_regime_governance(self):
+        self.assertEqual(
+            STRATEGY.validate(candidate()),
+            ("tx-test-strategy", "0.1.0"),
+        )
+
+    def test_schema_v3_rejects_missing_cash_fallback(self):
+        value = candidate()
+        value["regime_eligibility"]["no_matching_regime_result"] = "trade"
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "cash_fallback_required")
+
+    def test_schema_v3_rejects_missing_strategy_role(self):
+        value = candidate()
+        value.pop("strategy_role")
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "strategy_role_invalid")
+
+    def test_schema_v4_accepts_bounded_autonomous_research_lineage(self):
+        self.assertEqual(
+            STRATEGY.validate(autonomous_candidate()),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_rejects_more_than_two_formal_candidates(self):
+        value = autonomous_candidate()
+        value["trial_governance"]["formal_candidates_selected"] = 3
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "trial_governance_invalid")
+
+    def test_schema_v4_rejects_reused_history_as_independent_validation(self):
+        value = autonomous_candidate()
+        value["research_lineage"]["evaluation_use"] = "historical_validation_allowed"
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "historical_reuse_not_independent")
+
+    def test_schema_v4_directional_carry_rejects_missing_parameter_constraints(self):
+        value = autonomous_candidate()
+        value.pop("parameter_constraints")
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "parameter_constraints_incomplete")
+
+    def test_schema_v4_accepts_prior_day_intraday_engine_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-carry-intraday"
+        value["parameter_constraints"] = [
+            "lower_entry_percentile < upper_entry_percentile",
+            "lower_entry_percentile + upper_entry_percentile = 1",
+            "minimum_reference_observations <= reference_observations",
+            "minimum_trading_days_to_expiry >= 1",
+            "所有滾動分位只使用訊號日前合格觀察",
+            "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+            "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+        ]
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_accepts_price_shock_intraday_engine_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-price-shock-intraday-reversal"
+        value["parameter_constraints"] = [
+            "0 < shock_percentile < 1",
+            "minimum_reference_observations <= reference_observations",
+            "atr_lookback >= 2",
+            "minimum_true_range_atr_ratio > 0",
+            "minimum_trading_days_to_expiry >= 1",
+            "衝擊分位與ATR只使用訊號日前合格觀察",
+            "正報酬衝擊映射次日日盤空單，負報酬衝擊映射次日日盤多單",
+            "執行日契約改變或到期不安全時維持現金",
+            "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+            "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+        ]
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_rejects_price_shock_missing_future_data_boundary(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-price-shock-intraday-reversal"
+        value["parameter_constraints"] = [
+            item
+            for item in STRATEGY.PRICE_SHOCK_INTRADAY_CONSTRAINTS
+            if item != "衝擊分位與ATR只使用訊號日前合格觀察"
+        ]
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "parameter_constraints_incomplete")
+
+    def test_record_validation_updates_lifecycle_through_tool(self):
+        original_library = STRATEGY.LIBRARY
+        original_state = STRATEGY.STATE_ROOT
+        original_validation = STRATEGY.VALIDATION_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.LIBRARY = root / "library"
+            STRATEGY.STATE_ROOT = root / "state"
+            STRATEGY.VALIDATION_ROOT = root / "validation"
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": "tx-test-strategy",
+                        "version": "0.1.0",
+                        "stage": "backtested",
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            validation_path = STRATEGY.VALIDATION_ROOT / "val-test.json"
+            validation_path.parent.mkdir(parents=True)
+            validation_path.write_text(
+                json.dumps(
+                    {
+                        "validation_id": "val-test",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "decision": "rejected",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            payload, code = STRATEGY.command_record_validation(
+                Namespace(
+                    id="tx-test-strategy",
+                    version="0.1.0",
+                    validation="val-test",
+                    dry_run=False,
+                )
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(payload["data"]["validation_status"], "rejected")
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertFalse(saved["portfolio_eligible"])
+        STRATEGY.LIBRARY = original_library
+        STRATEGY.STATE_ROOT = original_state
+        STRATEGY.VALIDATION_ROOT = original_validation
+
+    def test_integrity_rejection_can_be_recorded_from_idea_without_stage_upgrade(self):
+        original_library = STRATEGY.LIBRARY
+        original_state = STRATEGY.STATE_ROOT
+        original_validation = STRATEGY.VALIDATION_ROOT
+        original_backtest = STRATEGY.BACKTEST_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.LIBRARY = root / "library"
+            STRATEGY.STATE_ROOT = root / "state"
+            STRATEGY.VALIDATION_ROOT = root / "validation"
+            STRATEGY.BACKTEST_ROOT = root / "backtests"
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": "tx-test-strategy",
+                        "version": "0.1.0",
+                        "stage": "idea",
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            failed_path = STRATEGY.BACKTEST_ROOT / "bt-failed.json"
+            failed_path.parent.mkdir(parents=True)
+            failed_path.write_text(
+                json.dumps(
+                    {
+                        "execution_status": "failed",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "result": None,
+                        "integrity_failure": {"code": "held_leg_price_missing"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            failed_hash = STRATEGY.hashlib.sha256(failed_path.read_bytes()).hexdigest()
+            validation_path = STRATEGY.VALIDATION_ROOT / "val-integrity.json"
+            validation_path.parent.mkdir(parents=True)
+            validation_path.write_text(
+                json.dumps(
+                    {
+                        "validation_id": "val-integrity",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "decision": "rejected",
+                        "short_circuit_reason": "integrity_failure",
+                        "checks": [
+                            {
+                                "rule": "backtest_integrity_failure",
+                                "gate": "integrity",
+                                "failure_effect": "rejected",
+                                "passed": False,
+                            }
+                        ],
+                        "evidence": [
+                            {
+                                "type": "failed_baseline_run",
+                                "path": str(failed_path),
+                                "sha256": failed_hash,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            try:
+                payload, code = STRATEGY.command_record_validation(
+                    Namespace(
+                        id="tx-test-strategy",
+                        version="0.1.0",
+                        validation="val-integrity",
+                        dry_run=False,
+                    )
+                )
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+            finally:
+                STRATEGY.LIBRARY = original_library
+                STRATEGY.STATE_ROOT = original_state
+                STRATEGY.VALIDATION_ROOT = original_validation
+                STRATEGY.BACKTEST_ROOT = original_backtest
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["stage"], "idea")
+        self.assertTrue(payload["data"]["integrity_rejected_before_backtested"])
+        self.assertEqual(saved["validation_status"], "rejected")
+        self.assertFalse(saved["portfolio_eligible"])
+
+    def test_ordinary_rejection_still_cannot_be_recorded_from_idea(self):
+        original_library = STRATEGY.LIBRARY
+        original_state = STRATEGY.STATE_ROOT
+        original_validation = STRATEGY.VALIDATION_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.LIBRARY = root / "library"
+            STRATEGY.STATE_ROOT = root / "state"
+            STRATEGY.VALIDATION_ROOT = root / "validation"
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps({"stage": "idea", "history": []}),
+                encoding="utf-8",
+            )
+            validation_path = STRATEGY.VALIDATION_ROOT / "val-test.json"
+            validation_path.parent.mkdir(parents=True)
+            validation_path.write_text(
+                json.dumps(
+                    {
+                        "validation_id": "val-test",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "decision": "rejected",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            try:
+                with self.assertRaises(STRATEGY.CliError) as error:
+                    STRATEGY.command_record_validation(
+                        Namespace(
+                            id="tx-test-strategy",
+                            version="0.1.0",
+                            validation="val-test",
+                            dry_run=True,
+                        )
+                    )
+            finally:
+                STRATEGY.LIBRARY = original_library
+                STRATEGY.STATE_ROOT = original_state
+                STRATEGY.VALIDATION_ROOT = original_validation
+        self.assertEqual(error.exception.error_code, "validation_stage_invalid")
+
+    def test_agent_can_activate_and_suspend_qualified_experimental_paper(self):
+        original_root = STRATEGY.ROOT
+        original_library = STRATEGY.LIBRARY
+        original_state = STRATEGY.STATE_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            STRATEGY.LIBRARY = root / "strategies" / "library"
+            STRATEGY.STATE_ROOT = root / "strategies" / "state"
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": "tx-test-strategy",
+                        "version": "0.1.0",
+                        "stage": "backtested",
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            def write_json(name, value):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+                return {
+                    "artifact": str(path),
+                    "sha256": STRATEGY.hashlib.sha256(path.read_bytes()).hexdigest(),
+                }
+
+            context_ref = write_json(
+                "context.json",
+                {
+                    "task_id": "experimental-test",
+                    "status": "active",
+                    "mode": "experimental_paper_planning",
+                    "experimental_paper_activation_approved": True,
+                },
+            )
+            mandate_ref = write_json(
+                "mandate.json",
+                {
+                    "version": "2.0.1",
+                    "status": "approved",
+                    "agent_authority": {
+                        "experimental_paper": {
+                            "activation": "agent_autonomous_after_tool_gates"
+                        }
+                    },
+                },
+            )
+            run_value = {
+                "execution_status": "completed",
+                "strategy_id": "tx-test-strategy",
+                "strategy_version": "0.1.0",
+                "integrity_failure": None,
+                "result": {
+                    "metrics": {
+                        "total_return_price_normalized": 0.05,
+                    }
+                },
+            }
+            baseline_ref = write_json("baseline.json", run_value)
+            realistic_ref = write_json("realistic.json", run_value)
+            stress_ref = write_json(
+                "stress.json",
+                {
+                    "strategy_id": "tx-test-strategy",
+                    "strategy_version": "0.1.0",
+                    "decision": "account_limits_passed",
+                    "paper_approved": False,
+                    "live_approved": False,
+                },
+            )
+            qualification = {
+                "qualification_schema_version": 1,
+                "qualification_id": "exp-test",
+                "task_id": "experimental-test",
+                "decision": "eligible_for_experimental_paper",
+                "decision_owner": "Validation Agent_and_Portfolio Agent",
+                "strategy_id": "tx-test-strategy",
+                "strategy_version": "0.1.0",
+                "rationale": "所有事前Experimental Paper閘門均已通過。",
+                "gates": {
+                    "successful_backtest": True,
+                    "evidence_integrity": True,
+                    "realistic_cost_resilience": True,
+                    "actual_product_account_risk": True,
+                    "deterministic_signal_runtime": True,
+                    "paper_broker_and_reconciliation_available": True,
+                },
+                "context": context_ref,
+                "mandate": mandate_ref,
+                "baseline_run": baseline_ref,
+                "realistic_cost_run": realistic_ref,
+                "account_risk_stress": stress_ref,
+            }
+            qualification_path = root / "qualification.yaml"
+            qualification_path.write_text(
+                json.dumps(qualification, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            try:
+                payload, code = STRATEGY.command_activate_experimental(
+                    Namespace(
+                        id="tx-test-strategy",
+                        version="0.1.0",
+                        qualification=str(qualification_path),
+                        dry_run=False,
+                    )
+                )
+                suspended, suspended_code = STRATEGY.command_deactivate_experimental(
+                    Namespace(
+                        id="tx-test-strategy",
+                        version="0.1.0",
+                        to="suspended",
+                        reason="Portfolio Agent判斷目前市場狀態不再適用。",
+                        dry_run=False,
+                    )
+                )
+            finally:
+                STRATEGY.ROOT = original_root
+                STRATEGY.LIBRARY = original_library
+                STRATEGY.STATE_ROOT = original_state
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["stage"], "experimental_paper")
+        self.assertTrue(payload["data"]["portfolio_eligible"])
+        self.assertFalse(payload["data"]["live_eligible"])
+        self.assertEqual(suspended_code, 0)
+        self.assertEqual(suspended["data"]["stage"], "suspended")
+
+    def test_rejected_strategy_cannot_activate_experimental_paper(self):
+        original_library = STRATEGY.LIBRARY
+        original_state = STRATEGY.STATE_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.LIBRARY = root / "library"
+            STRATEGY.STATE_ROOT = root / "state"
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": "tx-test-strategy",
+                        "version": "0.1.0",
+                        "stage": "backtested",
+                        "validation_status": "rejected",
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            qualification_path = root / "qualification.yaml"
+            qualification_path.write_text(
+                json.dumps(
+                    {
+                        "qualification_schema_version": 1,
+                        "decision": "eligible_for_experimental_paper",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "decision_owner": "Validation Agent_and_Portfolio Agent",
+                        "rationale": "測試拒絕狀態不得被繞過。",
+                        "gates": {
+                            "successful_backtest": True,
+                            "evidence_integrity": True,
+                            "realistic_cost_resilience": True,
+                            "actual_product_account_risk": True,
+                            "deterministic_signal_runtime": True,
+                            "paper_broker_and_reconciliation_available": True,
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            try:
+                with self.assertRaises(STRATEGY.CliError) as error:
+                    STRATEGY.command_activate_experimental(
+                        Namespace(
+                            id="tx-test-strategy",
+                            version="0.1.0",
+                            qualification=str(qualification_path),
+                            dry_run=True,
+                        )
+                    )
+            finally:
+                STRATEGY.LIBRARY = original_library
+                STRATEGY.STATE_ROOT = original_state
+        self.assertIn(
+            error.exception.error_code,
+            {"experimental_qualification_invalid", "experimental_validation_blocked"},
+        )
+
+    def test_verified_readiness_can_only_create_live_eligibility_recommendation(self):
+        originals = {
+            "ROOT": STRATEGY.ROOT,
+            "LIBRARY": STRATEGY.LIBRARY,
+            "STATE_ROOT": STRATEGY.STATE_ROOT,
+            "LIVE_READINESS_VERIFIED_ROOT": STRATEGY.LIVE_READINESS_VERIFIED_ROOT,
+            "LIVE_RECOMMENDATION_ROOT": STRATEGY.LIVE_RECOMMENDATION_ROOT,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            STRATEGY.LIBRARY = root / "strategies" / "library"
+            STRATEGY.STATE_ROOT = root / "strategies" / "state"
+            STRATEGY.LIVE_READINESS_VERIFIED_ROOT = (
+                root / "workspace" / "live-readiness" / "verified"
+            )
+            STRATEGY.LIVE_RECOMMENDATION_ROOT = (
+                root / "workspace" / "validation" / "live-recommendations"
+            )
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": "tx-test-strategy",
+                        "version": "0.1.0",
+                        "stage": "experimental_paper",
+                        "portfolio_eligible": True,
+                        "live_eligible": False,
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assessment_path = (
+                STRATEGY.LIVE_READINESS_VERIFIED_ROOT / "verified-test.json"
+            )
+            assessment_path.parent.mkdir(parents=True)
+            assessment_path.write_text(
+                json.dumps(
+                    {
+                        "source_tool": "report",
+                        "command": "live-readiness",
+                        "verification_id": "verified-test",
+                        "created_at": "2026-07-25T12:00:00+08:00",
+                        "verified": True,
+                        "decision": "recommend_first_live",
+                        "all_evidence_hash_bound": True,
+                        "human_approval_required_for_live": True,
+                        "live_activation": False,
+                        "capital_effect": "none",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "checks": [{"rule": "all", "passed": True}],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            try:
+                first, code = STRATEGY.command_recommend_live(
+                    Namespace(
+                        id="tx-test-strategy",
+                        version="0.1.0",
+                        assessment=str(assessment_path),
+                        dry_run=False,
+                    )
+                )
+                second, second_code = STRATEGY.command_recommend_live(
+                    Namespace(
+                        id="tx-test-strategy",
+                        version="0.1.0",
+                        assessment=str(assessment_path),
+                        dry_run=False,
+                    )
+                )
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+            finally:
+                for name, value in originals.items():
+                    setattr(STRATEGY, name, value)
+        self.assertEqual((code, second_code), (0, 0))
+        self.assertEqual(first["data"]["recommendation_id"], second["data"]["recommendation_id"])
+        self.assertEqual(state["stage"], "live_eligible")
+        self.assertTrue(state["live_eligible"])
+        self.assertEqual(
+            len(
+                [
+                    item
+                    for item in state["history"]
+                    if item.get("event") == "live_eligible_recommended"
+                ]
+            ),
+            1,
+        )
+        self.assertFalse(first["data"]["live_activation"])
+        self.assertEqual(first["data"]["capital_effect"], "none")
+
+    def test_continue_paper_readiness_cannot_create_live_eligibility(self):
+        originals = {
+            "ROOT": STRATEGY.ROOT,
+            "LIBRARY": STRATEGY.LIBRARY,
+            "STATE_ROOT": STRATEGY.STATE_ROOT,
+            "LIVE_READINESS_VERIFIED_ROOT": STRATEGY.LIVE_READINESS_VERIFIED_ROOT,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            STRATEGY.LIBRARY = root / "strategies" / "library"
+            STRATEGY.STATE_ROOT = root / "strategies" / "state"
+            STRATEGY.LIVE_READINESS_VERIFIED_ROOT = (
+                root / "workspace" / "live-readiness" / "verified"
+            )
+            library_path = STRATEGY.LIBRARY / "tx-test-strategy" / "0.1.0.yaml"
+            library_path.parent.mkdir(parents=True)
+            library_path.write_text(
+                json.dumps({"candidate": candidate()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            state_path = STRATEGY.STATE_ROOT / "tx-test-strategy" / "0.1.0.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "stage": "experimental_paper",
+                        "portfolio_eligible": True,
+                        "live_eligible": False,
+                        "history": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            assessment_path = (
+                STRATEGY.LIVE_READINESS_VERIFIED_ROOT / "continue-paper.json"
+            )
+            assessment_path.parent.mkdir(parents=True)
+            assessment_path.write_text(
+                json.dumps(
+                    {
+                        "source_tool": "report",
+                        "command": "live-readiness",
+                        "verified": True,
+                        "decision": "continue_paper",
+                        "all_evidence_hash_bound": False,
+                        "human_approval_required_for_live": True,
+                        "live_activation": False,
+                        "capital_effect": "none",
+                        "strategy_id": "tx-test-strategy",
+                        "strategy_version": "0.1.0",
+                        "checks": [{"rule": "all", "passed": True}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            try:
+                with self.assertRaises(STRATEGY.CliError) as error:
+                    STRATEGY.command_recommend_live(
+                        Namespace(
+                            id="tx-test-strategy",
+                            version="0.1.0",
+                            assessment=str(assessment_path),
+                            dry_run=True,
+                        )
+                    )
+            finally:
+                for name, value in originals.items():
+                    setattr(STRATEGY, name, value)
+        self.assertEqual(error.exception.error_code, "live_readiness_not_recommended")
+
+
+if __name__ == "__main__":
+    unittest.main()

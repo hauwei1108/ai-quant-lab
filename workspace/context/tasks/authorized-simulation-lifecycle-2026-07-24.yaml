@@ -1,0 +1,39 @@
+task_id: authorized-simulation-lifecycle-2026-07-24
+objective: 以即時永豐模擬帳務與 TXFR1 參考價，執行 Risk 核准後的一口 Simulation submit、外部 status、cancel 與 reconcile
+requested_at: 2026-07-24T17:07:10+08:00
+market: 台灣期貨
+mode: simulation
+status: active
+test_only: true
+live_trading_approved: false
+execution_authorization_ttl_minutes: 5
+products:
+  - TX
+risk:
+  max_contracts_per_order: 1
+  max_total_contracts: 1
+  max_daily_loss: 10000
+  max_margin_utilization: 0.50
+  max_snapshot_age_minutes: 15
+permissions:
+  allowed_actions:
+    - 對一口 TXFR1 test_only Proposal 執行一次 risk evaluate
+    - 僅在 Risk approved 時發行 Execution Authorization
+    - 僅在 Authorization 有效時執行一次 execution-submit dry-run 與一次 Simulation submit
+    - 執行 Simulation external status、cancel dry-run、cancel 與 external reconcile
+    - 保存不可覆寫的 Decision、Authorization、Request、Event、交接與報告
+  prohibited_actions:
+    - 覆寫 Risk 拒絕
+    - Risk rejected 時發行 Authorization 或呼叫 Execution
+    - 存取正式環境
+    - 啟用 CA
+    - 改變 Risk 已核准的方向、口數、價格或委託條件
+inputs:
+  snapshot: workspace/risk/snapshots/2026-07-24T1706-shioaji-simulation.json
+  snapshot_sha256: 1886c11a91f17a95fa0af33bcf5bb8947168cc1bb6acb5ba07f10ab525c4d08f
+  instrument_contract: TXFR1
+  instrument_reference: 43814
+  proposal: workspace/risk/proposals/2026-07-24-authorized-simulation-lifecycle.yaml
+outputs:
+  authorization: workspace/execution/authorizations/2026-07-24-authorized-simulation-lifecycle.json
+  client_order_id: exec-sim-e2e-20260724-001

@@ -1,0 +1,80 @@
+research_batch_schema_version: 2
+cycle_id: research-20260727-tmf-multi-strategy
+created_at: 2026-07-27T12:06:35+08:00
+owner: Research Agent
+status: completed_no_candidate_qualified
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+knowledge_cutoff: 2026-07-27T12:04:29+08:00
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-27/memory-index-76129f66d68b38b7c836.json
+    sha256: 5c66ba9db6f78a5ed965727d99ae18c7ed071e6b8da3b79ad5fb0b89124f3063
+  recalls:
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-bea3bf9d56767e1ad894.json
+      sha256: d814a05d77479bda83401d3deaf295e1fdb12208e6ede54974d231699d61c8df
+      result_count: 0
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-dac893a10d00bf4ed548.json
+      sha256: 2f04e0469a8a857893097784c22f3e66b48fc7e8c20750d276b206a2804644ec
+      result_count: 0
+  interpretation: Memory Recall沒有命中；Research Agent仍以Strategy Library、既有Validation及Tool Gap直接證據完成去重，未把對話記憶當成證據。
+market_data:
+  product: TMF
+  status_run_id: d249d13a6dd0467ba5b5993edadf6bc4
+  start: 2024-07-29
+  end: 2026-07-24
+  records: 13219
+  manifest:
+    path: workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2024-07-29_2026-07-24.manifest.json
+    sha256: 5bc3f33701ed4317b99753d1fd432810bf4f2f869f7b029f6495a28a9d4140bd
+library_snapshot:
+  strategy_list_run_id: 5da9794632464d208c3a20a60afe8998
+  registered_versions: 13
+  current_tmf_experimental_paper: tmf-prior-day-carry-intraday-0.1.0
+  prior_result_access: full_library_seen
+idea_briefs:
+  - idea_id: tmf-sideway-confirmed-reversion
+    family_id: index-sideway-confirmed-reversion
+    strategy_role: regime_specialist
+    regime_coverage: Sideway × Low/Normal
+    economic_mechanism: 在盤整低至正常波動中，極端偏離後確認向均值回穿，可降低直接摸底摸頭的失敗進場。
+    prior_evidence: TX版本整體優勢與成本韌性為正，但活動不足而needs_revision。
+  - idea_id: tmf-high-volatility-breakout
+    family_id: index-high-volatility-breakout
+    strategy_role: regime_specialist
+    regime_coverage: Bull/Bear × High
+    economic_mechanism: 高波動且方向明確時，價格通道突破可能反映新資訊與被迫調倉的延續流量。
+    prior_evidence: TX版本遭正式拒絕；TMF測試只作嚴格否證與商品適配探索，不得忽略負面先驗。
+formal_candidates:
+  - rank: 1
+    strategy_id: tmf-sideway-confirmed-reversion
+    version: 0.1.0
+    hypothesis_fingerprint: e59c93aec7f2202696fc4b93f8f654b7cdd4c07228133214ffdfca190931b590
+    selected_before_new_backtest_result: true
+    selection_reason: 補足目前Carry未覆蓋的Sideway低／正常波動，且既有TX機制有正向但活動不足的可追蹤證據。
+  - rank: 2
+    strategy_id: tmf-high-volatility-breakout
+    version: 0.1.0
+    hypothesis_fingerprint: fb067e100b0457e4dbd91bfb29dd1533eb2eeac2db718e90d7b98d2bc478d4cf
+    selected_before_new_backtest_result: true
+    selection_reason: 補足方向性高波動Regime，但因TX正式拒絕，只接受新TMF探索結果作否證，不以換商品規避先前失敗。
+governance:
+  ideas_considered: 2
+  formal_candidates_selected: 2
+  maximum_formal_candidates: 2
+  historical_data_role: exploratory_only
+  evaluation_use: prospective_required
+  paper_or_live_effect: none
+results:
+  completed_at: 2026-07-27T12:10:34+08:00
+  validated_candidates: 0
+  tmf-sideway-confirmed-reversion:
+    lifecycle_stage: backtested
+    judgment: insufficient_regime_coverage
+    baseline_run: bt-5cb938179f40a057f2d3
+  tmf-high-volatility-breakout:
+    lifecycle_stage: backtested
+    judgment: exploratory_rejected_no_aggregate_edge
+    baseline_run: bt-22a3826a1e56accae6de
+  paper_strategy_changed: false

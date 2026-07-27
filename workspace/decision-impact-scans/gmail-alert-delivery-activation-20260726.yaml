@@ -1,0 +1,64 @@
+impact_scan_schema_version: 1
+decision_id: gmail-alert-delivery-activation-2026-07-26
+scanned_at: 2026-07-26T00:15:20+08:00
+owner: Governance Review Agent
+trigger: 更新決定
+decision_summary: 啟用已驗證的Gmail OAuth Connector，只傳送Report CLI驗證的去識別異常告警並保存不可變送達回執
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立Mandate 2.0.1並更新活動Selector
+  - 建立Paper Context 1.3.0並更新Active Task及current-task鏡像
+  - 更新Tool與Agent權限邊界，限定Gmail只傳送已驗證Outbox
+  - 擴充Report CLI alert與alert-receipt契約
+  - 增加送達回執完整性Audit及測試
+  - 更新Report Registry
+  - 更新Experimental Paper Workflow
+  - 更新盤前異常處置
+  - 更新盤中異常處置
+  - 更新盤後異常處置
+  - 更新Execution Skill
+  - 更新事故回應與首次Paper／Live清單
+  - 更新三個TMF Experimental Paper Automations
+  - 建立Protocol 5.0.0與Observation v4以同步新版Context及通知契約
+  - 重算全部受影響SHA-256並執行完整測試與Audit
+no_update_rationale: 策略、風險、資金、商品、Market、Backtest、Broker及Live交易權限不變
+immutable_artifacts_to_supersede:
+  - workspace/context/investment-mandate-2.0.0.yaml
+  - workspace/context/experimental-paper-tmf-intraday-1.2.0.yaml
+tool_gaps: []
+verification:
+  tests:
+    - 189項Market、Strategy、Backtest、Portfolio、Risk、Broker、Report及Memory測試全數通過
+    - Report alert connected context、receipt去識別、冪等與衝突保護通過
+    - 323個YAML檔案解析通過
+  audit:
+    artifact: reports/audit/2026-07-26/audit-30188b08d303.json
+    sha256: e6d624592e20d0a056756a30e74fa27bbd828d0db151be49741bb8d97288b2b3
+    checks: 1024
+    new_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - workspace/context/investment-mandate-2.0.1.yaml=2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+    - workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml=746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+    - workspace/context/current-task.yaml=746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+    - workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml=ccb6e5bd391d2b38abbcb34c3e5abc8319391ceba0e7cd917ee498d6160a2bcb
+    - workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml=f80f6bdba69ee992dd13ce66221c26ca047b6086a84efef04cc72ab7637a9bb8
+    - workspace/notifications/connector-verifications/2026-07-26-gmail-oauth.yaml=c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834
+rescan:
+  completed_at: 2026-07-26T00:23:28+08:00
+  newly_discovered_items:
+    - Protocol 4.0.0凍結Context 1.2.0及Mandate 2.0.0；已建立Protocol 5.0.0與Observation v4並同步三個Automation及首次Paper清單
+  unresolved_items: 0
+impact_scan_status: completed

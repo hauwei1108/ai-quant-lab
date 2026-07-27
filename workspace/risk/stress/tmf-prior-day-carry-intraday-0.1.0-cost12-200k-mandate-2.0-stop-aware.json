@@ -1,0 +1,1328 @@
+{
+  "account_model": {
+    "ending_equity_twd": 250060.0,
+    "estimated_margin_twd": 31800.0,
+    "fee_twd_per_side": 40.0,
+    "initial_equity_twd": 200000.0,
+    "maximum_drawdown_ratio": 0.07034311765176357,
+    "maximum_drawdown_twd": 17590.0,
+    "maximum_margin_utilization": 0.15979096527812672,
+    "minimum_equity_twd": 199010.0,
+    "point_value_twd": 10.0,
+    "total_return": 0.25029999999999997,
+    "worst_daily_pnl_twd": -4000.0,
+    "worst_trade_pnl_twd": -4000.0
+  },
+  "activity": {
+    "round_trips": 60,
+    "source_sample_end": "2026-07-24",
+    "source_sample_start": "2025-01-03"
+  },
+  "checks": [
+    {
+      "actual": 17590.0,
+      "limit": 40000.0,
+      "passed": true,
+      "rule": "maximum_peak_to_trough_drawdown"
+    },
+    {
+      "actual": -4000.0,
+      "limit": -15000.0,
+      "passed": true,
+      "rule": "maximum_daily_loss"
+    },
+    {
+      "actual": 31800.0,
+      "limit": 80000.0,
+      "passed": true,
+      "rule": "maximum_margin_amount"
+    },
+    {
+      "actual": 4000.0,
+      "limit": 4000.0,
+      "passed": true,
+      "rule": "maximum_planned_loss_pre_gap"
+    },
+    {
+      "actual": -4000.0,
+      "advisory": false,
+      "limit": -10000.0,
+      "passed": true,
+      "rule": "daily_new_risk_stop_observed"
+    },
+    {
+      "actual": -4000.0,
+      "limit": -20000.0,
+      "passed": true,
+      "rule": "daily_major_anomaly"
+    },
+    {
+      "actual": 17590.0,
+      "limit": 30000.0,
+      "passed": true,
+      "rule": "maximum_drawdown_before_de_risk"
+    },
+    {
+      "actual": 0.0,
+      "limit": 15000.0,
+      "not_applicable_zero_overnight": true,
+      "passed": true,
+      "rule": "buffered_overnight_worst_loss"
+    }
+  ],
+  "created_at": "2026-07-25T13:14:16.813753+08:00",
+  "decision": "account_limits_passed",
+  "equity_log": [
+    {
+      "date": "2025-11-04",
+      "drawdown_twd": 0.0,
+      "equity_twd": 203070.0,
+      "high_water_mark_twd": 203070.0,
+      "pnl_twd": 3070.0
+    },
+    {
+      "date": "2025-11-05",
+      "drawdown_twd": 850.0,
+      "equity_twd": 202220.0,
+      "high_water_mark_twd": 203070.0,
+      "pnl_twd": -850.0
+    },
+    {
+      "date": "2025-11-06",
+      "drawdown_twd": 1030.0,
+      "equity_twd": 202040.0,
+      "high_water_mark_twd": 203070.0,
+      "pnl_twd": -180.0
+    },
+    {
+      "date": "2025-11-07",
+      "drawdown_twd": 750.0,
+      "equity_twd": 202320.0,
+      "high_water_mark_twd": 203070.0,
+      "pnl_twd": 280.0
+    },
+    {
+      "date": "2025-11-10",
+      "drawdown_twd": 3510.0,
+      "equity_twd": 199560.0,
+      "high_water_mark_twd": 203070.0,
+      "pnl_twd": -2760.0
+    },
+    {
+      "date": "2025-11-11",
+      "drawdown_twd": 0.0,
+      "equity_twd": 203220.0,
+      "high_water_mark_twd": 203220.0,
+      "pnl_twd": 3660.0
+    },
+    {
+      "date": "2025-11-12",
+      "drawdown_twd": 1650.0,
+      "equity_twd": 201570.0,
+      "high_water_mark_twd": 203220.0,
+      "pnl_twd": -1650.0
+    },
+    {
+      "date": "2025-11-17",
+      "drawdown_twd": 760.0,
+      "equity_twd": 202460.0,
+      "high_water_mark_twd": 203220.0,
+      "pnl_twd": 890.0
+    },
+    {
+      "date": "2025-11-21",
+      "drawdown_twd": 0.0,
+      "equity_twd": 205170.0,
+      "high_water_mark_twd": 205170.0,
+      "pnl_twd": 2710.0
+    },
+    {
+      "date": "2025-11-24",
+      "drawdown_twd": 0.0,
+      "equity_twd": 205940.0,
+      "high_water_mark_twd": 205940.0,
+      "pnl_twd": 770.0
+    },
+    {
+      "date": "2025-11-25",
+      "drawdown_twd": 0.0,
+      "equity_twd": 207070.0,
+      "high_water_mark_twd": 207070.0,
+      "pnl_twd": 1130.0
+    },
+    {
+      "date": "2025-12-02",
+      "drawdown_twd": 0.0,
+      "equity_twd": 208060.0,
+      "high_water_mark_twd": 208060.0,
+      "pnl_twd": 990.0
+    },
+    {
+      "date": "2025-12-03",
+      "drawdown_twd": 0.0,
+      "equity_twd": 208410.0,
+      "high_water_mark_twd": 208410.0,
+      "pnl_twd": 350.0
+    },
+    {
+      "date": "2025-12-04",
+      "drawdown_twd": 0.0,
+      "equity_twd": 208810.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": 400.0
+    },
+    {
+      "date": "2025-12-05",
+      "drawdown_twd": 2410.0,
+      "equity_twd": 206400.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -2410.0
+    },
+    {
+      "date": "2025-12-08",
+      "drawdown_twd": 4850.0,
+      "equity_twd": 203960.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -2440.0
+    },
+    {
+      "date": "2025-12-09",
+      "drawdown_twd": 3980.0,
+      "equity_twd": 204830.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": 870.0
+    },
+    {
+      "date": "2025-12-10",
+      "drawdown_twd": 5270.0,
+      "equity_twd": 203540.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -1290.0
+    },
+    {
+      "date": "2025-12-11",
+      "drawdown_twd": 320.0,
+      "equity_twd": 208490.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": 4950.0
+    },
+    {
+      "date": "2025-12-12",
+      "drawdown_twd": 680.0,
+      "equity_twd": 208130.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -360.0
+    },
+    {
+      "date": "2025-12-15",
+      "drawdown_twd": 1630.0,
+      "equity_twd": 207180.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -950.0
+    },
+    {
+      "date": "2025-12-19",
+      "drawdown_twd": 2660.0,
+      "equity_twd": 206150.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -1030.0
+    },
+    {
+      "date": "2026-03-02",
+      "drawdown_twd": 6660.0,
+      "equity_twd": 202150.0,
+      "high_water_mark_twd": 208810.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-03-03",
+      "drawdown_twd": 0.0,
+      "equity_twd": 209040.0,
+      "high_water_mark_twd": 209040.0,
+      "pnl_twd": 6890.0
+    },
+    {
+      "date": "2026-03-04",
+      "drawdown_twd": 0.0,
+      "equity_twd": 215140.0,
+      "high_water_mark_twd": 215140.0,
+      "pnl_twd": 6100.0
+    },
+    {
+      "date": "2026-03-05",
+      "drawdown_twd": 4000.0,
+      "equity_twd": 211140.0,
+      "high_water_mark_twd": 215140.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-03-24",
+      "drawdown_twd": 0.0,
+      "equity_twd": 216600.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 5460.0
+    },
+    {
+      "date": "2026-03-30",
+      "drawdown_twd": 4000.0,
+      "equity_twd": 212600.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-03-31",
+      "drawdown_twd": 8000.0,
+      "equity_twd": 208600.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-04-01",
+      "drawdown_twd": 12000.0,
+      "equity_twd": 204600.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-04-02",
+      "drawdown_twd": 290.0,
+      "equity_twd": 216310.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 11710.0
+    },
+    {
+      "date": "2026-04-07",
+      "drawdown_twd": 700.0,
+      "equity_twd": 215900.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -410.0
+    },
+    {
+      "date": "2026-04-08",
+      "drawdown_twd": 4700.0,
+      "equity_twd": 211900.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-04-10",
+      "drawdown_twd": 8050.0,
+      "equity_twd": 208550.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -3350.0
+    },
+    {
+      "date": "2026-04-13",
+      "drawdown_twd": 9590.0,
+      "equity_twd": 207010.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -1540.0
+    },
+    {
+      "date": "2026-05-18",
+      "drawdown_twd": 13590.0,
+      "equity_twd": 203010.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-05-22",
+      "drawdown_twd": 17590.0,
+      "equity_twd": 199010.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-05-25",
+      "drawdown_twd": 10560.0,
+      "equity_twd": 206040.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 7030.0
+    },
+    {
+      "date": "2026-05-26",
+      "drawdown_twd": 14560.0,
+      "equity_twd": 202040.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-05-27",
+      "drawdown_twd": 11180.0,
+      "equity_twd": 205420.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 3380.0
+    },
+    {
+      "date": "2026-05-28",
+      "drawdown_twd": 15180.0,
+      "equity_twd": 201420.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-05-29",
+      "drawdown_twd": 9100.0,
+      "equity_twd": 207500.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 6080.0
+    },
+    {
+      "date": "2026-06-01",
+      "drawdown_twd": 3200.0,
+      "equity_twd": 213400.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 5900.0
+    },
+    {
+      "date": "2026-06-02",
+      "drawdown_twd": 7200.0,
+      "equity_twd": 209400.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-06-03",
+      "drawdown_twd": 6600.0,
+      "equity_twd": 210000.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": 600.0
+    },
+    {
+      "date": "2026-06-22",
+      "drawdown_twd": 10600.0,
+      "equity_twd": 206000.0,
+      "high_water_mark_twd": 216600.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-06-23",
+      "drawdown_twd": 0.0,
+      "equity_twd": 219680.0,
+      "high_water_mark_twd": 219680.0,
+      "pnl_twd": 13680.0
+    },
+    {
+      "date": "2026-06-24",
+      "drawdown_twd": 0.0,
+      "equity_twd": 223630.0,
+      "high_water_mark_twd": 223630.0,
+      "pnl_twd": 3950.0
+    },
+    {
+      "date": "2026-06-25",
+      "drawdown_twd": 0.0,
+      "equity_twd": 227960.0,
+      "high_water_mark_twd": 227960.0,
+      "pnl_twd": 4330.0
+    },
+    {
+      "date": "2026-06-26",
+      "drawdown_twd": 0.0,
+      "equity_twd": 239980.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": 12020.0
+    },
+    {
+      "date": "2026-06-29",
+      "drawdown_twd": 4000.0,
+      "equity_twd": 235980.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-06-30",
+      "drawdown_twd": 8000.0,
+      "equity_twd": 231980.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-07-01",
+      "drawdown_twd": 5100.0,
+      "equity_twd": 234880.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": 2900.0
+    },
+    {
+      "date": "2026-07-02",
+      "drawdown_twd": 9100.0,
+      "equity_twd": 230880.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-07-03",
+      "drawdown_twd": 13100.0,
+      "equity_twd": 226880.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-07-06",
+      "drawdown_twd": 9020.0,
+      "equity_twd": 230960.0,
+      "high_water_mark_twd": 239980.0,
+      "pnl_twd": 4080.0
+    },
+    {
+      "date": "2026-07-07",
+      "drawdown_twd": 0.0,
+      "equity_twd": 243870.0,
+      "high_water_mark_twd": 243870.0,
+      "pnl_twd": 12910.0
+    },
+    {
+      "date": "2026-07-08",
+      "drawdown_twd": 4000.0,
+      "equity_twd": 239870.0,
+      "high_water_mark_twd": 243870.0,
+      "pnl_twd": -4000.0
+    },
+    {
+      "date": "2026-07-09",
+      "drawdown_twd": 730.0,
+      "equity_twd": 243140.0,
+      "high_water_mark_twd": 243870.0,
+      "pnl_twd": 3270.0
+    },
+    {
+      "date": "2026-07-13",
+      "drawdown_twd": 0.0,
+      "equity_twd": 250060.0,
+      "high_water_mark_twd": 250060.0,
+      "pnl_twd": 6920.0
+    }
+  ],
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-0f654edb7d6545e3f4e1.json",
+      "sha256": "8020a2ae4522a835bf9e7e72a51b14897a3a9934943cfc9f719eb1748438defa",
+      "type": "backtest_run"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\execution-profiles\\tmf-direct-1.0.0.yaml",
+      "sha256": "cc5c3f72362ddb06a00944958fb9c984e159e924c32a77472ce9ebd8e808a879",
+      "type": "execution_profile"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\investment-mandate-2.0.0.yaml",
+      "sha256": "1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70",
+      "type": "investment_mandate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.jsonl",
+      "sha256": "82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d",
+      "type": "market_data"
+    }
+  ],
+  "execution_product": "TMF",
+  "lifecycle_effect": "none",
+  "live_approved": false,
+  "paper_approved": false,
+  "protective_stop_model": {
+    "conservative_gap_fill": true,
+    "cooldown_until_original_strategy_exit": true,
+    "gap_overrun_trades": 0,
+    "maximum_planned_loss_twd": 4000.0,
+    "stop_distance_points": 392,
+    "stop_triggered_trades": 17
+  },
+  "schema_version": "1",
+  "signal_product": "TMF",
+  "source_tool": "risk",
+  "strategy_id": "tmf-prior-day-carry-intraday",
+  "strategy_version": "0.1.0",
+  "stress_id": "stress-a5350a092132a37ade32",
+  "stress_qualification": {
+    "buffered_worst_daily_loss_twd": 0.0,
+    "daily_forced_pause_twd": 15000.0,
+    "daily_major_anomaly_twd": 20000.0,
+    "daily_new_risk_stop_twd": 10000.0,
+    "drawdown_de_risk_twd": 30000.0,
+    "historical_worst_loss_buffer_multiplier": 1.25,
+    "policy_version": "2.0.0"
+  },
+  "trade_results": [
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-04",
+      "entry_date": "2025-11-04",
+      "entry_price": 28430.0,
+      "exit_price": 28115.0,
+      "original_exit_date": "2025-11-04",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 3070.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28822.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-05",
+      "entry_date": "2025-11-05",
+      "entry_price": 27728.0,
+      "exit_price": 27805.0,
+      "original_exit_date": "2025-11-05",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -850.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28120.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-06",
+      "entry_date": "2025-11-06",
+      "entry_price": 28021.0,
+      "exit_price": 28031.0,
+      "original_exit_date": "2025-11-06",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -180.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28413.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-07",
+      "entry_date": "2025-11-07",
+      "entry_price": 27770.0,
+      "exit_price": 27734.0,
+      "original_exit_date": "2025-11-07",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 280.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28162.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-10",
+      "entry_date": "2025-11-10",
+      "entry_price": 27752.0,
+      "exit_price": 28020.0,
+      "original_exit_date": "2025-11-10",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -2760.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28144.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-11",
+      "entry_date": "2025-11-11",
+      "entry_price": 28154.0,
+      "exit_price": 27780.0,
+      "original_exit_date": "2025-11-11",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 3660.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28546.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-12",
+      "entry_date": "2025-11-12",
+      "entry_price": 27895.0,
+      "exit_price": 28052.0,
+      "original_exit_date": "2025-11-12",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -1650.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28287.0
+    },
+    {
+      "contract": "202511",
+      "direction": "short",
+      "effective_exit_date": "2025-11-17",
+      "entry_date": "2025-11-17",
+      "entry_price": 27577.0,
+      "exit_price": 27480.0,
+      "original_exit_date": "2025-11-17",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 890.0,
+      "protective_stop_triggered": false,
+      "stop_price": 27969.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-11-21",
+      "entry_date": "2025-11-21",
+      "entry_price": 26764.0,
+      "exit_price": 26485.0,
+      "original_exit_date": "2025-11-21",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 2710.0,
+      "protective_stop_triggered": false,
+      "stop_price": 27156.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-11-24",
+      "entry_date": "2025-11-24",
+      "entry_price": 26700.0,
+      "exit_price": 26615.0,
+      "original_exit_date": "2025-11-24",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 770.0,
+      "protective_stop_triggered": false,
+      "stop_price": 27092.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-11-25",
+      "entry_date": "2025-11-25",
+      "entry_price": 27055.0,
+      "exit_price": 26934.0,
+      "original_exit_date": "2025-11-25",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 1130.0,
+      "protective_stop_triggered": false,
+      "stop_price": 27447.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-02",
+      "entry_date": "2025-12-02",
+      "entry_price": 27670.0,
+      "exit_price": 27563.0,
+      "original_exit_date": "2025-12-02",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 990.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28062.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-03",
+      "entry_date": "2025-12-03",
+      "entry_price": 27802.0,
+      "exit_price": 27759.0,
+      "original_exit_date": "2025-12-03",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 350.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28194.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-04",
+      "entry_date": "2025-12-04",
+      "entry_price": 27843.0,
+      "exit_price": 27795.0,
+      "original_exit_date": "2025-12-04",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 400.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28235.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-05",
+      "entry_date": "2025-12-05",
+      "entry_price": 27785.0,
+      "exit_price": 28018.0,
+      "original_exit_date": "2025-12-05",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -2410.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28177.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-08",
+      "entry_date": "2025-12-08",
+      "entry_price": 28051.0,
+      "exit_price": 28287.0,
+      "original_exit_date": "2025-12-08",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -2440.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28443.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-09",
+      "entry_date": "2025-12-09",
+      "entry_price": 28319.0,
+      "exit_price": 28224.0,
+      "original_exit_date": "2025-12-09",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 870.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28711.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-10",
+      "entry_date": "2025-12-10",
+      "entry_price": 28276.0,
+      "exit_price": 28397.0,
+      "original_exit_date": "2025-12-10",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -1290.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28668.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-11",
+      "entry_date": "2025-12-11",
+      "entry_price": 28609.0,
+      "exit_price": 28106.0,
+      "original_exit_date": "2025-12-11",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 4950.0,
+      "protective_stop_triggered": false,
+      "stop_price": 29001.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-12",
+      "entry_date": "2025-12-12",
+      "entry_price": 28266.0,
+      "exit_price": 28294.0,
+      "original_exit_date": "2025-12-12",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -360.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28658.0
+    },
+    {
+      "contract": "202512",
+      "direction": "short",
+      "effective_exit_date": "2025-12-15",
+      "entry_date": "2025-12-15",
+      "entry_price": 27822.0,
+      "exit_price": 27909.0,
+      "original_exit_date": "2025-12-15",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -950.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28214.0
+    },
+    {
+      "contract": "202601",
+      "direction": "short",
+      "effective_exit_date": "2025-12-19",
+      "entry_date": "2025-12-19",
+      "entry_price": 27802.0,
+      "exit_price": 27897.0,
+      "original_exit_date": "2025-12-19",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -1030.0,
+      "protective_stop_triggered": false,
+      "stop_price": 28194.0
+    },
+    {
+      "contract": "202603",
+      "direction": "short",
+      "effective_exit_date": "2026-03-02",
+      "entry_date": "2026-03-02",
+      "entry_price": 34732.0,
+      "exit_price": 35124.0,
+      "original_exit_date": "2026-03-02",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 35124.0
+    },
+    {
+      "contract": "202603",
+      "direction": "short",
+      "effective_exit_date": "2026-03-03",
+      "entry_date": "2026-03-03",
+      "entry_price": 35029.0,
+      "exit_price": 34332.0,
+      "original_exit_date": "2026-03-03",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 6890.0,
+      "protective_stop_triggered": false,
+      "stop_price": 35421.0
+    },
+    {
+      "contract": "202603",
+      "direction": "short",
+      "effective_exit_date": "2026-03-04",
+      "entry_date": "2026-03-04",
+      "entry_price": 33445.0,
+      "exit_price": 32827.0,
+      "original_exit_date": "2026-03-04",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 6100.0,
+      "protective_stop_triggered": false,
+      "stop_price": 33837.0
+    },
+    {
+      "contract": "202603",
+      "direction": "short",
+      "effective_exit_date": "2026-03-05",
+      "entry_date": "2026-03-05",
+      "entry_price": 33900.0,
+      "exit_price": 34292.0,
+      "original_exit_date": "2026-03-05",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 34292.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-03-24",
+      "entry_date": "2026-03-24",
+      "entry_price": 33337.0,
+      "exit_price": 32783.0,
+      "original_exit_date": "2026-03-24",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 5460.0,
+      "protective_stop_triggered": false,
+      "stop_price": 33729.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-03-30",
+      "entry_date": "2026-03-30",
+      "entry_price": 32053.0,
+      "exit_price": 32445.0,
+      "original_exit_date": "2026-03-30",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 32445.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-03-31",
+      "entry_date": "2026-03-31",
+      "entry_price": 32000.0,
+      "exit_price": 32392.0,
+      "original_exit_date": "2026-03-31",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 32392.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-01",
+      "entry_date": "2026-04-01",
+      "entry_price": 33011.0,
+      "exit_price": 33403.0,
+      "original_exit_date": "2026-04-01",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 33403.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-02",
+      "entry_date": "2026-04-02",
+      "entry_price": 33680.0,
+      "exit_price": 32501.0,
+      "original_exit_date": "2026-04-02",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 11710.0,
+      "protective_stop_triggered": false,
+      "stop_price": 34072.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-07",
+      "entry_date": "2026-04-07",
+      "entry_price": 33133.0,
+      "exit_price": 33166.0,
+      "original_exit_date": "2026-04-07",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -410.0,
+      "protective_stop_triggered": false,
+      "stop_price": 33525.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-08",
+      "entry_date": "2026-04-08",
+      "entry_price": 34600.0,
+      "exit_price": 34992.0,
+      "original_exit_date": "2026-04-08",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 34992.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-10",
+      "entry_date": "2026-04-10",
+      "entry_price": 35240.0,
+      "exit_price": 35567.0,
+      "original_exit_date": "2026-04-10",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -3350.0,
+      "protective_stop_triggered": false,
+      "stop_price": 35632.0
+    },
+    {
+      "contract": "202604",
+      "direction": "short",
+      "effective_exit_date": "2026-04-13",
+      "entry_date": "2026-04-13",
+      "entry_price": 35308.0,
+      "exit_price": 35454.0,
+      "original_exit_date": "2026-04-13",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -1540.0,
+      "protective_stop_triggered": false,
+      "stop_price": 35700.0
+    },
+    {
+      "contract": "202605",
+      "direction": "short",
+      "effective_exit_date": "2026-05-18",
+      "entry_date": "2026-05-18",
+      "entry_price": 40207.0,
+      "exit_price": 40599.0,
+      "original_exit_date": "2026-05-18",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 40599.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-22",
+      "entry_date": "2026-05-22",
+      "entry_price": 42192.0,
+      "exit_price": 41800.0,
+      "original_exit_date": "2026-05-22",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 41800.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-25",
+      "entry_date": "2026-05-25",
+      "entry_price": 43167.0,
+      "exit_price": 43878.0,
+      "original_exit_date": "2026-05-25",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 7030.0,
+      "protective_stop_triggered": false,
+      "stop_price": 42775.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-26",
+      "entry_date": "2026-05-26",
+      "entry_price": 44256.0,
+      "exit_price": 43864.0,
+      "original_exit_date": "2026-05-26",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 43864.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-27",
+      "entry_date": "2026-05-27",
+      "entry_price": 44450.0,
+      "exit_price": 44796.0,
+      "original_exit_date": "2026-05-27",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 3380.0,
+      "protective_stop_triggered": false,
+      "stop_price": 44058.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-28",
+      "entry_date": "2026-05-28",
+      "entry_price": 45162.0,
+      "exit_price": 44770.0,
+      "original_exit_date": "2026-05-28",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 44770.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-05-29",
+      "entry_date": "2026-05-29",
+      "entry_price": 44677.0,
+      "exit_price": 45293.0,
+      "original_exit_date": "2026-05-29",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 6080.0,
+      "protective_stop_triggered": false,
+      "stop_price": 44285.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-06-01",
+      "entry_date": "2026-06-01",
+      "entry_price": 45450.0,
+      "exit_price": 46048.0,
+      "original_exit_date": "2026-06-01",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 5900.0,
+      "protective_stop_triggered": false,
+      "stop_price": 45058.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-06-02",
+      "entry_date": "2026-06-02",
+      "entry_price": 46135.0,
+      "exit_price": 45743.0,
+      "original_exit_date": "2026-06-02",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 45743.0
+    },
+    {
+      "contract": "202606",
+      "direction": "long",
+      "effective_exit_date": "2026-06-03",
+      "entry_date": "2026-06-03",
+      "entry_price": 46792.0,
+      "exit_price": 46860.0,
+      "original_exit_date": "2026-06-03",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 600.0,
+      "protective_stop_triggered": false,
+      "stop_price": 46400.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-22",
+      "entry_date": "2026-06-22",
+      "entry_price": 47439.0,
+      "exit_price": 47831.0,
+      "original_exit_date": "2026-06-22",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 47831.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-23",
+      "entry_date": "2026-06-23",
+      "entry_price": 48806.0,
+      "exit_price": 47430.0,
+      "original_exit_date": "2026-06-23",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 13680.0,
+      "protective_stop_triggered": false,
+      "stop_price": 49198.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-24",
+      "entry_date": "2026-06-24",
+      "entry_price": 46777.0,
+      "exit_price": 46374.0,
+      "original_exit_date": "2026-06-24",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 3950.0,
+      "protective_stop_triggered": false,
+      "stop_price": 47169.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-25",
+      "entry_date": "2026-06-25",
+      "entry_price": 46990.0,
+      "exit_price": 46549.0,
+      "original_exit_date": "2026-06-25",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 4330.0,
+      "protective_stop_triggered": false,
+      "stop_price": 47382.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-26",
+      "entry_date": "2026-06-26",
+      "entry_price": 45640.0,
+      "exit_price": 44430.0,
+      "original_exit_date": "2026-06-26",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 12020.0,
+      "protective_stop_triggered": false,
+      "stop_price": 46032.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-29",
+      "entry_date": "2026-06-29",
+      "entry_price": 44800.0,
+      "exit_price": 45192.0,
+      "original_exit_date": "2026-06-29",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 45192.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-06-30",
+      "entry_date": "2026-06-30",
+      "entry_price": 46133.0,
+      "exit_price": 46525.0,
+      "original_exit_date": "2026-06-30",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 46525.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-01",
+      "entry_date": "2026-07-01",
+      "entry_price": 47527.0,
+      "exit_price": 47229.0,
+      "original_exit_date": "2026-07-01",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 2900.0,
+      "protective_stop_triggered": false,
+      "stop_price": 47919.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-02",
+      "entry_date": "2026-07-02",
+      "entry_price": 46300.0,
+      "exit_price": 46692.0,
+      "original_exit_date": "2026-07-02",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 46692.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-03",
+      "entry_date": "2026-07-03",
+      "entry_price": 45695.0,
+      "exit_price": 46087.0,
+      "original_exit_date": "2026-07-03",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 46087.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-06",
+      "entry_date": "2026-07-06",
+      "entry_price": 47297.0,
+      "exit_price": 46881.0,
+      "original_exit_date": "2026-07-06",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 4080.0,
+      "protective_stop_triggered": false,
+      "stop_price": 47689.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-07",
+      "entry_date": "2026-07-07",
+      "entry_price": 47062.0,
+      "exit_price": 45763.0,
+      "original_exit_date": "2026-07-07",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 12910.0,
+      "protective_stop_triggered": false,
+      "stop_price": 47454.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-08",
+      "entry_date": "2026-07-08",
+      "entry_price": 45500.0,
+      "exit_price": 45892.0,
+      "original_exit_date": "2026-07-08",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": -4000.0,
+      "protective_stop_triggered": true,
+      "stop_price": 45892.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-09",
+      "entry_date": "2026-07-09",
+      "entry_price": 46015.0,
+      "exit_price": 45680.0,
+      "original_exit_date": "2026-07-09",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 3270.0,
+      "protective_stop_triggered": false,
+      "stop_price": 46407.0
+    },
+    {
+      "contract": "202607",
+      "direction": "short",
+      "effective_exit_date": "2026-07-13",
+      "entry_date": "2026-07-13",
+      "entry_price": 46300.0,
+      "exit_price": 45600.0,
+      "original_exit_date": "2026-07-13",
+      "planned_loss_overrun_twd": 0.0,
+      "pnl_twd": 6920.0,
+      "protective_stop_triggered": false,
+      "stop_price": 46692.0
+    }
+  ]
+}

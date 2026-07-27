@@ -1,0 +1,30 @@
+{
+  "strategy_id": "tx-trend-following",
+  "version": "0.2.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-23T23:33:06.236351+08:00",
+      "evidence": "ee8332cd10bc5d284db986858929150dda9c2d8bc124039083d97c36af40b20c"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-23T23:34:26.711486+08:00",
+      "evidence": "bt-f0ae0fd79e15d260f419"
+    },
+    {
+      "from": "backtested",
+      "to": "backtested",
+      "at": "2026-07-23T23:35:51.557462+08:00",
+      "event": "validation_rejected",
+      "evidence": "val-8348051ca26fcc2770c4"
+    }
+  ],
+  "validation_status": "rejected",
+  "validation_id": "val-8348051ca26fcc2770c4",
+  "portfolio_evaluation_eligible": false,
+  "portfolio_eligible": false
+}

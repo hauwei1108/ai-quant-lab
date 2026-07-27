@@ -1,0 +1,186 @@
+protocol_schema_version: 4
+protocol_id: tmf-multi-strategy-intraday-experimental-paper
+version: 1.0.0
+created_at: 2026-07-27T14:00:00+08:00
+owner: Validation Agent_and_Portfolio Agent
+status: active
+supersedes:
+  path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml
+  sha256: 312a672c067e3c15020405f396b5500755d91011a63f0d0776449cc6bc82a2ed
+  reason: 納入第二個已取得Experimental Paper資格且通過事前多策略重疊與帳戶風險比較的TMF日內策略
+stage: experimental_paper
+paper_start: 2026-07-28
+purpose: 以零真實資金累積兩策略在固定組合規則下的前瞻訊號、選擇、成交、風控、對帳與帳戶適配證據
+authority:
+  mandate:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  decision:
+    path: workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-operations.md
+    status_required_before_new_risk: approved
+    impact_scan_status_required_before_new_risk: completed
+    unresolved_items_required_before_new_risk: 0
+strategies:
+  - id: tmf-prior-day-carry-intraday
+    version: 0.1.0
+    stage: experimental_paper
+    qualification:
+      path: workspace/validation/experimental-paper/tmf-prior-day-carry-intraday-0.1.0.yaml
+      sha256: b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9
+    strategy:
+      path: strategies/library/tmf-prior-day-carry-intraday/0.1.0.yaml
+      sha256: 5a32b95790b98d70af00584edf4dbb802926b379c714cedb3e8c3d4f0e808799
+    config:
+      path: workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-exploratory.yaml
+      sha256: e8aabd4f93485e41be8abc58f6f176b9b2f6a45ff90982867b875b6b477e23fb
+  - id: tmf-prior-day-price-shock-intraday-reversal
+    version: 0.1.0
+    stage: experimental_paper
+    qualification:
+      path: workspace/validation/experimental-paper/tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml
+      sha256: 44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b
+    strategy:
+      path: strategies/library/tmf-prior-day-price-shock-intraday-reversal/0.1.0.yaml
+      sha256: 988405e4ea906fc6af86f4dfb33a27420b9a82872c2415be9a71129bae3b3326
+    config:
+      path: workspace/validation/configs-price-shock-intraday/tmf-price-shock-baseline.yaml
+      sha256: b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1
+portfolio_selection:
+  policy_id: tmf-carry-price-shock-agreement-then-cash
+  version: 1.0.0
+  historical_evidence:
+    plan:
+      path: workspace/validation/plans/tmf-carry-price-shock-portfolio-comparison-1.0.0.yaml
+      sha256: f08150c428d9c3b9b3fa132a2994fff898e1fb82f3323961a9bb168f59d537ff
+    comparison:
+      path: workspace/validation/portfolio-comparisons/portfolio-comparison-b9db1c70e9986f992a17.json
+      sha256: f6251cb3db2cddc1f5b6d69ed973851481decb73b60758bd0c03536a947e70d2
+      decision: qualified_for_portfolio_agent_review
+  daily_sequence:
+    - 以同一當日Market Regime分別執行兩個strategy evaluate
+    - 驗證兩個Signal的日期、商品、Regime、明確契約、生命週期及portfolio_eligible
+    - Portfolio Agent依凍結規則建立Alignment Decision
+    - 使用portfolio align --purpose paper_planning封存對齊結果
+    - 只有唯一入選Signal可進入portfolio record與Risk Proposal
+  rules:
+    only_one_nonflat_eligible_signal: select_that_signal
+    both_nonflat_same_direction: select_tmf_prior_day_carry_intraday
+    both_nonflat_opposite_direction: cash
+    both_flat: cash
+    missing_stale_or_unverifiable_evidence: cash
+    ex_post_pnl_selection: forbidden
+  limits:
+    maximum_selected_strategies: 1
+    maximum_total_contracts: 1
+    maximum_total_planned_risk_twd: 4000
+  no_tool_autonomy:
+    portfolio_align_selects_strategy: false
+    portfolio_align_allocates_capital: false
+    portfolio_align_approves_risk: false
+frozen_runtime:
+  execution_profile:
+    path: rules/execution-profiles/tmf-direct-1.1.0.yaml
+    sha256: d29094e2b084d67f91cda80df2095e22f19c0ee1895688dff81f290b441500a7
+  paper_broker_policy:
+    path: rules/paper-broker-policy-tmf-1.1.0.yaml
+    sha256: 033fb53e449288f8384e78413dea2425669a2284546478b1dbc305df7073752f
+entry_execution_contract:
+  price_type: LMT
+  time_in_force: ROD
+  explicit_signal_contract_required: true
+  market_order_substitution: forbidden
+  protective_stop_required: true
+  normal_planned_loss_limit_twd: 3000
+  absolute_planned_loss_limit_twd: 4000
+  end_of_day_flat_required: true
+  production_accessed: false
+  real_order_sent: false
+intraday_monitoring:
+  market_source: sinopac_shioaji_production_market_data
+  market_tool_only: true
+  account_queries: forbidden
+  broker_production_login: forbidden
+  explicit_contract_required: true
+  maximum_quote_age_seconds: 15
+  cadence:
+    state_driven: true
+    exposure_monitoring_interval_minutes: 5
+    exposure_states:
+      - submitted_order
+      - open_paper_position
+    no_exposure_gate_times:
+      - "08:45"
+      - "13:45"
+    no_exposure_repeated_polling: forbidden
+    activate_on_exposure: required
+    pause_after_verified_zero_exposure: required
+  automations:
+    pre_market_id: ai-quant-lab
+    state_gate_id: ai-quant-lab-tmf-experimental-paper-2
+    exposure_monitor_id: ai-quant-lab-tmf-experimental-paper
+    post_market_id: tmf-carry
+    automation_update_tool_required: true
+    raw_automation_file_edit: forbidden
+  sequence:
+    - market_quote
+    - paper_settle
+    - paper_monitor_stops
+    - paper_snapshot
+    - risk_monitor
+    - controlled_protective_exit_if_required
+    - execution_reconcile
+notification_delivery:
+  normal_activity_email: false
+  outbox_command: report alert
+  connector: Gmail OAuth Connector
+  connector_status: connected_and_verified
+  recipient_alias: fund_manager
+  send_gate: verified_outbox_without_existing_receipt
+  connector_failure_fallback:
+    - Codex
+    - workspace/notifications/outbox
+data_roles:
+  historical_comparison_through_2026_07_24: exploratory_only
+  transition_day_2026_07_27: legacy_single_strategy_cycle_review_only
+  from_2026_07_28: prospective_multi_strategy_paper
+observation_completion:
+  fixed_minimum_complete_sessions: null
+  fixed_minimum_round_trips: null
+  review_frequency: every_complete_paper_cycle
+  separate_strategy_and_combined_portfolio_evidence: required
+live_evidence_domains:
+  - strategy_edge_and_regime_fit
+  - paper_execution_quality
+  - realized_and_unrealized_risk_behavior
+  - reconciliation_and_operational_reliability
+  - notification_and_incident_handling
+  - account_fit_and_margin_buffer
+required_integrity:
+  - 兩個Signal只能使用決策當時可得資料
+  - 兩策略必須共用同日同商品Market Regime且各自通過生命週期與Regime門檻
+  - 每日選擇必須具有Portfolio Agent Decision與portfolio align不可變Artifact
+  - 不得用當日或歷史實現損益做事後挑選
+  - 同向雙訊號只能選Carry且全帳戶最多一口
+  - 反向衝突固定持有現金
+  - Signal、Portfolio、Risk與Broker必須使用同一明確TMF契約
+  - 每個開倉都具有不可移遠的保護停損
+  - 日盤收盤後部位固定為零
+  - 所有Proposal、Risk Decision、Authorization、Quote、Snapshot及Broker Event可對帳
+  - 零曝險日不得以每5分鐘重複no_exposure取代狀態閘門
+failure_actions:
+  strategy_or_runtime_integrity_failure: affected_strategy_ineligible_and_cash_if_no_other_qualified_signal
+  alignment_missing_or_policy_mismatch: cash_and_alert
+  stale_or_missing_quote: stop_and_alert
+  risk_rejection: no_order_or_controlled_exit_only
+  reconciliation_failure: stop_and_alert
+  end_of_day_position_not_zero: major_anomaly_stop_and_alert
+  maximum_drawdown: stop_and_request_human_restart
+  connector_delivery_or_receipt_failure: preserve_outbox_stop_claiming_delivery_and_alert_in_codex
+change_control:
+  parameter_or_rule_change_requires_new_strategy_or_protocol_version: true
+  context_or_execution_contract_change_requires_new_context_and_protocol_version: true
+  protocol_results_may_not_rewrite_this_protocol: true
+  first_live_and_actual_deposit_require_human_approval: true

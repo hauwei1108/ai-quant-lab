@@ -1,0 +1,34 @@
+task_id: research-tmf-account-fit-2026-07-25
+objective: 以受治理的自主研究流程評估 TMF 是否能承接已登錄 Directional Carry Engine，並建立20萬元帳戶適配的前瞻候選
+requested_at: 2026-07-25T02:01:00+08:00
+market: 台灣期貨
+mode: autonomous_research
+status: active
+test_only: true
+live_trading_approved: false
+products: [TMF]
+investment_mandate: workspace/context/investment-mandate.yaml
+permissions:
+  allowed_actions:
+    - 使用 Market CLI 讀取 TMF 已驗證資料
+    - 建立最多15個 Idea Brief並事前選擇最多2個 Candidate
+    - 以 Strategy CLI 登錄 Schema v4 Candidate
+    - 以 Backtest CLI 執行事前凍結的探索性回測
+    - 建立前瞻觀察、帳戶壓力測試、交接與報告
+  prohibited_actions:
+    - 把已看過的歷史資料聲稱為獨立樣本外驗證
+    - 將策略升級至 validated_candidate、paper、live_eligible 或 live
+    - 建立任何 Paper、Simulation 或正式委託
+    - 因回測結果修改本次假設、排名、參數空間或資料重用揭露
+inputs:
+  market_artifact: workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2024-07-29_2026-07-24.jsonl
+  product_spec: rules/product-specs/tmf-1.0.0.json
+  regime_spec: rules/market-regime/tmf-daily-1.0.0.yaml
+  engine_id: tx-directional-carry
+outputs:
+  cycle: workspace/research/cycles/research-20260725-tmf-account-fit/
+  candidates: workspace/candidates/
+  backtests: workspace/backtests/runs/
+  observations: workspace/observations/
+  handoffs: workspace/handoffs/
+  reports: reports/

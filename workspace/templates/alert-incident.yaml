@@ -1,0 +1,17 @@
+alert_schema_version: 1
+task_id: <task_id>
+occurred_at: <ISO-8601含時區>
+severity: warning
+category: <異常分類>
+summary: <不含帳號、Email、憑證或個資的摘要>
+details:
+  - <可稽核但去識別化的事實>
+recommended_action: <建議動作>
+dedup_key: <同一事件的穩定去重鍵>
+recipient_alias: fund_manager
+channel: email
+evidence:
+  - type: <證據類型>
+    path: <Repository內路徑>
+    sha256: <SHA-256>
+

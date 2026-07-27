@@ -1,0 +1,41 @@
+run_id: high-volatility-breakout-validation-2026-07-24
+task_id: backtest-validate-high-volatility-breakout-2026-07-24
+started_at: 2026-07-24T17:39:00+08:00
+completed_at: 2026-07-24T17:39:20+08:00
+workflow: workflows/research/strategy-pipeline.md
+status: completed_rejected
+strategy:
+  id: tx-high-volatility-breakout
+  version: 0.1.0
+  lifecycle_after_validation: backtested
+backtest:
+  baseline_run: bt-287cf3c67f43babf45a7
+  engine_version: 1.6.0
+  evidence_config_count: 15
+  metrics:
+    total_return_price_normalized: -0.007357964252739713
+    sharpe_zero_rate: 0.037145522947096124
+    max_drawdown: -0.22532320054297705
+    round_trips: 41
+    long_round_trips: 19
+    short_round_trips: 22
+    long_total_pnl_points: -1205
+    short_total_pnl_points: 145
+    failed_breakout_ratio: 0.5853658536585366
+validation:
+  id: val-bcc099bb48cdc708dc3a
+  decision: rejected
+  hard_failures:
+    - aggregate_positive_return
+    - aggregate_minimum_sharpe
+  revision_failures:
+    - minimum_positive_parameter_variant_ratio
+    - realistic_cost_positive
+  passed:
+    - evidence_completeness
+    - forbidden_and_uncertain_regime_zero_exposure
+    - walk_forward_positive_window_ratio
+    - total_walk_forward_activity
+    - long_and_short_minimum_activity
+paper_eligible: false
+next_action: 交給 Review Agent；不得事後調參或建立 Paper 提案

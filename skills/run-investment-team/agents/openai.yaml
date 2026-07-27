@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 投資團隊總控"
+  short_description: "讓 Agent 依工作流程操作 CLI 並管理台灣期貨投資團隊"
+  default_prompt: "Use $run-investment-team to 執行今天的盤前工作流程並回報需要人工決策的項目。"

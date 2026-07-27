@@ -1,0 +1,124 @@
+mandate_id: taiwan-index-futures-initial-live-mandate
+version: 1.1.0
+approved_at: 2026-07-25T01:49:56+08:00
+owner: AI Hedge Fund Manager
+status: approved_for_research_and_paper_planning
+live_trading_approved: false
+market: 台灣指數期貨
+capital:
+  currency: TWD
+  amount: 200000
+  dedicated_ai_account: true
+  human_manual_orders_allowed: false
+objectives:
+  primary: 避免追繳與斷頭，先保存資本並驗證 Agent 投資流程
+  activity_preference:
+    target_average_round_trips_per_month:
+      minimum: 1
+      maximum: 4
+    evaluation_window_months: 3
+    hard_trade_quota: false
+    cash_is_valid_when_no_qualified_signal: true
+risk_limits:
+  maximum_peak_to_trough_drawdown:
+    ratio: 0.20
+    reference_amount_twd: 40000
+    effect: suspend_and_require_human_review
+    warning_ratio: 0.10
+    warning_effect: Agent 必須完成風險歸因並評估減倉或持有現金，但未達硬停損前保留決策空間
+  maximum_daily_loss:
+    ratio: 0.05
+    reference_amount_twd: 10000
+    includes_realized_and_unrealized: true
+    effect: reject_new_risk_and_reduce_or_close_under_strategy_and_risk_rules
+  maximum_planned_loss_per_trade:
+    ratio: 0.02
+    reference_amount_twd: 4000
+  maximum_margin_utilization:
+    ratio: 0.40
+    reference_amount_twd: 80000
+  maximum_contracts_per_order: 1
+  maximum_total_open_contracts: 1
+  simultaneous_directions: 1
+session_policy:
+  strategy_signal_session: day
+  night_strategy_enabled: false
+  overnight_position_allowed: true
+  weekend_position_allowed: true
+  weekend_position_is_mandatory: false
+  weekend_decision_owner: Portfolio Agent
+  night_risk_monitoring_required_when_position_open: true
+direction_policy:
+  long_allowed: true
+  short_allowed: true
+instrument_policy:
+  selection_owner: Portfolio Agent
+  selection_rule: 只選擇具有已驗證 Product Spec、Market Data、Broker、Backtest、Signal 與 Risk Tool 支援，且符合本授權全部資金與風險限額的最小適當契約
+  full_size_tx_initial_live_eligible: false
+  smaller_contract_research_required: true
+prohibited_methods:
+  - 虧損加碼
+  - 馬丁格爾
+  - 無事前失效或停損規則
+  - 同方向攤平
+  - 未驗證的多策略重複曝險
+  - 到期日或契約日曆未確認仍建立或維持風險
+  - 為追回虧損而提高口數或限額
+automation_authority:
+  order_execution_after_risk_approval: allowed_only_after_strategy_and_mode_are_separately_approved
+  normal_order_human_approval: not_required
+  anomaly_notification_required: true
+  risk_rejection_overridable: false
+  live_activation_requires_explicit_human_approval: true
+loss_recovery:
+  after_daily_loss_limit:
+    new_risk_blocked_for_current_trading_day: true
+    next_complete_session_agent_restart_allowed: true
+    restart_requirements:
+      - Market、Broker、資料、持倉與帳務完整
+      - Review Agent 已完成虧損歸因
+      - 沒有 active stop condition
+  after_maximum_drawdown:
+    close_or_reduce_risk: required
+    automatic_restart_allowed: false
+    human_reapproval_required: true
+paper_requirements:
+  minimum_calendar_months: 6
+  minimum_round_trips: 20
+  both_requirements_must_be_met: true
+  forced_trading_to_meet_activity: forbidden
+profit_and_capital_policy:
+  retain_profit_as_initial_safety_buffer: true
+  automatic_position_or_risk_limit_increase: false
+  withdrawals_require_human_instruction: true
+  deposits_do_not_raise_limits_without_new_mandate: true
+  drawdown_reference: account_high_water_mark
+  first_live_risk_amounts_remain_based_on_approved_200000_twd: true
+return_objective:
+  hard_annual_return_target: null
+  priorities:
+    - 遵守基金級風險界線
+    - 最大化風險調整後報酬
+    - 控制回撤及恢復時間
+    - 在不降低品質下偏好平均每月1至4次完整進出
+    - 沒有合格機會時持有現金
+notification_policy:
+  preferred_channel: email
+  address_storage_in_repository: forbidden
+  delivery_integration_status: not_implemented
+  codex_report_remains_required: true
+initial_live:
+  start_date: undecided
+  actual_deposit_approved: false
+strategy_selection_requirements:
+  - 必須以20萬元及實際交易契約的點值、保證金與成本重算帳戶風險
+  - 必須符合最大回撤、每日損失、單筆預定損失與保證金使用率限制
+  - 平均交易頻率應以三個月滾動窗口評估，不得為達成頻率而強迫下單
+  - 日盤產生訊號；隔夜持倉時夜盤只做風險監控，不另行啟用未驗證夜盤策略
+  - 未具精確商品與帳戶模型證據者不得宣告 Paper Ready
+governance:
+  supersedes_version: 1.0.0
+  amendment_decision: workspace/decisions/2026-07-25-investment-mandate-aggressive-autonomy.md
+  mandate_changes_require_human_approval: true
+  strategy_lifecycle_promotions_require_human_approval: true
+  paper_or_live_capital_is_not_approved_by_this_mandate: true

@@ -1,0 +1,21 @@
+{
+  "as_of": "2026-07-27T12:04:29+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T12:04:47.497872+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-76129f66d68b38b7c836",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-76129f66d68b38b7c836.json",
+    "sha256": "5c66ba9db6f78a5ed965727d99ae18c7ed071e6b8da3b79ad5fb0b89124f3063"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "high volatility breakout confirmed reversion 歷史結果 拒絕 原因 tool gap 資料重用",
+  "recall_id": "memory-recall-bea3bf9d56767e1ad894",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

@@ -1,0 +1,52 @@
+assessment_plan_schema_version: 1
+plan_id: tmf-multi-strategy-exploratory-20260727
+created_at: 2026-07-27T12:06:35+08:00
+owner: Validation Agent
+status: completed_with_sequential_short_circuit
+evaluation_use: exploratory_only
+historical_validation_allowed: false
+validation_policy:
+  id: strategy-validation-policy
+  version: 2.1.0
+  path: rules/validation-policy-2.1.0.yaml
+  sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+common_thresholds:
+  minimum_total_return: 0
+  minimum_sharpe: 0.30
+  maximum_drawdown: -0.35
+  realistic_cost_points_per_side: 8
+  realistic_cost_must_remain_positive: true
+  extreme_cost_points_per_side: 12
+  extreme_cost_is_hard_gate: false
+  forbidden_regime_exposure_ratio: 0
+  uncertain_regime_exposure_ratio: 0
+  both_directions_required: true
+strategy_checks:
+  tmf-high-volatility-breakout:
+    configs:
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-high-volatility-breakout-baseline.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-high-volatility-breakout-entry15.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-high-volatility-breakout-entry30.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-high-volatility-breakout-cost8.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-high-volatility-breakout-cost12.yaml
+    prior_family_result: rejected
+  tmf-sideway-confirmed-reversion:
+    configs:
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-sideway-confirmed-reversion-baseline.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-sideway-confirmed-reversion-regime2.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-sideway-confirmed-reversion-regime5.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-sideway-confirmed-reversion-cost8.yaml
+      - workspace/research/cycles/research-20260727-tmf-multi-strategy/tmf-sideway-confirmed-reversion-cost12.yaml
+    prior_family_result: needs_revision_for_activity
+decision_boundaries:
+  - 不呼叫backtest validate，因本輪evaluation_use為prospective_required
+  - 探索通過只能成為前瞻觀察候選，不能取得validated_candidate或Paper資格
+  - 跨日持有與Signal Runtime Tool Gap未解決前不得加入目前盤前策略選擇
+execution_result:
+  completed_at: 2026-07-27T12:10:34+08:00
+  validated_candidates: 0
+  sequential_short_circuit:
+    tmf-high-volatility-breakout: Baseline負報酬、Sharpe低於門檻且無空方事件，停止成本與參數變體。
+    tmf-sideway-confirmed-reversion: 適用Regime觀察為0，停止成本與參數變體。
+  backtest_validate_called: false
+  paper_or_live_effect: none

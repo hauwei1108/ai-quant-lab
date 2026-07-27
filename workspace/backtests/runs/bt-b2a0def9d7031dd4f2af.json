@@ -1,0 +1,730 @@
+{
+  "config": {
+    "annualization_periods": 252,
+    "comparison_warmup": 90,
+    "cost_points_per_side": 8.0,
+    "end_date": "2026-07-23",
+    "evaluation_end_date": "2026-07-23",
+    "evaluation_start_date": "2011-01-01",
+    "fast_window": 20,
+    "point_value_twd": 200,
+    "run_name": "tx-trend-2011-2026-cost8",
+    "session": "day",
+    "slow_window": 60,
+    "start_date": "2010-01-01"
+  },
+  "created_at": "2026-07-23T23:14:36.105606+08:00",
+  "data_method": "day_session_daily_max_volume_outright_contract",
+  "data_product": "TX",
+  "engine_version": "1.1.0",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tx-trend-following\\0.1.0.yaml",
+      "sha256": "45ec6a5383e216d73bf27888ec5a6786d7b3ef341b6958e1144a7aab65e21cfc",
+      "type": "strategy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\configs-long\\tx-trend-2011-2026-cost8.yaml",
+      "sha256": "4c44f6176a64ff9c72c3ac86a50fb1117312f805991244847409d471deeb0ce4",
+      "type": "config"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-01_2024-12-31.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-01_2024-12-31.manifest.json",
+      "sha256": "da478cf30947469533e1cce7de9eab9f6aaeba1718b9cf0f4eb721c34c0bb103",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.manifest.json",
+      "sha256": "250a2ff5c3e81bc9871585b9eef916f1b4b054d75c488da1e14b1f8680d9d3c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.manifest.json",
+      "sha256": "e6a1663dc818f17f221dbfc2a36b5991dcb67eb919a4202bc83445f9c248c541",
+      "type": "market_manifest"
+    }
+  ],
+  "lifecycle_effect": "none",
+  "result": {
+    "metrics": {
+      "annualized_return_price_normalized": 0.031202241810740494,
+      "annualized_volatility": 0.18561486595521498,
+      "benchmark_buy_hold_return": 3.9811529933481156,
+      "market_exposure_ratio": 1.0,
+      "max_drawdown": -0.5485796527717082,
+      "positive_period_ratio": 0.5021030494216614,
+      "sharpe_zero_rate": 0.25846570160517107,
+      "signal_changes": 71,
+      "total_pnl_points": 26226.0,
+      "total_pnl_twd_per_contract": 5245200.0,
+      "total_return_price_normalized": 0.5901151306624226,
+      "turnover_sides": 142
+    },
+    "parameters": {
+      "comparison_warmup": 90,
+      "cost_points_per_side": 8.0,
+      "fast_window": 20,
+      "point_value_twd": 200.0,
+      "slow_window": 60
+    },
+    "sample": {
+      "end": "2026-07-23",
+      "observations": 3804,
+      "start": "2011-01-03"
+    },
+    "trade_log": [
+      {
+        "contract": "201101",
+        "cost_points": 8.0,
+        "effective_to": "2011-01-04",
+        "from_position": 0,
+        "signal_date": "2011-01-03",
+        "to_position": 1,
+        "turnover_sides": 1
+      },
+      {
+        "contract": "201103",
+        "cost_points": 16.0,
+        "effective_to": "2011-03-02",
+        "from_position": 1,
+        "signal_date": "2011-03-01",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201105",
+        "cost_points": 16.0,
+        "effective_to": "2011-04-25",
+        "from_position": -1,
+        "signal_date": "2011-04-22",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201107",
+        "cost_points": 16.0,
+        "effective_to": "2011-06-21",
+        "from_position": 1,
+        "signal_date": "2011-06-20",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201111",
+        "cost_points": 16.0,
+        "effective_to": "2011-11-04",
+        "from_position": -1,
+        "signal_date": "2011-11-03",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201112",
+        "cost_points": 16.0,
+        "effective_to": "2011-11-28",
+        "from_position": 1,
+        "signal_date": "2011-11-25",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201202",
+        "cost_points": 16.0,
+        "effective_to": "2012-02-02",
+        "from_position": -1,
+        "signal_date": "2012-02-01",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201204",
+        "cost_points": 16.0,
+        "effective_to": "2012-04-18",
+        "from_position": 1,
+        "signal_date": "2012-04-17",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201208",
+        "cost_points": 16.0,
+        "effective_to": "2012-08-15",
+        "from_position": -1,
+        "signal_date": "2012-08-14",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201211",
+        "cost_points": 16.0,
+        "effective_to": "2012-10-29",
+        "from_position": 1,
+        "signal_date": "2012-10-26",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201212",
+        "cost_points": 16.0,
+        "effective_to": "2012-12-14",
+        "from_position": -1,
+        "signal_date": "2012-12-13",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201304",
+        "cost_points": 16.0,
+        "effective_to": "2013-04-12",
+        "from_position": 1,
+        "signal_date": "2013-04-11",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201305",
+        "cost_points": 16.0,
+        "effective_to": "2013-05-06",
+        "from_position": -1,
+        "signal_date": "2013-05-03",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201307",
+        "cost_points": 16.0,
+        "effective_to": "2013-06-26",
+        "from_position": 1,
+        "signal_date": "2013-06-25",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201308",
+        "cost_points": 16.0,
+        "effective_to": "2013-08-05",
+        "from_position": -1,
+        "signal_date": "2013-08-02",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201308",
+        "cost_points": 16.0,
+        "effective_to": "2013-08-14",
+        "from_position": 1,
+        "signal_date": "2013-08-13",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201309",
+        "cost_points": 16.0,
+        "effective_to": "2013-09-13",
+        "from_position": -1,
+        "signal_date": "2013-09-12",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201312",
+        "cost_points": 16.0,
+        "effective_to": "2013-11-26",
+        "from_position": 1,
+        "signal_date": "2013-11-25",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201312",
+        "cost_points": 16.0,
+        "effective_to": "2013-12-12",
+        "from_position": -1,
+        "signal_date": "2013-12-11",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201403",
+        "cost_points": 16.0,
+        "effective_to": "2014-03-03",
+        "from_position": 1,
+        "signal_date": "2014-02-27",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201403",
+        "cost_points": 16.0,
+        "effective_to": "2014-03-07",
+        "from_position": -1,
+        "signal_date": "2014-03-06",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201408",
+        "cost_points": 16.0,
+        "effective_to": "2014-08-19",
+        "from_position": 1,
+        "signal_date": "2014-08-18",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201409",
+        "cost_points": 16.0,
+        "effective_to": "2014-09-09",
+        "from_position": -1,
+        "signal_date": "2014-09-05",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201410",
+        "cost_points": 16.0,
+        "effective_to": "2014-09-25",
+        "from_position": 1,
+        "signal_date": "2014-09-24",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201412",
+        "cost_points": 16.0,
+        "effective_to": "2014-11-28",
+        "from_position": -1,
+        "signal_date": "2014-11-27",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201506",
+        "cost_points": 16.0,
+        "effective_to": "2015-06-04",
+        "from_position": 1,
+        "signal_date": "2015-06-03",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201510",
+        "cost_points": 16.0,
+        "effective_to": "2015-10-12",
+        "from_position": -1,
+        "signal_date": "2015-10-08",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201512",
+        "cost_points": 16.0,
+        "effective_to": "2015-12-04",
+        "from_position": 1,
+        "signal_date": "2015-12-03",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201603",
+        "cost_points": 16.0,
+        "effective_to": "2016-03-02",
+        "from_position": -1,
+        "signal_date": "2016-03-01",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201605",
+        "cost_points": 16.0,
+        "effective_to": "2016-05-09",
+        "from_position": 1,
+        "signal_date": "2016-05-06",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201607",
+        "cost_points": 16.0,
+        "effective_to": "2016-06-17",
+        "from_position": -1,
+        "signal_date": "2016-06-16",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201612",
+        "cost_points": 16.0,
+        "effective_to": "2016-11-22",
+        "from_position": 1,
+        "signal_date": "2016-11-21",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201612",
+        "cost_points": 16.0,
+        "effective_to": "2016-12-14",
+        "from_position": -1,
+        "signal_date": "2016-12-13",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201712",
+        "cost_points": 16.0,
+        "effective_to": "2017-12-14",
+        "from_position": 1,
+        "signal_date": "2017-12-13",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201801",
+        "cost_points": 16.0,
+        "effective_to": "2018-01-16",
+        "from_position": -1,
+        "signal_date": "2018-01-15",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201803",
+        "cost_points": 16.0,
+        "effective_to": "2018-03-09",
+        "from_position": 1,
+        "signal_date": "2018-03-08",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201803",
+        "cost_points": 16.0,
+        "effective_to": "2018-03-21",
+        "from_position": -1,
+        "signal_date": "2018-03-20",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201805",
+        "cost_points": 16.0,
+        "effective_to": "2018-04-23",
+        "from_position": 1,
+        "signal_date": "2018-04-20",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201806",
+        "cost_points": 16.0,
+        "effective_to": "2018-06-04",
+        "from_position": -1,
+        "signal_date": "2018-06-01",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201807",
+        "cost_points": 16.0,
+        "effective_to": "2018-07-06",
+        "from_position": 1,
+        "signal_date": "2018-07-05",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201808",
+        "cost_points": 16.0,
+        "effective_to": "2018-08-07",
+        "from_position": -1,
+        "signal_date": "2018-08-06",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201810",
+        "cost_points": 16.0,
+        "effective_to": "2018-10-05",
+        "from_position": 1,
+        "signal_date": "2018-10-04",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201902",
+        "cost_points": 16.0,
+        "effective_to": "2019-02-11",
+        "from_position": -1,
+        "signal_date": "2019-01-30",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201906",
+        "cost_points": 16.0,
+        "effective_to": "2019-05-29",
+        "from_position": 1,
+        "signal_date": "2019-05-28",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201907",
+        "cost_points": 16.0,
+        "effective_to": "2019-07-15",
+        "from_position": -1,
+        "signal_date": "2019-07-12",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201908",
+        "cost_points": 16.0,
+        "effective_to": "2019-08-19",
+        "from_position": 1,
+        "signal_date": "2019-08-16",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "201909",
+        "cost_points": 16.0,
+        "effective_to": "2019-09-19",
+        "from_position": -1,
+        "signal_date": "2019-09-18",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202002",
+        "cost_points": 16.0,
+        "effective_to": "2020-02-18",
+        "from_position": 1,
+        "signal_date": "2020-02-17",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202005",
+        "cost_points": 16.0,
+        "effective_to": "2020-05-12",
+        "from_position": -1,
+        "signal_date": "2020-05-11",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202010",
+        "cost_points": 16.0,
+        "effective_to": "2020-10-20",
+        "from_position": 1,
+        "signal_date": "2020-10-19",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202011",
+        "cost_points": 16.0,
+        "effective_to": "2020-10-27",
+        "from_position": -1,
+        "signal_date": "2020-10-26",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202106",
+        "cost_points": 16.0,
+        "effective_to": "2021-05-28",
+        "from_position": 1,
+        "signal_date": "2021-05-27",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202106",
+        "cost_points": 16.0,
+        "effective_to": "2021-06-16",
+        "from_position": -1,
+        "signal_date": "2021-06-15",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202108",
+        "cost_points": 16.0,
+        "effective_to": "2021-08-17",
+        "from_position": 1,
+        "signal_date": "2021-08-16",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202110",
+        "cost_points": 16.0,
+        "effective_to": "2021-09-29",
+        "from_position": -1,
+        "signal_date": "2021-09-28",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202110",
+        "cost_points": 16.0,
+        "effective_to": "2021-09-30",
+        "from_position": 1,
+        "signal_date": "2021-09-29",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202111",
+        "cost_points": 16.0,
+        "effective_to": "2021-11-11",
+        "from_position": -1,
+        "signal_date": "2021-11-10",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202203",
+        "cost_points": 16.0,
+        "effective_to": "2022-03-03",
+        "from_position": 1,
+        "signal_date": "2022-03-02",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202209",
+        "cost_points": 16.0,
+        "effective_to": "2022-08-26",
+        "from_position": -1,
+        "signal_date": "2022-08-25",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202209",
+        "cost_points": 16.0,
+        "effective_to": "2022-09-22",
+        "from_position": 1,
+        "signal_date": "2022-09-21",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202212",
+        "cost_points": 16.0,
+        "effective_to": "2022-11-28",
+        "from_position": -1,
+        "signal_date": "2022-11-25",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202305",
+        "cost_points": 16.0,
+        "effective_to": "2023-05-16",
+        "from_position": 1,
+        "signal_date": "2023-05-15",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202306",
+        "cost_points": 16.0,
+        "effective_to": "2023-05-24",
+        "from_position": -1,
+        "signal_date": "2023-05-23",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202309",
+        "cost_points": 16.0,
+        "effective_to": "2023-08-21",
+        "from_position": 1,
+        "signal_date": "2023-08-18",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202312",
+        "cost_points": 16.0,
+        "effective_to": "2023-11-21",
+        "from_position": -1,
+        "signal_date": "2023-11-20",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202408",
+        "cost_points": 16.0,
+        "effective_to": "2024-08-13",
+        "from_position": 1,
+        "signal_date": "2024-08-12",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202410",
+        "cost_points": 16.0,
+        "effective_to": "2024-10-14",
+        "from_position": -1,
+        "signal_date": "2024-10-11",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202412",
+        "cost_points": 16.0,
+        "effective_to": "2024-12-12",
+        "from_position": 1,
+        "signal_date": "2024-12-11",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202501",
+        "cost_points": 16.0,
+        "effective_to": "2024-12-26",
+        "from_position": -1,
+        "signal_date": "2024-12-25",
+        "to_position": 1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202503",
+        "cost_points": 16.0,
+        "effective_to": "2025-03-13",
+        "from_position": 1,
+        "signal_date": "2025-03-12",
+        "to_position": -1,
+        "turnover_sides": 2
+      },
+      {
+        "contract": "202506",
+        "cost_points": 16.0,
+        "effective_to": "2025-05-28",
+        "from_position": -1,
+        "signal_date": "2025-05-27",
+        "to_position": 1,
+        "turnover_sides": 2
+      }
+    ],
+    "warnings": [
+      "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+      "每日最大成交量契約換月可能造成非可交易跳動",
+      "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證"
+    ]
+  },
+  "run_id": "bt-b2a0def9d7031dd4f2af",
+  "schema_version": "1",
+  "strategy_id": "tx-trend-following",
+  "strategy_stage": "idea",
+  "strategy_version": "0.1.0"
+}

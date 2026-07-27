@@ -1,0 +1,16 @@
+{
+  "fixture_only": true,
+  "signal_id": "rehearsal-tmf-short",
+  "as_of": "2026-07-24",
+  "data_product": "TMF",
+  "purpose": "research",
+  "strategy_id": "rehearsal-short",
+  "strategy_version": "0.0.0",
+  "strategy_stage": "idea",
+  "effective_signal": "short",
+  "portfolio_eligible": false,
+  "portfolio_decision": false,
+  "risk_approved": false,
+  "execution_authorized": false
+}
+

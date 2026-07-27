@@ -1,0 +1,24 @@
+run_id: research-20260724-nightly-no-backtest
+cycle_id: research-20260724-nightly
+created_at: 2026-07-24T20:34:00+08:00
+owner: Backtest Agent
+status: stopped_before_backtest
+new_backtest_executed: false
+reason: 正式選擇為 0；唯一可否證且差異化 Idea 沒有已登錄 Engine，凍結 Candidate 與合法 Config 均無法建立。
+inputs:
+  library_snapshot_run_id: aac70ae879e748e8a3f7f07634570bc1
+  market_data_status_run_id: 47ba0c8cd27d4f859c71ea3b835f2230
+  market_curve_history_run_id: 6b6f6020fb4c48fbad8af4eea954a091
+  backtest_health_run_id: 1e82c9a1bee745bb97a9695a7ad553d2
+  engine_registry_check: Backtest Engine 1.12.0 僅支援既有六個策略家族；未登錄未平倉量異常期限結構 Engine。
+backtest_run_ids: []
+validation_called: false
+audit:
+  report_run_id: 2d08e719a5624f3991ae183bfddcddc5
+  passed: true
+  check_count: 979
+  blocking_failures: 0
+prohibited_actions_confirmed:
+  - 未呼叫 Portfolio、Risk 或 Broker
+  - 未建立 Paper、Simulation 或 Live 行為
+  - 未因結果修改假設、參數、排名或角色

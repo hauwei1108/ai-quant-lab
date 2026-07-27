@@ -1,0 +1,17 @@
+session: day
+start_date: 2024-07-29
+end_date: 2026-07-24
+evaluation_start_date: 2025-01-02
+evaluation_end_date: 2026-07-24
+reference_observations: 126
+lower_entry_percentile: 0.10
+upper_entry_percentile: 0.90
+lower_exit_percentile: 0.30
+upper_exit_percentile: 0.70
+minimum_next_to_near_volume_ratio: 0.01
+minimum_trading_days_to_expiry: 1
+max_holding_days: 10
+comparison_warmup: 63
+cost_points_per_side: 4
+point_value_twd: 10
+annualization_periods: 252

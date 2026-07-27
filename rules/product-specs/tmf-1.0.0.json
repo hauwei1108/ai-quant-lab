@@ -1,0 +1,47 @@
+{
+  "product_spec_id": "taifex-tmf-monthly-contract",
+  "version": "1.0.0",
+  "verified_at": "2026-07-25T01:52:00+08:00",
+  "product": "TMF",
+  "name": "微型臺指期貨",
+  "exchange": "TAIFEX",
+  "underlying": "臺灣證券交易所發行量加權股價指數",
+  "point_value_twd": 10,
+  "minimum_tick_points": 1,
+  "source": {
+    "title": "臺灣期貨交易所－微型臺指期貨契約規格",
+    "url": "https://www.taifex.com.tw/cht/2/tMF"
+  },
+  "trading_sessions": {
+    "day": "08:45-13:45",
+    "night": "15:00-05:00",
+    "last_trading_day_day_close": "13:30",
+    "last_trading_day_has_night_session": false
+  },
+  "listed_months": {
+    "consecutive_months": 3,
+    "additional_quarter_months": 3,
+    "total_months": 6
+  },
+  "daily_settlement_price_rule": "各契約每日結算價與臺股期貨契約每日結算價相同",
+  "price_limit": "各交易時段以前一一般交易時段每日結算價上下10%",
+  "last_trading_day_rule": {
+    "nominal": "交割月份第三個星期三",
+    "holiday_adjustment": "若該日為假日或因不可抗力未能交易，順延至最近的下一營業日",
+    "last_settlement_day_same_as_last_trading_day": true
+  },
+  "margin_reference": {
+    "effective_from": "2026-06-18",
+    "initial_margin_twd": 31800,
+    "maintenance_margin_twd": 24400,
+    "clearing_margin_twd": 23550,
+    "source_title": "臺灣期貨交易所2026年6月17日保證金調整公告",
+    "source_url": "https://www.taifex.com.tw/file/taifex/CHINESE/11/attach/%E6%96%B0%E8%81%9E%E7%A8%BF_20260616.pdf",
+    "runtime_rule": "Paper與Live必須使用Broker Tool當時回傳或人類批准的較高保證金，不得把本參考值視為永久值"
+  },
+  "runtime_policy": {
+    "historical_business_day_source": "Market Tool 已驗證的 TMF 日盤交易日期",
+    "future_unverified_effect": "只回傳名目日期與警告，不得宣稱假日調整已驗證",
+    "tool_makes_strategy_decision": false
+  }
+}

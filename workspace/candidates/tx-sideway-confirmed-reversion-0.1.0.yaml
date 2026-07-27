@@ -1,0 +1,121 @@
+candidate_schema_version: 3
+strategy_role: regime_specialist
+strategy_id: tx-sideway-confirmed-reversion
+version: 0.1.0
+stage: idea
+created_at: 2026-07-24T00:26:44+08:00
+owner: Research Agent
+name: TX Sideway 反轉確認均值回歸
+hypothesis: 台指期在 Sideway 且 Low 或 Normal Volatility 已連續成立時，價格先達極端偏離、再向均值方向穿回確認門檻，較可能代表暫時性流動性失衡開始消退；相較於極端當下直接進場，反轉確認應提高每筆交易品質、降低 Regime 邊界退出並改善現實成本韌性
+falsifiable_claim: 在事前固定的 Regime 持續日數、armed state、反轉確認、退出規則與成本下，策略必須有正向整體優勢、Sharpe 至少 0.30、至少半數 Walk Forward 時間窗為正、4 點單邊成本後仍為正、禁止 Regime 零曝險且多空都有交易；否則假設不成立
+market:
+  product: TX
+  session: day
+  frequency: daily
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility:
+        - Low
+        - Normal
+      allowed_positions:
+        - long
+        - short
+  prohibited:
+    direction:
+      - Bull
+      - Bear
+      - uncertain
+    volatility:
+      - High
+      - uncertain
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: next_period_close
+  minimum_live_market_agent_confidence: 0.70
+rules:
+  reference_mean: 二十日收盤價簡單移動平均
+  reference_deviation: 二十日收盤價樣本標準差
+  z_score: (close - reference_mean) / reference_deviation
+  signal_time: close
+  return_application: next_period
+  regime_persistence: Sideway × Low/Normal 必須連續 minimum_regime_days 才能建立 armed state
+  arm_long_when: z_score <= -arm_z、無部位且 Regime 已持續成立；只建立 armed_long，不立即進場
+  arm_short_when: z_score >= arm_z、無部位且 Regime 已持續成立；只建立 armed_short，不立即進場
+  long_when: armed_long 已由前一期建立，且 -confirmation_z <= z_score < -exit_z
+  short_when: armed_short 已由前一期建立，且 exit_z < z_score <= confirmation_z
+  cancel_arm_when:
+    - armed state 已達 arm_expiry_days
+    - Regime 不再符合 Sideway × Low/Normal
+    - abs(z_score) >= stop_z
+    - 價格跨越均值而未在確認區間進場
+  exit_when:
+    - abs(z_score) <= exit_z
+    - holding_period >= max_holding_days
+    - abs(z_score) >= stop_z
+    - Regime 不再符合 Sideway × Low/Normal
+  flat_when: Regime 不適用、資料不足、標準差為零、armed state 未確認或退出條件成立
+  position_policy: 同時間最多一個方向；armed 不等於持倉；進場、退出與重新 armed 不得在同一期間合併
+parameters:
+  lookback: 20
+  minimum_regime_days: 3
+  arm_z: 2.00
+  confirmation_z: 1.25
+  exit_z: 0.25
+  stop_z: 3.00
+  arm_expiry_days: 5
+  max_holding_days: 10
+parameter_space:
+  lookback:
+    - 20
+  minimum_regime_days:
+    - 2
+    - 3
+    - 5
+  arm_z:
+    - 1.75
+    - 2.00
+    - 2.25
+  confirmation_z:
+    - 1.00
+    - 1.25
+    - 1.50
+  exit_z:
+    - 0.25
+  stop_z:
+    - 3.00
+  arm_expiry_days:
+    - 3
+    - 5
+  max_holding_days:
+    - 10
+parameter_constraints:
+  - exit_z < confirmation_z < arm_z < stop_z
+  - armed state 必須至少跨一個期間才可確認進場
+cost_assumptions:
+  cost_points_per_side: 2.0
+  description: 2 點為研究基準，4 點為現實成本硬閘門，8 點為極端壓力資訊
+roll_assumption: 每日選擇該交易日成交量最大單一期貨契約，排除價差契約
+data_reuse_policy:
+  historical_data_through: 2026-07-23
+  role: development_and_walk_forward_evidence_with_prior_exposure
+  prospective_unseen_start: 2026-07-24
+  warning: 此 Idea 由 0.2.0 的歷史 Validation 啟發，同期間結果不得描述為完全未見資料
+failure_conditions:
+  - 整體總報酬不為正、Sharpe 低於 0.30 或最大回撤低於 -35%
+  - 禁止或 uncertain Regime 出現非零曝險
+  - 正報酬 Walk Forward 時間窗少於 50% 或連續負報酬時間窗超過兩個
+  - 任一時間窗完整往返交易不足 10 次
+  - 正報酬鄰近參數少於 66%
+  - 單邊 4 點成本後不為正
+  - 績效只來自多單或空單
+  - 反轉確認沒有降低無效進場，或 Regime Exit 仍主導退出行為
+evidence:
+  - type: source_validation
+    id: val-488db59ae7866f5362bb
+  - type: review_report
+    path: reports/review/2026-07-24-sideway-mean-reversion-0.2.0-review.md

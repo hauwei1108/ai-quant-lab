@@ -1,0 +1,73 @@
+impact_scan_schema_version: 1
+decision_id: tmf-multi-strategy-research-selection-20260727
+scanned_at: 2026-07-27T12:06:35+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 事前選擇TMF Confirmed Reversion與High-Volatility Breakout兩個互補候選進入受治理研究
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立包含Memory截止點、Library檢查與事前排名的研究週期
+  - 建立並登錄兩個Schema v4 Candidate
+  - 固定基準、參數鄰域及成本壓力Config後才執行回測
+  - 由Backtest Agent建立探索證據並交接Validation Agent
+  - 明確記錄歷史資料重用、跨日持倉Context不符及Signal Runtime Tool Gap
+  - 執行第二次影響掃描、YAML／JSON驗證與report audit
+no_update_rationale: 本決定不改目前Experimental Paper Context、Protocol、Strategy State、Portfolio、Risk、Broker、Automation、通知或Live Gate
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-27-tmf-breakout-confirmed-reversion-paper-runtime.md
+    status: identified_not_approved_for_platform_work
+    effect: 只阻擋未來跨日策略Paper；不影響目前Carry Experimental Paper。
+verification:
+  tests:
+    - command: python -m unittest tools/backtest/tests/test_backtest_cli.py tools/broker/tests/test_broker_cli.py tools/market/tests/test_market_cli.py tools/memory/tests/test_memory_cli.py tools/portfolio/tests/test_portfolio_cli.py tools/report/tests/test_report_cli.py tools/risk/tests/test_risk_cli.py tools/strategy/tests/test_strategy_cli.py
+      result: 189 passed
+  audit:
+    memory:
+      run_id: a3dc20835321432cb0613a767671ca1c
+      result: 6/6 passed
+    report:
+      run_id: 5a7050539e9b4a5d9a29bf494f9a8c44
+      result: 1074 checks, 0 blocking failures, 4 legacy nonblocking gaps
+      artifact: reports/audit/2026-07-27/audit-a0e26f09a546.json
+      sha256: 1c8a4864dc42383981b580145da67820ebb94125b4c4aec5e0559dc1394d5d09
+    daily_report:
+      run_id: e206f0997387431a942b25083ea98f84
+      artifact: reports/daily/2026-07-27/daily-summary-988463b784f0.md
+      sha256: eeecf95f1e6286b2696a86c6e3e6335ee3827f9bab29b716d0898ee76f205dcc
+  hashes_recalculated:
+    - path: workspace/research/cycles/research-20260727-tmf-multi-strategy/autonomous-research-batch.yaml
+      sha256: 2cb0fc0e04c2d296128988e49295cd430147922b3105c07b677f2c5d3df7dc1d
+    - path: workspace/research/cycles/research-20260727-tmf-multi-strategy/exploratory-assessment-plan.yaml
+      sha256: 4be6dc32a5f1fb9732ca1377472656eb7adaa880b76141c87aa6ce38df8160c3
+    - path: workspace/research/cycles/research-20260727-tmf-multi-strategy/run-record.yaml
+      sha256: ca247207aa874b62cfd23f86c30df93da96c7a1bdbfda66fff86dcdd361169be
+    - path: workspace/runs/2026-07-27-tmf-multi-strategy-research.yaml
+      sha256: 680a009431d9fbe2e05cdc43d7e048db46860ecc79b4b5a39a20a4b81bcb1b7d
+    - path: workspace/handoffs/2026-07-27-backtest-to-validation-tmf-multi-strategy.md
+      sha256: c5effd4ead21f112c5f484238c5339e2db308c97eb31792e2a0c71282356acf4
+    - path: workspace/handoffs/2026-07-27-validation-to-research-tmf-multi-strategy.md
+      sha256: dc2361810d3c8dafb3a9111e68637185c8f236e737af23a56c05392bdc0dc03e
+    - path: workspace/observations/tmf-high-volatility-breakout-0.1.0-exploratory.yaml
+      sha256: 212319328fed9655732954037f6cceb9afec01449fd14275838cafaf4920a04e
+    - path: workspace/observations/tmf-sideway-confirmed-reversion-0.1.0-exploratory.yaml
+      sha256: a512d5f0eef91b58f71edec664b257b1fc17ca4f88cf573e7306ef4a673038ed
+    - path: workspace/tool-gaps/2026-07-27-tmf-breakout-confirmed-reversion-paper-runtime.md
+      sha256: 93a98fee13ec0bc13e77cf965566ff3ab57b4ef0a361a0675615913dbdb5292d
+rescan:
+  completed_at: 2026-07-27T12:13:56+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

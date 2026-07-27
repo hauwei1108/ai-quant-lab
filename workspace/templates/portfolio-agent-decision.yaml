@@ -1,0 +1,40 @@
+decision_schema_version: 1
+task_id: 本次任務 ID
+as_of: "YYYY-MM-DD"
+mode: simulation
+product: TX
+decision: cash
+market_regime:
+  artifact: workspace/market-regimes/YYYY-MM-DD/regime-id.json
+  sha256: "64 字元 SHA-256"
+signals:
+  - artifact: workspace/signals/YYYY-MM-DD/signal-id.json
+    sha256: "64 字元 SHA-256"
+reason_codes:
+  - no_portfolio_eligible_signal
+rationale: Portfolio Agent 的判斷理由；CLI 不會替 Agent產生此內容。
+reassessment_conditions:
+  - 下一個完整交易日
+orders: []
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/impact-scan-id.yaml
+  sha256: "64 字元 SHA-256"
+  updates_required: []
+  unresolved_items: 0
+
+# decision=orders 時另需：
+# account_snapshot: workspace/risk/snapshots/snapshot.json
+# orders:
+#   - signal_id: sig-...
+#     contract: TXFR1
+#     action: Buy
+#     position_effect: Open
+#     quantity: 1
+#     price_type: LMT
+#     price: 45000  # Buy 的最高／Sell 的最低可接受成交價；Risk 以此重算損失
+#     time_in_force: ROD
+#     estimated_margin: 300000
+#     planned_loss_twd: 3000
+#     protective_stop_price: 44708
+#     invalidation_conditions:
+#       - Signal 轉為 flat

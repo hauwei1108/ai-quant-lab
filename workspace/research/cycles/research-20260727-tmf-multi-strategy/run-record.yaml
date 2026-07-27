@@ -1,0 +1,67 @@
+run_record_schema_version: 1
+cycle_id: research-20260727-tmf-multi-strategy
+created_at: 2026-07-27T12:10:34+08:00
+owner:
+  - Research Agent
+  - Backtest Agent
+  - Validation Agent
+status: completed_no_candidate_qualified
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+cli_runs:
+  market_data_status: d249d13a6dd0467ba5b5993edadf6bc4
+  strategy_register:
+    tmf_high_volatility_breakout: 0ac2480699e748b69e5678987906f535
+    tmf_sideway_confirmed_reversion: fe26bea8f7384c2a98dfcc5f00f6f882
+  backtest_run:
+    tmf_high_volatility_breakout: bt-22a3826a1e56accae6de
+    tmf_sideway_confirmed_reversion: bt-5cb938179f40a057f2d3
+  backtest_result:
+    tmf_high_volatility_breakout: a42b24e6d454493f8133801277b5c568
+    tmf_sideway_confirmed_reversion: 93c4f555d40d4ba7900c33dc1a2aee3f
+  strategy_transition:
+    tmf_high_volatility_breakout: 34f1862d220a4e10afab2f80c15c18f7
+    tmf_sideway_confirmed_reversion: d49885adae1046bd8c73839292510d47
+results:
+  tmf-high-volatility-breakout:
+    version: 0.1.0
+    lifecycle_stage: backtested
+    validation_judgment: exploratory_rejected_no_aggregate_edge
+    baseline_run: bt-22a3826a1e56accae6de
+    total_return_price_normalized: -0.05866040897031821
+    sharpe_zero_rate: -0.296587169521676
+    max_drawdown: -0.15691141976630718
+    round_trips: 6
+    long_round_trips: 6
+    short_round_trips: 0
+  tmf-sideway-confirmed-reversion:
+    version: 0.1.0
+    lifecycle_stage: backtested
+    validation_judgment: insufficient_regime_coverage
+    baseline_run: bt-5cb938179f40a057f2d3
+    applicable_regime_observations: 0
+    arm_events: 0
+    confirmed_entries: 0
+    round_trips: 0
+sequential_short_circuit:
+  applied: true
+  reason:
+    tmf-high-volatility-breakout: Baseline已否證整體優勢，未進入成本與參數變體。
+    tmf-sideway-confirmed-reversion: Baseline沒有適用Regime觀察，未進入成本與參數變體。
+  fixed_but_not_executed_configs:
+    - tmf-high-volatility-breakout-entry15.yaml
+    - tmf-high-volatility-breakout-entry30.yaml
+    - tmf-high-volatility-breakout-cost8.yaml
+    - tmf-high-volatility-breakout-cost12.yaml
+    - tmf-sideway-confirmed-reversion-regime2.yaml
+    - tmf-sideway-confirmed-reversion-regime5.yaml
+    - tmf-sideway-confirmed-reversion-cost8.yaml
+    - tmf-sideway-confirmed-reversion-cost12.yaml
+governance:
+  backtest_validate_called: false
+  backtest_validate_reason: 歷史資料已重用，Assessment Plan禁止把本輪當成正式歷史Validation。
+  validated_candidates: 0
+  paper_or_live_effect: none
+  portfolio_risk_broker_called: false
+

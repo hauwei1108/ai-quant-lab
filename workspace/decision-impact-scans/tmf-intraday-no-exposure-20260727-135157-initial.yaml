@@ -1,0 +1,37 @@
+impact_scan_schema_version: 1
+decision_id: tmf-intraday-no-exposure-20260727-135157
+scanned_at: 2026-07-27T13:51:57+08:00
+owner: Market、Risk、Execution Agent 團隊
+trigger: 13:45 零曝險狀態閘門與 Automation 狀態查詢逾時
+decision_summary: 不可變 Paper Execution Request、Event Chain 範圍與最新 Paper Snapshot 均確認 submitted 委託與開放 Paper 部位為零，故維持 no_exposure；但五分鐘曝險監控狀態無法由 Codex Automation Tool 確認，停止新增風險並建立去識別異常 Outbox。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立去識別化 Report Alert Outbox，禁止新增風險直到狀態可由 Automation Tool 確認。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  system_time: 2026-07-27T13:51:57+08:00
+  day_of_week: Monday
+  calendar_result: weekday_not_in_scheduled_or_extraordinary_non_trading_dates
+  context_sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  protocol_sha256: 312a672c067e3c15020405f396b5500755d91011a63f0d0776449cc6bc82a2ed
+  submitted_execution_count: 0
+  open_paper_position_count: 0
+  automation_status: unknown_after_tool_timeout
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 1
+impact_scan_status: in_progress

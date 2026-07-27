@@ -1,0 +1,235 @@
+{
+  "checks": [
+    {
+      "actual": "simulation-ledger-execution-retry4-2026-07-24",
+      "limit": "simulation-ledger-execution-retry4-2026-07-24",
+      "message": "Proposal 與 Context 的 task_id 必須一致",
+      "rule": "task_match",
+      "status": "passed"
+    },
+    {
+      "actual": "simulation",
+      "limit": "simulation",
+      "message": "Proposal 與 Context 的 mode 必須一致",
+      "rule": "mode_match",
+      "status": "passed"
+    },
+    {
+      "actual": "simulation",
+      "limit": [
+        "paper",
+        "simulation",
+        "live"
+      ],
+      "message": "只有 paper、simulation 或 live 可提出交易",
+      "rule": "trading_mode",
+      "status": "passed"
+    },
+    {
+      "actual": "TX",
+      "limit": [
+        "TX"
+      ],
+      "message": "商品必須由 Context 明確允許",
+      "rule": "product_allowed",
+      "status": "passed"
+    },
+    {
+      "actual": "validated_candidate",
+      "limit": [
+        "validated_candidate",
+        "paper",
+        "live_eligible",
+        "live"
+      ],
+      "message": "策略生命週期必須符合任務模式",
+      "rule": "strategy_validated",
+      "status": "passed"
+    },
+    {
+      "actual": 1,
+      "limit": "正整數",
+      "message": "口數必須是正整數",
+      "rule": "quantity_positive_integer",
+      "status": "passed"
+    },
+    {
+      "actual": 1,
+      "limit": 1,
+      "message": "單筆口數不可超過限額，限額缺失或為零時拒絕",
+      "rule": "max_contracts_per_order",
+      "status": "passed"
+    },
+    {
+      "actual": "Buy",
+      "limit": [
+        "Buy",
+        "Sell"
+      ],
+      "message": "action 必須在固定允許清單",
+      "rule": "action_allowed",
+      "status": "passed"
+    },
+    {
+      "actual": "Open",
+      "limit": [
+        "Open",
+        "Close"
+      ],
+      "message": "position_effect 必須在固定允許清單",
+      "rule": "position_effect_allowed",
+      "status": "passed"
+    },
+    {
+      "actual": "LMT",
+      "limit": [
+        "LMT",
+        "MKT"
+      ],
+      "message": "price_type 必須在固定允許清單",
+      "rule": "price_type_allowed",
+      "status": "passed"
+    },
+    {
+      "actual": "ROD",
+      "limit": [
+        "ROD",
+        "IOC",
+        "FOK"
+      ],
+      "message": "time_in_force 必須在固定允許清單",
+      "rule": "time_in_force_allowed",
+      "status": "passed"
+    },
+    {
+      "actual": 43814,
+      "limit": "LMT 必須大於 0",
+      "message": "限價委託必須提供正價格",
+      "rule": "limit_price_valid",
+      "status": "passed"
+    },
+    {
+      "actual": "TXFR1",
+      "limit": "非空白契約",
+      "message": "必須指定明確契約",
+      "rule": "contract_present",
+      "status": "passed"
+    },
+    {
+      "actual": "present",
+      "limit": "required",
+      "message": "必須提供 Broker Snapshot",
+      "rule": "broker_snapshot_present",
+      "status": "passed"
+    },
+    {
+      "actual": {
+        "source_tool": "broker",
+        "verified": true
+      },
+      "limit": {
+        "source_tool": "broker",
+        "verified": true
+      },
+      "message": "Snapshot 必須由 Broker Tool 驗證",
+      "rule": "broker_snapshot_verified",
+      "status": "passed"
+    },
+    {
+      "actual": {
+        "context_test_only": true,
+        "proposal_test_only": true,
+        "test_fixture": false
+      },
+      "limit": "測試 Fixture 只能用於 test_only Paper／Simulation",
+      "message": "測試 Snapshot 不得進入一般或 Live 任務",
+      "rule": "broker_snapshot_scope",
+      "status": "passed"
+    },
+    {
+      "actual": -0.7140599000000001,
+      "limit": 15,
+      "message": "Broker Snapshot 必須在 Context 時效內",
+      "rule": "broker_snapshot_current",
+      "status": "passed"
+    },
+    {
+      "actual": 1,
+      "limit": 1,
+      "message": "交易後總口數不可超過限額",
+      "rule": "max_total_contracts",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": -10000,
+      "message": "當日損益不可低於每日虧損限制",
+      "rule": "max_daily_loss",
+      "status": "passed"
+    },
+    {
+      "actual": "valid",
+      "limit": "同 task 的 test-only Risk Ledger",
+      "message": "零保證金 Simulation 必須使用隔離的 Risk Capital Ledger",
+      "rule": "simulation_capital_ledger",
+      "status": "passed"
+    },
+    {
+      "actual": 0.3,
+      "limit": 0.5,
+      "message": "預估保證金使用率不可超過限額",
+      "rule": "max_margin_utilization",
+      "status": "passed"
+    },
+    {
+      "actual": [],
+      "limit": [],
+      "message": "存在停止條件時永遠拒絕",
+      "rule": "no_active_stop_condition",
+      "status": "passed"
+    },
+    {
+      "actual": false,
+      "limit": "not_required",
+      "message": "實盤必須具有人類明確批准",
+      "rule": "live_human_approval",
+      "status": "passed"
+    }
+  ],
+  "created_at": "2026-07-24T17:26:00+08:00",
+  "decision": "approved",
+  "decision_id": "risk-e375dc96687b42cc00d7",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\proposals\\2026-07-24-simulation-ledger-retry4.yaml",
+      "sha256": "061a40753042667d20308c263bbe803506b0c909477a9f3c5dea37ecdea25f84",
+      "type": "proposal"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\current-task.yaml",
+      "sha256": "166039e2166f0fb8803566e3b7b8aad4af35170e0e8e5c3cba4857015b6982b1",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\risk-policy.yaml",
+      "sha256": "1ba7b63af8e2cf0fde2aece622f52b2317b90bb76fdbf61777107eb363e1e438",
+      "type": "risk_policy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\2026-07-24T1726-shioaji-simulation.json",
+      "sha256": "70f97c4b560ebd20e55186bb2321f4acced153c75ba091123da7dd25b202e5e5",
+      "type": "broker_snapshot"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\simulation-capital\\2026-07-24T1726-ledger.json",
+      "sha256": "ef4b91161519be48b619480bb1f69ac1ee7a37da853606eb7d0676a98237aef5",
+      "type": "simulation_capital_ledger"
+    }
+  ],
+  "overridable": false,
+  "policy_id": "taiwan-futures-base-risk",
+  "policy_version": "1.0.0",
+  "proposal_id": "simulation-ledger-retry4-20260724",
+  "schema_version": "1",
+  "task_id": "simulation-ledger-execution-retry4-2026-07-24"
+}

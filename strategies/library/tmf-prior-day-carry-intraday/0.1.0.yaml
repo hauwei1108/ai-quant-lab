@@ -1,0 +1,155 @@
+registration:
+  registered_at: '2026-07-25T08:33:04.949158+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\candidates\tmf-prior-day-carry-intraday-0.1.0.yaml
+  source_sha256: bb786d575720313681b40aa687104f11f130fbbc5350e19e3488893166068d5d
+candidate:
+  candidate_schema_version: 4
+  strategy_role: regime_specialist
+  strategy_id: tmf-prior-day-carry-intraday
+  engine_id: tx-prior-day-carry-intraday
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-07-25 08:33:00+08:00
+  owner: Research Agent
+  name: TMF 前一日 Carry 日內策略
+  hypothesis: 以訊號日前一個完整日盤的TMF近次月期限結構極端與兩維Regime決定方向，下一交易日日盤開盤以明確TMF近月契約進場並於同日日盤收盤前強制平倉，可保留期限結構方向資訊，同時把隔夜跳空曝險降為零；若日內開收盤報酬扣除成本後沒有正向優勢則假設失敗。
+  falsifiable_claim: 在前一日資料隔離、126日曲線分位、Normal／High事前Regime子集合、每單邊4點成本、明確近月契約次日open-to-close及收盤強制歸零下，探索總報酬與Sharpe必須分別大於0與0.30，long及short皆有往返，每單邊8點後仍為正，且隔夜、禁止Regime、到期不安全與缺價替代曝險均為零；任一失敗即否定本版歷史可行性，但通過也只能進入前瞻觀察。
+  research_lineage:
+    family_id: index-intraday-prior-day-term-structure
+    cycle_id: research-20260725-prior-day-carry-intraday
+    hypothesis_fingerprint: 68600d48644a931a1773d49d656b66a5216bdcfadb620e0d0cb2615f1f848a04
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 直接處理隔夜跳空、同商品資料完整、適合20萬元一口TMF，且正式選擇完成於任何本Candidate回測前。
+    data_reuse_disclosure: 已看過TX Carry家族與TMF歷史摘要；2024-07-29至2026-07-24只能作探索，2026-07-25後新資料才可確認。
+  market:
+    product: TMF
+    session: day
+    frequency: daily_signal_intraday_execution
+    traded_instrument: explicit signal-day near outright contract
+    signal_instrument: TMF near-next term structure
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  regime_spec:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bear
+      volatility:
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Bull
+      volatility:
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Sideway
+      volatility:
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - Low
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: no_entry_if_prior_day_regime_not_applicable
+    minimum_live_market_agent_confidence: 0.7
+  rules:
+    signal_information_cutoff: 訊號日完整日盤結算後；所有曲線分位與Regime只使用訊號日及以前資料
+    curve_definition: 排除價差、過期月份、非正成交量與無效價格後取TMF最近兩個相鄰月份
+    monthly_slope: next_settlement / near_settlement - 1
+    enter_long_when: Regime適用且訊號日monthly_slope小於等於滾動lower_entry_percentile
+    enter_short_when: Regime適用且訊號日monthly_slope大於等於滾動upper_entry_percentile
+    execution: 下一個完整日盤以訊號日明確near契約open進場、close平倉
+    cash_when:
+    - Regime不適用、Low、Bear×Normal或uncertain
+    - 參考樣本、期限結構、流動性、到期日曆或執行契約不完整
+    - 次日near契約已改變或到期距離不安全
+    position_policy: 每筆部位只存在於單一日盤；日盤收盤後部位必須為零，不持有夜盤或週末
+  parameters:
+    reference_observations: 126
+    minimum_reference_observations: 63
+    lower_entry_percentile: 0.1
+    upper_entry_percentile: 0.9
+    minimum_next_to_near_volume_ratio: 0.01
+    maximum_next_to_near_volume_ratio: 1.0
+    minimum_trading_days_to_expiry: 1
+  parameter_space:
+    reference_observations:
+    - 63
+    - 126
+    - 252
+    lower_entry_percentile:
+    - 0.05
+    - 0.1
+    - 0.15
+    upper_entry_percentile:
+    - 0.85
+    - 0.9
+    - 0.95
+    minimum_next_to_near_volume_ratio:
+    - 0.005
+    - 0.01
+    - 0.02
+    minimum_trading_days_to_expiry:
+    - 1
+    - 2
+    - 3
+  parameter_constraints:
+  - lower_entry_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零
+  - 日內損益只使用訊號日明確 near 契約在執行日的 open 與 close
+  cost_assumptions:
+    baseline_points_per_side: 4
+    realistic_points_per_side: 8
+    extreme_points_per_side: 12
+    point_value_twd: 10
+  data_reuse_policy:
+    historical_data_through: 2026-07-24
+    role: exploratory_implementation_and_intraday_edge_only
+    prospective_unseen_start: 2026-07-25
+    historical_validation_allowed: false
+    warning: 既有TMF歷史已被查看，只能作探索，不得申請歷史Validation或Paper。
+  prospective_design:
+    minimum_new_complete_sessions: 252
+    minimum_round_trips: 20
+    automatic_validation: forbidden
+  failure_conditions:
+  - 任一日盤收盤後部位不為零或overnight_exposure_observations不為零
+  - 任一禁止、uncertain或到期不安全Regime有曝險
+  - 使用主力契約、settlement、補值或未來值替代執行日明確契約open／close
+  - 探索總報酬不為正、Sharpe低於0.30或最大回撤低於-20%
+  - long或short任一方向沒有完整日內往返
+  - 每單邊8點成本後總報酬不為正
+  - 使用2026-07-24以前結果申請正式Validation
+  evidence:
+  - type: research_selection
+    path: workspace/research/cycles/research-20260725-prior-day-carry-intraday/formal-selection-after-engine.yaml
+  - type: product_spec
+    path: rules/product-specs/tmf-1.0.0.json
+  - type: source_risk_gap
+    path: workspace/tool-gaps/2026-07-25-tmf-overnight-gap-daily-loss.md

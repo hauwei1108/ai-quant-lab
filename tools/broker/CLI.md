@@ -1,0 +1,207 @@
+# Broker CLI
+
+Broker CLI 是唯一券商出口。模式由任務 Context 明確指定，不從環境變數取得。
+
+目前提供永豐 Shioaji 台灣期貨正式環境唯讀能力，以及用途受限的模擬測試能力：
+
+```text
+broker health [--context <task_context>]
+broker capabilities --context <task_context>
+broker accounts --context <task_context>
+broker balance --context <task_context>
+broker positions --context <task_context>
+broker snapshot --context <task_context> --output <workspace/risk/snapshots/*.json> [--dry-run]
+broker orders --context <task_context>
+broker reconcile --context <task_context> --snapshot <workspace/risk/snapshots/*.json> --output <workspace/broker/reconciliations/*.json> [--dry-run]
+broker kill-switch --context <task_context> --action status
+broker kill-switch --context <task_context> --action activate --reason <reason> [--dry-run]
+broker execution-submit --context <task_context> --authorization <authorization.json> --client-order-id <id> [--dry-run] [--confirm-simulation]
+broker execution-status --context <task_context> --client-order-id <id> [--refresh]
+broker execution-cancel --context <task_context> --client-order-id <id> [--dry-run] [--confirm-simulation]
+broker execution-reconcile --context <task_context> --client-order-id <id> [--refresh]
+broker paper-settle --context <task_context> --client-order-id <id> --market-evidence <market-summary.json> [--dry-run]
+broker paper-monitor-stops --context <task_context> --market-evidence <market-summary.json> [--dry-run]
+broker paper-risk-exit --context <task_context> --market-evidence <fresh-market-quote.json> --decision <rejected-risk-monitor.json> [--dry-run]
+broker paper-close-eod --context <task_context> --market-evidence <market-summary.json> [--dry-run]
+broker paper-snapshot --context <task_context> --market-evidence <market-summary.json> --output <workspace/risk/snapshots/*.json> [--dry-run]
+broker simulation-capabilities --context <task_context>
+broker simulation-snapshot --context <task_context> --output <workspace/risk/snapshots/*.json> [--dry-run]
+broker simulation-instrument --context <task_context> --contract TXFR1|TMFR1
+broker simulation-test-futures-order --context <task_context> --contract TXFR1 --quantity 1 --client-order-id <id> [--dry-run] [--confirm-simulation]
+```
+
+在 Repository 根目錄以 `.\broker.cmd` 呼叫。
+
+## 命令
+
+### `broker health`
+
+- 不登入券商。
+- 只回傳 Shioaji SDK 與 `SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 的「可用／不可用」。
+- 不回傳秘密內容、格式、長度或前綴。
+
+### `broker capabilities`
+
+- 建立短暫唯讀連線，確認期貨帳戶與 SDK 能力。
+- 不抓取商品契約、不訂閱委託成交事件、不啟用 CA。
+- 明確回傳目前未開放的交易命令。
+
+### `broker accounts`
+
+- 只列出期貨帳戶類型、簽署狀態、預設狀態與不可逆 `account_ref`。
+- 不輸出身分證、姓名、使用者名稱、分公司代號或帳號。
+
+### `broker balance`
+
+- 台灣期貨的「餘額」對應 Shioaji `margin()`。
+- 期貨帳戶的 `signed` 必須為 `true`，否則在本地直接停止。
+- 回傳權益、可用保證金、原始保證金、維持保證金、追繳與風險指標等帳務欄位。
+- 不使用只適用證券帳戶的 `account_balance()`。
+
+### `broker positions`
+
+- 使用 Shioaji `list_positions(account=futopt_account)`。
+- 期貨帳戶的 `signed` 必須為 `true`，否則在本地直接停止。
+- 回傳商品、方向、口數、均價、現價與未實現損益。
+- 不回傳帳號及券商原始物件。
+
+### `broker snapshot`
+
+- 只接受 `mode: production_read_only` 的任務 Context。
+- 單次正式唯讀連線依序呼叫期貨 `margin()` 與 `list_positions()`。
+- 直接產生 Risk Tool 可讀取的已驗證 JSON Snapshot，時間欄位固定為字串。
+- Snapshot 包含權益、可用保證金、目前總口數、當日已實現／未實現損益與停止條件。
+- 輸出只能位於 `workspace/risk/snapshots/`，必須使用 `.json`，且永不覆寫既有檔案。
+- `--dry-run` 不登入、不建立檔案。
+- 不輸出帳號、姓名、身分證、API Key 或 Secret。
+
+### `broker orders`
+
+- 只接受 `mode: production_read_only` 的任務 Context。
+- 呼叫 Shioaji `update_status()` 與 `list_trades()` 讀取 SDK 當前可見的期貨委託／成交狀態。
+- 回傳商品、買賣、價格、數量、委託條件、狀態與成交數量。
+- 不建立、修改或取消委託，不啟用 CA。
+- 不回傳帳號、委託 ID、狀態 ID、`custom_field` 或券商原始物件。
+
+### `broker reconcile`
+
+- 只接受 `mode: production_read_only` 的任務 Context。
+- 輸入必須是 `workspace/risk/snapshots/` 中由 Broker Tool 產生且標記為已驗證的 Snapshot。
+- 重新查詢權益、可用保證金、部位與委託狀態；Snapshot 必須在 60 分鐘內，金額容許差為 1 元，口數與部位筆數必須完全一致。
+- 對帳結果只能寫入 `workspace/broker/reconciliations/`，必須使用 `.json`，且永不覆寫既有檔案。
+- 不一致仍會寫入完整稽核產物，並以 Exit Code 7 阻斷後續流程。
+- `--dry-run` 只驗證路徑與 Snapshot，不登入、不建立檔案。
+
+### `broker kill-switch`
+
+- 這是本地交易停止閘門，不呼叫券商 API。
+- `--action status` 查詢狀態；狀態檔不存在時依 fail-closed 原則視為已啟用。
+- `--action activate` 必須提供 8 至 200 字元理由，並寫入 `workspace/broker/kill-switch.json`。
+- 重複啟用是冪等操作，不會重寫或變更第一次啟用紀錄。
+- CLI 不提供停用命令；日後任何正式交易命令都必須先驗證此狀態。
+
+### 授權 Execution 生命週期
+
+- `execution-submit` 只接受 Risk Tool 發行、尚未過期且 task/mode 完全相符的 Execution Authorization。
+- Broker 直接使用 Authorization 內的精確 order；CLI 不接受方向、口數、價格等覆寫參數。
+- 支援 `paper` 與 `simulation`；不接受 `live`，也不會連線正式環境。
+- Paper submit/cancel 只建立本地稽核事件，不送券商委託。
+- Simulation 必須指定 `--confirm-simulation`，SDK 硬性使用 `simulation=True`。
+- 永豐模擬測試 Adapter 固定使用官方要求的 `FuturesOCType.Auto`；Risk 核准的 `position_effect` 仍保留於 Authorization 與稽核，不能由 Agent 修改。
+- `execution-status` 預設只驗證本地事件鏈；Simulation 指定 `--refresh` 時會登入模擬環境，以 `custom_field` 唯一對應委託並追加外部狀態事件。
+- `execution-cancel` 只允許取消同一 `client_order_id`；Simulation 必須以不可逆 `custom_field` 安全找到唯一委託，找不到即停止。
+- `execution-reconcile` 核對 Authorization 雜湊、精確 order、task 與事件鏈；Simulation 只有指定 `--refresh` 且外部狀態與最後事件一致時，才回傳 `external_state_verified: true`。
+- 每個 Request 與 Event 都使用 SHA-256 串接，事件只能新增、不得覆寫。
+- 相同 `client_order_id` 重送只回放狀態；若綁定不同 Authorization 則拒絕。
+
+### Paper Broker 成交與帳務
+
+- 只接受 `mode: paper`，不登入 Shioaji，固定 `production_accessed: false`。
+- 規則來自版本化 `rules/paper-broker-policy.yaml`；策略升級至 Paper 前必須由人類確認 Context 的初始權益與風險限額。
+- `paper-settle` 只接受與委託商品一致、由 Market CLI 保存的完整 TX／TMF 日盤 `summary` JSON，並把行情 SHA-256 寫入不可變 Execution Event Chain。
+- 盤中循環時，`paper-settle`也接受同一明確契約、`fresh=true`且在Context秒數上限內的`market quote`。限價尚未觸及時維持`submitted`且不新增Event；觸及後才以委託限價建立本地Paper Fill。即時Quote不允許推定MKT開盤成交。
+- ROD 限價單只有買單日低價觸及限價、或賣單日高價觸及限價時成交；成交價固定為委託限價，不給予有利開盤改善。未觸及則在該完整日盤後 `expired`。
+- 市價單以日盤開盤價加上固定不利滑價；IOC／FOK 與部分成交因缺少盤中逐筆證據而 fail-closed。
+- `paper-monitor-stops` 只執行 Risk Authorization 已綁定於開倉的 `protective_stop_price`；多單以日低、空單以日高判斷觸及，跳空採開盤與停損價中較不利者。日線同時觸及進場與停損時保守視為先進場再停損。
+- `paper-monitor-stops`與`paper-snapshot`也接受新鮮、唯讀、明確契約一致的`market quote`，用當下last執行停損觸發與未實現損益標價；stale、未綁時區、非唯讀或契約不符一律拒絕。
+- `paper-risk-exit`只接受同一Task、尚未過期、不可覆寫且結論為`rejected`的Risk Monitor Decision；Decision必須綁定Context、Broker Snapshot及Risk Policy雜湊。它只以同一新鮮Quote把現有Paper部位降為零，不可新增、反轉或登入正式Broker。
+- 保護性停損會追加不可變 Event，不可由 Agent 移遠或取消；沒有停損欄位的 Policy 1.1 開倉會 fail-closed。
+- `paper-close-eod` 只接受 Context 明定 `strategy.end_of_day_flat_required: true` 的 Paper 任務；它用同一份完整日盤 Market Summary 的明確契約 `close` 價格，將仍開放的日內部位強制歸零並計入平倉費用。
+- 收盤歸零是已授權開倉的不可取消保護性退出，不是 Agent 的新投資判斷。若該日已觸及保護停損但尚未執行 `paper-monitor-stops`，命令會 fail-closed；已停損或已歸零者冪等略過。
+- `paper-snapshot` 從同一 task 的不可變 Fill Event 重建部位、已實現／未實現損益、費用、保留保證金、權益與可用保證金。
+- TX 與 TMF 使用各自不可變 Paper Policy；TMF 每點10元，暫用每單邊40元保守費用假設，Paper 啟動前仍須以永豐實際費率校正。
+- Paper Snapshot 保存同 task、同商品的帳戶高水位與峰谷回撤，供 Risk Policy 1.1 強制監控。
+- Snapshot 可直接交給 `risk monitor`；但它是 Paper 模擬證據，不是券商或 Live 成交證據。
+- 相同已結算委託重送只回放終態，不會重複成交或重複入帳。
+
+### `broker simulation-capabilities`
+
+- 只接受 `mode: simulation` 的任務 Context。
+- SDK 建構硬性指定 `simulation=True`，無正式環境切換參數。
+- 驗證模擬登入、期貨帳戶與 SDK 版本，不送出委託。
+- 不啟用 CA、不訂閱交易事件，完成後立即登出。
+
+### `broker simulation-snapshot`
+
+- 只接受 `mode: simulation`，SDK 硬性使用 `simulation=True`。
+- 查詢模擬期貨 margin 與 positions，產生 Risk Tool 可直接驗證的 Snapshot。
+- 輸出只能位於 `workspace/risk/snapshots/`，不可覆寫。
+- 明確記錄 `simulation: true`、`production_accessed: false` 與 `test_fixture: false`。
+- `--dry-run` 不登入、不建立檔案。
+
+### `broker simulation-instrument`
+
+- 只允許查詢已驗證白名單的 TXFR1 與 TMFR1。
+- 回傳合約代碼、交割月份、參考價、漲跌停、契約單位等白名單欄位。
+- 只提供資料，不替 Agent 選擇委託價格。
+- 使用 `simulation=True`，不啟用 CA、不訂閱行情。
+
+### `broker simulation-test-futures-order`
+
+- 專門用於永豐期貨 API 簽署測試，不是一般策略交易命令。
+- 只接受 `mode: simulation`、`TXFR1`、一口、買進、參考價限價、ROD、Auto。
+- 必須提供唯一 `client_order_id`；相同 ID 的完成紀錄只回放結果，不重送委託。
+- `--dry-run` 不登入、不送單；實際測試必須指定 `--confirm-simulation`。
+- 只在台北時間週一至週五 08:00–20:00 執行；18:00 後另需 `--confirm-taiwan-ip`。
+- 寫入 `workspace/broker/simulation-tests/<client_order_id>.json` 稽核紀錄。
+- 稽核檔與 stdout 不包含 API Key、Secret、姓名或券商帳號。
+- 此命令永遠使用 `simulation=True`，不得共用正式環境交易出口。
+
+## 尚未實作
+
+以下正式環境命令只保留在未來契約，不存在於目前 CLI：
+
+```text
+broker buy
+broker sell
+broker cancel
+```
+
+因此目前 Broker Tool 無法建立、修改或取消任何正式環境委託。Paper 與 Simulation 只能走 Risk Authorization 與 Event Chain；舊的固定模擬測試命令仍只用於 API 簽署測試。
+
+## 安全與副作用
+
+- 只從程序環境讀取 `SHIOAJI_API_KEY` 與 `SHIOAJI_SECRET_KEY`。
+- 不建立、不讀取 `.env`。
+- 正式唯讀命令使用 `simulation=False` 查詢真實期貨帳務，但不啟用 CA，且沒有正式交易命令。
+- 模擬測試命令硬性使用 `simulation=True`，只允許固定的一口 TXFR1 測試委託。
+- 登入設定 `fetch_contract=False`、`subscribe_trade=False`。
+- 每次命令完成後立即登出。
+- 一般唯讀查詢不寫入 Workspace；跨 Agent 紀錄由 Workflow 另外建立。
+- `broker snapshot`、`broker reconcile` 與 `paper-snapshot` 的輸出都限制在指定不可覆寫目錄。
+- `broker kill-switch --action activate` 只建立本地安全狀態，不修改券商狀態。
+- Kill Switch 保護未來正式環境交易；Paper 與明確授權的 Simulation 使用隔離環境，不會因此被誤認為實盤。
+
+## JSON 與 Exit Code
+
+輸出遵循 `tools/common/CLI_PROTOCOL.md`。
+
+| Code | 意義 |
+|---|---|
+| 0 | 成功 |
+| 2 | 輸入或 Context 無效 |
+| 3 | SDK 或必要秘密不可用 |
+| 4 | 期貨帳戶或資料不可用 |
+| 6 | 永豐服務、登入或查詢失敗 |
+| 5 | Execution Authorization 無效、過期或任務不符 |
+| 7 | 稽核／事件鏈無法驗證、對帳不一致或輸出已存在 |

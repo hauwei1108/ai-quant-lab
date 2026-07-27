@@ -1,0 +1,45 @@
+research_batch_schema_version: 1
+cycle_id: research-20260725-tx-dcarry-regime-v2
+created_at: 2026-07-25T08:10:00+08:00
+owner: Research Agent
+market: 台灣期貨
+product: TX
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+prior_result_access: full_library_seen
+library_snapshot:
+  strategy_list_run_id: 5802edbbcb20484d843ed43cc41bb50b
+  artifact: workspace/research/cycles/research-20260725-tx-dcarry-regime-v2/library-snapshot.json
+known_result_disclosure:
+  - 已看過 tx-directional-carry 0.1.0 完整期間、Walk Forward、參數、成本及九種 Regime 歸因。
+  - 已知道 Low 波動及 Bear × Normal 的歷史歸因較弱。
+  - 本輪選擇本身源自已見結果，因此任何同期間改善只能是探索，不能稱為 OOS 或 Validation。
+ideas:
+  - idea_id: idea-01
+    hypothesis_fingerprint: 775e1eade14ba70d3b8edaa73b74da3157de330d27d3f9894eab67b378aee31f
+    canonical_hypothesis: 既有TX期限結構方向Carry的歷史分行情歸因顯示優勢主要集中於Normal與High波動；在完全保留0.1.0曲線、分位、流動性、到期與持有參數下，只在Bear×High、Bull×Normal/High及Sideway×Normal/High形成部位，Low及Bear×Normal持有現金，可能降低低波動負貢獻與帳戶回撤，但此選擇源自已見歷史結果，只能由2026-07-24後前瞻資料確認。
+    family_id: index-directional-term-structure-carry
+    strategy_role: regime_specialist
+    engine_id: tx-directional-carry
+    selected_for_formal_candidate: true
+    formal_candidate_rank: 1
+  - idea_id: idea-02
+    hypothesis_fingerprint: not_formalized
+    canonical_hypothesis: 只在High波動使用相同Carry訊號。
+    family_id: index-directional-term-structure-carry
+    strategy_role: regime_specialist
+    engine_id: tx-directional-carry
+    selected_for_formal_candidate: false
+    exclusion_reason: 事前已知樣本與曝險更少，且沒有額外經濟機制支持排除Normal；避免同一歷史結果衍生多個篩選試驗。
+formal_selection:
+  - strategy_id: tx-directional-carry
+    version: 0.2.0
+    rank: 1
+    evaluation_use: prospective_required
+selection_summary:
+  ideas_considered: 2
+  selected_count: 1
+  result_seen_before_selection: true_for_family_history
+  new_candidate_backtest_seen_before_selection: false
+  basis: 只改變事前聲明的Regime適用性，不更動Alpha、參數或成本；把資料探勘風險顯式限制為前瞻驗證。

@@ -1,0 +1,104 @@
+{
+  "as_of": "2026-07-24",
+  "created_at": "2026-07-24T20:12:54.518393+08:00",
+  "decision": "cash",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\portfolio\\inputs\\2026-07-24-daily-research-cash.yaml",
+      "sha256": "133d906664bc89746ecd55c36129cdff6607640927a552c48f6f2a4649c5341b",
+      "type": "agent_decision_input"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\daily-research-operations.yaml",
+      "sha256": "97bf67a986a2906e7e008720180c85eca697134052271476a2d099fdf85eb934",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\market-regimes\\2026-07-24\\regime-tx-20260724-bull-high.json",
+      "sha256": "cba8d95f9d3276432f71e2c5449eb487da2cfb8e9a8ebec2cd5fdb81a4d87c61",
+      "type": "market_agent_regime"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\signals\\2026-07-24\\sig-3db4aee5e8dec64f0e28.json",
+      "sha256": "da7e31c040ffda7ddf2aa399e8a905878a4cb111f6d89e568b6875b768ca1a06",
+      "type": "signal"
+    }
+  ],
+  "execution_authorized": false,
+  "market_regime": {
+    "as_of": "2026-07-24",
+    "confidence": 0.9,
+    "counter_evidence_and_risks": [
+      "單日高低差 859 點，高波動可能使 Regime 在下一個完整交易日快速改變。",
+      "本判斷只適用日頻完整日盤，不推論夜盤或盤中狀態。",
+      "臨時休市或資料修訂需重新驗證證據雜湊。"
+    ],
+    "created_at": "2026-07-24T20:12:30+08:00",
+    "data_cutoff": "2026-07-24 日盤",
+    "direction": "Bull",
+    "final_decider": "Market Agent",
+    "product": "TX",
+    "rationale": {
+      "confidence": "所有規格必要欄位完整且沒有分類衝突；信心反映日頻資料限制與高波動環境下的快速變化風險。",
+      "direction": "日盤收盤 43,905 高於 SMA120 39,163.775，且 60 日報酬 10.46% 高於 Bull 門檻 5%；兩項必要條件同時成立。",
+      "volatility": "20 日年化波動 39.87% 高於排除當日的 252 日 70% 分位 29.03%，符合 High。"
+    },
+    "reassessment_conditions": [
+      "取得下一個完整日盤資料",
+      "收盤與 SMA120、60 日報酬不再同時符合 Bull",
+      "20 日波動跌回 trailing 70% 分位以下",
+      "任何來源資料或雜湊不一致"
+    ],
+    "regime_id": "regime-tx-20260724-bull-high",
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "version": "1.0.0"
+    },
+    "schema_version": "1",
+    "session": "day",
+    "tool_evidence": {
+      "indicators": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-24-daily-research-market-indicators.json",
+        "run_id": "ca8da16d505149dc8c5b8b8793f75ea2",
+        "sha256": "e089182b646e53076fcdbd2293435f729b3886ccc64c90ced1a14f296eaa608f"
+      },
+      "summary": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-24-daily-research-market-summary.json",
+        "run_id": "25b4e5ca29684650a4b4d4f8b0fa5437",
+        "sha256": "45edb92a816cff416f6d4ec0d7fcad5b905dc4796513481f303ad2c87fbba18d"
+      }
+    },
+    "volatility": "High"
+  },
+  "mode": "research_daily",
+  "orders": [],
+  "portfolio_agent_decision": true,
+  "portfolio_id": "portfolio-86be7ca49b5e4be951b0",
+  "product": "TX",
+  "rationale": "Market Regime 為 Bull × High 且信心 0.90，但 tx-directional-carry 0.1.0 的凍結訊號因次近月與近月成交量比低於 0.01 而為 flat，策略也尚未取得 Paper 與 Portfolio 資格。本次研究 Context 明確禁止委託，因此持有現金。",
+  "reason_codes": [
+    "research_context_forbids_orders",
+    "signal_flat",
+    "strategy_not_portfolio_eligible"
+  ],
+  "reassessment_conditions": [
+    "下一個完整 TX 日盤資料可用",
+    "凍結策略 Signal 不再為 flat",
+    "人類另行批准策略升級至 paper 並建立新的 Paper Context"
+  ],
+  "risk_approved": false,
+  "risk_proposal_ids": [],
+  "schema_version": "1",
+  "signals": [
+    {
+      "effective_signal": "flat",
+      "portfolio_eligible": false,
+      "signal_id": "sig-3db4aee5e8dec64f0e28",
+      "strategy_id": "tx-directional-carry",
+      "strategy_version": "0.1.0"
+    }
+  ],
+  "task_id": "daily-research-investment-team"
+}

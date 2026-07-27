@@ -1,0 +1,52 @@
+assessment_plan_schema_version: 1
+plan_id: tmf-bull-low-carry-exploratory-20260727
+created_at: 2026-07-27T12:44:19+08:00
+owner: Validation Agent
+status: completed_with_baseline_short_circuit
+evaluation_use: exploratory_only
+historical_validation_allowed: false
+validation_policy:
+  id: strategy-validation-policy
+  version: 2.1.0
+  path: rules/validation-policy-2.1.0.yaml
+  sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+baseline_thresholds:
+  minimum_total_return: 0
+  minimum_sharpe: 0.30
+  maximum_drawdown: -0.20
+  minimum_round_trips: 4
+  minimum_long_round_trips: 1
+  minimum_short_round_trips: 1
+  forbidden_regime_exposure_ratio: 0
+  uncertain_regime_exposure_ratio: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+robustness:
+  realistic_cost_points_per_side: 8
+  realistic_cost_must_remain_positive: true
+  extreme_cost_points_per_side: 12
+  extreme_cost_is_hard_gate: false
+  parameter_variants_total: 3
+  minimum_positive_parameter_variants: 2
+execution_order:
+  - baseline_integrity_and_edge
+  - realistic_cost
+  - parameter_neighborhood
+  - extreme_cost_informational
+short_circuit:
+  baseline_failure_stops_remaining_groups: true
+  realistic_cost_failure_stops_parameter_and_extreme_groups: true
+decision_boundaries:
+  - 不呼叫backtest validate，因本輪evaluation_use為prospective_required
+  - 探索通過不等於validated_candidate
+  - 只有全部Mandate Experimental Paper Qualification Gate通過，才可由另一個具授權Context評估Paper
+  - 本Research Context不得呼叫Portfolio、Risk或Broker
+execution_result:
+  completed_at: 2026-07-27T12:46:11+08:00
+  judgment: exploratory_rejected_no_aggregate_edge
+  baseline_run: bt-c58efc47ae9869281988
+  sequential_short_circuit:
+    applied: true
+    reason: Baseline總報酬、Sharpe及long方向活動失敗，停止後續成本與參數群組。
+  backtest_validate_called: false
+  paper_or_live_effect: none

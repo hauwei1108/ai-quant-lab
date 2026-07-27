@@ -1,0 +1,18 @@
+proposal_id: risk-bootstrap-proposal
+task_id: risk-tool-bootstrap-2026-07-23
+mode: platform_validation
+strategy:
+  strategy_id: validation-only
+  version: 0.0.0
+  lifecycle_status: validated_candidate
+order:
+  product: TX
+  contract: TXF202608
+  action: Buy
+  position_effect: Open
+  quantity: 1
+  price_type: LMT
+  price: 15000
+  time_in_force: ROD
+  estimated_margin: 300000
+account_snapshot: workspace/runs/fixtures/risk-bootstrap-snapshot.yaml

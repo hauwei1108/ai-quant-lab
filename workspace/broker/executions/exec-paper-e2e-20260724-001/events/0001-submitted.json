@@ -1,0 +1,10 @@
+{
+  "broker_status": null,
+  "created_at": "2026-07-24T16:13:27.962331+08:00",
+  "event_type": "submitted",
+  "previous_event_sha256": null,
+  "request_sha256": "b6867a04387e5533d36303ad7f162d8e451cab2311ec376bdc9fbe5c547a213f",
+  "schema_version": 1,
+  "sequence": 1,
+  "state": "submitted"
+}

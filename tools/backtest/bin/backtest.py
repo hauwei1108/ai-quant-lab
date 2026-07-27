@@ -1,0 +1,7734 @@
+#!/usr/bin/env python3
+"""Backtest Tool CLI：可重現回測，不批准策略。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import statistics
+import sys
+import uuid
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from statistics import NormalDist
+from typing import Any
+from zoneinfo import ZoneInfo
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+TOOL_NAME = "backtest"
+ENGINE_VERSION = "1.18.0"
+SUPPORTED_STRATEGIES = [
+    "tx-trend-following",
+    "tx-sideway-mean-reversion",
+    "tx-sideway-confirmed-reversion",
+    "tx-high-volatility-breakout",
+    "tx-term-structure-carry",
+    "tx-directional-carry",
+    "tx-prior-day-carry-intraday",
+    "tx-prior-day-price-shock-intraday-reversal",
+]
+TAIPEI = ZoneInfo("Asia/Taipei")
+ROOT = Path(__file__).resolve().parents[3]
+LIBRARY = ROOT / "strategies" / "library"
+MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
+RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
+VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
+READINESS_ROOT = ROOT / "workspace" / "validation" / "readiness"
+PORTFOLIO_COMPARISON_ROOT = (
+    ROOT / "workspace" / "validation" / "portfolio-comparisons"
+)
+CALENDAR_ROOT = ROOT / "rules" / "calendars"
+OUTRIGHT_CONTRACT_PATTERN = re.compile(r"^\d{6}$")
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+STRATEGY_INTEGRITY_FAILURE_CODES = {
+    "held_leg_price_missing",
+    "held_contract_price_missing",
+    "single_leg_exposure",
+    "intraday_contract_price_missing",
+    "overnight_exposure",
+}
+
+
+class CliError(Exception):
+    def __init__(
+        self,
+        code: int,
+        error_code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.exit_code = code
+        self.error_code = error_code
+        self.message = message
+        self.details = details or {}
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, _: str) -> None:
+        raise CliError(2, "invalid_input", "命令參數無效")
+
+
+def now() -> str:
+    return datetime.now(TAIPEI).isoformat()
+
+
+def output(command: str, *, status="ok", data=None, evidence=None, warnings=None, error=None):
+    return {
+        "schema_version": "1",
+        "tool": TOOL_NAME,
+        "command": command,
+        "run_id": uuid.uuid4().hex,
+        "timestamp": now(),
+        "status": status,
+        "data": data or {},
+        "evidence": evidence or [],
+        "warnings": warnings or [],
+        "error": error,
+    }
+
+
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value
+
+
+def load_yaml(path_value: str, label: str) -> tuple[dict[str, Any], Path, str]:
+    if yaml is None:
+        raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
+    path = Path(path_value).resolve()
+    if not path.is_file():
+        raise CliError(2, "artifact_not_found", f"{label}不存在")
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(2, "artifact_invalid", f"{label}不是有效 YAML") from exc
+    if not isinstance(value, dict):
+        raise CliError(2, "artifact_invalid", f"{label}必須是物件")
+    return value, path, file_hash(path)
+
+
+def load_strategy(strategy_id: str, version: str):
+    path = LIBRARY / strategy_id / f"{version}.yaml"
+    value, path, digest = load_yaml(str(path), "Strategy")
+    candidate = value.get("candidate")
+    if not isinstance(candidate, dict) or candidate.get("stage") != "idea":
+        raise CliError(4, "strategy_invalid", "Strategy 必須是已登錄的 idea")
+    return candidate, path, digest
+
+
+def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
+    return str(candidate.get("engine_id") or strategy_id)
+
+
+def load_regime_spec(candidate: dict[str, Any]):
+    reference = candidate.get("regime_spec")
+    if reference is None:
+        return None, None, None
+    if not isinstance(reference, dict):
+        raise CliError(4, "regime_spec_invalid", "Strategy 的 Regime Specification 無效")
+    relative_path = reference.get("path")
+    if not isinstance(relative_path, str) or not relative_path:
+        raise CliError(4, "regime_spec_invalid", "Strategy 未指定 Regime Specification 路徑")
+    path = (ROOT / relative_path).resolve()
+    try:
+        path.relative_to(ROOT)
+    except ValueError as exc:
+        raise CliError(4, "regime_spec_invalid", "Regime Specification 必須位於 Repository 內") from exc
+    value, path, digest = load_yaml(str(path), "Regime Specification")
+    if (
+        value.get("regime_spec_id") != reference.get("id")
+        or str(value.get("version")) != str(reference.get("version"))
+    ):
+        raise CliError(4, "regime_spec_mismatch", "Regime Specification 的 ID 或版本不一致")
+    return value, path, digest
+
+
+def load_product_spec(candidate: dict[str, Any]):
+    reference = candidate.get("product_spec")
+    if reference is None:
+        return None, None, None
+    if not isinstance(reference, dict):
+        raise CliError(4, "product_spec_invalid", "Strategy 的 Product Specification 無效")
+    relative_path = reference.get("path")
+    if not isinstance(relative_path, str) or not relative_path:
+        raise CliError(4, "product_spec_invalid", "Strategy 未指定 Product Specification 路徑")
+    path = (ROOT / relative_path).resolve()
+    try:
+        path.relative_to(ROOT)
+    except ValueError as exc:
+        raise CliError(4, "product_spec_invalid", "Product Specification 必須位於 Repository 內") from exc
+    if not path.is_file():
+        raise CliError(4, "product_spec_unavailable", "找不到 Product Specification")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(4, "product_spec_invalid", "Product Specification 不是有效 JSON") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "product_spec_invalid", "Product Specification 必須是物件")
+    if (
+        value.get("product_spec_id") != reference.get("id")
+        or str(value.get("version")) != str(reference.get("version"))
+    ):
+        raise CliError(4, "product_spec_mismatch", "Product Specification 的 ID 或版本不一致")
+    return value, path, file_hash(path)
+
+
+def validate_product_alignment(
+    candidate: dict[str, Any],
+    product_spec: dict[str, Any] | None,
+    data_product: str,
+    config: dict[str, Any],
+) -> None:
+    """拒絕 Strategy、Product Spec、Market Artifact 與點值彼此不一致。"""
+    requested_product = data_product.upper()
+    market = candidate.get("market")
+    if not isinstance(market, dict) or not isinstance(market.get("product"), str):
+        raise CliError(4, "strategy_market_invalid", "Strategy 未指定有效市場商品")
+    strategy_product = str(market["product"]).upper()
+    if strategy_product != requested_product:
+        raise CliError(
+            4,
+            "data_product_mismatch",
+            "Market Artifact 商品與 Strategy 聲明不一致",
+            {
+                "strategy_product": strategy_product,
+                "requested_product": requested_product,
+            },
+        )
+    if product_spec is None:
+        return
+    spec_product = str(product_spec.get("product", "")).upper()
+    if spec_product != strategy_product:
+        raise CliError(
+            4,
+            "product_spec_product_mismatch",
+            "Product Specification 商品與 Strategy 聲明不一致",
+            {
+                "strategy_product": strategy_product,
+                "product_spec_product": spec_product,
+            },
+        )
+    declared_point_value = product_spec.get("point_value_twd")
+    configured_point_value = config.get("point_value_twd")
+    if declared_point_value is not None and (
+        configured_point_value is None
+        or not math.isclose(
+            float(configured_point_value),
+            float(declared_point_value),
+            abs_tol=1e-12,
+        )
+    ):
+        raise CliError(
+            4,
+            "point_value_mismatch",
+            "Config 點值與 Product Specification 不一致",
+            {
+                "product": strategy_product,
+                "product_spec_point_value_twd": declared_point_value,
+                "config_point_value_twd": configured_point_value,
+            },
+        )
+
+
+def load_readiness_execution_profile(
+    plan: dict[str, Any],
+    enriched_run: dict[str, Any],
+) -> tuple[
+    dict[str, Any] | None,
+    Path | None,
+    str | None,
+    dict[str, Any] | None,
+    Path | None,
+    str | None,
+]:
+    model = plan.get("execution_instrument_model")
+    if model is None:
+        return None, None, None, None, None, None
+    if not isinstance(model, dict) or not isinstance(model.get("profile"), dict):
+        raise CliError(2, "execution_profile_invalid", "Readiness Plan 的 Execution Profile 引用無效")
+    reference = model["profile"]
+    relative_path = reference.get("path")
+    expected_hash = str(reference.get("sha256", "")).lower()
+    if not isinstance(relative_path, str) or not SHA256_PATTERN.fullmatch(expected_hash):
+        raise CliError(2, "execution_profile_invalid", "Execution Profile 缺少路徑或 SHA-256")
+    path = (ROOT / relative_path).resolve()
+    try:
+        path.relative_to(ROOT)
+    except ValueError as exc:
+        raise CliError(2, "execution_profile_invalid", "Execution Profile 必須位於 Repository 內") from exc
+    profile, path, profile_hash = load_yaml(str(path), "Execution Profile")
+    if profile_hash != expected_hash:
+        raise CliError(4, "execution_profile_hash_mismatch", "Execution Profile SHA-256 不一致")
+    if (
+        profile.get("execution_profile_id") != reference.get("id")
+        or str(profile.get("version")) != str(reference.get("version"))
+        or profile.get("status") != "validated_for_paper_planning"
+        or str(profile.get("signal_product", "")).upper()
+        != str(enriched_run.get("data_product", "")).upper()
+    ):
+        raise CliError(4, "execution_profile_mismatch", "Execution Profile 與 Readiness Run 不一致")
+    eligible = profile.get("eligible_strategies")
+    if not isinstance(eligible, list) or not any(
+        isinstance(item, dict)
+        and item.get("strategy_id") == enriched_run.get("strategy_id")
+        and str(item.get("version")) == str(enriched_run.get("strategy_version"))
+        for item in eligible
+    ):
+        raise CliError(4, "execution_profile_strategy_ineligible", "Execution Profile 未允許此策略版本")
+    product_reference = profile.get("execution_product_spec")
+    if not isinstance(product_reference, dict):
+        raise CliError(4, "execution_product_spec_missing", "Execution Profile 缺少執行商品規格")
+    product_spec, product_path, product_hash = load_product_spec(
+        {"product_spec": product_reference}
+    )
+    if product_hash != str(product_reference.get("sha256", "")).lower():
+        raise CliError(4, "execution_product_spec_hash_mismatch", "執行商品規格 SHA-256 不一致")
+    execution_product = str(profile.get("execution_product", "")).upper()
+    profile_point_value = profile.get("accounting", {}).get("point_value_twd")
+    if (
+        str(product_spec.get("product", "")).upper() != execution_product
+        or not isinstance(profile_point_value, (int, float))
+        or isinstance(profile_point_value, bool)
+        or not math.isclose(
+            float(profile_point_value),
+            float(product_spec.get("point_value_twd", -1)),
+            abs_tol=1e-12,
+        )
+    ):
+        raise CliError(4, "execution_profile_accounting_mismatch", "Execution Profile 商品或點值與 Product Spec 不一致")
+    return profile, path, profile_hash, product_spec, product_path, product_hash
+
+
+def parse_day(value: Any, label: str) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise CliError(2, "date_invalid", f"{label}必須是 YYYY-MM-DD") from exc
+
+
+def load_market(product: str, start: date, end: date):
+    root = MARKET_ROOT / product.upper()
+    if not root.is_dir():
+        raise CliError(4, "market_data_missing", "找不到 Market Tool 資料")
+    rows = []
+    evidence = []
+    seen = set()
+    for manifest_path in sorted(root.glob("*.manifest.json")):
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        data_path = Path(manifest.get("data_path", ""))
+        expected = manifest.get("sha256")
+        if not data_path.is_file() or file_hash(data_path) != expected:
+            raise CliError(4, "market_data_integrity_failed", "Market Artifact 雜湊驗證失敗")
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "data_path": str(data_path),
+                "sha256": expected,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            row_day = parse_day(row.get("date"), "資料日期")
+            key = (
+                row.get("date"),
+                row.get("contract_date"),
+                row.get("trading_session"),
+            )
+            if start <= row_day <= end and key not in seen:
+                seen.add(key)
+                rows.append(row)
+    return rows, evidence
+
+
+def front_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any]]:
+    session_name = "position" if session == "day" else "after_market"
+    grouped = defaultdict(list)
+    for row in rows:
+        contract = str(row.get("contract_date", ""))
+        if row.get("trading_session") != session_name or "/" in contract:
+            continue
+        if not all(row.get(field) not in (None, "") for field in ("close", "volume")):
+            continue
+        grouped[str(row["date"])].append(row)
+    series = []
+    for trading_day, values in sorted(grouped.items()):
+        chosen = max(values, key=lambda row: float(row.get("volume") or 0))
+        high_value = chosen.get("max", chosen.get("high"))
+        low_value = chosen.get("min", chosen.get("low"))
+        series.append(
+            {
+                "date": trading_day,
+                "contract": str(chosen["contract_date"]),
+                "open": (
+                    float(chosen["open"])
+                    if chosen.get("open") not in (None, "")
+                    else None
+                ),
+                "high": (
+                    float(high_value)
+                    if high_value not in (None, "")
+                    else None
+                ),
+                "low": (
+                    float(low_value)
+                    if low_value not in (None, "")
+                    else None
+                ),
+                "close": float(chosen["close"]),
+                "volume": float(chosen.get("volume") or 0),
+            }
+        )
+    return series
+
+
+def contract_month_index(value: str) -> int | None:
+    if not OUTRIGHT_CONTRACT_PATTERN.fullmatch(value):
+        return None
+    year = int(value[:4])
+    month = int(value[4:])
+    if year < 1900 or month < 1 or month > 12:
+        return None
+    return year * 12 + month - 1
+
+
+def third_wednesday(year: int, month: int) -> date:
+    first = date(year, month, 1)
+    offset = (2 - first.weekday()) % 7
+    return first + timedelta(days=offset + 14)
+
+
+def apply_contract_expiry_calendar(
+    series: list[dict[str, Any]],
+    product_spec: dict[str, Any],
+) -> None:
+    """以版本化規格與本次資料的日盤交易日標記 near 契約到期距離。"""
+    supported_specs = {
+        ("taifex-tx-monthly-contract", "1.0.0", "TX"),
+        ("taifex-tmf-monthly-contract", "1.0.0", "TMF"),
+    }
+    identity = (
+        product_spec.get("product_spec_id"),
+        str(product_spec.get("version")),
+        product_spec.get("product"),
+    )
+    if identity not in supported_specs:
+        raise CliError(4, "product_spec_unsupported", "Backtest Engine 不支援此 Product Specification")
+    if not series:
+        return
+    trading_dates = sorted(
+        {parse_day(observation.get("date"), "資料日期") for observation in series}
+    )
+    if not trading_dates:
+        raise CliError(4, "trading_calendar_unavailable", "找不到回測日盤交易日曆")
+    trading_date_set = set(trading_dates)
+    trading_date_index = {value: index for index, value in enumerate(trading_dates)}
+    data_end = trading_dates[-1]
+    expiry_by_contract: dict[str, tuple[date | None, str, date]] = {}
+
+    for observation in series:
+        contract = observation.get("near_contract")
+        if not isinstance(contract, str) or contract_month_index(contract) is None:
+            continue
+        if contract in expiry_by_contract:
+            continue
+        nominal = third_wednesday(int(contract[:4]), int(contract[4:]))
+        adjusted: date | None = None
+        if nominal > data_end:
+            status = "future_unverified"
+        elif nominal in trading_date_set:
+            adjusted = nominal
+            status = "nominal_trading_day"
+        else:
+            candidates = [
+                trading_day
+                for trading_day in trading_dates
+                if nominal < trading_day <= nominal + timedelta(days=14)
+            ]
+            if candidates:
+                adjusted = candidates[0]
+                status = "adjusted_to_next_local_trading_day"
+            else:
+                status = "calendar_incomplete"
+        expiry_by_contract[contract] = (adjusted, status, nominal)
+
+    for observation in series:
+        contract = observation.get("near_contract")
+        current = parse_day(observation.get("date"), "資料日期")
+        adjusted, status, nominal = expiry_by_contract.get(
+            str(contract),
+            (None, "near_contract_unavailable", current),
+        )
+        trading_days_to_expiry: int | None = None
+        if adjusted is not None and adjusted in trading_date_index:
+            trading_days_to_expiry = (
+                trading_date_index[adjusted] - trading_date_index[current]
+            )
+        observation["nominal_last_trading_day"] = (
+            nominal.isoformat() if isinstance(nominal, date) else None
+        )
+        observation["verified_last_trading_day"] = (
+            adjusted.isoformat() if adjusted is not None else None
+        )
+        observation["expiry_calendar_status"] = status
+        observation["trading_days_to_last_trading_day"] = trading_days_to_expiry
+
+
+def load_official_market_calendar(year: int) -> tuple[dict[str, Any], Path, str]:
+    path = CALENDAR_ROOT / f"taifex-{year}.json"
+    if not path.is_file():
+        raise CliError(
+            4,
+            "official_calendar_unavailable",
+            f"缺少 {year} 年 TAIFEX 官方開休市日曆，Signal Runtime 採 fail-closed",
+        )
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(4, "official_calendar_invalid", "TAIFEX 官方日曆格式無效") from exc
+    if (
+        value.get("calendar_id") != "taifex-futures-market-calendar"
+        or int(value.get("year", 0)) != year
+        or value.get("market") != "TAIFEX"
+    ):
+        raise CliError(4, "official_calendar_invalid", "TAIFEX 官方日曆識別不一致")
+    return value, path, file_hash(path)
+
+
+def apply_official_future_expiry_calendar(
+    series: list[dict[str, Any]],
+    calendar: dict[str, Any],
+) -> None:
+    """以年度官方開休市表補足資料截止日後的排定交易日；臨時休市仍由每日公告監控。"""
+    year = int(calendar["year"])
+    holidays = {
+        date.fromisoformat(value)
+        for value in calendar.get("scheduled_non_trading_dates", [])
+    }
+    holidays.update(
+        date.fromisoformat(item["date"])
+        for item in calendar.get("extraordinary_non_trading_dates", [])
+        if isinstance(item, dict) and item.get("date")
+    )
+
+    def is_trading_day(value: date) -> bool:
+        return value.weekday() < 5 and value not in holidays
+
+    def next_trading_day(value: date) -> date:
+        candidate = value
+        while not is_trading_day(candidate):
+            candidate += timedelta(days=1)
+        return candidate
+
+    for observation in series:
+        contract = str(observation.get("near_contract", ""))
+        if (
+            observation.get("expiry_calendar_status") != "future_unverified"
+            or contract_month_index(contract) is None
+            or int(contract[:4]) != year
+        ):
+            continue
+        nominal = third_wednesday(int(contract[:4]), int(contract[4:]))
+        adjusted = next_trading_day(nominal)
+        current = parse_day(observation.get("date"), "資料日期")
+        if current <= adjusted:
+            trading_days = sum(
+                is_trading_day(current + timedelta(days=offset))
+                for offset in range(1, (adjusted - current).days + 1)
+            )
+        else:
+            trading_days = -sum(
+                is_trading_day(adjusted + timedelta(days=offset))
+                for offset in range(1, (current - adjusted).days + 1)
+            )
+        observation["verified_last_trading_day"] = adjusted.isoformat()
+        observation["expiry_calendar_status"] = (
+            "official_schedule_nominal"
+            if adjusted == nominal
+            else "official_schedule_adjusted"
+        )
+        observation["trading_days_to_last_trading_day"] = trading_days
+
+
+def positive_float(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def term_structure_series(
+    rows: list[dict[str, Any]],
+    session: str,
+) -> list[dict[str, Any]]:
+    """建立近次月曲線；選約與 Market CLI 相同，策略標記只接受日盤結算價。"""
+    session_name = "position" if session == "day" else "after_market"
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        if row.get("trading_session") == session_name:
+            grouped[str(row.get("date"))].append(row)
+
+    series: list[dict[str, Any]] = []
+    for trading_day, day_rows in sorted(grouped.items()):
+        parsed_day = parse_day(trading_day, "資料日期")
+        trade_month = parsed_day.year * 12 + parsed_day.month - 1
+        eligible: list[dict[str, Any]] = []
+        settlement_by_contract: dict[str, float] = {}
+        open_by_contract: dict[str, float] = {}
+        high_by_contract: dict[str, float] = {}
+        low_by_contract: dict[str, float] = {}
+        close_by_contract: dict[str, float] = {}
+        for row in day_rows:
+            contract = str(row.get("contract_date", ""))
+            month_index = contract_month_index(contract)
+            if month_index is None or month_index < trade_month:
+                continue
+            volume = positive_float(row.get("volume"))
+            close = positive_float(row.get("close"))
+            settlement = positive_float(row.get("settlement_price"))
+            market_price = settlement if session == "day" and settlement else close
+            if volume is None or market_price is None:
+                continue
+            if settlement is not None:
+                settlement_by_contract[contract] = settlement
+            open_price = positive_float(row.get("open"))
+            if open_price is not None:
+                open_by_contract[contract] = open_price
+            high_price = positive_float(row.get("max", row.get("high")))
+            if high_price is not None:
+                high_by_contract[contract] = high_price
+            low_price = positive_float(row.get("min", row.get("low")))
+            if low_price is not None:
+                low_by_contract[contract] = low_price
+            if close is not None:
+                close_by_contract[contract] = close
+            eligible.append(
+                {
+                    "contract": contract,
+                    "month_index": month_index,
+                    "settlement": settlement,
+                    "close": close,
+                    "volume": volume,
+                    "open_interest": positive_float(row.get("open_interest")),
+                }
+            )
+        eligible.sort(key=lambda item: (item["month_index"], item["contract"]))
+        observation: dict[str, Any] = {
+            "date": trading_day,
+            "complete": False,
+            "incomplete_reason": None,
+            "pair": None,
+            "near_contract": None,
+            "next_contract": None,
+            "near_settlement": None,
+            "next_settlement": None,
+            "near_volume": None,
+            "next_volume": None,
+            "near_open_interest": None,
+            "next_open_interest": None,
+            "volume_ratio": None,
+            "monthly_slope": None,
+            "settlement_by_contract": settlement_by_contract,
+            "open_by_contract": open_by_contract,
+            "high_by_contract": high_by_contract,
+            "low_by_contract": low_by_contract,
+            "close_by_contract": close_by_contract,
+        }
+        if len(eligible) < 2:
+            observation["incomplete_reason"] = "insufficient_eligible_contracts"
+            series.append(observation)
+            continue
+        near, next_contract = eligible[:2]
+        observation.update(
+            {
+                "pair": (near["contract"], next_contract["contract"]),
+                "near_contract": near["contract"],
+                "next_contract": next_contract["contract"],
+                "near_settlement": near["settlement"],
+                "next_settlement": next_contract["settlement"],
+                "near_volume": near["volume"],
+                "next_volume": next_contract["volume"],
+                "near_open_interest": near["open_interest"],
+                "next_open_interest": next_contract["open_interest"],
+                "volume_ratio": next_contract["volume"] / near["volume"],
+            }
+        )
+        month_gap = int(next_contract["month_index"] - near["month_index"])
+        if month_gap != 1:
+            observation["incomplete_reason"] = "non_adjacent_contract_months"
+        elif near["settlement"] is None or next_contract["settlement"] is None:
+            observation["incomplete_reason"] = "settlement_price_missing"
+        else:
+            observation["complete"] = True
+            observation["monthly_slope"] = (
+                next_contract["settlement"] / near["settlement"] - 1
+            )
+        series.append(observation)
+    return series
+
+
+def moving_average(values: list[float], end: int, window: int) -> float | None:
+    if end + 1 < window:
+        return None
+    return sum(values[end - window + 1 : end + 1]) / window
+
+
+def rolling_standard_deviation(
+    values: list[float],
+    end: int,
+    window: int,
+) -> float | None:
+    if end + 1 < window:
+        return None
+    sample = values[end - window + 1 : end + 1]
+    if len(sample) < 2:
+        return None
+    return statistics.stdev(sample)
+
+
+def trailing_channel(
+    series: list[dict[str, Any]],
+    end: int,
+    window: int,
+) -> tuple[float | None, float | None]:
+    """回傳不含訊號日的前期最高／最低價通道。"""
+    if window <= 0 or end < window:
+        return None, None
+    sample = series[end - window : end]
+    if len(sample) != window or any(
+        row.get("high") is None or row.get("low") is None for row in sample
+    ):
+        return None, None
+    return (
+        max(float(row["high"]) for row in sample),
+        min(float(row["low"]) for row in sample),
+    )
+
+
+def true_range(series: list[dict[str, Any]], index: int) -> float | None:
+    """只使用 index 當日已完成 OHLC 與前一日收盤。"""
+    if index <= 0:
+        return None
+    row = series[index]
+    high = row.get("high")
+    low = row.get("low")
+    previous_close = series[index - 1].get("close")
+    if high is None or low is None or previous_close is None:
+        return None
+    return max(
+        float(high) - float(low),
+        abs(float(high) - float(previous_close)),
+        abs(float(low) - float(previous_close)),
+    )
+
+
+def average_true_range(
+    series: list[dict[str, Any]],
+    end: int,
+    window: int,
+) -> float | None:
+    """ATR 可包含訊號日，但不會讀取訊號日之後的資料。"""
+    if window <= 0 or end < window:
+        return None
+    values = [
+        true_range(series, index)
+        for index in range(end - window + 1, end + 1)
+    ]
+    if len(values) != window or any(value is None for value in values):
+        return None
+    return statistics.mean(float(value) for value in values)
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * fraction
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    weight = position - lower
+    return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+
+def tag_regimes(
+    series: list[dict[str, Any]],
+    spec: dict[str, Any],
+) -> list[dict[str, Any]]:
+    dimensions = spec.get("dimensions", {})
+    direction_spec = dimensions.get("direction", {})
+    volatility_spec = dimensions.get("volatility", {})
+    sma_window = int(direction_spec.get("close_sma_window", 0))
+    return_lookback = int(direction_spec.get("return_lookback", 0))
+    bull_minimum = float(direction_spec.get("bull", {}).get("minimum_return", 0))
+    bear_maximum = float(direction_spec.get("bear", {}).get("maximum_return", 0))
+    realized_window = int(volatility_spec.get("realized_window", 0))
+    annualization = int(volatility_spec.get("annualization_periods", 0))
+    reference_window = int(volatility_spec.get("trailing_reference_window", 0))
+    low_fraction = float(volatility_spec.get("low_percentile", -1))
+    high_fraction = float(volatility_spec.get("high_percentile", -1))
+    if (
+        sma_window <= 1
+        or return_lookback <= 0
+        or realized_window <= 1
+        or annualization <= 0
+        or reference_window <= 1
+        or not 0 <= low_fraction < high_fraction <= 1
+        or volatility_spec.get("reference_includes_current") is not False
+    ):
+        raise CliError(4, "regime_spec_invalid", "Regime Specification 的歷史分類參數無效")
+
+    closes = [row["close"] for row in series]
+    daily_returns: list[float | None] = [None]
+    for index in range(1, len(closes)):
+        previous = closes[index - 1]
+        daily_returns.append(closes[index] / previous - 1 if previous else None)
+
+    realized_volatility: list[float | None] = []
+    for index in range(len(series)):
+        window = daily_returns[index - realized_window + 1 : index + 1]
+        if (
+            index < realized_window
+            or len(window) != realized_window
+            or any(value is None for value in window)
+        ):
+            realized_volatility.append(None)
+        else:
+            realized_volatility.append(
+                statistics.stdev(value for value in window if value is not None)
+                * math.sqrt(annualization)
+            )
+
+    tags = []
+    for index, row in enumerate(series):
+        direction = "uncertain"
+        sma = moving_average(closes, index, sma_window)
+        trailing_return = (
+            closes[index] / closes[index - return_lookback] - 1
+            if index >= return_lookback and closes[index - return_lookback]
+            else None
+        )
+        if sma is not None and trailing_return is not None:
+            if closes[index] > sma and trailing_return >= bull_minimum:
+                direction = "Bull"
+            elif closes[index] < sma and trailing_return <= bear_maximum:
+                direction = "Bear"
+            else:
+                direction = "Sideway"
+
+        volatility = "uncertain"
+        current_volatility = realized_volatility[index]
+        prior_values = [
+            value
+            for value in realized_volatility[max(0, index - reference_window) : index]
+            if value is not None
+        ]
+        low_boundary = None
+        high_boundary = None
+        if current_volatility is not None and len(prior_values) == reference_window:
+            low_boundary = percentile(prior_values, low_fraction)
+            high_boundary = percentile(prior_values, high_fraction)
+            if current_volatility <= low_boundary:
+                volatility = "Low"
+            elif current_volatility >= high_boundary:
+                volatility = "High"
+            else:
+                volatility = "Normal"
+
+        tags.append(
+            {
+                "date": row["date"],
+                "direction": direction,
+                "volatility": volatility,
+                "evidence": {
+                    "close": closes[index],
+                    "direction_sma": sma,
+                    "trailing_return": trailing_return,
+                    "realized_volatility": current_volatility,
+                    "low_volatility_boundary": low_boundary,
+                    "high_volatility_boundary": high_boundary,
+                },
+            }
+        )
+    return tags
+
+
+def regime_position(
+    raw_position: int,
+    tag: dict[str, Any],
+    eligibility: dict[str, Any],
+) -> tuple[int, bool, str]:
+    for rule in eligibility.get("applicable", []):
+        volatility_values = rule.get("volatility", [])
+        if (
+            tag["direction"] == rule.get("direction")
+            and tag["volatility"] in volatility_values
+        ):
+            expected = 1 if rule.get("allowed_position") == "long" else -1
+            if raw_position == expected:
+                return expected, True, "regime_and_signal_match"
+            return 0, True, "signal_conflicts_with_regime"
+    return 0, False, "regime_not_applicable"
+
+
+def mean_reversion_regime_applicable(
+    tag: dict[str, Any],
+    eligibility: dict[str, Any],
+) -> bool:
+    for rule in eligibility.get("applicable", []):
+        if (
+            tag["direction"] == rule.get("direction")
+            and tag["volatility"] in rule.get("volatility", [])
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+        ):
+            return True
+    return False
+
+
+def mean_reversion_decision(
+    previous_position: int,
+    holding_periods: int,
+    z_score: float | None,
+    regime_applicable: bool,
+    *,
+    entry_z: float,
+    exit_z: float,
+    stop_z: float,
+    max_holding_days: int,
+) -> tuple[int, str]:
+    """依已凍結的優先序產生下一期間部位；退出當期不允許反手。"""
+    if previous_position:
+        if not regime_applicable:
+            return 0, "regime_exit"
+        if z_score is None:
+            return 0, "data_unavailable_exit"
+        if abs(z_score) >= stop_z:
+            return 0, "stop_exit"
+        if abs(z_score) <= exit_z:
+            return 0, "mean_exit"
+        if holding_periods >= max_holding_days:
+            return 0, "max_holding_exit"
+        return previous_position, "hold"
+    if not regime_applicable or z_score is None:
+        return 0, "cash"
+    if abs(z_score) >= stop_z:
+        return 0, "stop_boundary_cash"
+    if z_score <= -entry_z:
+        return 1, "long_entry"
+    if z_score >= entry_z:
+        return -1, "short_entry"
+    return 0, "cash"
+
+
+def confirmed_reversion_transition(
+    previous_position: int,
+    holding_periods: int,
+    armed_direction: int,
+    armed_age: int,
+    z_score: float | None,
+    regime_applicable: bool,
+    regime_streak: int,
+    *,
+    minimum_regime_days: int,
+    arm_z: float,
+    confirmation_z: float,
+    exit_z: float,
+    stop_z: float,
+    arm_expiry_days: int,
+    max_holding_days: int,
+) -> tuple[int, int, int, str]:
+    """產生下一期部位與 armed state；同一期只允許一個狀態事件。"""
+    if previous_position:
+        if armed_direction:
+            raise CliError(7, "trade_state_invalid", "持倉與 armed state 不得同時存在")
+        if not regime_applicable:
+            return 0, 0, 0, "regime_exit"
+        if z_score is None:
+            return 0, 0, 0, "data_unavailable_exit"
+        if abs(z_score) >= stop_z:
+            return 0, 0, 0, "stop_exit"
+        if abs(z_score) <= exit_z:
+            return 0, 0, 0, "mean_exit"
+        if holding_periods >= max_holding_days:
+            return 0, 0, 0, "max_holding_exit"
+        return previous_position, 0, 0, "hold"
+
+    if armed_direction:
+        if not regime_applicable:
+            return 0, 0, 0, "regime_arm_cancel"
+        if z_score is None:
+            return 0, 0, 0, "data_unavailable_arm_cancel"
+        if abs(z_score) >= stop_z:
+            return 0, 0, 0, "stop_boundary_arm_cancel"
+        if armed_age >= arm_expiry_days:
+            return 0, 0, 0, "arm_expired"
+        if armed_direction == 1:
+            if z_score >= -exit_z:
+                return 0, 0, 0, "mean_cross_arm_cancel"
+            if z_score >= -confirmation_z:
+                return 1, 0, 0, "long_confirmed_entry"
+        else:
+            if z_score <= exit_z:
+                return 0, 0, 0, "mean_cross_arm_cancel"
+            if z_score <= confirmation_z:
+                return -1, 0, 0, "short_confirmed_entry"
+        return 0, armed_direction, armed_age + 1, "armed_wait"
+
+    if (
+        not regime_applicable
+        or z_score is None
+        or regime_streak < minimum_regime_days
+    ):
+        return 0, 0, 0, "cash"
+    if abs(z_score) >= stop_z:
+        return 0, 0, 0, "stop_boundary_cash"
+    if z_score <= -arm_z:
+        return 0, 1, 0, "long_armed"
+    if z_score >= arm_z:
+        return 0, -1, 0, "short_armed"
+    return 0, 0, 0, "cash"
+
+
+def validate_parameter_space(
+    strategy: dict[str, Any],
+    parameters: dict[str, int | float],
+) -> None:
+    parameter_space = strategy.get("parameter_space")
+    if not isinstance(parameter_space, dict):
+        raise CliError(4, "parameter_space_invalid", "Strategy 缺少參數空間")
+    for name, value in parameters.items():
+        allowed = parameter_space.get(name)
+        if not isinstance(allowed, list) or not any(
+            math.isclose(float(value), float(item), rel_tol=0, abs_tol=1e-12)
+            for item in allowed
+        ):
+            raise CliError(2, "parameter_outside_frozen_space", f"{name} 不在凍結參數空間")
+
+
+def validate_confirmed_reversion_constraints(
+    *,
+    exit_z: float,
+    confirmation_z: float,
+    arm_z: float,
+    stop_z: float,
+) -> None:
+    if not 0 <= exit_z < confirmation_z < arm_z < stop_z:
+        raise CliError(
+            2,
+            "parameter_constraint_failed",
+            "Confirmed Reversion 必須符合 exit_z < confirmation_z < arm_z < stop_z",
+        )
+
+
+def validate_confirmed_reversion_declaration(strategy: dict[str, Any]) -> None:
+    constraints = strategy.get("parameter_constraints")
+    required = "exit_z < confirmation_z < arm_z < stop_z"
+    if not isinstance(constraints, list) or required not in constraints:
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Strategy 缺少 Confirmed Reversion 凍結參數限制",
+        )
+
+
+def breakout_regime_direction(
+    tag: dict[str, Any],
+    eligibility: dict[str, Any],
+) -> int:
+    """依 Candidate 的兩維 Regime 權限回傳允許方向。"""
+    for rule in eligibility.get("applicable", []):
+        if (
+            tag["direction"] == rule.get("direction")
+            and tag["volatility"] in rule.get("volatility", [])
+        ):
+            allowed = set(rule.get("allowed_positions", []))
+            if allowed == {"long"}:
+                return 1
+            if allowed == {"short"}:
+                return -1
+            raise CliError(
+                4,
+                "regime_eligibility_invalid",
+                "Breakout 適用 Regime 必須只允許單一方向",
+            )
+    return 0
+
+
+def validate_breakout_declaration(strategy: dict[str, Any]) -> None:
+    constraints = strategy.get("parameter_constraints")
+    required = "exit_lookback < entry_lookback"
+    if not isinstance(constraints, list) or required not in constraints:
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Strategy 缺少 High-Volatility Breakout 凍結參數限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    if not isinstance(eligibility, dict):
+        raise CliError(4, "regime_eligibility_invalid", "Strategy 缺少 Regime Eligibility")
+    declared = {
+        (
+            rule.get("direction"),
+            tuple(rule.get("volatility", [])),
+            tuple(rule.get("allowed_positions", [])),
+        )
+        for rule in eligibility.get("applicable", [])
+    }
+    required_rules = {
+        ("Bull", ("High",), ("long",)),
+        ("Bear", ("High",), ("short",)),
+    }
+    if not required_rules.issubset(declared):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Breakout 必須固定 Bull×High 僅多與 Bear×High 僅空",
+        )
+
+
+def breakout_transition(
+    previous_position: int,
+    holding_periods: int,
+    close: float,
+    entry_upper: float | None,
+    entry_lower: float | None,
+    exit_upper: float | None,
+    exit_lower: float | None,
+    atr: float | None,
+    regime_direction: int,
+    trailing_close: float | None,
+    *,
+    atr_stop_multiple: float,
+    max_holding_days: int,
+) -> tuple[int, float | None, str]:
+    """產生下一期部位；持倉退出當期不允許反手。"""
+    if previous_position not in (-1, 0, 1) or regime_direction not in (-1, 0, 1):
+        raise CliError(7, "trade_state_invalid", "Breakout 部位或 Regime 方向無效")
+    if previous_position:
+        if trailing_close is None:
+            raise CliError(7, "trade_state_invalid", "Breakout 持倉缺少追蹤價格")
+        next_trailing = (
+            max(trailing_close, close)
+            if previous_position == 1
+            else min(trailing_close, close)
+        )
+        if exit_upper is None or exit_lower is None or atr is None:
+            return 0, None, "data_unavailable_exit"
+        if previous_position == 1 and close < exit_lower:
+            return 0, None, "exit_channel"
+        if previous_position == -1 and close > exit_upper:
+            return 0, None, "exit_channel"
+        stop_price = (
+            next_trailing - atr_stop_multiple * atr
+            if previous_position == 1
+            else next_trailing + atr_stop_multiple * atr
+        )
+        if previous_position == 1 and close <= stop_price:
+            return 0, None, "atr_stop"
+        if previous_position == -1 and close >= stop_price:
+            return 0, None, "atr_stop"
+        if holding_periods >= max_holding_days:
+            return 0, None, "max_holding_exit"
+        if regime_direction != previous_position:
+            return 0, None, "regime_exit"
+        return previous_position, next_trailing, "hold"
+
+    if (
+        regime_direction == 0
+        or entry_upper is None
+        or entry_lower is None
+        or atr is None
+    ):
+        return 0, None, "cash"
+    if regime_direction == 1 and close > entry_upper:
+        return 1, close, "long_breakout_entry"
+    if regime_direction == -1 and close < entry_lower:
+        return -1, close, "short_breakout_entry"
+    return 0, None, "cash"
+
+
+def validate_term_structure_declaration(strategy: dict[str, Any]) -> None:
+    directional = (
+        strategy.get("engine_id") or strategy.get("strategy_id")
+    ) == "tx-directional-carry"
+    role = strategy.get("strategy_role")
+    allowed_roles = (
+        {"return_seeking", "regime_specialist"}
+        if directional
+        else {"return_seeking"}
+    )
+    if role not in allowed_roles:
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Directional Carry 只允許 return_seeking／regime_specialist；Calendar Spread Carry 只允許 return_seeking",
+        )
+    constraints = strategy.get("parameter_constraints")
+    required_constraints = {
+        "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+        "lower_entry_percentile + upper_entry_percentile = 1",
+        "lower_exit_percentile + upper_exit_percentile = 1",
+        "所有滾動分位只使用訊號日前合格觀察",
+        (
+            "每日只能持有單一明確 near 契約，不以主力契約替換持有契約"
+            if directional
+            else "每個 Calendar Spread 固定一比一兩腿，不建立單邊裸露部位"
+        ),
+    }
+    if not isinstance(constraints, list) or not required_constraints.issubset(
+        set(constraints)
+    ):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Strategy 缺少 Term-Structure Carry 凍結限制",
+        )
+    if strategy.get("product_spec") is not None and (
+        "minimum_trading_days_to_expiry >= 1" not in constraints
+    ):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "到期安全版 Strategy 缺少 minimum_trading_days_to_expiry 凍結限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    if not isinstance(eligibility, dict):
+        raise CliError(4, "regime_eligibility_invalid", "Strategy 缺少 Regime Eligibility")
+    declared = {
+        (
+            rule.get("direction"),
+            tuple(rule.get("volatility", [])),
+            frozenset(rule.get("allowed_positions", [])),
+        )
+        for rule in eligibility.get("applicable", [])
+    }
+    required_positions = (
+        frozenset(("long", "short"))
+        if directional
+        else frozenset(("long_calendar_spread", "short_calendar_spread"))
+    )
+    if role == "return_seeking":
+        for direction in ("Bull", "Bear", "Sideway"):
+            if (direction, ("Low", "Normal", "High"), required_positions) not in declared:
+                raise CliError(
+                    4,
+                    "regime_eligibility_invalid",
+                    "Return-seeking Term-Structure Carry 必須固定涵蓋所有確定的兩維 Regime",
+                )
+    else:
+        applicable = eligibility.get("applicable")
+        prohibited = eligibility.get("prohibited")
+        valid_directions = {"Bull", "Bear", "Sideway"}
+        valid_volatilities = {"Low", "Normal", "High"}
+        specialist_valid = (
+            isinstance(applicable, list)
+            and bool(applicable)
+            and all(
+                isinstance(rule, dict)
+                and rule.get("direction") in valid_directions
+                and isinstance(rule.get("volatility"), list)
+                and bool(rule["volatility"])
+                and set(rule["volatility"]).issubset(valid_volatilities)
+                and required_positions.issubset(
+                    set(rule.get("allowed_positions", []))
+                )
+                for rule in applicable
+            )
+            and isinstance(prohibited, dict)
+            and "uncertain" in set(prohibited.get("direction", []))
+            and "uncertain" in set(prohibited.get("volatility", []))
+            and eligibility.get("signal_conflict_result") == "cash"
+            and eligibility.get("no_matching_regime_result") == "cash"
+        )
+        if not specialist_valid:
+            raise CliError(
+                4,
+                "regime_eligibility_invalid",
+                "Regime Specialist 必須事前聲明非空適用狀態、uncertain禁令與現金退路",
+            )
+
+
+def validate_prior_day_intraday_declaration(strategy: dict[str, Any]) -> None:
+    if strategy.get("strategy_role") != "regime_specialist":
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Prior-Day Carry Intraday 必須是 regime_specialist",
+        )
+    constraints = strategy.get("parameter_constraints")
+    required = {
+        "lower_entry_percentile < upper_entry_percentile",
+        "lower_entry_percentile + upper_entry_percentile = 1",
+        "minimum_reference_observations <= reference_observations",
+        "minimum_trading_days_to_expiry >= 1",
+        "所有滾動分位只使用訊號日前合格觀察",
+        "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+        "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+    }
+    if not isinstance(constraints, list) or not required.issubset(set(constraints)):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Prior-Day Carry Intraday 缺少凍結限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    prohibited = eligibility.get("prohibited") if isinstance(eligibility, dict) else None
+    if (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not all(
+            isinstance(rule, dict)
+            and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+            and isinstance(rule.get("volatility"), list)
+            and bool(rule["volatility"])
+            and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            for rule in eligibility["applicable"]
+        )
+        or not isinstance(prohibited, dict)
+        or "uncertain" not in set(prohibited.get("direction", []))
+        or "uncertain" not in set(prohibited.get("volatility", []))
+        or eligibility.get("signal_conflict_result") != "cash"
+        or eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Prior-Day Carry Intraday 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
+        )
+
+
+def validate_prior_day_intraday_constraints(
+    *,
+    lower_entry: float,
+    upper_entry: float,
+) -> None:
+    if not (
+        0 <= lower_entry < upper_entry <= 1
+        and math.isclose(lower_entry + upper_entry, 1.0, abs_tol=1e-12)
+    ):
+        raise CliError(
+            2,
+            "parameter_constraint_failed",
+            "Prior-Day Carry Intraday 進場分位必須對稱且由低到高",
+        )
+
+
+def validate_price_shock_intraday_declaration(strategy: dict[str, Any]) -> None:
+    if strategy.get("strategy_role") != "regime_specialist":
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Price-Shock Intraday Reversal 必須是 regime_specialist",
+        )
+    constraints = strategy.get("parameter_constraints")
+    required = {
+        "0 < shock_percentile < 1",
+        "minimum_reference_observations <= reference_observations",
+        "atr_lookback >= 2",
+        "minimum_true_range_atr_ratio > 0",
+        "minimum_trading_days_to_expiry >= 1",
+        "衝擊分位與ATR只使用訊號日前合格觀察",
+        "正報酬衝擊映射次日日盤空單，負報酬衝擊映射次日日盤多單",
+        "執行日契約改變或到期不安全時維持現金",
+        "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+        "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+    }
+    if not isinstance(constraints, list) or not required.issubset(set(constraints)):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Price-Shock Intraday Reversal 缺少凍結限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    prohibited = eligibility.get("prohibited") if isinstance(eligibility, dict) else None
+    if (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not all(
+            isinstance(rule, dict)
+            and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+            and isinstance(rule.get("volatility"), list)
+            and bool(rule["volatility"])
+            and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            for rule in eligibility["applicable"]
+        )
+        or not isinstance(prohibited, dict)
+        or "uncertain" not in set(prohibited.get("direction", []))
+        or "uncertain" not in set(prohibited.get("volatility", []))
+        or eligibility.get("signal_conflict_result") != "cash"
+        or eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Price-Shock Intraday Reversal 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
+        )
+
+
+def validate_price_shock_intraday_constraints(
+    *,
+    shock_percentile: float,
+    atr_lookback: int,
+    minimum_true_range_atr_ratio: float,
+) -> None:
+    if not (
+        0 < shock_percentile < 1
+        and atr_lookback >= 2
+        and minimum_true_range_atr_ratio > 0
+    ):
+        raise CliError(
+            2,
+            "parameter_constraint_failed",
+            "Price-Shock Intraday Reversal 分位、ATR與波幅比參數無效",
+        )
+
+
+def validate_term_structure_constraints(
+    *,
+    lower_entry: float,
+    upper_entry: float,
+    lower_exit: float,
+    upper_exit: float,
+) -> None:
+    if not (
+        0 <= lower_entry < lower_exit < upper_exit < upper_entry <= 1
+        and math.isclose(lower_entry + upper_entry, 1.0, abs_tol=1e-12)
+        and math.isclose(lower_exit + upper_exit, 1.0, abs_tol=1e-12)
+    ):
+        raise CliError(
+            2,
+            "parameter_constraint_failed",
+            "Term-Structure Carry 分位必須對稱且依序排列",
+        )
+
+
+def term_structure_regime_applicable(
+    tag: dict[str, Any],
+    eligibility: dict[str, Any],
+    *,
+    directional: bool = False,
+) -> bool:
+    if tag["direction"] == "uncertain" or tag["volatility"] == "uncertain":
+        return False
+    required = (
+        {"long", "short"}
+        if directional
+        else {"long_calendar_spread", "short_calendar_spread"}
+    )
+    for rule in eligibility.get("applicable", []):
+        if (
+            tag["direction"] == rule.get("direction")
+            and tag["volatility"] in rule.get("volatility", [])
+            and required.issubset(set(rule.get("allowed_positions", [])))
+        ):
+            return True
+    return False
+
+
+def term_structure_transition(
+    previous_position: int,
+    holding_periods: int,
+    *,
+    slope: float | None,
+    lower_entry_boundary: float | None,
+    upper_entry_boundary: float | None,
+    lower_exit_boundary: float | None,
+    upper_exit_boundary: float | None,
+    curve_eligible: bool,
+    regime_applicable: bool,
+    pair_changed: bool,
+    max_holding_days: int,
+    expiry_safe: bool = True,
+) -> tuple[int, str]:
+    """產生下一期 Calendar Spread 部位；退出與 pair change 當期不反手。"""
+    if previous_position not in (-1, 0, 1):
+        raise CliError(7, "trade_state_invalid", "Calendar Spread 部位無效")
+    boundaries_ready = all(
+        value is not None
+        for value in (
+            lower_entry_boundary,
+            upper_entry_boundary,
+            lower_exit_boundary,
+            upper_exit_boundary,
+        )
+    )
+    if previous_position:
+        if not expiry_safe:
+            return 0, "expiry_safety_exit"
+        if pair_changed:
+            return 0, "contract_pair_change_exit"
+        if not curve_eligible or slope is None:
+            return 0, "liquidity_or_curve_exit"
+        if not regime_applicable:
+            return 0, "regime_exit"
+        if not boundaries_ready:
+            return 0, "reference_unavailable_exit"
+        if holding_periods >= max_holding_days:
+            return 0, "max_holding_exit"
+        if previous_position == 1 and slope >= float(lower_exit_boundary):
+            return 0, "curve_convergence_exit"
+        if previous_position == -1 and slope <= float(upper_exit_boundary):
+            return 0, "curve_convergence_exit"
+        return previous_position, "hold"
+
+    if not expiry_safe:
+        return 0, "expiry_safety_cash"
+    if pair_changed:
+        return 0, "contract_pair_change_cash"
+    if not curve_eligible or slope is None:
+        return 0, "liquidity_or_curve_cash"
+    if not regime_applicable:
+        return 0, "regime_cash"
+    if not boundaries_ready:
+        return 0, "reference_warmup_cash"
+    if slope <= float(lower_entry_boundary):
+        return 1, "long_calendar_spread_entry"
+    if slope >= float(upper_entry_boundary):
+        return -1, "short_calendar_spread_entry"
+    return 0, "cash"
+
+
+def max_drawdown(returns: list[float]) -> float:
+    equity = 1.0
+    peak = 1.0
+    drawdown = 0.0
+    for value in returns:
+        equity *= 1 + value
+        peak = max(peak, equity)
+        drawdown = min(drawdown, equity / peak - 1)
+    return drawdown
+
+
+def run_trend(
+    series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    fast = int(config.get("fast_window", 0))
+    slow = int(config.get("slow_window", 0))
+    comparison_warmup = int(config.get("comparison_warmup", slow))
+    cost = float(config.get("cost_points_per_side", 0))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 200))
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", series[-1]["date"]),
+        "評估結束日期",
+    )
+    if (
+        fast <= 1
+        or slow <= fast
+        or comparison_warmup < slow
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "回測參數無效")
+    if len(series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+    closes = [row["close"] for row in series]
+    returns = []
+    pnl_points = []
+    positions = []
+    turnover = 0
+    previous_position = 0
+    trade_log = []
+    regime_tags = tag_regimes(series, regime_spec) if regime_spec is not None else None
+    eligibility = strategy.get("regime_eligibility")
+    if regime_tags is not None and not isinstance(eligibility, dict):
+        raise CliError(4, "regime_eligibility_invalid", "Strategy 缺少 Regime Eligibility")
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_exposure_observations = 0
+    uncertain_observations = 0
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(series) - 1)
+        if evaluation_start <= parse_day(series[index]["date"], "資料日期")
+        and parse_day(series[index + 1]["date"], "資料日期") <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+    for index in eligible_indices:
+        fast_ma = moving_average(closes, index, fast)
+        slow_ma = moving_average(closes, index, slow)
+        raw_position = 1 if fast_ma > slow_ma else (-1 if fast_ma < slow_ma else 0)
+        tag = regime_tags[index] if regime_tags is not None else None
+        if tag is not None:
+            position, is_applicable, position_reason = regime_position(
+                raw_position,
+                tag,
+                eligibility,
+            )
+        else:
+            position = raw_position
+            is_applicable = True
+            position_reason = "legacy_always_on"
+        change = abs(position - previous_position)
+        turnover += change
+        gross_points = position * (closes[index + 1] - closes[index])
+        net_points = gross_points - cost * change
+        normalized = net_points / closes[index] if closes[index] else 0
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        if tag is not None:
+            regime_key = f"{tag['direction']}|{tag['volatility']}"
+            bucket = regime_buckets[regime_key]
+            bucket["observations"] += 1
+            bucket["applicable_observations"] += int(is_applicable)
+            bucket["active_observations"] += int(position != 0)
+            bucket["pnl_points"] += net_points
+            bucket["returns"].append(normalized)
+            applicable_observations += int(is_applicable)
+            forbidden_exposure_observations += int(not is_applicable and position != 0)
+            is_uncertain = (
+                tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+            )
+            uncertain_observations += int(is_uncertain)
+            uncertain_exposure_observations += int(is_uncertain and position != 0)
+        if change:
+            trade = {
+                "signal_date": series[index]["date"],
+                "effective_to": series[index + 1]["date"],
+                "from_position": previous_position,
+                "to_position": position,
+                "turnover_sides": change,
+                "contract": series[index]["contract"],
+                "cost_points": cost * change,
+            }
+            if tag is not None:
+                trade.update(
+                    {
+                        "raw_signal_position": raw_position,
+                        "regime_direction": tag["direction"],
+                        "regime_volatility": tag["volatility"],
+                        "position_reason": position_reason,
+                    }
+                )
+            trade_log.append(trade)
+        previous_position = position
+    if previous_position:
+        turnover += abs(previous_position)
+        pnl_points[-1] -= cost * abs(previous_position)
+        returns[-1] -= cost * abs(previous_position) / closes[-2]
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    volatility = statistics.stdev(returns) * math.sqrt(annualization) if len(returns) > 1 else 0
+    sharpe = (
+        mean_return / statistics.stdev(returns) * math.sqrt(annualization)
+        if len(returns) > 1 and statistics.stdev(returns) > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (1 + total_return) ** (1 / years) - 1 if years > 0 and total_return > -1 else None
+    first_index = eligible_indices[0]
+    last_index = eligible_indices[-1] + 1
+    benchmark = closes[last_index] / closes[first_index] - 1
+    regime_evidence = None
+    if regime_tags is not None:
+        regime_evidence = {
+            "regime_spec_id": regime_spec.get("regime_spec_id"),
+            "regime_spec_version": str(regime_spec.get("version")),
+            "historical_decision_role": "回測證據，不取代 Market Agent 的每日最終判斷",
+            "applicable_regime_observations": applicable_observations,
+            "uncertain_regime_observations": uncertain_observations,
+            "by_regime": {
+                key: {
+                    "observations": value["observations"],
+                    "applicable_observations": value["applicable_observations"],
+                    "active_observations": value["active_observations"],
+                    "market_exposure_ratio": (
+                        value["active_observations"] / value["observations"]
+                    ),
+                    "total_pnl_points": value["pnl_points"],
+                    "total_return_price_normalized": (
+                        math.prod(1 + item for item in value["returns"]) - 1
+                    ),
+                }
+                for key, value in sorted(regime_buckets.items())
+            },
+        }
+    return {
+        "sample": {
+            "start": series[first_index]["date"],
+            "end": series[last_index]["date"],
+            "observations": len(returns),
+        },
+        "parameters": {
+            "fast_window": fast,
+            "slow_window": slow,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover,
+            "signal_changes": len(trade_log),
+            "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": benchmark,
+            "applicable_regime_observations": applicable_observations if regime_tags is not None else None,
+            "applicable_regime_ratio": (
+                applicable_observations / len(positions) if regime_tags is not None else None
+            ),
+            "forbidden_regime_exposure_ratio": (
+                forbidden_exposure_observations / len(positions)
+                if regime_tags is not None
+                else None
+            ),
+            "uncertain_regime_ratio": (
+                uncertain_observations / len(positions) if regime_tags is not None else None
+            ),
+            "uncertain_regime_exposure_ratio": (
+                uncertain_exposure_observations / len(positions)
+                if regime_tags is not None
+                else None
+            ),
+        },
+        "regime_evidence": regime_evidence,
+        "trade_log": trade_log,
+        "warnings": [
+            "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+            "每日最大成交量契約換月可能造成非可交易跳動",
+            "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
+            *(
+                ["歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷"]
+                if regime_tags is not None
+                else []
+            ),
+        ],
+    }
+
+
+def run_mean_reversion(
+    series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "Mean Reversion 必須使用版本化 Regime")
+    eligibility = strategy.get("regime_eligibility")
+    if not isinstance(eligibility, dict):
+        raise CliError(4, "regime_eligibility_invalid", "Strategy 缺少 Regime Eligibility")
+
+    lookback = int(config.get("lookback", 0))
+    entry_z = float(config.get("entry_z", 0))
+    exit_z = float(config.get("exit_z", -1))
+    stop_z = float(config.get("stop_z", 0))
+    max_holding_days = int(config.get("max_holding_days", 0))
+    comparison_warmup = int(config.get("comparison_warmup", lookback))
+    cost = float(config.get("cost_points_per_side", 0))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 200))
+    if (
+        lookback <= 1
+        or entry_z <= 0
+        or exit_z < 0
+        or exit_z >= entry_z
+        or stop_z <= entry_z
+        or max_holding_days <= 0
+        or comparison_warmup < lookback
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "Mean Reversion 回測參數無效")
+    validate_parameter_space(
+        strategy,
+        {
+            "lookback": lookback,
+            "entry_z": entry_z,
+            "exit_z": exit_z,
+            "stop_z": stop_z,
+            "max_holding_days": max_holding_days,
+        },
+    )
+    if len(series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", series[-1]["date"]),
+        "評估結束日期",
+    )
+    closes = [row["close"] for row in series]
+    regime_tags = tag_regimes(series, regime_spec)
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(series) - 1)
+        if evaluation_start <= parse_day(series[index]["date"], "資料日期")
+        and parse_day(series[index + 1]["date"], "資料日期") <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    trade_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    previous_position = 0
+    holding_periods = 0
+    turnover = 0
+    open_trade: dict[str, Any] | None = None
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_exposure_observations = 0
+    uncertain_observations = 0
+
+    for index in eligible_indices:
+        reference_mean = moving_average(closes, index, lookback)
+        reference_deviation = rolling_standard_deviation(closes, index, lookback)
+        z_score = (
+            (closes[index] - reference_mean) / reference_deviation
+            if reference_mean is not None
+            and reference_deviation is not None
+            and reference_deviation > 0
+            else None
+        )
+        tag = regime_tags[index]
+        is_applicable = mean_reversion_regime_applicable(tag, eligibility)
+        position, decision_reason = mean_reversion_decision(
+            previous_position,
+            holding_periods,
+            z_score,
+            is_applicable,
+            entry_z=entry_z,
+            exit_z=exit_z,
+            stop_z=stop_z,
+            max_holding_days=max_holding_days,
+        )
+        change = abs(position - previous_position)
+        if change > 1:
+            raise CliError(7, "same_period_reversal", "Mean Reversion 不允許同期間反手")
+        turnover += change
+        gross_points = position * (closes[index + 1] - closes[index])
+        net_points = gross_points - cost * change
+        normalized = net_points / closes[index] if closes[index] else 0
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+
+        regime_key = f"{tag['direction']}|{tag['volatility']}"
+        bucket = regime_buckets[regime_key]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        applicable_observations += int(is_applicable)
+        forbidden_exposure_observations += int(not is_applicable and position != 0)
+        is_uncertain = tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+
+        if change:
+            trade_log.append(
+                {
+                    "signal_date": series[index]["date"],
+                    "effective_to": series[index + 1]["date"],
+                    "from_position": previous_position,
+                    "to_position": position,
+                    "turnover_sides": change,
+                    "contract": series[index]["contract"],
+                    "cost_points": cost * change,
+                    "z_score": z_score,
+                    "regime_direction": tag["direction"],
+                    "regime_volatility": tag["volatility"],
+                    "decision_reason": decision_reason,
+                }
+            )
+        if previous_position == 0 and position != 0:
+            open_trade = {
+                "direction": "long" if position == 1 else "short",
+                "entry_date": series[index]["date"],
+                "entry_z_score": z_score,
+                "holding_periods": 0,
+                "net_pnl_points": 0.0,
+            }
+        if open_trade is not None:
+            open_trade["net_pnl_points"] += net_points
+            if position != 0:
+                open_trade["holding_periods"] += 1
+        if previous_position != 0 and position == 0:
+            if open_trade is None:
+                raise CliError(7, "trade_state_invalid", "平倉時找不到開倉狀態")
+            open_trade.update(
+                {
+                    "exit_date": series[index]["date"],
+                    "exit_z_score": z_score,
+                    "exit_reason": decision_reason,
+                    "winning": open_trade["net_pnl_points"] > 0,
+                }
+            )
+            round_trip_log.append(open_trade)
+            open_trade = None
+
+        if position == 0:
+            holding_periods = 0
+        elif previous_position == position:
+            holding_periods += 1
+        else:
+            holding_periods = 1
+        previous_position = position
+
+    if previous_position:
+        closing_cost = cost * abs(previous_position)
+        turnover += abs(previous_position)
+        pnl_points[-1] -= closing_cost
+        returns[-1] -= closing_cost / closes[eligible_indices[-1]]
+        last_tag = regime_tags[eligible_indices[-1]]
+        last_bucket = regime_buckets[f"{last_tag['direction']}|{last_tag['volatility']}"]
+        last_bucket["pnl_points"] -= closing_cost
+        last_bucket["returns"][-1] -= closing_cost / closes[eligible_indices[-1]]
+        if open_trade is None:
+            raise CliError(7, "trade_state_invalid", "樣本結束時找不到開倉狀態")
+        open_trade["net_pnl_points"] -= closing_cost
+        open_trade.update(
+            {
+                "exit_date": series[eligible_indices[-1] + 1]["date"],
+                "exit_z_score": None,
+                "exit_reason": "end_of_sample_exit",
+                "winning": open_trade["net_pnl_points"] > 0,
+            }
+        )
+        round_trip_log.append(open_trade)
+        trade_log.append(
+            {
+                "signal_date": series[eligible_indices[-1] + 1]["date"],
+                "effective_to": None,
+                "from_position": previous_position,
+                "to_position": 0,
+                "turnover_sides": abs(previous_position),
+                "contract": series[eligible_indices[-1] + 1]["contract"],
+                "cost_points": closing_cost,
+                "z_score": None,
+                "regime_direction": last_tag["direction"],
+                "regime_volatility": last_tag["volatility"],
+                "decision_reason": "end_of_sample_exit",
+            }
+        )
+
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    return_deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = return_deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / return_deviation * math.sqrt(annualization)
+        if return_deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    first_index = eligible_indices[0]
+    last_index = eligible_indices[-1] + 1
+    long_round_trips = sum(item["direction"] == "long" for item in round_trip_log)
+    short_round_trips = sum(item["direction"] == "short" for item in round_trip_log)
+    stop_exits = sum(item["exit_reason"] == "stop_exit" for item in round_trip_log)
+    regime_exits = sum(item["exit_reason"] == "regime_exit" for item in round_trip_log)
+    round_trips = len(round_trip_log)
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代 Market Agent 的每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"] / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": (
+                    math.prod(1 + item for item in value["returns"]) - 1
+                ),
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    return {
+        "sample": {
+            "start": series[first_index]["date"],
+            "end": series[last_index]["date"],
+            "observations": len(returns),
+        },
+        "parameters": {
+            "lookback": lookback,
+            "entry_z": entry_z,
+            "exit_z": exit_z,
+            "stop_z": stop_z,
+            "max_holding_days": max_holding_days,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover,
+            "signal_changes": len(trade_log),
+            "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": closes[last_index] / closes[first_index] - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": (
+                forbidden_exposure_observations / len(positions)
+            ),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": (
+                uncertain_exposure_observations / len(positions)
+            ),
+            "round_trips": round_trips,
+            "long_round_trips": long_round_trips,
+            "short_round_trips": short_round_trips,
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log) / round_trips
+                if round_trips
+                else None
+            ),
+            "average_holding_days": (
+                statistics.mean(item["holding_periods"] for item in round_trip_log)
+                if round_trips
+                else None
+            ),
+            "stop_exit_ratio": stop_exits / round_trips if round_trips else None,
+            "regime_exit_ratio": regime_exits / round_trips if round_trips else None,
+        },
+        "regime_evidence": regime_evidence,
+        "trade_log": trade_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+            "每日最大成交量契約換月可能造成非可交易跳動",
+            "樣本結束仍持倉時，以最後評估日期收盤價計入單邊平倉成本",
+            "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
+            "歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷",
+        ],
+    }
+
+
+def run_confirmed_reversion(
+    series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "Confirmed Reversion 必須使用版本化 Regime")
+    eligibility = strategy.get("regime_eligibility")
+    if not isinstance(eligibility, dict):
+        raise CliError(4, "regime_eligibility_invalid", "Strategy 缺少 Regime Eligibility")
+
+    lookback = int(config.get("lookback", 0))
+    minimum_regime_days = int(config.get("minimum_regime_days", 0))
+    arm_z = float(config.get("arm_z", 0))
+    confirmation_z = float(config.get("confirmation_z", 0))
+    exit_z = float(config.get("exit_z", -1))
+    stop_z = float(config.get("stop_z", 0))
+    arm_expiry_days = int(config.get("arm_expiry_days", 0))
+    max_holding_days = int(config.get("max_holding_days", 0))
+    comparison_warmup = int(config.get("comparison_warmup", lookback))
+    cost = float(config.get("cost_points_per_side", 0))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 200))
+    if (
+        lookback <= 1
+        or minimum_regime_days <= 0
+        or arm_expiry_days <= 0
+        or max_holding_days <= 0
+        or comparison_warmup < lookback
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "Confirmed Reversion 回測參數無效")
+    validate_confirmed_reversion_declaration(strategy)
+    validate_confirmed_reversion_constraints(
+        exit_z=exit_z,
+        confirmation_z=confirmation_z,
+        arm_z=arm_z,
+        stop_z=stop_z,
+    )
+    parameters = {
+        "lookback": lookback,
+        "minimum_regime_days": minimum_regime_days,
+        "arm_z": arm_z,
+        "confirmation_z": confirmation_z,
+        "exit_z": exit_z,
+        "stop_z": stop_z,
+        "arm_expiry_days": arm_expiry_days,
+        "max_holding_days": max_holding_days,
+    }
+    validate_parameter_space(strategy, parameters)
+    if len(series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", series[-1]["date"]),
+        "評估結束日期",
+    )
+    closes = [row["close"] for row in series]
+    regime_tags = tag_regimes(series, regime_spec)
+    regime_applicable_flags = [
+        mean_reversion_regime_applicable(tag, eligibility) for tag in regime_tags
+    ]
+    regime_streaks = []
+    streak = 0
+    for is_applicable in regime_applicable_flags:
+        streak = streak + 1 if is_applicable else 0
+        regime_streaks.append(streak)
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(series) - 1)
+        if evaluation_start <= parse_day(series[index]["date"], "資料日期")
+        and parse_day(series[index + 1]["date"], "資料日期") <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    trade_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    state_log: list[dict[str, Any]] = []
+    previous_position = 0
+    holding_periods = 0
+    armed_direction = 0
+    armed_age = 0
+    turnover = 0
+    open_trade: dict[str, Any] | None = None
+    arm_events = 0
+    long_arms = 0
+    short_arms = 0
+    confirmation_delays: list[int] = []
+    cancellation_counts: dict[str, int] = defaultdict(int)
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_exposure_observations = 0
+    uncertain_observations = 0
+
+    state_event_reasons = {
+        "long_armed",
+        "short_armed",
+        "long_confirmed_entry",
+        "short_confirmed_entry",
+        "regime_arm_cancel",
+        "data_unavailable_arm_cancel",
+        "stop_boundary_arm_cancel",
+        "arm_expired",
+        "mean_cross_arm_cancel",
+        "regime_exit",
+        "data_unavailable_exit",
+        "stop_exit",
+        "mean_exit",
+        "max_holding_exit",
+    }
+    arm_cancel_reasons = {
+        "regime_arm_cancel",
+        "data_unavailable_arm_cancel",
+        "stop_boundary_arm_cancel",
+        "arm_expired",
+        "mean_cross_arm_cancel",
+    }
+
+    for index in eligible_indices:
+        reference_mean = moving_average(closes, index, lookback)
+        reference_deviation = rolling_standard_deviation(closes, index, lookback)
+        z_score = (
+            (closes[index] - reference_mean) / reference_deviation
+            if reference_mean is not None
+            and reference_deviation is not None
+            and reference_deviation > 0
+            else None
+        )
+        tag = regime_tags[index]
+        is_applicable = regime_applicable_flags[index]
+        old_armed_direction = armed_direction
+        old_armed_age = armed_age
+        position, armed_direction, armed_age, decision_reason = (
+            confirmed_reversion_transition(
+                previous_position,
+                holding_periods,
+                old_armed_direction,
+                old_armed_age,
+                z_score,
+                is_applicable,
+                regime_streaks[index],
+                minimum_regime_days=minimum_regime_days,
+                arm_z=arm_z,
+                confirmation_z=confirmation_z,
+                exit_z=exit_z,
+                stop_z=stop_z,
+                arm_expiry_days=arm_expiry_days,
+                max_holding_days=max_holding_days,
+            )
+        )
+        change = abs(position - previous_position)
+        if change > 1:
+            raise CliError(7, "same_period_reversal", "Confirmed Reversion 不允許同期間反手")
+        if position and armed_direction:
+            raise CliError(7, "trade_state_invalid", "持倉與 armed state 不得同時存在")
+        turnover += change
+        gross_points = position * (closes[index + 1] - closes[index])
+        net_points = gross_points - cost * change
+        normalized = net_points / closes[index] if closes[index] else 0
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+
+        regime_key = f"{tag['direction']}|{tag['volatility']}"
+        bucket = regime_buckets[regime_key]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        applicable_observations += int(is_applicable)
+        forbidden_exposure_observations += int(not is_applicable and position != 0)
+        is_uncertain = tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+
+        if decision_reason in ("long_armed", "short_armed"):
+            arm_events += 1
+            long_arms += int(decision_reason == "long_armed")
+            short_arms += int(decision_reason == "short_armed")
+        if decision_reason in arm_cancel_reasons:
+            cancellation_counts[decision_reason] += 1
+        if decision_reason in ("long_confirmed_entry", "short_confirmed_entry"):
+            confirmation_delays.append(old_armed_age + 1)
+
+        if decision_reason in state_event_reasons:
+            state_log.append(
+                {
+                    "signal_date": series[index]["date"],
+                    "effective_to": series[index + 1]["date"],
+                    "event": decision_reason,
+                    "z_score": z_score,
+                    "regime_direction": tag["direction"],
+                    "regime_volatility": tag["volatility"],
+                    "regime_streak": regime_streaks[index],
+                    "from_position": previous_position,
+                    "to_position": position,
+                    "from_armed_direction": old_armed_direction,
+                    "to_armed_direction": armed_direction,
+                    "armed_age_before": old_armed_age,
+                    "armed_age_after": armed_age,
+                }
+            )
+        if change:
+            trade_log.append(
+                {
+                    "signal_date": series[index]["date"],
+                    "effective_to": series[index + 1]["date"],
+                    "from_position": previous_position,
+                    "to_position": position,
+                    "turnover_sides": change,
+                    "contract": series[index]["contract"],
+                    "cost_points": cost * change,
+                    "z_score": z_score,
+                    "regime_direction": tag["direction"],
+                    "regime_volatility": tag["volatility"],
+                    "regime_streak": regime_streaks[index],
+                    "decision_reason": decision_reason,
+                    "confirmation_delay_days": (
+                        old_armed_age + 1
+                        if decision_reason
+                        in ("long_confirmed_entry", "short_confirmed_entry")
+                        else None
+                    ),
+                }
+            )
+        if previous_position == 0 and position != 0:
+            open_trade = {
+                "direction": "long" if position == 1 else "short",
+                "entry_date": series[index]["date"],
+                "entry_z_score": z_score,
+                "confirmation_delay_days": old_armed_age + 1,
+                "holding_periods": 0,
+                "net_pnl_points": 0.0,
+            }
+        if open_trade is not None:
+            open_trade["net_pnl_points"] += net_points
+            if position != 0:
+                open_trade["holding_periods"] += 1
+        if previous_position != 0 and position == 0:
+            if open_trade is None:
+                raise CliError(7, "trade_state_invalid", "平倉時找不到開倉狀態")
+            open_trade.update(
+                {
+                    "exit_date": series[index]["date"],
+                    "exit_z_score": z_score,
+                    "exit_reason": decision_reason,
+                    "winning": open_trade["net_pnl_points"] > 0,
+                }
+            )
+            round_trip_log.append(open_trade)
+            open_trade = None
+
+        if position == 0:
+            holding_periods = 0
+        elif previous_position == position:
+            holding_periods += 1
+        else:
+            holding_periods = 1
+        previous_position = position
+
+    endpoint_index = eligible_indices[-1] + 1
+    if previous_position:
+        closing_cost = cost * abs(previous_position)
+        turnover += abs(previous_position)
+        pnl_points[-1] -= closing_cost
+        returns[-1] -= closing_cost / closes[eligible_indices[-1]]
+        last_tag = regime_tags[eligible_indices[-1]]
+        last_bucket = regime_buckets[f"{last_tag['direction']}|{last_tag['volatility']}"]
+        last_bucket["pnl_points"] -= closing_cost
+        last_bucket["returns"][-1] -= closing_cost / closes[eligible_indices[-1]]
+        if open_trade is None:
+            raise CliError(7, "trade_state_invalid", "樣本結束時找不到開倉狀態")
+        open_trade["net_pnl_points"] -= closing_cost
+        open_trade.update(
+            {
+                "exit_date": series[endpoint_index]["date"],
+                "exit_z_score": None,
+                "exit_reason": "end_of_sample_exit",
+                "winning": open_trade["net_pnl_points"] > 0,
+            }
+        )
+        round_trip_log.append(open_trade)
+        trade_log.append(
+            {
+                "signal_date": series[endpoint_index]["date"],
+                "effective_to": None,
+                "from_position": previous_position,
+                "to_position": 0,
+                "turnover_sides": abs(previous_position),
+                "contract": series[endpoint_index]["contract"],
+                "cost_points": closing_cost,
+                "z_score": None,
+                "regime_direction": last_tag["direction"],
+                "regime_volatility": last_tag["volatility"],
+                "regime_streak": regime_streaks[eligible_indices[-1]],
+                "decision_reason": "end_of_sample_exit",
+                "confirmation_delay_days": None,
+            }
+        )
+    elif armed_direction:
+        cancellation_counts["end_of_sample_arm_cancel"] += 1
+        state_log.append(
+            {
+                "signal_date": series[endpoint_index]["date"],
+                "effective_to": None,
+                "event": "end_of_sample_arm_cancel",
+                "z_score": None,
+                "regime_direction": regime_tags[eligible_indices[-1]]["direction"],
+                "regime_volatility": regime_tags[eligible_indices[-1]]["volatility"],
+                "regime_streak": regime_streaks[eligible_indices[-1]],
+                "from_position": 0,
+                "to_position": 0,
+                "from_armed_direction": armed_direction,
+                "to_armed_direction": 0,
+                "armed_age_before": armed_age,
+                "armed_age_after": 0,
+            }
+        )
+
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    return_deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = return_deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / return_deviation * math.sqrt(annualization)
+        if return_deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    first_index = eligible_indices[0]
+    last_index = endpoint_index
+    long_round_trips = sum(item["direction"] == "long" for item in round_trip_log)
+    short_round_trips = sum(item["direction"] == "short" for item in round_trip_log)
+    stop_exits = sum(item["exit_reason"] == "stop_exit" for item in round_trip_log)
+    regime_exits = sum(item["exit_reason"] == "regime_exit" for item in round_trip_log)
+    round_trips = len(round_trip_log)
+    confirmed_entries = len(confirmation_delays)
+    arm_cancellations = sum(cancellation_counts.values())
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代 Market Agent 的每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"] / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": (
+                    math.prod(1 + item for item in value["returns"]) - 1
+                ),
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    data_reuse_policy = strategy.get("data_reuse_policy")
+    return {
+        "sample": {
+            "start": series[first_index]["date"],
+            "end": series[last_index]["date"],
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover,
+            "signal_changes": len(trade_log),
+            "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": closes[last_index] / closes[first_index] - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": (
+                forbidden_exposure_observations / len(positions)
+            ),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": (
+                uncertain_exposure_observations / len(positions)
+            ),
+            "arm_events": arm_events,
+            "long_arms": long_arms,
+            "short_arms": short_arms,
+            "confirmed_entries": confirmed_entries,
+            "confirmation_rate": (
+                confirmed_entries / arm_events if arm_events else None
+            ),
+            "average_confirmation_delay_days": (
+                statistics.mean(confirmation_delays) if confirmation_delays else None
+            ),
+            "arm_cancellations": arm_cancellations,
+            "arm_expiry_ratio": (
+                cancellation_counts.get("arm_expired", 0) / arm_events
+                if arm_events
+                else None
+            ),
+            "regime_arm_cancel_ratio": (
+                cancellation_counts.get("regime_arm_cancel", 0) / arm_events
+                if arm_events
+                else None
+            ),
+            "round_trips": round_trips,
+            "long_round_trips": long_round_trips,
+            "short_round_trips": short_round_trips,
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log) / round_trips
+                if round_trips
+                else None
+            ),
+            "average_holding_days": (
+                statistics.mean(item["holding_periods"] for item in round_trip_log)
+                if round_trips
+                else None
+            ),
+            "stop_exit_ratio": stop_exits / round_trips if round_trips else None,
+            "regime_exit_ratio": regime_exits / round_trips if round_trips else None,
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(data_reuse_policy),
+        "arm_cancellation_counts": dict(sorted(cancellation_counts.items())),
+        "state_log": state_log,
+        "trade_log": trade_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+            "每日最大成交量契約換月可能造成非可交易跳動",
+            "樣本結束仍持倉時，以最後評估日期收盤價計入單邊平倉成本",
+            "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
+            "歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷",
+            *(
+                ["此 Candidate 由既有歷史 Validation 啟發，同期間不是完全未見資料"]
+                if data_reuse_policy
+                else []
+            ),
+        ],
+    }
+
+
+def run_high_volatility_breakout(
+    series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "High-Volatility Breakout 必須使用版本化 Regime")
+    validate_breakout_declaration(strategy)
+    eligibility = strategy["regime_eligibility"]
+
+    entry_lookback = int(config.get("entry_lookback", 0))
+    exit_lookback = int(config.get("exit_lookback", 0))
+    atr_lookback = int(config.get("atr_lookback", 0))
+    atr_stop_multiple = float(config.get("atr_stop_multiple", 0))
+    max_holding_days = int(config.get("max_holding_days", 0))
+    minimum_warmup = max(
+        entry_lookback + 1,
+        exit_lookback + 1,
+        atr_lookback + 1,
+    )
+    comparison_warmup = int(config.get("comparison_warmup", minimum_warmup))
+    cost = float(config.get("cost_points_per_side", 0))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 200))
+    parameters = {
+        "entry_lookback": entry_lookback,
+        "exit_lookback": exit_lookback,
+        "atr_lookback": atr_lookback,
+        "atr_stop_multiple": atr_stop_multiple,
+        "max_holding_days": max_holding_days,
+    }
+    if (
+        entry_lookback <= 1
+        or exit_lookback <= 0
+        or exit_lookback >= entry_lookback
+        or atr_lookback <= 1
+        or atr_stop_multiple <= 0
+        or max_holding_days <= 0
+        or comparison_warmup < minimum_warmup
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "High-Volatility Breakout 回測參數無效")
+    validate_parameter_space(strategy, parameters)
+    if len(series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+    if any(
+        row.get(field) is None
+        for row in series
+        for field in ("open", "high", "low", "close")
+    ):
+        raise CliError(4, "ohlc_data_missing", "High-Volatility Breakout 需要完整 OHLC")
+
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", series[-1]["date"]),
+        "評估結束日期",
+    )
+    closes = [float(row["close"]) for row in series]
+    regime_tags = tag_regimes(series, regime_spec)
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(series) - 1)
+        if evaluation_start <= parse_day(series[index]["date"], "資料日期")
+        and parse_day(series[index + 1]["date"], "資料日期") <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    trade_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    previous_position = 0
+    holding_periods = 0
+    trailing_close: float | None = None
+    turnover = 0
+    open_trade: dict[str, Any] | None = None
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_exposure_observations = 0
+    uncertain_observations = 0
+
+    for index in eligible_indices:
+        entry_upper, entry_lower = trailing_channel(series, index, entry_lookback)
+        exit_upper, exit_lower = trailing_channel(series, index, exit_lookback)
+        atr = average_true_range(series, index, atr_lookback)
+        tag = regime_tags[index]
+        regime_direction = breakout_regime_direction(tag, eligibility)
+        old_trailing = trailing_close
+        position, trailing_close, decision_reason = breakout_transition(
+            previous_position,
+            holding_periods,
+            closes[index],
+            entry_upper,
+            entry_lower,
+            exit_upper,
+            exit_lower,
+            atr,
+            regime_direction,
+            trailing_close,
+            atr_stop_multiple=atr_stop_multiple,
+            max_holding_days=max_holding_days,
+        )
+        change = abs(position - previous_position)
+        if change > 1:
+            raise CliError(7, "same_period_reversal", "Breakout 不允許同期間反手")
+        turnover += change
+        gross_points = position * (closes[index + 1] - closes[index])
+        net_points = gross_points - cost * change
+        normalized = net_points / closes[index] if closes[index] else 0
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        is_applicable = regime_direction != 0
+        regime_key = f"{tag['direction']}|{tag['volatility']}"
+        bucket = regime_buckets[regime_key]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        applicable_observations += int(is_applicable)
+        forbidden_exposure_observations += int(not is_applicable and position != 0)
+        is_uncertain = tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+
+        next_stop = None
+        if position and trailing_close is not None and atr is not None:
+            next_stop = (
+                trailing_close - atr_stop_multiple * atr
+                if position == 1
+                else trailing_close + atr_stop_multiple * atr
+            )
+        state_log.append(
+            {
+                "signal_date": series[index]["date"],
+                "effective_to": series[index + 1]["date"],
+                "contract": series[index]["contract"],
+                "close": closes[index],
+                "entry_channel_upper": entry_upper,
+                "entry_channel_lower": entry_lower,
+                "exit_channel_upper": exit_upper,
+                "exit_channel_lower": exit_lower,
+                "atr": atr,
+                "trailing_close_before": old_trailing,
+                "trailing_close_after": trailing_close,
+                "trailing_stop_after": next_stop,
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "allowed_position": regime_direction,
+                "from_position": previous_position,
+                "to_position": position,
+                "event": decision_reason,
+            }
+        )
+        if change:
+            trade_log.append(
+                {
+                    "signal_date": series[index]["date"],
+                    "effective_to": series[index + 1]["date"],
+                    "from_position": previous_position,
+                    "to_position": position,
+                    "turnover_sides": change,
+                    "contract": series[index]["contract"],
+                    "cost_points": cost * change,
+                    "close": closes[index],
+                    "atr": atr,
+                    "regime_direction": tag["direction"],
+                    "regime_volatility": tag["volatility"],
+                    "decision_reason": decision_reason,
+                }
+            )
+        if previous_position == 0 and position != 0:
+            open_trade = {
+                "direction": "long" if position == 1 else "short",
+                "entry_date": series[index]["date"],
+                "entry_price": closes[index],
+                "entry_atr": atr,
+                "entry_channel": entry_upper if position == 1 else entry_lower,
+                "entry_regime": f"{tag['direction']}|{tag['volatility']}",
+                "holding_periods": 0,
+                "net_pnl_points": 0.0,
+            }
+        if open_trade is not None:
+            open_trade["net_pnl_points"] += net_points
+            if position != 0:
+                open_trade["holding_periods"] += 1
+        if previous_position != 0 and position == 0:
+            if open_trade is None:
+                raise CliError(7, "trade_state_invalid", "平倉時找不到開倉狀態")
+            open_trade.update(
+                {
+                    "exit_date": series[index]["date"],
+                    "exit_price": closes[index],
+                    "exit_atr": atr,
+                    "exit_reason": decision_reason,
+                    "winning": open_trade["net_pnl_points"] > 0,
+                }
+            )
+            round_trip_log.append(open_trade)
+            open_trade = None
+
+        if position == 0:
+            holding_periods = 0
+            trailing_close = None
+        elif previous_position == position:
+            holding_periods += 1
+        else:
+            holding_periods = 1
+        previous_position = position
+
+    endpoint_index = eligible_indices[-1] + 1
+    if previous_position:
+        closing_cost = cost * abs(previous_position)
+        turnover += abs(previous_position)
+        pnl_points[-1] -= closing_cost
+        returns[-1] -= closing_cost / closes[eligible_indices[-1]]
+        last_tag = regime_tags[eligible_indices[-1]]
+        last_bucket = regime_buckets[f"{last_tag['direction']}|{last_tag['volatility']}"]
+        last_bucket["pnl_points"] -= closing_cost
+        last_bucket["returns"][-1] -= closing_cost / closes[eligible_indices[-1]]
+        if open_trade is None:
+            raise CliError(7, "trade_state_invalid", "樣本結束時找不到開倉狀態")
+        open_trade["net_pnl_points"] -= closing_cost
+        open_trade.update(
+            {
+                "exit_date": series[endpoint_index]["date"],
+                "exit_price": closes[endpoint_index],
+                "exit_atr": None,
+                "exit_reason": "end_of_sample_exit",
+                "winning": open_trade["net_pnl_points"] > 0,
+            }
+        )
+        round_trip_log.append(open_trade)
+        trade_log.append(
+            {
+                "signal_date": series[endpoint_index]["date"],
+                "effective_to": None,
+                "from_position": previous_position,
+                "to_position": 0,
+                "turnover_sides": abs(previous_position),
+                "contract": series[endpoint_index]["contract"],
+                "cost_points": closing_cost,
+                "close": closes[endpoint_index],
+                "atr": None,
+                "regime_direction": last_tag["direction"],
+                "regime_volatility": last_tag["volatility"],
+                "decision_reason": "end_of_sample_exit",
+            }
+        )
+
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    return_deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = return_deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / return_deviation * math.sqrt(annualization)
+        if return_deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    first_index = eligible_indices[0]
+    last_index = endpoint_index
+    round_trips = len(round_trip_log)
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    exit_counts = {
+        reason: sum(item["exit_reason"] == reason for item in round_trip_log)
+        for reason in (
+            "exit_channel",
+            "atr_stop",
+            "max_holding_exit",
+            "regime_exit",
+            "data_unavailable_exit",
+            "end_of_sample_exit",
+        )
+    }
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代 Market Agent 的每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"] / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": math.prod(
+                    1 + item for item in value["returns"]
+                )
+                - 1,
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    data_reuse_policy = strategy.get("data_reuse_policy")
+    return {
+        "sample": {
+            "start": series[first_index]["date"],
+            "end": series[last_index]["date"],
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover,
+            "signal_changes": len(trade_log),
+            "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": closes[last_index] / closes[first_index] - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations / len(positions),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations / len(positions),
+            "round_trips": round_trips,
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log) / round_trips
+                if round_trips
+                else None
+            ),
+            "failed_breakout_ratio": (
+                sum(not item["winning"] for item in round_trip_log) / round_trips
+                if round_trips
+                else None
+            ),
+            "average_holding_days": (
+                statistics.mean(item["holding_periods"] for item in round_trip_log)
+                if round_trips
+                else None
+            ),
+            "exit_channel_ratio": (
+                exit_counts["exit_channel"] / round_trips if round_trips else None
+            ),
+            "atr_stop_exit_ratio": (
+                exit_counts["atr_stop"] / round_trips if round_trips else None
+            ),
+            "regime_exit_ratio": (
+                exit_counts["regime_exit"] / round_trips if round_trips else None
+            ),
+        },
+        "ohlc_evidence": {
+            "method": "daily_max_volume_outright_contract",
+            "fields": ["open", "high", "low", "close"],
+            "selected_observations": len(series),
+            "missing_ohlc_observations": 0,
+            "entry_channel_includes_signal_day": False,
+            "exit_channel_includes_signal_day": False,
+            "atr_uses_future_observations": False,
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(data_reuse_policy),
+        "exit_reason_counts": exit_counts,
+        "state_log": state_log,
+        "trade_log": trade_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
+            "每日最大成交量契約換月可能造成非可交易跳動",
+            "Donchian 通道排除訊號日；ATR 只使用訊號日及以前的完整 OHLC",
+            "樣本結束仍持倉時，以最後評估日期收盤價計入單邊平倉成本",
+            "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
+            "歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷",
+            *(
+                ["既有歷史期間已有專案層級研究暴露，不是完全未見資料"]
+                if data_reuse_policy
+                else []
+            ),
+        ],
+    }
+
+
+def run_term_structure_carry(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    product_spec: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "Term-Structure Carry 必須使用版本化 Regime")
+    validate_term_structure_declaration(strategy)
+    directional = (
+        strategy.get("engine_id") or strategy.get("strategy_id")
+    ) == "tx-directional-carry"
+    eligibility = strategy["regime_eligibility"]
+    frozen = strategy.get("parameters", {})
+
+    reference_observations = int(config.get("reference_observations", 0))
+    lower_entry = float(config.get("lower_entry_percentile", -1))
+    upper_entry = float(config.get("upper_entry_percentile", -1))
+    lower_exit = float(config.get("lower_exit_percentile", -1))
+    upper_exit = float(config.get("upper_exit_percentile", -1))
+    minimum_volume_ratio = float(
+        config.get("minimum_next_to_near_volume_ratio", -1)
+    )
+    max_holding_days = int(config.get("max_holding_days", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    maximum_volume_ratio = float(
+        frozen.get("maximum_next_to_near_volume_ratio", 0)
+    )
+    expiry_safety_enabled = strategy.get("product_spec") is not None
+    minimum_trading_days_to_expiry = (
+        int(config.get("minimum_trading_days_to_expiry", 0))
+        if expiry_safety_enabled
+        else None
+    )
+    comparison_warmup = int(
+        config.get("comparison_warmup", minimum_reference + 1)
+    )
+    cost = float(config.get("cost_points_per_side", 0))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 200))
+    parameters = {
+        "reference_observations": reference_observations,
+        "lower_entry_percentile": lower_entry,
+        "upper_entry_percentile": upper_entry,
+        "lower_exit_percentile": lower_exit,
+        "upper_exit_percentile": upper_exit,
+        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
+        "max_holding_days": max_holding_days,
+    }
+    if expiry_safety_enabled:
+        parameters["minimum_trading_days_to_expiry"] = int(
+            minimum_trading_days_to_expiry
+        )
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_volume_ratio <= 0
+        or maximum_volume_ratio <= minimum_volume_ratio
+        or max_holding_days <= 0
+        or comparison_warmup <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+        or (
+            expiry_safety_enabled
+            and (
+                product_spec is None
+                or minimum_trading_days_to_expiry is None
+                or minimum_trading_days_to_expiry < 1
+            )
+        )
+    ):
+        raise CliError(2, "config_invalid", "Term-Structure Carry 回測參數無效")
+    validate_term_structure_constraints(
+        lower_entry=lower_entry,
+        upper_entry=upper_entry,
+        lower_exit=lower_exit,
+        upper_exit=upper_exit,
+    )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    close_by_date = {
+        item["date"]: float(item["close"]) for item in regime_price_series
+    }
+    for observation in curve_series:
+        if observation["date"] not in regime_by_date:
+            raise CliError(4, "regime_alignment_failed", "曲線與 Regime 價格日期無法對齊")
+
+    def curve_is_eligible(observation: dict[str, Any]) -> bool:
+        ratio = observation.get("volume_ratio")
+        expiry_safe = (
+            not expiry_safety_enabled
+            or (
+                observation.get("verified_last_trading_day") is not None
+                and observation.get("trading_days_to_last_trading_day") is not None
+                and int(observation["trading_days_to_last_trading_day"])
+                > int(minimum_trading_days_to_expiry)
+            )
+        )
+        return bool(
+            observation.get("complete")
+            and observation.get("near_open_interest") is not None
+            and observation.get("next_open_interest") is not None
+            and ratio is not None
+            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
+            and expiry_safe
+        )
+
+    rolling_boundaries: list[dict[str, float | int | None]] = []
+    qualified_slopes: list[float] = []
+    for observation in curve_series:
+        reference = qualified_slopes[-reference_observations:]
+        if len(reference) >= minimum_reference:
+            boundaries: dict[str, float | int | None] = {
+                "reference_count": len(reference),
+                "lower_entry": percentile(reference, lower_entry),
+                "upper_entry": percentile(reference, upper_entry),
+                "lower_exit": percentile(reference, lower_exit),
+                "upper_exit": percentile(reference, upper_exit),
+            }
+        else:
+            boundaries = {
+                "reference_count": len(reference),
+                "lower_entry": None,
+                "upper_entry": None,
+                "lower_exit": None,
+                "upper_exit": None,
+            }
+        rolling_boundaries.append(boundaries)
+        if curve_is_eligible(observation):
+            qualified_slopes.append(float(observation["monthly_slope"]))
+
+    evaluation_start = parse_day(
+        config.get(
+            "evaluation_start_date",
+            curve_series[comparison_warmup - 1]["date"],
+        ),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", curve_series[-1]["date"]),
+        "評估結束日期",
+    )
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(curve_series) - 1)
+        if evaluation_start
+        <= parse_day(curve_series[index]["date"], "資料日期")
+        and parse_day(curve_series[index + 1]["date"], "資料日期")
+        <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+
+    def pair_settlement(
+        observation: dict[str, Any],
+        pair: tuple[str, str],
+    ) -> tuple[float, float]:
+        prices = observation["settlement_by_contract"]
+        near_price = prices.get(pair[0])
+        next_price = prices.get(pair[1])
+        if near_price is None or next_price is None:
+            missing_legs = []
+            if near_price is None:
+                missing_legs.append("near")
+            if next_price is None:
+                missing_legs.append("next")
+            raise CliError(
+                4,
+                "held_leg_price_missing",
+                "持有的 Calendar Spread 任一腿缺少有效結算價",
+                {
+                    "valuation_date": observation["date"],
+                    "near_contract": pair[0],
+                    "next_contract": pair[1],
+                    "missing_legs": missing_legs,
+                    "available_settlement_contracts": sorted(prices),
+                },
+            )
+        return float(near_price), float(next_price)
+
+    def contract_settlement(
+        observation: dict[str, Any],
+        contract: str,
+    ) -> float:
+        price = observation["settlement_by_contract"].get(contract)
+        if price is None:
+            raise CliError(
+                4,
+                "held_contract_price_missing",
+                "持有的明確 near 契約缺少有效結算價",
+                {
+                    "valuation_date": observation["date"],
+                    "held_contract": contract,
+                    "available_settlement_contracts": sorted(
+                        observation["settlement_by_contract"]
+                    ),
+                },
+            )
+        return float(price)
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    trade_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    previous_position = 0
+    holding_periods = 0
+    held_pair: tuple[str, str] | None = None
+    last_selected_pair: tuple[str, str] | None = None
+    open_trade: dict[str, Any] | None = None
+    turnover_leg_sides = 0
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_observations = 0
+    uncertain_exposure_observations = 0
+    curve_eligible_observations = 0
+    reference_ready_observations = 0
+    pair_change_cash_observations = 0
+    expiry_safety_cash_observations = 0
+    expiry_unsafe_exposure_observations = 0
+
+    for index in eligible_indices:
+        observation = curve_series[index]
+        next_observation = curve_series[index + 1]
+        boundaries = rolling_boundaries[index]
+        tag = regime_by_date[observation["date"]]
+        current_pair = (
+            tuple(observation["pair"])
+            if observation.get("pair") is not None
+            else None
+        )
+        pair_changed = (
+            last_selected_pair is not None and current_pair != last_selected_pair
+        )
+        curve_eligible = curve_is_eligible(observation)
+        expiry_safe = (
+            not expiry_safety_enabled
+            or (
+                observation.get("verified_last_trading_day") is not None
+                and observation.get("trading_days_to_last_trading_day") is not None
+                and int(observation["trading_days_to_last_trading_day"])
+                > int(minimum_trading_days_to_expiry)
+            )
+        )
+        is_regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=directional,
+        )
+        position, decision_reason = term_structure_transition(
+            previous_position,
+            holding_periods,
+            slope=observation.get("monthly_slope"),
+            lower_entry_boundary=boundaries["lower_entry"],
+            upper_entry_boundary=boundaries["upper_entry"],
+            lower_exit_boundary=boundaries["lower_exit"],
+            upper_exit_boundary=boundaries["upper_exit"],
+            curve_eligible=curve_eligible,
+            regime_applicable=is_regime_applicable,
+            pair_changed=pair_changed,
+            max_holding_days=max_holding_days,
+            expiry_safe=expiry_safe,
+        )
+        change = abs(position - previous_position)
+        if change > 1:
+            raise CliError(7, "same_period_reversal", "Calendar Spread 不允許同期間反手")
+        if previous_position and held_pair is None:
+            raise CliError(7, "trade_state_invalid", "持倉缺少 Calendar Spread 契約組合")
+        if position and previous_position and current_pair != held_pair:
+            raise CliError(7, "single_leg_exposure", "持倉月份改變後仍有曝險")
+
+        active_pair = held_pair if previous_position else current_pair
+        if position and active_pair is None:
+            raise CliError(7, "trade_state_invalid", "建立部位時缺少相鄰月份")
+        gross_points = 0.0
+        normalization_price = (
+            float(observation.get("near_settlement") or 1.0)
+        )
+        if position:
+            assert active_pair is not None
+            if directional:
+                near_now = contract_settlement(observation, active_pair[0])
+                near_later = contract_settlement(next_observation, active_pair[0])
+                gross_points = position * (near_later - near_now)
+            else:
+                near_now, next_now = pair_settlement(observation, active_pair)
+                near_later, next_later = pair_settlement(next_observation, active_pair)
+                gross_points = position * (
+                    (next_later - next_now) - (near_later - near_now)
+                )
+            normalization_price = near_now
+        elif previous_position and held_pair is not None:
+            near_now = (
+                contract_settlement(observation, held_pair[0])
+                if directional
+                else pair_settlement(observation, held_pair)[0]
+            )
+            normalization_price = near_now
+
+        sides_per_change = 1 if directional else 2
+        cost_points = cost * sides_per_change * change
+        turnover_leg_sides += sides_per_change * change
+        net_points = gross_points - cost_points
+        normalized = net_points / normalization_price
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        period_log.append(
+            {
+                "signal_date": observation["date"],
+                "effective_to": next_observation["date"],
+                "position": position,
+                "held_contract": (
+                    active_pair[0]
+                    if directional and position and active_pair is not None
+                    else None
+                ),
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "normalization_price": normalization_price,
+                "price_normalized_return": normalized,
+                "turnover_sides": sides_per_change * change,
+            }
+        )
+
+        curve_eligible_observations += int(curve_eligible)
+        reference_ready_observations += int(boundaries["lower_entry"] is not None)
+        pair_change_cash_observations += int(pair_changed and position == 0)
+        expiry_safety_cash_observations += int(
+            expiry_safety_enabled and not expiry_safe and position == 0
+        )
+        expiry_unsafe_exposure_observations += int(
+            expiry_safety_enabled and not expiry_safe and position != 0
+        )
+        applicable_observations += int(is_regime_applicable)
+        forbidden_exposure_observations += int(
+            not is_regime_applicable and position != 0
+        )
+        is_uncertain = (
+            tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        )
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+
+        regime_key = f"{tag['direction']}|{tag['volatility']}"
+        bucket = regime_buckets[regime_key]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_regime_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+
+        state_log.append(
+            {
+                "signal_date": observation["date"],
+                "effective_to": next_observation["date"],
+                "near_contract": observation.get("near_contract"),
+                "next_contract": observation.get("next_contract"),
+                "monthly_slope": observation.get("monthly_slope"),
+                "volume_ratio": observation.get("volume_ratio"),
+                "curve_eligible": curve_eligible,
+                "nominal_last_trading_day": observation.get(
+                    "nominal_last_trading_day"
+                ),
+                "verified_last_trading_day": observation.get(
+                    "verified_last_trading_day"
+                ),
+                "expiry_calendar_status": observation.get(
+                    "expiry_calendar_status"
+                ),
+                "trading_days_to_last_trading_day": observation.get(
+                    "trading_days_to_last_trading_day"
+                ),
+                "expiry_safe": expiry_safe,
+                "reference_count": boundaries["reference_count"],
+                "lower_entry_boundary": boundaries["lower_entry"],
+                "upper_entry_boundary": boundaries["upper_entry"],
+                "lower_exit_boundary": boundaries["lower_exit"],
+                "upper_exit_boundary": boundaries["upper_exit"],
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "regime_applicable": is_regime_applicable,
+                "pair_changed": pair_changed,
+                "from_position": previous_position,
+                "to_position": position,
+                "event": decision_reason,
+            }
+        )
+        if change:
+            trade_log.append(
+                {
+                    "signal_date": observation["date"],
+                    "effective_to": next_observation["date"],
+                    "from_position": previous_position,
+                    "to_position": position,
+                    "near_contract": (
+                        active_pair[0] if active_pair is not None else None
+                    ),
+                    "next_contract": (
+                        active_pair[1] if active_pair is not None else None
+                    ),
+                    "turnover_leg_sides": sides_per_change * change,
+                    "turnover_sides": sides_per_change * change,
+                    "cost_points": cost_points,
+                    "decision_reason": decision_reason,
+                }
+            )
+        if previous_position == 0 and position != 0:
+            assert active_pair is not None
+            if directional:
+                entry_near = contract_settlement(observation, active_pair[0])
+                entry_next = None
+            else:
+                entry_near, entry_next = pair_settlement(observation, active_pair)
+            open_trade = {
+                "direction": (
+                    ("long" if position == 1 else "short")
+                    if directional
+                    else (
+                        "long_calendar_spread"
+                        if position == 1
+                        else "short_calendar_spread"
+                    )
+                ),
+                "entry_date": observation["date"],
+                "near_contract": active_pair[0],
+                "next_contract": None if directional else active_pair[1],
+                "entry_price": entry_near if directional else None,
+                "entry_spread": (
+                    None if directional else float(entry_next) - entry_near
+                ),
+                "entry_regime": regime_key,
+                "holding_periods": 0,
+                "net_pnl_points": 0.0,
+            }
+            held_pair = active_pair
+        if open_trade is not None:
+            open_trade["net_pnl_points"] += net_points
+            if position != 0:
+                open_trade["holding_periods"] += 1
+        if previous_position != 0 and position == 0:
+            if open_trade is None or held_pair is None:
+                raise CliError(7, "trade_state_invalid", "平倉時找不到兩腿開倉狀態")
+            if directional:
+                exit_near = contract_settlement(observation, held_pair[0])
+                exit_next = None
+            else:
+                exit_near, exit_next = pair_settlement(observation, held_pair)
+            open_trade.update(
+                {
+                    "exit_date": observation["date"],
+                    "exit_price": exit_near if directional else None,
+                    "exit_spread": (
+                        None if directional else float(exit_next) - exit_near
+                    ),
+                    "exit_reason": decision_reason,
+                    "winning": open_trade["net_pnl_points"] > 0,
+                }
+            )
+            round_trip_log.append(open_trade)
+            open_trade = None
+            held_pair = None
+
+        if position == 0:
+            holding_periods = 0
+        elif previous_position == position:
+            holding_periods += 1
+        else:
+            holding_periods = 1
+        if position and held_pair is None:
+            held_pair = active_pair
+        previous_position = position
+        last_selected_pair = current_pair
+
+    endpoint_index = eligible_indices[-1] + 1
+    endpoint = curve_series[endpoint_index]
+    if previous_position:
+        if held_pair is None or open_trade is None:
+            raise CliError(7, "trade_state_invalid", "樣本結束時缺少兩腿持倉狀態")
+        if directional:
+            exit_near = contract_settlement(endpoint, held_pair[0])
+            exit_next = None
+        else:
+            exit_near, exit_next = pair_settlement(endpoint, held_pair)
+        closing_cost = cost * (1 if directional else 2)
+        turnover_leg_sides += 1 if directional else 2
+        pnl_points[-1] -= closing_cost
+        returns[-1] -= closing_cost / exit_near
+        period_log[-1]["cost_points"] += closing_cost
+        period_log[-1]["net_pnl_points"] -= closing_cost
+        period_log[-1]["price_normalized_return"] -= closing_cost / exit_near
+        period_log[-1]["turnover_sides"] += 1 if directional else 2
+        last_tag = regime_by_date[curve_series[eligible_indices[-1]]["date"]]
+        last_bucket = regime_buckets[
+            f"{last_tag['direction']}|{last_tag['volatility']}"
+        ]
+        last_bucket["pnl_points"] -= closing_cost
+        last_bucket["returns"][-1] -= closing_cost / exit_near
+        open_trade["net_pnl_points"] -= closing_cost
+        open_trade.update(
+            {
+                "exit_date": endpoint["date"],
+                "exit_price": exit_near if directional else None,
+                "exit_spread": (
+                    None if directional else float(exit_next) - exit_near
+                ),
+                "exit_reason": "end_of_sample_exit",
+                "winning": open_trade["net_pnl_points"] > 0,
+            }
+        )
+        round_trip_log.append(open_trade)
+        trade_log.append(
+            {
+                "signal_date": endpoint["date"],
+                "effective_to": None,
+                "from_position": previous_position,
+                "to_position": 0,
+                "near_contract": held_pair[0],
+                "next_contract": held_pair[1],
+                "turnover_leg_sides": 1 if directional else 2,
+                "turnover_sides": 1 if directional else 2,
+                "cost_points": closing_cost,
+                "decision_reason": "end_of_sample_exit",
+            }
+        )
+
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    return_deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = return_deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / return_deviation * math.sqrt(annualization)
+        if return_deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    first_index = eligible_indices[0]
+    first_date = curve_series[first_index]["date"]
+    last_date = endpoint["date"]
+    round_trips = len(round_trip_log)
+    long_trades = [
+        item
+        for item in round_trip_log
+        if item["direction"] == ("long" if directional else "long_calendar_spread")
+    ]
+    short_trades = [
+        item
+        for item in round_trip_log
+        if item["direction"] == ("short" if directional else "short_calendar_spread")
+    ]
+    exit_reasons = (
+        "curve_convergence_exit",
+        "max_holding_exit",
+        "liquidity_or_curve_exit",
+        "contract_pair_change_exit",
+        "regime_exit",
+        "reference_unavailable_exit",
+        "expiry_safety_exit",
+        "end_of_sample_exit",
+    )
+    exit_counts = {
+        reason: sum(item["exit_reason"] == reason for item in round_trip_log)
+        for reason in exit_reasons
+    }
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代 Market Agent 的每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"]
+                / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": math.prod(
+                    1 + item for item in value["returns"]
+                )
+                - 1,
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    data_reuse_policy = strategy.get("data_reuse_policy")
+    return {
+        "sample": {
+            "start": first_date,
+            "end": last_date,
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "minimum_reference_observations": minimum_reference,
+            "maximum_next_to_near_volume_ratio": maximum_volume_ratio,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "cost_interpretation": (
+                "per_outright_side" if directional else "per_leg_side"
+            ),
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_spread": sum(pnl_points) * point_value,
+            "turnover_sides": turnover_leg_sides,
+            "turnover_leg_sides": turnover_leg_sides,
+            "signal_changes": len(trade_log),
+            "positive_period_ratio": sum(value > 0 for value in pnl_points)
+            / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions)
+            / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": close_by_date[last_date]
+            / close_by_date[first_date]
+            - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations
+            / len(positions),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations
+            / len(positions),
+            "curve_eligible_observations": curve_eligible_observations,
+            "reference_ready_observations": reference_ready_observations,
+            "pair_change_cash_observations": pair_change_cash_observations,
+            "expiry_safety_cash_observations": expiry_safety_cash_observations,
+            "expiry_unsafe_exposure_observations": expiry_unsafe_exposure_observations,
+            "single_leg_exposure_observations": 0,
+            "missing_held_leg_price_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "round_trips": round_trips,
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(
+                item["net_pnl_points"] for item in long_trades
+            ),
+            "short_total_pnl_points": sum(
+                item["net_pnl_points"] for item in short_trades
+            ),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log) / round_trips
+                if round_trips
+                else None
+            ),
+            "average_holding_days": (
+                statistics.mean(
+                    item["holding_periods"] for item in round_trip_log
+                )
+                if round_trips
+                else None
+            ),
+            "contract_pair_change_exit_ratio": (
+                exit_counts["contract_pair_change_exit"] / round_trips
+                if round_trips
+                else None
+            ),
+            "liquidity_or_curve_exit_ratio": (
+                exit_counts["liquidity_or_curve_exit"] / round_trips
+                if round_trips
+                else None
+            ),
+            "expiry_safety_exit_ratio": (
+                exit_counts["expiry_safety_exit"] / round_trips
+                if round_trips
+                else None
+            ),
+        },
+        "curve_integrity_evidence": {
+            "selection_method": "nearest_two_adjacent_non_expired_outright_contracts",
+            "signal_price": "positive_day_settlement_price",
+            "pnl_method": (
+                "explicit_near_contract_settlement_to_settlement"
+                if directional
+                else "explicit_near_next_calendar_spread_settlement_to_settlement"
+            ),
+            "reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "fixed_leg_ratio": (
+                None if directional else "one_near_to_one_next"
+            ),
+            "held_contract_substitution_allowed": False,
+            "single_leg_exposure_observations": 0,
+            "missing_held_leg_price_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "pair_change_requires_cash_period": True,
+            "cost_interpretation": (
+                "points_per_outright_side"
+                if directional
+                else "points_per_leg_side"
+            ),
+            "expiry_safety_enabled": expiry_safety_enabled,
+            "expiry_unsafe_exposure_observations": expiry_unsafe_exposure_observations,
+            "expiry_reference_observations_excluded": expiry_safety_enabled,
+            "calendar_uses_contract_last_appearance": False,
+            "product_spec_id": (
+                product_spec.get("product_spec_id")
+                if product_spec is not None
+                else None
+            ),
+            "product_spec_version": (
+                str(product_spec.get("version"))
+                if product_spec is not None
+                else None
+            ),
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(data_reuse_policy),
+        "exit_reason_counts": exit_counts,
+        "state_log": state_log,
+        "period_log": period_log,
+        "trade_log": trade_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            (
+                "明確 near 契約點數以 near settlement 正規化，不代表保證金或完整帳戶權益報酬"
+                if directional
+                else "兩腿點數以 near settlement 正規化，不代表保證金或完整帳戶權益報酬"
+            ),
+            (
+                "日盤結算價不是保證可成交的單一期貨價格"
+                if directional
+                else "日盤結算價不是保證可成交的 Calendar Spread 價格"
+            ),
+            (
+                "每次進場與退出各按一個 outright side 扣除成本"
+                if directional
+                else "每次進場與退出各按兩個 leg-side 扣除成本"
+            ),
+            "滾動曲線分位只使用訊號日前合格觀察",
+            (
+                "持有的明確 near 契約缺少下一期結算價時會以完整性錯誤停止，不做替換或補值"
+                if directional
+                else "持有腿缺少下一期結算價時會以完整性錯誤停止，不做補值"
+            ),
+            *(
+                ["到期距離依版本化契約規格與本次日盤交易日曆計算，不以契約最後出現日推測"]
+                if expiry_safety_enabled
+                else []
+            ),
+            "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
+            "歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷",
+            *(
+                ["既有歷史期間已有專案層級研究暴露，不是完全未見資料"]
+                if data_reuse_policy
+                else []
+            ),
+        ],
+    }
+
+
+def price_shock_expiry_safe(
+    observation: dict[str, Any],
+    minimum_expiry_days: int,
+) -> bool:
+    return bool(
+        observation.get("verified_last_trading_day") is not None
+        and observation.get("trading_days_to_last_trading_day") is not None
+        and int(observation["trading_days_to_last_trading_day"])
+        > minimum_expiry_days
+    )
+
+
+def build_price_shock_observations(
+    curve_series: list[dict[str, Any]],
+    *,
+    reference_observations: int,
+    minimum_reference_observations: int,
+    shock_percentile: float,
+    atr_lookback: int,
+    minimum_expiry_days: int,
+) -> list[dict[str, Any]]:
+    """建立只使用當日及以前資料的價格衝擊證據；參考分布嚴格排除當日。"""
+    shock_references: list[float] = []
+    true_range_references: list[float] = []
+    last_close_by_contract: dict[str, float] = {}
+    records: list[dict[str, Any]] = []
+    for observation in curve_series:
+        contract = str(observation.get("near_contract") or "")
+        open_price = observation.get("open_by_contract", {}).get(contract)
+        high_price = observation.get("high_by_contract", {}).get(contract)
+        low_price = observation.get("low_by_contract", {}).get(contract)
+        close_price = observation.get("close_by_contract", {}).get(contract)
+        previous_close = last_close_by_contract.get(contract)
+        ohlc_complete = all(
+            value is not None
+            for value in (
+                open_price,
+                high_price,
+                low_price,
+                close_price,
+                previous_close,
+            )
+        )
+        intraday_return = None
+        true_range = None
+        if ohlc_complete:
+            intraday_return = float(close_price) / float(open_price) - 1
+            true_range = max(
+                float(high_price) - float(low_price),
+                abs(float(high_price) - float(previous_close)),
+                abs(float(low_price) - float(previous_close)),
+            )
+        signal_contract_eligible = bool(
+            contract
+            and observation.get("complete")
+            and observation.get("near_open_interest") is not None
+            and price_shock_expiry_safe(observation, minimum_expiry_days)
+        )
+        shock_reference = shock_references[-reference_observations:]
+        atr_reference = true_range_references[-atr_lookback:]
+        shock_boundary = (
+            percentile(shock_reference, shock_percentile)
+            if len(shock_reference) >= minimum_reference_observations
+            else None
+        )
+        prior_atr = (
+            statistics.mean(atr_reference)
+            if len(atr_reference) >= atr_lookback
+            else None
+        )
+        true_range_atr_ratio = (
+            float(true_range) / float(prior_atr)
+            if true_range is not None and prior_atr is not None and prior_atr > 0
+            else None
+        )
+        current_reference_eligible = bool(
+            signal_contract_eligible
+            and ohlc_complete
+            and intraday_return is not None
+            and true_range is not None
+        )
+        records.append(
+            {
+                "date": observation["date"],
+                "near_contract": contract or None,
+                "open": open_price,
+                "high": high_price,
+                "low": low_price,
+                "close": close_price,
+                "previous_contract_close": previous_close,
+                "intraday_return": intraday_return,
+                "absolute_intraday_return": (
+                    abs(float(intraday_return))
+                    if intraday_return is not None
+                    else None
+                ),
+                "true_range": true_range,
+                "shock_reference_count": len(shock_reference),
+                "shock_boundary": shock_boundary,
+                "atr_reference_count": len(atr_reference),
+                "prior_atr": prior_atr,
+                "true_range_atr_ratio": true_range_atr_ratio,
+                "ohlc_complete": ohlc_complete,
+                "signal_contract_eligible": signal_contract_eligible,
+                "reference_ready": (
+                    shock_boundary is not None
+                    and prior_atr is not None
+                    and true_range_atr_ratio is not None
+                ),
+                "current_reference_eligible": current_reference_eligible,
+            }
+        )
+        if current_reference_eligible:
+            shock_references.append(abs(float(intraday_return)))
+            true_range_references.append(float(true_range))
+        for available_contract, available_close in observation.get(
+            "close_by_contract", {}
+        ).items():
+            last_close_by_contract[str(available_contract)] = float(available_close)
+    return records
+
+
+def run_prior_day_carry_intraday(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    product_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """以前一完整日盤訊號決定次日日內 open-to-close 部位，收盤後固定歸零。"""
+    if regime_spec is None or product_spec is None:
+        raise CliError(
+            4,
+            "versioned_spec_required",
+            "Prior-Day Carry Intraday 必須使用版本化 Regime 與 Product Spec",
+        )
+    validate_prior_day_intraday_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    lower_entry = float(config.get("lower_entry_percentile", -1))
+    upper_entry = float(config.get("upper_entry_percentile", -1))
+    minimum_volume_ratio = float(
+        config.get("minimum_next_to_near_volume_ratio", -1)
+    )
+    maximum_volume_ratio = float(
+        frozen.get("maximum_next_to_near_volume_ratio", 0)
+    )
+    minimum_expiry_days = int(
+        config.get("minimum_trading_days_to_expiry", 0)
+    )
+    comparison_warmup = int(
+        config.get("comparison_warmup", minimum_reference + 1)
+    )
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    parameters = {
+        "reference_observations": reference_observations,
+        "lower_entry_percentile": lower_entry,
+        "upper_entry_percentile": upper_entry,
+        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_volume_ratio <= 0
+        or maximum_volume_ratio <= minimum_volume_ratio
+        or minimum_expiry_days < 1
+        or comparison_warmup <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "Prior-Day Carry Intraday 回測參數無效")
+    validate_prior_day_intraday_constraints(
+        lower_entry=lower_entry,
+        upper_entry=upper_entry,
+    )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "日內策略回測資料不足")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    close_by_date = {
+        item["date"]: float(item["close"]) for item in regime_price_series
+    }
+    for observation in curve_series:
+        if observation["date"] not in regime_by_date:
+            raise CliError(4, "regime_alignment_failed", "曲線與Regime價格日期無法對齊")
+
+    def expiry_safe(observation: dict[str, Any]) -> bool:
+        return bool(
+            observation.get("verified_last_trading_day") is not None
+            and observation.get("trading_days_to_last_trading_day") is not None
+            and int(observation["trading_days_to_last_trading_day"])
+            > minimum_expiry_days
+        )
+
+    def curve_is_eligible(observation: dict[str, Any]) -> bool:
+        ratio = observation.get("volume_ratio")
+        return bool(
+            observation.get("complete")
+            and observation.get("near_open_interest") is not None
+            and observation.get("next_open_interest") is not None
+            and ratio is not None
+            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
+            and expiry_safe(observation)
+        )
+
+    rolling_boundaries: list[dict[str, float | int | None]] = []
+    qualified_slopes: list[float] = []
+    for observation in curve_series:
+        reference = qualified_slopes[-reference_observations:]
+        rolling_boundaries.append(
+            {
+                "reference_count": len(reference),
+                "lower_entry": (
+                    percentile(reference, lower_entry)
+                    if len(reference) >= minimum_reference
+                    else None
+                ),
+                "upper_entry": (
+                    percentile(reference, upper_entry)
+                    if len(reference) >= minimum_reference
+                    else None
+                ),
+            }
+        )
+        if curve_is_eligible(observation):
+            qualified_slopes.append(float(observation["monthly_slope"]))
+
+    evaluation_start = parse_day(
+        config.get(
+            "evaluation_start_date",
+            curve_series[comparison_warmup - 1]["date"],
+        ),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", curve_series[-1]["date"]),
+        "評估結束日期",
+    )
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(curve_series) - 1)
+        if evaluation_start
+        <= parse_day(curve_series[index]["date"], "資料日期")
+        and parse_day(curve_series[index + 1]["date"], "資料日期")
+        <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定期間沒有日內策略資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_observations = 0
+    uncertain_exposure_observations = 0
+    curve_eligible_observations = 0
+    reference_ready_observations = 0
+    execution_contract_change_cash_observations = 0
+    expiry_safety_cash_observations = 0
+    turnover_sides = 0
+
+    for index in eligible_indices:
+        signal_observation = curve_series[index]
+        execution_observation = curve_series[index + 1]
+        boundaries = rolling_boundaries[index]
+        tag = regime_by_date[signal_observation["date"]]
+        is_regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=True,
+        )
+        signal_curve_eligible = curve_is_eligible(signal_observation)
+        contract = signal_observation.get("near_contract")
+        execution_pair_unchanged = bool(
+            contract
+            and execution_observation.get("near_contract") == contract
+        )
+        execution_expiry_safe = expiry_safe(execution_observation)
+        boundaries_ready = (
+            boundaries["lower_entry"] is not None
+            and boundaries["upper_entry"] is not None
+        )
+        position = 0
+        reason = "cash"
+        slope = signal_observation.get("monthly_slope")
+        if not signal_curve_eligible:
+            reason = "signal_curve_ineligible_cash"
+        elif not is_regime_applicable:
+            reason = "regime_cash"
+        elif not boundaries_ready:
+            reason = "reference_warmup_cash"
+        elif not execution_pair_unchanged:
+            reason = "execution_contract_changed_cash"
+        elif not execution_expiry_safe:
+            reason = "expiry_safety_cash"
+        elif slope is not None and float(slope) <= float(boundaries["lower_entry"]):
+            position = 1
+            reason = "intraday_long"
+        elif slope is not None and float(slope) >= float(boundaries["upper_entry"]):
+            position = -1
+            reason = "intraday_short"
+
+        gross_points = 0.0
+        open_price = None
+        close_price = None
+        if position:
+            open_price = execution_observation["open_by_contract"].get(str(contract))
+            close_price = execution_observation["close_by_contract"].get(str(contract))
+            if open_price is None or close_price is None:
+                raise CliError(
+                    4,
+                    "intraday_contract_price_missing",
+                    "日內持有契約缺少執行日open或close",
+                    {
+                        "signal_date": signal_observation["date"],
+                        "execution_date": execution_observation["date"],
+                        "held_contract": contract,
+                        "open_available": open_price is not None,
+                        "close_available": close_price is not None,
+                    },
+                )
+            gross_points = position * (float(close_price) - float(open_price))
+        normalization_price = float(
+            open_price
+            or execution_observation.get("near_settlement")
+            or signal_observation.get("near_settlement")
+            or 1.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        normalized = net_points / normalization_price
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        turnover_sides += 2 if position else 0
+        period_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "effective_to": execution_observation["date"],
+                "position": position,
+                "end_of_day_position": 0,
+                "held_contract": contract if position else None,
+                "entry_price_open": open_price,
+                "exit_price_close": close_price,
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "normalization_price": normalization_price,
+                "price_normalized_return": normalized,
+                "turnover_sides": 2 if position else 0,
+            }
+        )
+        if position:
+            round_trip_log.append(
+                {
+                    "direction": "long" if position == 1 else "short",
+                    "signal_date": signal_observation["date"],
+                    "entry_date": execution_observation["date"],
+                    "exit_date": execution_observation["date"],
+                    "held_contract": contract,
+                    "entry_price": float(open_price),
+                    "exit_price": float(close_price),
+                    "holding_periods": 1,
+                    "net_pnl_points": net_points,
+                    "exit_reason": "day_session_close",
+                    "winning": net_points > 0,
+                }
+            )
+
+        curve_eligible_observations += int(signal_curve_eligible)
+        reference_ready_observations += int(boundaries_ready)
+        execution_contract_change_cash_observations += int(
+            not execution_pair_unchanged and position == 0
+        )
+        expiry_safety_cash_observations += int(
+            not execution_expiry_safe and position == 0
+        )
+        applicable_observations += int(is_regime_applicable)
+        forbidden_exposure_observations += int(
+            not is_regime_applicable and position != 0
+        )
+        is_uncertain = (
+            tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        )
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+        bucket = regime_buckets[f"{tag['direction']}|{tag['volatility']}"]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_regime_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        state_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "signal_near_contract": signal_observation.get("near_contract"),
+                "execution_near_contract": execution_observation.get("near_contract"),
+                "monthly_slope": slope,
+                "volume_ratio": signal_observation.get("volume_ratio"),
+                "reference_count": boundaries["reference_count"],
+                "lower_entry_boundary": boundaries["lower_entry"],
+                "upper_entry_boundary": boundaries["upper_entry"],
+                "signal_curve_eligible": signal_curve_eligible,
+                "execution_pair_unchanged": execution_pair_unchanged,
+                "execution_expiry_safe": execution_expiry_safe,
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "regime_applicable": is_regime_applicable,
+                "intraday_position": position,
+                "end_of_day_position": 0,
+                "event": reason,
+            }
+        )
+
+    if any(item["end_of_day_position"] != 0 for item in period_log):
+        raise CliError(7, "overnight_exposure", "日內策略樣本出現隔夜部位")
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / deviation * math.sqrt(annualization)
+        if deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    first_execution_date = curve_series[eligible_indices[0] + 1]["date"]
+    last_execution_date = curve_series[eligible_indices[-1] + 1]["date"]
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代Market Agent每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"]
+                / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": math.prod(
+                    1 + item for item in value["returns"]
+                )
+                - 1,
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    return {
+        "sample": {
+            "start": first_execution_date,
+            "end": last_execution_date,
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "minimum_reference_observations": minimum_reference,
+            "maximum_next_to_near_volume_ratio": maximum_volume_ratio,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "cost_interpretation": "entry_and_exit_outright_side",
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover_sides,
+            "positive_period_ratio": sum(value > 0 for value in pnl_points)
+            / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions)
+            / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": close_by_date[last_execution_date]
+            / close_by_date[first_execution_date]
+            - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations
+            / len(positions),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations
+            / len(positions),
+            "curve_eligible_observations": curve_eligible_observations,
+            "reference_ready_observations": reference_ready_observations,
+            "execution_contract_change_cash_observations": execution_contract_change_cash_observations,
+            "expiry_safety_cash_observations": expiry_safety_cash_observations,
+            "expiry_unsafe_exposure_observations": 0,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "round_trips": len(round_trip_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log)
+                / len(round_trip_log)
+                if round_trip_log
+                else None
+            ),
+            "average_holding_days": 1 if round_trip_log else None,
+        },
+        "intraday_integrity_evidence": {
+            "signal_information_cutoff": "prior_complete_day_session_settlement",
+            "execution_price_method": "same_explicit_near_contract_next_day_open_to_close",
+            "position_after_day_close": 0,
+            "overnight_exposure_observations": 0,
+            "reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "held_contract_substitution_allowed": False,
+            "missing_held_contract_price_observations": 0,
+            "cost_interpretation": "two_outright_sides_per_active_day",
+            "calendar_uses_contract_last_appearance": False,
+            "product_spec_id": product_spec.get("product_spec_id"),
+            "product_spec_version": str(product_spec.get("version")),
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(strategy.get("data_reuse_policy")),
+        "state_log": state_log,
+        "period_log": period_log,
+        "trade_log": round_trip_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "本策略只持有下一個完整日盤open-to-close，日盤收盤後固定為現金",
+            "日線open與close不是保證可成交價格，Paper前仍須校正滑價與費用",
+            "滾動曲線分位只使用訊號日前合格觀察",
+            "既有歷史已被研究團隊看過，本結果只能作探索證據",
+        ],
+    }
+
+
+def run_price_shock_intraday_reversal(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    product_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """以前一日明確 near 契約價格衝擊，建立次日日內反向部位。"""
+    if regime_spec is None or product_spec is None:
+        raise CliError(
+            4,
+            "versioned_spec_required",
+            "Price-Shock Intraday Reversal 必須使用版本化 Regime 與 Product Spec",
+        )
+    validate_price_shock_intraday_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    shock_percentile = float(config.get("shock_percentile", -1))
+    atr_lookback = int(config.get("atr_lookback", 0))
+    minimum_true_range_atr_ratio = float(
+        config.get("minimum_true_range_atr_ratio", 0)
+    )
+    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    comparison_warmup = int(
+        config.get(
+            "comparison_warmup",
+            max(minimum_reference, atr_lookback) + 1,
+        )
+    )
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    parameters = {
+        "reference_observations": reference_observations,
+        "shock_percentile": shock_percentile,
+        "atr_lookback": atr_lookback,
+        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_expiry_days < 1
+        or comparison_warmup <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "Price-Shock Intraday Reversal 回測參數無效")
+    validate_price_shock_intraday_constraints(
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
+    )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "Price-Shock 日內策略回測資料不足")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    close_by_date = {
+        item["date"]: float(item["close"]) for item in regime_price_series
+    }
+    for observation in curve_series:
+        if observation["date"] not in regime_by_date:
+            raise CliError(4, "regime_alignment_failed", "價格衝擊與Regime日期無法對齊")
+    shock_records = build_price_shock_observations(
+        curve_series,
+        reference_observations=reference_observations,
+        minimum_reference_observations=minimum_reference,
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_expiry_days=minimum_expiry_days,
+    )
+    evaluation_start = parse_day(
+        config.get(
+            "evaluation_start_date",
+            curve_series[comparison_warmup - 1]["date"],
+        ),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", curve_series[-1]["date"]),
+        "評估結束日期",
+    )
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(curve_series) - 1)
+        if evaluation_start
+        <= parse_day(curve_series[index]["date"], "資料日期")
+        and parse_day(curve_series[index + 1]["date"], "資料日期")
+        <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定期間沒有價格衝擊日內資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_observations = 0
+    uncertain_exposure_observations = 0
+    signal_contract_eligible_observations = 0
+    reference_ready_observations = 0
+    shock_threshold_observations = 0
+    true_range_filter_observations = 0
+    execution_contract_change_cash_observations = 0
+    expiry_safety_cash_observations = 0
+    turnover_sides = 0
+
+    for index in eligible_indices:
+        signal_observation = curve_series[index]
+        execution_observation = curve_series[index + 1]
+        shock = shock_records[index]
+        tag = regime_by_date[signal_observation["date"]]
+        is_regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=True,
+        )
+        contract = shock.get("near_contract")
+        execution_contract_unchanged = bool(
+            contract
+            and execution_observation.get("complete")
+            and execution_observation.get("near_contract") == contract
+        )
+        execution_expiry_safe = price_shock_expiry_safe(
+            execution_observation,
+            minimum_expiry_days,
+        )
+        absolute_return = shock.get("absolute_intraday_return")
+        shock_boundary = shock.get("shock_boundary")
+        true_range_atr_ratio = shock.get("true_range_atr_ratio")
+        shock_triggered = bool(
+            absolute_return is not None
+            and shock_boundary is not None
+            and float(absolute_return) >= float(shock_boundary)
+        )
+        range_filter_passed = bool(
+            true_range_atr_ratio is not None
+            and float(true_range_atr_ratio) >= minimum_true_range_atr_ratio
+        )
+        position = 0
+        reason = "cash"
+        if not shock["signal_contract_eligible"]:
+            reason = "signal_contract_ineligible_cash"
+        elif not shock["ohlc_complete"]:
+            reason = "signal_ohlc_incomplete_cash"
+        elif not is_regime_applicable:
+            reason = "regime_cash"
+        elif not shock["reference_ready"]:
+            reason = "reference_warmup_cash"
+        elif not execution_contract_unchanged:
+            reason = "execution_contract_changed_cash"
+        elif not execution_expiry_safe:
+            reason = "expiry_safety_cash"
+        elif not shock_triggered:
+            reason = "shock_below_threshold_cash"
+        elif not range_filter_passed:
+            reason = "true_range_filter_cash"
+        elif float(shock["intraday_return"]) > 0:
+            position = -1
+            reason = "positive_shock_intraday_short"
+        elif float(shock["intraday_return"]) < 0:
+            position = 1
+            reason = "negative_shock_intraday_long"
+        else:
+            reason = "zero_return_cash"
+
+        gross_points = 0.0
+        open_price = None
+        close_price = None
+        if position:
+            open_price = execution_observation["open_by_contract"].get(str(contract))
+            close_price = execution_observation["close_by_contract"].get(str(contract))
+            if open_price is None or close_price is None:
+                raise CliError(
+                    4,
+                    "intraday_contract_price_missing",
+                    "價格衝擊日內持有契約缺少執行日open或close",
+                    {
+                        "signal_date": signal_observation["date"],
+                        "execution_date": execution_observation["date"],
+                        "held_contract": contract,
+                        "open_available": open_price is not None,
+                        "close_available": close_price is not None,
+                    },
+                )
+            gross_points = position * (float(close_price) - float(open_price))
+        normalization_price = float(
+            open_price
+            or execution_observation.get("near_settlement")
+            or signal_observation.get("near_settlement")
+            or 1.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        normalized = net_points / normalization_price
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        turnover_sides += 2 if position else 0
+        period_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "effective_to": execution_observation["date"],
+                "position": position,
+                "end_of_day_position": 0,
+                "held_contract": contract if position else None,
+                "entry_price_open": open_price,
+                "exit_price_close": close_price,
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "normalization_price": normalization_price,
+                "price_normalized_return": normalized,
+                "turnover_sides": 2 if position else 0,
+            }
+        )
+        if position:
+            round_trip_log.append(
+                {
+                    "direction": "long" if position == 1 else "short",
+                    "signal_date": signal_observation["date"],
+                    "entry_date": execution_observation["date"],
+                    "exit_date": execution_observation["date"],
+                    "held_contract": contract,
+                    "entry_price": float(open_price),
+                    "exit_price": float(close_price),
+                    "holding_periods": 1,
+                    "net_pnl_points": net_points,
+                    "exit_reason": "day_session_close",
+                    "winning": net_points > 0,
+                }
+            )
+
+        signal_contract_eligible_observations += int(
+            shock["signal_contract_eligible"]
+        )
+        reference_ready_observations += int(shock["reference_ready"])
+        shock_threshold_observations += int(shock_triggered)
+        true_range_filter_observations += int(range_filter_passed)
+        execution_contract_change_cash_observations += int(
+            not execution_contract_unchanged and position == 0
+        )
+        expiry_safety_cash_observations += int(
+            not execution_expiry_safe and position == 0
+        )
+        applicable_observations += int(is_regime_applicable)
+        forbidden_exposure_observations += int(
+            not is_regime_applicable and position != 0
+        )
+        is_uncertain = (
+            tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        )
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+        bucket = regime_buckets[f"{tag['direction']}|{tag['volatility']}"]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_regime_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        state_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "signal_near_contract": contract,
+                "execution_near_contract": execution_observation.get("near_contract"),
+                "intraday_return": shock.get("intraday_return"),
+                "absolute_intraday_return": absolute_return,
+                "true_range": shock.get("true_range"),
+                "previous_contract_close": shock.get("previous_contract_close"),
+                "shock_reference_count": shock.get("shock_reference_count"),
+                "shock_boundary": shock_boundary,
+                "atr_reference_count": shock.get("atr_reference_count"),
+                "prior_atr": shock.get("prior_atr"),
+                "true_range_atr_ratio": true_range_atr_ratio,
+                "signal_contract_eligible": shock["signal_contract_eligible"],
+                "reference_ready": shock["reference_ready"],
+                "shock_triggered": shock_triggered,
+                "true_range_filter_passed": range_filter_passed,
+                "execution_contract_unchanged": execution_contract_unchanged,
+                "execution_expiry_safe": execution_expiry_safe,
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "regime_applicable": is_regime_applicable,
+                "intraday_position": position,
+                "end_of_day_position": 0,
+                "event": reason,
+            }
+        )
+
+    if any(item["end_of_day_position"] != 0 for item in period_log):
+        raise CliError(7, "overnight_exposure", "價格衝擊日內策略樣本出現隔夜部位")
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / deviation * math.sqrt(annualization)
+        if deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    first_execution_date = curve_series[eligible_indices[0] + 1]["date"]
+    last_execution_date = curve_series[eligible_indices[-1] + 1]["date"]
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代Market Agent每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"]
+                / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": math.prod(
+                    1 + item for item in value["returns"]
+                )
+                - 1,
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    return {
+        "sample": {
+            "start": first_execution_date,
+            "end": last_execution_date,
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "minimum_reference_observations": minimum_reference,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "cost_interpretation": "entry_and_exit_outright_side",
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover_sides,
+            "positive_period_ratio": sum(value > 0 for value in pnl_points)
+            / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions)
+            / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": close_by_date[last_execution_date]
+            / close_by_date[first_execution_date]
+            - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations
+            / len(positions),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations
+            / len(positions),
+            "signal_contract_eligible_observations": signal_contract_eligible_observations,
+            "reference_ready_observations": reference_ready_observations,
+            "shock_threshold_observations": shock_threshold_observations,
+            "true_range_filter_observations": true_range_filter_observations,
+            "execution_contract_change_cash_observations": execution_contract_change_cash_observations,
+            "expiry_safety_cash_observations": expiry_safety_cash_observations,
+            "expiry_unsafe_exposure_observations": 0,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "round_trips": len(round_trip_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log)
+                / len(round_trip_log)
+                if round_trip_log
+                else None
+            ),
+            "average_holding_days": 1 if round_trip_log else None,
+        },
+        "intraday_integrity_evidence": {
+            "signal_information_cutoff": "prior_complete_day_session_ohlc",
+            "shock_return_method": "explicit_near_contract_close_divided_by_open_minus_one",
+            "true_range_method": "explicit_near_high_low_and_previous_same_contract_close",
+            "shock_reference_includes_current": False,
+            "atr_reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "execution_price_method": "same_explicit_near_contract_next_day_open_to_close",
+            "position_after_day_close": 0,
+            "overnight_exposure_observations": 0,
+            "held_contract_substitution_allowed": False,
+            "missing_held_contract_price_observations": 0,
+            "cost_interpretation": "two_outright_sides_per_active_day",
+            "calendar_uses_contract_last_appearance": False,
+            "product_spec_id": product_spec.get("product_spec_id"),
+            "product_spec_version": str(product_spec.get("version")),
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(strategy.get("data_reuse_policy")),
+        "state_log": state_log,
+        "period_log": period_log,
+        "trade_log": round_trip_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "本策略只持有下一個完整日盤open-to-close，日盤收盤後固定為現金",
+            "日線open與close不是保證可成交價格，Paper前仍須校正滑價與費用",
+            "價格衝擊與ATR參考分布都排除訊號當日與未來資料",
+            "既有歷史已被研究團隊看過，本結果只能作探索或前瞻所需證據",
+        ],
+    }
+
+
+def evaluate_directional_carry_signal(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    as_of: date,
+) -> dict[str, Any]:
+    """以截至 as_of 的資料重建狀態，只產生下一期目標部位，不計算未來報酬。"""
+    if strategy.get("strategy_id") != "tx-directional-carry":
+        raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 目前只支援 tx-directional-carry")
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "Directional Carry Signal 必須使用版本化 Regime")
+    validate_term_structure_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    lower_entry = float(config.get("lower_entry_percentile", -1))
+    upper_entry = float(config.get("upper_entry_percentile", -1))
+    lower_exit = float(config.get("lower_exit_percentile", -1))
+    upper_exit = float(config.get("upper_exit_percentile", -1))
+    minimum_volume_ratio = float(config.get("minimum_next_to_near_volume_ratio", -1))
+    maximum_volume_ratio = float(frozen.get("maximum_next_to_near_volume_ratio", 0))
+    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    max_holding_days = int(config.get("max_holding_days", 0))
+    comparison_warmup = int(config.get("comparison_warmup", minimum_reference + 1))
+    parameters = {
+        "reference_observations": reference_observations,
+        "lower_entry_percentile": lower_entry,
+        "upper_entry_percentile": upper_entry,
+        "lower_exit_percentile": lower_exit,
+        "upper_exit_percentile": upper_exit,
+        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+        "max_holding_days": max_holding_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_volume_ratio <= 0
+        or maximum_volume_ratio <= minimum_volume_ratio
+        or minimum_expiry_days < 1
+        or max_holding_days <= 0
+        or comparison_warmup <= 0
+    ):
+        raise CliError(2, "config_invalid", "Directional Carry Signal 參數無效")
+    validate_term_structure_constraints(
+        lower_entry=lower_entry,
+        upper_entry=upper_entry,
+        lower_exit=lower_exit,
+        upper_exit=upper_exit,
+    )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) < comparison_warmup:
+        raise CliError(4, "insufficient_history", "Signal Runtime 歷史資料不足")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    for observation in curve_series:
+        if observation["date"] not in regime_by_date:
+            raise CliError(4, "regime_alignment_failed", "曲線與 Regime 價格日期無法對齊")
+
+    def curve_is_eligible(observation: dict[str, Any]) -> bool:
+        ratio = observation.get("volume_ratio")
+        expiry_safe = bool(
+            observation.get("verified_last_trading_day") is not None
+            and observation.get("trading_days_to_last_trading_day") is not None
+            and int(observation["trading_days_to_last_trading_day"])
+            > minimum_expiry_days
+        )
+        return bool(
+            observation.get("complete")
+            and observation.get("near_open_interest") is not None
+            and observation.get("next_open_interest") is not None
+            and ratio is not None
+            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
+            and expiry_safe
+        )
+
+    rolling_boundaries: list[dict[str, float | int | None]] = []
+    qualified_slopes: list[float] = []
+    for observation in curve_series:
+        reference = qualified_slopes[-reference_observations:]
+        if len(reference) >= minimum_reference:
+            boundaries: dict[str, float | int | None] = {
+                "reference_count": len(reference),
+                "lower_entry": percentile(reference, lower_entry),
+                "upper_entry": percentile(reference, upper_entry),
+                "lower_exit": percentile(reference, lower_exit),
+                "upper_exit": percentile(reference, upper_exit),
+            }
+        else:
+            boundaries = {
+                "reference_count": len(reference),
+                "lower_entry": None,
+                "upper_entry": None,
+                "lower_exit": None,
+                "upper_exit": None,
+            }
+        rolling_boundaries.append(boundaries)
+        if curve_is_eligible(observation):
+            qualified_slopes.append(float(observation["monthly_slope"]))
+
+    matching = [
+        index
+        for index, observation in enumerate(curve_series)
+        if parse_day(observation["date"], "資料日期") == as_of
+    ]
+    if not matching:
+        raise CliError(4, "signal_date_unavailable", "指定 as-of 沒有完整 TX 日盤資料")
+    as_of_index = matching[0]
+    if as_of_index < comparison_warmup - 1:
+        raise CliError(4, "insufficient_history", "指定 as-of 的暖機資料不足")
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", curve_series[comparison_warmup - 1]["date"]),
+        "評估開始日期",
+    )
+    start_index = next(
+        (
+            index
+            for index in range(comparison_warmup - 1, as_of_index + 1)
+            if parse_day(curve_series[index]["date"], "資料日期") >= evaluation_start
+        ),
+        None,
+    )
+    if start_index is None:
+        raise CliError(4, "signal_period_empty", "as-of 尚未到固定策略評估起始日")
+
+    previous_position = 0
+    holding_periods = 0
+    held_pair: tuple[str, str] | None = None
+    last_selected_pair: tuple[str, str] | None = None
+    final_record: dict[str, Any] | None = None
+    for index in range(start_index, as_of_index + 1):
+        observation = curve_series[index]
+        boundaries = rolling_boundaries[index]
+        tag = regime_by_date[observation["date"]]
+        current_pair = tuple(observation["pair"]) if observation.get("pair") else None
+        pair_changed = last_selected_pair is not None and current_pair != last_selected_pair
+        expiry_safe = bool(
+            observation.get("verified_last_trading_day") is not None
+            and observation.get("trading_days_to_last_trading_day") is not None
+            and int(observation["trading_days_to_last_trading_day"]) > minimum_expiry_days
+        )
+        curve_eligible = curve_is_eligible(observation)
+        regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=True,
+        )
+        if previous_position and held_pair is not None:
+            if observation["settlement_by_contract"].get(held_pair[0]) is None:
+                raise CliError(
+                    4,
+                    "held_contract_price_missing",
+                    "Signal Runtime 持有的明確 near 契約缺少有效結算價",
+                    {
+                        "valuation_date": observation["date"],
+                        "held_contract": held_pair[0],
+                        "available_settlement_contracts": sorted(
+                            observation["settlement_by_contract"]
+                        ),
+                    },
+                )
+        position, reason = term_structure_transition(
+            previous_position,
+            holding_periods,
+            slope=observation.get("monthly_slope"),
+            lower_entry_boundary=boundaries["lower_entry"],
+            upper_entry_boundary=boundaries["upper_entry"],
+            lower_exit_boundary=boundaries["lower_exit"],
+            upper_exit_boundary=boundaries["upper_exit"],
+            curve_eligible=curve_eligible,
+            regime_applicable=regime_applicable,
+            pair_changed=pair_changed,
+            max_holding_days=max_holding_days,
+            expiry_safe=expiry_safe,
+        )
+        if abs(position - previous_position) > 1:
+            raise CliError(7, "same_period_reversal", "Signal Runtime 不允許同期間反手")
+        active_pair = held_pair if previous_position else current_pair
+        if position and active_pair is None:
+            raise CliError(7, "trade_state_invalid", "Signal Runtime 建立部位時缺少相鄰月份")
+        if previous_position == 0 and position != 0:
+            held_pair = active_pair
+        elif previous_position != 0 and position == 0:
+            held_pair = None
+        if position == 0:
+            holding_periods = 0
+        elif previous_position == position:
+            holding_periods += 1
+        else:
+            holding_periods = 1
+        action = (
+            "cash"
+            if previous_position == 0 and position == 0
+            else "open_long"
+            if previous_position == 0 and position == 1
+            else "open_short"
+            if previous_position == 0 and position == -1
+            else "hold_long"
+            if previous_position == position == 1
+            else "hold_short"
+            if previous_position == position == -1
+            else "exit"
+        )
+        final_record = {
+            "as_of": observation["date"],
+            "effective_session": "next_complete_day_session",
+            "raw_signal": "long" if position == 1 else "short" if position == -1 else "flat",
+            "action": action,
+            "from_position": previous_position,
+            "target_position": position,
+            "target_contract": held_pair[0] if position and held_pair else None,
+            "near_contract": observation.get("near_contract"),
+            "next_contract": observation.get("next_contract"),
+            "monthly_slope": observation.get("monthly_slope"),
+            "volume_ratio": observation.get("volume_ratio"),
+            "reference_count": boundaries["reference_count"],
+            "lower_entry_boundary": boundaries["lower_entry"],
+            "upper_entry_boundary": boundaries["upper_entry"],
+            "lower_exit_boundary": boundaries["lower_exit"],
+            "upper_exit_boundary": boundaries["upper_exit"],
+            "curve_eligible": curve_eligible,
+            "expiry_safe": expiry_safe,
+            "expiry_calendar_status": observation.get("expiry_calendar_status"),
+            "verified_last_trading_day": observation.get("verified_last_trading_day"),
+            "trading_days_to_last_trading_day": observation.get(
+                "trading_days_to_last_trading_day"
+            ),
+            "regime_direction_evidence": tag["direction"],
+            "regime_volatility_evidence": tag["volatility"],
+            "regime_applicable_evidence": regime_applicable,
+            "decision_reason": reason,
+            "holding_periods_after_signal": holding_periods,
+        }
+        previous_position = position
+        last_selected_pair = current_pair
+    assert final_record is not None
+    return final_record
+
+
+def evaluate_prior_day_intraday_signal(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    as_of: date,
+) -> dict[str, Any]:
+    """只用 as_of 已完成日盤，產生下一完整日盤 open-to-close 原始方向。"""
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "日內Signal必須使用版本化Regime")
+    validate_prior_day_intraday_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    lower_entry = float(config.get("lower_entry_percentile", -1))
+    upper_entry = float(config.get("upper_entry_percentile", -1))
+    minimum_volume_ratio = float(
+        config.get("minimum_next_to_near_volume_ratio", -1)
+    )
+    maximum_volume_ratio = float(
+        frozen.get("maximum_next_to_near_volume_ratio", 0)
+    )
+    minimum_expiry_days = int(
+        config.get("minimum_trading_days_to_expiry", 0)
+    )
+    parameters = {
+        "reference_observations": reference_observations,
+        "lower_entry_percentile": lower_entry,
+        "upper_entry_percentile": upper_entry,
+        "minimum_next_to_near_volume_ratio": minimum_volume_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_volume_ratio <= 0
+        or maximum_volume_ratio <= minimum_volume_ratio
+        or minimum_expiry_days < 1
+    ):
+        raise CliError(2, "config_invalid", "Prior-Day Carry Intraday Signal參數無效")
+    validate_prior_day_intraday_constraints(
+        lower_entry=lower_entry,
+        upper_entry=upper_entry,
+    )
+    validate_parameter_space(strategy, parameters)
+    regime_by_date = {
+        item["date"]: item for item in tag_regimes(regime_price_series, regime_spec)
+    }
+    matching = [
+        index
+        for index, observation in enumerate(curve_series)
+        if parse_day(observation["date"], "資料日期") == as_of
+    ]
+    if not matching:
+        raise CliError(4, "signal_date_unavailable", "指定as-of沒有完整日盤資料")
+    as_of_index = matching[0]
+    observation = curve_series[as_of_index]
+    tag = regime_by_date.get(observation["date"])
+    if tag is None:
+        raise CliError(4, "regime_alignment_failed", "曲線與Regime價格日期無法對齊")
+
+    def eligible(item: dict[str, Any]) -> bool:
+        ratio = item.get("volume_ratio")
+        return bool(
+            item.get("complete")
+            and item.get("near_open_interest") is not None
+            and item.get("next_open_interest") is not None
+            and ratio is not None
+            and minimum_volume_ratio <= float(ratio) < maximum_volume_ratio
+            and item.get("verified_last_trading_day") is not None
+            and item.get("trading_days_to_last_trading_day") is not None
+            and int(item["trading_days_to_last_trading_day"]) > minimum_expiry_days
+        )
+
+    prior_slopes = [
+        float(item["monthly_slope"])
+        for item in curve_series[:as_of_index]
+        if eligible(item)
+    ][-reference_observations:]
+    boundaries_ready = len(prior_slopes) >= minimum_reference
+    lower_boundary = (
+        percentile(prior_slopes, lower_entry) if boundaries_ready else None
+    )
+    upper_boundary = (
+        percentile(prior_slopes, upper_entry) if boundaries_ready else None
+    )
+    curve_eligible = eligible(observation)
+    regime_applicable = term_structure_regime_applicable(
+        tag,
+        eligibility,
+        directional=True,
+    )
+    slope = observation.get("monthly_slope")
+    position = 0
+    reason = "cash"
+    if not curve_eligible:
+        reason = "signal_curve_ineligible_cash"
+    elif not regime_applicable:
+        reason = "regime_cash"
+    elif not boundaries_ready:
+        reason = "reference_warmup_cash"
+    elif slope is not None and float(slope) <= float(lower_boundary):
+        position = 1
+        reason = "intraday_long_next_session"
+    elif slope is not None and float(slope) >= float(upper_boundary):
+        position = -1
+        reason = "intraday_short_next_session"
+    return {
+        "as_of": observation["date"],
+        "effective_session": "next_complete_day_session_open_to_close",
+        "raw_signal": "long" if position == 1 else "short" if position == -1 else "flat",
+        "action": (
+            "open_at_next_day_session_then_force_close"
+            if position
+            else "cash"
+        ),
+        "target_position_during_session": position,
+        "target_position_after_session_close": 0,
+        "signal_near_contract": observation.get("near_contract"),
+        "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
+        "monthly_slope": slope,
+        "volume_ratio": observation.get("volume_ratio"),
+        "reference_count": len(prior_slopes),
+        "lower_entry_boundary": lower_boundary,
+        "upper_entry_boundary": upper_boundary,
+        "curve_eligible": curve_eligible,
+        "regime_direction_evidence": tag["direction"],
+        "regime_volatility_evidence": tag["volatility"],
+        "regime_applicable_evidence": regime_applicable,
+        "overnight_position_allowed": False,
+        "decision_reason": reason,
+    }
+
+
+def evaluate_price_shock_intraday_signal(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    as_of: date,
+) -> dict[str, Any]:
+    """只使用截至 as_of 的價格衝擊與前期參考分布，預覽次日日內方向。"""
+    if regime_spec is None:
+        raise CliError(4, "regime_spec_required", "Price-Shock Signal必須使用版本化Regime")
+    validate_price_shock_intraday_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    shock_percentile = float(config.get("shock_percentile", -1))
+    atr_lookback = int(config.get("atr_lookback", 0))
+    minimum_true_range_atr_ratio = float(
+        config.get("minimum_true_range_atr_ratio", 0)
+    )
+    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    parameters = {
+        "reference_observations": reference_observations,
+        "shock_percentile": shock_percentile,
+        "atr_lookback": atr_lookback,
+        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_expiry_days < 1
+    ):
+        raise CliError(2, "config_invalid", "Price-Shock Intraday Signal參數無效")
+    validate_price_shock_intraday_constraints(
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
+    )
+    validate_parameter_space(strategy, parameters)
+    regime_by_date = {
+        item["date"]: item for item in tag_regimes(regime_price_series, regime_spec)
+    }
+    matching = [
+        index
+        for index, observation in enumerate(curve_series)
+        if parse_day(observation["date"], "資料日期") == as_of
+    ]
+    if not matching:
+        raise CliError(4, "signal_date_unavailable", "指定as-of沒有完整日盤資料")
+    as_of_index = matching[0]
+    observation = curve_series[as_of_index]
+    tag = regime_by_date.get(observation["date"])
+    if tag is None:
+        raise CliError(4, "regime_alignment_failed", "價格衝擊與Regime日期無法對齊")
+    shock = build_price_shock_observations(
+        curve_series[: as_of_index + 1],
+        reference_observations=reference_observations,
+        minimum_reference_observations=minimum_reference,
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_expiry_days=minimum_expiry_days,
+    )[-1]
+    regime_applicable = term_structure_regime_applicable(
+        tag,
+        eligibility,
+        directional=True,
+    )
+    shock_triggered = bool(
+        shock.get("absolute_intraday_return") is not None
+        and shock.get("shock_boundary") is not None
+        and float(shock["absolute_intraday_return"])
+        >= float(shock["shock_boundary"])
+    )
+    range_filter_passed = bool(
+        shock.get("true_range_atr_ratio") is not None
+        and float(shock["true_range_atr_ratio"])
+        >= minimum_true_range_atr_ratio
+    )
+    position = 0
+    reason = "cash"
+    if not shock["signal_contract_eligible"]:
+        reason = "signal_contract_ineligible_cash"
+    elif not shock["ohlc_complete"]:
+        reason = "signal_ohlc_incomplete_cash"
+    elif not regime_applicable:
+        reason = "regime_cash"
+    elif not shock["reference_ready"]:
+        reason = "reference_warmup_cash"
+    elif not shock_triggered:
+        reason = "shock_below_threshold_cash"
+    elif not range_filter_passed:
+        reason = "true_range_filter_cash"
+    elif float(shock["intraday_return"]) > 0:
+        position = -1
+        reason = "positive_shock_intraday_short_next_session"
+    elif float(shock["intraday_return"]) < 0:
+        position = 1
+        reason = "negative_shock_intraday_long_next_session"
+    else:
+        reason = "zero_return_cash"
+    return {
+        "as_of": observation["date"],
+        "effective_session": "next_complete_day_session_open_to_close",
+        "raw_signal": "long" if position == 1 else "short" if position == -1 else "flat",
+        "action": (
+            "open_at_next_day_session_then_force_close"
+            if position
+            else "cash"
+        ),
+        "target_position_during_session": position,
+        "target_position_after_session_close": 0,
+        "signal_near_contract": shock.get("near_contract"),
+        "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
+        "intraday_return": shock.get("intraday_return"),
+        "absolute_intraday_return": shock.get("absolute_intraday_return"),
+        "true_range": shock.get("true_range"),
+        "previous_contract_close": shock.get("previous_contract_close"),
+        "shock_reference_count": shock.get("shock_reference_count"),
+        "shock_boundary": shock.get("shock_boundary"),
+        "atr_reference_count": shock.get("atr_reference_count"),
+        "prior_atr": shock.get("prior_atr"),
+        "true_range_atr_ratio": shock.get("true_range_atr_ratio"),
+        "signal_contract_eligible": shock["signal_contract_eligible"],
+        "reference_ready": shock["reference_ready"],
+        "shock_triggered": shock_triggered,
+        "true_range_filter_passed": range_filter_passed,
+        "regime_direction_evidence": tag["direction"],
+        "regime_volatility_evidence": tag["volatility"],
+        "regime_applicable_evidence": regime_applicable,
+        "overnight_position_allowed": False,
+        "future_execution_prices_read": False,
+        "decision_reason": reason,
+    }
+
+
+def command_health(_: argparse.Namespace):
+    return output(
+        "health",
+        data={
+            "ready": yaml is not None,
+            "engine_version": ENGINE_VERSION,
+            "supported_strategies": SUPPORTED_STRATEGIES,
+            "validation": True,
+            "validation_policy_versions": ["legacy-v1", "2.0.0"],
+            "regime_aware": True,
+            "armed_state_aware": True,
+            "ohlc_breakout_state_aware": True,
+            "calendar_spread_state_aware": True,
+            "product_expiry_calendar_aware": True,
+            "directional_carry_state_aware": True,
+            "prior_day_intraday_zero_overnight_aware": True,
+            "prior_day_price_shock_intraday_reversal_aware": True,
+            "multi_strategy_portfolio_compare": True,
+            "latest_signal_preview": True,
+        },
+    ), 0
+
+
+def command_signal(args: argparse.Namespace):
+    strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
+    engine_id = strategy_engine_id(strategy, args.strategy)
+    if engine_id not in (
+        "tx-directional-carry",
+        "tx-prior-day-carry-intraday",
+        "tx-prior-day-price-shock-intraday-reversal",
+    ):
+        raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
+    config, config_path, config_hash = load_yaml(args.config, "Signal Config")
+    regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
+    product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
+    validate_product_alignment(strategy, product_spec, args.data, config)
+    as_of = parse_day(args.as_of, "Signal as-of")
+    start = parse_day(config.get("start_date"), "開始日期")
+    configured_end = parse_day(config.get("end_date"), "結束日期")
+    if as_of < start or as_of > configured_end:
+        raise CliError(2, "signal_date_outside_config", "Signal as-of 不在固定 Config 期間內")
+    rows, data_evidence = load_market(args.data, start, as_of)
+    price_series = front_series(rows, config.get("session", "day"))
+    curve_series = term_structure_series(rows, config.get("session", "day"))
+    if product_spec is None:
+        raise CliError(4, "product_spec_required", "Carry／日內 Signal 必須使用版本化 Product Spec")
+    apply_contract_expiry_calendar(curve_series, product_spec)
+    official_calendar, calendar_path, calendar_hash = load_official_market_calendar(
+        as_of.year
+    )
+    apply_official_future_expiry_calendar(curve_series, official_calendar)
+    if engine_id == "tx-prior-day-carry-intraday":
+        signal = evaluate_prior_day_intraday_signal(
+            curve_series,
+            price_series,
+            config,
+            strategy,
+            regime_spec,
+            as_of,
+        )
+    elif engine_id == "tx-prior-day-price-shock-intraday-reversal":
+        signal = evaluate_price_shock_intraday_signal(
+            curve_series,
+            price_series,
+            config,
+            strategy,
+            regime_spec,
+            as_of,
+        )
+    else:
+        signal = evaluate_directional_carry_signal(
+            curve_series,
+            price_series,
+            config,
+            strategy,
+            regime_spec,
+            as_of,
+        )
+    evidence = [
+        {"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash},
+        {"type": "config", "path": str(config_path), "sha256": config_hash},
+        {
+            "type": "regime_spec",
+            "path": str(regime_path),
+            "sha256": regime_hash,
+        },
+        {
+            "type": "product_spec",
+            "path": str(product_spec_path),
+            "sha256": product_spec_hash,
+        },
+        {
+            "type": "official_market_calendar",
+            "path": str(calendar_path),
+            "sha256": calendar_hash,
+        },
+        *data_evidence,
+    ]
+    return output(
+        "signal",
+        data={
+            "engine_version": ENGINE_VERSION,
+            "engine_id": engine_id,
+            "strategy_id": args.strategy,
+            "strategy_version": args.version,
+            "data_product": args.data.upper(),
+            "signal": signal,
+            "portfolio_decision": False,
+            "risk_approved": False,
+            "execution_authorized": False,
+            "lifecycle_effect": "none",
+        },
+        evidence=evidence,
+        warnings=[
+            "Regime 欄位是歷史 trailing-only 證據，不取代 Market Agent 的當日最終 Regime",
+            "本命令只產生凍結規則的原始訊號，不選策略、不配置資金、不下單",
+            "未來到期日使用 TAIFEX 年度官方開休市表；臨時停市仍須由每日公告監控",
+        ],
+    ), 0
+
+
+def command_run(args: argparse.Namespace):
+    strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
+    engine_id = strategy_engine_id(strategy, args.strategy)
+    if engine_id not in SUPPORTED_STRATEGIES:
+        raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
+    config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
+    regime_spec, regime_path, regime_hash = load_regime_spec(strategy)
+    product_spec, product_spec_path, product_spec_hash = load_product_spec(strategy)
+    validate_product_alignment(strategy, product_spec, args.data, config)
+    start = parse_day(config.get("start_date"), "開始日期")
+    end = parse_day(config.get("end_date"), "結束日期")
+    rows, data_evidence = load_market(args.data, start, end)
+    series = front_series(rows, config.get("session", "day"))
+    data_hash = hashlib.sha256(
+        "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
+    ).hexdigest()
+    run_id = "bt-" + hashlib.sha256(
+        "|".join(
+            [
+                ENGINE_VERSION,
+                strategy_hash,
+                config_hash,
+                data_hash,
+                regime_hash or "no-regime",
+                product_spec_hash or "no-product-spec",
+            ]
+        ).encode("utf-8")
+        ).hexdigest()[:20]
+    artifact_evidence = [
+        {"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash},
+        {"type": "config", "path": str(config_path), "sha256": config_hash},
+        *(
+            [{"type": "regime_spec", "path": str(regime_path), "sha256": regime_hash}]
+            if regime_path is not None
+            else []
+        ),
+        *(
+            [
+                {
+                    "type": "product_spec",
+                    "path": str(product_spec_path),
+                    "sha256": product_spec_hash,
+                }
+            ]
+            if product_spec_path is not None
+            else []
+        ),
+        *data_evidence,
+    ]
+    try:
+        if engine_id == "tx-trend-following":
+            result = run_trend(series, config, strategy, regime_spec)
+        elif engine_id == "tx-sideway-mean-reversion":
+            result = run_mean_reversion(series, config, strategy, regime_spec)
+        elif engine_id == "tx-sideway-confirmed-reversion":
+            result = run_confirmed_reversion(series, config, strategy, regime_spec)
+        elif engine_id == "tx-high-volatility-breakout":
+            result = run_high_volatility_breakout(series, config, strategy, regime_spec)
+        else:
+            curve_series = term_structure_series(rows, config.get("session", "day"))
+            if product_spec is not None:
+                apply_contract_expiry_calendar(curve_series, product_spec)
+            if engine_id == "tx-prior-day-carry-intraday":
+                result = run_prior_day_carry_intraday(
+                    curve_series,
+                    series,
+                    config,
+                    strategy,
+                    regime_spec,
+                    product_spec,
+                )
+            elif engine_id == "tx-prior-day-price-shock-intraday-reversal":
+                result = run_price_shock_intraday_reversal(
+                    curve_series,
+                    series,
+                    config,
+                    strategy,
+                    regime_spec,
+                    product_spec,
+                )
+            else:
+                result = run_term_structure_carry(
+                    curve_series,
+                    series,
+                    config,
+                    strategy,
+                    regime_spec,
+                    product_spec,
+                )
+    except CliError as exc:
+        if exc.error_code not in STRATEGY_INTEGRITY_FAILURE_CODES:
+            raise
+        failed_artifact = {
+            "schema_version": "1",
+            "run_id": run_id,
+            "created_at": now(),
+            "engine_version": ENGINE_VERSION,
+            "execution_status": "failed",
+            "strategy_id": args.strategy,
+            "strategy_version": args.version,
+            "engine_id": engine_id,
+            "strategy_stage": strategy.get("stage"),
+            "data_product": args.data.upper(),
+            "data_method": (
+                "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
+                if engine_id == "tx-prior-day-carry-intraday"
+                else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
+                if engine_id == "tx-prior-day-price-shock-intraday-reversal"
+                else
+                (
+                    "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"
+                    if engine_id == "tx-directional-carry"
+                    else "day_session_adjacent_month_calendar_spread_settlement"
+                )
+                if engine_id
+                in ("tx-term-structure-carry", "tx-directional-carry")
+                else "day_session_daily_max_volume_outright_contract"
+            ),
+            "regime_method": (
+                "versioned_historical_trailing_only"
+                if regime_spec is not None
+                else "legacy_always_on"
+            ),
+            "regime_spec_id": (
+                regime_spec.get("regime_spec_id") if regime_spec is not None else None
+            ),
+            "regime_spec_version": (
+                str(regime_spec.get("version")) if regime_spec is not None else None
+            ),
+            "product_spec_id": (
+                product_spec.get("product_spec_id")
+                if product_spec is not None
+                else None
+            ),
+            "product_spec_version": (
+                str(product_spec.get("version"))
+                if product_spec is not None
+                else None
+            ),
+            "product_spec_sha256": product_spec_hash,
+            "config": json_safe(config),
+            "result": None,
+            "integrity_failure": {
+                "code": exc.error_code,
+                "message": exc.message,
+                "details": json_safe(exc.details),
+            },
+            "evidence": artifact_evidence,
+            "lifecycle_effect": "none",
+        }
+        RUN_ROOT.mkdir(parents=True, exist_ok=True)
+        failed_path = RUN_ROOT / f"{run_id}.json"
+        if failed_path.exists():
+            existing = json.loads(failed_path.read_text(encoding="utf-8"))
+            failed_artifact["created_at"] = existing.get("created_at")
+            if {
+                key: value
+                for key, value in existing.items()
+                if key != "created_at"
+            } != {
+                key: value
+                for key, value in failed_artifact.items()
+                if key != "created_at"
+            }:
+                raise CliError(7, "run_conflict", "既有 Backtest Run 不可覆寫")
+        else:
+            failed_path.write_text(
+                json.dumps(
+                    failed_artifact,
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        return (
+            output(
+                "run",
+                status="failed",
+                data={
+                    "run_id": run_id,
+                    "artifact": str(failed_path),
+                    "sha256": file_hash(failed_path),
+                    "execution_status": "failed",
+                    "integrity_failure": failed_artifact["integrity_failure"],
+                    "metrics": None,
+                    "strategy_stage_unchanged": True,
+                },
+                evidence=artifact_evidence,
+                error=failed_artifact["integrity_failure"],
+            ),
+            exc.exit_code,
+        )
+    artifact = {
+        "schema_version": "1",
+        "run_id": run_id,
+        "created_at": now(),
+        "engine_version": ENGINE_VERSION,
+        "execution_status": "completed",
+        "strategy_id": args.strategy,
+        "strategy_version": args.version,
+        "engine_id": engine_id,
+        "strategy_stage": strategy.get("stage"),
+        "data_product": args.data.upper(),
+        "data_method": (
+            "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
+            if engine_id == "tx-prior-day-carry-intraday"
+            else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
+            if engine_id == "tx-prior-day-price-shock-intraday-reversal"
+            else
+            (
+                "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"
+                if engine_id == "tx-directional-carry"
+                else "day_session_adjacent_month_calendar_spread_settlement"
+            )
+            if engine_id in ("tx-term-structure-carry", "tx-directional-carry")
+            else "day_session_daily_max_volume_outright_contract"
+        ),
+        "regime_method": (
+            "versioned_historical_trailing_only"
+            if regime_spec is not None
+            else "legacy_always_on"
+        ),
+        "product_spec_id": (
+            product_spec.get("product_spec_id")
+            if product_spec is not None
+            else None
+        ),
+        "product_spec_version": (
+            str(product_spec.get("version"))
+            if product_spec is not None
+            else None
+        ),
+        "product_spec_sha256": product_spec_hash,
+        "config": json_safe(config),
+        "result": result,
+        "evidence": artifact_evidence,
+        "lifecycle_effect": "none",
+    }
+    RUN_ROOT.mkdir(parents=True, exist_ok=True)
+    path = RUN_ROOT / f"{run_id}.json"
+    if path.exists():
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        artifact["created_at"] = existing.get("created_at")
+        if {k: v for k, v in existing.items() if k != "created_at"} != {
+            k: v for k, v in artifact.items() if k != "created_at"
+        }:
+            raise CliError(7, "run_conflict", "既有 Backtest Run 不可覆寫")
+    else:
+        path.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    return output(
+        "run",
+        data={
+            "run_id": run_id,
+            "artifact": str(path),
+            "sha256": file_hash(path),
+            "metrics": result["metrics"],
+            "warnings": result["warnings"],
+            "strategy_stage_unchanged": True,
+        },
+        evidence=artifact["evidence"],
+        warnings=result["warnings"],
+    ), 0
+
+
+def load_run(run_id: str):
+    path = RUN_ROOT / f"{run_id}.json"
+    if not path.is_file():
+        raise CliError(2, "run_not_found", "找不到 Backtest Run")
+    return json.loads(path.read_text(encoding="utf-8")), path
+
+
+def command_result(args: argparse.Namespace):
+    value, path = load_run(args.run)
+    return output(
+        "result",
+        data=value,
+        evidence=[{"type": "backtest_run", "path": str(path), "sha256": file_hash(path)}],
+    ), 0
+
+
+def command_compare(args: argparse.Namespace):
+    ids = [value.strip() for value in args.runs.split(",") if value.strip()]
+    if len(ids) < 2:
+        raise CliError(2, "runs_invalid", "compare 至少需要兩個 Run")
+    rows = []
+    evidence = []
+    for run_id in ids:
+        value, path = load_run(run_id)
+        rows.append({"run_id": run_id, **value["result"]["metrics"]})
+        evidence.append({"type": "backtest_run", "path": str(path), "sha256": file_hash(path)})
+    return output("compare", data={"runs": rows}, evidence=evidence), 0
+
+
+def find_run_for_config(
+    config_value: str,
+    strategy_id: str,
+    strategy_version: str,
+) -> tuple[dict[str, Any], Path]:
+    config_path = (ROOT / config_value).resolve()
+    digest = file_hash(config_path)
+    for path in RUN_ROOT.glob("bt-*.json"):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            value.get("strategy_id") == strategy_id
+            and value.get("strategy_version") == strategy_version
+            and any(
+            item.get("type") == "config" and item.get("sha256") == digest
+            for item in value.get("evidence", [])
+            )
+        ):
+            return value, path
+    raise CliError(4, "validation_evidence_missing", f"缺少驗證 Run：{config_value}")
+
+
+def evaluate_validation_v1(
+    evidence_runs: dict[str, list[dict[str, Any]]],
+    plan: dict[str, Any],
+) -> tuple[list[dict[str, Any]], str]:
+    core = plan["core_thresholds"]
+    proof = plan["evidence_thresholds"]
+    checks = []
+    for run in evidence_runs["walk_forward"]:
+        metrics = run["result"]["metrics"]
+        checks.extend(
+            [
+                {"rule": "positive_return", "run_id": run["run_id"], "passed": metrics["total_return_price_normalized"] > core["minimum_total_return"]},
+                {"rule": "minimum_sharpe", "run_id": run["run_id"], "passed": metrics["sharpe_zero_rate"] is not None and metrics["sharpe_zero_rate"] >= core["minimum_sharpe"]},
+                {"rule": "maximum_drawdown", "run_id": run["run_id"], "passed": metrics["max_drawdown"] >= core["maximum_drawdown"]},
+                {"rule": "minimum_signal_changes", "run_id": run["run_id"], "passed": metrics["signal_changes"] >= proof["minimum_signal_changes_per_window"]},
+            ]
+        )
+        regime_thresholds = plan.get("regime_thresholds")
+        if regime_thresholds:
+            checks.extend(
+                [
+                    {
+                        "rule": "forbidden_regime_zero_exposure",
+                        "run_id": run["run_id"],
+                        "actual": metrics.get("forbidden_regime_exposure_ratio"),
+                        "limit": regime_thresholds["maximum_forbidden_regime_exposure_ratio"],
+                        "passed": metrics.get("forbidden_regime_exposure_ratio") is not None
+                        and metrics["forbidden_regime_exposure_ratio"]
+                        <= regime_thresholds["maximum_forbidden_regime_exposure_ratio"],
+                    },
+                    {
+                        "rule": "uncertain_regime_zero_exposure",
+                        "run_id": run["run_id"],
+                        "actual": metrics.get("uncertain_regime_exposure_ratio"),
+                        "limit": regime_thresholds["maximum_uncertain_regime_exposure_ratio"],
+                        "passed": metrics.get("uncertain_regime_exposure_ratio") is not None
+                        and metrics["uncertain_regime_exposure_ratio"]
+                        <= regime_thresholds["maximum_uncertain_regime_exposure_ratio"],
+                    },
+                    {
+                        "rule": "minimum_applicable_regime_observations",
+                        "run_id": run["run_id"],
+                        "actual": metrics.get("applicable_regime_observations"),
+                        "limit": regime_thresholds["minimum_applicable_regime_observations"],
+                        "passed": metrics.get("applicable_regime_observations") is not None
+                        and metrics["applicable_regime_observations"]
+                        >= regime_thresholds["minimum_applicable_regime_observations"],
+                    },
+                ]
+            )
+    positive_variants = sum(
+        run["result"]["metrics"]["total_return_price_normalized"] > 0
+        for run in evidence_runs["parameter_stability"]
+    )
+    checks.append(
+        {
+            "rule": "parameter_stability",
+            "actual": positive_variants,
+            "limit": proof["minimum_positive_parameter_variants"],
+            "passed": positive_variants >= proof["minimum_positive_parameter_variants"],
+        }
+    )
+    highest_cost = max(
+        evidence_runs["cost_stress"],
+        key=lambda run: float(run["config"]["cost_points_per_side"]),
+    )
+    checks.append(
+        {
+            "rule": "highest_cost_positive",
+            "run_id": highest_cost["run_id"],
+            "passed": highest_cost["result"]["metrics"]["total_return_price_normalized"] > 0,
+        }
+    )
+    core_failed = any(
+        not item["passed"]
+        for item in checks
+        if item["rule"] in ("positive_return", "minimum_sharpe", "maximum_drawdown")
+    )
+    evidence_failed = any(not item["passed"] for item in checks)
+    decision = "rejected" if core_failed else ("needs_revision" if evidence_failed else "validated_candidate")
+    return checks, decision
+
+
+def maximum_consecutive_negative_window(runs: list[dict[str, Any]]) -> int:
+    maximum = 0
+    current = 0
+    for run in runs:
+        value = run["result"]["metrics"]["total_return_price_normalized"]
+        current = current + 1 if value <= 0 else 0
+        maximum = max(maximum, current)
+    return maximum
+
+
+def find_cost_run(
+    runs: list[dict[str, Any]],
+    target_cost: float,
+) -> dict[str, Any]:
+    for run in runs:
+        if math.isclose(
+            float(run["config"]["cost_points_per_side"]),
+            target_cost,
+            rel_tol=0,
+            abs_tol=1e-9,
+        ):
+            return run
+    raise CliError(4, "validation_evidence_missing", f"缺少成本 {target_cost:g} 點的驗證 Run")
+
+
+def evaluate_validation_v2(
+    baseline: dict[str, Any],
+    evidence_runs: dict[str, list[dict[str, Any]]],
+    plan: dict[str, Any],
+) -> tuple[list[dict[str, Any]], str]:
+    required_groups = ("walk_forward", "parameter_stability", "cost_stress")
+    if any(not evidence_runs.get(group) for group in required_groups):
+        raise CliError(4, "validation_evidence_missing", "Validation Policy 2.0 證據群組不完整")
+    policy = plan.get("validation_policy", {})
+    role = policy.get("strategy_role")
+    if role == "hedge":
+        raise CliError(3, "portfolio_validation_unavailable", "Hedge 策略需要 Portfolio 邊際風險驗證")
+    if role not in ("return_seeking", "regime_specialist"):
+        raise CliError(2, "strategy_role_invalid", "Validation Policy 2.0 的策略角色無效")
+
+    aggregate = plan["aggregate_thresholds"]
+    walk_thresholds = plan["walk_forward_thresholds"]
+    parameter_thresholds = plan["parameter_stability_thresholds"]
+    cost_thresholds = plan["cost_resilience_thresholds"]
+    regime_thresholds = plan["regime_thresholds"]
+    baseline_metrics = baseline["result"]["metrics"]
+    walk_runs = evidence_runs["walk_forward"]
+    checks: list[dict[str, Any]] = [
+        {
+            "rule": "aggregate_positive_return",
+            "gate": "aggregate_edge",
+            "failure_effect": "rejected",
+            "actual": baseline_metrics.get("total_return_price_normalized"),
+            "limit": aggregate["minimum_total_return"],
+            "passed": baseline_metrics.get("total_return_price_normalized") is not None
+            and baseline_metrics["total_return_price_normalized"]
+            > aggregate["minimum_total_return"],
+        },
+        {
+            "rule": "aggregate_minimum_sharpe",
+            "gate": "aggregate_edge",
+            "failure_effect": "rejected",
+            "actual": baseline_metrics.get("sharpe_zero_rate"),
+            "limit": aggregate["minimum_sharpe"],
+            "passed": baseline_metrics.get("sharpe_zero_rate") is not None
+            and baseline_metrics["sharpe_zero_rate"] >= aggregate["minimum_sharpe"],
+        },
+        {
+            "rule": "aggregate_maximum_drawdown",
+            "gate": "aggregate_edge",
+            "failure_effect": "rejected",
+            "actual": baseline_metrics.get("max_drawdown"),
+            "limit": aggregate["maximum_drawdown"],
+            "passed": baseline_metrics.get("max_drawdown") is not None
+            and baseline_metrics["max_drawdown"] >= aggregate["maximum_drawdown"],
+        },
+    ]
+    for metric_name in plan.get("required_metrics", []):
+        checks.append(
+            {
+                "rule": f"required_metric_{metric_name}",
+                "gate": "evidence_completeness",
+                "failure_effect": "rejected",
+                "actual": baseline_metrics.get(metric_name),
+                "limit": "not_null",
+                "passed": baseline_metrics.get(metric_name) is not None,
+            }
+        )
+    expiry_thresholds = plan.get("expiry_safety_thresholds")
+    if expiry_thresholds is not None:
+        expiry_runs = [baseline, *walk_runs]
+        for run in expiry_runs:
+            metrics = run["result"]["metrics"]
+            checks.append(
+                {
+                    "rule": "expiry_unsafe_zero_exposure",
+                    "gate": "integrity",
+                    "failure_effect": "rejected",
+                    "run_id": run["run_id"],
+                    "actual": metrics.get("expiry_unsafe_exposure_observations"),
+                    "limit": expiry_thresholds[
+                        "maximum_expiry_unsafe_exposure_observations"
+                    ],
+                    "passed": metrics.get(
+                        "expiry_unsafe_exposure_observations"
+                    )
+                    is not None
+                    and metrics["expiry_unsafe_exposure_observations"]
+                    <= expiry_thresholds[
+                        "maximum_expiry_unsafe_exposure_observations"
+                    ],
+                }
+            )
+
+    activity_metric = walk_thresholds["activity_metric"]
+    for run in walk_runs:
+        metrics = run["result"]["metrics"]
+        checks.extend(
+            [
+                {
+                    "rule": "forbidden_regime_zero_exposure",
+                    "gate": "integrity",
+                    "failure_effect": "rejected",
+                    "run_id": run["run_id"],
+                    "actual": metrics.get("forbidden_regime_exposure_ratio"),
+                    "limit": regime_thresholds["maximum_forbidden_regime_exposure_ratio"],
+                    "passed": metrics.get("forbidden_regime_exposure_ratio") is not None
+                    and metrics["forbidden_regime_exposure_ratio"]
+                    <= regime_thresholds["maximum_forbidden_regime_exposure_ratio"],
+                },
+                {
+                    "rule": "uncertain_regime_zero_exposure",
+                    "gate": "integrity",
+                    "failure_effect": "rejected",
+                    "run_id": run["run_id"],
+                    "actual": metrics.get("uncertain_regime_exposure_ratio"),
+                    "limit": regime_thresholds["maximum_uncertain_regime_exposure_ratio"],
+                    "passed": metrics.get("uncertain_regime_exposure_ratio") is not None
+                    and metrics["uncertain_regime_exposure_ratio"]
+                    <= regime_thresholds["maximum_uncertain_regime_exposure_ratio"],
+                },
+                {
+                    "rule": "minimum_applicable_regime_observations",
+                    "gate": "walk_forward",
+                    "failure_effect": "needs_revision",
+                    "run_id": run["run_id"],
+                    "actual": metrics.get("applicable_regime_observations"),
+                    "limit": regime_thresholds["minimum_applicable_regime_observations"],
+                    "passed": metrics.get("applicable_regime_observations") is not None
+                    and metrics["applicable_regime_observations"]
+                    >= regime_thresholds["minimum_applicable_regime_observations"],
+                },
+                {
+                    "rule": "minimum_window_activity",
+                    "gate": "walk_forward",
+                    "failure_effect": "needs_revision",
+                    "run_id": run["run_id"],
+                    "metric": activity_metric,
+                    "actual": metrics.get(activity_metric),
+                    "limit": walk_thresholds["minimum_activity_per_window"],
+                    "passed": metrics.get(activity_metric) is not None
+                    and metrics[activity_metric] >= walk_thresholds["minimum_activity_per_window"],
+                },
+            ]
+        )
+
+    positive_windows = sum(
+        run["result"]["metrics"]["total_return_price_normalized"] > 0
+        for run in walk_runs
+    )
+    total_walk_activity = sum(
+        run["result"]["metrics"].get(activity_metric, 0) for run in walk_runs
+    )
+    positive_window_ratio = positive_windows / len(walk_runs)
+    consecutive_negative = maximum_consecutive_negative_window(walk_runs)
+    worst_window_drawdown = min(
+        run["result"]["metrics"]["max_drawdown"] for run in walk_runs
+    )
+    checks.extend(
+        [
+            *(
+                [
+                    {
+                        "rule": "minimum_total_walk_forward_activity",
+                        "gate": "walk_forward",
+                        "failure_effect": "needs_revision",
+                        "metric": activity_metric,
+                        "actual": total_walk_activity,
+                        "limit": walk_thresholds[
+                            "minimum_total_activity_across_windows"
+                        ],
+                        "passed": total_walk_activity
+                        >= walk_thresholds[
+                            "minimum_total_activity_across_windows"
+                        ],
+                    }
+                ]
+                if "minimum_total_activity_across_windows" in walk_thresholds
+                else []
+            ),
+            {
+                "rule": "minimum_positive_window_ratio",
+                "gate": "walk_forward",
+                "failure_effect": "needs_revision",
+                "actual": positive_window_ratio,
+                "limit": walk_thresholds["minimum_positive_window_ratio"],
+                "passed": positive_window_ratio
+                >= walk_thresholds["minimum_positive_window_ratio"],
+            },
+            {
+                "rule": "maximum_consecutive_negative_windows",
+                "gate": "walk_forward",
+                "failure_effect": "needs_revision",
+                "actual": consecutive_negative,
+                "limit": walk_thresholds["maximum_consecutive_negative_windows"],
+                "passed": consecutive_negative
+                <= walk_thresholds["maximum_consecutive_negative_windows"],
+            },
+            {
+                "rule": "maximum_window_drawdown",
+                "gate": "walk_forward",
+                "failure_effect": "needs_revision",
+                "actual": worst_window_drawdown,
+                "limit": walk_thresholds["maximum_window_drawdown"],
+                "passed": worst_window_drawdown
+                >= walk_thresholds["maximum_window_drawdown"],
+            },
+        ]
+    )
+
+    parameter_runs = evidence_runs["parameter_stability"]
+    positive_variants = sum(
+        run["result"]["metrics"]["total_return_price_normalized"] > 0
+        for run in parameter_runs
+    )
+    positive_variant_ratio = positive_variants / len(parameter_runs)
+    checks.append(
+        {
+            "rule": "minimum_positive_parameter_variant_ratio",
+            "gate": "parameter_stability",
+            "failure_effect": "needs_revision",
+            "actual": positive_variant_ratio,
+            "limit": parameter_thresholds["minimum_positive_variant_ratio"],
+            "passed": positive_variant_ratio
+            >= parameter_thresholds["minimum_positive_variant_ratio"],
+        }
+    )
+
+    cost_runs = evidence_runs["cost_stress"]
+    realistic_cost = float(cost_thresholds["realistic_cost_points_per_side"])
+    realistic_run = find_cost_run(cost_runs, realistic_cost)
+    realistic_positive = (
+        realistic_run["result"]["metrics"]["total_return_price_normalized"] > 0
+    )
+    checks.append(
+        {
+            "rule": "realistic_cost_positive",
+            "gate": "cost_resilience",
+            "failure_effect": "needs_revision",
+            "run_id": realistic_run["run_id"],
+            "actual": realistic_run["result"]["metrics"]["total_return_price_normalized"],
+            "limit": 0,
+            "passed": (
+                realistic_positive
+                if cost_thresholds["realistic_cost_must_remain_positive"]
+                else True
+            ),
+        }
+    )
+    extreme_cost = float(cost_thresholds["extreme_stress_cost_points_per_side"])
+    extreme_run = find_cost_run(cost_runs, extreme_cost)
+    extreme_positive = extreme_run["result"]["metrics"]["total_return_price_normalized"] > 0
+    checks.append(
+        {
+            "rule": "extreme_stress_cost_positive",
+            "gate": "cost_resilience",
+            "failure_effect": (
+                "needs_revision"
+                if cost_thresholds["extreme_stress_is_hard_gate"]
+                else "informational"
+            ),
+            "run_id": extreme_run["run_id"],
+            "actual": extreme_run["result"]["metrics"]["total_return_price_normalized"],
+            "limit": 0,
+            "passed": extreme_positive,
+        }
+    )
+
+    direction = plan.get("direction_evidence", {})
+    if direction.get("both_long_and_short_must_have_trades"):
+        for metric_name in ("long_round_trips", "short_round_trips"):
+            if f"minimum_{metric_name}" in direction:
+                continue
+            checks.append(
+                {
+                    "rule": f"minimum_{metric_name}",
+                    "gate": "walk_forward",
+                    "failure_effect": "needs_revision",
+                    "actual": baseline_metrics.get(metric_name),
+                    "limit": 1,
+                    "passed": baseline_metrics.get(metric_name) is not None
+                    and baseline_metrics[metric_name] >= 1,
+                }
+            )
+    for metric_name in ("long_round_trips", "short_round_trips"):
+        threshold_name = f"minimum_{metric_name}"
+        if threshold_name in direction:
+            checks.append(
+                {
+                    "rule": threshold_name,
+                    "gate": "walk_forward",
+                    "failure_effect": "needs_revision",
+                    "actual": baseline_metrics.get(metric_name),
+                    "limit": direction[threshold_name],
+                    "passed": baseline_metrics.get(metric_name) is not None
+                    and baseline_metrics[metric_name] >= direction[threshold_name],
+                }
+            )
+
+    rejected = any(
+        not item["passed"] and item["failure_effect"] == "rejected"
+        for item in checks
+    )
+    revision = any(
+        not item["passed"] and item["failure_effect"] == "needs_revision"
+        for item in checks
+    )
+    decision = "rejected" if rejected else ("needs_revision" if revision else "validated_candidate")
+    return checks, decision
+
+
+def command_validate(args: argparse.Namespace):
+    baseline, baseline_path = load_run(args.run)
+    plan, plan_path, plan_hash = load_yaml(args.plan, "Validation Plan")
+    if (
+        plan.get("strategy_id") != baseline.get("strategy_id")
+        or str(plan.get("strategy_version")) != str(baseline.get("strategy_version"))
+    ):
+        raise CliError(4, "validation_plan_mismatch", "Validation Plan 與基準 Run 的策略版本不一致")
+    if plan.get("product_spec_id") is not None and (
+        plan.get("product_spec_id") != baseline.get("product_spec_id")
+        or str(plan.get("product_spec_version"))
+        != str(baseline.get("product_spec_version"))
+        or not baseline.get("product_spec_sha256")
+    ):
+        raise CliError(
+            4,
+            "validation_plan_mismatch",
+            "Validation Plan 與基準 Run 的 Product Specification 不一致",
+        )
+    policy = plan.get("validation_policy")
+    if policy is None:
+        policy_record = {
+            "id": "legacy-validation-policy",
+            "version": "1",
+            "strategy_role": "legacy",
+        }
+    elif (
+        policy.get("id") == "strategy-validation-policy"
+        and str(policy.get("version")) == "2.0.0"
+    ):
+        policy_record = policy
+    else:
+        raise CliError(2, "validation_policy_unsupported", "不支援此 Validation Policy")
+
+    if baseline.get("execution_status") == "failed":
+        failure = baseline.get("integrity_failure")
+        if not isinstance(failure, dict) or failure.get("code") not in (
+            STRATEGY_INTEGRITY_FAILURE_CODES
+        ):
+            raise CliError(4, "failed_run_invalid", "Failed Run 缺少可驗證的完整性失敗")
+        if plan.get("regime_spec_id") is not None and (
+            plan.get("regime_spec_id") != baseline.get("regime_spec_id")
+            or str(plan.get("regime_spec_version"))
+            != str(baseline.get("regime_spec_version"))
+        ):
+            raise CliError(
+                4,
+                "validation_plan_mismatch",
+                "Validation Plan 與 Failed Run 的 Regime 版本不一致",
+            )
+        evidence = [
+            {"type": "validation_plan", "path": str(plan_path), "sha256": plan_hash},
+            {
+                "type": "failed_baseline_run",
+                "path": str(baseline_path),
+                "sha256": file_hash(baseline_path),
+            },
+        ]
+        checks = [
+            {
+                "rule": "backtest_integrity_failure",
+                "gate": "integrity",
+                "failure_effect": "rejected",
+                "actual": failure,
+                "limit": "no_integrity_failure",
+                "passed": False,
+            }
+        ]
+        result_id = "val-" + hashlib.sha256(
+            (
+                plan_hash
+                + "|"
+                + "|".join(sorted(item["sha256"] for item in evidence))
+            ).encode("utf-8")
+        ).hexdigest()[:20]
+        result = {
+            "validation_id": result_id,
+            "created_at": now(),
+            "strategy_id": baseline["strategy_id"],
+            "strategy_version": baseline["strategy_version"],
+            "validation_policy": policy_record,
+            "decision": "rejected",
+            "checks": checks,
+            "evidence": evidence,
+            "short_circuit_reason": "integrity_failure",
+            "unexecuted_evidence_groups": [
+                "walk_forward",
+                "parameter_stability",
+                "cost_stress",
+            ],
+            "lifecycle_effect": "none",
+        }
+        VALIDATION_ROOT.mkdir(parents=True, exist_ok=True)
+        path = VALIDATION_ROOT / f"{result_id}.json"
+        if not path.exists():
+            path.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        return (
+            output(
+                "validate",
+                status="rejected",
+                data={
+                    "validation_id": result_id,
+                    "decision": "rejected",
+                    "artifact": str(path),
+                    "checks": checks,
+                    "short_circuit_reason": "integrity_failure",
+                    "unexecuted_evidence_groups": result[
+                        "unexecuted_evidence_groups"
+                    ],
+                },
+                evidence=evidence,
+            ),
+            0,
+        )
+    if plan.get("regime_spec_id") is not None:
+        regime_evidence = baseline.get("result", {}).get("regime_evidence") or {}
+        if (
+            plan.get("regime_spec_id") != regime_evidence.get("regime_spec_id")
+            or str(plan.get("regime_spec_version"))
+            != str(regime_evidence.get("regime_spec_version"))
+        ):
+            raise CliError(4, "validation_plan_mismatch", "Validation Plan 與基準 Run 的 Regime 版本不一致")
+    groups = plan.get("evidence_configs", {})
+    evidence_runs = {}
+    evidence = [
+        {"type": "validation_plan", "path": str(plan_path), "sha256": plan_hash},
+        {"type": "baseline_run", "path": str(baseline_path), "sha256": file_hash(baseline_path)},
+    ]
+    for group, configs in groups.items():
+        evidence_runs[group] = []
+        for config in configs:
+            run, path = find_run_for_config(
+                config,
+                baseline["strategy_id"],
+                baseline["strategy_version"],
+            )
+            evidence_runs[group].append(run)
+            evidence.append({"type": group, "path": str(path), "sha256": file_hash(path)})
+    if policy is None:
+        checks, decision = evaluate_validation_v1(evidence_runs, plan)
+    elif (
+        policy.get("id") == "strategy-validation-policy"
+        and str(policy.get("version")) == "2.0.0"
+    ):
+        checks, decision = evaluate_validation_v2(baseline, evidence_runs, plan)
+    result_id = "val-" + hashlib.sha256(
+        (plan_hash + "|" + "|".join(sorted(path["sha256"] for path in evidence))).encode("utf-8")
+    ).hexdigest()[:20]
+    result = {
+        "validation_id": result_id,
+        "created_at": now(),
+        "strategy_id": baseline["strategy_id"],
+        "strategy_version": baseline["strategy_version"],
+        "validation_policy": policy_record,
+        "decision": decision,
+        "checks": checks,
+        "evidence": evidence,
+        "lifecycle_effect": "none" if decision != "validated_candidate" else "eligible_for_transition",
+    }
+    VALIDATION_ROOT.mkdir(parents=True, exist_ok=True)
+    path = VALIDATION_ROOT / f"{result_id}.json"
+    if not path.exists():
+        path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return output(
+        "validate",
+        status=decision,
+        data={"validation_id": result_id, "decision": decision, "artifact": str(path), "checks": checks},
+        evidence=evidence,
+    ), 0
+
+
+def sample_skewness(values: list[float]) -> float:
+    if len(values) < 3:
+        raise CliError(4, "readiness_history_insufficient", "偏態至少需要三個觀察")
+    mean_value = statistics.mean(values)
+    second = statistics.mean((value - mean_value) ** 2 for value in values)
+    if second <= 0:
+        return 0.0
+    third = statistics.mean((value - mean_value) ** 3 for value in values)
+    return third / (second ** 1.5)
+
+
+def sample_pearson_kurtosis(values: list[float]) -> float:
+    if len(values) < 4:
+        raise CliError(4, "readiness_history_insufficient", "峰態至少需要四個觀察")
+    mean_value = statistics.mean(values)
+    second = statistics.mean((value - mean_value) ** 2 for value in values)
+    if second <= 0:
+        return 3.0
+    fourth = statistics.mean((value - mean_value) ** 4 for value in values)
+    return fourth / (second * second)
+
+
+def sharpe_ratio(values: list[float], annualization: int) -> float | None:
+    if len(values) < 2:
+        return None
+    deviation = statistics.stdev(values)
+    if deviation <= 0:
+        return None
+    return statistics.mean(values) / deviation * math.sqrt(annualization)
+
+
+def load_validation_result(validation_id: str) -> tuple[dict[str, Any], Path, str]:
+    path = VALIDATION_ROOT / f"{validation_id}.json"
+    if not path.is_file():
+        raise CliError(2, "validation_not_found", "找不到 Validation Result")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if value.get("validation_id") != validation_id:
+        raise CliError(4, "validation_id_mismatch", "Validation ID 不一致")
+    return value, path, file_hash(path)
+
+
+def evidence_fingerprint(run: dict[str, Any]) -> set[tuple[str, str]]:
+    included = {
+        "strategy",
+        "config",
+        "regime_spec",
+        "product_spec",
+        "market_manifest",
+    }
+    return {
+        (str(item.get("type")), str(item.get("sha256")))
+        for item in run.get("evidence", [])
+        if item.get("type") in included
+    }
+
+
+def command_readiness(args: argparse.Namespace):
+    enriched_run, enriched_path = load_run(args.run)
+    validation, validation_path, validation_hash = load_validation_result(
+        args.validation
+    )
+    plan, plan_path, plan_hash = load_yaml(args.plan, "Paper Readiness Plan")
+    (
+        execution_profile,
+        execution_profile_path,
+        execution_profile_hash,
+        execution_product_spec,
+        execution_product_spec_path,
+        execution_product_spec_hash,
+    ) = load_readiness_execution_profile(plan, enriched_run)
+    if validation.get("decision") != "validated_candidate":
+        raise CliError(4, "strategy_not_validated_candidate", "策略尚未成為 validated_candidate")
+    if (
+        plan.get("strategy_id") != enriched_run.get("strategy_id")
+        or str(plan.get("strategy_version"))
+        != str(enriched_run.get("strategy_version"))
+        or plan.get("validation_id") != validation.get("validation_id")
+        or validation.get("strategy_id") != enriched_run.get("strategy_id")
+        or str(validation.get("strategy_version"))
+        != str(enriched_run.get("strategy_version"))
+    ):
+        raise CliError(4, "readiness_plan_mismatch", "Readiness Plan、Run 與 Validation 不一致")
+    if enriched_run.get("execution_status") != "completed":
+        raise CliError(4, "readiness_run_invalid", "Readiness 需要成功完成的 Backtest Run")
+    period_log = enriched_run.get("result", {}).get("period_log")
+    if (
+        not isinstance(period_log, list)
+        or len(period_log) != enriched_run["result"]["sample"]["observations"]
+    ):
+        raise CliError(4, "period_evidence_missing", "Backtest Run 缺少完整每日損益證據")
+
+    baseline_item = next(
+        (
+            item
+            for item in validation.get("evidence", [])
+            if item.get("type") == "baseline_run"
+        ),
+        None,
+    )
+    if not isinstance(baseline_item, dict):
+        raise CliError(4, "baseline_missing", "Validation 缺少基準 Run")
+    baseline_path = Path(str(baseline_item.get("path"))).resolve()
+    if (
+        not baseline_path.is_file()
+        or file_hash(baseline_path) != baseline_item.get("sha256")
+    ):
+        raise CliError(4, "evidence_integrity_failed", "Validation 基準 Run 雜湊失敗")
+    validated_baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    if evidence_fingerprint(validated_baseline) != evidence_fingerprint(enriched_run):
+        raise CliError(4, "readiness_reproduction_mismatch", "增補 Run 與已驗證基準證據不一致")
+    reproduced_metrics = (
+        "total_return_price_normalized",
+        "sharpe_zero_rate",
+        "max_drawdown",
+        "total_pnl_points",
+        "round_trips",
+        "long_round_trips",
+        "short_round_trips",
+    )
+    reproduction_checks = []
+    for name in reproduced_metrics:
+        prior = validated_baseline["result"]["metrics"].get(name)
+        current = enriched_run["result"]["metrics"].get(name)
+        matched = (
+            prior == current
+            if isinstance(prior, int) and isinstance(current, int)
+            else prior is not None
+            and current is not None
+            and math.isclose(float(prior), float(current), rel_tol=0, abs_tol=1e-12)
+        )
+        reproduction_checks.append(
+            {
+                "rule": f"reproduced_{name}",
+                "gate": "reproduction",
+                "failure_effect": "not_ready",
+                "prior": prior,
+                "current": current,
+                "passed": matched,
+            }
+        )
+
+    account = plan.get("account_equity_model", {})
+    initial_equity = float(account.get("initial_equity_twd", 0))
+    estimated_margin = float(account.get("estimated_margin_per_contract_twd", 0))
+    max_margin_limit = float(account.get("maximum_margin_utilization", -1))
+    max_drawdown_limit = float(account.get("maximum_account_drawdown", 1))
+    point_value = float(
+        execution_profile["accounting"]["point_value_twd"]
+        if execution_profile is not None
+        else enriched_run["result"]["parameters"]["point_value_twd"]
+    )
+    if (
+        initial_equity <= 0
+        or estimated_margin <= 0
+        or not 0 < max_margin_limit <= 1
+        or not -1 < max_drawdown_limit <= 0
+    ):
+        raise CliError(2, "readiness_plan_invalid", "帳戶權益或保證金情境無效")
+    equity = initial_equity
+    peak_equity = initial_equity
+    account_drawdown = 0.0
+    maximum_margin_utilization = 0.0
+    account_returns: list[float] = []
+    equity_log: list[dict[str, Any]] = []
+    minimum_equity = initial_equity
+    worst_daily_pnl = 0.0
+    for period in period_log:
+        pnl_twd = float(period["net_pnl_points"]) * point_value
+        prior_equity = equity
+        if prior_equity <= 0:
+            raise CliError(4, "account_insolvent", "帳戶權益情境在樣本內歸零")
+        account_return = pnl_twd / prior_equity
+        equity = prior_equity + pnl_twd
+        account_returns.append(account_return)
+        peak_equity = max(peak_equity, equity)
+        minimum_equity = min(minimum_equity, equity)
+        drawdown = equity / peak_equity - 1
+        account_drawdown = min(account_drawdown, drawdown)
+        worst_daily_pnl = min(worst_daily_pnl, pnl_twd)
+        margin_utilization = (
+            estimated_margin / min(prior_equity, equity)
+            if int(period.get("position", 0)) != 0 and min(prior_equity, equity) > 0
+            else 0.0
+        )
+        maximum_margin_utilization = max(
+            maximum_margin_utilization,
+            margin_utilization,
+        )
+        equity_log.append(
+            {
+                "effective_to": period["effective_to"],
+                "position": period["position"],
+                "pnl_twd": pnl_twd,
+                "account_return": account_return,
+                "equity_twd": equity,
+                "drawdown": drawdown,
+                "margin_utilization": margin_utilization,
+            }
+        )
+
+    annualization = int(enriched_run["result"]["parameters"].get("annualization_periods", 252))
+    normalized_returns = [
+        float(period["price_normalized_return"]) for period in period_log
+    ]
+    observed_sharpe = sharpe_ratio(normalized_returns, annualization)
+    if observed_sharpe is None:
+        raise CliError(4, "readiness_statistics_unavailable", "無法計算 Sharpe 校正")
+    validation_created = datetime.fromisoformat(str(validation["created_at"]))
+    family_trials: list[tuple[dict[str, Any], Path, str]] = []
+    project_trial_count = 0
+    for path in sorted(RUN_ROOT.glob("bt-*.json")):
+        run = json.loads(path.read_text(encoding="utf-8"))
+        created_value = run.get("created_at")
+        if not created_value:
+            continue
+        try:
+            created = datetime.fromisoformat(str(created_value))
+        except ValueError:
+            continue
+        if created > validation_created:
+            continue
+        project_trial_count += 1
+        metrics = run.get("result", {}).get("metrics") if run.get("result") else None
+        sample = run.get("result", {}).get("sample") if run.get("result") else None
+        if (
+            isinstance(metrics, dict)
+            and metrics.get("sharpe_zero_rate") is not None
+            and run.get("strategy_id") == enriched_run.get("strategy_id")
+            and str(run.get("strategy_version"))
+            == str(enriched_run.get("strategy_version"))
+            and sample == enriched_run["result"]["sample"]
+        ):
+            family_trials.append((run, path, file_hash(path)))
+    if len(family_trials) < 2:
+        raise CliError(4, "trial_inventory_insufficient", "同策略家族試驗不足以計算 DSR")
+    family_sharpes = [
+        float(run["result"]["metrics"]["sharpe_zero_rate"])
+        for run, _, _ in family_trials
+    ]
+    trial_sharpe_deviation = statistics.stdev(family_sharpes)
+    trial_count = len(family_sharpes)
+    euler_gamma = 0.5772156649015329
+    normal = NormalDist()
+    expected_max_sharpe = trial_sharpe_deviation * (
+        (1 - euler_gamma) * normal.inv_cdf(1 - 1 / trial_count)
+        + euler_gamma * normal.inv_cdf(1 - 1 / (trial_count * math.e))
+    )
+    periodic_sharpe = observed_sharpe / math.sqrt(annualization)
+    periodic_threshold = expected_max_sharpe / math.sqrt(annualization)
+    skewness = sample_skewness(normalized_returns)
+    pearson_kurtosis = sample_pearson_kurtosis(normalized_returns)
+    denominator = math.sqrt(
+        max(
+            1e-12,
+            1
+            - skewness * periodic_sharpe
+            + ((pearson_kurtosis - 1) / 4) * periodic_sharpe * periodic_sharpe,
+        )
+    )
+    sample_length = len(normalized_returns)
+    psr = normal.cdf(
+        periodic_sharpe * math.sqrt(sample_length - 1) / denominator
+    )
+    dsr = normal.cdf(
+        (periodic_sharpe - periodic_threshold)
+        * math.sqrt(sample_length - 1)
+        / denominator
+    )
+    statistics_plan = plan.get("selection_bias_model", {})
+    minimum_psr = float(statistics_plan.get("minimum_psr", 0.95))
+    minimum_dsr = float(statistics_plan.get("minimum_dsr", 0.95))
+
+    state_path = (
+        ROOT
+        / "strategies"
+        / "state"
+        / str(enriched_run["strategy_id"])
+        / f"{enriched_run['strategy_version']}.json"
+    )
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    active_portfolio_states = []
+    state_root = ROOT / "strategies" / "state"
+    for path in state_root.glob("*/*.json"):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if value.get("stage") in ("paper", "live_eligible", "live"):
+            active_portfolio_states.append(
+                {
+                    "strategy_id": value.get("strategy_id"),
+                    "version": value.get("version"),
+                    "stage": value.get("stage"),
+                }
+            )
+    if active_portfolio_states:
+        raise CliError(
+            3,
+            "portfolio_alignment_unavailable",
+            "已有其他活動策略，但缺少可對齊每日報酬 Artifact",
+        )
+
+    checks = [
+        *reproduction_checks,
+        {
+            "rule": "strategy_remains_validated_candidate",
+            "gate": "governance",
+            "failure_effect": "not_ready",
+            "actual": state.get("stage"),
+            "limit": "validated_candidate",
+            "passed": state.get("stage") == "validated_candidate",
+        },
+        {
+            "rule": "account_equity_remains_positive",
+            "gate": "account_equity",
+            "failure_effect": "not_ready",
+            "actual": minimum_equity,
+            "limit": 0,
+            "passed": minimum_equity > 0,
+        },
+        {
+            "rule": "maximum_account_drawdown",
+            "gate": "account_equity",
+            "failure_effect": "not_ready",
+            "actual": account_drawdown,
+            "limit": max_drawdown_limit,
+            "passed": account_drawdown >= max_drawdown_limit,
+        },
+        {
+            "rule": "maximum_margin_utilization",
+            "gate": "account_equity",
+            "failure_effect": "not_ready",
+            "actual": maximum_margin_utilization,
+            "limit": max_margin_limit,
+            "passed": maximum_margin_utilization <= max_margin_limit,
+        },
+        *(
+            [
+                {
+                    "rule": "maximum_daily_loss_twd",
+                    "gate": "account_equity",
+                    "failure_effect": "not_ready",
+                    "actual": worst_daily_pnl,
+                    "limit": -float(account.get("maximum_daily_loss_twd")),
+                    "passed": worst_daily_pnl
+                    >= -float(account.get("maximum_daily_loss_twd")),
+                }
+            ]
+            if isinstance(account.get("maximum_daily_loss_twd"), (int, float))
+            and not isinstance(account.get("maximum_daily_loss_twd"), bool)
+            and float(account.get("maximum_daily_loss_twd")) > 0
+            else []
+        ),
+        *(
+            [
+                {
+                    "rule": "pretrade_planned_loss_bound_enforced",
+                    "gate": "risk_control",
+                    "failure_effect": "not_ready",
+                    "actual": {
+                        "implemented": plan.get("protective_loss_control", {}).get(
+                            "implemented"
+                        ),
+                        "maximum_planned_loss_twd": plan.get(
+                            "protective_loss_control", {}
+                        ).get("maximum_planned_loss_twd"),
+                    },
+                    "limit": {
+                        "implemented": True,
+                        "maximum_planned_loss_twd": account.get(
+                            "maximum_planned_loss_per_trade_twd"
+                        ),
+                    },
+                    "passed": plan.get("protective_loss_control", {}).get(
+                        "implemented"
+                    )
+                    is True
+                    and isinstance(
+                        plan.get("protective_loss_control", {}).get(
+                            "maximum_planned_loss_twd"
+                        ),
+                        (int, float),
+                    )
+                    and float(
+                        plan.get("protective_loss_control", {}).get(
+                            "maximum_planned_loss_twd"
+                        )
+                    )
+                    <= float(account.get("maximum_planned_loss_per_trade_twd")),
+                }
+            ]
+            if isinstance(
+                account.get("maximum_planned_loss_per_trade_twd"), (int, float)
+            )
+            and not isinstance(
+                account.get("maximum_planned_loss_per_trade_twd"), bool
+            )
+            and float(account.get("maximum_planned_loss_per_trade_twd")) > 0
+            else []
+        ),
+        {
+            "rule": "minimum_probabilistic_sharpe_ratio",
+            "gate": "selection_bias",
+            "failure_effect": "not_ready",
+            "actual": psr,
+            "limit": minimum_psr,
+            "passed": psr >= minimum_psr,
+        },
+        {
+            "rule": "minimum_deflated_sharpe_ratio",
+            "gate": "selection_bias",
+            "failure_effect": "needs_prospective_evidence",
+            "actual": dsr,
+            "limit": minimum_dsr,
+            "passed": dsr >= minimum_dsr,
+        },
+        {
+            "rule": "cash_only_portfolio_baseline_evaluated",
+            "gate": "portfolio_marginal",
+            "failure_effect": "not_ready",
+            "actual": len(active_portfolio_states),
+            "limit": 0,
+            "passed": len(active_portfolio_states) == 0,
+        },
+    ]
+    hard_failure = any(
+        not item["passed"] and item["failure_effect"] == "not_ready"
+        for item in checks
+    )
+    prospective_required = any(
+        not item["passed"]
+        and item["failure_effect"] == "needs_prospective_evidence"
+        for item in checks
+    )
+    decision = (
+        "not_ready"
+        if hard_failure
+        else (
+            "needs_prospective_evidence"
+            if prospective_required
+            else "ready_for_paper_decision"
+        )
+    )
+    evidence = [
+        {"type": "readiness_plan", "path": str(plan_path), "sha256": plan_hash},
+        {
+            "type": "enriched_backtest_run",
+            "path": str(enriched_path),
+            "sha256": file_hash(enriched_path),
+        },
+        {
+            "type": "validation_result",
+            "path": str(validation_path),
+            "sha256": validation_hash,
+        },
+        {
+            "type": "validated_baseline_run",
+            "path": str(baseline_path),
+            "sha256": file_hash(baseline_path),
+        },
+        *(
+            [
+                {
+                    "type": "execution_profile",
+                    "path": str(execution_profile_path),
+                    "sha256": execution_profile_hash,
+                },
+                {
+                    "type": "execution_product_spec",
+                    "path": str(execution_product_spec_path),
+                    "sha256": execution_product_spec_hash,
+                },
+            ]
+            if execution_profile is not None
+            else []
+        ),
+        *[
+            {"type": "family_trial", "path": str(path), "sha256": digest}
+            for _, path, digest in family_trials
+        ],
+    ]
+    readiness_id = "ready-" + hashlib.sha256(
+        "|".join(sorted(item["sha256"] for item in evidence)).encode("utf-8")
+    ).hexdigest()[:20]
+    result = {
+        "schema_version": "1",
+        "readiness_id": readiness_id,
+        "created_at": now(),
+        "strategy_id": enriched_run["strategy_id"],
+        "strategy_version": enriched_run["strategy_version"],
+        "validation_id": validation["validation_id"],
+        "decision": decision,
+        "checks": checks,
+        "account_equity_model": {
+            "scenario_only_not_capital_approval": True,
+            "initial_equity_twd": initial_equity,
+            "estimated_margin_per_contract_twd": estimated_margin,
+            "point_value_twd": point_value,
+            "signal_product": enriched_run.get("data_product"),
+            "execution_product": (
+                execution_profile.get("execution_product")
+                if execution_profile is not None
+                else enriched_run.get("data_product")
+            ),
+            "execution_profile_id": (
+                execution_profile.get("execution_profile_id")
+                if execution_profile is not None
+                else None
+            ),
+            "ending_equity_twd": equity,
+            "total_return_on_initial_equity": equity / initial_equity - 1,
+            "annualized_sharpe_zero_rate": sharpe_ratio(
+                account_returns,
+                annualization,
+            ),
+            "maximum_drawdown": account_drawdown,
+            "minimum_equity_twd": minimum_equity,
+            "maximum_margin_utilization": maximum_margin_utilization,
+            "worst_daily_pnl_twd": worst_daily_pnl,
+            "equity_log": equity_log,
+        },
+        "selection_bias_model": {
+            "method": "Bailey_Lopez_de_Prado_DSR_family_trial_correction",
+            "family_trial_count": trial_count,
+            "project_backtest_artifact_count_before_validation": project_trial_count,
+            "family_trial_sharpe_standard_deviation": trial_sharpe_deviation,
+            "expected_maximum_sharpe": expected_max_sharpe,
+            "observed_sharpe": observed_sharpe,
+            "sample_length": sample_length,
+            "skewness_population_moment": skewness,
+            "pearson_kurtosis_population_moment": pearson_kurtosis,
+            "probabilistic_sharpe_ratio_vs_zero": psr,
+            "deflated_sharpe_ratio": dsr,
+            "project_wide_dsr_not_computed_reason": (
+                "異質策略、不同樣本窗與成本情境不符合相同獨立試驗分布假設；"
+                "保留專案 Artifact 數量作為選擇偏誤揭露"
+            ),
+        },
+        "portfolio_marginal_model": {
+            "existing_active_strategy_count": len(active_portfolio_states),
+            "existing_portfolio": "cash_only",
+            "cash_return_variance": 0,
+            "correlation_with_cash": None,
+            "correlation_reason": "現金基準變異數為零，相關係數未定義",
+            "candidate_marginal_total_return": equity / initial_equity - 1,
+            "candidate_marginal_sharpe": sharpe_ratio(
+                account_returns,
+                annualization,
+            ),
+            "candidate_marginal_max_drawdown": account_drawdown,
+            "allocation_decision": None,
+        },
+        "evidence": evidence,
+        "lifecycle_effect": "none",
+    }
+    READINESS_ROOT.mkdir(parents=True, exist_ok=True)
+    result_path = READINESS_ROOT / f"{readiness_id}.json"
+    if result_path.exists():
+        existing = json.loads(result_path.read_text(encoding="utf-8"))
+        result["created_at"] = existing.get("created_at")
+    serialized = (
+        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    )
+    if result_path.exists() and result_path.read_text(encoding="utf-8") != serialized:
+        raise CliError(7, "readiness_conflict", "既有 Readiness Artifact 不可覆寫")
+    if not result_path.exists():
+        result_path.write_text(serialized, encoding="utf-8")
+    return output(
+        "readiness",
+        status=decision,
+        data={
+            "readiness_id": readiness_id,
+            "decision": decision,
+            "artifact": str(result_path),
+            "sha256": file_hash(result_path),
+            "checks": checks,
+            "account_summary": {
+                key: value
+                for key, value in result["account_equity_model"].items()
+                if key != "equity_log"
+            },
+            "selection_bias_summary": result["selection_bias_model"],
+            "portfolio_marginal_summary": result["portfolio_marginal_model"],
+        },
+        evidence=evidence,
+    ), 0
+
+
+def portfolio_run_key(run: dict[str, Any]) -> str:
+    return f"{run.get('strategy_id')}:{run.get('strategy_version')}"
+
+
+def portfolio_evidence_reference(
+    run: dict[str, Any],
+    evidence_type: str,
+) -> tuple[str, Path]:
+    matches = [
+        item
+        for item in run.get("evidence", [])
+        if isinstance(item, dict) and item.get("type") == evidence_type
+    ]
+    if len(matches) != 1:
+        raise CliError(
+            4,
+            "portfolio_evidence_missing",
+            f"Run必須恰有一個{evidence_type} Evidence",
+        )
+    item = matches[0]
+    expected_hash = str(item.get("sha256", "")).lower()
+    source = item.get("data_path") or item.get("path")
+    if not isinstance(source, str) or not SHA256_PATTERN.fullmatch(expected_hash):
+        raise CliError(
+            4,
+            "portfolio_evidence_invalid",
+            f"{evidence_type} Evidence缺少路徑或SHA-256",
+        )
+    path = Path(source)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(
+            4,
+            "portfolio_evidence_invalid",
+            f"{evidence_type} Evidence必須位於Repository",
+        ) from exc
+    if not path.is_file() or file_hash(path) != expected_hash:
+        raise CliError(
+            4,
+            "portfolio_evidence_hash_mismatch",
+            f"{evidence_type} Evidence無法驗證",
+        )
+    return expected_hash, path
+
+
+def portfolio_pearson(left: list[float], right: list[float]) -> float | None:
+    if len(left) != len(right) or len(left) < 2:
+        return None
+    left_mean = statistics.fmean(left)
+    right_mean = statistics.fmean(right)
+    left_variance = sum((value - left_mean) ** 2 for value in left)
+    right_variance = sum((value - right_mean) ** 2 for value in right)
+    if left_variance <= 0 or right_variance <= 0:
+        return None
+    covariance = sum(
+        (left_value - left_mean) * (right_value - right_mean)
+        for left_value, right_value in zip(left, right)
+    )
+    return covariance / math.sqrt(left_variance * right_variance)
+
+
+def portfolio_account_metrics(
+    daily_rows: list[dict[str, Any]],
+    account: dict[str, Any],
+) -> dict[str, Any]:
+    initial_equity = float(account["initial_equity_twd"])
+    point_value = float(account["point_value_twd"])
+    margin = float(account["estimated_margin_per_contract_twd"])
+    equity = initial_equity
+    high_water = initial_equity
+    maximum_drawdown = 0.0
+    minimum_equity = initial_equity
+    maximum_margin_utilization = 0.0
+    worst_daily_pnl = 0.0
+    account_returns: list[float] = []
+    equity_log: list[dict[str, Any]] = []
+    total_pnl_points = 0.0
+    maximum_contracts = 0
+    active_days = 0
+    for row in daily_rows:
+        contracts = abs(int(row.get("position", 0)))
+        maximum_contracts = max(maximum_contracts, contracts)
+        if contracts:
+            active_days += 1
+            maximum_margin_utilization = max(
+                maximum_margin_utilization,
+                margin * contracts / equity,
+            )
+        pnl_points = float(row.get("net_pnl_points", 0))
+        pnl_twd = pnl_points * point_value
+        total_pnl_points += pnl_points
+        account_returns.append(pnl_twd / equity)
+        equity += pnl_twd
+        high_water = max(high_water, equity)
+        minimum_equity = min(minimum_equity, equity)
+        drawdown = high_water - equity
+        maximum_drawdown = max(maximum_drawdown, drawdown)
+        worst_daily_pnl = min(worst_daily_pnl, pnl_twd)
+        equity_log.append(
+            {
+                "date": row["date"],
+                "position": int(row.get("position", 0)),
+                "selected_strategy": row.get("selected_strategy"),
+                "net_pnl_points": pnl_points,
+                "pnl_twd": pnl_twd,
+                "equity_twd": equity,
+                "high_water_mark_twd": high_water,
+                "drawdown_twd": drawdown,
+            }
+        )
+    annualized_sharpe = sharpe_ratio(account_returns, 252)
+    return {
+        "initial_equity_twd": initial_equity,
+        "ending_equity_twd": equity,
+        "minimum_equity_twd": minimum_equity,
+        "total_pnl_points": total_pnl_points,
+        "total_pnl_twd": equity - initial_equity,
+        "total_return": equity / initial_equity - 1,
+        "annualized_sharpe_zero_rate": annualized_sharpe,
+        "maximum_drawdown_twd": maximum_drawdown,
+        "maximum_drawdown_ratio_of_initial_equity": (
+            maximum_drawdown / initial_equity
+        ),
+        "worst_daily_pnl_twd": worst_daily_pnl,
+        "maximum_margin_utilization": maximum_margin_utilization,
+        "maximum_daily_total_contracts": maximum_contracts,
+        "active_days": active_days,
+        "equity_log": equity_log,
+    }
+
+
+def command_portfolio_compare(args: argparse.Namespace):
+    requested_ids = [item.strip() for item in args.runs.split(",") if item.strip()]
+    if len(requested_ids) < 2 or len(set(requested_ids)) != len(requested_ids):
+        raise CliError(
+            2,
+            "portfolio_runs_invalid",
+            "portfolio-compare至少需要兩個不重複Run ID",
+        )
+    plan, plan_path, plan_hash = load_yaml(args.plan, "Portfolio Comparison Plan")
+    if (
+        int(plan.get("portfolio_comparison_schema_version", 0)) != 1
+        or plan.get("status") != "frozen_before_comparison"
+        or not plan.get("plan_id")
+    ):
+        raise CliError(
+            2,
+            "portfolio_plan_invalid",
+            "Portfolio Comparison Plan未事前凍結",
+        )
+    comparison = plan.get("comparison")
+    account = plan.get("account")
+    plan_runs = plan.get("runs")
+    scenarios = plan.get("scenario_policies")
+    gates = plan.get("qualification_gates")
+    if not all(
+        isinstance(value, dict) for value in (comparison, account, gates)
+    ) or not isinstance(plan_runs, list) or not isinstance(scenarios, list):
+        raise CliError(2, "portfolio_plan_invalid", "Portfolio Comparison Plan欄位不完整")
+    if (
+        comparison.get("alignment") != "exact_common_execution_dates"
+        or len(plan_runs) != len(requested_ids)
+        or int(account.get("maximum_total_contracts", 0)) != 1
+    ):
+        raise CliError(2, "portfolio_plan_invalid", "日期對齊或一口上限契約無效")
+    start = parse_day(comparison.get("start_date"), "Comparison Start")
+    end = parse_day(comparison.get("end_date"), "Comparison End")
+    minimum_observations = int(comparison.get("minimum_common_observations", 0))
+    if start > end or minimum_observations < 2:
+        raise CliError(2, "portfolio_plan_invalid", "比較期間或最低觀察數無效")
+    numeric_account_fields = (
+        "initial_equity_twd",
+        "point_value_twd",
+        "estimated_margin_per_contract_twd",
+        "maximum_margin_utilization",
+        "maximum_daily_loss_twd",
+        "maximum_drawdown_twd",
+    )
+    if any(
+        not isinstance(account.get(name), (int, float))
+        or isinstance(account.get(name), bool)
+        or float(account.get(name)) <= 0
+        for name in numeric_account_fields
+    ):
+        raise CliError(2, "portfolio_account_invalid", "帳戶模型數值無效")
+
+    plan_by_id = {
+        item.get("run_id"): item
+        for item in plan_runs
+        if isinstance(item, dict) and isinstance(item.get("run_id"), str)
+    }
+    if set(plan_by_id) != set(requested_ids):
+        raise CliError(4, "portfolio_run_plan_mismatch", "CLI Run與Plan不一致")
+
+    loaded_runs: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = [
+        {
+            "type": "portfolio_comparison_plan",
+            "path": str(plan_path),
+            "sha256": plan_hash,
+        }
+    ]
+    common_evidence_hashes: dict[str, set[str]] = {
+        "market_manifest": set(),
+        "regime_spec": set(),
+        "product_spec": set(),
+    }
+    period_maps: dict[str, dict[str, dict[str, Any]]] = {}
+    state_stages: dict[str, str] = {}
+    for run_id in requested_ids:
+        reference = plan_by_id[run_id]
+        run_path = (RUN_ROOT / f"{run_id}.json").resolve()
+        artifact_value = reference.get("artifact")
+        expected_hash = str(reference.get("sha256", "")).lower()
+        if not isinstance(artifact_value, str) or not SHA256_PATTERN.fullmatch(
+            expected_hash
+        ):
+            raise CliError(4, "portfolio_run_reference_invalid", "Run引用無效")
+        referenced_path = Path(artifact_value)
+        if not referenced_path.is_absolute():
+            referenced_path = ROOT / referenced_path
+        if referenced_path.resolve() != run_path:
+            raise CliError(4, "portfolio_run_path_mismatch", "Run路徑與ID不一致")
+        if not run_path.is_file() or file_hash(run_path) != expected_hash:
+            raise CliError(4, "portfolio_run_hash_mismatch", "Run SHA-256不一致")
+        try:
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CliError(4, "portfolio_run_invalid", "Run不是有效JSON") from exc
+        metrics = run.get("result", {}).get("metrics", {})
+        if (
+            run.get("run_id") != run_id
+            or run.get("execution_status") != "completed"
+            or run.get("integrity_failure") is not None
+            or run.get("strategy_id") != reference.get("strategy_id")
+            or str(run.get("strategy_version"))
+            != str(reference.get("strategy_version"))
+            or str(run.get("data_product", "")).upper()
+            != str(comparison.get("product", "")).upper()
+            or metrics.get("overnight_exposure_observations") != 0
+            or metrics.get("end_of_day_open_position_observations") != 0
+        ):
+            raise CliError(
+                4,
+                "portfolio_run_not_eligible",
+                "Run身分、完整性、商品或日內歸零證據不合格",
+            )
+        state_reference = reference.get("lifecycle_state")
+        if not isinstance(state_reference, dict):
+            raise CliError(4, "portfolio_state_reference_invalid", "缺少生命週期State")
+        state_path_value = state_reference.get("artifact")
+        state_expected_hash = str(state_reference.get("sha256", "")).lower()
+        if not isinstance(state_path_value, str) or not SHA256_PATTERN.fullmatch(
+            state_expected_hash
+        ):
+            raise CliError(4, "portfolio_state_reference_invalid", "State引用無效")
+        state_path = Path(state_path_value)
+        if not state_path.is_absolute():
+            state_path = ROOT / state_path
+        state_path = state_path.resolve()
+        try:
+            state_path.relative_to(ROOT.resolve())
+        except ValueError as exc:
+            raise CliError(4, "portfolio_state_reference_invalid", "State必須位於Repository") from exc
+        if not state_path.is_file() or file_hash(state_path) != state_expected_hash:
+            raise CliError(4, "portfolio_state_hash_mismatch", "State SHA-256不一致")
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        if (
+            state.get("strategy_id") != run.get("strategy_id")
+            or str(state.get("version")) != str(run.get("strategy_version"))
+            or state.get("stage") != "experimental_paper"
+            or state.get("portfolio_eligible") is not True
+        ):
+            raise CliError(5, "portfolio_strategy_not_eligible", "策略未取得Experimental Paper資格")
+        key = portfolio_run_key(run)
+        state_stages[key] = str(state.get("stage"))
+        for evidence_type in common_evidence_hashes:
+            digest, _ = portfolio_evidence_reference(run, evidence_type)
+            common_evidence_hashes[evidence_type].add(digest)
+        rows = run.get("result", {}).get("period_log")
+        if not isinstance(rows, list):
+            raise CliError(4, "portfolio_period_log_missing", "Run缺少period_log")
+        by_date: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                raise CliError(4, "portfolio_period_log_invalid", "period_log格式無效")
+            execution_date = parse_day(row.get("execution_date"), "Execution Date")
+            if not start <= execution_date <= end:
+                continue
+            date_key = execution_date.isoformat()
+            if date_key in by_date:
+                raise CliError(4, "portfolio_duplicate_date", "period_log日期重複")
+            position = row.get("position")
+            pnl = row.get("net_pnl_points")
+            if (
+                position not in (-1, 0, 1)
+                or not isinstance(pnl, (int, float))
+                or isinstance(pnl, bool)
+                or row.get("end_of_day_position") != 0
+            ):
+                raise CliError(4, "portfolio_period_log_invalid", "部位、損益或收盤歸零欄位無效")
+            contract = row.get("held_contract")
+            if position != 0 and (
+                not isinstance(contract, str)
+                or not OUTRIGHT_CONTRACT_PATTERN.fullmatch(contract)
+            ):
+                raise CliError(4, "portfolio_contract_missing", "有效部位缺少明確契約")
+            by_date[date_key] = {
+                "date": date_key,
+                "position": int(position),
+                "held_contract": contract,
+                "net_pnl_points": float(pnl),
+            }
+        period_maps[key] = by_date
+        loaded_runs.append(run)
+        evidence.extend(
+            [
+                {"type": "backtest_run", "path": str(run_path), "sha256": expected_hash},
+                {
+                    "type": "strategy_state",
+                    "path": str(state_path),
+                    "sha256": state_expected_hash,
+                },
+            ]
+        )
+    if any(len(values) != 1 for values in common_evidence_hashes.values()):
+        raise CliError(
+            4,
+            "portfolio_common_evidence_mismatch",
+            "Run的Market、Regime或Product Spec證據不一致",
+        )
+    date_sets = [set(value) for value in period_maps.values()]
+    if (
+        any(value != date_sets[0] for value in date_sets[1:])
+        or len(date_sets[0]) < minimum_observations
+    ):
+        raise CliError(
+            4,
+            "portfolio_date_alignment_failed",
+            "共同期間有缺日或觀察數不足",
+            {"observation_counts": [len(value) for value in date_sets]},
+        )
+    ordered_dates = sorted(date_sets[0])
+    if not ordered_dates or ordered_dates[0] != start.isoformat() or ordered_dates[-1] != end.isoformat():
+        raise CliError(4, "portfolio_date_boundary_mismatch", "共同期間起訖日不一致")
+
+    profile_reference = plan.get("execution_profile")
+    if not isinstance(profile_reference, dict):
+        raise CliError(4, "portfolio_execution_profile_missing", "缺少Execution Profile")
+    profile_path_value = profile_reference.get("artifact")
+    profile_expected_hash = str(profile_reference.get("sha256", "")).lower()
+    if not isinstance(profile_path_value, str) or not SHA256_PATTERN.fullmatch(
+        profile_expected_hash
+    ):
+        raise CliError(4, "portfolio_execution_profile_invalid", "Execution Profile引用無效")
+    profile_path = Path(profile_path_value)
+    if not profile_path.is_absolute():
+        profile_path = ROOT / profile_path
+    profile, profile_path, profile_hash = load_yaml(
+        str(profile_path.resolve()),
+        "Execution Profile",
+    )
+    eligible = profile.get("eligible_strategies")
+    run_keys = {portfolio_run_key(run) for run in loaded_runs}
+    eligible_keys = {
+        f"{item.get('strategy_id')}:{item.get('version')}"
+        for item in eligible or []
+        if isinstance(item, dict)
+    }
+    profile_point_value = profile.get("accounting", {}).get("point_value_twd")
+    if (
+        profile_hash != profile_expected_hash
+        or profile.get("execution_profile_id") != profile_reference.get("id")
+        or str(profile.get("version")) != str(profile_reference.get("version"))
+        or profile.get("status") != "validated_for_paper_planning"
+        or not run_keys.issubset(eligible_keys)
+        or not isinstance(profile_point_value, (int, float))
+        or not math.isclose(
+            float(profile_point_value),
+            float(account["point_value_twd"]),
+            abs_tol=1e-12,
+        )
+    ):
+        raise CliError(4, "portfolio_execution_profile_mismatch", "Execution Profile不相容")
+    evidence.append(
+        {"type": "execution_profile", "path": str(profile_path), "sha256": profile_hash}
+    )
+
+    roles = {
+        reference.get("role"): portfolio_run_key(
+            next(run for run in loaded_runs if run.get("run_id") == run_id)
+        )
+        for run_id, reference in plan_by_id.items()
+    }
+    incumbent_key = roles.get("incumbent_carry")
+    candidate_keys = [
+        key for role, key in roles.items() if str(role).startswith("candidate_")
+    ]
+    if incumbent_key not in run_keys or len(candidate_keys) != 1:
+        raise CliError(2, "portfolio_roles_invalid", "Plan必須有一個Incumbent與一個Candidate")
+    candidate_key = candidate_keys[0]
+
+    overlap = {
+        "common_observations": len(ordered_dates),
+        "active_union_days": 0,
+        "both_active_days": 0,
+        "same_direction_overlap_days": 0,
+        "opposite_direction_overlap_days": 0,
+        "neither_active_days": 0,
+        "contract_mismatch_days": 0,
+        "only_active_days_by_strategy": {key: 0 for key in run_keys},
+    }
+    daily_by_strategy: dict[str, list[dict[str, Any]]] = {
+        key: [] for key in run_keys
+    }
+    union_pnl_by_strategy: dict[str, list[float]] = {key: [] for key in run_keys}
+    classifications: dict[str, dict[str, Any]] = {}
+    for date_key in ordered_dates:
+        active = [
+            key for key in run_keys if period_maps[key][date_key]["position"] != 0
+        ]
+        positions = {period_maps[key][date_key]["position"] for key in active}
+        contracts = {period_maps[key][date_key]["held_contract"] for key in active}
+        if active:
+            overlap["active_union_days"] += 1
+            for key in run_keys:
+                union_pnl_by_strategy[key].append(
+                    period_maps[key][date_key]["net_pnl_points"]
+                )
+        else:
+            overlap["neither_active_days"] += 1
+        if len(active) == 1:
+            overlap["only_active_days_by_strategy"][active[0]] += 1
+            classification = "single_active"
+        elif len(active) > 1:
+            overlap["both_active_days"] += 1
+            if len(contracts) != 1:
+                overlap["contract_mismatch_days"] += 1
+            if len(positions) == 1:
+                overlap["same_direction_overlap_days"] += 1
+                classification = "same_direction_overlap"
+            else:
+                overlap["opposite_direction_overlap_days"] += 1
+                classification = "opposite_direction_overlap"
+        else:
+            classification = "cash"
+        classifications[date_key] = {
+            "active": active,
+            "classification": classification,
+        }
+        for key in run_keys:
+            source = period_maps[key][date_key]
+            daily_by_strategy[key].append(
+                {
+                    "date": date_key,
+                    "position": source["position"],
+                    "selected_strategy": key if source["position"] else None,
+                    "net_pnl_points": source["net_pnl_points"],
+                }
+            )
+    if overlap["contract_mismatch_days"] > 0:
+        raise CliError(
+            4,
+            "portfolio_contract_alignment_failed",
+            "同日重疊部位的明確契約不一致",
+            {"contract_mismatch_days": overlap["contract_mismatch_days"]},
+        )
+    overlap["overlap_ratio_of_active_union"] = (
+        overlap["both_active_days"] / overlap["active_union_days"]
+        if overlap["active_union_days"]
+        else 0.0
+    )
+    pnl_correlation = portfolio_pearson(
+        union_pnl_by_strategy[incumbent_key],
+        union_pnl_by_strategy[candidate_key],
+    )
+    overlap["active_union_pnl_correlation"] = pnl_correlation
+
+    baseline_metrics = {
+        key: portfolio_account_metrics(rows, account)
+        for key, rows in daily_by_strategy.items()
+    }
+    scenario_results: dict[str, dict[str, Any]] = {}
+    primary_scenarios = [
+        item for item in scenarios if item.get("primary_for_qualification") is True
+    ]
+    if len(primary_scenarios) != 1:
+        raise CliError(2, "portfolio_scenarios_invalid", "必須恰有一個主要情境")
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            raise CliError(2, "portfolio_scenarios_invalid", "情境格式無效")
+        scenario_id = scenario.get("scenario_id")
+        policy = scenario.get("policy")
+        priority = scenario.get("priority_order")
+        if (
+            not isinstance(scenario_id, str)
+            or policy not in {"cash_on_overlap", "agreement_then_cash", "priority"}
+            or not isinstance(priority, list)
+            or set(priority) != run_keys
+            or len(priority) != len(run_keys)
+        ):
+            raise CliError(2, "portfolio_scenarios_invalid", "情境規則或優先序無效")
+        daily_rows: list[dict[str, Any]] = []
+        selected_days = {key: 0 for key in run_keys}
+        for date_key in ordered_dates:
+            active = classifications[date_key]["active"]
+            selected: str | None = None
+            if len(active) == 1:
+                selected = active[0]
+            elif len(active) > 1:
+                if policy == "priority":
+                    selected = next(key for key in priority if key in active)
+                elif (
+                    policy == "agreement_then_cash"
+                    and classifications[date_key]["classification"]
+                    == "same_direction_overlap"
+                ):
+                    selected = next(key for key in priority if key in active)
+            if selected is None:
+                daily_rows.append(
+                    {
+                        "date": date_key,
+                        "position": 0,
+                        "selected_strategy": None,
+                        "net_pnl_points": 0.0,
+                        "classification": classifications[date_key]["classification"],
+                    }
+                )
+            else:
+                source = period_maps[selected][date_key]
+                selected_days[selected] += 1
+                daily_rows.append(
+                    {
+                        "date": date_key,
+                        "position": source["position"],
+                        "selected_strategy": selected,
+                        "held_contract": source["held_contract"],
+                        "net_pnl_points": source["net_pnl_points"],
+                        "classification": classifications[date_key]["classification"],
+                    }
+                )
+        metrics = portfolio_account_metrics(daily_rows, account)
+        scenario_results[scenario_id] = {
+            "policy": policy,
+            "priority_order": priority,
+            "primary_for_qualification": scenario.get("primary_for_qualification")
+            is True,
+            "selected_days_by_strategy": selected_days,
+            "metrics": metrics,
+            "daily_log": daily_rows,
+        }
+    primary_id = str(primary_scenarios[0]["scenario_id"])
+    primary_metrics = scenario_results[primary_id]["metrics"]
+    incumbent_metrics = baseline_metrics[incumbent_key]
+    correlation_limit = float(gates.get("maximum_active_union_pnl_correlation"))
+    overlap_limit = float(gates.get("maximum_overlap_ratio_of_active_union"))
+    minimum_candidate_only = int(gates.get("minimum_candidate_only_active_days", 0))
+    max_contract_mismatch = int(gates.get("maximum_contract_mismatch_days", -1))
+    max_contracts = int(gates.get("maximum_daily_total_contracts", 0))
+    checks = [
+        {
+            "rule": "minimum_common_observations",
+            "actual": len(ordered_dates),
+            "limit": minimum_observations,
+            "passed": len(ordered_dates) >= minimum_observations,
+        },
+        {
+            "rule": "maximum_active_union_pnl_correlation",
+            "actual": pnl_correlation,
+            "limit": correlation_limit,
+            "passed": pnl_correlation is not None
+            and abs(pnl_correlation) <= correlation_limit,
+        },
+        {
+            "rule": "maximum_overlap_ratio_of_active_union",
+            "actual": overlap["overlap_ratio_of_active_union"],
+            "limit": overlap_limit,
+            "passed": overlap["overlap_ratio_of_active_union"] <= overlap_limit,
+        },
+        {
+            "rule": "minimum_candidate_only_active_days",
+            "actual": overlap["only_active_days_by_strategy"][candidate_key],
+            "limit": minimum_candidate_only,
+            "passed": overlap["only_active_days_by_strategy"][candidate_key]
+            >= minimum_candidate_only,
+        },
+        {
+            "rule": "primary_scenario_total_pnl_exceeds_incumbent",
+            "actual": primary_metrics["total_pnl_twd"],
+            "limit": incumbent_metrics["total_pnl_twd"],
+            "passed": (
+                primary_metrics["total_pnl_twd"]
+                > incumbent_metrics["total_pnl_twd"]
+                if gates.get("primary_scenario_total_pnl_must_exceed_incumbent")
+                is True
+                else True
+            ),
+        },
+        {
+            "rule": "primary_scenario_sharpe_not_below_incumbent",
+            "actual": primary_metrics["annualized_sharpe_zero_rate"],
+            "limit": incumbent_metrics["annualized_sharpe_zero_rate"],
+            "passed": (
+                primary_metrics["annualized_sharpe_zero_rate"] is not None
+                and incumbent_metrics["annualized_sharpe_zero_rate"] is not None
+                and primary_metrics["annualized_sharpe_zero_rate"]
+                >= incumbent_metrics["annualized_sharpe_zero_rate"]
+                if gates.get("primary_scenario_sharpe_must_not_be_below_incumbent")
+                is True
+                else True
+            ),
+        },
+        {
+            "rule": "primary_scenario_maximum_drawdown_twd",
+            "actual": primary_metrics["maximum_drawdown_twd"],
+            "limit": float(gates.get("primary_scenario_maximum_drawdown_twd")),
+            "passed": primary_metrics["maximum_drawdown_twd"]
+            <= float(gates.get("primary_scenario_maximum_drawdown_twd")),
+        },
+        {
+            "rule": "primary_scenario_worst_daily_pnl_twd",
+            "actual": primary_metrics["worst_daily_pnl_twd"],
+            "limit": float(gates.get("primary_scenario_worst_daily_pnl_twd")),
+            "passed": primary_metrics["worst_daily_pnl_twd"]
+            >= float(gates.get("primary_scenario_worst_daily_pnl_twd")),
+        },
+        {
+            "rule": "maximum_contract_mismatch_days",
+            "actual": overlap["contract_mismatch_days"],
+            "limit": max_contract_mismatch,
+            "passed": overlap["contract_mismatch_days"] <= max_contract_mismatch,
+        },
+        {
+            "rule": "maximum_daily_total_contracts",
+            "actual": primary_metrics["maximum_daily_total_contracts"],
+            "limit": max_contracts,
+            "passed": primary_metrics["maximum_daily_total_contracts"] <= max_contracts,
+        },
+        {
+            "rule": "maximum_margin_utilization",
+            "actual": primary_metrics["maximum_margin_utilization"],
+            "limit": float(account["maximum_margin_utilization"]),
+            "passed": primary_metrics["maximum_margin_utilization"]
+            <= float(account["maximum_margin_utilization"]),
+        },
+        {
+            "rule": "strategy_states_remain_experimental_paper",
+            "actual": state_stages,
+            "limit": "experimental_paper",
+            "passed": all(
+                stage == "experimental_paper" for stage in state_stages.values()
+            ),
+        },
+    ]
+    decision = (
+        "qualified_for_portfolio_agent_review"
+        if all(item["passed"] for item in checks)
+        else "not_qualified"
+    )
+    result = {
+        "portfolio_comparison_schema_version": 1,
+        "comparison_id": "portfolio-comparison-"
+        + hashlib.sha256(
+            "|".join(sorted(item["sha256"] for item in evidence)).encode("utf-8")
+        ).hexdigest()[:20],
+        "created_at": now(),
+        "plan_id": plan.get("plan_id"),
+        "decision": decision,
+        "product": str(comparison.get("product")).upper(),
+        "comparison_period": {
+            "start": ordered_dates[0],
+            "end": ordered_dates[-1],
+            "observations": len(ordered_dates),
+        },
+        "strategy_keys": sorted(run_keys),
+        "incumbent_strategy": incumbent_key,
+        "candidate_strategy": candidate_key,
+        "common_evidence_hashes": {
+            key: next(iter(values))
+            for key, values in common_evidence_hashes.items()
+        },
+        "overlap": overlap,
+        "baseline_account_metrics": baseline_metrics,
+        "scenario_results": scenario_results,
+        "primary_scenario_id": primary_id,
+        "checks": checks,
+        "evidence": evidence,
+        "historical_data_role": plan.get("historical_data_role"),
+        "lifecycle_effect": "none",
+        "portfolio_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "broker_effect": "none",
+        "live_effect": "none",
+    }
+    output_path = PORTFOLIO_COMPARISON_ROOT / f"{result['comparison_id']}.json"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists():
+        existing = json.loads(output_path.read_text(encoding="utf-8"))
+        result["created_at"] = existing.get("created_at")
+    serialized = json.dumps(
+        result,
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=True,
+    ) + "\n"
+    if output_path.exists() and output_path.read_text(encoding="utf-8") != serialized:
+        raise CliError(7, "portfolio_comparison_conflict", "既有Portfolio Comparison不可覆寫")
+    if not output_path.exists():
+        output_path.write_text(serialized, encoding="utf-8")
+    compact_baselines = {
+        key: {name: value for name, value in metrics.items() if name != "equity_log"}
+        for key, metrics in baseline_metrics.items()
+    }
+    compact_scenarios = {
+        key: {
+            "policy": value["policy"],
+            "priority_order": value["priority_order"],
+            "primary_for_qualification": value["primary_for_qualification"],
+            "selected_days_by_strategy": value["selected_days_by_strategy"],
+            "metrics": {
+                name: metric
+                for name, metric in value["metrics"].items()
+                if name != "equity_log"
+            },
+        }
+        for key, value in scenario_results.items()
+    }
+    return output(
+        "portfolio-compare",
+        status=decision,
+        data={
+            "comparison_id": result["comparison_id"],
+            "decision": decision,
+            "artifact": str(output_path),
+            "sha256": file_hash(output_path),
+            "overlap": overlap,
+            "baseline_account_metrics": compact_baselines,
+            "scenario_results": compact_scenarios,
+            "checks": checks,
+            "lifecycle_effect": "none",
+            "portfolio_decision": False,
+            "broker_effect": "none",
+        },
+        evidence=evidence,
+        warnings=[
+            "歷史結果只用於探索組合適配，不是獨立OOS或Live證據",
+            "Tool不替Portfolio Agent選擇情境，也不建立任何委託",
+        ],
+    ), 0
+
+
+def parser():
+    root = Parser(prog="backtest")
+    commands = root.add_subparsers(dest="command", required=True)
+    health = commands.add_parser("health")
+    health.set_defaults(handler=command_health, label="health")
+    run = commands.add_parser("run")
+    run.add_argument("--strategy", required=True)
+    run.add_argument("--version", required=True)
+    run.add_argument("--data", required=True)
+    run.add_argument("--config", required=True)
+    run.set_defaults(handler=command_run, label="run")
+    signal = commands.add_parser("signal")
+    signal.add_argument("--strategy", required=True)
+    signal.add_argument("--version", required=True)
+    signal.add_argument("--data", required=True)
+    signal.add_argument("--config", required=True)
+    signal.add_argument("--as-of", required=True)
+    signal.set_defaults(handler=command_signal, label="signal")
+    result = commands.add_parser("result")
+    result.add_argument("--run", required=True)
+    result.set_defaults(handler=command_result, label="result")
+    compare = commands.add_parser("compare")
+    compare.add_argument("--runs", required=True)
+    compare.set_defaults(handler=command_compare, label="compare")
+    portfolio_compare = commands.add_parser("portfolio-compare")
+    portfolio_compare.add_argument("--runs", required=True)
+    portfolio_compare.add_argument("--plan", required=True)
+    portfolio_compare.set_defaults(
+        handler=command_portfolio_compare,
+        label="portfolio-compare",
+    )
+    validate = commands.add_parser("validate")
+    validate.add_argument("--run", required=True)
+    validate.add_argument("--plan", required=True)
+    validate.set_defaults(handler=command_validate, label="validate")
+    readiness = commands.add_parser("readiness")
+    readiness.add_argument("--run", required=True)
+    readiness.add_argument("--validation", required=True)
+    readiness.add_argument("--plan", required=True)
+    readiness.set_defaults(handler=command_readiness, label="readiness")
+    return root
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    try:
+        args = parser().parse_args()
+        payload, code = args.handler(args)
+    except CliError as exc:
+        payload = output(
+            getattr(locals().get("args"), "label", "parse"),
+            status="error",
+            error={
+                "code": exc.error_code,
+                "message": exc.message,
+                "details": exc.details,
+            },
+        )
+        code = exc.exit_code
+    except Exception:
+        payload = output(
+            getattr(locals().get("args"), "label", "unknown"),
+            status="error",
+            error={"code": "internal_error", "message": "Backtest Tool 發生未預期錯誤", "details": {}},
+        )
+        code = 6
+    print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

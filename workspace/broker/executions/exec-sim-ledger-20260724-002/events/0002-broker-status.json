@@ -1,0 +1,16 @@
+{
+  "broker_status": {
+    "cancel_quantity": 0,
+    "deal_quantity": 0,
+    "order_quantity": 0,
+    "status": "Failed",
+    "status_code": "88"
+  },
+  "created_at": "2026-07-24T17:23:47.933611+08:00",
+  "event_type": "broker-status",
+  "previous_event_sha256": "3fdb5d2c2e9e0cd8a3e0b8f4025fb2fc50f38c7e07e844af4fc301f627e3ca62",
+  "request_sha256": "6ddbfc5837b60ee23f43cc4ec39170be4c97c7f01b219944be7baee7b65fd8c9",
+  "schema_version": 1,
+  "sequence": 2,
+  "state": "rejected"
+}

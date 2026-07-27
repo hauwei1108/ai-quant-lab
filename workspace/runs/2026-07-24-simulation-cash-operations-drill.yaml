@@ -1,0 +1,34 @@
+run_id: simulation-cash-operations-drill-2026-07-24
+task_id: simulation-cash-operations-drill-2026-07-24
+started_at: 2026-07-24T17:46:49+08:00
+completed_at: 2026-07-24T17:49:20+08:00
+workflow:
+  - workflows/daily/pre-market.md
+  - workflows/daily/intraday.md
+  - workflows/daily/post-market.md
+status: completed_cash
+market:
+  data_end: 2026-07-23
+  direction: Bull
+  volatility: High
+  confidence: 0.84
+  data_status_run: ef9373cf0e9243778811d77387dc99e9
+  summary_run: 63675768caa9454aa37f7ff858074190
+  indicator_run: 0133251bedcc48fa95684cd1c0297058
+portfolio:
+  validated_candidate_count: 0
+  paper_count: 0
+  decision: cash
+  proposal_created: false
+execution:
+  authorization_created: false
+  order_sent: false
+  production_accessed: false
+monitor:
+  broker_snapshot_run: 423cf72928564334925d7bd8d5109a13
+  snapshot_id: broker-sim-snapshot-5030128308e946f3a1c1
+  current_total_contracts: 0
+  risk_monitor_run: 84efd05f9c104177b04494f0e629a4cb
+  risk_decision: risk-81c38fd89446c8b121ca
+  checks_passed: 2
+  checks_total: 2

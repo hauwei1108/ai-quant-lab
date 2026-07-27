@@ -1,0 +1,44 @@
+task_id: simulation-ledger-execution-e2e-2026-07-24
+objective: 使用真實永豐模擬 Snapshot 與隔離虛擬資本，完成一口 TXFR1 授權 Simulation 生命週期
+requested_at: 2026-07-24T17:19:57+08:00
+market: 台灣期貨
+mode: simulation
+status: active
+test_only: true
+live_trading_approved: false
+execution_authorization_ttl_minutes: 5
+simulation_capital:
+  initial_equity: 1000000
+products:
+  - TX
+risk:
+  max_contracts_per_order: 1
+  max_total_contracts: 1
+  max_daily_loss: 10000
+  max_margin_utilization: 0.50
+  max_snapshot_age_minutes: 15
+permissions:
+  allowed_actions:
+    - 產生一次即時 broker simulation-snapshot
+    - 查詢一次 TXFR1 simulation-instrument
+    - 建立一次 Simulation Capital Ledger dry-run 與一次不可覆寫 Ledger
+    - 執行一次 risk evaluate 與一次 authorize-execution
+    - 執行一次 execution-submit dry-run 與一次一口 TXFR1 Simulation submit
+    - 執行一次 external status refresh
+    - 執行一次 cancel dry-run 與一次 Simulation cancel
+    - 執行一次 external reconcile
+    - 保存全部不可覆寫稽核產物
+  prohibited_actions:
+    - 存取正式環境
+    - 啟用 CA
+    - 覆寫 Risk 拒絕
+    - 修改 Broker Snapshot 或 Ledger
+    - 改變 Authorization 中的委託
+    - 送出超過一口或 TXFR1 以外的委託
+inputs:
+  broker_snapshot: workspace/risk/snapshots/2026-07-24T1720-shioaji-simulation.json
+  simulation_capital_ledger: workspace/risk/simulation-capital/2026-07-24T1720-ledger.json
+  proposal: workspace/risk/proposals/2026-07-24-simulation-ledger-e2e.yaml
+outputs:
+  authorization: workspace/execution/authorizations/2026-07-24-simulation-ledger-e2e.json
+  client_order_id: exec-sim-ledger-20260724-001

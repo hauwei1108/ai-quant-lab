@@ -1,0 +1,2082 @@
+#!/usr/bin/env python3
+"""Report Tool CLI：只將既有稽核 Artifact 整理成報告。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import uuid
+from collections import Counter
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+TOOL_NAME = "report"
+TOOL_VERSION = "1.7.0"
+TAIPEI = ZoneInfo("Asia/Taipei")
+ROOT = Path(__file__).resolve().parents[3]
+VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
+READINESS_ROOT = ROOT / "workspace" / "validation" / "readiness"
+STRESS_ROOT = ROOT / "workspace" / "risk" / "stress"
+REPORT_ROOT = ROOT / "reports" / "daily"
+RISK_REPORT_ROOT = ROOT / "reports" / "risk"
+AUDIT_ROOT = ROOT / "reports" / "audit"
+NOTIFICATION_ROOT = ROOT / "workspace" / "notifications" / "outbox"
+NOTIFICATION_RECEIPT_ROOT = ROOT / "workspace" / "notifications" / "receipts"
+DECISION_ROOT = ROOT / "workspace" / "decisions"
+HANDOFF_ROOT = ROOT / "workspace" / "handoffs"
+RUN_ROOT = ROOT / "workspace" / "runs"
+LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
+LIVE_READINESS_SNAPSHOT_ROOT = ROOT / "workspace" / "live-readiness" / "snapshots"
+AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
+
+
+class CliError(Exception):
+    def __init__(self, code: int, error_code: str, message: str) -> None:
+        super().__init__(message)
+        self.exit_code = code
+        self.error_code = error_code
+        self.message = message
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, _: str) -> None:
+        raise CliError(2, "invalid_input", "命令參數無效")
+
+
+def now() -> str:
+    return datetime.now(TAIPEI).isoformat()
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def output(command: str, *, status="ok", data=None, evidence=None, error=None):
+    return {
+        "schema_version": "1",
+        "tool": TOOL_NAME,
+        "command": command,
+        "run_id": uuid.uuid4().hex,
+        "timestamp": now(),
+        "status": status,
+        "data": data or {},
+        "evidence": evidence or [],
+        "warnings": [],
+        "error": error,
+    }
+
+
+def parse_cycle(value: str) -> str:
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError as exc:
+        raise CliError(2, "cycle_invalid", "cycle 必須是 YYYY-MM-DD") from exc
+
+
+def load_json(path: Path, label: str) -> dict:
+    if not path.is_file():
+        raise CliError(2, "artifact_not_found", f"{label}不存在")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(4, "artifact_invalid", f"{label}不是有效 JSON") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
+    return value
+
+
+def load_yaml(path: Path, label: str) -> dict:
+    if yaml is None:
+        raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
+    if not path.is_file():
+        raise CliError(2, "artifact_not_found", f"{label}不存在")
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(4, "artifact_invalid", f"{label}不是有效 YAML") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
+    return value
+
+
+def markdown_frontmatter(path: Path) -> dict[str, Any]:
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return {}
+    parts = text.split("---", 2)
+    if len(parts) < 3 or yaml is None:
+        return {}
+    try:
+        value = yaml.safe_load(parts[1])
+    except Exception as exc:
+        raise CliError(4, "artifact_invalid", f"{path.name} 的 Frontmatter 無效") from exc
+    return value if isinstance(value, dict) else {}
+
+
+def ensure_inside_root(path: Path) -> Path:
+    resolved = path.resolve()
+    try:
+        resolved.relative_to(ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(4, "evidence_outside_workspace", "證據不在 Repository 內") from exc
+    return resolved
+
+
+def immutable_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.read_text(encoding="utf-8") != content:
+        raise CliError(7, "report_conflict", "既有報告不可覆寫")
+    if not path.exists():
+        path.write_text(content, encoding="utf-8")
+
+
+def source_fingerprint(paths: list[Path]) -> str:
+    material = "|".join(
+        f"{path.resolve().relative_to(ROOT.resolve())}:{digest(path)}"
+        for path in sorted(paths)
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def decision_records(status: str | None = None) -> list[dict[str, Any]]:
+    records = []
+    if not DECISION_ROOT.is_dir():
+        return records
+    for path in sorted(DECISION_ROOT.glob("*.md")):
+        metadata = markdown_frontmatter(path)
+        record_status = str(metadata.get("status", "unknown"))
+        if status is not None and record_status != status:
+            continue
+        records.append(
+            {
+                "decision_id": metadata.get("decision_id"),
+                "status": record_status,
+                "owner": metadata.get("owner"),
+                "decision_type": metadata.get("decision_type"),
+                "created_at": str(metadata.get("created_at", "")),
+                "path": str(path),
+                "sha256": digest(path),
+            }
+        )
+    return records
+
+
+def verified_evidence(validation: dict) -> list[tuple[dict, Path, dict]]:
+    loaded = []
+    allowed_types = {"baseline_run", "walk_forward"}
+    if validation.get("short_circuit_reason") == "integrity_failure":
+        allowed_types.add("failed_baseline_run")
+    for item in validation.get("evidence", []):
+        if item.get("type") not in allowed_types:
+            continue
+        path = Path(str(item.get("path", ""))).resolve()
+        try:
+            path.relative_to(ROOT)
+        except ValueError as exc:
+            raise CliError(4, "evidence_outside_workspace", "報告證據不在 Repository 內") from exc
+        if not path.is_file() or digest(path) != item.get("sha256"):
+            raise CliError(4, "evidence_integrity_failed", "報告證據雜湊驗證失敗")
+        loaded.append((item, path, load_json(path, "Backtest Run")))
+    baseline_types = (
+        {"failed_baseline_run"}
+        if validation.get("short_circuit_reason") == "integrity_failure"
+        else {"baseline_run"}
+    )
+    if not any(item[0].get("type") in baseline_types for item in loaded):
+        raise CliError(4, "baseline_missing", "Validation Result 缺少基準 Run")
+    return loaded
+
+
+def verified_readiness_evidence(readiness: dict) -> list[tuple[dict, Path]]:
+    loaded = []
+    for item in readiness.get("evidence", []):
+        path = ensure_inside_root(Path(str(item.get("path", ""))))
+        if not path.is_file() or digest(path) != item.get("sha256"):
+            raise CliError(4, "evidence_integrity_failed", "Readiness 證據雜湊驗證失敗")
+        loaded.append((item, path))
+    required = {"readiness_plan", "enriched_backtest_run", "validation_result"}
+    present = {str(item.get("type")) for item, _ in loaded}
+    if not required.issubset(present):
+        raise CliError(4, "readiness_evidence_missing", "Readiness 缺少必要證據")
+    return loaded
+
+
+def percent(value) -> str:
+    return "N/A" if value is None else f"{float(value) * 100:.2f}%"
+
+
+def number(value) -> str:
+    return "N/A" if value is None else f"{float(value):.2f}"
+
+
+def display_value(value) -> str:
+    if value is None:
+        return "N/A"
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if isinstance(value, (int, float)):
+        return number(value)
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return str(value)
+
+
+def build_validation_report(validation: dict, loaded: list[tuple[dict, Path, dict]], cycle: str) -> str:
+    strategy_id = validation["strategy_id"]
+    version = validation["strategy_version"]
+    decision = validation["decision"]
+    if validation.get("short_circuit_reason") == "integrity_failure":
+        baseline = next(
+            run
+            for item, _, run in loaded
+            if item.get("type") == "failed_baseline_run"
+        )
+        failure = baseline.get("integrity_failure") or {}
+        details = failure.get("details") or {}
+        unexecuted = validation.get("unexecuted_evidence_groups", [])
+        lines = [
+            "---",
+            f"report_id: {strategy_id}-{version}-{validation['validation_id']}",
+            f"cycle_date: {cycle}",
+            f"created_at: {validation.get('created_at')}",
+            "source_agent: Validation Agent",
+            f"status: {decision}",
+            "---",
+            "",
+            f"# {strategy_id} {version} 驗證報告",
+            "",
+            "## Tool 結果",
+            "",
+            f"- Validation ID：`{validation['validation_id']}`",
+            f"- 決策：`{decision}`",
+            f"- Backtest Run：`{baseline.get('run_id')}`，狀態 `failed`",
+            f"- Backtest Engine：`{baseline.get('engine_version')}`",
+            f"- Regime Specification：`{baseline.get('regime_spec_id')}` `{baseline.get('regime_spec_version')}`",
+            "",
+            "## 完整性硬失敗",
+            "",
+            f"- 錯誤：`{failure.get('code')}`",
+            f"- 說明：{failure.get('message')}",
+            f"- 評價日期：`{details.get('valuation_date')}`",
+            f"- 持有契約：near `{details.get('near_contract')}`／next `{details.get('next_contract')}`",
+            f"- 缺失腿：`{', '.join(details.get('missing_legs', []))}`",
+            "- 處置：依 Candidate 禁止補值、替換月份或使用未來資料，Validation 於 integrity gate 直接拒絕。",
+            "",
+            "## 未執行證據",
+            "",
+            *(
+                [f"- `{group}`" for group in unexecuted]
+                if unexecuted
+                else ["- 無。"]
+            ),
+            "",
+            "## 績效",
+            "",
+            "- 未產生報酬、Sharpe、Drawdown、交易數、參數穩定性或成本績效；不得推測。",
+            "",
+            "## 已知限制",
+            "",
+            "- 本決策只證明 0.1.0 的到期／持有腿完整性規則失敗，不代表 Carry 經濟假設已由報酬否證。",
+            "- 本報告只整理既有 Tool Artifact，不新增投資理由或改寫 Validation Decision。",
+            "",
+        ]
+        return "\n".join(lines)
+    baseline = next(run for item, _, run in loaded if item.get("type") == "baseline_run")
+    walk_forward = [run for item, _, run in loaded if item.get("type") == "walk_forward"]
+    failed = [check for check in validation.get("checks", []) if not check.get("passed")]
+    regime_checks = [
+        check
+        for check in validation.get("checks", [])
+        if check.get("rule")
+        in ("forbidden_regime_zero_exposure", "uncertain_regime_zero_exposure")
+    ]
+    lines = [
+        "---",
+        f"report_id: {strategy_id}-{version}-{validation['validation_id']}",
+        f"cycle_date: {cycle}",
+        f"created_at: {validation.get('created_at')}",
+        "source_agent: Validation Agent",
+        f"status: {decision}",
+        "---",
+        "",
+        f"# {strategy_id} {version} 驗證報告",
+        "",
+        "## Tool 結果",
+        "",
+        f"- Validation ID：`{validation['validation_id']}`",
+        f"- 決策：`{decision}`",
+        f"- Backtest Engine：`{baseline.get('engine_version')}`",
+        f"- Regime Specification：`{(baseline.get('result', {}).get('regime_evidence') or {}).get('regime_spec_id')}` `{(baseline.get('result', {}).get('regime_evidence') or {}).get('regime_spec_version')}`",
+        "",
+        "## Walk Forward 證據",
+        "",
+        "| 期間 | 總報酬 | Sharpe | 最大回撤 | 訊號切換 | 市場曝險 |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for run in walk_forward:
+        metrics = run["result"]["metrics"]
+        sample = run["result"]["sample"]
+        lines.append(
+            f"| {sample['start']}～{sample['end']} | "
+            f"{percent(metrics.get('total_return_price_normalized'))} | "
+            f"{number(metrics.get('sharpe_zero_rate'))} | "
+            f"{percent(metrics.get('max_drawdown'))} | "
+            f"{metrics.get('signal_changes')} | "
+            f"{percent(metrics.get('market_exposure_ratio'))} |"
+        )
+    baseline_metrics = baseline["result"]["metrics"]
+    data_method = baseline.get("data_method")
+    if (
+        data_method
+        == "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"
+    ):
+        market_data_limitation = (
+            "- P&L 使用事前明確 near 契約的日盤結算價，不使用每日最大成交量契約；"
+            "結算價仍不保證是可成交價格。"
+        )
+    elif data_method == "day_session_adjacent_month_calendar_spread_settlement":
+        market_data_limitation = (
+            "- P&L 使用明確 near／next 契約的日盤結算價；"
+            "結算價仍不保證是可成交的 Calendar Spread 價格。"
+        )
+    else:
+        market_data_limitation = "- 每日最大成交量契約換月可能包含不可交易跳動。"
+    lines.extend(
+        [
+            "",
+            "## 完整期間",
+            "",
+            f"- 總報酬：{percent(baseline_metrics.get('total_return_price_normalized'))}",
+            f"- Sharpe：{number(baseline_metrics.get('sharpe_zero_rate'))}",
+            f"- 最大回撤：{percent(baseline_metrics.get('max_drawdown'))}",
+            f"- 市場曝險：{percent(baseline_metrics.get('market_exposure_ratio'))}",
+            f"- 現金比例：{percent(baseline_metrics.get('cash_ratio'))}",
+            "",
+            "## Regime 控制",
+            "",
+            f"- 禁止與 uncertain Regime 檢查：{sum(check.get('passed') is True for check in regime_checks)}／{len(regime_checks)} 通過。",
+            f"- 禁止 Regime 曝險：{percent(baseline_metrics.get('forbidden_regime_exposure_ratio'))}",
+            f"- uncertain Regime 曝險：{percent(baseline_metrics.get('uncertain_regime_exposure_ratio'))}",
+            "",
+            "## 未通過規則",
+            "",
+        ]
+    )
+    if failed:
+        for check in failed:
+            lines.append(
+                f"- `{check.get('rule')}`"
+                + (f"，Run `{check.get('run_id')}`" if check.get("run_id") else "")
+            )
+    else:
+        lines.append("- 無。")
+    lines.extend(
+        [
+            "",
+            "## 已知限制",
+            "",
+            "- 價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬。",
+            market_data_limitation,
+            "- 本報告只整理既有 Tool Artifact，不新增投資理由或改寫 Validation Decision。",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_readiness_report(readiness: dict, cycle: str) -> str:
+    account = readiness.get("account_equity_model") or {}
+    selection = readiness.get("selection_bias_model") or {}
+    portfolio = readiness.get("portfolio_marginal_model") or {}
+    failed_checks = [
+        check for check in readiness.get("checks", []) if not check.get("passed")
+    ]
+    lines = [
+        "---",
+        f"report_id: {readiness['readiness_id']}",
+        f"cycle_date: {cycle}",
+        f"created_at: {readiness.get('created_at')}",
+        "source_agent: Validation Agent",
+        f"status: {readiness.get('decision')}",
+        "---",
+        "",
+        f"# {readiness['strategy_id']} {readiness['strategy_version']} Paper Readiness 報告",
+        "",
+        "## 結論",
+        "",
+        f"- Readiness ID：`{readiness['readiness_id']}`",
+        f"- 結果：`{readiness.get('decision')}`",
+        f"- 生命週期效果：`{readiness.get('lifecycle_effect')}`；本報告不批准 Paper、Simulation、Live、資金或委託。",
+        "",
+        "## 帳戶權益與保證金研究情境",
+        "",
+        f"- 初始權益：{number(account.get('initial_equity_twd'))} 元",
+        f"- 期末權益：{number(account.get('ending_equity_twd'))} 元",
+        f"- 最低權益：{number(account.get('minimum_equity_twd'))} 元",
+        f"- 帳戶總報酬：{percent(account.get('total_return_on_initial_equity'))}",
+        f"- 年化 Sharpe：{number(account.get('annualized_sharpe_zero_rate'))}",
+        f"- 最大帳戶回撤：{percent(account.get('maximum_drawdown'))}",
+        f"- 最大保證金使用率：{percent(account.get('maximum_margin_utilization'))}",
+        f"- 最差單日損益：{number(account.get('worst_daily_pnl_twd'))} 元",
+        f"- 上述 {number(account.get('initial_equity_twd'))} 元為 Readiness 研究情境，不是已批准資本。",
+        "",
+        "## 多重測試與 Sharpe 校正",
+        "",
+        f"- 同策略／版本／完整樣本家族試驗數：{selection.get('family_trial_count', 'N/A')}",
+        f"- 專案在原 Validation 前的 Backtest Artifact 數：{selection.get('project_backtest_artifact_count_before_validation', 'N/A')}",
+        f"- 觀察 Sharpe：{number(selection.get('observed_sharpe'))}",
+        f"- 預期最大 Sharpe：{number(selection.get('expected_maximum_sharpe'))}",
+        f"- PSR（相對零）：{percent(selection.get('probabilistic_sharpe_ratio_vs_zero'))}",
+        f"- DSR：{percent(selection.get('deflated_sharpe_ratio'))}",
+        f"- 報酬偏態：{number(selection.get('skewness_population_moment'))}",
+        f"- Pearson 峰態：{number(selection.get('pearson_kurtosis_population_moment'))}",
+        f"- 專案整體 DSR 未計算原因：{selection.get('project_wide_dsr_not_computed_reason', 'N/A')}",
+        "",
+        "## Portfolio 邊際結果",
+        "",
+        f"- 目前 Portfolio：`{portfolio.get('existing_portfolio')}`",
+        f"- 既有 Active Strategy 數：{portfolio.get('existing_active_strategy_count', 'N/A')}",
+        f"- Candidate 邊際總報酬：{percent(portfolio.get('candidate_marginal_total_return'))}",
+        f"- Candidate 邊際 Sharpe：{number(portfolio.get('candidate_marginal_sharpe'))}",
+        f"- Candidate 邊際最大回撤：{percent(portfolio.get('candidate_marginal_max_drawdown'))}",
+        f"- 與現金相關性：`N/A`；{portfolio.get('correlation_reason', '現金基準無可用相關性')}",
+        "- Allocation Decision：無；Readiness Tool 不決定資金配置。",
+        "",
+        "## 未通過閘門",
+        "",
+        *(
+            [
+                (
+                    f"- `{check.get('rule')}`：實際值 "
+                    f"{display_value(check.get('actual'))}，門檻 {display_value(check.get('limit'))}，"
+                    f"效果 `{check.get('failure_effect')}`"
+                )
+                for check in failed_checks
+            ]
+            if failed_checks
+            else ["- 無。"]
+        ),
+        "",
+        "## 下一步",
+        "",
+        "- 策略維持 `validated_candidate`。",
+        "- 依凍結規則累積至少 252 個新完整交易日與 10 次完整往返的前瞻 Shadow Observation。",
+        "- 達到門檻後只提交是否建立新 Validation Cycle 的人類決策，不自動升級至 Paper。",
+        "",
+        "## 限制",
+        "",
+        "- 本報告只整理並驗證既有 Readiness Artifact，不新增投資理由、不調整門檻，也不改寫 Validation。",
+        "- 歷史分布高度非正態；PSR／DSR 已納入樣本偏態與峰態，但不能消除未來市場改變或模型風險。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def find_stress_artifact(stress_id: str) -> tuple[Path, dict]:
+    if not STRESS_ROOT.is_dir():
+        raise CliError(2, "artifact_not_found", "Risk Stress Artifact 不存在")
+    matches = []
+    for path in sorted(STRESS_ROOT.glob("*.json")):
+        value = load_json(path, "Risk Stress Artifact")
+        if value.get("stress_id") == stress_id:
+            matches.append((path.resolve(), value))
+    if len(matches) != 1:
+        code = "artifact_not_found" if not matches else "artifact_ambiguous"
+        raise CliError(2, code, "Risk Stress ID 無法唯一定位")
+    return matches[0]
+
+
+def verified_stress_evidence(stress: dict) -> list[tuple[dict, Path]]:
+    loaded = []
+    for item in stress.get("evidence", []):
+        path = ensure_inside_root(Path(str(item.get("path", ""))))
+        if not path.is_file() or digest(path) != item.get("sha256"):
+            raise CliError(4, "evidence_integrity_failed", "Risk Stress 證據雜湊驗證失敗")
+        loaded.append((item, path))
+    required = {"backtest_run", "execution_profile", "investment_mandate", "market_data"}
+    present = {str(item.get("type")) for item, _ in loaded}
+    if not required.issubset(present):
+        raise CliError(4, "stress_evidence_missing", "Risk Stress 缺少必要證據")
+    return loaded
+
+
+def build_stress_report(stress: dict, cycle: str) -> str:
+    account = stress.get("account_model") or {}
+    stop = stress.get("protective_stop_model") or {}
+    activity = stress.get("activity") or {}
+    failed_checks = [item for item in stress.get("checks", []) if not item.get("passed")]
+    lines = [
+        "---",
+        f"report_id: {stress['stress_id']}",
+        f"cycle_date: {cycle}",
+        f"created_at: {stress.get('created_at')}",
+        "source_agent: Risk Agent",
+        f"status: {stress.get('decision')}",
+        "---",
+        "",
+        f"# {stress['strategy_id']} {stress['strategy_version']} 帳戶風險壓力報告",
+        "",
+        "## 結論",
+        "",
+        f"- Stress ID：`{stress['stress_id']}`",
+        f"- 結果：`{stress.get('decision')}`",
+        f"- 訊號商品／執行商品：`{stress.get('signal_product')}`／`{stress.get('execution_product')}`",
+        "- 生命週期效果：無；本報告不批准 Paper、Simulation、Live、資金或委託。",
+        "",
+        "## 20 萬元帳戶情境",
+        "",
+        f"- 初始／期末／最低權益：{number(account.get('initial_equity_twd'))}／{number(account.get('ending_equity_twd'))}／{number(account.get('minimum_equity_twd'))} 元",
+        f"- 總報酬：{percent(account.get('total_return'))}",
+        f"- 最大峰谷回撤：{number(account.get('maximum_drawdown_twd'))} 元",
+        f"- 最差單日損益：{number(account.get('worst_daily_pnl_twd'))} 元",
+        f"- 最差單筆損益：{number(account.get('worst_trade_pnl_twd'))} 元",
+        f"- 每口保證金／最高使用率：{number(account.get('estimated_margin_twd'))} 元／{percent(account.get('maximum_margin_utilization'))}",
+        f"- 完整往返：{activity.get('round_trips', 'N/A')} 次；樣本 {activity.get('source_sample_start', 'N/A')} 至 {activity.get('source_sample_end', 'N/A')}",
+        "",
+        "## 保護停損壓力模型",
+        "",
+        f"- 預定最大損失：{number(stop.get('maximum_planned_loss_twd'))} 元",
+        f"- 停損距離：{display_value(stop.get('stop_distance_points'))} 點",
+        f"- 觸發停損：{display_value(stop.get('stop_triggered_trades'))} 筆",
+        f"- 跳空超過預定損失：{display_value(stop.get('gap_overrun_trades'))} 筆",
+        f"- 保守跳空成交：{display_value(stop.get('conservative_gap_fill'))}",
+        "",
+        "## 未通過風險界線",
+        "",
+        *(
+            [
+                f"- `{item.get('rule')}`：實際值 {display_value(item.get('actual'))}，界線 {display_value(item.get('limit'))}"
+                for item in failed_checks
+            ]
+            if failed_checks
+            else ["- 無。"]
+        ),
+        "",
+        "## 治理判斷",
+        "",
+        "- 即使進場前停損距離符合預定損失，隔夜跳空仍可能使實際損失超過界線。",
+        "- Risk Tool 的拒絕不可由 Agent 覆寫；不得用歷史總報酬抵銷單日風險違規。",
+        "- 若要改變帳戶風險界線、持倉時段或商品類型，必須建立新的人類決策與新一輪驗證。",
+        "",
+        "## 限制",
+        "",
+        "- 本報告重述既有 Risk Tool Artifact；不重算、不調參，也不改寫策略生命週期。",
+        "- 歷史壓力結果不保證未來最壞情境，跳空可能比樣本更大。",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def command_daily(args: argparse.Namespace):
+    cycle = parse_cycle(args.cycle)
+    daily_root = REPORT_ROOT / cycle
+    report_paths = []
+    if daily_root.is_dir():
+        report_paths.extend(
+            path
+            for path in sorted(daily_root.glob("*.md"))
+            if not path.name.startswith("daily-summary-")
+        )
+    risk_report_root = RISK_REPORT_ROOT / cycle
+    if risk_report_root.is_dir():
+        report_paths.extend(sorted(risk_report_root.glob("*.md")))
+    run_paths = (
+        sorted(RUN_ROOT.glob(f"{cycle}-*.yaml"))
+        + sorted(RUN_ROOT.glob(f"{cycle}-*.yml"))
+        if RUN_ROOT.is_dir()
+        else []
+    )
+    reports = []
+    for path in report_paths:
+        metadata = markdown_frontmatter(path)
+        reports.append(
+            {
+                "report_id": metadata.get("report_id"),
+                "source_agent": metadata.get("source_agent", "unknown"),
+                "status": str(metadata.get("status", "unknown")),
+                "path": str(path),
+            }
+        )
+    runs = []
+    for path in run_paths:
+        value = load_yaml(path, "Run")
+        runs.append(
+            {
+                "run_id": value.get("run_id"),
+                "workflow": value.get("workflow"),
+                "status": str(value.get("status", "unknown")),
+                "path": str(path),
+            }
+        )
+    pending = decision_records("pending")
+    sources = report_paths + run_paths + [Path(item["path"]) for item in pending]
+    fingerprint = source_fingerprint(sources)
+    target = daily_root / f"daily-summary-{fingerprint[:12]}.md"
+    lines = [
+        "---",
+        f"report_id: daily-summary-{cycle}-{fingerprint[:12]}",
+        f"cycle_date: {cycle}",
+        f"created_at: {cycle}T00:00:00+08:00",
+        "source_agent: Report Tool",
+        "status: completed",
+        "---",
+        "",
+        f"# {cycle} 每日 Artifact 摘要",
+        "",
+        "## Tool 事實",
+        "",
+        f"- 來源報告：{len(reports)}",
+        f"- Workflow Run：{len(runs)}",
+        f"- 待決策：{len(pending)}",
+        f"- 來源指紋：`{fingerprint}`",
+        "",
+        "## 來源報告",
+        "",
+        "| Report ID | 來源 Agent | 狀態 | Artifact |",
+        "|---|---|---|---|",
+    ]
+    for item in reports:
+        lines.append(
+            f"| {item['report_id'] or 'N/A'} | {item['source_agent']} | "
+            f"{item['status']} | `{Path(item['path']).name}` |"
+        )
+    if not reports:
+        lines.append("| N/A | N/A | N/A | 無 |")
+    lines.extend(
+        [
+            "",
+            "## Workflow Run",
+            "",
+            "| Run ID | Workflow | 狀態 |",
+            "|---|---|---|",
+        ]
+    )
+    for item in runs:
+        lines.append(
+            f"| {item['run_id'] or 'N/A'} | {item['workflow'] or 'N/A'} | {item['status']} |"
+        )
+    if not runs:
+        lines.append("| N/A | N/A | 無 |")
+    lines.extend(["", "## 待決策", ""])
+    if pending:
+        for item in pending:
+            lines.append(
+                f"- `{item['decision_id'] or Path(item['path']).stem}`：{item['status']}"
+            )
+    else:
+        lines.append("- 無。")
+    lines.extend(
+        [
+            "",
+            "## 未知事項",
+            "",
+            "- 本報告不推測未寫入 Artifact 的投資理由、績效或批准狀態。",
+            "",
+        ]
+    )
+    immutable_write(target, "\n".join(lines))
+    return output(
+        "daily",
+        data={
+            "cycle": cycle,
+            "report_count": len(reports),
+            "run_count": len(runs),
+            "pending_decision_count": len(pending),
+            "artifact": str(target),
+            "sha256": digest(target),
+            "source_fingerprint": fingerprint,
+        },
+        evidence=[
+            {"type": "source_artifact", "path": str(path), "sha256": digest(path)}
+            for path in sources
+        ],
+    ), 0
+
+
+def artifact_evidence_items(value: dict[str, Any]) -> list[dict[str, Any]]:
+    candidates: list[Any] = []
+    if isinstance(value.get("evidence"), list):
+        candidates.extend(value["evidence"])
+    tool_evidence = value.get("tool_evidence")
+    if isinstance(tool_evidence, dict):
+        candidates.extend(tool_evidence.values())
+    regime_spec = value.get("regime_spec")
+    if isinstance(regime_spec, dict):
+        candidates.append(regime_spec)
+    result = []
+    seen = set()
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        key = (
+            str(item.get("path", "")),
+            str(item.get("data_path", "")),
+            str(item.get("sha256", "")),
+        )
+        if not key[2] or (not key[0] and not key[1]) or key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
+    return result
+
+
+def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
+    workspace = ROOT / "workspace"
+    if not workspace.is_dir():
+        return
+    for path in sorted(workspace.rglob("*.json")):
+        try:
+            value = load_json(path, "JSON Artifact")
+        except CliError as exc:
+            checks.append(
+                {
+                    "rule": "json_parse",
+                    "path": str(path),
+                    "passed": False,
+                    "message": exc.message,
+                }
+            )
+            continue
+        for item in artifact_evidence_items(value):
+            expected = item.get("sha256") if isinstance(item, dict) else None
+            candidate = (
+                item.get("data_path") or item.get("path")
+                if isinstance(item, dict)
+                else None
+            )
+            if not expected or not candidate:
+                continue
+            evidence_path = ensure_inside_root(Path(str(candidate)))
+            passed = evidence_path.is_file() and digest(evidence_path) == expected
+            resolved_path = evidence_path if passed else None
+            if (
+                not passed
+                and evidence_path.name == "current-task.yaml"
+            ):
+                archive_root = ROOT / "workspace" / "context" / "tasks"
+                for archived in sorted(archive_root.glob("*.yaml")):
+                    if digest(archived) == expected:
+                        passed = True
+                        resolved_path = archived
+                        break
+            if not passed:
+                archive_root = ROOT / "workspace" / "archive" / "evidence"
+                for archived in sorted(archive_root.glob(f"{expected}.*")):
+                    if archived.is_file() and digest(archived) == expected:
+                        passed = True
+                        resolved_path = archived
+                        break
+            created_at = str(value.get("created_at", ""))
+            blocking = not created_at or created_at >= AUDIT_ENFORCED_AT
+            checks.append(
+                {
+                    "rule": "evidence_sha256",
+                    "path": str(path),
+                    "evidence_path": str(evidence_path),
+                    "resolved_path": (
+                        str(resolved_path)
+                        if resolved_path is not None
+                        else None
+                    ),
+                    "passed": passed,
+                    "blocking": blocking,
+                    "classification": (
+                        "current_integrity"
+                        if blocking
+                        else "legacy_pre_audit_integrity"
+                    ),
+                }
+            )
+
+
+def audit_event_chains(checks: list[dict[str, Any]], cycle: str) -> None:
+    execution_root = ROOT / "workspace" / "broker" / "executions"
+    if not execution_root.is_dir():
+        return
+    for directory in sorted(path for path in execution_root.iterdir() if path.is_dir()):
+        event_paths = sorted((directory / "events").glob("*.json"))
+        if not event_paths:
+            continue
+        events = [load_json(path, "Execution Event") for path in event_paths]
+        if not any(str(event.get("created_at", "")).startswith(cycle) for event in events):
+            continue
+        previous_hash = None
+        contiguous = True
+        for expected_sequence, (path, event) in enumerate(
+            zip(event_paths, events),
+            start=1,
+        ):
+            if event.get("sequence") != expected_sequence:
+                contiguous = False
+            if expected_sequence == 1:
+                if event.get("previous_event_sha256") not in (None, ""):
+                    contiguous = False
+            elif event.get("previous_event_sha256") != previous_hash:
+                contiguous = False
+            previous_hash = digest(path)
+        checks.append(
+            {
+                "rule": "execution_event_hash_chain",
+                "client_order_id": directory.name,
+                "event_count": len(event_paths),
+                "passed": contiguous,
+                "blocking": True,
+                "last_event_sha256": previous_hash,
+            }
+        )
+
+
+def memory_source_path(path_value: Any) -> Path:
+    candidate = Path(str(path_value))
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    return ensure_inside_root(candidate)
+
+
+def audit_memory_artifacts(checks: list[dict[str, Any]]) -> None:
+    memory_root = ROOT / "workspace" / "memory"
+    if not memory_root.is_dir():
+        return
+    index_root = memory_root / "indexes"
+    for path in sorted(index_root.rglob("*.json")) if index_root.is_dir() else []:
+        try:
+            value = load_json(path, "Memory Index")
+            cutoff = datetime.fromisoformat(str(value.get("as_of", "")).replace("Z", "+00:00"))
+            if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+                raise ValueError("Memory Index as_of缺少時區")
+            sources = value.get("sources")
+            if (
+                value.get("memory_index_schema_version") != 1
+                or not isinstance(sources, list)
+            ):
+                raise ValueError("Memory Index格式無效")
+            seen: set[str] = set()
+            valid = True
+            message = None
+            for item in sources:
+                if not isinstance(item, dict):
+                    valid = False
+                    message = "Memory Index來源格式無效"
+                    break
+                source_value = item.get("path")
+                expected = str(item.get("sha256", "")).lower()
+                known_at = datetime.fromisoformat(
+                    str(item.get("knowledge_time", "")).replace("Z", "+00:00")
+                )
+                source = memory_source_path(source_value)
+                relative = str(source.relative_to(ROOT.resolve())).replace("\\", "/")
+                if (
+                    relative in seen
+                    or "workspace/memory/" in relative
+                    or len(expected) != 64
+                    or not source.is_file()
+                    or digest(source) != expected
+                    or known_at.tzinfo is None
+                    or known_at.utcoffset() is None
+                    or known_at > cutoff
+                ):
+                    valid = False
+                    message = f"Memory Index來源完整性失敗：{relative}"
+                    break
+                seen.add(relative)
+            checks.append(
+                {
+                    "rule": "memory_index_integrity",
+                    "path": str(path),
+                    "source_count": len(sources),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": message,
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "memory_index_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+    recall_root = memory_root / "recalls"
+    for path in sorted(recall_root.rglob("*.json")) if recall_root.is_dir() else []:
+        try:
+            value = load_json(path, "Memory Recall")
+            cutoff = datetime.fromisoformat(str(value.get("as_of", "")).replace("Z", "+00:00"))
+            index = value.get("index")
+            results = value.get("results")
+            valid = (
+                value.get("memory_recall_schema_version") == 1
+                and cutoff.tzinfo is not None
+                and cutoff.utcoffset() is not None
+                and value.get("authority_effect") == "none"
+                and value.get("investment_decision") is False
+                and value.get("risk_approval") is False
+                and value.get("execution_authorization") is False
+                and isinstance(index, dict)
+                and isinstance(results, list)
+            )
+            if valid:
+                index_path = memory_source_path(index.get("path"))
+                expected_index = str(index.get("sha256", "")).lower()
+                valid = (
+                    index_path.is_file()
+                    and len(expected_index) == 64
+                    and digest(index_path) == expected_index
+                )
+            if valid:
+                for item in results:
+                    source = memory_source_path(item.get("path"))
+                    expected = str(item.get("sha256", "")).lower()
+                    known_at = datetime.fromisoformat(
+                        str(item.get("knowledge_time", "")).replace("Z", "+00:00")
+                    )
+                    if (
+                        not source.is_file()
+                        or len(expected) != 64
+                        or digest(source) != expected
+                        or known_at.tzinfo is None
+                        or known_at.utcoffset() is None
+                        or known_at > cutoff
+                    ):
+                        valid = False
+                        break
+            checks.append(
+                {
+                    "rule": "memory_recall_integrity",
+                    "path": str(path),
+                    "result_count": len(results) if isinstance(results, list) else None,
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Memory Recall來源、時間或權限標記無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "memory_recall_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+    lesson_root = memory_root / "lessons" / "proposed"
+    for path in sorted(lesson_root.glob("*.json")) if lesson_root.is_dir() else []:
+        try:
+            value = load_json(path, "Memory Lesson")
+            authority = value.get("authority_effect")
+            sources = value.get("sources")
+            valid = (
+                value.get("memory_schema_version") == 1
+                and value.get("created_by") == "Memory Agent"
+                and value.get("status") == "proposed"
+                and isinstance(authority, dict)
+                and authority
+                and all(item is False for item in authority.values())
+                and isinstance(sources, list)
+                and bool(sources)
+            )
+            if valid:
+                for item in sources:
+                    source = memory_source_path(item.get("path"))
+                    expected = str(item.get("sha256", "")).lower()
+                    if (
+                        not source.is_file()
+                        or len(expected) != 64
+                        or digest(source) != expected
+                    ):
+                        valid = False
+                        break
+            checks.append(
+                {
+                    "rule": "memory_lesson_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Memory Lesson來源或權限標記無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "memory_lesson_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+
+def audit_active_task_selection(checks: list[dict[str, Any]]) -> None:
+    selector_path = ROOT / "workspace" / "context" / "active-task.yaml"
+    mirror_path = ROOT / "workspace" / "context" / "current-task.yaml"
+    if not selector_path.exists() and not mirror_path.exists():
+        return
+    try:
+        selector = load_yaml(selector_path, "Active Task Selector")
+        selected_raw = selector.get("path")
+        expected_hash = selector.get("sha256")
+        selected_candidate = Path(str(selected_raw))
+        if not selected_candidate.is_absolute():
+            selected_candidate = ROOT / selected_candidate
+        selected_path = ensure_inside_root(selected_candidate)
+        selected_exists = selected_path.is_file()
+        selected_hash = digest(selected_path) if selected_exists else None
+        mirror_exists = mirror_path.is_file()
+        mirror_hash = digest(mirror_path) if mirror_exists else None
+        passed = (
+            selector.get("status") == "active"
+            and isinstance(expected_hash, str)
+            and len(expected_hash) == 64
+            and selected_exists
+            and selected_hash == expected_hash
+            and mirror_exists
+            and mirror_hash == expected_hash
+            and selected_path.read_bytes() == mirror_path.read_bytes()
+        )
+        checks.append(
+            {
+                "rule": "active_task_selection_integrity",
+                "selector_path": str(selector_path),
+                "selected_path": str(selected_path),
+                "expected_sha256": expected_hash,
+                "selected_sha256": selected_hash,
+                "mirror_path": str(mirror_path),
+                "mirror_sha256": mirror_hash,
+                "passed": passed,
+                "blocking": True,
+                "message": (
+                    None
+                    if passed
+                    else "活動任務Selector、版本化Context與current-task鏡像必須完全一致"
+                ),
+            }
+        )
+    except (CliError, OSError, TypeError, ValueError) as exc:
+        checks.append(
+            {
+                "rule": "active_task_selection_integrity",
+                "selector_path": str(selector_path),
+                "mirror_path": str(mirror_path),
+                "passed": False,
+                "blocking": True,
+                "message": str(exc),
+            }
+        )
+
+
+def audit_notification_receipts(checks: list[dict[str, Any]]) -> None:
+    if not NOTIFICATION_RECEIPT_ROOT.is_dir():
+        return
+    for path in sorted(NOTIFICATION_RECEIPT_ROOT.glob("*.json")):
+        try:
+            receipt = load_json(path, "Alert送達回執")
+            outbox = receipt.get("outbox")
+            valid = (
+                receipt.get("receipt_schema_version") == 1
+                and receipt.get("provider") == "gmail_oauth_connector"
+                and receipt.get("recipient_alias") == "fund_manager"
+                and receipt.get("contains_recipient_address") is False
+                and receipt.get("delivery_status") == "connector_accepted"
+                and isinstance(receipt.get("connector_message_id_sha256"), str)
+                and len(receipt["connector_message_id_sha256"]) == 64
+                and isinstance(outbox, dict)
+            )
+            outbox_path = None
+            if valid:
+                outbox_path = ensure_inside_root(Path(str(outbox.get("path", ""))))
+                outbox_value = (
+                    load_json(outbox_path, "Alert Outbox")
+                    if outbox_path.is_file()
+                    else {}
+                )
+                valid = (
+                    outbox_path.parent == NOTIFICATION_ROOT.resolve()
+                    and outbox_path.is_file()
+                    and digest(outbox_path) == outbox.get("sha256")
+                    and outbox_value.get("alert_id") == receipt.get("alert_id")
+                    and outbox_value.get("recipient_alias") == "fund_manager"
+                    and outbox_value.get("contains_recipient_address") is False
+                    and "@" not in json.dumps(receipt, ensure_ascii=False)
+                )
+            checks.append(
+                {
+                    "rule": "notification_delivery_receipt_integrity",
+                    "path": str(path),
+                    "outbox_path": str(outbox_path) if outbox_path else None,
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Alert送達回執或Outbox完整性失敗",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "notification_delivery_receipt_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+
+def command_audit(args: argparse.Namespace):
+    cycle = parse_cycle(args.cycle)
+    checks: list[dict[str, Any]] = []
+    yaml_paths = []
+    for base in (RUN_ROOT, ROOT / "workspace" / "context" / "tasks"):
+        if base.is_dir():
+            yaml_paths.extend(sorted(base.glob(f"*{cycle}*.yaml")))
+            yaml_paths.extend(sorted(base.glob(f"*{cycle}*.yml")))
+    for path in yaml_paths:
+        try:
+            load_yaml(path, "YAML Artifact")
+            passed = True
+            message = None
+        except CliError as exc:
+            passed = False
+            message = exc.message
+        checks.append(
+            {
+                "rule": "yaml_parse",
+                "path": str(path),
+                "passed": passed,
+                "blocking": True,
+                "message": message,
+            }
+        )
+    audit_evidence_hashes(checks)
+    audit_event_chains(checks, cycle)
+    audit_memory_artifacts(checks)
+    audit_active_task_selection(checks)
+    audit_notification_receipts(checks)
+    env_files = [
+        path
+        for path in ROOT.rglob(".env*")
+        if path.is_file() and ".git" not in path.parts
+    ]
+    checks.append(
+        {
+            "rule": "no_env_files",
+            "actual": [str(path) for path in env_files],
+            "limit": [],
+            "passed": not env_files,
+            "blocking": True,
+        }
+    )
+    unresolved = [item for item in checks if not item.get("passed")]
+    blocking_failures = [
+        item
+        for item in unresolved
+        if item.get("blocking", True)
+    ]
+    legacy_gaps = [
+        item
+        for item in unresolved
+        if not item.get("blocking", True)
+    ]
+    passed = not blocking_failures
+    identity = hashlib.sha256(
+        json.dumps(checks, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    artifact = {
+        "schema_version": "1",
+        "audit_id": f"audit-{cycle}-{identity[:12]}",
+        "cycle": cycle,
+        "created_at": now(),
+        "status": (
+            "passed_with_legacy_gaps"
+            if passed and legacy_gaps
+            else ("passed" if passed else "failed")
+        ),
+        "checks": checks,
+    }
+    target = AUDIT_ROOT / cycle / f"audit-{identity[:12]}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        existing = load_json(target, "Audit Artifact")
+        artifact["created_at"] = existing.get("created_at")
+        if existing != artifact:
+            raise CliError(7, "report_conflict", "既有 Audit 不可覆寫")
+    else:
+        target.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    failures = blocking_failures
+    return output(
+        "audit",
+        status="ok" if passed else "failed",
+        data={
+            "cycle": cycle,
+            "passed": passed,
+            "check_count": len(checks),
+            "failure_count": len(failures),
+            "failures": failures[:20],
+            "failures_truncated": len(failures) > 20,
+            "legacy_gap_count": len(legacy_gaps),
+            "legacy_gaps": legacy_gaps[:20],
+            "legacy_gaps_truncated": len(legacy_gaps) > 20,
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+    ), 0 if passed else 5
+
+
+def command_decisions(args: argparse.Namespace):
+    records = decision_records(args.status)
+    return output(
+        "decisions",
+        data={"status_filter": args.status, "count": len(records), "decisions": records},
+        evidence=[
+            {"type": "decision", "path": item["path"], "sha256": item["sha256"]}
+            for item in records
+        ],
+    ), 0
+
+
+def command_agent_performance(args: argparse.Namespace):
+    start = date.fromisoformat(parse_cycle(args.date_from))
+    end = date.fromisoformat(parse_cycle(args.date_to))
+    if end < start:
+        raise CliError(2, "date_range_invalid", "to 不可早於 from")
+    handoff_counts: Counter[str] = Counter()
+    status_counts: Counter[str] = Counter()
+    evidence = []
+    if HANDOFF_ROOT.is_dir():
+        for path in sorted(HANDOFF_ROOT.glob("*.md")):
+            metadata = markdown_frontmatter(path)
+            raw_day = metadata.get("cycle_date") or str(metadata.get("created_at", ""))[:10]
+            try:
+                event_day = date.fromisoformat(str(raw_day))
+            except ValueError:
+                continue
+            if not start <= event_day <= end:
+                continue
+            source = str(metadata.get("from_agent", "unknown"))
+            status = str(metadata.get("status", "unknown"))
+            handoff_counts[source] += 1
+            status_counts[status] += 1
+            evidence.append(
+                {"type": "handoff", "path": str(path), "sha256": digest(path)}
+            )
+    return output(
+        "agent-performance",
+        data={
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "measurement": "Artifact 活動統計，不是投資績效評分",
+            "handoff_count": sum(handoff_counts.values()),
+            "handoffs_by_source_agent": dict(sorted(handoff_counts.items())),
+            "handoffs_by_status": dict(sorted(status_counts.items())),
+        },
+        evidence=evidence,
+    ), 0
+
+
+def command_health(_: argparse.Namespace):
+    return output(
+        "health",
+        data={
+            "ready": yaml is not None,
+            "tool_version": TOOL_VERSION,
+            "implemented_commands": [
+                "health",
+                "daily",
+                "audit",
+                "decisions",
+                "agent-performance",
+                "validation",
+                "readiness",
+                "live-readiness",
+                "risk-stress",
+                "alert",
+                "alert-receipt",
+            ],
+        },
+    ), 0
+
+
+def command_alert(args: argparse.Namespace):
+    incident_path = ensure_inside_root(Path(args.incident))
+    context_path = ensure_inside_root(Path(args.context))
+    incident = load_yaml(incident_path, "Alert Incident")
+    context = load_yaml(context_path, "任務 Context")
+    if int(incident.get("alert_schema_version", 0)) != 1:
+        raise CliError(2, "alert_schema_invalid", "alert_schema_version必須是1")
+    if (
+        incident.get("task_id") != context.get("task_id")
+        or context.get("status") != "active"
+    ):
+        raise CliError(2, "alert_context_mismatch", "Alert與有效Context不一致")
+    if incident.get("severity") not in ("warning", "critical", "major_anomaly"):
+        raise CliError(2, "alert_severity_invalid", "Alert嚴重度無效")
+    if (
+        not isinstance(incident.get("category"), str)
+        or not incident["category"]
+        or not isinstance(incident.get("summary"), str)
+        or not incident["summary"]
+        or not isinstance(incident.get("recommended_action"), str)
+        or not incident["recommended_action"]
+        or not isinstance(incident.get("dedup_key"), str)
+        or not incident["dedup_key"]
+        or incident.get("recipient_alias") != "fund_manager"
+        or incident.get("channel") != "email"
+    ):
+        raise CliError(2, "alert_content_incomplete", "Alert缺少分類、摘要、建議、去重鍵或通道")
+    serialized = json.dumps(incident, ensure_ascii=False, default=str)
+    if "@" in serialized or any(
+        key in incident
+        for key in ("to", "email", "address", "recipient_email")
+    ):
+        raise CliError(4, "recipient_identity_forbidden", "Alert不得保存Email地址或個人收件資訊")
+    try:
+        occurred_at = datetime.fromisoformat(str(incident.get("occurred_at", "")))
+    except ValueError as exc:
+        raise CliError(2, "alert_timestamp_invalid", "occurred_at必須是ISO時間") from exc
+    if occurred_at.tzinfo is None:
+        raise CliError(2, "alert_timestamp_invalid", "occurred_at必須包含時區")
+    notification_policy = context.get("notifications")
+    if (
+        not isinstance(notification_policy, dict)
+        or notification_policy.get("preferred_channel") != "email"
+        or notification_policy.get("recipient_alias") != "fund_manager"
+        or notification_policy.get("store_recipient_address") is not False
+    ):
+        raise CliError(4, "notification_policy_invalid", "Context缺少去識別Email通知政策")
+    evidence = [
+        {
+            "type": "alert_incident",
+            "path": str(incident_path),
+            "sha256": digest(incident_path),
+        },
+        {
+            "type": "task_context",
+            "path": str(context_path),
+            "sha256": digest(context_path),
+        },
+    ]
+    source_hashes = []
+    for item in incident.get("evidence", []):
+        if not isinstance(item, dict):
+            raise CliError(2, "alert_evidence_invalid", "Alert證據必須是物件")
+        path = ensure_inside_root(Path(str(item.get("path", ""))))
+        expected = str(item.get("sha256", ""))
+        if not path.is_file() or digest(path) != expected:
+            raise CliError(4, "alert_evidence_integrity_failed", "Alert證據雜湊驗證失敗")
+        source_hashes.append(expected)
+        evidence.append(
+            {
+                "type": str(item.get("type", "source")),
+                "path": str(path),
+                "sha256": expected,
+            }
+        )
+    stable = {
+        "task_id": incident["task_id"],
+        "dedup_key": incident["dedup_key"],
+        "severity": incident["severity"],
+        "category": incident["category"],
+        "source_hashes": sorted(source_hashes),
+    }
+    alert_id = "alert-" + hashlib.sha256(
+        json.dumps(stable, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:20]
+    connector_ready = (
+        notification_policy.get("provider") == "Gmail OAuth Connector"
+        and notification_policy.get("provider_approved") is True
+        and notification_policy.get("connection_status") == "connected_and_verified"
+        and notification_policy.get("external_delivery_enabled") is True
+    )
+    artifact = {
+        "schema_version": "1",
+        "alert_id": alert_id,
+        "created_at": now(),
+        "occurred_at": occurred_at.isoformat(),
+        "task_id": incident["task_id"],
+        "severity": incident["severity"],
+        "category": incident["category"],
+        "summary": incident["summary"],
+        "details": incident.get("details", []),
+        "recommended_action": incident["recommended_action"],
+        "dedup_key": incident["dedup_key"],
+        "recipient_alias": "fund_manager",
+        "channel": "email",
+        "contains_recipient_address": False,
+        "delivery_status": (
+            "pending_connector_delivery"
+            if connector_ready
+            else "awaiting_approved_connector"
+        ),
+        "external_delivery_attempted": False,
+        "requires_connector": True,
+        "evidence": evidence,
+    }
+    target = NOTIFICATION_ROOT / f"{alert_id}.json"
+    if target.exists():
+        existing = load_json(target, "既有 Alert")
+        identity_fields = (
+            "alert_id",
+            "task_id",
+            "severity",
+            "category",
+            "summary",
+            "recommended_action",
+            "dedup_key",
+            "recipient_alias",
+            "channel",
+        )
+        if any(existing.get(field) != artifact.get(field) for field in identity_fields):
+            raise CliError(7, "alert_conflict", "相同 Alert ID 的既有內容不一致")
+        return output(
+            "alert",
+            data={
+                "alert_id": alert_id,
+                "artifact": str(target),
+                "sha256": digest(target),
+                "delivery_status": existing.get("delivery_status"),
+                "external_delivery_attempted": existing.get(
+                    "external_delivery_attempted", False
+                ),
+                "requires_connector": existing.get("requires_connector", True),
+                "idempotent_replay": True,
+            },
+            evidence=evidence,
+        ), 0
+    rendered = json.dumps(
+        artifact,
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=True,
+    ) + "\n"
+    immutable_write(target, rendered)
+    return output(
+        "alert",
+        data={
+            "alert_id": alert_id,
+            "artifact": str(target),
+            "sha256": digest(target),
+            "delivery_status": artifact["delivery_status"],
+            "external_delivery_attempted": False,
+            "requires_connector": True,
+        },
+        evidence=evidence,
+    ), 0
+
+
+def command_alert_receipt(args: argparse.Namespace):
+    outbox_path = ensure_inside_root(Path(args.outbox))
+    if outbox_path.parent != NOTIFICATION_ROOT.resolve():
+        raise CliError(4, "alert_outbox_path_invalid", "送達回執只能引用正式Alert Outbox")
+    outbox = load_json(outbox_path, "Alert Outbox")
+    if (
+        outbox.get("schema_version") != "1"
+        or not isinstance(outbox.get("alert_id"), str)
+        or not outbox["alert_id"]
+        or outbox.get("recipient_alias") != "fund_manager"
+        or outbox.get("channel") != "email"
+        or outbox.get("contains_recipient_address") is not False
+        or outbox.get("requires_connector") is not True
+        or outbox.get("delivery_status") != "pending_connector_delivery"
+    ):
+        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合Connector送達條件")
+    if args.provider != "gmail_oauth_connector":
+        raise CliError(4, "connector_provider_invalid", "只允許已批准的Gmail OAuth Connector")
+    message_id = str(args.message_id or "").strip()
+    thread_id = str(args.thread_id or "").strip()
+    if (
+        not message_id
+        or len(message_id) > 256
+        or "@" in message_id
+        or (thread_id and (len(thread_id) > 256 or "@" in thread_id))
+    ):
+        raise CliError(4, "connector_receipt_invalid", "Connector回執識別碼無效")
+    try:
+        accepted_at = datetime.fromisoformat(str(args.accepted_at))
+    except ValueError as exc:
+        raise CliError(2, "connector_receipt_timestamp_invalid", "accepted-at必須是ISO時間") from exc
+    if accepted_at.tzinfo is None or accepted_at.utcoffset() is None:
+        raise CliError(2, "connector_receipt_timestamp_invalid", "accepted-at必須包含時區")
+    message_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    thread_hash = (
+        hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
+        if thread_id
+        else None
+    )
+    receipt = {
+        "receipt_schema_version": 1,
+        "alert_id": outbox["alert_id"],
+        "recorded_at": now(),
+        "connector_accepted_at": accepted_at.isoformat(),
+        "provider": "gmail_oauth_connector",
+        "recipient_alias": "fund_manager",
+        "contains_recipient_address": False,
+        "delivery_status": "connector_accepted",
+        "connector_message_id_sha256": message_hash,
+        "connector_thread_id_sha256": thread_hash,
+        "outbox": {
+            "path": str(outbox_path),
+            "sha256": digest(outbox_path),
+        },
+    }
+    target = NOTIFICATION_RECEIPT_ROOT / f"{outbox['alert_id']}.json"
+    if target.exists():
+        existing = load_json(target, "既有Alert送達回執")
+        identity_fields = (
+            "alert_id",
+            "provider",
+            "recipient_alias",
+            "contains_recipient_address",
+            "delivery_status",
+            "connector_message_id_sha256",
+            "connector_thread_id_sha256",
+            "outbox",
+        )
+        if any(existing.get(field) != receipt.get(field) for field in identity_fields):
+            raise CliError(7, "alert_receipt_conflict", "相同Alert已有不同Connector回執")
+        return output(
+            "alert-receipt",
+            data={
+                "alert_id": outbox["alert_id"],
+                "artifact": str(target),
+                "sha256": digest(target),
+                "delivery_status": existing.get("delivery_status"),
+                "idempotent_replay": True,
+            },
+            evidence=[
+                {
+                    "type": "alert_outbox",
+                    "path": str(outbox_path),
+                    "sha256": digest(outbox_path),
+                }
+            ],
+        ), 0
+    immutable_write(
+        target,
+        json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    return output(
+        "alert-receipt",
+        data={
+            "alert_id": outbox["alert_id"],
+            "artifact": str(target),
+            "sha256": digest(target),
+            "delivery_status": "connector_accepted",
+            "idempotent_replay": False,
+        },
+        evidence=[
+            {
+                "type": "alert_outbox",
+                "path": str(outbox_path),
+                "sha256": digest(outbox_path),
+            }
+        ],
+    ), 0
+
+
+def command_validation(args: argparse.Namespace):
+    cycle = parse_cycle(args.cycle)
+    validation_path = VALIDATION_ROOT / f"{args.validation}.json"
+    validation = load_json(validation_path, "Validation Result")
+    if validation.get("validation_id") != args.validation:
+        raise CliError(4, "validation_id_mismatch", "Validation ID 不一致")
+    loaded = verified_evidence(validation)
+    content = build_validation_report(validation, loaded, cycle)
+    target = (
+        REPORT_ROOT
+        / cycle
+        / f"{validation['strategy_id']}-{validation['strategy_version']}-validation-{args.validation}.md"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and target.read_text(encoding="utf-8") != content:
+        raise CliError(7, "report_conflict", "既有報告不可覆寫")
+    if not target.exists():
+        target.write_text(content, encoding="utf-8")
+    evidence = [
+        {
+            "type": "validation_result",
+            "path": str(validation_path),
+            "sha256": digest(validation_path),
+        },
+        *[
+            {"type": item.get("type"), "path": str(path), "sha256": digest(path)}
+            for item, path, _ in loaded
+        ],
+    ]
+    return output(
+        "validation",
+        data={
+            "validation_id": args.validation,
+            "decision": validation["decision"],
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+        evidence=evidence,
+    ), 0
+
+
+def command_readiness(args: argparse.Namespace):
+    cycle = parse_cycle(args.cycle)
+    readiness_path = READINESS_ROOT / f"{args.readiness}.json"
+    readiness = load_json(readiness_path, "Readiness Result")
+    if readiness.get("readiness_id") != args.readiness:
+        raise CliError(4, "readiness_id_mismatch", "Readiness ID 不一致")
+    loaded = verified_readiness_evidence(readiness)
+    content = build_readiness_report(readiness, cycle)
+    target = (
+        REPORT_ROOT
+        / cycle
+        / (
+            f"{readiness['strategy_id']}-{readiness['strategy_version']}"
+            f"-readiness-{args.readiness}.md"
+        )
+    )
+    immutable_write(target, content)
+    evidence = [
+        {
+            "type": "readiness_result",
+            "path": str(readiness_path),
+            "sha256": digest(readiness_path),
+        },
+        *[
+            {"type": item.get("type"), "path": str(path), "sha256": digest(path)}
+            for item, path in loaded
+        ],
+    ]
+    return output(
+        "readiness",
+        data={
+            "readiness_id": args.readiness,
+            "decision": readiness["decision"],
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+        evidence=evidence,
+    ), 0
+
+
+def command_risk_stress(args: argparse.Namespace):
+    cycle = parse_cycle(args.cycle)
+    stress_path, stress = find_stress_artifact(args.stress)
+    loaded = verified_stress_evidence(stress)
+    content = build_stress_report(stress, cycle)
+    target = (
+        RISK_REPORT_ROOT
+        / cycle
+        / f"{stress['strategy_id']}-{stress['strategy_version']}-{stress['stress_id']}.md"
+    )
+    immutable_write(target, content)
+    evidence = [
+        {
+            "type": "risk_stress",
+            "path": str(stress_path),
+            "sha256": digest(stress_path),
+        },
+        *[
+            {"type": item.get("type"), "path": str(path), "sha256": digest(path)}
+            for item, path in loaded
+        ],
+    ]
+    return output(
+        "risk-stress",
+        data={
+            "stress_id": args.stress,
+            "decision": stress["decision"],
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+        evidence=evidence,
+    ), 0
+
+
+LIVE_READINESS_DOMAINS = (
+    "strategy_edge_and_regime_fit",
+    "paper_execution_quality",
+    "realized_and_unrealized_risk_behavior",
+    "reconciliation_and_operational_reliability",
+    "notification_and_incident_handling",
+    "account_fit_and_margin_buffer",
+)
+
+
+def resolve_repo_path(value: Any, label: str) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise CliError(4, "live_readiness_path_invalid", f"{label}缺少有效路徑")
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    return ensure_inside_root(candidate)
+
+
+def command_live_readiness(args: argparse.Namespace):
+    assessment_path = resolve_repo_path(args.assessment, "Live Readiness Assessment")
+    context_path = resolve_repo_path(args.context, "Paper Context")
+    assessment = load_yaml(assessment_path, "Live Readiness Assessment")
+    context = load_yaml(context_path, "Paper Context")
+    assessment_id = assessment.get("assessment_id")
+    if not isinstance(assessment_id, str) or not assessment_id.strip():
+        raise CliError(4, "live_readiness_id_invalid", "Assessment缺少assessment_id")
+    checks: list[dict[str, Any]] = []
+
+    def record(rule: str, passed: bool, actual: Any, expected: Any) -> None:
+        checks.append(
+            {
+                "rule": rule,
+                "passed": passed,
+                "actual": actual,
+                "expected": expected,
+            }
+        )
+
+    context_ref = assessment.get("paper_context")
+    context_ref = context_ref if isinstance(context_ref, dict) else {}
+    context_hash = digest(context_path)
+    record(
+        "paper_context_hash",
+        context_ref.get("sha256") == context_hash,
+        context_ref.get("sha256"),
+        context_hash,
+    )
+    record(
+        "paper_context_mode",
+        context.get("mode") == "paper"
+        and context.get("status") == "active"
+        and context.get("live_trading_approved") is False,
+        {
+            "mode": context.get("mode"),
+            "status": context.get("status"),
+            "live_trading_approved": context.get("live_trading_approved"),
+        },
+        {"mode": "paper", "status": "active", "live_trading_approved": False},
+    )
+    active_selector_path = ROOT / "workspace" / "context" / "active-task.yaml"
+    active_selector = load_yaml(active_selector_path, "Active Task Selector")
+    selected_context_path = resolve_repo_path(
+        active_selector.get("path"),
+        "Active Task Selected Context",
+    )
+    current_task_path = ROOT / "workspace" / "context" / "current-task.yaml"
+    selected_hash = active_selector.get("sha256")
+    record(
+        "active_task_selected_context",
+        selected_context_path == context_path
+        and selected_hash == context_hash
+        and active_selector.get("status") == "active",
+        {
+            "path": str(selected_context_path),
+            "sha256": selected_hash,
+            "status": active_selector.get("status"),
+        },
+        {
+            "path": str(context_path),
+            "sha256": context_hash,
+            "status": "active",
+        },
+    )
+    current_task_hash = digest(current_task_path) if current_task_path.is_file() else None
+    operational_mirror = active_selector.get("operational_mirror")
+    operational_mirror = (
+        operational_mirror if isinstance(operational_mirror, dict) else {}
+    )
+    record(
+        "current_task_mirror",
+        current_task_hash == context_hash
+        and operational_mirror.get("sha256") == context_hash,
+        {
+            "current_task_sha256": current_task_hash,
+            "selector_mirror_sha256": operational_mirror.get("sha256"),
+        },
+        {
+            "current_task_sha256": context_hash,
+            "selector_mirror_sha256": context_hash,
+        },
+    )
+    strategy_id = assessment.get("strategy_id")
+    strategy_version = assessment.get("strategy_version")
+    context_strategy = context.get("strategy")
+    context_strategy = context_strategy if isinstance(context_strategy, dict) else {}
+    record(
+        "strategy_context_match",
+        strategy_id == context_strategy.get("id")
+        and str(strategy_version) == str(context_strategy.get("version")),
+        {"id": strategy_id, "version": strategy_version},
+        {
+            "id": context_strategy.get("id"),
+            "version": context_strategy.get("version"),
+        },
+    )
+    protocol_ref = assessment.get("protocol")
+    protocol_ref = protocol_ref if isinstance(protocol_ref, dict) else {}
+    protocol_path = resolve_repo_path(protocol_ref.get("path"), "Protocol")
+    protocol_hash = digest(protocol_path) if protocol_path.is_file() else None
+    record(
+        "protocol_hash",
+        protocol_hash is not None and protocol_ref.get("sha256") == protocol_hash,
+        protocol_ref.get("sha256"),
+        protocol_hash,
+    )
+    state_path = (
+        ROOT
+        / "strategies"
+        / "state"
+        / str(strategy_id)
+        / f"{strategy_version}.json"
+    )
+    state = load_json(state_path, "Strategy State")
+    record(
+        "strategy_state",
+        state.get("stage") == "experimental_paper"
+        and state.get("portfolio_eligible") is True
+        and state.get("live_eligible") is False,
+        {
+            "stage": state.get("stage"),
+            "portfolio_eligible": state.get("portfolio_eligible"),
+            "live_eligible": state.get("live_eligible"),
+        },
+        {
+            "stage": "experimental_paper",
+            "portfolio_eligible": True,
+            "live_eligible": False,
+        },
+    )
+    domains = assessment.get("domains")
+    domains = domains if isinstance(domains, dict) else {}
+    conclusions: dict[str, str] = {}
+    bound_evidence = True
+    state_hash = digest(state_path)
+    state_evidence_path = state_path
+    if not args.dry_run:
+        state_evidence_path = LIVE_READINESS_SNAPSHOT_ROOT / f"strategy-state-{state_hash}.json"
+        immutable_write(state_evidence_path, state_path.read_text(encoding="utf-8"))
+    evidence: list[dict[str, Any]] = [
+        {"type": "assessment", "path": str(assessment_path), "sha256": digest(assessment_path)},
+        {"type": "paper_context", "path": str(context_path), "sha256": context_hash},
+        {"type": "protocol", "path": str(protocol_path), "sha256": protocol_hash},
+        {
+            "type": "strategy_state_snapshot" if not args.dry_run else "strategy_state",
+            "path": str(state_evidence_path),
+            "sha256": state_hash,
+        },
+    ]
+    for domain_name in LIVE_READINESS_DOMAINS:
+        domain = domains.get(domain_name)
+        domain = domain if isinstance(domain, dict) else {}
+        conclusion = domain.get("conclusion")
+        conclusions[domain_name] = str(conclusion)
+        record(
+            f"domain_{domain_name}_conclusion",
+            conclusion in ("sufficient", "insufficient", "uncertain"),
+            conclusion,
+            ["sufficient", "insufficient", "uncertain"],
+        )
+        domain_evidence = domain.get("evidence")
+        domain_evidence = domain_evidence if isinstance(domain_evidence, list) else []
+        record(
+            f"domain_{domain_name}_evidence_present",
+            bool(domain_evidence),
+            len(domain_evidence),
+            "至少1項",
+        )
+        for item in domain_evidence:
+            if isinstance(item, str):
+                item_path = resolve_repo_path(item, domain_name)
+                exists = item_path.is_file()
+                record(
+                    f"domain_{domain_name}_legacy_evidence_exists",
+                    exists,
+                    str(item_path),
+                    "存在",
+                )
+                bound_evidence = False
+                if exists:
+                    evidence.append(
+                        {
+                            "type": domain_name,
+                            "path": str(item_path),
+                            "sha256": digest(item_path),
+                            "assessment_hash_bound": False,
+                        }
+                    )
+            elif isinstance(item, dict):
+                item_path = resolve_repo_path(item.get("path"), domain_name)
+                actual_hash = digest(item_path) if item_path.is_file() else None
+                passed = actual_hash is not None and item.get("sha256") == actual_hash
+                record(
+                    f"domain_{domain_name}_evidence_hash",
+                    passed,
+                    item.get("sha256"),
+                    actual_hash,
+                )
+                if passed:
+                    evidence.append(
+                        {
+                            "type": domain_name,
+                            "path": str(item_path),
+                            "sha256": actual_hash,
+                            "assessment_hash_bound": True,
+                        }
+                    )
+            else:
+                bound_evidence = False
+                record(
+                    f"domain_{domain_name}_evidence_format",
+                    False,
+                    type(item).__name__,
+                    "path字串或含path/sha256物件",
+                )
+    blockers = assessment.get("integrity_blockers")
+    blockers = blockers if isinstance(blockers, list) else ["invalid"]
+    all_checks_passed = all(item["passed"] for item in checks)
+    all_domains_sufficient = all(
+        conclusions.get(name) == "sufficient" for name in LIVE_READINESS_DOMAINS
+    )
+    if blockers or not all_checks_passed:
+        computed_decision = "insufficient_evidence"
+    elif all_domains_sufficient and bound_evidence:
+        computed_decision = "recommend_first_live"
+    else:
+        computed_decision = "continue_paper"
+    requested_decision = assessment.get("agent_decision")
+    record(
+        "agent_decision_consistent",
+        requested_decision == computed_decision,
+        requested_decision,
+        computed_decision,
+    )
+    verified = all(item["passed"] for item in checks)
+    assessment_created_at = assessment.get("created_at")
+    if isinstance(assessment_created_at, (date, datetime)):
+        assessment_created_at = assessment_created_at.isoformat()
+    elif assessment_created_at is not None:
+        assessment_created_at = str(assessment_created_at)
+    result = {
+        "schema_version": "1",
+        "verification_id": f"live-ready-{hashlib.sha256((assessment_id + context_hash).encode('utf-8')).hexdigest()[:20]}",
+        "created_at": assessment_created_at,
+        "source_tool": "report",
+        "command": "live-readiness",
+        "assessment_id": assessment_id,
+        "strategy_id": strategy_id,
+        "strategy_version": str(strategy_version),
+        "decision": computed_decision if verified else "insufficient_evidence",
+        "verified": verified,
+        "all_evidence_hash_bound": bound_evidence,
+        "checks": checks,
+        "evidence": evidence,
+        "human_approval_required_for_live": True,
+        "live_activation": False,
+        "capital_effect": "none",
+    }
+    target = LIVE_READINESS_VERIFIED_ROOT / f"{result['verification_id']}.json"
+    if not args.dry_run:
+        immutable_write(
+            target,
+            json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        )
+    return output(
+        "live-readiness",
+        status="ok" if verified else "rejected",
+        data={
+            "verification_id": result["verification_id"],
+            "decision": result["decision"],
+            "verified": verified,
+            "all_evidence_hash_bound": bound_evidence,
+            "artifact": None if args.dry_run else str(target),
+            "sha256": None if args.dry_run else digest(target),
+            "dry_run": args.dry_run,
+            "checks": checks,
+        },
+        evidence=evidence,
+    ), 0 if verified else 5
+
+
+def parser():
+    root = Parser(prog="report")
+    commands = root.add_subparsers(dest="command", required=True)
+    health = commands.add_parser("health")
+    health.set_defaults(handler=command_health, label="health")
+    daily = commands.add_parser("daily")
+    daily.add_argument("--cycle", required=True)
+    daily.set_defaults(handler=command_daily, label="daily")
+    audit = commands.add_parser("audit")
+    audit.add_argument("--cycle", required=True)
+    audit.set_defaults(handler=command_audit, label="audit")
+    decisions = commands.add_parser("decisions")
+    decisions.add_argument("--status", required=True)
+    decisions.set_defaults(handler=command_decisions, label="decisions")
+    performance = commands.add_parser("agent-performance")
+    performance.add_argument("--from", dest="date_from", required=True)
+    performance.add_argument("--to", dest="date_to", required=True)
+    performance.set_defaults(handler=command_agent_performance, label="agent-performance")
+    validation = commands.add_parser("validation")
+    validation.add_argument("--validation", required=True)
+    validation.add_argument("--cycle", required=True)
+    validation.set_defaults(handler=command_validation, label="validation")
+    readiness = commands.add_parser("readiness")
+    readiness.add_argument("--readiness", required=True)
+    readiness.add_argument("--cycle", required=True)
+    readiness.set_defaults(handler=command_readiness, label="readiness")
+    live_readiness = commands.add_parser("live-readiness")
+    live_readiness.add_argument("--assessment", required=True)
+    live_readiness.add_argument("--context", required=True)
+    live_readiness.add_argument("--dry-run", action="store_true")
+    live_readiness.set_defaults(handler=command_live_readiness, label="live-readiness")
+    stress = commands.add_parser("risk-stress")
+    stress.add_argument("--stress", required=True)
+    stress.add_argument("--cycle", required=True)
+    stress.set_defaults(handler=command_risk_stress, label="risk-stress")
+    alert = commands.add_parser("alert")
+    alert.add_argument("--incident", required=True)
+    alert.add_argument("--context", required=True)
+    alert.set_defaults(handler=command_alert, label="alert")
+    alert_receipt = commands.add_parser("alert-receipt")
+    alert_receipt.add_argument("--outbox", required=True)
+    alert_receipt.add_argument("--provider", required=True)
+    alert_receipt.add_argument("--message-id", required=True)
+    alert_receipt.add_argument("--thread-id")
+    alert_receipt.add_argument("--accepted-at", required=True)
+    alert_receipt.set_defaults(handler=command_alert_receipt, label="alert-receipt")
+    return root
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    try:
+        args = parser().parse_args()
+        payload, code = args.handler(args)
+    except CliError as exc:
+        payload = output(
+            getattr(locals().get("args"), "label", "parse"),
+            status="error",
+            error={"code": exc.error_code, "message": exc.message, "details": {}},
+        )
+        code = exc.exit_code
+    except Exception:
+        payload = output(
+            getattr(locals().get("args"), "label", "unknown"),
+            status="error",
+            error={"code": "internal_error", "message": "Report Tool 發生未預期錯誤", "details": {}},
+        )
+        code = 6
+    print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

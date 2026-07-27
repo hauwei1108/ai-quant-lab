@@ -1,0 +1,52 @@
+{
+  "calendar_id": "taifex-futures-market-calendar",
+  "version": "2026.1",
+  "year": 2026,
+  "market": "TAIFEX",
+  "known_through": "2026-07-24",
+  "scheduled_non_trading_dates": [
+    "2026-01-01",
+    "2026-02-12",
+    "2026-02-13",
+    "2026-02-16",
+    "2026-02-17",
+    "2026-02-18",
+    "2026-02-19",
+    "2026-02-20",
+    "2026-02-27",
+    "2026-04-03",
+    "2026-04-06",
+    "2026-05-01",
+    "2026-06-19",
+    "2026-09-25",
+    "2026-09-28",
+    "2026-10-09",
+    "2026-10-26",
+    "2026-12-25"
+  ],
+  "extraordinary_non_trading_dates": [
+    {
+      "date": "2026-07-10",
+      "reason": "颱風休市",
+      "announced_at": "2026-07-09"
+    }
+  ],
+  "sources": [
+    {
+      "title": "臺灣期貨交易所－115年期貨集中交易市場開（休）市日期表",
+      "url": "https://www.taifex.com.tw/file/taifex/CHINESE/11/attach/%E5%8F%B0%E6%9C%9F%E4%BA%A4%E5%AD%97%E7%AC%AC1140003036%E8%99%9F%E5%87%BD.pdf",
+      "published_at": "2025-10-30"
+    },
+    {
+      "title": "臺灣期貨交易所－115年7月10日因颱風休市公告",
+      "url": "https://www.taifex.com.tw/cht/11/announcement%20?show=m4",
+      "published_at": "2026-07-09"
+    }
+  ],
+  "runtime_policy": {
+    "weekends_are_non_trading": true,
+    "future_scheduled_dates_are_verified_as_of_known_through": true,
+    "emergency_closure_monitoring_still_required": true,
+    "unknown_year_effect": "fail_closed"
+  }
+}

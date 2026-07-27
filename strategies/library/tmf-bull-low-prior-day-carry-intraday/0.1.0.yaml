@@ -1,0 +1,150 @@
+registration:
+  registered_at: '2026-07-27T12:45:48.696972+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\candidates\tmf-bull-low-prior-day-carry-intraday-0.1.0.yaml
+  source_sha256: 7f846eb0bb66d924aa154780d5b0ae155f79e2e0fe5cc94ad96662b4f6cee49d
+candidate:
+  candidate_schema_version: 4
+  strategy_role: regime_specialist
+  strategy_id: tmf-bull-low-prior-day-carry-intraday
+  engine_id: tx-prior-day-carry-intraday
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-07-27 12:44:19+08:00
+  owner: Research Agent
+  name: TMF Bull Low前一日Carry日內策略
+  hypothesis: 在Bull × Low行情中，TMF近次月期限結構極端可能反映避險與部位需求，訊號方向在下一個完整日盤仍具有延續性；以明確近月契約open-to-close並收盤歸零，可補足現行Carry禁止Low波動的缺口。若較小日內振幅無法支付成本，假設即失敗。
+  falsifiable_claim: 在前一日資料隔離、126日曲線分位、僅Bull × Low、每單邊4點成本、明確近月契約次日open-to-close及收盤強制歸零下，探索總報酬必須大於0、Sharpe至少0.30、最大回撤不低於-20%、至少4筆完整往返且long與short各至少1筆；每單邊8點後仍須為正，禁止、uncertain、隔夜、到期不安全與缺價替代曝險必須為零。
+  research_lineage:
+    family_id: index-intraday-prior-day-term-structure
+    cycle_id: research-20260727-tmf-bull-low-carry
+    hypothesis_fingerprint: 35b50fc761bb9f9185b1a2411c21fa7ba544509972da9f1a090b3d701e1dc1a9
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 2
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 2
+    selection_basis: 精確補足現行Carry禁止的Bull Low，使用已驗證的日內收盤歸零Engine，且正式選擇完成於本Candidate任何新回測前。
+    data_reuse_disclosure: 已看過同家族與TMF截至2026-07-24歷史；相同期間只能作探索，不能宣稱獨立OOS。
+  market:
+    product: TMF
+    session: day
+    frequency: daily_signal_intraday_execution
+    traded_instrument: explicit signal-day near outright contract
+    signal_instrument: TMF near-next term structure
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  regime_spec:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: no_entry_if_prior_day_regime_not_Bull_Low
+    minimum_live_market_agent_confidence: 0.7
+  rules:
+    signal_information_cutoff: 訊號日完整日盤結算後；所有曲線分位與Regime只使用訊號日及以前資料
+    curve_definition: 排除價差、過期月份、非正成交量與無效價格後取TMF最近兩個相鄰月份
+    monthly_slope: next_settlement / near_settlement - 1
+    enter_long_when: Bull × Low且訊號日monthly_slope小於等於滾動lower_entry_percentile
+    enter_short_when: Bull × Low且訊號日monthly_slope大於等於滾動upper_entry_percentile
+    execution: 下一個完整日盤以訊號日明確near契約open進場、close平倉
+    cash_when:
+    - Regime不是Bull × Low、Regime uncertain或信心低於0.70
+    - 參考樣本、期限結構、流動性、到期日曆或執行契約不完整
+    - 次日near契約已改變或到期距離不安全
+    position_policy: 每筆部位只存在於單一日盤；日盤收盤後部位必須為零，不持有夜盤或週末
+  parameters:
+    reference_observations: 126
+    minimum_reference_observations: 63
+    lower_entry_percentile: 0.1
+    upper_entry_percentile: 0.9
+    minimum_next_to_near_volume_ratio: 0.01
+    maximum_next_to_near_volume_ratio: 1.0
+    minimum_trading_days_to_expiry: 1
+  parameter_space:
+    reference_observations:
+    - 63
+    - 126
+    - 252
+    lower_entry_percentile:
+    - 0.05
+    - 0.1
+    - 0.15
+    upper_entry_percentile:
+    - 0.85
+    - 0.9
+    - 0.95
+    minimum_next_to_near_volume_ratio:
+    - 0.005
+    - 0.01
+    - 0.02
+    minimum_trading_days_to_expiry:
+    - 1
+    - 2
+    - 3
+  parameter_constraints:
+  - lower_entry_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零
+  - 日內損益只使用訊號日明確 near 契約在執行日的 open 與 close
+  predeclared_parameter_stability_design:
+    method: 基準以外只改變對稱進場分位，避免事後挑選多維最佳參數
+    variants:
+    - lower_entry_percentile: 0.05
+      upper_entry_percentile: 0.95
+    - lower_entry_percentile: 0.15
+      upper_entry_percentile: 0.85
+  cost_assumptions:
+    baseline_points_per_side: 4
+    realistic_points_per_side: 8
+    extreme_points_per_side: 12
+    point_value_twd: 10
+  data_reuse_policy:
+    historical_data_through: 2026-07-24
+    role: exploratory_complementary_regime_feasibility_only
+    prospective_unseen_start: 2026-07-25
+    historical_validation_allowed: false
+    warning: 既有TMF歷史已被查看，不得宣稱獨立歷史Validation；只有全部Mandate Qualification Gate通過時，才可用Experimental
+      Paper累積前瞻證據。
+  prospective_design:
+    fixed_forward_days: 0
+    fixed_round_trips: 0
+    evidence_sufficiency_owner: Validation Agent_and_Portfolio Agent
+    live_effect: none
+  failure_conditions:
+  - 任一日盤收盤後部位不為零或overnight_exposure_observations不為零
+  - 任一非Bull × Low、uncertain或到期不安全Regime有曝險
+  - 使用主力契約、settlement、補值或未來值替代執行日明確契約open／close
+  - 探索總報酬不為正、Sharpe低於0.30或最大回撤低於-20%
+  - 完整往返少於4筆，或long與short任一方向少於1筆
+  - 每單邊8點成本後總報酬不為正
+  - 三個事前分位版本少於兩個為正
+  - 使用2026-07-24以前結果宣稱獨立OOS或validated_candidate
+  evidence:
+  - type: research_selection
+    path: workspace/research/cycles/research-20260727-tmf-bull-low-carry/autonomous-research-batch.yaml
+  - type: product_spec
+    path: rules/product-specs/tmf-1.0.0.json
+  - type: existing_complement
+    path: strategies/library/tmf-prior-day-carry-intraday/0.1.0.yaml

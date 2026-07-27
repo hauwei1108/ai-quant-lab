@@ -1,0 +1,31 @@
+plan_id: tx-trend-following-0.1.0-long-history
+created_at: 2026-07-23T23:20:00+08:00
+owner: Validation Agent
+strategy_id: tx-trend-following
+strategy_version: 0.1.0
+core_thresholds:
+  minimum_total_return: 0
+  minimum_sharpe: 0.5
+  maximum_drawdown: -0.25
+evidence_thresholds:
+  minimum_signal_changes_per_window: 3
+  minimum_positive_parameter_variants: 3
+  highest_cost_must_remain_positive: true
+evidence_configs:
+  walk_forward:
+    - workspace/validation/configs-long/tx-trend-2011-2014.yaml
+    - workspace/validation/configs-long/tx-trend-2015-2018.yaml
+    - workspace/validation/configs-long/tx-trend-2019-2022.yaml
+    - workspace/validation/configs-long/tx-trend-2023-2026.yaml
+  parameter_stability:
+    - workspace/validation/configs-long/tx-trend-2011-2026-fast.yaml
+    - workspace/validation/configs-long/tx-trend-2011-2026.yaml
+    - workspace/validation/configs-long/tx-trend-2011-2026-slow.yaml
+  cost_stress:
+    - workspace/validation/configs-long/tx-trend-2011-2026.yaml
+    - workspace/validation/configs-long/tx-trend-2011-2026-cost4.yaml
+    - workspace/validation/configs-long/tx-trend-2011-2026-cost8.yaml
+prohibited_adjustments:
+  - 修改 20/60 基準規則
+  - 降低最低訊號切換次數
+  - 依結果更換時間窗

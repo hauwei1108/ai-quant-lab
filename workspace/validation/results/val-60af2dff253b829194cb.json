@@ -1,0 +1,113 @@
+{
+  "validation_id": "val-60af2dff253b829194cb",
+  "created_at": "2026-07-23T23:11:02.161151+08:00",
+  "strategy_id": "tx-trend-following",
+  "strategy_version": "0.1.0",
+  "decision": "needs_revision",
+  "checks": [
+    {
+      "rule": "positive_return",
+      "run_id": "bt-e7d3cc9d400e06e03b63",
+      "passed": true
+    },
+    {
+      "rule": "minimum_sharpe",
+      "run_id": "bt-e7d3cc9d400e06e03b63",
+      "passed": true
+    },
+    {
+      "rule": "maximum_drawdown",
+      "run_id": "bt-e7d3cc9d400e06e03b63",
+      "passed": true
+    },
+    {
+      "rule": "minimum_signal_changes",
+      "run_id": "bt-e7d3cc9d400e06e03b63",
+      "passed": false
+    },
+    {
+      "rule": "positive_return",
+      "run_id": "bt-f341f54bf2d7b7b0e24c",
+      "passed": true
+    },
+    {
+      "rule": "minimum_sharpe",
+      "run_id": "bt-f341f54bf2d7b7b0e24c",
+      "passed": true
+    },
+    {
+      "rule": "maximum_drawdown",
+      "run_id": "bt-f341f54bf2d7b7b0e24c",
+      "passed": true
+    },
+    {
+      "rule": "minimum_signal_changes",
+      "run_id": "bt-f341f54bf2d7b7b0e24c",
+      "passed": false
+    },
+    {
+      "rule": "parameter_stability",
+      "actual": 3,
+      "limit": 3,
+      "passed": true
+    },
+    {
+      "rule": "highest_cost_positive",
+      "run_id": "bt-7147c8de6acc94c58609",
+      "passed": true
+    }
+  ],
+  "evidence": [
+    {
+      "type": "validation_plan",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\plans\\tx-trend-following-0.1.0.yaml",
+      "sha256": "216836c2ea8555c3341d859e8d0594411d77560e9f6932eda17523b87c8d8f0d"
+    },
+    {
+      "type": "baseline_run",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-9baff499d7d6aef85db2.json",
+      "sha256": "3719e39c5fca4e5af305d8270033eee43ebe0bfa48241654a6b46587cf94c2d5"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-e7d3cc9d400e06e03b63.json",
+      "sha256": "37a755ca6d7e7ea761989988c74599b3d397e3dfb64ae010bf06f0771ff929ae"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-f341f54bf2d7b7b0e24c.json",
+      "sha256": "62a39e5a163bff23e99ef537e0aa6530cac900f95b4280bd31f908f69f0e1921"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-0d39941f26a9d0496c0f.json",
+      "sha256": "df3fc58b7101b3f7fadc7e75bd9e70829ab2aae315bdb3f8ad6c450614ac8c61"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-f341f54bf2d7b7b0e24c.json",
+      "sha256": "62a39e5a163bff23e99ef537e0aa6530cac900f95b4280bd31f908f69f0e1921"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-95dd7418ab40f1b5dfd0.json",
+      "sha256": "59758feac3e7f53c086c5e22b7544917d8599c37c599d2d1eb9a2b83ccc89738"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-f341f54bf2d7b7b0e24c.json",
+      "sha256": "62a39e5a163bff23e99ef537e0aa6530cac900f95b4280bd31f908f69f0e1921"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-57a52bdc28e697dc09e3.json",
+      "sha256": "71c4ac954200bbaeea22ddfb3df5f36519eea6e1f0b727e3eac41c24bf997a8b"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-7147c8de6acc94c58609.json",
+      "sha256": "b106ee135a4f7f80c97ad425dc6e487c6c001dd90fda3dd1b843e468187b85d5"
+    }
+  ],
+  "lifecycle_effect": "none"
+}

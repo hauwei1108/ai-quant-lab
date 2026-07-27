@@ -1,0 +1,18 @@
+alert_schema_version: 1
+task_id: waiting-period-completion-goal-2026-07-25
+occurred_at: 2026-07-25T08:41:04+08:00
+severity: warning
+category: portfolio_signal_conflict
+summary: 多策略研究演練偵測到同商品相反方向訊號，Portfolio Agent已保留現金。
+details:
+  - 入選策略數為零。
+  - 未建立Risk Proposal，未取得風控批准，未取得執行授權。
+recommended_action: 保持現金並等待下一個完整Market與Signal週期重新評估。
+dedup_key: paper-safety-rehearsal-tmf-opposing-signals-20260725
+recipient_alias: fund_manager
+channel: email
+evidence:
+  - type: portfolio_alignment
+    path: workspace/portfolio/alignments/2026-07-24/alignment-d867a8ecbc7347c18d9c.json
+    sha256: 698b8a231b70404b660605c8003ff724293831d454133a67e8b7db1371b80244
+

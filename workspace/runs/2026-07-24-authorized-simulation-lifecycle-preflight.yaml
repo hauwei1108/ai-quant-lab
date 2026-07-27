@@ -1,0 +1,22 @@
+run_id: authorized-simulation-lifecycle-preflight-2026-07-24
+task_id: authorized-simulation-lifecycle-preflight-2026-07-24
+started_at: 2026-07-24T16:16:30+08:00
+completed_at: 2026-07-24T16:17:16+08:00
+workflow: authorized-simulation-lifecycle-preflight
+status: blocked_by_tool_gap
+mode: simulation
+test_only: true
+command:
+  tool: broker
+  command: simulation-capabilities
+  run_id: 68d0ec88a43f49829482f4271fa7e091
+  result: ok
+result:
+  simulation_connection: available
+  futures_account_count: 1
+  shioaji_version: 1.2.8
+  production_accessed: false
+  broker_order_sent: false
+  order_modified: false
+  order_cancelled: false
+blocking_tool_gap: workspace/tool-gaps/2026-07-24-authorized-simulation-lifecycle.md

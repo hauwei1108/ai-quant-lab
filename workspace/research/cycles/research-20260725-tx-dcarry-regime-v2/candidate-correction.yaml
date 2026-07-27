@@ -1,0 +1,17 @@
+correction_schema_version: 1
+recorded_at: 2026-07-25T08:25:00+08:00
+cycle_id: research-20260725-tx-dcarry-regime-v2
+original_candidate: tx-directional-carry:0.2.0
+corrected_candidate: tx-directional-carry:0.2.1
+performance_seen_before_correction: false
+hypothesis_changed: false
+parameters_changed: false
+regime_eligibility_changed: false
+family_trial_number_changed: false
+correction:
+  type: missing_engine_declaration
+  added_field: parameter_constraints
+  source: strategies/library/tx-directional-carry/0.1.0.yaml
+governance:
+  original_artifact_preserved: true
+  corrected_version_required_for_all_future_work: true

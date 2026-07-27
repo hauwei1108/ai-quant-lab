@@ -1,0 +1,160 @@
+{
+  "as_of": "2026-07-27T13:26:00+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T13:26:54.729675+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-10d7664b777cc1badd24",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json",
+    "sha256": "c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "prospective_required",
+  "recall_id": "memory-recall-9b6aa67d2ecdce7f2867",
+  "result_count": 12,
+  "results": [
+    {
+      "knowledge_time": "2026-07-25T02:01:00+08:00",
+      "match_score": 4,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TMF",
+        "strategy_id": "tmf-directional-carry"
+      },
+      "path": "workspace/research/cycles/research-20260725-tmf-account-fit/autonomous-research-batch.yaml",
+      "sha256": "a28681dba66b8842741f6bce6a348db49fa7780e08a58d4eb787654cc999a388",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:23:26+08:00",
+      "match_score": 3,
+      "metadata": {
+        "from_agent": "Platform Tool Agent",
+        "handoff_id": "platform-to-research-price-shock-engine-20260727",
+        "status": "ready_for_governed_research",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-platform-to-research-price-shock-engine.md",
+      "sha256": "33f4da48e695d77545017dba79a8701d442d41916a205b433d7ed32a0fda65f9",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 3,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_candidate_rejected",
+        "strategy_id": "tmf-bull-low-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-bull-low-carry/autonomous-research-batch.yaml",
+      "sha256": "7786c7fd49a1c59388ceba01f4d03cee5cc122d0ca3d143075b5c38fcab3a71d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 3,
+      "metadata": {
+        "decision_id": "tmf-bull-low-carry-research-selection-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-bull-low-carry-research-selection.md",
+      "sha256": "98bef493f4bdde5befdb707ffeb4e2472012151ac32dd75c0e2314f3bee1b48a",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 3,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-sideway-confirmed-reversion"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/autonomous-research-batch.yaml",
+      "sha256": "2cb0fc0e04c2d296128988e49295cd430147922b3105c07b677f2c5d3df7dc1d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-25T23:59:59.999999+08:00",
+      "match_score": 3,
+      "metadata": {},
+      "path": "workspace/handoffs/2026-07-25-tmf-research-to-backtest.md",
+      "sha256": "88271d0747f0dfec0bfec982485d2c26d30ed50ef568d9e22dd235380efa7efa",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-25T13:15:08+08:00",
+      "match_score": 3,
+      "metadata": {
+        "status": "identified_not_approved_for_platform_work",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md",
+      "sha256": "b4d86464bb882c4efd8670206bb0b06fce1e05b7f26fd6558345535e3003a196",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:33:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260725-prior-day-carry-intraday/formal-selection-after-engine.yaml",
+      "sha256": "211cd8a8a2db62728954f51d50781482e63d2e67aebfe0aa19e2c797a879f6fd",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:10:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TX",
+        "strategy_id": "tx-directional-carry"
+      },
+      "path": "workspace/research/cycles/research-20260725-tx-dcarry-regime-v2/autonomous-research-batch.yaml",
+      "sha256": "f03beee0043783a25291c409c7e9f1df84382c3f7296f72b88b32619ab63909c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:34:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "status": "deferred_not_required_for_first_paper",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/tool-gaps/2026-07-24-open-interest-term-structure-dislocation-engine.md",
+      "sha256": "f6c66f8f507e48cce8b14ee684ad5834c4cb3ab926e88ed1d7f482ebb64034ea",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:34:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TX"
+      },
+      "path": "workspace/research/cycles/research-20260724-nightly/autonomous-research-batch.yaml",
+      "sha256": "ba74c1f6bc94ef43d843cdaf891e43e6d9166768e83062c450bb15bf6b5e8784",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:34:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "autonomous-research-to-backtest-20260724",
+        "status": "stopped",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-24-autonomous-research-to-backtest.md",
+      "sha256": "c5e7c93b2b001ac119f13613cf4bfb6ac5794f0a314794ad79b5c68e11212ae9",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}

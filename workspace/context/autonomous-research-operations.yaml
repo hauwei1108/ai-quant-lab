@@ -1,0 +1,68 @@
+task_id: autonomous-strategy-research
+objective: 由 Research、Backtest 與 Validation Agent 建立受治理且符合20萬元投資授權的台灣指數期貨策略候選漏斗
+requested_at: 2026-07-24T20:18:00+08:00
+market: 台灣期貨
+mode: autonomous_research
+status: active
+test_only: true
+live_trading_approved: false
+products:
+  - TX
+  - TMF
+investment_mandate:
+  path: workspace/context/investment-mandate-2.0.0.yaml
+  version: 2.0.0
+  sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+  required_for_research_ranking: true
+  required_for_paper_readiness: true
+  current_product_scope_note: Portfolio Agent可在Tool完整支援且符合20萬元絕對上限的商品中選擇，TX與TMF研究不得被固定為永久執行商品
+account_fit_governance:
+  capital_twd: 200000
+  maximum_drawdown_ratio: 0.20
+  daily_new_risk_block_twd: 10000
+  maximum_daily_forced_pause_twd: 15000
+  maximum_planned_loss_per_trade_twd: 4000
+  maximum_margin_utilization: 0.40
+  maximum_total_contracts: 1
+  target_average_round_trips_per_month: [1, 4]
+  target_frequency_is_not_trade_quota: true
+  overnight_and_weekend_decision_owner: Portfolio Agent_and_Risk Tool
+  experimental_paper_fixed_forward_days: 0
+  experimental_paper_fixed_round_trips: 0
+  live_fixed_calendar_months: null
+  live_fixed_round_trips: null
+  smaller_contract_tool_gap: workspace/tool-gaps/2026-07-25-small-contract-account-fit.md
+research_governance:
+  maximum_idea_briefs_per_cycle: 15
+  maximum_formal_candidates_per_cycle: 2
+  require_selection_before_new_backtest_results: true
+  require_hypothesis_fingerprint: true
+  require_registered_engine: true
+  repeated_historical_data_is_independent_oos: false
+  validation_allowed_only_when_evaluation_use: historical_validation_allowed
+permissions:
+  allowed_actions:
+    - 使用 Market CLI 取得研究證據
+    - 由 Research Agent 建立 Idea Brief 與 Candidate Schema v4
+    - 使用 Strategy CLI 登錄最多 2 個事前選定正式 Candidate
+    - 使用 Backtest CLI 對 Tool 已支援 Engine 執行固定 Config
+    - 由 Validation Agent 依既有Policy驗證證據，或與Portfolio Agent建立Experimental Paper Qualification
+    - 依 Investment Mandate 評估經濟機制、預期活動與商品適配性
+    - 建立 Handoff、Run、Tool Gap 與 Report
+  prohibited_actions:
+    - 呼叫 Portfolio、Risk 或 Broker
+    - 建立任何委託、Paper、Simulation 交易或 Live 行為
+    - 因回測結果改寫 Hypothesis、Family、角色、Regime、參數空間、選擇排名或資料重用揭露
+    - 將 exploratory_only 或 prospective_required 結果送入歷史 Validation
+    - 在本Research Context內直接升級、啟用Paper、建立投資提案或交易
+    - 未以20萬元與實際候選契約重算就宣告 Paper Ready
+    - 為達成每月交易頻率目標而強迫建立 Candidate 或委託
+outputs:
+  cycles: workspace/research/cycles/
+  candidates: workspace/candidates/
+  backtests: workspace/backtests/runs/
+  validation: workspace/validation/results/
+  handoffs: workspace/handoffs/
+next_action:
+  state: scheduled_mandate_aware_research_funnel
+  requires_human_approval: false

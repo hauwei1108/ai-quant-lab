@@ -1,0 +1,80 @@
+policy_id: strategy-validation-policy
+version: 2.0.0
+effective_at: 2026-07-23T23:50:00+08:00
+owner: AI Hedge Fund Manager
+applies_to:
+  - 尚未開始正式 Backtest 的新 Validation Plan
+does_not_apply_to:
+  - 已產生 Validation Decision 的舊策略
+  - tx-trend-following:0.1.0
+  - tx-trend-following:0.2.0
+principles:
+  - 不要求策略每年或每個時間窗都獲利
+  - 專門策略只需在聲明的 Regime 中建立可重現優勢
+  - 不以修改事後門檻救回已失敗策略
+  - 完整性與權限違規是硬性拒絕
+  - 整體樣本外優勢是 Return-seeking 策略的必要條件
+  - 跨週期、參數與成本韌性不足時先標記 needs_revision
+strategy_roles:
+  return_seeking:
+    description: 以正向獨立報酬為目的的策略
+    standalone_positive_edge_required: true
+  regime_specialist:
+    description: 只服務特定 Market Regime，允許部分時間窗失效
+    standalone_positive_edge_required: true
+  hedge:
+    description: 可接受負獨立報酬，但必須證明能改善 Portfolio 尾部風險
+    standalone_positive_edge_required: false
+    current_cli_support: false
+gates:
+  integrity:
+    failure_effect: rejected
+    requirements:
+      - 資料、策略、Config 與 Regime Specification 雜湊完整
+      - 歷史計算沒有未來資訊
+      - 禁止與 uncertain Regime 曝險為零
+      - 證據與策略 ID、版本完全相符
+  aggregate_edge:
+    failure_effect: rejected
+    default_thresholds:
+      minimum_total_return: 0
+      minimum_sharpe: 0.30
+      maximum_drawdown: -0.35
+  walk_forward:
+    failure_effect: needs_revision
+    default_thresholds:
+      minimum_positive_window_ratio: 0.50
+      maximum_consecutive_negative_windows: 2
+      maximum_window_drawdown: -0.45
+  parameter_stability:
+    failure_effect: needs_revision
+    default_thresholds:
+      minimum_positive_variant_ratio: 0.66
+  cost_resilience:
+    failure_effect: needs_revision
+    default_thresholds:
+      realistic_cost_points_per_side: 4
+      realistic_cost_must_remain_positive: true
+      extreme_stress_cost_points_per_side: 8
+      extreme_stress_is_hard_gate: false
+promotion_readiness_implemented:
+  paper:
+    - 使用帳戶權益與保證金模型重算 Drawdown
+    - 校正測試次數、偏態與峰態的 Deflated 或 Probabilistic Sharpe
+    - 目前 Portfolio 為現金時，評估 Candidate 相對現金的邊際 Sharpe 與回撤
+    - DSR 未通過時，以凍結策略累積事前固定的前瞻 Shadow Observation
+promotion_requirements_not_yet_implemented:
+  paper:
+    - 已有多策略 Portfolio 時，日期對齊後的邊際 Sharpe、回撤與相關性
+    - 人類批准 validated_candidate 升級至 paper
+  live:
+    - Paper Trading 樣本外證據
+    - 實際成交成本與滑價
+    - 人類批准
+references:
+  - title: The Probability of Backtest Overfitting
+    url: https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2326253
+  - title: The Deflated Sharpe Ratio
+    url: https://www.davidhbailey.com/dhbpapers/deflated-sharpe.pdf
+  - title: Technical trading revisited
+    url: https://www.sciencedirect.com/science/article/pii/S0304405X1200116X

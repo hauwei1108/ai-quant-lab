@@ -1,0 +1,55 @@
+impact_scan_schema_version: 1
+decision_id: decision-change-control-iron-rule-20260725
+scanned_at: 2026-07-25T10:45:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 每次人類或Agent做出或更新任何決定，都必須重新掃描需同步項目；同步後重掃至未處理項目為零
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 在core-principles與獨立decision-change-control規則建立不可跳過鐵律
+  - 更新AGENTS與run-investment-team Skill
+  - 建立decision-impact-scan Workflow與Template
+  - 更新Decision、Market、Portfolio、Research及Live Evidence模板
+  - 更新盤前、盤後、研究及Experimental Paper Workflow
+  - 建立本次Decision、Impact Scan、Handoff與Report
+no_update_rationale: Mandate、Risk Policy、Strategy State、Paper Context、Protocol、Broker權限與Automation排程未因本治理規則改變，不需新版本或新雜湊
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - 全平台自動測試167/167通過
+  audit:
+    command: report audit --cycle 2026-07-25
+    status: passed_with_4_legacy_gaps
+    checks: 1010
+    new_failures: 0
+    artifact: reports/audit/2026-07-25/audit-735656b2028e.json
+    sha256: aa3626ffec865835d3b3212d4e9e40f91b85849ed6659b3cc62cd638aa6c6651
+  hashes_recalculated:
+    - workspace/context/daily-research-operations.yaml=97bf67a986a2906e7e008720180c85eca697134052271476a2d099fdf85eb934
+rescan:
+  completed_at: 2026-07-25T10:51:00+08:00
+  newly_discovered_items:
+    - workflows/README.md需登錄治理Workflow
+    - 例行盤前、盤後、研究與Paper Workflow需明載掃描責任
+    - 直接修改daily-research-operations.yaml破壞既有Portfolio Evidence雜湊
+  resolved_items:
+    - 已更新workflows/README.md
+    - 已更新pre-market、post-market、autonomous-funnel及experimental-paper
+    - 已原樣還原daily-research-operations.yaml並確認歷史SHA-256
+    - 已建立daily-research-operations-1.1.0.yaml供未來明確使用
+    - 第二次Audit已通過且沒有新失敗
+  unresolved_items: 0
+impact_scan_status: completed

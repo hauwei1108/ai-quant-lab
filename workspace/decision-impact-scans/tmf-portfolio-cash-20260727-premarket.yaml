@@ -1,0 +1,41 @@
+impact_scan_schema_version: 1
+decision_id: tmf-portfolio-cash-20260727-premarket
+scanned_at: 2026-07-27T08:23:40+08:00
+owner: Portfolio Agent
+trigger: 例行投資決定
+decision_summary: 因2026-07-24合格Paper Signal為flat，2026-07-27盤前維持20萬元Paper帳戶全現金且不建立委託。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 現金決定遵守活動Context、Strategy State、Regime、flat Signal及Paper Snapshot，不新增風險、權限、委託、雜湊鏡像、排程或通知變更。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - Portfolio決定將由portfolio record驗證；本次不涉及程式或契約變更
+  audit:
+    artifact: reports/audit/2026-07-27/audit-f9e4c1cf6551.json
+    sha256: 4306cfd7fa8b6623fa8fbc2e1e5f7ea4b74d32358773172db453ff7031013296
+    passed: true
+    new_failures: 0
+    final_cycle_audit_required: true
+  hashes_recalculated:
+    - workspace/market-regimes/2026-07-24/regime-tmf-20260724-bull-high.json
+    - workspace/signals/2026-07-24/sig-bf7835c62108ad4ecb70.json
+    - workspace/risk/snapshots/paper-tmf-20260727-premarket.json
+rescan:
+  completed_at: 2026-07-27T08:23:41+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

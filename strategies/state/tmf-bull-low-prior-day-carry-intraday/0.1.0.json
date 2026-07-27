@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tmf-bull-low-prior-day-carry-intraday",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-27T12:45:48.705104+08:00",
+      "evidence": "7f846eb0bb66d924aa154780d5b0ae155f79e2e0fe5cc94ad96662b4f6cee49d"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-27T12:46:11.746518+08:00",
+      "evidence": "bt-c58efc47ae9869281988"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# Strategy CLI
+
+Strategy CLI 管理 Strategy Library、生命週期與凍結策略的原始 Signal Artifact。它不選策略、不配置資金、不執行風控，也不下單。
+
+```text
+strategy health
+strategy register --file <candidate.yaml>
+strategy list [--status <stage>]
+strategy show --id <strategy_id> --version <version>
+strategy evidence --id <strategy_id> --version <version>
+strategy evaluate --id <strategy_id> --version <version> --data <product> --config <file> --as-of <date> [--purpose research|paper|live] [--market-regime <artifact>] [--dry-run]
+strategy transition --id <strategy_id> --version <version> --to backtested --evidence <run_id>
+strategy activate-experimental --id <strategy_id> --version <version> --qualification <qualification.yaml> [--dry-run]
+strategy deactivate-experimental --id <strategy_id> --version <version> --to suspended|retired --reason <Agent理由> [--dry-run]
+strategy recommend-live --id <strategy_id> --version <version> --assessment <verified-live-readiness.json> [--dry-run]
+strategy record-validation --id <strategy_id> --version <version> --validation <validation_id> [--dry-run]
+```
+
+`idea → backtested` 必須提供內容相符的 Backtest Run。
+Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`backtested`或`validated_candidate`可由Validation Agent與Portfolio Agent引用完整Qualification，經`activate-experimental`進入`experimental_paper`；`rejected`或`needs_revision`不可進入。
+
+若 Backtest 在產生績效前發生完整性硬失敗，Validation CLI 可直接輸出 `rejected`。Strategy CLI 只在 Validation 為 `integrity_failure` 短路拒絕、包含雜湊相符的同策略 failed Run 且沒有績效時，允許從 `idea` 記錄拒絕；stage 保持 `idea`，`integrity_rejected_before_backtested=true`，且 Portfolio eligibility 必須為 false。其他 Decision 仍不可繞過 `backtested`。
+
+- Library：`strategies/library/<strategy_id>/<version>.yaml`
+- 狀態：`strategies/state/<strategy_id>/<version>.json`
+- 重複登錄相同內容為冪等。
+- 相同 ID／版本但內容不同時拒絕覆寫。
+- Research Agent 只能登錄 `idea`。
+- Candidate Schema v3 必須包含 `strategy_role`、版本化 `regime_spec` 與 `regime_eligibility`，聲明策略角色、適用／禁止狀態、退出規則、最低信心與現金退路。
+- v3 的 `strategy_role` 只能是 `return_seeking`、`regime_specialist` 或 `hedge`。
+- 自主研究的新 Candidate 使用 Schema v4，另須指定已登錄 `engine_id`、Research Lineage、Hypothesis Fingerprint 與 Trial Governance。
+- Schema v4 的 `tx-directional-carry` Candidate 必須完整聲明引擎既有的分位對稱、歷史資料隔離、到期安全及明確持有契約等 `parameter_constraints`；缺漏時在登錄前拒絕。
+- Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
+- Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
+- 每個自主研究週期最多 15 個 Idea Brief、最多 2 個正式 Candidate；選擇必須在查看該次新回測結果前完成。
+- 已看過家族或完整 Library 歷史結果者，不得把重用的相同歷史資料標成獨立驗證，只能標記 `exploratory_only` 或 `prospective_required`。
+- `strategy list` 會回傳 Schema、Engine、Family 與 Evaluation Use，供 Agent 去重與治理。
+- 舊版 Candidate 可讀取與稽核，但新的自主研究應使用 Schema v4。
+- CLI 不執行歷史績效回測、不做 Portfolio 決策、不批准策略。
+- `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`與`tx-prior-day-price-shock-intraday-reversal`。
+- `research` 可使用 trailing-only Regime 證據，但產物固定標記 `portfolio_decision=false`、`risk_approved=false`、`execution_authorized=false`。
+- `paper`／`live` 必須提供同日 Market Agent Regime Artifact；信心不足、Regime 不適用或 uncertain 時，effective signal 固定為 `flat`。
+- `paper`接受`experimental_paper`以上且`portfolio_eligible=true`的策略；`live`仍只接受`live`，Experimental Paper不能藉Signal Runtime取得Live權限。
+- `show`若策略以Mandate 2.0 Qualification進入Experimental Paper，會另外輸出`lifecycle_interpretation`與警告，區分原始Candidate的歷史資料限制、目前Paper授權及沒有Live效果；不修改不可變Candidate。
+- Experimental Paper Qualification必須引用SHA-256相符的Context、Mandate、基準與現實成本Backtest及`account_limits_passed`帳戶壓力測試；Tool驗證證據，策略是否值得啟用仍由Agent判斷。
+- Agent可用`deactivate-experimental`自主暫停或退役策略；理由寫入歷史，不能覆寫既有Qualification。
+- Validation Agent與Portfolio Agent只有在`report live-readiness`輸出已驗證、六領域Evidence全數綁定SHA-256且決策為`recommend_first_live`時，才可用`recommend-live`把策略標為`live_eligible`。這只建立首次Live建議，不會入金、開啟Live Context或送出券商委託；第一次Live仍須人類明確批准。
+- Signal Artifact 保存於 `workspace/signals/<as-of>/<signal_id>.json`，相同證據與規則冪等，不同內容不得覆寫。
+- `evaluate` 透過 Backtest Signal CLI 執行凍結狀態機；Strategy Tool 本身不重寫策略數學。

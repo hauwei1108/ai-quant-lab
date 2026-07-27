@@ -1,0 +1,101 @@
+protocol_schema_version: 2
+protocol_id: tmf-prior-day-carry-intraday-0.1.0-prospective-evaluation
+created_at: 2026-07-25T08:39:00+08:00
+owner: Validation Agent
+status: frozen_before_first_post_start_complete_session
+strategy_id: tmf-prior-day-carry-intraday
+strategy_version: 0.1.0
+strategy_role: regime_specialist
+prospective_start: 2026-07-25
+purpose: 驗證前一日TMF期限結構訊號在次日日盤開盤至收盤是否具有可重現優勢，並確保日盤收盤後曝險固定為零
+preregistration_integrity:
+  latest_data_seen_at_freeze: 2026-07-24
+  new_post_start_complete_session_seen: false
+  historical_result_use: exploratory_implementation_sanity_only
+  parameter_change_after_freeze: forbidden
+  regime_change_after_freeze: forbidden
+  threshold_change_after_freeze: forbidden
+runtime_contract:
+  engine_version: 1.16.0
+  implementation:
+    path: tools/backtest/bin/backtest.py
+    sha256: 113bfda3677ce3f614eea6d30bd5d1f4cea8c3cac8690b971fb7adb0bfa158f4
+  golden_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: 7dcc3761703ea046a6b9ae94be474e26fa7ca6dded832fe3d63038be652367d8
+    expected_test_count: 52
+    required_result: pass
+sources:
+  strategy:
+    path: strategies/library/tmf-prior-day-carry-intraday/0.1.0.yaml
+    sha256: 5a32b95790b98d70af00584edf4dbb802926b379c714cedb3e8c3d4f0e808799
+  baseline_config:
+    path: workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-exploratory.yaml
+    sha256: e8aabd4f93485e41be8abc58f6f176b9b2f6a45ff90982867b875b6b477e23fb
+  realistic_cost_config:
+    path: workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-cost8.yaml
+    sha256: 21c8ac3728d25f6441a29d8f26f0a7f06e3293270674b95aafc5ba58f2965e90
+  exploratory_baseline_run:
+    id: bt-84e2aa0f4401cc9d78ab
+    path: workspace/backtests/runs/bt-84e2aa0f4401cc9d78ab.json
+    sha256: 8fad4e16d985722cff551bc148e9d8803d48a129333a1058e94356602c293af7
+    confirmatory_use: forbidden
+  exploratory_realistic_cost_run:
+    id: bt-a0629da2b464a7a8c723
+    path: workspace/backtests/runs/bt-a0629da2b464a7a8c723.json
+    sha256: ab7f13911356dbbb946757d6080fb4aa147147daeed55ae574a7a16d32d93bd7
+    confirmatory_use: forbidden
+observation_completion:
+  minimum_complete_sessions: 252
+  minimum_round_trips: 20
+  if_sessions_met_but_activity_insufficient: continue_without_changing_rules
+  checkpoints:
+    - complete_sessions: 63
+      effect: informational_process_review_only
+    - complete_sessions: 126
+      effect: informational_process_review_only
+    - complete_sessions: 252
+      effect: evaluate_only_if_minimum_round_trips_also_met
+  checkpoint_restrictions:
+    - 不因中途盈虧停止、調參、改成本、改Regime或改評估門檻
+    - 不把checkpoint結果當成策略升級依據
+confirmatory_gates:
+  integrity:
+    failure_effect: not_ready
+    requirements:
+      - Strategy、Config、Runtime與Golden Test SHA-256全期間一致
+      - 每個訊號日只使用該日及以前資料
+      - 執行日只使用訊號日明確near契約的open與close
+      - overnight、收盤未平、禁止Regime、到期不安全與缺價替代曝險均為零
+  aggregate_edge:
+    failure_effect: not_ready
+    thresholds:
+      minimum_total_return_after_baseline_cost: 0
+      minimum_annualized_sharpe_zero_rate: 0.30
+      maximum_price_normalized_drawdown: -0.20
+      minimum_long_round_trips: 1
+      minimum_short_round_trips: 1
+  activity:
+    failure_effect: continue_observation
+    thresholds:
+      minimum_complete_sessions: 252
+      minimum_round_trips: 20
+  cost_resilience:
+    failure_effect: not_ready
+    baseline_points_per_side: 4
+    realistic_points_per_side: 8
+    realistic_cost_total_return_must_remain_positive: true
+early_stop_conditions:
+  - Strategy、Config、Runtime或Golden Test雜湊不符
+  - 發現未來資訊、資料替換、非日內部位或不可重現證據
+  - 任一日盤收盤後部位不為零
+non_stop_conditions:
+  - 中途負報酬
+  - 中途Sharpe未達門檻
+  - 交易頻率暫時不足
+decision_effect:
+  when_all_gates_pass: request_human_approval_for_new_validation_cycle
+  automatic_validation: forbidden
+  automatic_paper_promotion: forbidden
+  risk_or_broker_use: forbidden
+

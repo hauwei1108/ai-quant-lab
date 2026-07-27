@@ -1,0 +1,30 @@
+{
+  "strategy_id": "tx-high-volatility-breakout",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-24T00:51:06.162023+08:00",
+      "evidence": "5bd37cd8d3ed74c3716006ba3bb14226fbf7efa82aa9e891f083d029ed6466cf"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-24T17:39:19.589076+08:00",
+      "evidence": "bt-287cf3c67f43babf45a7"
+    },
+    {
+      "from": "backtested",
+      "to": "backtested",
+      "at": "2026-07-24T17:39:20.293177+08:00",
+      "event": "validation_rejected",
+      "evidence": "val-bcc099bb48cdc708dc3a"
+    }
+  ],
+  "validation_status": "rejected",
+  "validation_id": "val-bcc099bb48cdc708dc3a",
+  "portfolio_evaluation_eligible": false,
+  "portfolio_eligible": false
+}

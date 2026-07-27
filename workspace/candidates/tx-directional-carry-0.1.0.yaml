@@ -1,0 +1,149 @@
+candidate_schema_version: 3
+strategy_role: return_seeking
+strategy_id: tx-directional-carry
+version: 0.1.0
+stage: idea
+created_at: 2026-07-24T18:47:00+08:00
+owner: Research Agent
+name: TX 期限結構方向 Carry
+hypothesis: 台指期近月與次近月的月化曲線斜率反映資金成本、股利預期、避險需求與部位壓力；相對於只使用過去合格觀察建立的滾動分布，極端 backwardation 可能對應正向 near 期貨風險溢酬，極端 contango 可能對應負向 near 期貨風險溢酬，因此可用單一 near 契約建立方向部位，而不是交易兩腿價差收斂
+falsifiable_claim: 在事前固定的相鄰月份曲線、版本化到期安全、兩腿流動性、252 個過去合格觀察分位、單一明確 near 契約逐日標記與每單邊 2 點成本下，策略必須呈現正向完整期間報酬、Sharpe 至少 0.30、至少半數 Walk Forward 時間窗為正、至少 66% 單因子變體為正、每單邊 4 點後仍為正、long 與 short 各至少 15 筆，且所有到期不安全、禁止及 uncertain Regime 曝險為零；否則假設不成立
+market:
+  product: TX
+  session: day
+  frequency: daily
+  traded_instrument: explicit near outright contract
+  signal_instrument: near-next term structure
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Bull
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Bear
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Sideway
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [uncertain]
+    volatility: [uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: next_period_settlement_if_regime_becomes_uncertain
+  minimum_live_market_agent_confidence: 0.70
+rules:
+  curve_definition: 與 Market CLI 相同；排除價差、過期月份、非正成交量與無效價格後，依月份取最接近的兩個相鄰單一契約
+  signal_price: near 與 next 均使用日盤正值 settlement_price，否則當日不形成合格觀察
+  monthly_slope: next_settlement / near_settlement - 1，且月份差必須等於 1
+  expiry_calendar: 依 taifex-tx-monthly-contract 1.0.0，名目最後交易日為交割月第三個星期三，休市時順延至最近下一交易日
+  expiry_safety:
+    - trading_days_to_last_trading_day 由版本化 Product Spec 與已驗證日盤交易日計算，不使用契約最後出現日
+    - trading_days_to_last_trading_day <= minimum_trading_days_to_expiry 時，既有 near 部位於當日結算退出且不得新進
+    - 最後交易日、已到期或未能驗證最後交易日時必須持有現金
+  liquidity_eligibility:
+    - near 與 next 的 open_interest 都必須大於 0
+    - next_volume / near_volume 必須大於等於 minimum_next_to_near_volume_ratio
+    - next_volume / near_volume 必須小於 maximum_next_to_near_volume_ratio
+  reference_distribution: 只使用訊號日前最近 reference_observations 個同時符合曲線、流動性與到期安全的觀察；少於 minimum_reference_observations 時持有現金
+  signal_time: day_settlement
+  return_application: explicit_near_contract_next_period_settlement_to_settlement
+  enter_long_when: monthly_slope 小於等於滾動 lower_entry_percentile
+  enter_short_when: monthly_slope 大於等於滾動 upper_entry_percentile
+  exit_long_when:
+    - monthly_slope 大於等於滾動 lower_exit_percentile
+    - holding_period >= max_holding_days
+    - 到期不安全、月份組合改變、兩腿流動性失效、資料不完整或 Regime uncertain
+  exit_short_when:
+    - monthly_slope 小於等於滾動 upper_exit_percentile
+    - holding_period >= max_holding_days
+    - 到期不安全、月份組合改變、兩腿流動性失效、資料不完整或 Regime uncertain
+  roll_policy: 到期安全退出優先；退出及月份組合改變的訊號期間持有現金，最早下一個完整訊號期間重新判斷
+  missing_held_contract_policy: 持有的明確 near 契約缺少當日或下一期有效 settlement_price 時完整性硬性失敗，不得以新月份、close、補值或未來值替代
+  flat_when: 到期日曆未驗證、到期距離不足、參考樣本不足、曲線不完整、流動性不合格、月份組合改變、Regime uncertain、信心不足、訊號衝突或退出條件成立
+  position_policy: 同時最多一口明確 near 契約；退出與反向進場不得在同一訊號期間合併
+parameters:
+  reference_observations: 252
+  minimum_reference_observations: 126
+  lower_entry_percentile: 0.10
+  upper_entry_percentile: 0.90
+  lower_exit_percentile: 0.30
+  upper_exit_percentile: 0.70
+  minimum_next_to_near_volume_ratio: 0.01
+  maximum_next_to_near_volume_ratio: 1.00
+  minimum_trading_days_to_expiry: 1
+  max_holding_days: 10
+parameter_space:
+  reference_observations: [126, 252, 504]
+  lower_entry_percentile: [0.05, 0.10, 0.15]
+  upper_entry_percentile: [0.85, 0.90, 0.95]
+  lower_exit_percentile: [0.25, 0.30, 0.40]
+  upper_exit_percentile: [0.60, 0.70, 0.75]
+  minimum_next_to_near_volume_ratio: [0.005, 0.01, 0.02]
+  minimum_trading_days_to_expiry: [1, 2, 3]
+  max_holding_days: [5, 10, 20]
+parameter_constraints:
+  - lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - lower_exit_percentile + upper_exit_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每日只能持有單一明確 near 契約，不以主力契約替換持有契約
+predeclared_parameter_stability_design:
+  method: 基準以外採單一因子鄰近變動，不做完整笛卡兒乘積或事後最佳化
+  required_positive_variant_ratio: 0.66
+  variants:
+    - reference_observations: 126
+    - reference_observations: 504
+    - lower_entry_percentile: 0.05
+      upper_entry_percentile: 0.95
+    - lower_entry_percentile: 0.15
+      upper_entry_percentile: 0.85
+    - lower_exit_percentile: 0.25
+      upper_exit_percentile: 0.75
+    - lower_exit_percentile: 0.40
+      upper_exit_percentile: 0.60
+    - minimum_next_to_near_volume_ratio: 0.005
+    - minimum_next_to_near_volume_ratio: 0.02
+    - minimum_trading_days_to_expiry: 2
+    - minimum_trading_days_to_expiry: 3
+    - max_holding_days: 5
+    - max_holding_days: 20
+cost_assumptions:
+  baseline_points_per_side: 2.0
+  realistic_points_per_side: 4.0
+  extreme_points_per_side: 8.0
+  description: 單一 near 期貨每次進場或退出各扣一個 side；不使用 Calendar Spread 兩腿成本
+return_normalization:
+  research_return: 每日明確 near 契約點數損益除以訊號日 near settlement
+  limitation: 未使用帳戶權益、SPAN 保證金或真實成交價；Validation 通過也不能直接進入 Paper
+data_reuse_policy:
+  historical_data_through: 2026-07-23
+  role: development_and_walk_forward_evidence_with_substantial_prior_project_exposure
+  prospective_unseen_start: 2026-07-24
+  warning: 專案已多次使用同一歷史資料，且本假設在 Calendar Spread 收斂失敗後提出；結果不得描述為完全未見資料，通過時仍需前瞻觀察
+failure_conditions:
+  - 任一持有日在到期不安全、Regime uncertain 或禁止狀態時仍有曝險
+  - 任一持有契約缺價時使用新月份、close、補值或未來值替代
+  - 完整期間總報酬不為正、Sharpe 低於 0.30 或最大回撤低於 -35%
+  - 正報酬 Walk Forward 時間窗少於 50%、連續負窗口超過 2 個或任一窗口回撤低於 -45%
+  - 全部 Walk Forward 合計完整往返不足 60 次，或 long／short 任一方向不足 15 次
+  - 事前固定單因子變體中正報酬比例低於 66%
+  - 每單邊 4 點成本後完整期間報酬不為正
+  - 績效只來自單一時間窗、單一方向或少數到期事件
+evidence:
+  - type: rejected_related_mechanism
+    path: workspace/validation/results/val-dc3234945353a7bdd998.json
+  - type: product_spec
+    path: rules/product-specs/tx-1.0.0.json
+  - type: market_curve_history
+    path: workspace/research/evidence/2026-07-24-tx-curve-history.json

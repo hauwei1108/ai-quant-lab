@@ -1,0 +1,107 @@
+{
+  "as_of": "2026-07-24",
+  "created_at": "2026-07-24T20:06:04.571662+08:00",
+  "data_product": "TX",
+  "effective_signal": "flat",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tx-directional-carry\\0.1.0.yaml",
+      "sha256": "9fadb9993057dba80e6e1f714b890e25db583ac769080cd4cf994685992d2760",
+      "type": "strategy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\state\\tx-directional-carry\\0.1.0.json",
+      "sha256": "9f1338724e8d111449d3661ca85facb2917bbdf581b4d690eeb5ca68c4dc6d51",
+      "type": "strategy_state"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\configs\\tx-directional-carry-0.1.0-forward.yaml",
+      "sha256": "9dbf68f237ee3abd261adce56595746bdd58db4d1ed892357a276bf80b7e638f",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\calendars\\taifex-2026.json",
+      "sha256": "f0de2037ea514bfe464dc3ff6e4ce970c1e894ecf9db8647e749106e5e742f6e",
+      "type": "official_market_calendar"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-01_2024-12-31.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-01_2024-12-31.manifest.json",
+      "sha256": "da478cf30947469533e1cce7de9eab9f6aaeba1718b9cf0f4eb721c34c0bb103",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2025-01-01_2026-07-22.manifest.json",
+      "sha256": "250a2ff5c3e81bc9871585b9eef916f1b4b054d75c488da1e14b1f8680d9d3c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-23_2026-07-23.manifest.json",
+      "sha256": "e6a1663dc818f17f221dbfc2a36b5991dcb67eb919a4202bc83445f9c248c541",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-24_2026-07-24.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-07-24_2026-07-24.manifest.json",
+      "sha256": "bafe3cc5248a5dad51e58eec2ed9c6f6ec8b89f52ab8b6e091af8ff6d9679218",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "portfolio_decision": false,
+  "portfolio_eligible": false,
+  "purpose": "research",
+  "raw_signal": "flat",
+  "regime_gate": {
+    "market_agent_regime": null,
+    "passed": true,
+    "reason": "research_uses_trailing_regime_evidence_only"
+  },
+  "risk_approved": false,
+  "schema_version": "1",
+  "signal_detail": {
+    "action": "cash",
+    "as_of": "2026-07-24",
+    "curve_eligible": false,
+    "decision_reason": "liquidity_or_curve_cash",
+    "effective_session": "next_complete_day_session",
+    "expiry_calendar_status": "official_schedule_nominal",
+    "expiry_safe": true,
+    "from_position": 0,
+    "holding_periods_after_signal": 0,
+    "lower_entry_boundary": -0.007262606999248911,
+    "lower_exit_boundary": -0.00021572215481845418,
+    "monthly_slope": 0.0030812069201624492,
+    "near_contract": "202608",
+    "next_contract": "202609",
+    "raw_signal": "flat",
+    "reference_count": 252,
+    "regime_applicable_evidence": true,
+    "regime_direction_evidence": "Bull",
+    "regime_volatility_evidence": "High",
+    "target_contract": null,
+    "target_position": 0,
+    "trading_days_to_last_trading_day": 18,
+    "upper_entry_boundary": 0.0036349991192188517,
+    "upper_exit_boundary": 0.001799643083982194,
+    "verified_last_trading_day": "2026-08-19",
+    "volume_ratio": 0.009525181929533827
+  },
+  "signal_id": "sig-891e5c614a2fc952c865",
+  "strategy_id": "tx-directional-carry",
+  "strategy_stage": "validated_candidate",
+  "strategy_version": "0.1.0"
+}

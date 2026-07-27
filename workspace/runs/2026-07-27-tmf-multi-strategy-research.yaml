@@ -1,0 +1,36 @@
+run_id: research-20260727-tmf-multi-strategy
+task_id: autonomous-strategy-research
+started_at: 2026-07-27T12:04:29+08:00
+completed_at: 2026-07-27T12:10:34+08:00
+workflow: workflows/research/strategy-pipeline.md
+status: completed_no_candidate_qualified
+agents:
+  - Memory Agent
+  - Research Agent
+  - Backtest Agent
+  - Validation Agent
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+candidates:
+  - strategy_id: tmf-high-volatility-breakout
+    version: 0.1.0
+    stage: backtested
+    judgment: exploratory_rejected_no_aggregate_edge
+    backtest_run_id: bt-22a3826a1e56accae6de
+  - strategy_id: tmf-sideway-confirmed-reversion
+    version: 0.1.0
+    stage: backtested
+    judgment: insufficient_regime_coverage
+    backtest_run_id: bt-5cb938179f40a057f2d3
+validated_candidates: 0
+portfolio_eligible: false
+paper_eligible: false
+live_eligible: false
+paper_or_live_effect: none
+tool_gap:
+  path: workspace/tool-gaps/2026-07-27-tmf-breakout-confirmed-reversion-paper-runtime.md
+prohibited_actions_confirmed:
+  - 未呼叫Portfolio、Risk或Broker
+  - 未建立或修改Paper、Simulation或Live行為
+  - 未依結果改寫Candidate、排名、Regime或參數

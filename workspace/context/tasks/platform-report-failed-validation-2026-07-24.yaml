@@ -1,0 +1,23 @@
+task_id: platform-report-failed-validation-2026-07-24
+objective: 讓 Report CLI 正確報告沒有績效的完整性短路 rejected Validation
+requested_at: 2026-07-24T18:22:00+08:00
+market: 台灣期貨
+mode: platform
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 修改 Report CLI 契約、實作、測試、文件與 Registry
+    - 以 failed Run 與 Validation Artifact 產生不含虛構績效的拒絕報告
+  prohibited_actions:
+    - 修改 Validation、Candidate、Config、Plan 或 Decision
+    - 推測報酬、Sharpe、Drawdown、成本或任何未執行結果
+inputs:
+  validation: workspace/validation/results/val-d2851724c33340fa1a29.json
+  tool_gap: workspace/tool-gaps/2026-07-24-report-failed-validation.md
+outputs:
+  implementation: tools/report/bin/report.py
+  tests: tools/report/tests/test_report_cli.py
+  contract: tools/report/CLI.md

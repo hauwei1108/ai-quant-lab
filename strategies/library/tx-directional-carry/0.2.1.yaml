@@ -1,0 +1,168 @@
+registration:
+  registered_at: '2026-07-25T08:14:48.768557+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\candidates\tx-directional-carry-0.2.1.yaml
+  source_sha256: 257937b0eacbe66baadd5aba87ba76e13037d8bf45e6b66c5d573074a432e648
+candidate:
+  candidate_schema_version: 4
+  strategy_role: regime_specialist
+  strategy_id: tx-directional-carry
+  engine_id: tx-directional-carry
+  version: 0.2.1
+  stage: idea
+  created_at: 2026-07-25 08:25:00+08:00
+  owner: Research Agent
+  name: TX 期限結構方向 Carry－Normal／High Regime Specialist
+  hypothesis: 既有 TX 期限結構方向 Carry 的歷史分行情歸因顯示優勢主要集中於 Normal 與 High 波動；完全保留 0.1.0 的曲線、分位、流動性、到期與持有參數，只在
+    Bear×High、Bull×Normal/High 及 Sideway×Normal/High 形成部位，Low 及 Bear×Normal 持有現金，可能降低低波動負貢獻與帳戶回撤。此選擇源自已見歷史結果，只能由
+    2026-07-24 後前瞻資料確認。
+  falsifiable_claim: 從 2026-07-24 起凍結後至少 252 個新完整交易日且至少 10 次完整往返中，本版必須有正報酬、Sharpe
+    至少 0.30、最大價格正規化回撤不低於 -20%，每單邊 4 點成本後仍為正，且相對同參數 0.1.0 基準的回撤或風險調整報酬至少一項改善；禁止、未匹配與
+    uncertain Regime 曝險必須為零。未達任一條件即不得申請 Validation；相同歷史資料的探索改善不計入此判定。
+  research_lineage:
+    family_id: index-directional-term-structure-carry
+    cycle_id: research-20260725-tx-dcarry-regime-v2
+    hypothesis_fingerprint: 775e1eade14ba70d3b8edaa73b74da3157de330d27d3f9894eab67b378aee31f
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 2
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 3
+    selection_basis: 只建立一個最小 Regime 變更版本，完全凍結 0.1.0 的曲線、參數、成本、到期及流動性規則；不建立多個篩選版本挑選歷史最佳。
+    data_reuse_disclosure: 本版由已知九種 Regime 歷史歸因提出；2012 至 2026-07-23 的任何結果只能作 implementation
+      sanity check 與探索，只有 2026-07-24 後新資料可作確認。
+  correction_lineage:
+    supersedes_unexecuted_candidate: tx-directional-carry:0.2.0
+    correction_reason: 0.2.0 登錄前漏列引擎既有的 parameter_constraints，且尚未產生任何回測績效；0.2.1 只補回與
+      0.1.0 完全相同的凍結限制。
+    new_hypothesis_or_trial: false
+  market:
+    product: TX
+    session: day
+    frequency: daily
+    traded_instrument: explicit near outright contract
+    signal_instrument: near-next term structure
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bear
+      volatility:
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Bull
+      volatility:
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Sideway
+      volatility:
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - Low
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: next_period_settlement_if_regime_no_longer_applicable
+    minimum_live_market_agent_confidence: 0.7
+  rules:
+    curve_definition: 與 0.1.0 完全相同；排除價差、過期月份、非正成交量與無效價格後取最近兩個相鄰月份
+    signal_price: near 與 next 使用日盤正值 settlement_price
+    monthly_slope: next_settlement / near_settlement - 1，月份差必須等於 1
+    reference_distribution: 只使用訊號日前最近 reference_observations 個合格觀察
+    signal_time: day_settlement
+    return_application: explicit_near_contract_next_period_settlement_to_settlement
+    enter_long_when: Regime 適用且 monthly_slope 小於等於滾動 lower_entry_percentile
+    enter_short_when: Regime 適用且 monthly_slope 大於等於滾動 upper_entry_percentile
+    exit_when:
+    - Regime 不再適用
+    - monthly_slope 進入既定退出分位
+    - holding_period 達 max_holding_days
+    - 到期不安全、月份組合改變、流動性失效或資料不完整
+    flat_when: Low、Bear×Normal、uncertain、信心不足、到期或資料條件不合格
+    position_policy: 同時最多一口明確 near 契約；退出當期不得反手
+  parameters:
+    reference_observations: 252
+    minimum_reference_observations: 126
+    lower_entry_percentile: 0.1
+    upper_entry_percentile: 0.9
+    lower_exit_percentile: 0.3
+    upper_exit_percentile: 0.7
+    minimum_next_to_near_volume_ratio: 0.01
+    maximum_next_to_near_volume_ratio: 1.0
+    minimum_trading_days_to_expiry: 1
+    max_holding_days: 10
+  parameter_space:
+    reference_observations:
+    - 252
+    lower_entry_percentile:
+    - 0.1
+    upper_entry_percentile:
+    - 0.9
+    lower_exit_percentile:
+    - 0.3
+    upper_exit_percentile:
+    - 0.7
+    minimum_next_to_near_volume_ratio:
+    - 0.01
+    minimum_trading_days_to_expiry:
+    - 1
+    max_holding_days:
+    - 10
+  parameter_constraints:
+  - lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - lower_exit_percentile + upper_exit_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每日只能持有單一明確 near 契約，不以主力契約替換持有契約
+  cost_assumptions:
+    baseline_points_per_side: 2.0
+    realistic_points_per_side: 4.0
+    point_value_twd: 200
+  data_reuse_policy:
+    historical_data_through: 2026-07-23
+    role: exploratory_implementation_sanity_only
+    prospective_unseen_start: 2026-07-24
+    historical_validation_allowed: false
+    warning: Regime 選擇源自已見歷史歸因，禁止用相同期間申請 Validation 或 Paper。
+  prospective_design:
+    minimum_new_complete_sessions: 252
+    minimum_round_trips: 10
+    comparator: tx-directional-carry 0.1.0 同參數同新資料
+    automatic_validation: forbidden
+  failure_conditions:
+  - 任一 Low、Bear×Normal、uncertain 或未匹配 Regime 有非零曝險
+  - 任一持有日在到期不安全或持有契約缺價時仍有曝險
+  - 凍結後 252 個新完整交易日或 10 次完整往返不足
+  - 前瞻總報酬不為正、Sharpe 低於 0.30 或最大回撤低於 -20%
+  - 每單邊 4 點成本後前瞻報酬不為正
+  - 相對 0.1.0 同期間比較沒有改善回撤或風險調整報酬
+  - 使用 2012 至 2026-07-23 已見資料申請正式 Validation
+  evidence:
+  - type: source_strategy
+    path: strategies/library/tx-directional-carry/0.1.0.yaml
+  - type: source_validation
+    path: workspace/validation/results/val-5fbf79ccf40bae0a490d.json
+  - type: research_batch
+    path: workspace/research/cycles/research-20260725-tx-dcarry-regime-v2/autonomous-research-batch.yaml

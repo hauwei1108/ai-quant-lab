@@ -1,0 +1,10 @@
+{
+  "broker_status": null,
+  "created_at": "2026-07-24T16:13:38.410636+08:00",
+  "event_type": "cancelled",
+  "previous_event_sha256": "28f4b894c2d735b1d96632fd6c730c81f4a284595b6035eed4e3a15605a00614",
+  "request_sha256": "b6867a04387e5533d36303ad7f162d8e451cab2311ec376bdc9fbe5c547a213f",
+  "schema_version": 1,
+  "sequence": 2,
+  "state": "cancelled"
+}

@@ -1,0 +1,93 @@
+checklist_schema_version: 1
+checklist_id: tmf-first-experimental-paper-session-20260727
+created_at: 2026-07-25T13:16:00+08:00
+owner: Orchestrator
+execution_date: 2026-07-27
+timezone: Asia/Taipei
+status: in_progress_state_driven_intraday
+mode: paper
+real_capital: false
+live_trading: false
+authority:
+  active_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+    sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  protocol:
+    path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml
+    sha256: 312a672c067e3c15020405f396b5500755d91011a63f0d0776449cc6bc82a2ed
+  strategy:
+    id: tmf-prior-day-carry-intraday
+    version: 0.1.0
+    required_stage: experimental_paper
+fixed_boundaries:
+  product: TMF
+  session: day
+  maximum_contracts: 1
+  entry_price_type: LMT
+  time_in_force: ROD
+  protective_stop_required: true
+  end_of_day_flat_required: true
+  broker: local_paper_only
+  shioaji_use: production_market_data_read_only
+  shioaji_account_query: forbidden
+  shioaji_order_submission: forbidden
+pre_market:
+  - id: context_integrity
+    owner: Orchestrator
+    action: 驗證Active Task、版本化Context、current-task鏡像、Protocol、Strategy State與全部SHA-256
+    fail_action: stop_without_new_risk
+  - id: broker_capability
+    owner: Execution Agent
+    action: 以Broker CLI確認Paper、Snapshot、Stop、EOD Close及Reconciliation能力可用，production_accessed必須為false
+    fail_action: stop_without_new_risk
+  - id: complete_market_data
+    owner: Market Agent
+    action: 以Market CLI確認最新完整TMF日盤資料與Regime證據；不得用盤中未完整資料
+    fail_action: cash_and_alert
+  - id: signal
+    owner: Strategy Runtime Agent
+    action: 只對0.1.0產生下一完整日盤的明確契約Signal，不讀取執行日報酬
+    fail_action: cash_and_alert
+  - id: portfolio_decision
+    owner: Portfolio Agent
+    action: 依Regime、Signal與Paper Snapshot選擇現金或一口TMF限價Proposal，並完成零未處理項目的Decision Impact Scan
+    fail_action: cash
+  - id: risk_and_authorization
+    owner: Risk Orchestration Agent
+    action: Risk Tool依限價至保護停損重算預定損失；只有核准結果可取得5分鐘短效Execution Authorization
+    fail_action: reject_without_override
+intraday:
+  state_driven: true
+  no_exposure_gate_times:
+    - "08:45"
+    - "13:45"
+  exposure_wake_interval_minutes: 5
+  exposure_monitor_activation_condition: 存在submitted委託或開放Paper部位
+  external_quote_condition: 台北時間工作日08:45至13:45，且曝險監控已因submitted委託或開放部位啟用
+  ordered_sequence:
+    - 以Market CLI取得同一明確契約fresh Quote，年齡不得超過15秒
+    - 以Broker CLI判斷Paper限價是否觸及；未觸及維持submitted
+    - 以Broker CLI先監控保護停損
+    - 建立同一Quote的Paper Snapshot並以Risk CLI監控
+    - Risk拒絕且有部位時只能退出至零，不得反向或新增
+    - 執行Execution Status及Reconciliation
+  fail_action: stop_new_risk_keep_live_kill_switch_enabled_and_alert
+post_market:
+  ordered_sequence:
+    - 使用完整日盤Market Evidence結算仍在submitted的Paper限價
+    - 執行Paper保護停損監控
+    - 執行日盤收盤強制歸零
+    - 建立最終Paper Snapshot
+    - 執行Risk Monitor及Execution Reconciliation
+    - Review Agent分離策略、執行、風險、資料與流程結果
+    - 更新Live Evidence Sufficiency並執行report audit
+    - 正常結果只產生Codex報告；異常先建立Outbox，再以Gmail寄送並保存Report CLI送達回執
+required_success_evidence:
+  - fresh Quote或沒有外部行情需求的no_exposure紀錄
+  - 現金或明確限價決策與完成的Decision Impact Scan
+  - 每筆開倉的Risk Decision及短效Authorization
+  - Paper Event Chain及production_accessed=false
+  - 日終部位為零
+  - Reconciliation一致
+  - Live Readiness只輸出continue_paper或由完整證據決定的結果
+completion_rule: 成交不是成功的必要條件；完整、可稽核、遵守現金退路與日終歸零才是第一優先

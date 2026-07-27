@@ -1,0 +1,56 @@
+checklist_schema_version: 1
+checklist_id: tmf-experimental-paper-incident-response
+created_at: 2026-07-25T13:16:00+08:00
+owner: Review Agent
+status: active_reference
+scope: TMF Experimental Paper
+default_action: 停止新增風險、保留所有不可變證據、保持正式Live Kill Switch啟用
+notification_delivery_policy:
+  normal_activity_email: false
+  outbox_required_before_gmail: true
+  gmail_connector_status: connected_and_verified
+  recipient: fund_manager_alias_only
+  receipt_required_after_send: true
+  duplicate_send_when_receipt_exists: forbidden
+  connector_failure_fallback:
+    - Codex
+    - workspace/notifications/outbox
+incidents:
+  - incident: 即時Quote過期、未來時間、契約不符或價格無效
+    immediate_action: 停止標價與成交模擬；現有部位只能依已核准保護性路徑降至零
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: Agent在新fresh Quote與完整性證據通過後恢復；不得沿用舊Quote
+  - incident: Risk Tool拒絕
+    immediate_action: 不開新倉；有部位時只允許綁定拒絕Decision的controlled exit至零
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: 只有新的完整Snapshot與Risk核准可恢復一般Paper流程
+  - incident: 日終部位不為零
+    immediate_action: 標記重大營運異常、停止後續新風險、保存Snapshot與Event Chain
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: 依Mandate由人類批准重大異常後重啟
+  - incident: Reconciliation不一致或Event Chain損壞
+    immediate_action: 停止新風險，不修寫歷史Event；建立異常Artifact
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: 完整性原因查明、重新稽核且無未處理項目後才能恢復
+  - incident: 當日損失達10000元
+    immediate_action: 阻止新增風險，允許降低風險
+    notification: Codex
+    resume_owner: Risk Policy依新交易日與完整Snapshot判定
+  - incident: 當日損失達15000元
+    immediate_action: forced_pause
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: Risk Policy及Review決定
+  - incident: 當日損失達20000元或高水位回撤達40000元
+    immediate_action: major_anomaly，停止新風險
+    notification: Codex、Outbox及取得送達回執的Gmail
+    resume_owner: 人類明確批准
+  - incident: Gmail Connector寄送失敗、授權失效或無法建立送達回執
+    immediate_action: 保留去識別Outbox、不重複盲目寄送、不宣稱已寄送
+    notification: Codex
+    resume_owner: Connector重新驗證並完成新的測試回執後由Review確認
+forbidden_recovery:
+  - 覆寫Risk拒絕
+  - 改寫歷史Broker Event或Evidence
+  - 改用MKT追價
+  - 登入正式券商帳戶查詢或下單
+  - 為恢復交易而放寬絕對風險上限

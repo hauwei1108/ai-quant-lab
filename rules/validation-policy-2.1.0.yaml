@@ -1,0 +1,57 @@
+policy_id: strategy-validation-policy
+version: 2.1.0
+effective_at: 2026-07-25T10:50:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: rules/validation-policy.yaml
+  version: 2.0.0
+source_mandate:
+  path: workspace/context/investment-mandate-2.0.0.yaml
+  sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+principles:
+  - 不要求策略每年或每個時間窗都獲利
+  - 專門策略只需在聲明的Regime中建立可重現優勢
+  - 不以修改事後門檻救回已失敗策略
+  - 完整性、未來資訊與權限違規是硬性拒絕
+  - 歷史資料已被研究看過時不得宣稱獨立OOS
+  - Experimental Paper用來取得前瞻策略與營運證據，不等同Live資格
+historical_validation:
+  integrity_failure_effect: rejected
+  aggregate_edge_failure_effect: rejected
+  instability_effect: needs_revision
+  realistic_cost_resilience_required: true
+  account_risk_stress_required_for_paper: true
+experimental_paper:
+  fixed_forward_days_required: 0
+  fixed_round_trips_required: 0
+  agent_activation_allowed_after_tool_gates: true
+  human_per_strategy_approval_required: false
+  required_gates:
+    - successful_backtest
+    - evidence_integrity
+    - realistic_cost_resilience
+    - actual_product_account_risk
+    - deterministic_signal_runtime
+    - paper_broker_and_reconciliation_available
+  real_capital: forbidden
+  live_effect: none
+live_readiness:
+  fixed_minimum_calendar_months: null
+  fixed_minimum_round_trips: null
+  decision_owner:
+    - Validation Agent
+    - Portfolio Agent
+  required_evidence_domains:
+    - strategy_edge_and_regime_fit
+    - paper_execution_quality
+    - realized_and_unrealized_risk_behavior
+    - reconciliation_and_operational_reliability
+    - notification_and_incident_handling
+    - account_fit_and_margin_buffer
+  may_recommend_immediately_when_evidence_sufficient: true
+  profitable_paper_result_alone_is_sufficient: false
+  unresolved_integrity_or_operational_failure_blocks: true
+  first_live_human_approval_required: true
+  actual_deposit_human_approval_required: true
+

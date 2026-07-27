@@ -1,0 +1,50 @@
+run_record_schema_version: 1
+cycle_id: research-20260727-tmf-bull-low-carry
+started_at: 2026-07-27T12:42:22+08:00
+completed_at: 2026-07-27T12:46:11+08:00
+status: completed_candidate_rejected
+agents:
+  memory: completed
+  research: completed
+  backtest: completed_with_predeclared_short_circuit
+  validation: completed_exploratory_rejection
+tool_runs:
+  memory_index: daef0bc59f5a4cc0bbe0349b0fb20a3b
+  strategy_list: b5f36c57ddc6416e83ba1659424813b5
+  market_data_status: 1ca9b284f5444ad5871298e40a624544
+  market_curve_history: 31e1bcc0313c448d94675bffcfa93f75
+  market_indicators: 47159655feaa40dfb5b84bee75925ae1
+  strategy_register_initial_invalid: 3ec097e64a2042e9bbd95461aff45e9a
+  strategy_register: 5d446132ed2841e3bf36bfbfbab7e8d1
+  backtest_run: 0055fe4f3909452b8363accae6b69546
+  backtest_result: 9cff85585f7143fb9efa6680599be7f2
+  strategy_transition: b9a52486f12a496498e210104907402e
+result:
+  strategy_id: tmf-bull-low-prior-day-carry-intraday
+  version: 0.1.0
+  lifecycle_stage: backtested
+  judgment: exploratory_rejected_no_aggregate_edge
+  baseline_run: bt-c58efc47ae9869281988
+  total_return_price_normalized: -0.09149528591779332
+  sharpe_zero_rate: -1.9554597246352632
+  max_drawdown: -0.1036919775761973
+  round_trips: 28
+  long_round_trips: 0
+  short_round_trips: 28
+sequential_short_circuit:
+  applied: true
+  reason: Baseline整體優勢與雙向活動失敗。
+  fixed_but_not_executed_configs:
+    - tmf-bull-low-carry-cost8.yaml
+    - tmf-bull-low-carry-entry05.yaml
+    - tmf-bull-low-carry-entry15.yaml
+    - tmf-bull-low-carry-cost12.yaml
+governance:
+  backtest_validate_called: false
+  validated_candidates: 0
+  paper_or_live_effect: none
+  portfolio_risk_broker_called: false
+next_step:
+  state: waiting_human_platform_development_decision
+  tool_gap: workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+

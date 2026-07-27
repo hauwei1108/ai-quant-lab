@@ -1,0 +1,21 @@
+{
+  "product_spec_id": "taifex-tx-monthly-contract",
+  "version": "1.0.0",
+  "verified_at": "2026-07-24T18:26:00+08:00",
+  "product": "TX",
+  "exchange": "TAIFEX",
+  "source": {
+    "title": "臺灣期貨交易所－臺股期貨契約規格",
+    "url": "https://www.taifex.com.tw/cht/2/tX"
+  },
+  "last_trading_day_rule": {
+    "nominal": "交割月份第三個星期三",
+    "holiday_adjustment": "若該日為假日或因不可抗力未能交易，順延至最近的下一營業日",
+    "last_settlement_day_same_as_last_trading_day": true
+  },
+  "runtime_policy": {
+    "historical_business_day_source": "Market Tool 已驗證的 TX 日盤交易日期",
+    "future_unverified_effect": "只回傳名目日期與警告，不得宣稱假日調整已驗證",
+    "tool_makes_strategy_decision": false
+  }
+}

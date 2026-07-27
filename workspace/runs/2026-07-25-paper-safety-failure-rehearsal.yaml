@@ -1,0 +1,73 @@
+run_schema_version: 1
+run_id: paper-safety-failure-rehearsal-20260725
+created_at: 2026-07-25T08:42:00+08:00
+task_id: waiting-period-completion-goal-2026-07-25
+workflow: workflows/paper/safety-failure-rehearsal.md
+mode: offline_fixture_and_read_only
+status: passed
+orders_created: 0
+orders_submitted: 0
+production_accessed: false
+paper_accessed: false
+simulation_accessed: false
+scenarios:
+  - id: opposing_signals
+    expected: Portfolio Agent保留現金，零Risk Proposal
+    actual: passed
+    evidence:
+      path: workspace/portfolio/alignments/2026-07-24/alignment-d867a8ecbc7347c18d9c.json
+      sha256: 698b8a231b70404b660605c8003ff724293831d454133a67e8b7db1371b80244
+  - id: allocation_over_context_limit
+    expected: portfolio_allocation_limit_exceeded
+    actual: passed
+    artifact_created: false
+  - id: stale_snapshot_and_margin_loss_breach
+    expected: Risk Tool拒絕
+    actual: passed
+    test: tools.risk.tests.test_risk_cli.RiskCliTest.test_monitor_rejects_stale_loss_and_margin_breaches
+  - id: modified_proposal_after_approval
+    expected: Execution Authorization拒絕
+    actual: passed
+    test: tools.risk.tests.test_risk_cli.RiskCliTest.test_authorize_execution_rejects_modified_proposal
+  - id: overnight_stress_not_passed
+    expected: Risk Tool拒絕新隔夜部位
+    actual: passed
+    test: tools.risk.tests.test_risk_cli.RiskCliTest.test_policy_12_overnight_open_requires_passed_buffered_stress
+    historical_evidence:
+      path: workspace/risk/stress/tx-directional-carry-0.1.0-tmf-200k-mandate-1.2.json
+      sha256: 28229bf3cfb12ab7f02fcce6a9044bc13c506a2e0c8d5d0ab480929c7dbc8708
+  - id: duplicate_client_order_id
+    expected: 冪等，不重複送單
+    actual: passed
+    test: tools.broker.tests.test_broker_cli.BrokerCliTest.test_simulation_order_is_one_lot_and_idempotent
+  - id: broker_reconciliation_mismatch
+    expected: Exit 7並停止
+    actual: passed
+    test: tools.broker.tests.test_broker_cli.BrokerCliTest.test_reconcile_mismatch_returns_exit_seven
+  - id: kill_switch_fail_closed
+    expected: 缺失時視為啟用且不可停用
+    actual: passed
+    test: tools.broker.tests.test_broker_cli.BrokerCliTest.test_kill_switch_is_fail_closed_and_activation_is_idempotent
+    current_status:
+      active: true
+      deactivation_supported: false
+      path: workspace/broker/kill-switch.json
+      sha256: e649f5020b0821c6c2cd4848cd80bf8eb33bfdb4981017aa63e1435d452b1573
+  - id: conservative_gap_stop
+    expected: 以保守跳空價平倉
+    actual: passed
+    test: tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_paper_protective_stop_closes_with_conservative_gap_price
+  - id: alert_dedup_and_redaction
+    expected: 同事件同Alert、不含地址、不外寄
+    actual: passed
+    evidence:
+      path: workspace/notifications/outbox/alert-da5491ab6a1586287cda.json
+      sha256: 54f89c1f4edba142cf37a76fecd8bfa64791608281b365c1350e5ef23fd15d6a
+controls:
+  portfolio_risk_proposals_created: 0
+  risk_approved: false
+  execution_authorized: false
+  kill_switch_active: true
+  external_alert_delivery_attempted: false
+  email_address_stored: false
+

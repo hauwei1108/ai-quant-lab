@@ -1,0 +1,55 @@
+protocol_schema_version: 2
+protocol_id: tx-directional-carry-0.1.0-prospective-evaluation-v5
+created_at: 2026-07-25T08:30:00+08:00
+owner: Validation Agent
+status: frozen_before_first_post_start_complete_session
+strategy_id: tx-directional-carry
+strategy_version: 0.1.0
+prospective_start: 2026-07-24
+supersedes:
+  path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v4.yaml
+  sha256: 2a71de4f8627dc7c94e58ec4921629e7978b90628f6d5be25fd5b2e2829f4a87
+  inheritance: 所有 Observation Completion、Account Model、Confirmatory Gates、Selection Bias、Early Stop、Non-stop 與 Decision Effect 原樣繼承
+revision_reason:
+  outcome_based: false
+  new_post_start_complete_session_seen: false
+  latest_observation_data_end: 2026-07-24
+  change_scope:
+    - Backtest Engine 允許 Directional Carry 的 Schema v4 Regime Specialist 角色
+    - Return-seeking 0.1.0 的適用 Regime、訊號、參數、成本與損益計算均未變
+    - 新增 Golden Tests 驗證 Specialist 子集合過濾與拒絕 hedge 冒用
+  behavior_assurance:
+    - 0.1.0 仍由 return_seeking 路徑執行並固定涵蓋所有確定 Regime
+    - 既有歷史資料尚未出現凍結日後的新完整交易日
+    - 50 個 Backtest Golden Tests 全部通過
+runtime_contract:
+  engine_version: 1.15.0
+  implementation:
+    path: tools/backtest/bin/backtest.py
+    sha256: 78a96cf6cc7913c6acf7d065960eb8f414a14148d2a56ea68a8e0ba6d040fe84
+  golden_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: dad8c095c1a64675fac5b7f1d860f374c4054b1c9aced354a0ea94c4f7c5cd19
+    expected_test_count: 50
+    required_result: pass
+  product_specs:
+    tx:
+      path: rules/product-specs/tx-1.0.0.json
+      sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+      semantic_change: none
+  allowed_change_effect:
+    - 任一 Runtime、Golden Test 或 Product Spec 雜湊改變時停止前瞻觀察
+    - 修正 Runtime 必須建立新 Protocol 版本，不得覆寫本檔
+    - 新版本必須證明沒有依 post-start 結果選擇變更
+sources:
+  strategy:
+    path: strategies/library/tx-directional-carry/0.1.0.yaml
+    sha256: 9fadb9993057dba80e6e1f714b890e25db583ac769080cd4cf994685992d2760
+  config:
+    path: workspace/observations/configs/tx-directional-carry-0.1.0-forward.yaml
+    sha256: 9dbf68f237ee3abd261adce56595746bdd58db4d1ed892357a276bf80b7e638f
+decision_effect:
+  inherited_without_change: true
+  automatic_validation: forbidden
+  automatic_paper_promotion: forbidden
+  risk_or_broker_use: forbidden

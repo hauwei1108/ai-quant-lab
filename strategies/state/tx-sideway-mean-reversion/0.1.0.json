@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-sideway-mean-reversion",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-23T23:45:41.658607+08:00",
+      "evidence": "758fbccc948a535eff4f6b12300111b16fb8d7562619dd6c00334e1bdc945601"
+    }
+  ]
+}

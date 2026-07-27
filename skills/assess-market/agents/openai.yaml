@@ -1,0 +1,4 @@
+interface:
+  display_name: "評估二維市場狀態"
+  short_description: "判斷台灣期貨方向與波動 Regime 並建立可稽核交接結果"
+  default_prompt: "Use $assess-market to 評估台灣期貨的方向與波動 Regime，附上信心與證據。"

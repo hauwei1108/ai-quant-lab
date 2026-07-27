@@ -1,0 +1,482 @@
+{
+  "validation_id": "val-bcc099bb48cdc708dc3a",
+  "created_at": "2026-07-24T17:39:10.051503+08:00",
+  "strategy_id": "tx-high-volatility-breakout",
+  "strategy_version": "0.1.0",
+  "validation_policy": {
+    "id": "strategy-validation-policy",
+    "version": "2.0.0",
+    "strategy_role": "regime_specialist"
+  },
+  "decision": "rejected",
+  "checks": [
+    {
+      "rule": "aggregate_positive_return",
+      "gate": "aggregate_edge",
+      "failure_effect": "rejected",
+      "actual": -0.007357964252739713,
+      "limit": 0,
+      "passed": false
+    },
+    {
+      "rule": "aggregate_minimum_sharpe",
+      "gate": "aggregate_edge",
+      "failure_effect": "rejected",
+      "actual": 0.037145522947096124,
+      "limit": 0.3,
+      "passed": false
+    },
+    {
+      "rule": "aggregate_maximum_drawdown",
+      "gate": "aggregate_edge",
+      "failure_effect": "rejected",
+      "actual": -0.22532320054297705,
+      "limit": -0.35,
+      "passed": true
+    },
+    {
+      "rule": "required_metric_long_round_trips",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 19,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_short_round_trips",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 22,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_long_total_pnl_points",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": -1205.0,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_short_total_pnl_points",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 145.0,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_round_trips",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 41,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_win_rate",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.4146341463414634,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_failed_breakout_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.5853658536585366,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_average_holding_days",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 8.024390243902438,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_exit_channel_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.17073170731707318,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_atr_stop_exit_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.24390243902439024,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_regime_exit_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.5853658536585366,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_total_return_price_normalized",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": -0.007357964252739713,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_sharpe_zero_rate",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.037145522947096124,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_max_drawdown",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": -0.22532320054297705,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_forbidden_regime_exposure_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.0,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "required_metric_uncertain_regime_exposure_ratio",
+      "gate": "evidence_completeness",
+      "failure_effect": "rejected",
+      "actual": 0.0,
+      "limit": "not_null",
+      "passed": true
+    },
+    {
+      "rule": "forbidden_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-813f2a72bd0f5161fd5e",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "uncertain_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-813f2a72bd0f5161fd5e",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "minimum_applicable_regime_observations",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-813f2a72bd0f5161fd5e",
+      "actual": 105,
+      "limit": 100,
+      "passed": true
+    },
+    {
+      "rule": "minimum_window_activity",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-813f2a72bd0f5161fd5e",
+      "metric": "round_trips",
+      "actual": 8,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "forbidden_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-07eb5b11199fe4931cb4",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "uncertain_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-07eb5b11199fe4931cb4",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "minimum_applicable_regime_observations",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-07eb5b11199fe4931cb4",
+      "actual": 174,
+      "limit": 100,
+      "passed": true
+    },
+    {
+      "rule": "minimum_window_activity",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-07eb5b11199fe4931cb4",
+      "metric": "round_trips",
+      "actual": 9,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "forbidden_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-ff330c3c4d5a6032c4ce",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "uncertain_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-ff330c3c4d5a6032c4ce",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "minimum_applicable_regime_observations",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-ff330c3c4d5a6032c4ce",
+      "actual": 188,
+      "limit": 100,
+      "passed": true
+    },
+    {
+      "rule": "minimum_window_activity",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-ff330c3c4d5a6032c4ce",
+      "metric": "round_trips",
+      "actual": 10,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "forbidden_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-b771b2b99379d9bc5461",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "uncertain_regime_zero_exposure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "run_id": "bt-b771b2b99379d9bc5461",
+      "actual": 0.0,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "minimum_applicable_regime_observations",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-b771b2b99379d9bc5461",
+      "actual": 261,
+      "limit": 100,
+      "passed": true
+    },
+    {
+      "rule": "minimum_window_activity",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-b771b2b99379d9bc5461",
+      "metric": "round_trips",
+      "actual": 14,
+      "limit": 0,
+      "passed": true
+    },
+    {
+      "rule": "minimum_total_walk_forward_activity",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "metric": "round_trips",
+      "actual": 41,
+      "limit": 40,
+      "passed": true
+    },
+    {
+      "rule": "minimum_positive_window_ratio",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "actual": 0.5,
+      "limit": 0.5,
+      "passed": true
+    },
+    {
+      "rule": "maximum_consecutive_negative_windows",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "actual": 1,
+      "limit": 2,
+      "passed": true
+    },
+    {
+      "rule": "maximum_window_drawdown",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "actual": -0.21295256341142177,
+      "limit": -0.45,
+      "passed": true
+    },
+    {
+      "rule": "minimum_positive_parameter_variant_ratio",
+      "gate": "parameter_stability",
+      "failure_effect": "needs_revision",
+      "actual": 0.3333333333333333,
+      "limit": 0.66,
+      "passed": false
+    },
+    {
+      "rule": "realistic_cost_positive",
+      "gate": "cost_resilience",
+      "failure_effect": "needs_revision",
+      "run_id": "bt-94c086e2a82c4067188d",
+      "actual": -0.02038550787264304,
+      "limit": 0,
+      "passed": false
+    },
+    {
+      "rule": "extreme_stress_cost_positive",
+      "gate": "cost_resilience",
+      "failure_effect": "informational",
+      "run_id": "bt-a2d85c103e8fa17a10de",
+      "actual": -0.04593727759910937,
+      "limit": 0,
+      "passed": false
+    },
+    {
+      "rule": "minimum_long_round_trips",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "actual": 19,
+      "limit": 10,
+      "passed": true
+    },
+    {
+      "rule": "minimum_short_round_trips",
+      "gate": "walk_forward",
+      "failure_effect": "needs_revision",
+      "actual": 22,
+      "limit": 10,
+      "passed": true
+    }
+  ],
+  "evidence": [
+    {
+      "type": "validation_plan",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\plans\\tx-high-volatility-breakout-0.1.0.yaml",
+      "sha256": "35b7c54af1220cd2385f6e462d9e5b6305f6c2f575d5094fa1f2f96570fa9eab"
+    },
+    {
+      "type": "baseline_run",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-287cf3c67f43babf45a7.json",
+      "sha256": "822a10209b56f5543f3a35f8db77eadbca5fa1142f9d1621cc5ce047d162cac6"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-813f2a72bd0f5161fd5e.json",
+      "sha256": "b749c7ebe90025446980c8c31bb77653152045ccec6a07a5cb7084060528fd75"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-07eb5b11199fe4931cb4.json",
+      "sha256": "1fd8bbda54100e57347493aa35b1b0201dbdb249ec26f84dd568d3f3fdb681a6"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-ff330c3c4d5a6032c4ce.json",
+      "sha256": "f5905380e43727bf13ce5fa8e280bcc8bb4b205785d9d43ca0f99683a428b541"
+    },
+    {
+      "type": "walk_forward",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-b771b2b99379d9bc5461.json",
+      "sha256": "e624afd568c1b6e98b303343f1e5b734798285abb3ca82b69855389abb573909"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-287cf3c67f43babf45a7.json",
+      "sha256": "822a10209b56f5543f3a35f8db77eadbca5fa1142f9d1621cc5ce047d162cac6"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-c45d8833a7844d99e73a.json",
+      "sha256": "8076d3ecc3208ece42d356813dbf1341e4397f6f4cc8134838dded9766b8cc15"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-699143db631a636bf5ed.json",
+      "sha256": "778405a9c5bcc73c13da6ef3315b3227ced2bb8df0e0dc510a529648b3a97cc6"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-8e179fc2a649039926d9.json",
+      "sha256": "4a27f873a0691c04313f22c3b32233f4b5425d41ee3a01a37a159130c1225bcf"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-2cb643fd7b8b39563127.json",
+      "sha256": "4352308570b57785e6c484fc384326c780a26231cdbeb4e079baf73f9897b0ca"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-f5d3767e5f8b481a0958.json",
+      "sha256": "2212844707005b160767f94a9e2fb8afe9e69dc531a41a38f45489a0dfb82368"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-03a375cdb85351bff840.json",
+      "sha256": "d953baddb043189cc793336e73020c2bdc6a541f1329e4066d9e02b1eae46a0c"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-1a681ff953753111c50d.json",
+      "sha256": "7a671a50fd65c40f309a34a15df1d79447daf0560d21d35ef0761f80f1bacd67"
+    },
+    {
+      "type": "parameter_stability",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-34073782548bf6812111.json",
+      "sha256": "2fa6f55bd0d308b2309f2762201b0975ed90e2ede0073670d8ae96a2f68732d7"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-287cf3c67f43babf45a7.json",
+      "sha256": "822a10209b56f5543f3a35f8db77eadbca5fa1142f9d1621cc5ce047d162cac6"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-94c086e2a82c4067188d.json",
+      "sha256": "811cb588b2f1ff7fc50ebba93db92866babc8360d15a174ca9367308da95d660"
+    },
+    {
+      "type": "cost_stress",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-a2d85c103e8fa17a10de.json",
+      "sha256": "c4d286ba1e0bc8b483b83e8b8be321ff563ba8da7d2f9a6a416cb6a2d3970903"
+    }
+  ],
+  "lifecycle_effect": "none"
+}

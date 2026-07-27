@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tmf-sideway-confirmed-reversion",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-27T12:08:17.681267+08:00",
+      "evidence": "90a80e5dddb1d6ac07560ef87b293d1d9db647079ff4d953bbf5dd9ac438d6ec"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-27T12:08:57.299665+08:00",
+      "evidence": "bt-5cb938179f40a057f2d3"
+    }
+  ]
+}

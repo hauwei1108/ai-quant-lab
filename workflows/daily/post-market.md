@@ -1,0 +1,24 @@
+# 盤後 Workflow
+
+## 目標
+
+完成帳務核對、決策檢討、Agent 績效與改善建議。
+
+## 步驟
+
+1. Review Agent 取得當日 Context、handoff、Risk Decision 與 Tool run。
+2. 正式唯讀模式使用 `broker reconcile`；Paper 模式先以同日不可變 Market Summary 依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
+3. 收盤後任何非零部位、對帳不一致、事件鏈損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox；只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存`alert-receipt`，失敗則保留Outbox。
+4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。
+5. Validation Agent 與 Portfolio Agent依 `workflows/live/readiness.md` 更新 Live Evidence Sufficiency；它只能提出建議，不能啟用 Live。
+   - Review改善建議與Live Evidence結論都必須完成Decision Impact Scan；若需要更新任何Policy、Context、Strategy、Tool或Automation，完成同步後再次掃描。
+6. 使用 `report daily` 產生日報。
+7. Review與對帳完成後，Memory Agent依週期完成時間執行`memory index`；只有具有多項來源、跨週期重複且已核對的現象才可用`memory propose`建立待驗證教訓。
+8. 執行`memory audit`驗證當次Index，再使用`report audit`驗證包括Memory與Gmail送達回執在內的全部Artifact。
+9. 當日submitted委託與開放部位均已歸零且對帳完成後，透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`PAUSED`，作為次日預設零曝險狀態；不得直接修改Automation檔案。若仍有曝險、對帳失敗或無法確認Automation狀態，建立異常Outbox，不得聲稱完整收盤。
+10. 將需提高絕對風險上限、投入資金、第一次 Live 或重大異常後重啟的事項建立 Decision，等待人類批准。
+11. 將可研究的題目交給 Research Agent，不在 Review 或 Memory 階段直接改策略。
+
+## 當前限制
+
+實作狀態以 `tools/REGISTRY.yaml` 為準。資料不足時只回報缺口，不得推測績效。

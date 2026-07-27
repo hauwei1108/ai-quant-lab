@@ -1,0 +1,26 @@
+connector_verification_schema_version: 1
+verification_id: gmail-oauth-connector-20260726
+verified_at: 2026-07-26T00:10:29+08:00
+provider: Gmail OAuth Connector
+plugin: gmail@openai-curated-remote
+recipient_alias: fund_manager
+contains_recipient_address: false
+oauth_connection: verified
+test_message:
+  subject: AI Quant Lab 告警通道測試
+  connector_send_result: accepted
+  mailbox_search_result:
+    sent: found
+    inbox: found
+  human_receipt_confirmation: true
+  connector_message_id_sha256: a6b495c18ee2ce337add1096314ab0af594b8660249852b7a59dff3c285aa883
+scope:
+  anomaly_notification_only: true
+  normal_activity_email: false
+  trading_effect: none
+  risk_authority_effect: none
+security:
+  oauth_token_stored_in_repository: false
+  email_address_stored_in_repository: false
+  raw_connector_message_id_stored_in_repository: false
+

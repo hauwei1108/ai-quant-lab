@@ -1,0 +1,25 @@
+task_id: daily-operations-readiness-audit-2026-07-24
+objective: 稽核盤前、盤中、盤後 Workflow 對 Paper Trading 所需的 Agent、CLI、監控與報告能力
+requested_at: 2026-07-24T17:41:00+08:00
+market: 台灣期貨
+mode: research
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 使用已登錄 CLI 的 health、capabilities 與唯讀狀態
+    - 比對每日 Workflow 與 Tool Registry
+    - 建立營運缺口、優先順序、交接與報告
+  prohibited_actions:
+    - 送單、升級策略、調整資金或風險政策
+    - 在投資作業中臨時修改 Tool
+inputs:
+  pre_market: workflows/daily/pre-market.md
+  intraday: workflows/daily/intraday.md
+  post_market: workflows/daily/post-market.md
+  registry: tools/REGISTRY.yaml
+outputs:
+  run: workspace/runs/2026-07-24-daily-operations-readiness-audit.yaml
+  report: reports/daily/2026-07-24/daily-operations-readiness-audit.md

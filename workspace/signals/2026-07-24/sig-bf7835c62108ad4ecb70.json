@@ -1,0 +1,148 @@
+{
+  "as_of": "2026-07-24",
+  "created_at": "2026-07-27T08:23:20.237861+08:00",
+  "data_product": "TMF",
+  "effective_signal": "flat",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tmf-prior-day-carry-intraday\\0.1.0.yaml",
+      "sha256": "5a32b95790b98d70af00584edf4dbb802926b379c714cedb3e8c3d4f0e808799",
+      "type": "strategy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\state\\tmf-prior-day-carry-intraday\\0.1.0.json",
+      "sha256": "9054545cd008a1d504a80e60284816969fe5a7065630b37ff95a3427826aa494",
+      "type": "strategy_state"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260725-prior-day-carry-intraday\\tmf-prior-day-carry-intraday-exploratory.yaml",
+      "sha256": "e8aabd4f93485e41be8abc58f6f176b9b2f6a45ff90982867b875b6b477e23fb",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tmf-daily-1.0.0.yaml",
+      "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tmf-1.0.0.json",
+      "sha256": "54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03",
+      "type": "product_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\calendars\\taifex-2026.json",
+      "sha256": "f0de2037ea514bfe464dc3ff6e4ce970c1e894ecf9db8647e749106e5e742f6e",
+      "type": "official_market_calendar"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.manifest.json",
+      "sha256": "82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d",
+      "type": "market_manifest"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\market-regimes\\2026-07-24\\regime-tmf-20260724-bull-high.json",
+      "sha256": "16c7825ec147b092673eb629c4da6f7910c6fdeb83b59b6651149e0440ed86c0",
+      "type": "market_agent_regime"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "portfolio_decision": false,
+  "portfolio_eligible": true,
+  "purpose": "paper",
+  "raw_signal": "flat",
+  "regime_gate": {
+    "market_agent_regime": {
+      "as_of": "2026-07-24",
+      "confidence": 0.95,
+      "counter_evidence_and_risks": [
+        "最新完整資料為 2026-07-24，與 2026-07-27 盤前相隔週末；盤中狀態可能與完整日頻證據不同。",
+        "2026-07-24 日盤高低差 858 點，高波動環境可能使 Regime 快速改變。",
+        "本判斷只適用日頻完整日盤，不推論夜盤或即時行情。",
+        "臨時休市、資料修訂或來源雜湊改變時必須重新評估。"
+      ],
+      "created_at": "2026-07-27T08:22:01+08:00",
+      "data_cutoff": "2026-07-24 日盤",
+      "direction": "Bull",
+      "final_decider": "Market Agent",
+      "memory_recall": {
+        "artifacts": [
+          {
+            "path": "workspace/memory/recalls/2026-07-27/memory-recall-dbc17eea436a98f5a1cb.json",
+            "sha256": "71303ea836b03a109b4ddb3f660c84f9240974d4e9fea4633ce17bfb05f6dde0"
+          },
+          {
+            "path": "workspace/memory/recalls/2026-07-27/memory-recall-312518291f962f735f12.json",
+            "sha256": "e5ab6ec2f78b302307b3b73d0f3af6196c8f2e20177e46db101f47ca3b6e2971"
+          }
+        ],
+        "authority_effect": "none",
+        "effect": "只供歷史比較，未提高或取代當日 Market 證據與信心。"
+      },
+      "product": "TMF",
+      "rationale": {
+        "confidence": "兩維分類條件均明確通過且來源雜湊一致；保留週末後首個交易日可能快速變化與臨時休市監控風險。",
+        "direction": "日盤收盤 43,891 高於 SMA120 39,165.7833，且 60 日報酬 10.46% 高於 Bull 門檻 5%；兩項必要條件同時成立。",
+        "volatility": "20 日年化波動 39.89% 高於排除當日的 252 日 70% 分位 29.11%，符合 High。"
+      },
+      "reassessment_conditions": [
+        "取得下一個完整日盤資料",
+        "收盤與 SMA120、60 日報酬不再同時符合 Bull",
+        "20 日波動跌回 trailing 70% 分位以下",
+        "交易日臨時休市或任何來源資料、雜湊不一致"
+      ],
+      "regime_id": "regime-tmf-20260724-bull-high",
+      "regime_spec": {
+        "id": "tmf-daily-two-dimensional",
+        "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tmf-daily-1.0.0.yaml",
+        "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c",
+        "version": "1.0.0"
+      },
+      "schema_version": "1",
+      "session": "day",
+      "tool_evidence": {
+        "indicators": {
+          "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-27-tmf-experimental-paper-pre-market-indicators.json",
+          "run_id": "0c4c5a362a9c46a38f30d74d4e8f13fd",
+          "sha256": "e2b35a930c1cc384f72b2311cc5d7cbe814f619d7f3b06a6068689430e28de64"
+        },
+        "summary": {
+          "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-27-tmf-experimental-paper-pre-market-summary.json",
+          "run_id": "9dc16d4844544840ba46b82eae00cc22",
+          "sha256": "1a0fe941df4380f1db47dd2a50789f1023ecc11587c6bcfda3a72f4d6922c6eb"
+        }
+      },
+      "volatility": "High"
+    },
+    "passed": true,
+    "reason": "raw_signal_flat"
+  },
+  "risk_approved": false,
+  "schema_version": "1",
+  "signal_detail": {
+    "action": "cash",
+    "as_of": "2026-07-24",
+    "curve_eligible": true,
+    "decision_reason": "cash",
+    "effective_session": "next_complete_day_session_open_to_close",
+    "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
+    "lower_entry_boundary": 0.001051050014578614,
+    "monthly_slope": 0.0030812069201624492,
+    "overnight_position_allowed": false,
+    "raw_signal": "flat",
+    "reference_count": 126,
+    "regime_applicable_evidence": true,
+    "regime_direction_evidence": "Bull",
+    "regime_volatility_evidence": "High",
+    "signal_near_contract": "202608",
+    "target_position_after_session_close": 0,
+    "target_position_during_session": 0,
+    "upper_entry_boundary": 0.005076239806745431,
+    "volume_ratio": 0.03743807408770155
+  },
+  "signal_id": "sig-bf7835c62108ad4ecb70",
+  "strategy_id": "tmf-prior-day-carry-intraday",
+  "strategy_stage": "experimental_paper",
+  "strategy_version": "0.1.0"
+}

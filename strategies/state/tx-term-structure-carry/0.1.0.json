@@ -1,0 +1,25 @@
+{
+  "strategy_id": "tx-term-structure-carry",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-24T18:03:55.326754+08:00",
+      "evidence": "0fe94463ee9b13344c1b2c7426bbdb72f5bd7fda121826701aa5d43c43e0b0d9"
+    },
+    {
+      "from": "idea",
+      "to": "idea",
+      "at": "2026-07-24T18:21:43.911689+08:00",
+      "event": "validation_rejected",
+      "evidence": "val-d2851724c33340fa1a29"
+    }
+  ],
+  "validation_status": "rejected",
+  "validation_id": "val-d2851724c33340fa1a29",
+  "portfolio_evaluation_eligible": false,
+  "portfolio_eligible": false,
+  "integrity_rejected_before_backtested": true
+}

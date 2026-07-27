@@ -1,0 +1,72 @@
+map_id: tx-regime-strategy-coverage
+version: 1.1.0
+updated_at: 2026-07-24T00:52:00+08:00
+market: TX
+frequency: daily
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+purpose: 研究覆蓋地圖，不是交易授權；Portfolio Agent 仍須以 Strategy CLI 生命週期與即時 Market handoff 為準
+coverage:
+  Bull:
+    High:
+      eligible_strategies: []
+      research_history:
+        - strategy: tx-high-volatility-breakout:0.1.0
+          status: rejected
+        - strategy: tx-trend-following:0.2.0
+          status: rejected
+      default: cash
+    Normal:
+      eligible_strategies: []
+      research_history:
+        - strategy: tx-trend-following:0.2.0
+          status: rejected
+      default: cash
+    Low:
+      eligible_strategies: []
+      default: cash
+  Bear:
+    High:
+      eligible_strategies: []
+      research_history:
+        - strategy: tx-high-volatility-breakout:0.1.0
+          status: rejected
+        - strategy: tx-trend-following:0.2.0
+          status: rejected
+      default: cash
+    Normal:
+      eligible_strategies: []
+      research_history:
+        - strategy: tx-trend-following:0.2.0
+          status: rejected
+      default: cash
+    Low:
+      eligible_strategies: []
+      default: cash
+  Sideway:
+    High:
+      eligible_strategies: []
+      default: cash
+    Normal:
+      eligible_strategies: []
+      research_queue:
+        - strategy: tx-sideway-confirmed-reversion:0.1.0
+          status: needs_revision_shadow_observation
+      research_history:
+        - strategy: tx-sideway-mean-reversion:0.2.0
+          status: rejected
+      default: cash
+    Low:
+      eligible_strategies: []
+      research_queue:
+        - strategy: tx-sideway-confirmed-reversion:0.1.0
+          status: needs_revision_shadow_observation
+      research_history:
+        - strategy: tx-sideway-mean-reversion:0.2.0
+          status: rejected
+      default: cash
+  uncertain:
+    all:
+      eligible_strategies: []
+      default: cash

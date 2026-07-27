@@ -1,0 +1,27 @@
+task_id: strategy-paper-readiness-audit-2026-07-24
+objective: 盤點台灣期貨 Strategy Library、Validation、Shadow Observation 與每日 Workflow，找出可自主推進至 Paper Trading 前的下一批工作
+requested_at: 2026-07-24T17:30:00+08:00
+market: 台灣期貨
+mode: research
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 使用 Market、Strategy、Backtest、Report CLI 讀取與驗證既有 Artifact
+    - 延續已批准的研究、回測、Validation 與 Shadow Observation
+    - 建立交接、報告、Run 與 Tool Gap
+    - 在投資作業結束後另以 Platform 任務補齊已確認的 CLI Gap
+  prohibited_actions:
+    - 將 rejected 或 needs_revision 策略升級
+    - 進入 Paper、Live Eligible 或 Live
+    - 呼叫 Broker 送單、改變資金或風險限額
+    - 覆寫既有 Strategy、Backtest、Validation 或稽核 Artifact
+inputs:
+  regime_strategy_map: workspace/context/regime-strategy-map.yaml
+  shadow_observation: workspace/observations/tx-sideway-confirmed-reversion-0.1.0.yaml
+  validation_policy: rules/validation-policy.yaml
+outputs:
+  run: workspace/runs/2026-07-24-strategy-paper-readiness-audit.yaml
+  report: reports/daily/2026-07-24/strategy-paper-readiness-audit.md

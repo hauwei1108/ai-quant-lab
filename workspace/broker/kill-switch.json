@@ -1,0 +1,9 @@
+{
+  "activated_at": "2026-07-24T16:03:27.753380+08:00",
+  "activation_id": "kill-b81318beaa3b4d468aac",
+  "active": true,
+  "persisted": true,
+  "reason": "實盤尚未啟用，安全閉環完成前維持停用",
+  "schema_version": 1,
+  "source_task_id": "broker-kill-switch-activation-2026-07-24"
+}

@@ -1,0 +1,13 @@
+run_name: tx-trend-following-fast
+session: day
+start_date: 2025-01-02
+end_date: 2026-07-23
+fast_window: 10
+slow_window: 50
+cost_points_per_side: 2.0
+point_value_twd: 200
+annualization_periods: 252
+front_contract_method: daily_max_volume
+exclude_calendar_spreads: true
+signal_application: next_period_close_to_close
+benchmark: buy_and_hold_front_series

@@ -1,0 +1,47 @@
+impact_scan_schema_version: 1
+decision_id: research-20260725-independent-intraday-selection
+scanned_at: 2026-07-25T13:15:08+08:00
+owner: Research Agent
+trigger: 例行投資決定
+decision_summary: 將前一日價格衝擊反轉列為第二獨立策略方向的首選研究題目，但因沒有已登錄Engine而不建立正式Candidate、不回測
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立本研究Cycle及研究型Tool Gap，保存選擇、淘汰、資料重用與因果執行限制
+no_update_rationale: 本決定不登錄Candidate、不執行新Backtest、不改Strategy Library、生命週期、活動Context、Risk、Broker、Automation或Live閘門
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+verification:
+  tests:
+    - 研究題目與既有Strategy Library及歷史Research Cycle完成去重
+    - 確認目前Backtest CLI沒有此前一日價格衝擊訊號Engine
+  audit:
+    command: report audit --cycle 2026-07-25
+    status: passed_with_4_legacy_gaps
+    checks: 1033
+    new_failures: 0
+    artifact: reports/audit/2026-07-25/audit-48dc22c03eba.json
+    sha256: 339916fbc2f14782f0fc65a812f1bb14806889595fe5ec116b4318b9598ad4ff
+  hashes_recalculated:
+    - workspace/research/cycles/research-20260725-independent-intraday/library-snapshot.json=1890409fb6eb1b1608a41fd27453812b77eb36479bbfc1b81a801c6de9edcd03
+    - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md=b4d86464bb882c4efd8670206bb0b06fce1e05b7f26fd6558345535e3003a196
+rescan:
+  completed_at: 2026-07-25T13:15:08+08:00
+  newly_discovered_items: []
+  resolved_items:
+    - 開盤區間突破需要分鐘資料且不能用日線open冒充可成交進場，因此本輪淘汰
+    - 前一日價格衝擊反轉所需日線資料已存在，但沒有已登錄Engine，因此只建立Tool Gap
+  unresolved_items: 0
+impact_scan_status: completed

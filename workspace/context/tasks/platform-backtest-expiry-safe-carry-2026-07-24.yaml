@@ -1,0 +1,27 @@
+task_id: platform-backtest-expiry-safe-carry-2026-07-24
+objective: 補齊 Backtest CLI 的版本化 TX 最後交易日、到期距離與到期安全狀態
+requested_at: 2026-07-24T18:30:00+08:00
+market: 台灣期貨
+mode: platform
+status: active
+test_only: true
+live_trading_approved: false
+products: [TX]
+permissions:
+  allowed_actions:
+    - 修改 Backtest CLI、測試、文件與 Registry
+    - 驗證 Product Spec 雜湊、第三個星期三、休市順延、交易日距離與到期退出
+    - 使用合成資料重現 0.1.0 缺腿日並證明 0.2.0 先退出
+  prohibited_actions:
+    - 修改 0.2.0 Candidate、參數、Plan、Regime 或 Product Spec
+    - 執行正式歷史績效、補值、替換持有腿或忽略到期規則
+    - 呼叫 Risk、Broker 或建立任何委託
+inputs:
+  candidate: strategies/library/tx-term-structure-carry/0.2.0.yaml
+  product_spec: rules/product-specs/tx-1.0.0.json
+  tool_gap: workspace/tool-gaps/2026-07-24-backtest-expiry-safe-carry.md
+outputs:
+  implementation: tools/backtest/bin/backtest.py
+  tests: tools/backtest/tests/test_backtest_cli.py
+  contract: tools/backtest/CLI.md
+  registry: tools/REGISTRY.yaml

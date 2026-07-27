@@ -1,0 +1,32 @@
+run_id: broker-readonly-2026-07-23
+task_id: broker-readonly-2026-07-23
+started_at: 2026-07-23T22:25:26+08:00
+completed_at: 2026-07-23T22:31:29+08:00
+workflow: broker-readonly-bootstrap
+status: waiting_human_action
+mode: read_only_research
+agent: Execution Agent
+tool: broker
+commands:
+  - command: health
+    tool_run_id: ba00054910d14ddfa907b74ed2a0b497
+    status: ok
+  - command: capabilities
+    tool_run_id: 8e96b561b3a64a60abb241de5078e4f5
+    status: authentication_rejected
+  - command: capabilities
+    tool_run_id: 7cf4cf977bae4bdda23d29e2e6a5f0f7
+    status: authentication_rejected
+verification:
+  offline_tests: 8
+  offline_tests_status: passed
+  shioaji_version: 1.2.8
+  windows_time_offset_seconds: -2.5114912
+  account_identifiers_exposed: false
+  trading_commands_exposed: false
+downstream:
+  accounts: not_run
+  balance: not_run
+  positions: not_run
+  orders: unavailable
+stop_reason: 永豐拒絕登入憑證或權限，等待基金經理更新券商端 API Key 設定

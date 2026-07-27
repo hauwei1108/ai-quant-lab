@@ -1,0 +1,57 @@
+impact_scan_schema_version: 1
+decision_id: tmf-price-shock-experimental-paper-readiness-20260727
+scanned_at: 2026-07-27T13:34:30+08:00
+owner: Governance Review Agent
+trigger: 新決定
+decision_summary: 價格衝擊日內反轉探索通過後，進入零真實資金的Experimental Paper資格準備
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 修正Risk Stress對零隔夜同日Engine的日內OHLC停損辨識
+  - 將Mandate 2.0.1納入Risk分層限制與Strategy Qualification
+  - 增加Risk與Strategy回歸測試並更新CLI及Registry
+  - 建立含新策略的tmf-direct Execution Profile新版本
+  - 建立只允許資格評估且禁止委託的Planning Context
+  - 封存Backtest至Validation交接、Run與Observation
+  - 執行20萬元一口TMF帳戶風險壓力測試
+  - 建立Experimental Paper Qualification並以Strategy CLI啟用生命週期
+  - 建立Validation至Portfolio交接與研究報告
+  - 重算雜湊、執行Tool測試、Memory與Repository Audit及第二次影響掃描
+no_update_rationale: 活動Carry Paper Context、Selector、Protocol、Automation、資金、Live權限與券商出口在資格評估期間均不變。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - 198項Tool測試全部通過
+    - Risk CLI 26項通過，含新Engine同日OHLC停損與Mandate 2.0.1
+    - Strategy CLI 20項通過，含Mandate 2.0.1 Qualification
+  audit:
+    repository:
+      artifact: reports/audit/2026-07-27/audit-9ca1456d9664.json
+      sha256: 935f4675dcb52b4e13555549ff220181fcb9e032fc5112561a1a941f257c23a3
+      checks: 1120
+      blocking_failures: 0
+      legacy_nonblocking_gaps: 4
+    memory:
+      index: workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json
+      sha256: c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e
+      checks: 6
+      failures: 0
+  hashes_recalculated:
+    - Execution Profile、Planning Context、Qualification、Backtest與Risk Stress均已綁定SHA-256
+rescan:
+  completed_at: 2026-07-27T13:38:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

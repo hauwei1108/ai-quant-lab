@@ -1,0 +1,69 @@
+run_id: tmf-experimental-paper-intraday-20260727-090820
+workflow:
+  - workflows/daily/intraday.md
+task_id: experimental-paper-tmf-intraday
+cycle_date: 2026-07-27
+started_at: 2026-07-27T09:08:20+08:00
+updated_at: 2026-07-27T09:08:21+08:00
+status: waiting_non_trading_day
+mode: paper
+product: TMF
+state_transitions:
+  - state: governance_context_protocol_and_mirror_verified
+    at: 2026-07-27T09:08:20+08:00
+  - state: non_trading_day_waiting
+    at: 2026-07-27T09:08:21+08:00
+agents:
+  Market Agent:
+    result: waiting_non_trading_day
+    status: completed_no_market_login
+  Risk Agent:
+    result: not_called_by_design
+    status: completed_no_action
+  Execution Agent:
+    result: no_submitted_or_filled_execution_and_no_open_paper_position
+    status: completed_no_action
+cli_runs: {}
+artifacts:
+  active_task_selector:
+    path: workspace/context/active-task.yaml
+    sha256: ed67dcd796403d6d905d45227b3a7647b53e412d232141b13b9f5288abf1daf9
+  context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+    sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  current_task_mirror:
+    path: workspace/context/current-task.yaml
+    sha256: 746398917a5397522d9aa830313f01134b5473afe405a7362f98d0fa8f09ed0b
+  protocol:
+    path: workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml
+    sha256: ccb6e5bd391d2b38abbcb34c3e5abc8319391ceba0e7cd917ee498d6160a2bcb
+  model_routing_policy:
+    path: rules/model-routing-policy-1.1.0.yaml
+    sha256: d9d24a0c169c52a47f07414a28c96f7621af75a7949afe700f55694852cea31e
+  premarket_run:
+    path: workspace/runs/2026-07-27-tmf-experimental-paper-premarket.yaml
+    sha256: fdc1ca506a91ff35a79c80de0bb43bccac5ce635613f932f1b3dc915f16b5f03
+  premarket_paper_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260727-premarket.json
+    sha256: 690bfe2533a3be2a5c4ea65aba2a7b94e7983037e4ffd820c119cff960934b46
+  premarket_cash_decision:
+    path: workspace/decisions/2026-07-27-tmf-experimental-paper-premarket-cash.md
+    sha256: 828927df58fb5182f592deb7f82d3b2bc9d564f0f9273ae86578040bd88a9d8b
+  decision_impact_scan:
+    path: workspace/decision-impact-scans/tmf-intraday-waiting-20260727-090820.yaml
+    sha256: 1cbd1fcce07fc4224675c53de3244a99eefa080fa17aba75976f027c3eb2ea90
+trade_effect:
+  submitted_execution_count: 0
+  filled_execution_count: 0
+  open_paper_position_count: 0
+  market_quote_called: false
+  risk_monitor_called: false
+  broker_called: false
+  production_accessed: false
+  simulation_accessed: false
+  live_accessed: false
+notification:
+  normal_result: true
+  email_sent: false
+  alert_outbox_created: false
+next_step: 下一個臺北時間交易工作日 08:45 至 13:45，僅於存在 submitted 明確 TMF 委託或開放 Paper 部位時重新啟動盤中監控。

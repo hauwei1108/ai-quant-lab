@@ -1,0 +1,34 @@
+policy_id: taiwan-futures-paper-broker-tmf
+version: 1.0.0
+effective_from: 2026-07-25
+status: inactive_until_paper_context_is_human_approved
+purpose: 以不可變完整 TMF 日盤證據建立保守、可重現的 Paper 成交與帳務
+supported:
+  products: [TMF]
+  sessions: [day]
+  time_in_force: [ROD]
+fill_model:
+  limit:
+    buy_touch_condition: session_low_lte_limit
+    sell_touch_condition: session_high_gte_limit
+    fill_price: order_limit_price
+    favorable_open_improvement: forbidden
+  market:
+    fill_price: session_open_plus_adverse_slippage
+    adverse_slippage_points: 2.0
+  not_touched_at_session_end: expired
+  partial_fill_model: unsupported_fail_closed
+accounting:
+  currency: TWD
+  contract_multiplier:
+    TMF: 10
+  fee_twd_per_contract_side:
+    TMF: 40
+  fee_assumption: 保守研究值，Paper 前須以永豐實際費率校正
+  tax_model: included_in_fee_assumption
+  reserved_margin_source: risk_approved_order_estimated_margin
+governance:
+  changes_require_new_policy_version: true
+  changes_after_paper_start_require_human_approval: true
+  paper_results_are_not_live_execution_evidence: true
+  source_mandate: workspace/context/investment-mandate.yaml

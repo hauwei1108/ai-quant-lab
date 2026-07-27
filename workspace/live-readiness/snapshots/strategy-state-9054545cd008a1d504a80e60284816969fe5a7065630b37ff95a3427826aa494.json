@@ -1,0 +1,36 @@
+{
+  "strategy_id": "tmf-prior-day-carry-intraday",
+  "version": "0.1.0",
+  "stage": "experimental_paper",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-25T08:33:04.963778+08:00",
+      "evidence": "bb786d575720313681b40aa687104f11f130fbbc5350e19e3488893166068d5d"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-25T10:02:46.272754+08:00",
+      "evidence": "bt-84e2aa0f4401cc9d78ab"
+    },
+    {
+      "from": "backtested",
+      "to": "experimental_paper",
+      "at": "2026-07-25T10:02:52.879135+08:00",
+      "event": "experimental_paper_activated",
+      "evidence": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9"
+    }
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "experimental_paper_qualification": {
+    "qualification_id": "exp-tmf-prior-day-carry-intraday-0.1.0-20260725",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-prior-day-carry-intraday-0.1.0.yaml",
+    "sha256": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9",
+    "mandate_sha256": "1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70",
+    "context_sha256": "f7501f6cfb44cea519e57082c84e7f8242734dd99d691c953abdb8b6f379ce49"
+  },
+  "live_eligible": false
+}

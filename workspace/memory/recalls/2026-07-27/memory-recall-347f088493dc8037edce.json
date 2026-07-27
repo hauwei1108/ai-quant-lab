@@ -1,0 +1,22 @@
+{
+  "as_of": "2026-07-27T12:42:22+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T12:42:34.850760+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-69132b469a66b7f5fb17",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-69132b469a66b7f5fb17.json",
+    "sha256": "6a08110acc272b48dd4fd0a92f8f7d704b73d49df3849154e8564767eb12b1de"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf prior day carry intraday regime bull high flat 策略互補",
+  "recall_id": "memory-recall-347f088493dc8037edce",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

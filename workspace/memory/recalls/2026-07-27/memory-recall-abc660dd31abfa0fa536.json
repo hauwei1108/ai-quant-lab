@@ -1,0 +1,22 @@
+{
+  "as_of": "2026-07-27T08:20:08.423059+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T08:20:26.086199+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Portfolio Agent",
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-4f1ed267695917a73dab",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-4f1ed267695917a73dab.json",
+    "sha256": "18edbd7baabafdb4bd9f4b786e586d32277ec1b581e53e025d58af8d27b8f360"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf paper regime portfolio 風險 執行",
+  "recall_id": "memory-recall-abc660dd31abfa0fa536",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

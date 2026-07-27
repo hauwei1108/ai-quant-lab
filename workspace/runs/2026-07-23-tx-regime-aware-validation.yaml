@@ -1,0 +1,37 @@
+run_id: tx-regime-aware-validation-2026-07-23
+task_id: tx-regime-aware-research-2026-07-23
+started_at: 2026-07-23T23:28:00+08:00
+completed_at: 2026-07-23T23:38:00+08:00
+workflow: strategy-pipeline
+status: completed_rejected
+agents:
+  - Research Agent
+  - Backtest Agent
+  - Validation Agent
+strategy:
+  id: tx-trend-following
+  version: 0.2.0
+  stage: backtested
+  validation_status: rejected
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+official_runs:
+  walk_forward:
+    - bt-bda742763ecae3e62cac
+    - bt-3033c4c0d881ffe3f527
+    - bt-840c53e4f12acfdffdd4
+    - bt-38e274a88787b992aa5c
+  parameter_stability:
+    - bt-22bbfbcf4ff282b02422
+    - bt-f0ae0fd79e15d260f419
+    - bt-1e0e8c4295dc0012f48f
+  cost_stress:
+    - bt-f0ae0fd79e15d260f419
+    - bt-cc7d2df072ebab42d52f
+    - bt-658523da7cbc8620c943
+validation_id: val-8348051ca26fcc2770c4
+report: reports/daily/2026-07-23/tx-trend-following-0.2.0-validation-val-8348051ca26fcc2770c4.md
+portfolio_eligible: false
+paper_eligible: false
+live_eligible: false

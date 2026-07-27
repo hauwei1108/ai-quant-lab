@@ -1,0 +1,21 @@
+{
+  "active_stop_conditions": [],
+  "as_of": "2026-07-24T15:54:53.647438+08:00",
+  "available_margin": 0.0,
+  "ca_activated": false,
+  "currency": "TWD",
+  "current_total_contracts": 0,
+  "daily_realized_pnl": 0.0,
+  "daily_unrealized_pnl": 0.0,
+  "environment": "production_read_only",
+  "equity": 0.0,
+  "identifiers_redacted": true,
+  "position_count": 0,
+  "risk_indicator": 999.0,
+  "shioaji_version": "1.2.8",
+  "snapshot_id": "broker-snapshot-59b789d288784306900c",
+  "source_command": "snapshot",
+  "source_tool": "broker",
+  "trade_subscription": false,
+  "verified": true
+}

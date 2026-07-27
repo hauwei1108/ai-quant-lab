@@ -1,0 +1,36 @@
+research_batch_schema_version: 1
+cycle_id: research-20260725-prior-day-carry-intraday
+created_at: 2026-07-25T08:27:00+08:00
+owner: Research Agent
+market: 台灣期貨
+product: TMF
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+prior_result_access: full_library_seen
+library_snapshot:
+  strategy_list_run_id: 6d0672bfc1ab4c188db80b1c31d72ba1
+known_result_disclosure:
+  - 已知TX Directional Carry家族歷史結果與TMF短歷史移植失敗。
+  - 已知既有TX訊號映射一口TMF的隔夜壓力在1.25倍後超過15,000元強制暫停線。
+  - 新Idea直接針對隔夜跳空機制，不把相同歷史期間宣稱為獨立OOS。
+ideas:
+  - idea_id: idea-01
+    hypothesis_fingerprint: 68600d48644a931a1773d49d656b66a5216bdcfadb620e0d0cb2615f1f848a04
+    canonical_hypothesis: 以訊號日前一個完整日盤的TMF近次月期限結構極端與兩維Regime決定方向，下一交易日日盤開盤以明確TMF近月契約進場並於同日日盤收盤前強制平倉，可保留期限結構方向資訊，同時把隔夜跳空曝險降為零；若日內開收盤報酬扣除成本後沒有正向優勢則假設失敗。
+    family_id: index-intraday-prior-day-term-structure
+    strategy_role: regime_specialist
+    proposed_engine_id: tx-prior-day-carry-intraday
+    economic_mechanism: TMF期限結構在前一日結算後已可觀察；把曝險限制於下一個日盤，測試同商品資訊是否在日內延續，而非承擔夜盤與隔日跳空。
+    novelty_vs_library: 既有Directional Carry持倉跨日；本Idea固定次日開盤進、同日日盤收盤出，沒有隔夜持倉，P&L與風險機制不同。
+    data_reuse_risk: 已看過完整Library與同家族結果；任何既有歷史回測只能是exploratory_only，最終必須另行前瞻確認。
+    falsification_path: 基準與合理成本後總報酬不為正、Sharpe低於0.30、long或short缺乏往返、任一隔夜曝險非零，或日內價格／契約完整性無法稽核即失敗。
+    selected_for_formal_candidate: false
+    exclusion_reason: 尚無已登錄Engine；依Workflow先建立Tool Gap，不得建立不可執行Candidate。
+formal_selection: []
+outputs:
+  formal_candidates: []
+  backtest_runs: []
+  validation_results: []
+  tool_gaps:
+    - workspace/tool-gaps/2026-07-25-backtest-prior-day-carry-intraday-engine.md

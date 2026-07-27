@@ -1,0 +1,31 @@
+run_id: shioaji-futures-signed-retry-2026-07-24
+task_id: shioaji-futures-signed-readonly-retry-2026-07-24
+started_at: 2026-07-24T15:45:14+08:00
+completed_at: 2026-07-24T15:45:17+08:00
+workflow: broker-futures-signed-readonly-verification
+status: completed
+mode: production_read_only
+agent: Execution Agent
+tool: broker
+commands:
+  - command: health
+    tool_run_id: 3e9fac7896844bd18de5ad8185043fc7
+    status: ok
+  - command: accounts
+    tool_run_id: d4ce21780f2f47d89047f811b4a52880
+    status: ok
+verification:
+  production_login: passed
+  futures_account_count: 1
+  signed_futures_account_count: 1
+  default_futures_account: true
+  signed: true
+  balance_queried: false
+  positions_queried: false
+  orders_queried: false
+  order_sent: false
+  account_identifiers_redacted: true
+  secrets_exposed: false
+resolved_tool_gaps:
+  - workspace/tool-gaps/2026-07-23-shioaji-futures-account-unsigned.md
+  - workspace/tool-gaps/2026-07-24-shioaji-production-signed-verification-rejected.md

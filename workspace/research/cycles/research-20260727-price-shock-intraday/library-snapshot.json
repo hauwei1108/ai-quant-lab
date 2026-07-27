@@ -1,0 +1,31 @@
+{
+  "snapshot_schema_version": 1,
+  "captured_at": "2026-07-27T13:26:34.699929+08:00",
+  "strategy_list_run_id": "112828f3618b43b3b83542aaa9ffab75",
+  "registered_versions": 16,
+  "current_tmf_experimental_paper": "tmf-prior-day-carry-intraday-0.1.0",
+  "price_shock_family_registered_before_selection": false,
+  "prior_result_access": "full_library_seen",
+  "engine_available": "tx-prior-day-price-shock-intraday-reversal:1.17.0",
+  "strategies": [
+    "tmf-bull-low-prior-day-carry-intraday:0.1.0:backtested",
+    "tmf-directional-carry:0.1.0:idea",
+    "tmf-high-volatility-breakout:0.1.0:backtested",
+    "tmf-prior-day-carry-intraday:0.1.0:experimental_paper",
+    "tmf-sideway-confirmed-reversion:0.1.0:backtested",
+    "tx-directional-carry:0.1.0:validated_candidate",
+    "tx-directional-carry:0.2.0:idea",
+    "tx-directional-carry:0.2.1:idea",
+    "tx-high-volatility-breakout:0.1.0:backtested",
+    "tx-sideway-confirmed-reversion:0.1.0:backtested",
+    "tx-sideway-mean-reversion:0.1.0:idea",
+    "tx-sideway-mean-reversion:0.2.0:backtested",
+    "tx-term-structure-carry:0.1.0:idea",
+    "tx-term-structure-carry:0.2.0:backtested",
+    "tx-trend-following:0.1.0:backtested",
+    "tx-trend-following:0.2.0:backtested"
+  ],
+  "portfolio_decision": false,
+  "risk_approved": false,
+  "execution_authorized": false
+}

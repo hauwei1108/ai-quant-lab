@@ -1,0 +1,39 @@
+impact_scan_schema_version: 1
+decision_id: price-shock-intraday-reversal-engine-development-20260727
+scanned_at: 2026-07-27T12:46:11+08:00
+owner: Governance Review Agent
+trigger: 新決定
+decision_summary: 建立待人類批准的價格衝擊日內反轉Engine平台開發範圍
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: Decision仍為pending；尚未修改Tool、Registry、Strategy、Context、Paper、Automation、Risk、Broker或權限。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+verification:
+  tests:
+    - result: 189 Tool tests passed
+  audit:
+    memory_run_id: 6c932c1a2d734b2790f596dc88c47901
+    report_run_id: 7b3346329cb74ab2a6fb03169e35a9d6
+    report_result: 1084 checks, 0 blocking failures, 4 legacy nonblocking gaps
+  hashes_recalculated:
+    - path: workspace/decisions/2026-07-27-price-shock-engine-development-approval.md
+      sha256: 1cbc9f7366c1604a51e129d5fa987e94a38803ce1ac031ac3122497235a794cb
+rescan:
+  completed_at: 2026-07-27T12:46:11+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

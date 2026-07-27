@@ -1,0 +1,63 @@
+impact_scan_schema_version: 1
+decision_id: price-shock-intraday-reversal-engine-development-approved-20260727
+scanned_at: 2026-07-27T13:15:51+08:00
+owner: Governance Review Agent
+trigger: 更新決定
+decision_summary: 批准建立獨立的前一日價格衝擊、次日日內反轉Backtest與Signal Engine
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 先在tools/backtest/CLI.md定義新Engine的run與signal輸入、輸出、錯誤及無副作用契約
+  - 在tools/strategy/CLI.md定義Schema v4約束與evaluate支援範圍
+  - 在Backtest Tool實作確定性價格衝擊Engine、無未來資訊與EOD-flat證據
+  - 在Strategy Tool實作新Engine的Candidate完整性驗證與Signal路由
+  - 增加換月現金、到期安全、缺價硬失敗、禁止Regime零曝險及方向映射Golden Tests
+  - 更新tools/REGISTRY.yaml的能力、Engine版本與驗證資訊
+  - 完成全部Tool測試、YAML解析、Repository Audit及受影響雜湊重算
+  - 關閉既有Tool Gap並建立平台到Research Agent交接；第二次影響掃描歸零
+no_update_rationale: 現行Carry Strategy、Paper Context、Investment Mandate、Risk Policy、Broker、Automation、通知與Live權限均不變；新Engine完成也不自動取得策略或交易資格。
+immutable_artifacts_to_supersede:
+  - workspace/decisions/2026-07-27-price-shock-engine-development-approval.md
+tool_gaps:
+  - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+  - workspace/tool-gaps/2026-07-27-prior-day-price-shock-intraday-reversal-engine-resolution.md
+verification:
+  tests:
+    - 58項Backtest Tool測試全數通過
+    - 20項Strategy Tool測試全數通過
+    - 197項Market、Strategy、Backtest、Portfolio、Risk、Broker、Report與Memory Tool測試全數通過
+    - Golden Tests涵蓋方向映射、無未來資料、EOD歸零、Regime零曝險、換月與到期現金及執行缺價硬失敗
+  audit:
+    artifact: reports/audit/2026-07-27/audit-dbca95e6dadb.json
+    sha256: 42b3a2942ef948b2cc96d6b1f13b4f9300aad247c78362558e6d53dc28669d48
+    checks: 1084
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - tools/backtest/CLI.md=b9d3d9d0d801ed68c7904bd2745f0ef431daa37318a0488faeacd7ca850d8d56
+    - tools/backtest/bin/backtest.py=8bff66c7862eea07dcaec07055fbe5cc0e70719cf238c90d4be9caef7da4e958
+    - tools/backtest/tests/test_backtest_cli.py=7e8a6e8818adc30a2bd536364c281ee9a280a30811162ca1b4d5bf1bc4a3d9b0
+    - tools/strategy/CLI.md=026ba3eafbcfb53db51a7ebaf4ac2902fffe86b753f6155ddb77de79b955563b
+    - tools/strategy/bin/strategy.py=b9069b5cb2d75ddfb9afde9c1377aac672bd40ae6e731b1fa2dc5c54ab9c8637
+    - tools/strategy/tests/test_strategy_cli.py=a210fa70ad9da4a408c3493f10c49289244769617ea5fdbce9a963e546830c35
+    - tools/REGISTRY.yaml=aa29072d84f524ec4709a30515612508766ef9e29d29578bba908bedd2e4f42f
+    - workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md=b4d86464bb882c4efd8670206bb0b06fce1e05b7f26fd6558345535e3003a196
+    - workspace/tool-gaps/2026-07-27-prior-day-price-shock-intraday-reversal-engine-resolution.md=456d859300b68b58f4b26929bbb7a5217f467b84ba94cead1810bd118f7ca340
+    - workspace/handoffs/2026-07-27-platform-to-research-price-shock-engine.md=33f4da48e695d77545017dba79a8701d442d41916a205b433d7ed32a0fda65f9
+rescan:
+  completed_at: 2026-07-27T13:25:15+08:00
+  newly_discovered_items:
+    - 原Tool Gap已被4個不可變Memory Index綁定；直接修改會破壞歷史雜湊，已恢復原檔並改建Resolution Artifact，Repository Audit重新通過。
+  unresolved_items: 0
+impact_scan_status: completed

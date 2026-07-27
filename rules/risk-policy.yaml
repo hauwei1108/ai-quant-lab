@@ -1,0 +1,45 @@
+policy_id: taiwan-futures-base-risk
+version: 1.0.0
+effective_from: 2026-07-23
+default_action: reject
+immutable_rules:
+  - proposal_and_context_task_must_match
+  - proposal_and_context_mode_must_match
+  - product_must_be_allowed_by_context
+  - strategy_must_be_validated_for_mode
+  - quantity_must_be_positive_integer
+  - quantity_must_not_exceed_order_limit
+  - resulting_position_must_not_exceed_total_limit
+  - daily_loss_must_not_exceed_limit
+  - margin_utilization_must_not_exceed_limit
+  - broker_snapshot_must_be_verified_and_current
+  - active_stop_condition_always_rejects
+  - live_requires_explicit_human_approval
+allowed_order_values:
+  action:
+    - Buy
+    - Sell
+  position_effect:
+    - Open
+    - Close
+  price_type:
+    - LMT
+    - MKT
+  time_in_force:
+    - ROD
+    - IOC
+    - FOK
+strategy_status_by_mode:
+  paper:
+    - validated_candidate
+    - paper
+    - live_eligible
+    - live
+  simulation:
+    - validated_candidate
+    - paper
+    - live_eligible
+    - live
+  live:
+    - live_eligible
+    - live

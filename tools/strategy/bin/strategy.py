@@ -1,0 +1,1434 @@
+#!/usr/bin/env python3
+"""Strategy Tool CLI：管理不可變 Strategy Library。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import uuid
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+TOOL_NAME = "strategy"
+TAIPEI = ZoneInfo("Asia/Taipei")
+ROOT = Path(__file__).resolve().parents[3]
+LIBRARY = ROOT / "strategies" / "library"
+STATE_ROOT = ROOT / "strategies" / "state"
+BACKTEST_ROOT = ROOT / "workspace" / "backtests" / "runs"
+VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
+SIGNAL_ROOT = ROOT / "workspace" / "signals"
+LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
+LIVE_RECOMMENDATION_ROOT = ROOT / "workspace" / "validation" / "live-recommendations"
+BACKTEST_CLI = ROOT / "tools" / "backtest" / "bin" / "backtest.py"
+IDENTIFIER = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
+VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+SHA256 = re.compile(r"^[a-f0-9]{64}$")
+SUPPORTED_ENGINE_IDS = {
+    "tx-trend-following",
+    "tx-sideway-mean-reversion",
+    "tx-sideway-confirmed-reversion",
+    "tx-high-volatility-breakout",
+    "tx-term-structure-carry",
+    "tx-directional-carry",
+    "tx-prior-day-carry-intraday",
+    "tx-prior-day-price-shock-intraday-reversal",
+}
+TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
+    "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
+    "lower_entry_percentile + upper_entry_percentile = 1",
+    "lower_exit_percentile + upper_exit_percentile = 1",
+    "minimum_reference_observations <= reference_observations",
+    "minimum_trading_days_to_expiry >= 1",
+    "所有滾動分位只使用訊號日前合格觀察",
+    "每日只能持有單一明確 near 契約，不以主力契約替換持有契約",
+}
+PRIOR_DAY_INTRADAY_CONSTRAINTS = {
+    "lower_entry_percentile < upper_entry_percentile",
+    "lower_entry_percentile + upper_entry_percentile = 1",
+    "minimum_reference_observations <= reference_observations",
+    "minimum_trading_days_to_expiry >= 1",
+    "所有滾動分位只使用訊號日前合格觀察",
+    "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+    "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+}
+PRICE_SHOCK_INTRADAY_CONSTRAINTS = {
+    "0 < shock_percentile < 1",
+    "minimum_reference_observations <= reference_observations",
+    "atr_lookback >= 2",
+    "minimum_true_range_atr_ratio > 0",
+    "minimum_trading_days_to_expiry >= 1",
+    "衝擊分位與ATR只使用訊號日前合格觀察",
+    "正報酬衝擊映射次日日盤空單，負報酬衝擊映射次日日盤多單",
+    "執行日契約改變或到期不安全時維持現金",
+    "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
+    "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+}
+
+
+class CliError(Exception):
+    def __init__(self, code: int, error_code: str, message: str) -> None:
+        super().__init__(message)
+        self.exit_code = code
+        self.error_code = error_code
+        self.message = message
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, _: str) -> None:
+        raise CliError(2, "invalid_input", "命令參數無效")
+
+
+def now() -> str:
+    return datetime.now(TAIPEI).isoformat()
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value
+
+
+def wrap(
+    command: str,
+    *,
+    status: str = "ok",
+    data: Any = None,
+    evidence=None,
+    warnings=None,
+    error=None,
+):
+    return {
+        "schema_version": "1",
+        "tool": TOOL_NAME,
+        "command": command,
+        "run_id": uuid.uuid4().hex,
+        "timestamp": now(),
+        "status": status,
+        "data": data or {},
+        "evidence": evidence or [],
+        "warnings": warnings or [],
+        "error": error,
+    }
+
+
+def load_yaml(path_value: str) -> tuple[dict[str, Any], Path, str]:
+    if yaml is None:
+        raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
+    path = Path(path_value).resolve()
+    if not path.is_file():
+        raise CliError(2, "candidate_not_found", "Candidate 不存在")
+    raw = path.read_bytes()
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except Exception as exc:
+        raise CliError(2, "candidate_invalid", "Candidate 不是有效 YAML") from exc
+    if not isinstance(data, dict):
+        raise CliError(2, "candidate_invalid", "Candidate 必須是物件")
+    return data, path, hashlib.sha256(raw).hexdigest()
+
+
+def validate(candidate: dict[str, Any]) -> tuple[str, str]:
+    strategy_id = candidate.get("strategy_id")
+    version = candidate.get("version")
+    if not isinstance(strategy_id, str) or not IDENTIFIER.fullmatch(strategy_id):
+        raise CliError(2, "strategy_id_invalid", "strategy_id 格式無效")
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        raise CliError(2, "version_invalid", "version 必須是三段數字")
+    if candidate.get("stage") != "idea":
+        raise CliError(2, "stage_not_allowed", "Research Agent 只能登錄 idea")
+    required = ("hypothesis", "falsifiable_claim", "rules", "parameters", "failure_conditions")
+    if any(not candidate.get(field) for field in required):
+        raise CliError(2, "candidate_incomplete", "Candidate 缺少必要研究欄位")
+    schema_version = int(candidate.get("candidate_schema_version", 1))
+    if schema_version not in (1, 2, 3, 4):
+        raise CliError(2, "candidate_schema_unsupported", "不支援此 Candidate Schema 版本")
+    if schema_version >= 2:
+        regime_spec = candidate.get("regime_spec")
+        eligibility = candidate.get("regime_eligibility")
+        if not isinstance(regime_spec, dict) or not all(
+            regime_spec.get(field) for field in ("id", "version", "path")
+        ):
+            raise CliError(2, "regime_spec_incomplete", "Candidate 缺少版本化 Regime Specification")
+        if not isinstance(eligibility, dict) or not eligibility.get("applicable"):
+            raise CliError(2, "regime_eligibility_incomplete", "Candidate 缺少適用 Regime")
+        required_eligibility = (
+            "prohibited",
+            "signal_conflict_result",
+            "no_matching_regime_result",
+            "exit_on_regime_change",
+            "minimum_live_market_agent_confidence",
+        )
+        if any(field not in eligibility for field in required_eligibility):
+            raise CliError(2, "regime_eligibility_incomplete", "Candidate 缺少 Regime 治理欄位")
+        if eligibility.get("signal_conflict_result") != "cash" or eligibility.get(
+            "no_matching_regime_result"
+        ) != "cash":
+            raise CliError(2, "cash_fallback_required", "Regime 不相符時必須持有現金")
+        confidence = eligibility.get("minimum_live_market_agent_confidence")
+        if not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise CliError(2, "regime_confidence_invalid", "最低 Market Agent 信心必須介於 0 與 1")
+    if schema_version >= 3 and candidate.get("strategy_role") not in (
+        "return_seeking",
+        "regime_specialist",
+        "hedge",
+    ):
+        raise CliError(2, "strategy_role_invalid", "Candidate Schema v3 以上必須指定有效策略角色")
+    if schema_version == 4:
+        engine_id = candidate.get("engine_id")
+        lineage = candidate.get("research_lineage")
+        governance = candidate.get("trial_governance")
+        if engine_id not in SUPPORTED_ENGINE_IDS:
+            raise CliError(2, "engine_id_invalid", "自主研究 Candidate 必須指定已登錄 Backtest Engine")
+        if not isinstance(lineage, dict) or not all(
+            lineage.get(field)
+            for field in (
+                "family_id",
+                "cycle_id",
+                "hypothesis_fingerprint",
+                "prior_result_access",
+                "evaluation_use",
+            )
+        ):
+            raise CliError(2, "research_lineage_incomplete", "Candidate 缺少自主研究 Lineage")
+        if (
+            not IDENTIFIER.fullmatch(str(lineage.get("family_id")))
+            or not IDENTIFIER.fullmatch(str(lineage.get("cycle_id")))
+            or not SHA256.fullmatch(str(lineage.get("hypothesis_fingerprint")))
+            or lineage.get("prior_result_access")
+            not in ("none", "family_results_seen", "full_library_seen")
+            or lineage.get("evaluation_use")
+            not in ("historical_validation_allowed", "exploratory_only", "prospective_required")
+            or lineage.get("trial_declared_before_backtest") is not True
+        ):
+            raise CliError(2, "research_lineage_invalid", "自主研究 Lineage 欄位無效")
+        if (
+            lineage.get("prior_result_access") != "none"
+            and lineage.get("evaluation_use") == "historical_validation_allowed"
+        ):
+            raise CliError(
+                2,
+                "historical_reuse_not_independent",
+                "已看過既有結果的 Candidate 不得把相同歷史資料聲稱為獨立驗證",
+            )
+        if not isinstance(governance, dict):
+            raise CliError(2, "trial_governance_incomplete", "Candidate 缺少 Trial Governance")
+        ideas = governance.get("ideas_considered")
+        formal = governance.get("formal_candidates_selected")
+        rank = governance.get("formal_candidate_rank")
+        trial_number = governance.get("family_trial_number")
+        if (
+            not isinstance(ideas, int)
+            or isinstance(ideas, bool)
+            or not 1 <= ideas <= 15
+            or not isinstance(formal, int)
+            or isinstance(formal, bool)
+            or not 1 <= formal <= 2
+            or not isinstance(rank, int)
+            or isinstance(rank, bool)
+            or not 1 <= rank <= formal
+            or not isinstance(trial_number, int)
+            or isinstance(trial_number, bool)
+            or trial_number <= 0
+            or not governance.get("selection_basis")
+            or not governance.get("data_reuse_disclosure")
+        ):
+            raise CliError(2, "trial_governance_invalid", "自主研究試驗數、排名或揭露無效")
+        if engine_id == "tx-directional-carry":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not TX_DIRECTIONAL_CARRY_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Directional Carry Candidate 缺少引擎必要參數約束",
+                )
+        if engine_id == "tx-prior-day-carry-intraday":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not PRIOR_DAY_INTRADAY_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Prior-Day Carry Intraday Candidate 缺少引擎必要參數約束",
+                )
+        if engine_id == "tx-prior-day-price-shock-intraday-reversal":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not PRICE_SHOCK_INTRADAY_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Price-Shock Intraday Reversal Candidate 缺少引擎必要參數約束",
+                )
+    return strategy_id, version
+
+
+def library_path(strategy_id: str, version: str) -> Path:
+    return LIBRARY / strategy_id / f"{version}.yaml"
+
+
+def state_path(strategy_id: str, version: str) -> Path:
+    return STATE_ROOT / strategy_id / f"{version}.json"
+
+
+def load_state(strategy_id: str, version: str) -> dict[str, Any]:
+    path = state_path(strategy_id, version)
+    if not path.is_file():
+        return {"stage": "idea", "history": []}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def command_health(_: argparse.Namespace):
+    return wrap(
+        "health",
+        data={
+            "ready": yaml is not None,
+            "library": str(LIBRARY),
+            "register_stage": "idea",
+            "lifecycle_transition": "idea_to_backtested_to_agent_experimental_paper",
+            "candidate_schema_version": 4,
+            "legacy_read_supported": True,
+            "autonomous_research_governance": {
+                "maximum_ideas_per_cycle": 15,
+                "maximum_formal_candidates_per_cycle": 2,
+                "registered_engine_required": True,
+                "historical_result_reuse_must_be_non_independent": True,
+            },
+            "signal_runtime": {
+                "implemented": True,
+                "supported_engines": [
+                    "tx-directional-carry",
+                    "tx-prior-day-carry-intraday",
+                    "tx-prior-day-price-shock-intraday-reversal",
+                ],
+                "schema_v4_strategy_aliases": True,
+                "portfolio_decision": False,
+                "execution_authorization": False,
+            },
+            "experimental_paper": {
+                "agent_activation": True,
+                "fixed_forward_days_required": 0,
+                "fixed_round_trips_required": 0,
+                "live_effect": False,
+            },
+        },
+    ), 0
+
+
+def load_regime_artifact(path_value: str, as_of: str, product: str) -> tuple[dict[str, Any], Path, str]:
+    path = Path(path_value).resolve()
+    if not path.is_file():
+        raise CliError(2, "market_regime_not_found", "Market Regime Artifact 不存在")
+    try:
+        if path.suffix.lower() == ".json":
+            value = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            if yaml is None:
+                raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
+            value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except CliError:
+        raise
+    except Exception as exc:
+        raise CliError(4, "market_regime_invalid", "Market Regime Artifact 格式無效") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "market_regime_invalid", "Market Regime Artifact 必須是物件")
+    if (
+        str(value.get("as_of")) != as_of
+        or str(value.get("product", "")).upper() != product.upper()
+        or value.get("direction") not in ("Bull", "Bear", "Sideway", "uncertain")
+        or value.get("volatility") not in ("Low", "Normal", "High", "uncertain")
+        or not isinstance(value.get("confidence"), (int, float))
+        or not 0 <= float(value["confidence"]) <= 1
+    ):
+        raise CliError(4, "market_regime_invalid", "Market Regime Artifact 日期、商品或分類無效")
+    return value, path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def regime_allows_signal(
+    candidate: dict[str, Any],
+    regime: dict[str, Any],
+    raw_signal: str,
+) -> tuple[bool, str]:
+    if regime["direction"] == "uncertain" or regime["volatility"] == "uncertain":
+        return False, "market_regime_uncertain"
+    minimum_confidence = float(
+        candidate.get("regime_eligibility", {}).get(
+            "minimum_live_market_agent_confidence",
+            1,
+        )
+    )
+    if float(regime["confidence"]) < minimum_confidence:
+        return False, "market_regime_confidence_below_minimum"
+    if raw_signal == "flat":
+        return True, "raw_signal_flat"
+    position_name = "long" if raw_signal == "long" else "short"
+    for item in candidate.get("regime_eligibility", {}).get("applicable", []):
+        if item.get("direction") != regime["direction"]:
+            continue
+        volatilities = item.get("volatility")
+        if isinstance(volatilities, list) and regime["volatility"] not in volatilities:
+            continue
+        allowed = item.get("allowed_positions")
+        if isinstance(allowed, list) and position_name not in allowed:
+            return False, "position_not_allowed_in_market_regime"
+        return True, "market_regime_applicable"
+    return False, "market_regime_not_applicable"
+
+
+def command_evaluate(args: argparse.Namespace):
+    registration, strategy_path, strategy_hash = get_registered(args.id, args.version)
+    candidate = registration.get("candidate", {})
+    state = load_state(args.id, args.version)
+    stage = state.get("stage")
+    if stage not in (
+        "experimental_paper",
+        "validated_candidate",
+        "paper",
+        "live_eligible",
+        "live",
+    ):
+        raise CliError(5, "strategy_not_evaluable", "策略尚未取得營運訊號資格")
+    purpose = args.purpose
+    if purpose in ("paper", "live") and not args.market_regime:
+        raise CliError(2, "market_regime_required", "Paper／Live Signal 必須提供 Market Agent Regime Artifact")
+    if purpose == "paper" and (
+        stage not in (
+            "experimental_paper",
+            "validated_candidate",
+            "paper",
+            "live_eligible",
+            "live",
+        )
+        or state.get("portfolio_eligible") is not True
+    ):
+        raise CliError(5, "strategy_not_paper_eligible", "策略尚未取得 Paper Portfolio 資格")
+    if purpose == "live" and (
+        stage != "live" or state.get("portfolio_eligible") is not True
+    ):
+        raise CliError(5, "strategy_not_live_eligible", "策略尚未取得 Live 資格")
+    try:
+        parsed_as_of = date.fromisoformat(args.as_of).isoformat()
+    except ValueError as exc:
+        raise CliError(2, "signal_date_invalid", "as-of 必須是 YYYY-MM-DD") from exc
+    command = [
+        sys.executable,
+        "-B",
+        str(BACKTEST_CLI),
+        "signal",
+        "--strategy",
+        args.id,
+        "--version",
+        args.version,
+        "--data",
+        args.data,
+        "--config",
+        args.config,
+        "--as-of",
+        parsed_as_of,
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    try:
+        raw_payload = json.loads(completed.stdout)
+    except Exception as exc:
+        raise CliError(6, "signal_engine_invalid_output", "Backtest Signal Runtime 輸出無效") from exc
+    if completed.returncode != 0 or raw_payload.get("status") != "ok":
+        error = raw_payload.get("error") or {}
+        raise CliError(
+            completed.returncode or 4,
+            str(error.get("code", "signal_engine_failed")),
+            str(error.get("message", "Backtest Signal Runtime 失敗")),
+        )
+    raw = raw_payload.get("data", {}).get("signal")
+    if not isinstance(raw, dict) or raw.get("as_of") != parsed_as_of:
+        raise CliError(4, "signal_engine_invalid_output", "Backtest Signal Runtime 缺少指定日期訊號")
+    raw_signal = str(raw.get("raw_signal"))
+    if raw_signal not in ("long", "short", "flat"):
+        raise CliError(4, "signal_engine_invalid_output", "原始訊號分類無效")
+
+    market_regime = None
+    market_regime_path = None
+    market_regime_hash = None
+    if args.market_regime:
+        market_regime, market_regime_path, market_regime_hash = load_regime_artifact(
+            args.market_regime,
+            parsed_as_of,
+            args.data,
+        )
+        regime_allowed, regime_reason = regime_allows_signal(
+            candidate,
+            market_regime,
+            raw_signal,
+        )
+    else:
+        regime_allowed = purpose == "research"
+        regime_reason = "research_uses_trailing_regime_evidence_only"
+    effective_signal = raw_signal if regime_allowed else "flat"
+    state_path_value = state_path(args.id, args.version)
+    state_hash = hashlib.sha256(state_path_value.read_bytes()).hexdigest()
+    combined_evidence = [
+        {"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash},
+        {"type": "strategy_state", "path": str(state_path_value), "sha256": state_hash},
+        *raw_payload.get("evidence", []),
+    ]
+    if market_regime_path is not None:
+        combined_evidence.append(
+            {
+                "type": "market_agent_regime",
+                "path": str(market_regime_path),
+                "sha256": market_regime_hash,
+            }
+        )
+    evidence = []
+    seen_evidence = set()
+    for item in combined_evidence:
+        if not isinstance(item, dict):
+            continue
+        key = (
+            str(item.get("type", "")),
+            str(item.get("path", "")),
+            str(item.get("sha256", "")),
+        )
+        if key in seen_evidence:
+            continue
+        seen_evidence.add(key)
+        evidence.append(item)
+    stable_material = {
+        "strategy_sha256": strategy_hash,
+        "state_sha256": state_hash,
+        "as_of": parsed_as_of,
+        "purpose": purpose,
+        "raw_signal": raw,
+        "market_regime_sha256": market_regime_hash,
+        "effective_signal": effective_signal,
+    }
+    signal_id = "sig-" + hashlib.sha256(
+        json.dumps(stable_material, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact_value = {
+        "schema_version": "1",
+        "signal_id": signal_id,
+        "created_at": now(),
+        "strategy_id": args.id,
+        "strategy_version": args.version,
+        "strategy_stage": stage,
+        "purpose": purpose,
+        "as_of": parsed_as_of,
+        "data_product": args.data.upper(),
+        "raw_signal": raw_signal,
+        "effective_signal": effective_signal,
+        "regime_gate": {
+            "passed": regime_allowed,
+            "reason": regime_reason,
+            "market_agent_regime": market_regime,
+        },
+        "signal_detail": raw,
+        "portfolio_decision": False,
+        "portfolio_eligible": state.get("portfolio_eligible") is True,
+        "risk_approved": False,
+        "execution_authorized": False,
+        "lifecycle_effect": "none",
+        "evidence": evidence,
+    }
+    target = SIGNAL_ROOT / parsed_as_of / f"{signal_id}.json"
+    if not args.dry_run:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            existing = json.loads(target.read_text(encoding="utf-8"))
+            artifact_value["created_at"] = existing.get("created_at")
+            if existing != artifact_value:
+                raise CliError(7, "signal_conflict", "既有 Signal Artifact 不可覆寫")
+        else:
+            target.write_text(
+                json.dumps(artifact_value, ensure_ascii=False, indent=2, sort_keys=True)
+                + "\n",
+                encoding="utf-8",
+            )
+        artifact = str(target)
+        artifact_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+    else:
+        artifact = None
+        artifact_hash = None
+    warnings = list(raw_payload.get("warnings", []))
+    if purpose == "research":
+        warnings.append("Research Signal 不具 Portfolio、Risk 或 Execution 權限")
+    return wrap(
+        "evaluate",
+        data={
+            "signal_id": signal_id,
+            "strategy_id": args.id,
+            "strategy_version": args.version,
+            "strategy_stage": stage,
+            "purpose": purpose,
+            "as_of": parsed_as_of,
+            "raw_signal": raw_signal,
+            "effective_signal": effective_signal,
+            "portfolio_eligible": state.get("portfolio_eligible") is True,
+            "portfolio_decision": False,
+            "risk_approved": False,
+            "execution_authorized": False,
+            "dry_run": args.dry_run,
+            "artifact": artifact,
+            "sha256": artifact_hash,
+        },
+        evidence=evidence,
+        warnings=warnings,
+    ), 0
+
+
+def command_register(args: argparse.Namespace):
+    candidate, source, source_hash = load_yaml(args.file)
+    strategy_id, version = validate(candidate)
+    target = library_path(strategy_id, version)
+    if target.exists():
+        existing = yaml.safe_load(target.read_text(encoding="utf-8"))
+        if existing.get("candidate") != candidate:
+            raise CliError(7, "strategy_conflict", "相同策略版本已存在且內容不同")
+        registration = existing
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        registration = {
+            "registration": {
+                "registered_at": now(),
+                "source_path": str(source),
+                "source_sha256": source_hash,
+            },
+            "candidate": candidate,
+        }
+        target.write_text(
+            yaml.safe_dump(registration, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+    lifecycle_path = state_path(strategy_id, version)
+    if not lifecycle_path.exists():
+        lifecycle_path.parent.mkdir(parents=True, exist_ok=True)
+        lifecycle_path.write_text(
+            json.dumps(
+                {
+                    "strategy_id": strategy_id,
+                    "version": version,
+                    "stage": "idea",
+                    "history": [
+                        {
+                            "from": None,
+                            "to": "idea",
+                            "at": now(),
+                            "evidence": source_hash,
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    return wrap(
+        "register",
+        data={
+            "strategy_id": strategy_id,
+            "version": version,
+            "stage": "idea",
+            "artifact": str(target),
+            "sha256": digest,
+        },
+        evidence=[{"type": "candidate", "path": str(source), "sha256": source_hash}],
+    ), 0
+
+
+def command_list(args: argparse.Namespace):
+    rows = []
+    if LIBRARY.exists():
+        for path in sorted(LIBRARY.glob("*/*.yaml")):
+            value = yaml.safe_load(path.read_text(encoding="utf-8"))
+            candidate = value.get("candidate", {})
+            lifecycle = load_state(candidate.get("strategy_id"), candidate.get("version"))
+            current_stage = lifecycle.get("stage", "idea")
+            if args.status and current_stage != args.status:
+                continue
+            rows.append(
+                {
+                    "strategy_id": candidate.get("strategy_id"),
+                    "version": candidate.get("version"),
+                    "stage": current_stage,
+                    "name": candidate.get("name"),
+                    "candidate_schema_version": candidate.get("candidate_schema_version", 1),
+                    "engine_id": candidate.get("engine_id") or candidate.get("strategy_id"),
+                    "strategy_role": candidate.get("strategy_role"),
+                    "research_family_id": (
+                        candidate.get("research_lineage", {}).get("family_id")
+                        if isinstance(candidate.get("research_lineage"), dict)
+                        else None
+                    ),
+                    "evaluation_use": (
+                        candidate.get("research_lineage", {}).get("evaluation_use")
+                        if isinstance(candidate.get("research_lineage"), dict)
+                        else None
+                    ),
+                }
+            )
+    return wrap("list", data={"count": len(rows), "strategies": rows}), 0
+
+
+def get_registered(strategy_id: str, version: str) -> tuple[dict[str, Any], Path, str]:
+    path = library_path(strategy_id, version)
+    if not path.is_file():
+        raise CliError(2, "strategy_not_found", "Strategy Library 找不到指定版本")
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return value, path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def command_show(args: argparse.Namespace):
+    value, path, digest = get_registered(args.id, args.version)
+    lifecycle = load_state(args.id, args.version)
+    value["lifecycle"] = lifecycle
+    warnings = []
+    candidate = value.get("candidate") if isinstance(value.get("candidate"), dict) else {}
+    reuse_policy = (
+        candidate.get("data_reuse_policy")
+        if isinstance(candidate.get("data_reuse_policy"), dict)
+        else {}
+    )
+    if (
+        lifecycle.get("stage") == "experimental_paper"
+        and reuse_policy.get("historical_validation_allowed") is False
+    ):
+        qualification = lifecycle.get("experimental_paper_qualification")
+        value["lifecycle_interpretation"] = {
+            "historical_candidate_restriction_preserved": True,
+            "historical_validation_claim": False,
+            "experimental_paper_authority": "Mandate 2.0 Qualification",
+            "qualification": qualification,
+            "live_effect": "none",
+        }
+        warnings.append(
+            "Candidate內的歷史資料限制仍有效；目前Experimental Paper權限來自Mandate 2.0 Qualification，不代表歷史Validation或Live資格。"
+        )
+    return wrap(
+        "show",
+        data=value,
+        evidence=[{"type": "strategy", "path": str(path), "sha256": digest}],
+        warnings=warnings,
+    ), 0
+
+
+def command_evidence(args: argparse.Namespace):
+    value, path, digest = get_registered(args.id, args.version)
+    registration = value.get("registration", {})
+    return wrap(
+        "evidence",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": load_state(args.id, args.version).get("stage"),
+            "library_sha256": digest,
+            "source_sha256": registration.get("source_sha256"),
+        },
+        evidence=[{"type": "strategy", "path": str(path), "sha256": digest}],
+    ), 0
+
+
+def command_transition(args: argparse.Namespace):
+    get_registered(args.id, args.version)
+    if args.to != "backtested":
+        raise CliError(2, "transition_not_allowed", "目前只允許轉換至 backtested")
+    run_path = BACKTEST_ROOT / f"{args.evidence}.json"
+    if not run_path.is_file():
+        raise CliError(2, "evidence_not_found", "Backtest Run 不存在")
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    if run.get("strategy_id") != args.id or run.get("strategy_version") != args.version:
+        raise CliError(4, "evidence_mismatch", "Backtest Run 與策略版本不一致")
+    path = state_path(args.id, args.version)
+    state = load_state(args.id, args.version)
+    if state.get("stage") == "backtested":
+        existing = {item.get("evidence") for item in state.get("history", [])}
+        if args.evidence not in existing:
+            state.setdefault("history", []).append(
+                {"from": "backtested", "to": "backtested", "at": now(), "evidence": args.evidence}
+            )
+    elif state.get("stage") == "idea":
+        state["stage"] = "backtested"
+        state.setdefault("history", []).append(
+            {"from": "idea", "to": "backtested", "at": now(), "evidence": args.evidence}
+        )
+    else:
+        raise CliError(2, "transition_not_allowed", "目前階段不可轉換至 backtested")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return wrap(
+        "transition",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": state["stage"],
+            "evidence": args.evidence,
+            "artifact": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        },
+    ), 0
+
+
+def load_qualification_reference(
+    reference: dict[str, Any],
+    label: str,
+) -> tuple[dict[str, Any], Path, str]:
+    if not isinstance(reference, dict):
+        raise CliError(4, "qualification_evidence_invalid", f"{label}引用無效")
+    path_value = reference.get("artifact")
+    expected = str(reference.get("sha256", "")).lower()
+    if not isinstance(path_value, str) or not SHA256.fullmatch(expected):
+        raise CliError(4, "qualification_evidence_invalid", f"{label}缺少Artifact或SHA-256")
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(4, "qualification_evidence_invalid", f"{label}必須位於Repository") from exc
+    if not path.is_file():
+        raise CliError(4, "qualification_evidence_missing", f"{label}不存在")
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != expected:
+        raise CliError(4, "qualification_evidence_hash_mismatch", f"{label} SHA-256不符")
+    try:
+        value = (
+            json.loads(path.read_text(encoding="utf-8"))
+            if path.suffix.lower() == ".json"
+            else yaml.safe_load(path.read_text(encoding="utf-8"))
+        )
+    except Exception as exc:
+        raise CliError(4, "qualification_evidence_invalid", f"{label}格式無效") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "qualification_evidence_invalid", f"{label}必須是物件")
+    return value, path, actual
+
+
+def command_activate_experimental(args: argparse.Namespace):
+    get_registered(args.id, args.version)
+    qualification, qualification_path, qualification_hash = load_yaml(args.qualification)
+    if (
+        int(qualification.get("qualification_schema_version", 0)) != 1
+        or qualification.get("decision") != "eligible_for_experimental_paper"
+        or qualification.get("strategy_id") != args.id
+        or str(qualification.get("strategy_version")) != str(args.version)
+        or qualification.get("decision_owner")
+        != "Validation Agent_and_Portfolio Agent"
+        or not qualification.get("rationale")
+    ):
+        raise CliError(4, "experimental_qualification_invalid", "Experimental Paper Qualification內容無效")
+    required_gates = {
+        "successful_backtest",
+        "evidence_integrity",
+        "realistic_cost_resilience",
+        "actual_product_account_risk",
+        "deterministic_signal_runtime",
+        "paper_broker_and_reconciliation_available",
+    }
+    gates = qualification.get("gates")
+    if not isinstance(gates, dict) or any(gates.get(name) is not True for name in required_gates):
+        raise CliError(5, "experimental_qualification_failed", "Experimental Paper必要閘門未全部通過")
+    state = load_state(args.id, args.version)
+    previous_stage = state.get("stage")
+    if state.get("validation_status") in ("rejected", "needs_revision"):
+        raise CliError(5, "experimental_validation_blocked", "已拒絕或需修正的策略不得進Experimental Paper")
+    if previous_stage not in (
+        "backtested",
+        "validated_candidate",
+        "suspended",
+        "experimental_paper",
+    ):
+        raise CliError(5, "experimental_stage_invalid", "策略必須先完成Backtest")
+
+    context, context_path, context_hash = load_qualification_reference(
+        qualification.get("context"),
+        "Experimental Paper Context",
+    )
+    mandate, mandate_path, mandate_hash = load_qualification_reference(
+        qualification.get("mandate"),
+        "Investment Mandate",
+    )
+    baseline, baseline_path, baseline_hash = load_qualification_reference(
+        qualification.get("baseline_run"),
+        "Baseline Backtest Run",
+    )
+    realistic, realistic_path, realistic_hash = load_qualification_reference(
+        qualification.get("realistic_cost_run"),
+        "Realistic Cost Backtest Run",
+    )
+    stress, stress_path, stress_hash = load_qualification_reference(
+        qualification.get("account_risk_stress"),
+        "Account Risk Stress",
+    )
+    if (
+        context.get("status") != "active"
+        or context.get("mode") != "experimental_paper_planning"
+        or context.get("experimental_paper_activation_approved") is not True
+        or qualification.get("task_id") != context.get("task_id")
+        or str(mandate.get("version")) not in {"2.0.0", "2.0.1"}
+        or mandate.get("status") != "approved"
+        or mandate.get("agent_authority", {})
+        .get("experimental_paper", {})
+        .get("activation")
+        != "agent_autonomous_after_tool_gates"
+    ):
+        raise CliError(5, "experimental_context_not_approved", "Context或Mandate未授權Agent啟用Experimental Paper")
+    for run, label in ((baseline, "Baseline"), (realistic, "Realistic Cost")):
+        metrics = run.get("result", {}).get("metrics", {})
+        if (
+            run.get("execution_status") != "completed"
+            or run.get("strategy_id") != args.id
+            or str(run.get("strategy_version")) != str(args.version)
+            or run.get("integrity_failure") is not None
+            or not isinstance(metrics.get("total_return_price_normalized"), (int, float))
+            or metrics.get("total_return_price_normalized") <= 0
+        ):
+            raise CliError(5, "experimental_backtest_not_qualified", f"{label} Backtest未通過")
+    if (
+        stress.get("strategy_id") != args.id
+        or str(stress.get("strategy_version")) != str(args.version)
+        or stress.get("decision") != "account_limits_passed"
+        or stress.get("paper_approved") is not False
+        or stress.get("live_approved") is not False
+    ):
+        raise CliError(5, "experimental_account_risk_not_qualified", "帳戶風險壓力測試未通過")
+
+    new_state = {
+        **state,
+        "stage": "experimental_paper",
+        "portfolio_evaluation_eligible": True,
+        "portfolio_eligible": True,
+        "experimental_paper_qualification": {
+            "qualification_id": qualification.get("qualification_id"),
+            "path": str(qualification_path),
+            "sha256": qualification_hash,
+            "mandate_sha256": mandate_hash,
+            "context_sha256": context_hash,
+        },
+        "live_eligible": False,
+    }
+    existing = {
+        item.get("evidence")
+        for item in new_state.get("history", [])
+        if item.get("event") == "experimental_paper_activated"
+    }
+    if qualification_hash not in existing:
+        new_state.setdefault("history", []).append(
+            {
+                "from": previous_stage,
+                "to": "experimental_paper",
+                "at": now(),
+                "event": "experimental_paper_activated",
+                "evidence": qualification_hash,
+            }
+        )
+    if not args.dry_run:
+        target = state_path(args.id, args.version)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(new_state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        artifact = str(target)
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    else:
+        artifact = None
+        digest = None
+    evidence = [
+        {"type": "experimental_qualification", "path": str(qualification_path), "sha256": qualification_hash},
+        {"type": "experimental_context", "path": str(context_path), "sha256": context_hash},
+        {"type": "investment_mandate", "path": str(mandate_path), "sha256": mandate_hash},
+        {"type": "baseline_backtest", "path": str(baseline_path), "sha256": baseline_hash},
+        {"type": "realistic_cost_backtest", "path": str(realistic_path), "sha256": realistic_hash},
+        {"type": "account_risk_stress", "path": str(stress_path), "sha256": stress_hash},
+    ]
+    return wrap(
+        "activate-experimental",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": "experimental_paper",
+            "portfolio_eligible": True,
+            "live_eligible": False,
+            "dry_run": args.dry_run,
+            "artifact": artifact,
+            "sha256": digest,
+        },
+        evidence=evidence,
+        warnings=["Experimental Paper不使用真實資金，也不構成Live資格"],
+    ), 0
+
+
+def command_recommend_live(args: argparse.Namespace):
+    get_registered(args.id, args.version)
+    assessment_path = Path(args.assessment)
+    if not assessment_path.is_absolute():
+        assessment_path = ROOT / assessment_path
+    assessment_path = assessment_path.resolve()
+    try:
+        assessment_path.relative_to(LIVE_READINESS_VERIFIED_ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(
+            4,
+            "live_readiness_source_invalid",
+            "Live Readiness驗證結果必須位於受治理的verified目錄",
+        ) from exc
+    if not assessment_path.is_file() or assessment_path.suffix.lower() != ".json":
+        raise CliError(2, "live_readiness_not_found", "Live Readiness驗證結果不存在")
+    try:
+        assessment = json.loads(assessment_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(4, "live_readiness_invalid", "Live Readiness驗證結果格式無效") from exc
+    if not isinstance(assessment, dict):
+        raise CliError(4, "live_readiness_invalid", "Live Readiness驗證結果必須是物件")
+    checks = assessment.get("checks")
+    checks = checks if isinstance(checks, list) else []
+    if (
+        assessment.get("source_tool") != "report"
+        or assessment.get("command") != "live-readiness"
+        or assessment.get("verified") is not True
+        or assessment.get("decision") != "recommend_first_live"
+        or assessment.get("all_evidence_hash_bound") is not True
+        or assessment.get("human_approval_required_for_live") is not True
+        or assessment.get("live_activation") is not False
+        or assessment.get("capital_effect") != "none"
+        or not checks
+        or any(
+            not isinstance(item, dict) or item.get("passed") is not True
+            for item in checks
+        )
+    ):
+        raise CliError(
+            5,
+            "live_readiness_not_recommended",
+            "Live Readiness尚未確定性建議首次Live",
+        )
+    if (
+        assessment.get("strategy_id") != args.id
+        or str(assessment.get("strategy_version")) != str(args.version)
+    ):
+        raise CliError(4, "live_readiness_strategy_mismatch", "Live Readiness與策略版本不一致")
+    assessment_hash = hashlib.sha256(assessment_path.read_bytes()).hexdigest()
+    state = load_state(args.id, args.version)
+    previous_stage = state.get("stage")
+    if previous_stage not in ("experimental_paper", "live_eligible"):
+        raise CliError(5, "live_recommendation_stage_invalid", "策略必須先處於Experimental Paper")
+    if state.get("portfolio_eligible") is not True:
+        raise CliError(5, "live_recommendation_portfolio_invalid", "策略尚未取得Portfolio資格")
+    recommendation_id = f"live-rec-{assessment_hash[:20]}"
+    recommendation = {
+        "schema_version": "1",
+        "recommendation_id": recommendation_id,
+        "created_at": assessment.get("created_at"),
+        "decision_owner": "Validation Agent_and_Portfolio Agent",
+        "decision": "live_eligible",
+        "strategy_id": args.id,
+        "strategy_version": args.version,
+        "live_readiness": {
+            "verification_id": assessment.get("verification_id"),
+            "path": str(assessment_path),
+            "sha256": assessment_hash,
+        },
+        "human_approval_required_for_first_live": True,
+        "live_activation": False,
+        "capital_effect": "none",
+        "broker_order_effect": "none",
+    }
+    recommendation_text = (
+        json.dumps(recommendation, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    )
+    recommendation_path = LIVE_RECOMMENDATION_ROOT / f"{recommendation_id}.json"
+    new_state = {
+        **state,
+        "stage": "live_eligible",
+        "portfolio_eligible": True,
+        "live_eligible": True,
+        "live_recommendation": {
+            "recommendation_id": recommendation_id,
+            "path": str(recommendation_path),
+            "sha256": hashlib.sha256(recommendation_text.encode("utf-8")).hexdigest(),
+        },
+    }
+    existing = {
+        item.get("evidence")
+        for item in new_state.get("history", [])
+        if item.get("event") == "live_eligible_recommended"
+    }
+    if assessment_hash not in existing:
+        new_state.setdefault("history", []).append(
+            {
+                "from": previous_stage,
+                "to": "live_eligible",
+                "at": now(),
+                "event": "live_eligible_recommended",
+                "evidence": assessment_hash,
+            }
+        )
+    if not args.dry_run:
+        recommendation_path.parent.mkdir(parents=True, exist_ok=True)
+        if (
+            recommendation_path.exists()
+            and recommendation_path.read_text(encoding="utf-8") != recommendation_text
+        ):
+            raise CliError(7, "live_recommendation_conflict", "既有Live Recommendation不可覆寫")
+        if not recommendation_path.exists():
+            recommendation_path.write_text(recommendation_text, encoding="utf-8")
+        target = state_path(args.id, args.version)
+        target.write_text(
+            json.dumps(new_state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        state_artifact = str(target)
+        state_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+    else:
+        state_artifact = None
+        state_hash = None
+    return wrap(
+        "recommend-live",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": "live_eligible",
+            "portfolio_eligible": True,
+            "live_eligible": True,
+            "recommendation_id": recommendation_id,
+            "recommendation_artifact": None if args.dry_run else str(recommendation_path),
+            "state_artifact": state_artifact,
+            "state_sha256": state_hash,
+            "dry_run": args.dry_run,
+            "live_activation": False,
+            "capital_effect": "none",
+        },
+        evidence=[
+            {
+                "type": "verified_live_readiness",
+                "path": str(assessment_path),
+                "sha256": assessment_hash,
+            }
+        ],
+        warnings=["live_eligible只代表Agent建議；首次Live、入金與實際委託仍須人類批准"],
+    ), 0
+
+
+def command_deactivate_experimental(args: argparse.Namespace):
+    get_registered(args.id, args.version)
+    state = load_state(args.id, args.version)
+    if state.get("stage") != "experimental_paper":
+        raise CliError(5, "experimental_stage_invalid", "只有Experimental Paper策略可停用或退役")
+    if args.to not in ("suspended", "retired") or len(args.reason.strip()) < 8:
+        raise CliError(2, "experimental_deactivation_invalid", "目標或Agent理由無效")
+    new_state = {
+        **state,
+        "stage": args.to,
+        "portfolio_eligible": False,
+        "live_eligible": False,
+    }
+    new_state.setdefault("history", []).append(
+        {
+            "from": "experimental_paper",
+            "to": args.to,
+            "at": now(),
+            "event": f"experimental_paper_{args.to}",
+            "reason": args.reason.strip(),
+        }
+    )
+    if not args.dry_run:
+        target = state_path(args.id, args.version)
+        target.write_text(
+            json.dumps(new_state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        artifact = str(target)
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    else:
+        artifact = None
+        digest = None
+    return wrap(
+        "deactivate-experimental",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": args.to,
+            "portfolio_eligible": False,
+            "dry_run": args.dry_run,
+            "artifact": artifact,
+            "sha256": digest,
+        },
+    ), 0
+
+
+def command_record_validation(args: argparse.Namespace):
+    get_registered(args.id, args.version)
+    validation_path = VALIDATION_ROOT / f"{args.validation}.json"
+    if not validation_path.is_file():
+        raise CliError(2, "validation_not_found", "Validation Result 不存在")
+    validation = json.loads(validation_path.read_text(encoding="utf-8"))
+    if (
+        validation.get("validation_id") != args.validation
+        or validation.get("strategy_id") != args.id
+        or str(validation.get("strategy_version")) != str(args.version)
+    ):
+        raise CliError(4, "validation_mismatch", "Validation Result 與策略版本不一致")
+    decision = validation.get("decision")
+    if decision not in ("rejected", "needs_revision", "validated_candidate"):
+        raise CliError(4, "validation_invalid", "Validation Decision 無效")
+    state = load_state(args.id, args.version)
+    integrity_rejected_before_backtest = False
+    if state.get("stage") == "idea":
+        integrity_rejected_before_backtest = (
+            decision == "rejected"
+            and validation.get("short_circuit_reason") == "integrity_failure"
+        )
+        if not integrity_rejected_before_backtest:
+            raise CliError(2, "validation_stage_invalid", "策略必須先完成 backtested")
+        checks = validation.get("checks", [])
+        integrity_check = next(
+            (
+                item
+                for item in checks
+                if item.get("rule") == "backtest_integrity_failure"
+                and item.get("gate") == "integrity"
+                and item.get("failure_effect") == "rejected"
+                and item.get("passed") is False
+            ),
+            None,
+        )
+        failed_evidence = next(
+            (
+                item
+                for item in validation.get("evidence", [])
+                if item.get("type") == "failed_baseline_run"
+            ),
+            None,
+        )
+        if integrity_check is None or not isinstance(failed_evidence, dict):
+            raise CliError(4, "integrity_rejection_invalid", "完整性拒絕缺少必要證據")
+        failed_path = Path(str(failed_evidence.get("path", ""))).resolve()
+        try:
+            failed_path.relative_to(BACKTEST_ROOT.resolve())
+        except ValueError as exc:
+            raise CliError(
+                4,
+                "integrity_rejection_invalid",
+                "Failed Run 必須位於 Backtest Run 工作區",
+            ) from exc
+        if (
+            not failed_path.is_file()
+            or hashlib.sha256(failed_path.read_bytes()).hexdigest()
+            != failed_evidence.get("sha256")
+        ):
+            raise CliError(4, "integrity_rejection_invalid", "Failed Run 雜湊驗證失敗")
+        failed_run = json.loads(failed_path.read_text(encoding="utf-8"))
+        if (
+            failed_run.get("execution_status") != "failed"
+            or failed_run.get("result") is not None
+            or failed_run.get("strategy_id") != args.id
+            or str(failed_run.get("strategy_version")) != str(args.version)
+            or not isinstance(failed_run.get("integrity_failure"), dict)
+        ):
+            raise CliError(4, "integrity_rejection_invalid", "Failed Run 內容無效")
+    elif state.get("stage") not in ("backtested", "validated_candidate"):
+        raise CliError(2, "validation_stage_invalid", "策略必須先完成 backtested")
+    previous_stage = state["stage"]
+    next_stage = (
+        "idea"
+        if integrity_rejected_before_backtest
+        else ("validated_candidate" if decision == "validated_candidate" else "backtested")
+    )
+    new_state = {
+        **state,
+        "stage": next_stage,
+        "validation_status": decision,
+        "validation_id": args.validation,
+        "portfolio_evaluation_eligible": decision == "validated_candidate",
+        "portfolio_eligible": False,
+        "integrity_rejected_before_backtested": integrity_rejected_before_backtest,
+    }
+    existing = {
+        item.get("evidence")
+        for item in new_state.get("history", [])
+        if item.get("event") == f"validation_{decision}"
+    }
+    if args.validation not in existing:
+        new_state.setdefault("history", []).append(
+            {
+                "from": previous_stage,
+                "to": next_stage,
+                "at": now(),
+                "event": f"validation_{decision}",
+                "evidence": args.validation,
+            }
+        )
+    if not args.dry_run:
+        path = state_path(args.id, args.version)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(new_state, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        artifact = str(path)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    else:
+        artifact = None
+        digest = None
+    return wrap(
+        "record-validation",
+        data={
+            "strategy_id": args.id,
+            "version": args.version,
+            "stage": next_stage,
+            "validation_status": decision,
+            "validation_id": args.validation,
+            "portfolio_evaluation_eligible": decision == "validated_candidate",
+            "portfolio_eligible": False,
+            "integrity_rejected_before_backtested": integrity_rejected_before_backtest,
+            "dry_run": args.dry_run,
+            "artifact": artifact,
+            "sha256": digest,
+        },
+        evidence=[
+            {
+                "type": "validation_result",
+                "path": str(validation_path),
+                "sha256": hashlib.sha256(validation_path.read_bytes()).hexdigest(),
+            }
+        ],
+    ), 0
+
+
+def parser() -> argparse.ArgumentParser:
+    root = Parser(prog="strategy")
+    commands = root.add_subparsers(dest="command", required=True)
+    health = commands.add_parser("health")
+    health.set_defaults(handler=command_health, label="health")
+    register = commands.add_parser("register")
+    register.add_argument("--file", required=True)
+    register.set_defaults(handler=command_register, label="register")
+    listing = commands.add_parser("list")
+    listing.add_argument("--status")
+    listing.set_defaults(handler=command_list, label="list")
+    show = commands.add_parser("show")
+    show.add_argument("--id", required=True)
+    show.add_argument("--version", required=True)
+    show.set_defaults(handler=command_show, label="show")
+    evidence = commands.add_parser("evidence")
+    evidence.add_argument("--id", required=True)
+    evidence.add_argument("--version", required=True)
+    evidence.set_defaults(handler=command_evidence, label="evidence")
+    evaluate = commands.add_parser("evaluate")
+    evaluate.add_argument("--id", required=True)
+    evaluate.add_argument("--version", required=True)
+    evaluate.add_argument("--data", required=True)
+    evaluate.add_argument("--config", required=True)
+    evaluate.add_argument("--as-of", required=True)
+    evaluate.add_argument(
+        "--purpose",
+        choices=("research", "paper", "live"),
+        default="research",
+    )
+    evaluate.add_argument("--market-regime")
+    evaluate.add_argument("--dry-run", action="store_true")
+    evaluate.set_defaults(handler=command_evaluate, label="evaluate")
+    transition = commands.add_parser("transition")
+    transition.add_argument("--id", required=True)
+    transition.add_argument("--version", required=True)
+    transition.add_argument("--to", required=True)
+    transition.add_argument("--evidence", required=True)
+    transition.set_defaults(handler=command_transition, label="transition")
+    activate_experimental = commands.add_parser("activate-experimental")
+    activate_experimental.add_argument("--id", required=True)
+    activate_experimental.add_argument("--version", required=True)
+    activate_experimental.add_argument("--qualification", required=True)
+    activate_experimental.add_argument("--dry-run", action="store_true")
+    activate_experimental.set_defaults(
+        handler=command_activate_experimental,
+        label="activate-experimental",
+    )
+    deactivate_experimental = commands.add_parser("deactivate-experimental")
+    deactivate_experimental.add_argument("--id", required=True)
+    deactivate_experimental.add_argument("--version", required=True)
+    deactivate_experimental.add_argument(
+        "--to",
+        choices=("suspended", "retired"),
+        required=True,
+    )
+    deactivate_experimental.add_argument("--reason", required=True)
+    deactivate_experimental.add_argument("--dry-run", action="store_true")
+    deactivate_experimental.set_defaults(
+        handler=command_deactivate_experimental,
+        label="deactivate-experimental",
+    )
+    recommend_live = commands.add_parser("recommend-live")
+    recommend_live.add_argument("--id", required=True)
+    recommend_live.add_argument("--version", required=True)
+    recommend_live.add_argument("--assessment", required=True)
+    recommend_live.add_argument("--dry-run", action="store_true")
+    recommend_live.set_defaults(
+        handler=command_recommend_live,
+        label="recommend-live",
+    )
+    record_validation = commands.add_parser("record-validation")
+    record_validation.add_argument("--id", required=True)
+    record_validation.add_argument("--version", required=True)
+    record_validation.add_argument("--validation", required=True)
+    record_validation.add_argument("--dry-run", action="store_true")
+    record_validation.set_defaults(
+        handler=command_record_validation,
+        label="record-validation",
+    )
+    return root
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    try:
+        args = parser().parse_args()
+        payload, code = args.handler(args)
+    except CliError as exc:
+        payload = wrap(
+            getattr(locals().get("args"), "label", "parse"),
+            status="error",
+            error={"code": exc.error_code, "message": exc.message, "details": {}},
+        )
+        code = exc.exit_code
+    except Exception:
+        payload = wrap(
+            getattr(locals().get("args"), "label", "unknown"),
+            status="error",
+            error={"code": "internal_error", "message": "Strategy Tool 發生未預期錯誤", "details": {}},
+        )
+        code = 6
+    print(json.dumps(json_safe(payload), ensure_ascii=False, separators=(",", ":")))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

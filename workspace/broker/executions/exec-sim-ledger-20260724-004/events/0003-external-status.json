@@ -1,0 +1,16 @@
+{
+  "broker_status": {
+    "cancel_quantity": 0,
+    "deal_quantity": 0,
+    "order_quantity": 1,
+    "status": "Submitted",
+    "status_code": "00"
+  },
+  "created_at": "2026-07-24T17:27:42.813061+08:00",
+  "event_type": "external-status",
+  "previous_event_sha256": "f71f0729712e726c5870cd166476833d5db1afa3b60d9e6fec24aa5adb9dfe22",
+  "request_sha256": "6207f93b7f7b3a9ce9f053dea8d395d22d3dbea432466cd96e4f09186e7294e5",
+  "schema_version": 1,
+  "sequence": 3,
+  "state": "submitted"
+}

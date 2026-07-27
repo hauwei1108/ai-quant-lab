@@ -1,0 +1,35 @@
+# Report CLI
+
+Report CLI 整理已存在的 Artifact，不自行補寫投資理由或績效。
+
+```text
+report daily --cycle <date>
+report audit --cycle <date>
+report decisions --status pending
+report agent-performance --from <date> --to <date>
+report validation --validation <validation_id> --cycle <YYYY-MM-DD>
+report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
+report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
+report risk-stress --stress <stress_id> --cycle <YYYY-MM-DD>
+report alert --incident <incident.yaml> --context <task-context.yaml>
+report alert-receipt --outbox <alert.json> --provider gmail_oauth_connector --message-id <opaque-id> [--thread-id <opaque-id>] --accepted-at <ISO-8601含時區>
+```
+
+輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
+
+全部契約命令均已實作：
+
+- `daily`：依 cycle 整理既有 Daily Report、Workflow Run 與 pending Decision，使用來源指紋產生不可覆寫摘要；不補寫投資理由。
+- `audit`：驗證 YAML／JSON、一般 Evidence、Market Agent 巢狀 Tool Evidence 的 SHA-256、Execution Event Hash Chain、Memory Index／Recall／Lesson來源與權限標記、活動任務 Selector／版本化 Context／`current-task` 鏡像一致性與 `.env` 禁令，輸出不可覆寫 JSON Audit。
+- `decisions`：只依 Decision Frontmatter 的實際 status 篩選，不推測是否已批准。
+- `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
+- `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。
+- `readiness`：驗證 Readiness 與其 Plan、Enriched Run、Validation 及家族試驗證據雜湊，整理帳戶權益、保證金、PSR／DSR、Portfolio 邊際結果、未通過閘門及下一步；不修改門檻或策略生命週期。
+- `live-readiness`：驗證版本化Paper Context、Protocol、Strategy State、六個Evidence Domain及全部SHA-256，確定性輸出`insufficient_evidence`、`continue_paper`或`recommend_first_live`。舊式未綁雜湊Evidence不能得到`recommend_first_live`；任何結果都不啟用Live、不入金、不改策略狀態。
+- `risk-stress`：驗證既有 Risk Stress Artifact 與 Backtest、Execution Profile、投資授權及市場資料證據雜湊，產生不可覆寫的繁體中文帳戶風險壓力報告；不重算、不調參、不批准交易。
+- `alert`：驗證異常事件、Context通知政策及來源證據雜湊，建立去識別化、冪等、不可覆寫的Email Outbox。Repository只保存`recipient_alias: fund_manager`，不得保存收件地址；Connector尚未核准或驗證時為`awaiting_approved_connector`，已核准且驗證後為`pending_connector_delivery`。本命令本身不外寄。
+- `alert-receipt`：只接受正式Outbox、已批准的`gmail_oauth_connector`及Connector成功回傳的非空識別碼，建立獨立不可變送達回執。Repository只保存Connector識別碼SHA-256，不保存原始識別碼、Email地址或OAuth資料；重複相同回執冪等，不同回執衝突時停止。
+
+`validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。
+
+Audit 從 2026-07-24T17:41:00+08:00 起強制阻斷新 Evidence 缺口。啟用前已存在且無法還原的歷史 Evidence 會明確列為 `legacy_pre_audit_integrity`，不會被標成已通過或靜默刪除；當前事件鏈或 Evidence 失敗仍以非零 Exit Code 停止 Workflow。

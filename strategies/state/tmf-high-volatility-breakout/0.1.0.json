@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tmf-high-volatility-breakout",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-07-27T12:08:17.678704+08:00",
+      "evidence": "cfc4dab8fab53fdeba4c15c3566641d27e010eb56fe308adbee4b2afc1dda27e"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-07-27T12:08:57.251584+08:00",
+      "evidence": "bt-22a3826a1e56accae6de"
+    }
+  ]
+}

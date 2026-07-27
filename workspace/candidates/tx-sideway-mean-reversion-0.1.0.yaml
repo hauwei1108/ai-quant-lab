@@ -1,0 +1,92 @@
+candidate_schema_version: 2
+strategy_id: tx-sideway-mean-reversion
+version: 0.1.0
+stage: idea
+created_at: 2026-07-23T23:44:00+08:00
+owner: Research Agent
+name: TX Sideway 均值回歸
+hypothesis: 台指期在方向不明確且波動為 Low 或 Normal 時，短期價格偏離二十日均值較可能反映暫時性失衡，偏離在十個交易日內回到均值的機率足以支付交易成本
+falsifiable_claim: 在事前固定的 Sideway Regime、進出場門檻、最長持有期間與成本下，雙向均值回歸策略必須跨多個歷史週期維持正報酬、足夠 Sharpe、可接受回撤及零禁止 Regime 曝險，且績效不能只來自單一方向
+market:
+  product: TX
+  session: day
+  frequency: daily
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility:
+        - Low
+        - Normal
+      allowed_positions:
+        - long
+        - short
+  prohibited:
+    direction:
+      - Bull
+      - Bear
+      - uncertain
+    volatility:
+      - High
+      - uncertain
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: next_period_close
+  minimum_live_market_agent_confidence: 0.70
+rules:
+  reference_mean: 二十日收盤價簡單移動平均
+  reference_deviation: 二十日收盤價樣本標準差
+  z_score: (close - reference_mean) / reference_deviation
+  signal_time: close
+  return_application: next_period
+  long_when: z_score <= -entry_z and no open position
+  short_when: z_score >= entry_z and no open position
+  exit_when:
+    - abs(z_score) <= exit_z
+    - holding_period >= max_holding_days
+    - abs(z_score) >= stop_z
+    - Regime 不再符合 Sideway × Low/Normal
+  flat_when: Regime 不適用、資料不足、標準差為零或退出條件成立
+  position_policy: 同時間最多一個方向，不反手；先平倉，下一期才可建立相反方向
+parameters:
+  lookback: 20
+  entry_z: 1.50
+  exit_z: 0.25
+  stop_z: 3.00
+  max_holding_days: 10
+parameter_space:
+  lookback:
+    - 15
+    - 20
+    - 30
+  entry_z:
+    - 1.25
+    - 1.50
+    - 2.00
+  exit_z:
+    - 0.00
+    - 0.25
+    - 0.50
+  stop_z:
+    - 2.50
+    - 3.00
+  max_holding_days:
+    - 5
+    - 10
+    - 15
+cost_assumptions:
+  cost_points_per_side: 2.0
+  description: 手續費、交易稅與滑價的合併研究假設，另以 4 點與 8 點做成本敏感度
+roll_assumption: 每日選擇該交易日成交量最大單一期貨契約，排除價差契約
+failure_conditions:
+  - 任一 Walk Forward 時間窗的總報酬、Sharpe 或最大回撤未達門檻
+  - 禁止或 uncertain Regime 出現非零曝險
+  - 任一時間窗的完整往返交易數不足
+  - 績效只來自多單或只來自空單
+  - 鄰近參數失效
+  - 高成本情境失效
+  - 平均持有期間或停損行為與假設不一致
+evidence: []

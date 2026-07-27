@@ -1,0 +1,26 @@
+fee_evidence_schema_version: 1
+evidence_id: sinopac-tmf-fee-日期
+created_at: 含時區時間
+broker: sinopac
+product: TMF
+currency: TWD
+status: pending_human_evidence|verified
+commission:
+  per_contract_per_side_twd: null
+  includes_exchange_and_clearing_fee: false
+tax:
+  rate: null
+  calculation_basis: futures_contract_notional
+conservative_runtime_ceiling:
+  total_cost_per_contract_per_side_twd: null
+  source: actual_statement_or_broker_contract
+source_evidence:
+  path: Repository內已遮蔽個資的費率契約或成交對帳路徑
+  sha256: 64字元SHA-256
+verified_by:
+  - Execution Agent
+  - Risk Tool
+human_confirmation:
+  required: true
+  status: pending
+live_effect: none_until_live_context_approved

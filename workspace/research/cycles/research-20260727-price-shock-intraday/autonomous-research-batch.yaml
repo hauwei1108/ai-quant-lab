@@ -1,0 +1,117 @@
+research_batch_schema_version: 2
+cycle_id: research-20260727-price-shock-intraday
+created_at: 2026-07-27T13:28:36+08:00
+owner: Research Agent
+status: completed_experimental_paper_qualified_not_scheduled
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+knowledge_cutoff: 2026-07-27T13:26:00+08:00
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json
+    sha256: c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e
+    source_count: 442
+  recalls:
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-8d68ad369672034510ab.json
+      sha256: 0f6e8799766cd420753d7b7af474a2589cf20aabe3e136e0884318391255e250
+      query: price-shock
+      result_count: 6
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-48ae3cea59276581c577.json
+      sha256: 0ebc21412989edf9d24ed34b958d2ffbbc6b7888b44ca18e2928ccaf9f7b8618
+      query: TMF handoff
+      result_count: 8
+    - path: workspace/memory/recalls/2026-07-27/memory-recall-9b6aa67d2ecdce7f2867.json
+      sha256: 5dd054228ce025db159f8e7d95ea21ec52e0a31af1c4a29ec0f5d4fabfec3096
+      query: prospective_required
+      result_count: 12
+  interpretation:
+    confirmed_facts:
+      - 新Engine已通過平台測試，但沒有策略或交易資格。
+      - 現有TMF Breakout為負；Confirmed Reversion沒有適用Regime；Bull Low Carry為負。
+      - 相同歷史已被研究團隊看過，必須標記prospective_required。
+    inference: 價格衝擊反轉是目前唯一同時具差異化機制、日線資料、EOD-flat與Signal Runtime的第二策略方向。
+    authority_effect: none
+market_data:
+  product: TMF
+  status_run_id: 3cebf082ccc04cc4b710d8aa55a3bc53
+  summary_run_id: 30c0064a60ee4a05b4a4c14008f0817f
+  indicators_run_id: 1f05d47deee244ac9b72b559d7ab3557
+  curve_history_run_id: de4be733ba664f6cb3084871433e441e
+  start: 2024-07-29
+  end: 2026-07-24
+  records: 13219
+  trading_days: 483
+  complete_curve_days: 483
+  latest_return1: -0.023146602568382635
+  latest_atr14: 1319.2142857142858
+  latest_volatility20: 0.39889136235755335
+  dataset:
+    path: workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2024-07-29_2026-07-24.jsonl
+    sha256: 82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d
+library_snapshot:
+  strategy_list_run_id: 112828f3618b43b3b83542aaa9ffab75
+  artifact: workspace/research/cycles/research-20260727-price-shock-intraday/library-snapshot.json
+  registered_versions: 16
+  current_tmf_experimental_paper: tmf-prior-day-carry-intraday-0.1.0
+  prior_result_access: full_library_seen
+idea_briefs:
+  - idea_id: tmf-sideway-normal-high-price-shock-reversal
+    family_id: index-prior-day-price-shock-intraday-reversal
+    strategy_role: regime_specialist
+    regime_coverage: Sideway × Normal/High
+    economic_mechanism: 盤整行情的大幅單日價格衝擊可能是暫時流動性失衡，次日日盤可能反向。
+    disposition: not_selected
+    reason: 既有375筆TMF評估觀察中Sideway確定波動Regime為0；再次建立無覆蓋Candidate不能有效驗證。
+  - idea_id: tmf-bull-normal-high-price-shock-reversal
+    family_id: index-prior-day-price-shock-intraday-reversal
+    strategy_role: regime_specialist
+    regime_coverage: Bull × Normal/High
+    hypothesis_fingerprint: 80ce046c65edb49224ef17006d4976c27da78d6614537051be67f260e35241ec
+    canonical_hypothesis: 在Bull × Normal/High行情中，TMF前一完整日盤明確near契約若同時出現相對過去126個合格觀察的前15%絕對日內報酬衝擊，且真實波幅不低於訊號日前20日ATR，該衝擊可能混合短期被迫減倉、停損與流動性需求；下一完整日盤採反向open-to-close並收盤歸零，扣除成本後應呈現雙向正向整體優勢。
+    economic_mechanism: 在已確認上升方向中，極端正負日內衝擊仍可能含被迫成交與短期流動性需求；次日反向用來測試超額衝擊而非長期趨勢。
+    novelty_vs_library: 訊號完全來自價格衝擊與真實波幅，不使用近次月期限結構；只與現行Carry共用明確契約與EOD-flat安全鏈。
+    prior_regime_coverage:
+      Bull_High: 135
+      Bull_Normal: 25
+    selected_for_formal_candidate: true
+formal_candidates:
+  - rank: 1
+    strategy_id: tmf-prior-day-price-shock-intraday-reversal
+    version: 0.1.0
+    engine_id: tx-prior-day-price-shock-intraday-reversal
+    hypothesis_fingerprint: 80ce046c65edb49224ef17006d4976c27da78d6614537051be67f260e35241ec
+    selected_before_new_backtest_result: true
+    selection_reason: 唯一同時具160筆事前Regime覆蓋、差異化經濟機制、一口TMF帳戶適配、EOD-flat及完整Signal Runtime的候選。
+governance:
+  ideas_considered: 2
+  formal_candidates_selected: 1
+  maximum_formal_candidates: 2
+  family_trial_number: 1
+  historical_data_role: exploratory_only
+  evaluation_use: prospective_required
+  selection_completed_before_new_backtests: true
+  paper_or_live_effect: none
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/price-shock-research-selection-20260727.yaml
+  status: completed
+  unresolved_items: 0
+outputs:
+  candidate: workspace/candidates/tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml
+  assessment_plan: workspace/research/cycles/research-20260727-price-shock-intraday/exploratory-assessment-plan.yaml
+  backtest_runs:
+    - workspace/backtests/runs/bt-f33c6d53a01c2dba0571.json
+    - workspace/backtests/runs/bt-61455dc1eeb47a362fb8.json
+    - workspace/backtests/runs/bt-17e4a1648957cdc6d089.json
+    - workspace/backtests/runs/bt-086a0342cd64dad5aa1d.json
+    - workspace/backtests/runs/bt-1feb56f2dd075c45aa79.json
+  validation_results:
+    - workspace/observations/tmf-prior-day-price-shock-intraday-reversal-0.1.0-exploratory.yaml
+  account_risk_stress:
+    - workspace/risk/stress/tmf-prior-day-price-shock-intraday-reversal-0.1.0-200k-mandate-2.0.1-stop-aware.json
+  qualification:
+    - workspace/validation/experimental-paper/tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml
+  lifecycle_state:
+    - strategies/state/tmf-prior-day-price-shock-intraday-reversal/0.1.0.json
+  tool_gap:
+    - workspace/tool-gaps/2026-07-27-multi-strategy-historical-overlap-cli.md

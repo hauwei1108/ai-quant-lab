@@ -1,0 +1,106 @@
+observation_schema_version: 1
+observation_id: tmf-multi-strategy-intraday-experimental-paper-v1
+created_at: 2026-07-27T14:06:00+08:00
+owner: Validation Agent_and_Portfolio Agent
+status: scheduled
+mode: paper
+real_capital: false
+live_effect: none
+first_full_trading_date: 2026-07-28
+transition_day:
+  date: 2026-07-27
+  action: 只結算、對帳與檢討既有單策略盤前Artifact，不補做新投資決策
+context:
+  path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  mirror:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+protocol:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v1.yaml
+  sha256: f252d2b57295bf4d695cf4cb678e232348d43e07bd88b6c48f5bfcc82a1c26f0
+strategies:
+  - id: tmf-prior-day-carry-intraday
+    version: 0.1.0
+    stage: experimental_paper
+    portfolio_eligible: true
+  - id: tmf-prior-day-price-shock-intraday-reversal
+    version: 0.1.0
+    stage: experimental_paper
+    portfolio_eligible: true
+portfolio_policy:
+  id: tmf-carry-price-shock-agreement-then-cash
+  only_one_nonflat: select_that_signal
+  both_same_direction: select_carry
+  opposite_direction: cash
+  both_flat_or_unverifiable: cash
+  ex_post_pnl_selection: forbidden
+  maximum_selected_strategies: 1
+  maximum_total_contracts: 1
+  maximum_total_planned_risk_twd: 4000
+historical_support:
+  artifact: workspace/validation/portfolio-comparisons/portfolio-comparison-b9db1c70e9986f992a17.json
+  sha256: f6251cb3db2cddc1f5b6d69ed973851481decb73b60758bd0c03536a947e70d2
+  decision: qualified_for_portfolio_agent_review
+  common_observations: 357
+  active_union_pnl_correlation: 0.19957248293666
+  overlap_ratio_of_active_union: 0.2328767123287671
+  opposite_direction_overlap_days_to_cash: 11
+  candidate_only_active_days: 13
+  primary_scenario:
+    total_pnl_twd: 48520
+    annualized_sharpe_zero_rate: 1.004881095091765
+    maximum_drawdown_twd: 22860
+    worst_daily_pnl_twd: -13270
+    maximum_daily_total_contracts: 1
+    maximum_margin_utilization: 0.15920696905977771
+automation_state:
+  pre_market:
+    id: ai-quant-lab
+    status: ACTIVE
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  state_gate:
+    id: ai-quant-lab-tmf-experimental-paper-2
+    status: ACTIVE
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  exposure_monitor:
+    id: ai-quant-lab-tmf-experimental-paper
+    status: PAUSED
+    activation_rule: submitted_order_or_open_paper_position_only
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  post_market:
+    id: tmf-carry
+    status: ACTIVE
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+verification:
+  portfolio_health:
+    status: ok
+    multi_strategy_alignment: true
+    tool_selects_strategy: false
+    tool_approves_risk: false
+    tool_executes_orders: false
+  tests:
+    count: 203
+    failed: 0
+  repository_audit:
+    path: reports/audit/2026-07-27/audit-bf3a60f1515b.json
+    sha256: fae1d1ab19fe9dfe589941b9f9e39de250df3f22b86c48b16e3063843fd05673
+    checks: 1133
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+  memory_audit:
+    index: workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json
+    sha256: c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e
+    checks_passed: 6
+    checks_total: 6
+pending_human_approval:
+  - first_live_activation
+  - actual_live_deposit
+not_pending_for_paper:
+  - per_strategy_human_approval
+  - increase_absolute_risk_limits
+

@@ -1,0 +1,37 @@
+research_batch_schema_version: 1
+cycle_id: research-YYYYMMDD
+created_at: "含時區時間"
+owner: Research Agent
+market: 台灣期貨
+product: TX
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+library_snapshot:
+  strategy_list_run_id: CLI Run ID
+  captured_at: "含時區時間"
+ideas:
+  - idea_id: idea-01
+    hypothesis_fingerprint: "64 字元 SHA-256"
+    family_id: tx-example-family
+    economic_mechanism: 可否證的經濟或行為機制
+    novelty_vs_library: 與既有策略及失敗原因的差異
+    engine_id: tx-directional-carry
+    data_reuse_risk: 已看過哪些結果，以及為何不能宣稱獨立 OOS
+    falsification_path: 如何失敗
+    selected_for_formal_candidate: false
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 僅依經濟機制、差異性、可否證性、資料與 Tool 可執行性
+    result_seen_before_selection: false
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/impact-scan-id.yaml
+  sha256: "64 字元 SHA-256"
+  updates_required: []
+  unresolved_items: 0
+outputs:
+  formal_candidates: []
+  backtest_runs: []
+  validation_results: []
+  tool_gaps: []

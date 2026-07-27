@@ -1,0 +1,47 @@
+{
+  "schema_version": "1",
+  "regime_id": "regime-tx-20260724-bull-high",
+  "created_at": "2026-07-24T20:12:30+08:00",
+  "as_of": "2026-07-24",
+  "product": "TX",
+  "session": "day",
+  "direction": "Bull",
+  "volatility": "High",
+  "confidence": 0.9,
+  "final_decider": "Market Agent",
+  "data_cutoff": "2026-07-24 日盤",
+  "regime_spec": {
+    "id": "tx-daily-two-dimensional",
+    "version": "1.0.0",
+    "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+    "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b"
+  },
+  "tool_evidence": {
+    "summary": {
+      "run_id": "25b4e5ca29684650a4b4d4f8b0fa5437",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-24-daily-research-market-summary.json",
+      "sha256": "45edb92a816cff416f6d4ec0d7fcad5b905dc4796513481f303ad2c87fbba18d"
+    },
+    "indicators": {
+      "run_id": "ca8da16d505149dc8c5b8b8793f75ea2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-24-daily-research-market-indicators.json",
+      "sha256": "e089182b646e53076fcdbd2293435f729b3886ccc64c90ced1a14f296eaa608f"
+    }
+  },
+  "rationale": {
+    "direction": "日盤收盤 43,905 高於 SMA120 39,163.775，且 60 日報酬 10.46% 高於 Bull 門檻 5%；兩項必要條件同時成立。",
+    "volatility": "20 日年化波動 39.87% 高於排除當日的 252 日 70% 分位 29.03%，符合 High。",
+    "confidence": "所有規格必要欄位完整且沒有分類衝突；信心反映日頻資料限制與高波動環境下的快速變化風險。"
+  },
+  "counter_evidence_and_risks": [
+    "單日高低差 859 點，高波動可能使 Regime 在下一個完整交易日快速改變。",
+    "本判斷只適用日頻完整日盤，不推論夜盤或盤中狀態。",
+    "臨時休市或資料修訂需重新驗證證據雜湊。"
+  ],
+  "reassessment_conditions": [
+    "取得下一個完整日盤資料",
+    "收盤與 SMA120、60 日報酬不再同時符合 Bull",
+    "20 日波動跌回 trailing 70% 分位以下",
+    "任何來源資料或雜湊不一致"
+  ]
+}

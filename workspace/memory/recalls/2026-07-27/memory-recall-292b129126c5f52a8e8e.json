@@ -1,0 +1,22 @@
+{
+  "as_of": "2026-07-27T13:26:00+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T13:26:46.208895+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-10d7664b777cc1badd24",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json",
+    "sha256": "c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf 價格衝擊 日內反轉 過度反應 第二策略 拒絕原因 資料重用 tool gap",
+  "recall_id": "memory-recall-292b129126c5f52a8e8e",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

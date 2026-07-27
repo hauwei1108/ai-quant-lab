@@ -1,0 +1,8 @@
+selection_schema_version: 1
+selected_at: 2026-07-26T00:15:20+08:00
+selected_by: AI Hedge Fund Manager
+mandate_id: taiwan-futures-agent-autonomy-mandate
+version: 2.0.1
+path: workspace/context/investment-mandate-2.0.1.yaml
+sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+status: active

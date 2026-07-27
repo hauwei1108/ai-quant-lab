@@ -1,0 +1,60 @@
+qualification_schema_version: 1
+qualification_id: exp-tmf-prior-day-price-shock-intraday-reversal-0.1.0-20260727
+created_at: 2026-07-27T13:37:00+08:00
+task_id: tmf-price-shock-experimental-paper-planning-2026-07-27
+decision: eligible_for_experimental_paper
+decision_owner: Validation Agent_and_Portfolio Agent
+strategy_id: tmf-prior-day-price-shock-intraday-reversal
+strategy_version: 0.1.0
+rationale: 歷史結果只作探索且不宣稱獨立OOS；但事前凍結的Backtest、完整性、成本與結構穩定、20萬元實際TMF帳戶風險、確定性Signal Runtime及既有Paper Broker安全鏈均已通過，因此依Mandate 2.0.1可用零真實資金Experimental Paper累積前瞻證據。
+gates:
+  successful_backtest: true
+  evidence_integrity: true
+  realistic_cost_resilience: true
+  actual_product_account_risk: true
+  deterministic_signal_runtime: true
+  paper_broker_and_reconciliation_available: true
+context:
+  artifact: workspace/context/tasks/tmf-price-shock-experimental-paper-planning-2026-07-27.yaml
+  sha256: 7ad61d2a617b6368397a4f9d221a194790ef9b2018bb2d60ab88eb6d18d29884
+mandate:
+  artifact: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+baseline_run:
+  artifact: workspace/backtests/runs/bt-f33c6d53a01c2dba0571.json
+  sha256: f0885c3650ae115de886709ce3c4f10aea218b7998c098913f87ef237989c223
+realistic_cost_run:
+  artifact: workspace/backtests/runs/bt-61455dc1eeb47a362fb8.json
+  sha256: e4f39b82ff07cc15aa6d7b712478e8a9948b3ef7e2762856eef023a1c4fb7c01
+account_risk_stress:
+  artifact: workspace/risk/stress/tmf-prior-day-price-shock-intraday-reversal-0.1.0-200k-mandate-2.0.1-stop-aware.json
+  sha256: 519403cf8235110021122ae5aa9bba09e5a3eb498df43c32ff430d07926fb098
+supporting_evidence:
+  deterministic_signal_runtime:
+    command: backtest signal
+    run_id: d899c7578ecd4be39a276854ed41562c
+    as_of: 2026-07-24
+    engine_id: tx-prior-day-price-shock-intraday-reversal
+    future_execution_prices_read: false
+    result: flat
+    rationale: 訊號日價格衝擊與TR／ATR均未達凍結門檻
+  paper_broker:
+    policy:
+      artifact: rules/paper-broker-policy-tmf-1.1.0.yaml
+      sha256: 033fb53e449288f8384e78413dea2425669a2284546478b1dbc305df7073752f
+    execution_profile:
+      artifact: rules/execution-profiles/tmf-direct-1.1.0.yaml
+      sha256: d29094e2b084d67f91cda80df2095e22f19c0ee1895688dff81f290b441500a7
+    capabilities:
+      local_paper_only: true
+      risk_authorization_required: true
+      protective_stop_enforced: true
+      end_of_day_flat_supported: true
+      immutable_event_chain: true
+      reconciliation_supported: true
+      production_accessed: false
+historical_data_role: exploratory_only
+paper_data_role: forward_operational_and_strategy_evidence
+live_effect: none
+real_capital: forbidden
+

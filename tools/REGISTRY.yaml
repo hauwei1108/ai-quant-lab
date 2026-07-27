@@ -1,0 +1,595 @@
+version: 1
+updated_at: 2026-07-25
+tools:
+  market:
+    contract: tools/market/CLI.md
+    status: implemented
+    implementation: external_verified_with_regime_term_structure_and_read_only_realtime_market_evidence
+    launcher: market.cmd
+    external_validation: passed_2026-07-23
+    history_start: 2010-01-04
+    regime_evidence:
+      spec: tx-daily-two-dimensional:1.0.0
+      direction_inputs:
+        - sma120
+        - return60
+      volatility_inputs:
+        - volatility20
+        - volatility20_p30_252
+        - volatility20_p70_252
+      current_day_excluded_from_reference: true
+      agent_final_decision: true
+    term_structure_evidence:
+      commands:
+        - curve
+        - curve-history
+      selection: adjacent_outright_contract_months
+      price_basis: day_settlement_then_close_night_close
+      external_validation: passed_2026-07-24
+      historical_complete_curve_days: 4056
+      historical_coverage_ratio: 1.0
+      tool_makes_strategy_decision: false
+    contract_calendar:
+      supported_products:
+        - TX
+        - TMF
+      product_spec: taifex-tx-monthly-contract:1.0.0
+      nominal_rule: third_wednesday
+      holiday_adjustment: next_business_day
+      historical_business_days: verified_market_day_session
+      future_unverified_is_warning: true
+      strategy_decision: false
+      platform_tests: 15_passed_2026-07-25
+    realtime_market_data:
+      commands:
+        - contracts
+        - quote
+      source: sinopac_shioaji
+      environment: production_market_data
+      account_queries: false
+      subscribe_trade: false
+      order_effect: none
+      explicit_expiry_contract_required: true
+      immutable_artifact: true
+      freshness_and_clock_gate: enforced
+      external_contract_list: verified_2026-07-25
+      external_fresh_quote: pending_next_open_session
+      platform_tests: 19_passed_2026-07-25
+    official_margin:
+      command: margin
+      source: taifex
+      immutable_artifact: true
+      external_validation: passed_2026-07-25
+      product: TMF
+      official_update_date: 2026-07-06
+      clearing_margin_twd: 23550
+      maintenance_margin_twd: 24400
+      initial_margin_twd: 31800
+      user_specific_fee_evidence: pending
+  strategy:
+    contract: tools/strategy/CLI.md
+    status: implemented
+    implementation: lifecycle_integrity_and_frozen_multi_engine_signal_runtime_verified
+    launcher: strategy.cmd
+    lifecycle: idea_to_backtested_to_agent_experimental_paper_to_live_eligible_recommendation
+    candidate_schema_version: 4
+    integrity_rejection_recording:
+      allowed_from_stage: idea
+      required_validation_short_circuit: integrity_failure
+      stage_after_recording: idea
+      portfolio_eligible: false
+      tests: 6_passed_2026-07-24
+    signal_runtime:
+      command: evaluate
+      supported_strategies:
+        - tx-directional-carry
+        - tmf-directional-carry
+        - tmf-prior-day-carry-intraday
+        - tx-prior-day-price-shock-intraday-reversal
+      research_requires_portfolio_eligibility: false
+      paper_requires_portfolio_eligibility: true
+      live_requires_live_stage: true
+      market_agent_regime_required_for_paper_or_live: true
+      portfolio_decision: false
+      risk_approval: false
+      execution_authorization: false
+      immutable_artifact: true
+      show_lifecycle_interpretation: historical_restriction_and_experimental_paper_authority_distinguished
+      tests: 20_passed_2026-07-27
+    experimental_paper:
+      activation_command: activate-experimental
+      deactivation_command: deactivate-experimental
+      fixed_forward_days_required: 0
+      fixed_round_trips_required: 0
+      qualification_hash_binding: required
+      live_effect: none
+      agent_autonomous_under_mandate_2: true
+    live_eligibility:
+      recommendation_command: recommend-live
+      deterministic_report_gate_required: true
+      all_evidence_hash_bound: required
+      first_live_human_approval_required: true
+      live_activation: false
+      capital_effect: none
+    autonomous_research:
+      candidate_schema_version: 4
+      maximum_ideas_per_cycle: 15
+      maximum_formal_candidates_per_cycle: 2
+      selection_before_new_results: required
+      hypothesis_fingerprint: required
+      registered_engine_id: required
+      repeated_history_independent_oos_claim: forbidden
+      workflow: workflows/research/autonomous-funnel.md
+  backtest:
+    contract: tools/backtest/CLI.md
+    status: implemented
+    implementation: regime_aware_carry_and_price_shock_intraday_engines_with_account_and_selection_bias_readiness_verified
+    launcher: backtest.cmd
+    supported_strategies:
+      - tx-trend-following
+      - tx-sideway-mean-reversion
+      - tx-sideway-confirmed-reversion
+      - tx-high-volatility-breakout
+      - tx-term-structure-carry
+      - tx-directional-carry
+      - tx-prior-day-carry-intraday
+      - tx-prior-day-price-shock-intraday-reversal
+    engine_version: 1.18.0
+    strategy_engine_routing:
+      schema_v4_independent_strategy_id: supported
+      registered_engine_id_required: true
+      engine_id_recorded_in_artifact: true
+    calendar_spread:
+      pair_selection: nearest_adjacent_outright_months
+      signal_price: day_settlement
+      reference_excludes_current_and_future: true
+      fixed_leg_ratio: one_to_one
+      cost_basis: per_leg_side
+      held_leg_missing_price_effect: integrity_failure
+      pair_change_cash_period: true
+      product_spec_hash_in_run_identity: true
+      expiry_calendar_uses_contract_last_appearance: false
+      expiry_safety_exit_priority: true
+      expiry_unsafe_reference_excluded: true
+      platform_tests: 40_passed_2026-07-24
+    directional_carry:
+      signal: adjacent_month_curve
+      pnl_contract: explicit_near_contract
+      held_contract_substitution_allowed: false
+      cost_basis: per_outright_side
+      expiry_safety: true
+      held_contract_missing_price_effect: integrity_failure
+      period_log_for_account_reconstruction: true
+      strategy_roles:
+        - return_seeking
+        - regime_specialist
+      regime_specialist_subset: supported
+      hedge_role: rejected
+      platform_tests: 52_passed_2026-07-25
+    prior_day_carry_intraday:
+      signal_cutoff: prior_complete_day_session
+      execution_window: next_complete_day_open_to_close
+      pnl_contract: explicit_signal_day_near_contract_open_close
+      end_of_day_position: zero
+      overnight_exposure: zero
+      missing_open_or_close_effect: integrity_failure
+      contract_substitution_allowed: false
+      platform_tests: 52_passed_2026-07-25
+    prior_day_price_shock_intraday_reversal:
+      signal: explicit_near_contract_close_divided_by_open_minus_one
+      shock_reference: prior_eligible_absolute_intraday_returns_only
+      true_range: explicit_near_high_low_and_previous_same_contract_close
+      atr_reference: prior_eligible_true_ranges_only
+      direction_mapping: positive_shock_short_negative_shock_long
+      execution_window: next_complete_day_open_to_close
+      pnl_contract: explicit_signal_day_near_contract_open_close
+      end_of_day_position: zero
+      overnight_exposure: zero
+      contract_change_effect: cash
+      expiry_unsafe_effect: cash
+      missing_execution_open_or_close_effect: integrity_failure
+      contract_substitution_allowed: false
+      platform_tests: 63_passed_2026-07-27
+    signal_preview:
+      command: signal
+      reads_future_return: false
+      portfolio_decision: false
+      official_calendar: taifex-futures-market-calendar:2026.1
+      emergency_closure_monitoring_required: true
+    paper_readiness:
+      command: readiness
+      cross_product_execution_profile: supported
+      strategy_lifecycle_effect: none
+      account_equity_and_margin_model: true
+      probabilistic_sharpe_ratio: true
+      deflated_sharpe_ratio: true
+      family_trial_inventory: true
+      heterogeneous_project_trial_disclosure: true
+      cash_only_portfolio_marginal_evaluation: true
+      aligned_multi_strategy_portfolio: implemented
+      immutable_artifact: true
+    portfolio_compare:
+      command: portfolio-compare
+      exact_common_execution_date_alignment: required
+      run_plan_and_state_hash_binding: required
+      common_market_regime_product_evidence: required
+      supported_policies:
+        - cash_on_overlap
+        - agreement_then_cash
+        - priority
+      ex_post_best_pnl_selection: forbidden
+      same_day_contract_mismatch: fail_closed
+      maximum_total_contracts: 1
+      account_equity_drawdown_margin_model: implemented
+      lifecycle_and_broker_effect: none
+      immutable_artifact: true
+      platform_tests: 63_passed_2026-07-27
+    account_risk_stress:
+      command: risk stress-backtest
+      protective_stop_model: conservative_gap_fill
+      daily_loss_gate: enforced
+      planned_loss_gate: enforced
+      lifecycle_effect: none
+      immutable_artifact: true
+    failed_run_evidence:
+      immutable_artifact: true
+      metrics_on_failure: false
+      validation_integrity_short_circuit: rejected
+    validation: policy_v2_verified
+    validation_policies:
+      - legacy-v1
+      - 2.0.0
+  portfolio:
+    contract: tools/portfolio/CLI.md
+    status: implemented
+    implementation: agent_decision_evidence_validation_cross_product_mapping_and_immutable_proposal_recording
+    launcher: portfolio.cmd
+    agent_final_decider: Portfolio Agent
+    tool_selects_strategy: false
+    tool_allocates_capital: false
+    market_regime_hash_binding: required
+    signal_hash_binding: required
+    cash_decision_supported: true
+    order_direction_signal_binding: required
+    risk_approval: false
+    execution_authorization: false
+    immutable_artifact: true
+    signal_execution_product_separation: supported
+    execution_profile_human_approval: required
+    protective_stop_for_opening: required
+    position_closing: supported
+    multi_strategy_alignment:
+      command: align
+      minimum_signals: 2
+      portfolio_agent_final_decision: true
+      opposing_signal_resolution: cash_or_one_selected_signal
+      context_risk_and_contract_limits: enforced
+      risk_proposals_created: 0
+      research_rehearsal_supported: true
+    platform_tests: 8_passed_2026-07-25
+  risk:
+    contract: tools/risk/CLI.md
+    status: implemented
+    implementation: broker_snapshot_simulation_capital_and_execution_authorization_verified
+    launcher: risk.cmd
+    policies:
+      - rules/risk-policy-1.1.0.yaml
+      - rules/risk-policy-1.2.0.yaml
+      - rules/risk-policy-1.3.0.yaml
+    external_validation: zero_available_margin_rejected_2026-07-24
+    simulation_capital:
+      status: externally_verified
+      simulation_only: true
+      test_only: true
+      broker_snapshot_replacement: false
+      immutable_output: true
+    execution_authorization:
+      modes:
+        - paper
+        - simulation
+      live: disabled
+      ttl_minutes: 1_to_15
+      evidence_hash_binding: required
+      immutable_output: true
+    timestamp_parsing:
+      iso_string: supported
+      timezone_aware_yaml_datetime: supported
+      timezone_naive: rejected
+      platform_tests: 15_passed_2026-07-24
+    monitoring:
+      command: monitor
+      status: implemented_with_layered_loss_drawdown_snapshot_freshness_margin_and_stop_gates
+      rejection_overridable: false
+      high_water_drawdown: enforced
+      layered_states:
+        - normal
+        - warning
+        - new_risk_blocked
+        - de_risk
+        - forced_pause
+        - major_anomaly
+      context_opening_price_type_binding: enforced_for_policy_1.3
+      platform_tests: 25_passed_2026-07-25
+    stress_backtest:
+      command: stress-backtest
+      cross_product_execution_profile: supported
+      protective_stop_and_gap_model: conservative
+      overnight_buffer_multiplier: 1.25
+      drawdown_de_risk_gate: enforced
+      same_day_intraday_stop_model: engine_agnostic_zero_overnight_verified
+      supported_intraday_engines:
+        - tx-prior-day-carry-intraday
+        - tx-prior-day-price-shock-intraday-reversal
+      mandate_2_0_1_layered_limits: enforced
+      platform_tests: 26_passed_2026-07-27
+  broker:
+    contract: tools/broker/CLI.md
+    status: implemented_read_only_and_simulation_test
+    implementation: production_read_only_reconciliation_safety_control_and_simulation_test_verified
+    launcher: broker.cmd
+    implemented_commands:
+      - health
+      - capabilities
+      - accounts
+      - balance
+      - positions
+      - snapshot
+      - orders
+      - reconcile
+      - kill-switch
+      - execution-submit
+      - execution-status
+      - execution-cancel
+      - execution-reconcile
+      - simulation-capabilities
+      - simulation-snapshot
+      - simulation-instrument
+      - simulation-test-futures-order
+      - paper-settle
+      - paper-monitor-stops
+      - paper-risk-exit
+      - paper-close-eod
+      - paper-snapshot
+    external_validation: production_readonly_orders_and_reconciliation_verified_2026-07-24
+    simulation_test:
+      environment_hardcoded: true
+      production_accessed: false
+      contract: TXFR1
+      quantity: 1
+      result: Submitted
+      status_code: "00"
+    production_read_only:
+      login: passed
+      futures_account_count: 1
+      signed: true
+      account_identifiers_redacted: true
+      margin_query: passed
+      positions_query: passed
+      position_count: 0
+      risk_snapshot_command: implemented_and_external_verified
+      risk_snapshot_format: json
+      risk_snapshot_overwrite: forbidden
+      orders_query: passed
+      order_count: 0
+      active_order_count: 0
+      reconciliation: matched
+      reconciliation_overwrite: forbidden
+      identifiers_redacted: true
+    safety_control:
+      kill_switch: active
+      persisted: true
+      fail_closed_when_missing: true
+      deactivation_command: not_implemented
+    authorized_execution:
+      modes:
+        - paper
+        - simulation
+      live: disabled
+      exact_order_binding: required
+      client_order_id_idempotency: enforced
+      event_hash_chain: verified
+      paper_lifecycle: submit_status_cancel_reconcile_verified
+      paper_broker:
+        policies:
+          - taiwan-futures-paper-broker:1.0.0
+          - taiwan-futures-paper-broker-tmf:1.1.0
+        settlement_command: paper-settle
+        snapshot_command: paper-snapshot
+        protective_stop_monitor_command: paper-monitor-stops
+        rejected_risk_exit_command: paper-risk-exit
+        mandatory_end_of_day_flat_command: paper-close-eod
+        stop_monitor_precedence_enforced: true
+        full_day_market_evidence_hash_binding: required
+        realtime_quote_marking: implemented
+        realtime_limit_resting_until_touched: implemented
+        rejected_risk_exit_only_reduces_position: enforced
+        partial_fill: unsupported_fail_closed
+        production_accessed: false
+        risk_monitor_compatible_snapshot: true
+      simulation_sdk_isolation: tested_offline
+      simulation_snapshot: externally_verified
+      simulation_instrument: externally_verified
+      simulation_external_status_refresh: implemented_offline_verified
+      simulation_external_reconcile: implemented_offline_verified
+      simulation_external_lifecycle: submit_status_cancel_reconcile_verified_2026-07-24
+      simulation_external_result:
+        contract: TXFR1
+        quantity: 1
+        submit_status: Submitted
+        cancel_status: Cancelled
+        deal_quantity: 0
+        external_reconciliation: matched
+        production_accessed: false
+      platform_tests: 43_passed_2026-07-25
+    trading_commands: not_implemented
+  memory:
+    contract: tools/memory/CLI.md
+    status: implemented
+    implementation: time_safe_hash_bound_organizational_memory_index_recall_and_proposed_lessons
+    launcher: memory.cmd
+    implemented_commands:
+      - health
+      - index
+      - recall
+      - propose
+      - audit
+    source_of_truth: immutable_repository_artifacts
+    index:
+      knowledge_cutoff_timezone_required: true
+      unknown_time_excluded: true
+      future_knowledge_excluded: true
+      source_sha256_required: true
+      self_reference_forbidden: true
+      immutable_output: true
+    recall:
+      source_hash_reverified: true
+      query_artifact_recorded: true
+      investment_decision: false
+      risk_approval: false
+      execution_authorization: false
+      broker_effect: none
+    proposed_lessons:
+      status: proposed_only
+      facts_inferences_recommendations_separated: true
+      authority_effect_forbidden: true
+      automatic_policy_or_strategy_update: false
+      secret_and_personal_identifier_storage: forbidden
+    model_route:
+      routine: gpt-5.6-terra/high
+      major_conflict_escalation: governance_review_agent_gpt-5.6-sol/high
+    platform_tests: 6_passed_2026-07-25
+  report:
+    contract: tools/report/CLI.md
+    status: implemented
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_decisions_agent_activity_validation_readiness_and_live_readiness_verified
+    launcher: report.cmd
+    implemented_commands:
+      - health
+      - daily
+      - audit
+      - decisions
+      - agent-performance
+      - validation
+      - readiness
+      - live-readiness
+      - risk-stress
+      - alert
+      - alert-receipt
+    failed_validation_reporting:
+      integrity_short_circuit: true
+      invents_performance: false
+      tests: 8_passed_2026-07-24
+    readiness_reporting:
+      verifies_all_evidence_hashes: true
+      changes_lifecycle: false
+      structured_gate_values: supported
+    live_readiness:
+      command: live-readiness
+      deterministic_decisions:
+        - insufficient_evidence
+        - continue_paper
+        - recommend_first_live
+      all_evidence_sha256_required_for_live_recommendation: true
+      strategy_state_snapshot: immutable
+      live_activation: false
+      tests: 16_passed_2026-07-25
+    risk_stress_reporting:
+      verifies_all_evidence_hashes: true
+      changes_lifecycle: false
+      tests: 11_passed_2026-07-25
+    anomaly_notification:
+      command: alert
+      channel: email
+      recipient_storage: alias_only
+      email_address_in_repository: forbidden
+      idempotent_outbox: true
+      external_delivery_without_approved_connector: false
+      delivery_status_without_connector: awaiting_approved_connector
+      delivery_status_with_verified_connector: pending_connector_delivery
+      gmail_plugin_installation: completed
+      gmail_oauth: connected_and_verified
+      external_delivery_receipt: implemented_hash_only_immutable
+      normal_activity_email: false
+      tests: 13_passed_2026-07-26
+    audit:
+      evidence_sha256: enforced
+      nested_market_agent_tool_evidence_sha256: enforced
+      execution_event_hash_chain: enforced
+      memory_index_recall_lesson_integrity: enforced
+      notification_delivery_receipt_integrity: enforced
+      active_task_selector_context_mirror_integrity: enforced
+      yaml_json_parse: enforced
+      env_file_prohibition: enforced
+      legacy_gap_disclosure: enforced
+      tests: 11_passed_2026-07-25
+automations:
+  tmf_experimental_paper_pre_market:
+    id: ai-quant-lab
+    status: active
+    schedule: 台北時間週一至週五08:15
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    context_version: 1.3.0
+    protocol_version: 5.0.0
+    memory_recall: enabled_time_cutoff_hash_bound
+    gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+  tmf_experimental_paper_intraday_state_gate:
+    id: ai-quant-lab-tmf-experimental-paper-2
+    status: active
+    schedule: 台北時間週一至週五08:45與13:45
+    schedule_rule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,13;BYMINUTE=45
+    role: 零曝險開盤與收盤核對，並依submitted委託或開放部位控制曝險監控
+    no_exposure_external_login: false
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    protocol_version: 6.0.0
+    automation_config_sha256: d3dce1df3b7c21c66a4392ca6fbd1412d37946266919f5033ec4b1602a02adf2
+    next_runtime_validation: 2026-07-27T13:45:00+08:00
+    gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+  tmf_experimental_paper_intraday_exposure_monitor:
+    id: ai-quant-lab-tmf-experimental-paper
+    status: paused_no_exposure
+    activation_condition: submitted_order_or_open_paper_position
+    pause_condition: verified_zero_submitted_orders_and_zero_open_positions
+    exposure_wake_interval_minutes: 5
+    schedule_rule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,9,10,11,12,13;BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55
+    external_market_window: 台北時間有交易工作日08:45–13:45
+    no_exposure_external_login: false
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    protocol_version: 6.0.0
+    automation_config_sha256: 16f4c744581e1373274d801b3f41bf74d823a38f3e11105b1f912661c03e1737
+    schedule_runtime_verified_at: 2026-07-27T09:11:13+08:00
+    first_open_session_verification: no_exposure_verified_2026-07-27
+    schedule_incident: hourly_rrule_resolved_to_1600_repaired_with_weekly_multi_timepoint_rule
+    state_driven_transition_verified_at: 2026-07-27T09:54:45+08:00
+    state_driven_runtime_status: paused_with_next_run_at_null
+    gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+  tmf_experimental_paper_post_market:
+    id: tmf-carry
+    status: active
+    schedule: 台北時間週一至週五18:45
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    deterministic_live_readiness: enabled
+    memory_cycle: enabled_after_reconciliation_and_review
+    gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+  autonomous_nightly_research:
+    id: ai-quant-lab-2
+    status: active
+    schedule: 台北時間週一至週五20:30
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    memory_recall: enabled_before_idea_selection
+verification:
+  completed_at: 2026-07-27T13:32:00+08:00
+  automated_tests_passed: 197
+  yaml_files_parsed: 376
+  json_files_parsed: 273
+  automation_contracts_verified: 4
+  repository_audit:
+    checks: 1084
+    new_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-dbca95e6dadb.json
+    sha256: 42b3a2942ef948b2cc96d6b1f13b4f9300aad247c78362558e6d53dc28669d48

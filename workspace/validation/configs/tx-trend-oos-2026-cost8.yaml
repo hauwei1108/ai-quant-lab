@@ -1,0 +1,12 @@
+run_name: tx-trend-oos-2026-cost8
+session: day
+start_date: 2025-01-02
+end_date: 2026-07-23
+evaluation_start_date: 2026-01-01
+evaluation_end_date: 2026-07-23
+fast_window: 20
+slow_window: 60
+comparison_warmup: 90
+cost_points_per_side: 8.0
+point_value_twd: 200
+annualization_periods: 252

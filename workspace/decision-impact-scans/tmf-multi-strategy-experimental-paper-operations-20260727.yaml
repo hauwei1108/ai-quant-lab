@@ -1,0 +1,41 @@
+impact_scan_schema_version: 1
+decision_id: tmf-multi-strategy-experimental-paper-operations-20260727
+scanned_at: 2026-07-27T13:58:02+08:00
+owner: Validation Agent_and_Portfolio Agent
+trigger: 新決定
+decision_summary: 從下一完整交易週期起，讓Carry與Price Shock Reversal共同進入TMF Experimental Paper日常選擇，採agreement_then_cash且全帳戶最多一口。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  - 更新workspace/context/active-task.yaml與current-task.yaml鏡像及SHA-256
+  - 建立雙策略Experimental Paper Protocol與營運Observation／Report／Handoff
+  - 更新盤前、盤中狀態閘門、五分鐘曝險監控與盤後四個Automation Prompt
+  - 驗證portfolio align、portfolio record、Risk與Broker既有契約可支援同商品多策略擇一且總口數為一
+  - 執行完整測試、Repository Audit、Memory Audit與第二次決策影響掃描
+no_update_rationale: Investment Mandate 2.0.1已允許通過重疊與風險驗證後使用多策略；絕對風險上限、Agent權限、策略版本、策略狀態、Broker Policy、通知與Live Gate不變。
+immutable_artifacts_to_supersede:
+  - workspace/context/experimental-paper-tmf-intraday-1.3.0.yaml
+  - workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 6
+impact_scan_status: in_progress
+

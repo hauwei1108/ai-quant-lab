@@ -1,0 +1,58 @@
+{
+  "validation_id": "val-d2851724c33340fa1a29",
+  "created_at": "2026-07-24T18:19:10.315538+08:00",
+  "strategy_id": "tx-term-structure-carry",
+  "strategy_version": "0.1.0",
+  "validation_policy": {
+    "id": "strategy-validation-policy",
+    "version": "2.0.0",
+    "strategy_role": "return_seeking"
+  },
+  "decision": "rejected",
+  "checks": [
+    {
+      "rule": "backtest_integrity_failure",
+      "gate": "integrity",
+      "failure_effect": "rejected",
+      "actual": {
+        "code": "held_leg_price_missing",
+        "details": {
+          "available_settlement_contracts": [
+            "201203",
+            "201206",
+            "201209",
+            "201212"
+          ],
+          "missing_legs": [
+            "near"
+          ],
+          "near_contract": "201202",
+          "next_contract": "201203",
+          "valuation_date": "2012-02-15"
+        },
+        "message": "持有的 Calendar Spread 任一腿缺少有效結算價"
+      },
+      "limit": "no_integrity_failure",
+      "passed": false
+    }
+  ],
+  "evidence": [
+    {
+      "type": "validation_plan",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\plans\\tx-term-structure-carry-0.1.0.yaml",
+      "sha256": "238b9d162b0eaa1f041f05a2b303c3c03c22fcf786ddc3d72740cf6b6be56f41"
+    },
+    {
+      "type": "failed_baseline_run",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\backtests\\runs\\bt-86d88d6c275719372f3e.json",
+      "sha256": "144c3da9c909d610f60a0b37461fe203cc57c4404b0316890518722be3ccfa96"
+    }
+  ],
+  "short_circuit_reason": "integrity_failure",
+  "unexecuted_evidence_groups": [
+    "walk_forward",
+    "parameter_stability",
+    "cost_stress"
+  ],
+  "lifecycle_effect": "none"
+}

@@ -1,0 +1,57 @@
+observation_schema_version: 1
+observation_id: shadow-tx-directional-carry-0.1.0-20260724
+strategy_id: tx-directional-carry
+version: 0.1.0
+status: waiting_for_new_data
+observation_type: prospective_research_shadow
+owner: Backtest Agent
+created_at: 2026-07-24
+prospective_start: 2026-07-24
+current_market_data_end: 2026-07-24
+latest_observation_run: workspace/observations/runs/2026-07-24.md
+automation:
+  id: tx-directional-carry-shadow
+  status: active
+  schedule: 台北時間每週一至週五 18:30
+frozen_strategy:
+  path: strategies/library/tx-directional-carry/0.1.0.yaml
+  sha256: 9fadb9993057dba80e6e1f714b890e25db583ac769080cd4cf994685992d2760
+fixed_config:
+  path: workspace/observations/configs/tx-directional-carry-0.1.0-forward.yaml
+  sha256: 9dbf68f237ee3abd261adce56595746bdd58db4d1ed892357a276bf80b7e638f
+prospective_evaluation_protocol:
+  path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v6.yaml
+  sha256: 9b010189402b2ad38999dcc972e9fd09ffb420b2d30d54c205223ef55bf126d2
+  previous_protocol:
+    path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v5.yaml
+    sha256: 82a6ea0dbcba8c5ce5145fc4f25814121dff0dbac27e73ef306abe683f8fc068
+source_validation:
+  id: val-5fbf79ccf40bae0a490d
+  decision: validated_candidate
+  path: workspace/validation/results/val-5fbf79ccf40bae0a490d.json
+  sha256: 4f26dd2bf131ea9bbf1218e30965d3422061b91333081033fd835eb9ac178f15
+source_readiness:
+  id: ready-dfe3cb4407ee8e6cdd27
+  decision: needs_prospective_evidence
+  path: workspace/validation/readiness/ready-dfe3cb4407ee8e6cdd27.json
+  sha256: 999457ccb4e7a6e42edf9e8678a116b91a3e06d3c973e3aeafbb51ee817e0198
+  failed_gate: minimum_deflated_sharpe_ratio
+  observed_dsr: 0.8716736849455875
+  required_dsr: 0.95
+restrictions:
+  trading: forbidden
+  paper_trading: forbidden
+  risk_tool: forbidden
+  broker_tool: forbidden
+  parameter_change: forbidden
+  overwrite_prior_validation: forbidden
+revalidation_trigger:
+  minimum_complete_sessions: 252
+  minimum_round_trips: 10
+  require_zero_forbidden_or_uncertain_regime_exposure: true
+  action_when_met: request_human_approval_for_new_validation_cycle
+interpretation:
+  - 本觀察只累積策略凍結日後的獨立前瞻研究證據，不代表 Paper Trading。
+  - DSR 低於事前門檻，不得降低門檻、重選參數或用相同歷史資料重試。
+  - 達到觀察門檻只會產生是否建立新 Validation Cycle 的人類決策，不會自動升級策略。
+  - 前瞻完成條件、成功門檻、PSR、成本壓力與提前停止規則已在第一個新完整交易日前凍結。

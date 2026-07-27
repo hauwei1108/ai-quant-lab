@@ -1,0 +1,86 @@
+protocol_schema_version: 4
+protocol_id: tmf-multi-strategy-intraday-experimental-paper
+version: 2.0.0
+created_at: 2026-07-27T14:11:00+08:00
+owner: Validation Agent_and_Portfolio Agent
+status: active
+supersedes:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v1.yaml
+  sha256: f252d2b57295bf4d695cf4cb678e232348d43e07bd88b6c48f5bfcc82a1c26f0
+  reason: 保留傳播中Decision與Memory Index的不變性，改由新的最終批准Decision建立治理固定點；投資與風險規則不變
+base_protocol:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v1.yaml
+  sha256: f252d2b57295bf4d695cf4cb678e232348d43e07bd88b6c48f5bfcc82a1c26f0
+  all_investment_risk_execution_monitoring_notification_and_failure_rules_inherited: true
+authority:
+  mandate:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  final_decision:
+    path: workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-activation.md
+    decision_id: tmf-multi-strategy-experimental-paper-activation-20260727
+    status_required_before_new_risk: approved
+    impact_scan_status_required_before_new_risk: completed
+    unresolved_items_required_before_new_risk: 0
+paper_start: 2026-07-28
+transition_day:
+  date: 2026-07-27
+  new_risk: forbidden
+  action: 只結算、對帳與檢討1.3.0 Context既有Artifact
+strategies:
+  - id: tmf-prior-day-carry-intraday
+    version: 0.1.0
+    stage: experimental_paper
+    qualification_sha256: b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9
+  - id: tmf-prior-day-price-shock-intraday-reversal
+    version: 0.1.0
+    stage: experimental_paper
+    qualification_sha256: 44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b
+portfolio_selection:
+  policy_id: tmf-carry-price-shock-agreement-then-cash
+  only_one_nonflat_eligible_signal: select_that_signal
+  both_nonflat_same_direction: select_tmf_prior_day_carry_intraday
+  both_nonflat_opposite_direction: cash
+  both_flat_or_unverifiable: cash
+  ex_post_pnl_selection: forbidden
+  maximum_selected_strategies: 1
+  maximum_total_contracts: 1
+  maximum_total_planned_risk_twd: 4000
+  alignment_cli: portfolio align --purpose paper_planning
+historical_comparison:
+  path: workspace/validation/portfolio-comparisons/portfolio-comparison-b9db1c70e9986f992a17.json
+  sha256: f6251cb3db2cddc1f5b6d69ed973851481decb73b60758bd0c03536a947e70d2
+  data_role: exploratory_only
+execution:
+  profile:
+    path: rules/execution-profiles/tmf-direct-1.1.0.yaml
+    sha256: d29094e2b084d67f91cda80df2095e22f19c0ee1895688dff81f290b441500a7
+  price_type: LMT
+  time_in_force: ROD
+  explicit_signal_contract_required: true
+  protective_stop_required: true
+  end_of_day_flat_required: true
+  production_accessed: false
+  real_order_sent: false
+intraday_monitoring:
+  state_driven: true
+  no_exposure_gate_times:
+    - "08:45"
+    - "13:45"
+  exposure_monitoring_interval_minutes: 5
+  exposure_states:
+    - submitted_order
+    - open_paper_position
+  no_exposure_repeated_polling: forbidden
+automations:
+  pre_market_id: ai-quant-lab
+  state_gate_id: ai-quant-lab-tmf-experimental-paper-2
+  exposure_monitor_id: ai-quant-lab-tmf-experimental-paper
+  post_market_id: tmf-carry
+  update_method: Codex Automation Tool only
+live_effect: none
+real_capital: false
+first_live_and_actual_deposit_require_human_approval: true

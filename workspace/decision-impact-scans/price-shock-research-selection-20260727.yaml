@@ -1,0 +1,51 @@
+impact_scan_schema_version: 1
+decision_id: tmf-price-shock-intraday-reversal-research-selection-20260727
+scanned_at: 2026-07-27T13:28:36+08:00
+owner: Governance Review Agent
+trigger: 新決定
+decision_summary: 事前選定TMF Bull Normal與High價格衝擊日內反轉Candidate進入受治理探索
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立含Memory截止、Recall、Library Snapshot、Idea去重及事前選擇的Research Cycle
+  - 建立並以Strategy CLI登錄Schema v4 Candidate
+  - 在任何新回測前凍結Baseline、成本及三個單因子鄰域Config
+  - 建立事前探索評估Plan與停止條件
+  - 由Backtest Agent只依Plan建立不可變Run；由Validation Agent依既定門檻判定
+  - 建立Agent Handoff、Run、Observation與研究報告
+  - 重算雜湊、執行Tool測試、Memory／Repository Audit及第二次影響掃描
+no_update_rationale: 現行Carry Experimental Paper、活動Selector、Context、Protocol、Automation、Risk、Broker、通知、資金及Live權限均不變。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - Backtest CLI 58 passed
+    - Strategy CLI 20 passed
+    - Risk CLI 26 passed
+  audit:
+    repository:
+      artifact: reports/audit/2026-07-27/audit-9ca1456d9664.json
+      sha256: 935f4675dcb52b4e13555549ff220181fcb9e032fc5112561a1a941f257c23a3
+      blocking_failures: 0
+    memory:
+      index: workspace/memory/indexes/2026-07-27/memory-index-10d7664b777cc1badd24.json
+      sha256: c564b952b0e302a8908cc7ebf5b70e79245ad1fb6f778c958b3b58d4aab5789e
+      failures: 0
+  hashes_recalculated:
+    - Candidate、Library、Lifecycle、Config、Backtest與Risk Stress已綁定SHA-256
+rescan:
+  completed_at: 2026-07-27T13:38:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

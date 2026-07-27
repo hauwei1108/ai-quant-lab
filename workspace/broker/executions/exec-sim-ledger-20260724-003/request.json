@@ -1,0 +1,23 @@
+{
+  "authorization_id": "exec-auth-0cf27b7a1a5f8c34e9ce",
+  "authorization_path": "C:\\repos\\AI Quant Lab\\workspace\\execution\\authorizations\\2026-07-24-simulation-ledger-retry3.json",
+  "authorization_sha256": "784b1ff6f5e81a07a8fae8b2422f6d35eb2ad0325ea4d6e04383f8ca6bc64e03",
+  "client_order_id": "exec-sim-ledger-20260724-003",
+  "created_at": "2026-07-24T17:25:49.658592+08:00",
+  "custom_field": "2BBD03",
+  "mode": "simulation",
+  "order": {
+    "action": "Buy",
+    "contract": "TXFR1",
+    "estimated_margin": 300000,
+    "position_effect": "Open",
+    "price": 39433,
+    "price_type": "LMT",
+    "product": "TX",
+    "quantity": 1,
+    "time_in_force": "ROD"
+  },
+  "production_accessed": false,
+  "schema_version": 1,
+  "task_id": "simulation-ledger-execution-retry3-2026-07-24"
+}

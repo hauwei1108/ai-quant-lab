@@ -1,0 +1,14 @@
+session: day
+start_date: 2010-01-01
+end_date: 2026-07-23
+evaluation_start_date: 2011-01-01
+evaluation_end_date: 2026-07-23
+lookback: 15
+entry_z: 1.50
+exit_z: 0.25
+stop_z: 3.00
+max_holding_days: 10
+comparison_warmup: 15
+cost_points_per_side: 2
+point_value_twd: 200
+annualization_periods: 252

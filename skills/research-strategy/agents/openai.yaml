@@ -1,0 +1,4 @@
+interface:
+  display_name: "研究角色化策略"
+  short_description: "建立包含策略角色、Regime 與失效條件的可否證策略 Idea"
+  default_prompt: "Use $research-strategy to 提出已指定策略角色與 Regime 條件的新策略 Idea。"

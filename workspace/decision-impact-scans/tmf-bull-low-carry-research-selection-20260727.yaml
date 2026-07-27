@@ -1,0 +1,74 @@
+impact_scan_schema_version: 1
+decision_id: tmf-bull-low-carry-research-selection-20260727
+scanned_at: 2026-07-27T12:44:19+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 事前選定Bull Low專用的TMF前一日Carry日內候選進入受治理探索
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立具有Memory截止點、去重與事前選擇的研究週期
+  - 建立並登錄Schema v4 Candidate
+  - 凍結Baseline、參數鄰域、現實成本與極端成本Config
+  - 使用Backtest CLI建立探索證據
+  - 由Validation Agent依事前Plan判定探索可行性
+  - 建立Agent交接、Run與Observation
+  - 重新計算雜湊、執行測試、Audit及第二次影響掃描
+no_update_rationale: 不修改活動Paper Selector、Context、Protocol、Automation、Risk、Broker、資金或Live權限
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-25-prior-day-price-shock-intraday-reversal-engine.md
+    status: identified_not_approved_for_platform_work
+    effect: 現有Engine候選失敗後，成為差異化第二策略的Goal阻塞。
+verification:
+  tests:
+    - command: python -m unittest tools/backtest/tests/test_backtest_cli.py tools/broker/tests/test_broker_cli.py tools/market/tests/test_market_cli.py tools/memory/tests/test_memory_cli.py tools/portfolio/tests/test_portfolio_cli.py tools/report/tests/test_report_cli.py tools/risk/tests/test_risk_cli.py tools/strategy/tests/test_strategy_cli.py
+      result: 189 passed
+  audit:
+    memory:
+      run_id: 6c932c1a2d734b2790f596dc88c47901
+      result: 6/6 passed
+    report:
+      run_id: 7b3346329cb74ab2a6fb03169e35a9d6
+      result: 1084 checks, 0 blocking failures, 4 legacy nonblocking gaps
+      artifact: reports/audit/2026-07-27/audit-dbca95e6dadb.json
+      sha256: 42b3a2942ef948b2cc96d6b1f13b4f9300aad247c78362558e6d53dc28669d48
+    daily_report:
+      run_id: 2e019e1546ca42a18df807dbee20084e
+      artifact: reports/daily/2026-07-27/daily-summary-63038780407c.md
+      sha256: 0dd7bf6564951c7a610e36a63357c6998776efc603f13e67f55c5d93529d368a
+  hashes_recalculated:
+    - path: workspace/research/cycles/research-20260727-tmf-bull-low-carry/autonomous-research-batch.yaml
+      sha256: 7786c7fd49a1c59388ceba01f4d03cee5cc122d0ca3d143075b5c38fcab3a71d
+    - path: workspace/research/cycles/research-20260727-tmf-bull-low-carry/exploratory-assessment-plan.yaml
+      sha256: eb73f237cd30d272911f12b4255d12b1470a2009c3b6450a3416a9b515950945
+    - path: workspace/research/cycles/research-20260727-tmf-bull-low-carry/run-record.yaml
+      sha256: 5d2ab516b1a6bafea00e1fe4bda3b0d3a522bd741d6c2e250d5a4e793c120faf
+    - path: workspace/runs/2026-07-27-tmf-bull-low-carry-research.yaml
+      sha256: 606c5b26e29606d32a24728456fb2ccee2216d3d26b6495d282782287d7e1476
+    - path: workspace/observations/tmf-bull-low-prior-day-carry-intraday-0.1.0-exploratory.yaml
+      sha256: 20736500006f030f558bef8e54fcebc245574d58efbcc81102f8910770eb236e
+    - path: workspace/handoffs/2026-07-27-backtest-to-validation-tmf-bull-low-carry.md
+      sha256: c9dc447ca68b101b87c3bb0d6c142d2ac0795b0cb4f8e0d3e31d38cc3149533d
+    - path: workspace/handoffs/2026-07-27-validation-to-manager-second-strategy-engine-blocker.md
+      sha256: 4f68ea8b4e51add85343bb4f93c2f1375a30067a648a2260c0405452d8a1c237
+    - path: workspace/decisions/2026-07-27-price-shock-engine-development-approval.md
+      sha256: 1cbc9f7366c1604a51e129d5fa987e94a38803ce1ac031ac3122497235a794cb
+    - path: workspace/decision-impact-scans/price-shock-engine-development-request-20260727.yaml
+      sha256: e3ccd9b2db84e326a2457d2bdd7f4804e73c62741cf1f4af8b35eac390af4e8c
+rescan:
+  completed_at: 2026-07-27T12:47:50+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

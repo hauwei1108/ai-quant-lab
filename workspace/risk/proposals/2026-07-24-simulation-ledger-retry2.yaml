@@ -1,0 +1,20 @@
+proposal_id: simulation-ledger-retry2-20260724
+task_id: simulation-ledger-execution-retry2-2026-07-24
+mode: simulation
+test_only: true
+strategy:
+  strategy_id: execution-integration-fixture
+  version: 0.0.0
+  lifecycle_status: validated_candidate
+order:
+  product: TX
+  contract: TXFR1
+  action: Buy
+  position_effect: Open
+  quantity: 1
+  price_type: LMT
+  price: 39433
+  time_in_force: ROD
+  estimated_margin: 300000
+account_snapshot: workspace/risk/snapshots/2026-07-24T1722-shioaji-simulation.json
+simulation_capital_ledger: workspace/risk/simulation-capital/2026-07-24T1722-ledger.json
