@@ -1,0 +1,292 @@
+{
+  "all_evidence_hash_bound": true,
+  "assessment_id": "live-readiness-tmf-prior-day-carry-intraday-0.1.0-20260727-postmarket",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "expected": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "passed": true,
+      "rule": "paper_context_hash"
+    },
+    {
+      "actual": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "expected": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "passed": true,
+      "rule": "paper_context_mode"
+    },
+    {
+      "actual": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "status": "active"
+      },
+      "expected": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "status": "active"
+      },
+      "passed": true,
+      "rule": "active_task_selected_context"
+    },
+    {
+      "actual": {
+        "current_task_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "selector_mirror_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa"
+      },
+      "expected": {
+        "current_task_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "selector_mirror_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa"
+      },
+      "passed": true,
+      "rule": "current_task_mirror"
+    },
+    {
+      "actual": {
+        "id": "tmf-prior-day-carry-intraday",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "id": "tmf-prior-day-carry-intraday",
+        "version": "0.1.0"
+      },
+      "passed": true,
+      "rule": "strategy_context_match"
+    },
+    {
+      "actual": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "expected": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "passed": true,
+      "rule": "protocol_hash"
+    },
+    {
+      "actual": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "expected": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "passed": true,
+      "rule": "strategy_state"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_present"
+    },
+    {
+      "actual": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9",
+      "expected": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_paper_execution_quality_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_present"
+    },
+    {
+      "actual": "4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498",
+      "expected": "4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_present"
+    },
+    {
+      "actual": "c81dc1b29f15f2b7791ee426b1d8f2042dcd0a8fdf5583b84be63fdbd0d314e1",
+      "expected": "c81dc1b29f15f2b7791ee426b1d8f2042dcd0a8fdf5583b84be63fdbd0d314e1",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_present"
+    },
+    {
+      "actual": "a08dc1675890966bbdf2d26f587b9194854f7ba3eb4036bb26a37d38b6039cec",
+      "expected": "a08dc1675890966bbdf2d26f587b9194854f7ba3eb4036bb26a37d38b6039cec",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_hash"
+    },
+    {
+      "actual": "sufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_present"
+    },
+    {
+      "actual": "49badafe8a67e56fb27a60b10b5ee2cdf2267115f1df3b80594902335e1d2ea0",
+      "expected": "49badafe8a67e56fb27a60b10b5ee2cdf2267115f1df3b80594902335e1d2ea0",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_hash"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_present"
+    },
+    {
+      "actual": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "expected": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_hash"
+    },
+    {
+      "actual": "insufficient_evidence",
+      "expected": "insufficient_evidence",
+      "passed": true,
+      "rule": "agent_decision_consistent"
+    }
+  ],
+  "command": "live-readiness",
+  "created_at": "2026-07-27T19:24:30+08:00",
+  "decision": "insufficient_evidence",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\2026-07-27-tmf-prior-day-carry-intraday-0.1.0-postmarket.yaml",
+      "sha256": "bd3561171d6e66f996d79206f55ae7c1d0ac004fee7d7f44a4271a49e36315b5",
+      "type": "assessment"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "paper_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\protocols\\tmf-multi-strategy-intraday-experimental-paper-v2.yaml",
+      "sha256": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "type": "protocol"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\snapshots\\strategy-state-9054545cd008a1d504a80e60284816969fe5a7065630b37ff95a3427826aa494.json",
+      "sha256": "9054545cd008a1d504a80e60284816969fe5a7065630b37ff95a3427826aa494",
+      "type": "strategy_state_snapshot"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-prior-day-carry-intraday-0.1.0.yaml",
+      "sha256": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9",
+      "type": "strategy_edge_and_regime_fit"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\tmf-multi-strategy-intraday-experimental-paper-v3.yaml",
+      "sha256": "4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498",
+      "type": "paper_execution_quality"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-80c7b66db3a6f531b131.json",
+      "sha256": "c81dc1b29f15f2b7791ee426b1d8f2042dcd0a8fdf5583b84be63fdbd0d314e1",
+      "type": "realized_and_unrealized_risk_behavior"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-experimental-paper-postmarket-automation-status-unknown-20260727-191748.yaml",
+      "sha256": "a08dc1675890966bbdf2d26f587b9194854f7ba3eb4036bb26a37d38b6039cec",
+      "type": "reconciliation_and_operational_reliability"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\receipts\\alert-c1aec8e94698f6a50306.json",
+      "sha256": "49badafe8a67e56fb27a60b10b5ee2cdf2267115f1df3b80594902335e1d2ea0",
+      "type": "notification_and_incident_handling"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\taifex\\margins\\2026-07-25-TMF.json",
+      "sha256": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "type": "account_fit_and_margin_buffer"
+    }
+  ],
+  "human_approval_required_for_live": true,
+  "live_activation": false,
+  "schema_version": "1",
+  "source_tool": "report",
+  "strategy_id": "tmf-prior-day-carry-intraday",
+  "strategy_version": "0.1.0",
+  "verification_id": "live-ready-018fa41211dc49a9c288",
+  "verified": true
+}

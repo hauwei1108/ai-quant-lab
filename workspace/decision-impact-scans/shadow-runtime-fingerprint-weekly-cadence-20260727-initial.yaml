@@ -1,0 +1,47 @@
+impact_scan_schema_version: 1
+decision_id: shadow-runtime-fingerprint-weekly-cadence-20260727
+scanned_at: 2026-07-27T19:02:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者批准處理2026-07-27前瞻Shadow執行發現的問題
+decision_summary: 暫停重複失敗的Directional Carry Shadow，建立Engine-specific Fingerprint與相容性證據，補齊失敗紀錄，並將兩個TX Shadow改為每週批次研究。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_policy_change_expected
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: shadow_context_hash_and_scope_review_required
+  agents: backtest_and_review_responsibility_review_required
+  skills: checked_no_change_expected
+  workflows: shadow_observation_runtime_gate_and_batch_cadence_update_required
+  strategies_and_lifecycle: frozen_strategy_and_lifecycle_unchanged
+  cli_tools_and_registry: backtest_cli_contract_fingerprint_implementation_tests_and_registry_update_required
+  templates_artifacts_and_reports: incident_run_handoff_compatibility_and_new_protocols_required
+  automations_hashes_and_schedules: directional_pause_then_both_weekly_update_required
+  tests_audit_notifications_and_live_gates: full_tests_hashes_audit_and_final_rescan_required
+updates_required:
+  - 先暫停tx-directional-carry-shadow，避免在修復前每日重複失敗
+  - 保存2026-07-27 Runtime Contract Mismatch Incident、Run與Handoff
+  - 更新Directional Carry Observation狀態但不改策略、Config、歷史Validation或前瞻門檻
+  - 先更新tools/backtest/CLI.md定義fingerprint契約
+  - 實作Backtest Engine-specific Fingerprint與相關Golden Tests
+  - 使用前瞻起點前固定資料驗證Directional Carry及Confirmed Reversion在Engine 1.18的重現性
+  - 建立不可變相容性Evidence
+  - 建立Directional Carry 0.1.0與0.2.1新版Protocol及Confirmed Reversion第一版Runtime Protocol
+  - 更新兩類Observation引用與狀態
+  - 透過Codex Automation Tool把兩個Shadow改為每週五盤後批次，更新Prompt、Protocol雜湊與Fingerprint
+  - 更新Workflow、Tool Registry及所有受影響雜湊
+  - 執行全部Tool測試、YAML／JSON解析、Repository Audit及固定點重掃
+no_update_rationale: 本次只修復read_only_research Shadow證據鏈與成本節流；不修改TMF Experimental Paper、Portfolio、Risk、Broker、資金、策略生命週期或Live Gate。
+immutable_artifacts_to_supersede:
+  - workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v6.yaml
+  - workspace/observations/protocols/tx-directional-carry-0.2.1-prospective-evaluation-v2.yaml
+tool_gaps:
+  - engine_specific_runtime_fingerprint_missing
+verification:
+  tests: []
+  audit:
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 12
+impact_scan_status: in_progress

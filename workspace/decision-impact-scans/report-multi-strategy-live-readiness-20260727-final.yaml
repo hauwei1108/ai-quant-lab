@@ -1,0 +1,67 @@
+impact_scan_schema_version: 1
+decision_id: report-multi-strategy-live-readiness-20260727
+scanned_at: 2026-07-27T19:56:52+08:00
+owner: AI Hedge Fund Manager
+trigger: 更新決定
+decision_summary: Report CLI多策略與Portfolio Live Readiness驗證修復已完成並達治理固定點。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 初始掃描的8項同步均已完成；Rules、Mandate、Context、策略狀態、風控、Broker、Automation、通知與Live權限均未改變。
+completed_updates:
+  - tools/report/CLI.md已定義strategy與portfolio目標及schema 2／3相容邊界。
+  - workflows/live/readiness.md已要求逐策略及Portfolio建立schema 3 Assessment。
+  - workspace/templates/live-evidence-sufficiency.yaml已升級為schema 3明確target。
+  - tools/report/bin/report.py已升級至1.9.0並實作多策略與Portfolio失敗關閉驗證。
+  - tools/report/tests/test_report_cli.py已有10項Live Readiness聚焦測試。
+  - tools/REGISTRY.yaml已登錄新能力與驗證結果。
+  - 原Tool Gap已有獨立不可變resolution Artifact，沒有覆寫歷史缺口。
+  - Context 1.4.0下三份既有Assessment均已完成dry-run驗證。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - command: python -m unittest tools.report.tests.test_report_cli
+      passed: 29
+    - command: python -m unittest eight_tool_modules
+      passed: 219
+  actual_context_dry_runs:
+    verified: 3
+    rejected: 0
+    decisions:
+      insufficient_evidence: 3
+  artifact_parse:
+    yaml: 484
+    json: 339
+  audit:
+    command: report audit --cycle 2026-07-27
+    passed: true
+    checks: 1224
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-3bbb8fe7a14f.json
+    sha256: 0a9036bc57fda3ce5fd998f8067303369de564550ba2de63a6dd0e33a33ec54b
+  hashes_recalculated:
+    - tools/report/CLI.md
+    - tools/report/bin/report.py
+    - tools/report/tests/test_report_cli.py
+    - workflows/live/readiness.md
+    - workspace/templates/live-evidence-sufficiency.yaml
+    - tools/REGISTRY.yaml
+    - workspace/tool-gaps/resolutions/2026-07-27-multi-strategy-live-readiness-report-cli.yaml
+rescan:
+  completed_at: 2026-07-27T19:56:52+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

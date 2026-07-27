@@ -1,11 +1,13 @@
-assessment_schema_version: 2
-assessment_id: live-readiness-策略-版本-日期時間
+assessment_schema_version: 3
+assessment_id: live-readiness-目標-版本-日期時間
 created_at: 含時區時間
 owner:
   - Validation Agent
   - Portfolio Agent
-strategy_id: 策略ID
-strategy_version: 版本
+target:
+  type: strategy|portfolio
+  id: 策略ID或Portfolio Policy ID
+  version: 版本
 paper_context:
   path: 版本化Experimental Paper Context路徑
   sha256: 64字元SHA-256
@@ -67,7 +69,7 @@ human_approval:
 tool_verification:
   deterministic_cli_available: true
   command: report live-readiness
-  note: 只有Report Tool輸出的verified結果可供strategy recommend-live使用
+  note: strategy目標可供strategy recommend-live使用；portfolio目標只驗證組合就緒建議，不能直接改任一策略狀態
 decision_impact_scan:
   artifact: workspace/decision-impact-scans/impact-scan-id.yaml
   sha256: 64字元SHA-256

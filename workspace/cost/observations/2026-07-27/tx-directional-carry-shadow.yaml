@@ -1,0 +1,47 @@
+ai_cost_observation_schema_version: 1
+observation_id: tx-directional-carry-shadow-2026-07-27
+cycle: 2026-07-27
+recorded_at: 2026-07-27T18:33:44+08:00
+workflow_id: shadow-observation
+automation_id: tx-directional-carry-shadow
+route:
+  scope: automation
+  key: directional_carry_shadow
+  model: gpt-5.6-terra
+  reasoning_effort: medium
+cost_policy:
+  path: rules/ai-cost-policy-1.0.0.yaml
+  sha256: 1c73057da3c2687664cc75e90e107ae2be85f088ba98ae9ff98568afffb77d5b
+model_routing_policy:
+  path: rules/model-routing-policy-1.2.0.yaml
+  sha256: 89cf83ed16834ca3e6a54d4a1d8ccdf46206d16d5bbc4d39ce8301c475ced665
+operating_state: failed_gate
+provider_usage:
+  status: unavailable
+  input_tokens: null
+  output_tokens: null
+  billed_amount: null
+  currency: null
+  evidence: []
+proxy_usage:
+  cli_calls: 1
+  external_capability_calls: 0
+  unplanned_retries: 0
+  idea_briefs: 0
+  formal_candidates: 0
+  backtest_runs: 0
+  normal_email_notifications: 0
+  anomaly_email_notifications: 0
+controls:
+  deterministic_cli_first: true
+  state_driven_short_circuit_applied: true
+  cost_based_model_downgrade_used: false
+  escalation_reason: "Backtest Runtime 與 Golden Tests 凍結雜湊不符，停止後續 Shadow 工作。"
+outcome:
+  status: stopped
+  quality_gate: rejected
+  safety_gate: passed
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false

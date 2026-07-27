@@ -1,0 +1,67 @@
+{
+  "alert_id": "alert-c1aec8e94698f6a50306",
+  "category": "automation_status_unknown",
+  "channel": "email",
+  "contains_recipient_address": false,
+  "created_at": "2026-07-27T19:20:01.910820+08:00",
+  "dedup_key": "tmf-experimental-paper-postmarket-monitor-status-unknown-20260727",
+  "delivery_status": "pending_connector_delivery",
+  "details": [
+    "2026-07-27的1.3.0盤前決定為cash，沒有Risk Proposal、Execution Authorization、client_order_id或Paper委託。",
+    "2026-07-27完整日盤已同步；停損監控與日終平倉均檢查零個開放部位。",
+    "盤後Paper Snapshot顯示零口、零保證金使用、權益200000元且production_accessed=false。",
+    "Risk Monitor結論為approved且risk_state為normal。",
+    "Codex Automation Tool兩次呼叫均回傳handler不可用，無法確認或把ai-quant-lab-tmf-experimental-paper設為PAUSED。"
+  ],
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-experimental-paper-postmarket-automation-status-unknown-20260727-191748.yaml",
+      "sha256": "a08dc1675890966bbdf2d26f587b9194854f7ba3eb4036bb26a37d38b6039cec",
+      "type": "alert_incident"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\protocols\\tmf-multi-strategy-intraday-experimental-paper-v2.yaml",
+      "sha256": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "type": "active_protocol"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\2026-07-27-tmf-experimental-paper-premarket.yaml",
+      "sha256": "fdc1ca506a91ff35a79c80de0bb43bccac5ce635613f932f1b3dc915f16b5f03",
+      "type": "premarket_run"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-27-tmf-experimental-paper-post-market-summary.json",
+      "sha256": "7c8e10b284dea60db6c99115eba478f2ba0d824702b06bdc6d01bf035311a4a3",
+      "type": "postmarket_summary"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260727-postmarket.json",
+      "sha256": "e0768d013fc1552f3678a8cebd148c75334b0dfa8c2559c81874858f28c4f2e4",
+      "type": "paper_snapshot"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-80c7b66db3a6f531b131.json",
+      "sha256": "c81dc1b29f15f2b7791ee426b1d8f2042dcd0a8fdf5583b84be63fdbd0d314e1",
+      "type": "risk_monitor"
+    }
+  ],
+  "external_delivery_attempted": false,
+  "occurred_at": "2026-07-27T19:17:48+08:00",
+  "recipient_alias": "fund_manager",
+  "recommended_action": "維持零曝險並停止新增風險；修復Codex Automation Tool handler後立即確認五分鐘曝險監控為PAUSED，再由下一個狀態閘門驗證。",
+  "requires_connector": true,
+  "schema_version": "1",
+  "severity": "warning",
+  "summary": "TMF Experimental Paper盤後已確認零委託與零部位，但Codex Automation Tool無法確認或設定五分鐘曝險監控為PAUSED。",
+  "task_id": "experimental-paper-tmf-intraday"
+}

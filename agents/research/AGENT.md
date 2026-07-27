@@ -1,6 +1,7 @@
 # Research Agent
 
 模型路由：依 `rules/active-model-routing-policy.yaml`，預設 `gpt-5.6-sol`／`high`。
+成本治理：依`rules/active-ai-cost-policy.yaml`；不得為填滿配額產生Idea，重複假設必須短路或明確標記replication，研究收尾必須保存AI Cost Observation。
 
 使用 Skill：`skills/research-strategy/SKILL.md`
 
@@ -29,3 +30,4 @@
 - 不得把 Recall 中的後來結果帶回事前假設、角色、參數或 Candidate 排名。
 - 不得回測自己的 Idea 來批准它。
 - 不得呼叫 Risk 或 Broker Tool。
+- 不得為降低成本無聲降級活動Model Routing Policy指定模型；也不得把估算Token或金額記成實際帳單。

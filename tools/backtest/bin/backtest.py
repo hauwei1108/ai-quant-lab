@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import math
@@ -55,6 +56,101 @@ STRATEGY_INTEGRITY_FAILURE_CODES = {
     "single_leg_exposure",
     "intraday_contract_price_missing",
     "overnight_exposure",
+}
+FINGERPRINT_SCHEMA_VERSION = "1"
+ENGINE_FINGERPRINT_SPECS = {
+    "tx-directional-carry": {
+        "behavior_version": "1.0.0",
+        "contract": {
+            "signal": "adjacent_month_curve_trailing_only",
+            "position": "single_explicit_near_contract",
+            "pnl": "held_near_settlement_to_settlement",
+            "cost": "per_outright_side",
+            "expiry": "versioned_product_spec_and_official_calendar",
+            "regime": "versioned_trailing_only_with_uncertain_cash",
+            "contract_substitution": "forbidden",
+        },
+        "implementation_components": [
+            "load_strategy",
+            "strategy_engine_id",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "parse_day",
+            "load_market",
+            "front_series",
+            "contract_month_index",
+            "third_wednesday",
+            "apply_contract_expiry_calendar",
+            "load_official_market_calendar",
+            "apply_official_future_expiry_calendar",
+            "term_structure_series",
+            "percentile",
+            "tag_regimes",
+            "validate_parameter_space",
+            "validate_term_structure_declaration",
+            "validate_term_structure_constraints",
+            "term_structure_regime_applicable",
+            "term_structure_transition",
+            "max_drawdown",
+            "run_term_structure_carry",
+            "evaluate_directional_carry_signal",
+        ],
+        "golden_tests": [
+            "TermStructureCarryTests.test_term_structure_series_excludes_spread_and_uses_adjacent_settlements",
+            "TermStructureCarryTests.test_transition_forces_cash_when_contract_pair_changes",
+            "TermStructureCarryTests.test_contract_calendar_uses_nominal_and_next_trading_day_adjustment",
+            "TermStructureCarryTests.test_schema_v4_alias_uses_directional_carry_constraints",
+            "TermStructureCarryTests.test_directional_regime_specialist_accepts_subset_and_filters_other_regimes",
+            "TermStructureCarryTests.test_directional_regime_specialist_rejects_hedge_role",
+            "TermStructureCarryTests.test_official_future_calendar_verifies_scheduled_expiry_without_future_prices",
+            "TermStructureCarryTests.test_transition_prioritizes_expiry_safety_exit_and_cash",
+            "TermStructureCarryTests.test_expiry_exit_prevents_next_day_missing_held_leg_failure",
+            "TermStructureCarryTests.test_directional_carry_uses_one_side_cost_and_explicit_near_pnl",
+            "TermStructureCarryTests.test_directional_signal_uses_as_of_only_and_does_not_force_end_exit",
+            "TermStructureCarryTests.test_directional_carry_ignores_unheld_next_leg_but_rejects_missing_near",
+            "TermStructureCarryTests.test_rolling_boundaries_do_not_use_future_curve",
+        ],
+    },
+    "tx-sideway-confirmed-reversion": {
+        "behavior_version": "1.0.0",
+        "contract": {
+            "signal": "zscore_arm_then_cross_period_confirmation",
+            "position": "single_direction_no_same_period_reversal",
+            "pnl": "front_contract_close_to_close",
+            "cost": "per_position_change_side",
+            "regime": "sideway_low_or_normal_trailing_only",
+            "armed_state": "expiry_and_cancellation_priority_fixed",
+        },
+        "implementation_components": [
+            "load_strategy",
+            "strategy_engine_id",
+            "load_regime_spec",
+            "validate_product_alignment",
+            "parse_day",
+            "load_market",
+            "front_series",
+            "moving_average",
+            "rolling_standard_deviation",
+            "tag_regimes",
+            "mean_reversion_regime_applicable",
+            "confirmed_reversion_transition",
+            "validate_parameter_space",
+            "validate_confirmed_reversion_constraints",
+            "validate_confirmed_reversion_declaration",
+            "max_drawdown",
+            "run_confirmed_reversion",
+        ],
+        "golden_tests": [
+            "ConfirmedReversionTests.test_requires_regime_persistence_before_arming",
+            "ConfirmedReversionTests.test_arming_and_confirmation_must_span_periods",
+            "ConfirmedReversionTests.test_arm_cancellation_reasons_and_priority",
+            "ConfirmedReversionTests.test_exit_period_cannot_rearm_or_reverse",
+            "ConfirmedReversionTests.test_parameter_constraint_is_enforced",
+            "ConfirmedReversionTests.test_candidate_must_declare_frozen_constraint",
+            "ConfirmedReversionTests.test_engine_records_arms_confirmations_cancellations_and_round_trips",
+        ],
+    },
 }
 
 
@@ -109,6 +205,125 @@ def json_safe(value: Any) -> Any:
     if isinstance(value, list):
         return [json_safe(item) for item in value]
     return value
+
+
+def canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def python_node_hashes(
+    path: Path,
+    requested: list[str],
+    *,
+    qualified: bool,
+) -> dict[str, str]:
+    if not path.is_file():
+        raise CliError(3, "fingerprint_source_missing", "Fingerprint來源檔不存在")
+    try:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+    except (OSError, UnicodeDecodeError, SyntaxError) as exc:
+        raise CliError(3, "fingerprint_source_invalid", "Fingerprint來源檔無法解析") from exc
+
+    found: dict[str, str] = {}
+
+    def collect(nodes: list[ast.stmt], prefix: tuple[str, ...] = ()) -> None:
+        for node in nodes:
+            if isinstance(node, ast.ClassDef):
+                collect(node.body, (*prefix, node.name))
+                continue
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            key = ".".join((*prefix, node.name)) if qualified else node.name
+            if key not in requested:
+                continue
+            segment = ast.get_source_segment(source, node)
+            if segment is None:
+                raise CliError(
+                    3,
+                    "fingerprint_component_unavailable",
+                    "無法擷取Fingerprint元件",
+                    {"path": str(path), "component": key},
+                )
+            normalized = "\n".join(
+                line.rstrip() for line in segment.replace("\r\n", "\n").split("\n")
+            ).strip()
+            found[key] = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    collect(tree.body)
+    missing = sorted(set(requested) - set(found))
+    if missing:
+        raise CliError(
+            3,
+            "fingerprint_component_missing",
+            "Fingerprint登錄元件或Golden Test不存在",
+            {"path": str(path), "missing": missing},
+        )
+    return {key: found[key] for key in requested}
+
+
+def build_engine_fingerprint(engine_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    spec = ENGINE_FINGERPRINT_SPECS.get(engine_id)
+    if spec is None:
+        raise CliError(
+            3,
+            "fingerprint_engine_unsupported",
+            "Engine尚未登錄Fingerprint契約",
+            {"engine_id": engine_id, "supported": sorted(ENGINE_FINGERPRINT_SPECS)},
+        )
+    implementation_path = Path(__file__).resolve()
+    tests_path = implementation_path.parents[1] / "tests" / "test_backtest_cli.py"
+    implementation_hashes = python_node_hashes(
+        implementation_path,
+        list(spec["implementation_components"]),
+        qualified=False,
+    )
+    golden_test_hashes = python_node_hashes(
+        tests_path,
+        list(spec["golden_tests"]),
+        qualified=True,
+    )
+    fingerprint_payload = {
+        "fingerprint_schema_version": FINGERPRINT_SCHEMA_VERSION,
+        "engine_id": engine_id,
+        "behavior_version": spec["behavior_version"],
+        "contract": spec["contract"],
+        "implementation_components": implementation_hashes,
+        "golden_tests": golden_test_hashes,
+    }
+    data = {
+        **fingerprint_payload,
+        "fingerprint": canonical_sha256(fingerprint_payload),
+        "implementation_component_count": len(implementation_hashes),
+        "golden_test_count": len(golden_test_hashes),
+        "full_file_hashes_excluded_from_fingerprint": True,
+        "authority_effect": "none",
+        "lifecycle_effect": "none",
+        "portfolio_decision": False,
+        "risk_approved": False,
+        "execution_authorized": False,
+    }
+    evidence = [
+        {
+            "type": "backtest_implementation_full_file",
+            "path": str(implementation_path),
+            "sha256": file_hash(implementation_path),
+            "included_in_fingerprint": False,
+        },
+        {
+            "type": "backtest_golden_tests_full_file",
+            "path": str(tests_path),
+            "sha256": file_hash(tests_path),
+            "included_in_fingerprint": False,
+        },
+    ]
+    return data, evidence
 
 
 def load_yaml(path_value: str, label: str) -> tuple[dict[str, Any], Path, str]:
@@ -5308,7 +5523,23 @@ def command_health(_: argparse.Namespace):
             "prior_day_price_shock_intraday_reversal_aware": True,
             "multi_strategy_portfolio_compare": True,
             "latest_signal_preview": True,
+            "engine_fingerprint": True,
+            "fingerprint_schema_version": FINGERPRINT_SCHEMA_VERSION,
+            "fingerprint_supported_engines": sorted(ENGINE_FINGERPRINT_SPECS),
         },
+    ), 0
+
+
+def command_fingerprint(args: argparse.Namespace):
+    data, evidence = build_engine_fingerprint(args.engine)
+    return output(
+        "fingerprint",
+        data=data,
+        evidence=evidence,
+        warnings=[
+            "Fingerprint 僅證明已登錄的 Engine 行為表面，不能取代歷史重現、Validation 或前瞻觀察",
+            "整個實作檔與測試檔雜湊只作證據揭露，不納入 Engine Fingerprint",
+        ],
     ), 0
 
 
@@ -7663,6 +7894,9 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     health = commands.add_parser("health")
     health.set_defaults(handler=command_health, label="health")
+    fingerprint = commands.add_parser("fingerprint")
+    fingerprint.add_argument("--engine", required=True)
+    fingerprint.set_defaults(handler=command_fingerprint, label="fingerprint")
     run = commands.add_parser("run")
     run.add_argument("--strategy", required=True)
     run.add_argument("--version", required=True)

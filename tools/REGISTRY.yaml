@@ -123,7 +123,7 @@ tools:
   backtest:
     contract: tools/backtest/CLI.md
     status: implemented
-    implementation: regime_aware_carry_and_price_shock_intraday_engines_with_account_and_selection_bias_readiness_verified
+    implementation: regime_aware_multi_engine_runtime_with_engine_specific_fingerprint_and_reproducibility_evidence_verified
     launcher: backtest.cmd
     supported_strategies:
       - tx-trend-following
@@ -139,6 +139,18 @@ tools:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true
       engine_id_recorded_in_artifact: true
+    engine_fingerprint:
+      command: fingerprint
+      schema_version: 1
+      supported_engines:
+        tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+        tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
+      implementation_component_hashes: included
+      golden_test_method_hashes: included
+      whole_file_hashes: evidence_only
+      missing_registered_component_effect: fail_closed
+      lifecycle_effect: none
+      platform_tests: 68_passed_2026-07-27
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -461,7 +473,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_decisions_agent_activity_validation_readiness_and_live_readiness_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_decisions_agent_activity_validation_readiness_and_multi_strategy_portfolio_live_readiness_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -469,6 +481,7 @@ tools:
       - audit
       - decisions
       - agent-performance
+      - ai-cost
       - validation
       - readiness
       - live-readiness
@@ -479,12 +492,47 @@ tools:
       integrity_short_circuit: true
       invents_performance: false
       tests: 8_passed_2026-07-24
+    ai_cost_governance:
+      command: ai-cost
+      cost_policy_selector: rules/active-ai-cost-policy.yaml
+      model_routing_selector: rules/active-model-routing-policy.yaml
+      provider_usage_without_evidence: unknown_and_null_only
+      operational_proxy_metrics: enforced
+      hard_limit_breach: rejected
+      route_mismatch: rejected
+      investment_decision: false
+      risk_approval: false
+      execution_authorization: false
+      tests: 4_passed_2026-07-27
     readiness_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false
       structured_gate_values: supported
     live_readiness:
       command: live-readiness
+      tool_version: 1.9.0
+      assessment_schema_versions:
+        - 2
+        - 3
+      target_types:
+        - strategy
+        - portfolio
+      context_strategy_list_validation: exact_unique_members
+      context_member_references:
+        - library
+        - state
+        - config
+        - qualification
+      portfolio_policy_validation:
+        all_member_states: required
+        protocol_member_set: exact
+        fixed_daily_selection_rules: required
+        maximum_selected_strategies: required
+        maximum_total_contracts: required
+        maximum_total_planned_risk_twd: required
+        alignment_cli: required
+      schema_2_portfolio_live_recommendation: forbidden_continue_paper_maximum
+      mismatch_effect: fail_closed
       deterministic_decisions:
         - insufficient_evidence
         - continue_paper
@@ -492,7 +540,8 @@ tools:
       all_evidence_sha256_required_for_live_recommendation: true
       strategy_state_snapshot: immutable
       live_activation: false
-      tests: 16_passed_2026-07-25
+      focused_tests: 10_passed_2026-07-27
+      report_tool_tests: 29_passed_2026-07-27
     risk_stress_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false
@@ -529,10 +578,12 @@ automations:
     schedule: 台北時間週一至週五08:15
     model: gpt-5.6-sol
     reasoning_effort: high
-    context_version: 1.3.0
-    protocol_version: 5.0.0
+    context_version: 1.4.0
+    protocol_version: 2.0.0
     memory_recall: enabled_time_cutoff_hash_bound
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+    ai_cost_governance: enabled_report_ai_cost
+    automation_config_sha256: ea10a923ec027fe8d57e737b9a1766125b1ddda5ad7d6158a0cf2b8f8150397f
   tmf_experimental_paper_intraday_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-2
     status: active
@@ -542,10 +593,12 @@ automations:
     no_exposure_external_login: false
     model: gpt-5.6-terra
     reasoning_effort: high
-    protocol_version: 6.0.0
-    automation_config_sha256: d3dce1df3b7c21c66a4392ca6fbd1412d37946266919f5033ec4b1602a02adf2
-    next_runtime_validation: 2026-07-27T13:45:00+08:00
+    context_version: 1.4.0
+    protocol_version: 2.0.0
+    automation_config_sha256: 64a4bbb4590d50cdfba6e0540cc92cddd2609cc08afebe69e30176c401e543ed
+    last_runtime_validation: 2026-07-27T13:51:57+08:00
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+    ai_cost_governance: enabled_report_ai_cost
   tmf_experimental_paper_intraday_exposure_monitor:
     id: ai-quant-lab-tmf-experimental-paper
     status: paused_no_exposure
@@ -557,14 +610,16 @@ automations:
     no_exposure_external_login: false
     model: gpt-5.6-terra
     reasoning_effort: high
-    protocol_version: 6.0.0
-    automation_config_sha256: 16f4c744581e1373274d801b3f41bf74d823a38f3e11105b1f912661c03e1737
+    context_version: 1.4.0
+    protocol_version: 2.0.0
+    automation_config_sha256: 78248d5d8202d95d341b887adcb6fc2b7d17ea60cdf4fe94de12e8736e5541c6
     schedule_runtime_verified_at: 2026-07-27T09:11:13+08:00
     first_open_session_verification: no_exposure_verified_2026-07-27
     schedule_incident: hourly_rrule_resolved_to_1600_repaired_with_weekly_multi_timepoint_rule
     state_driven_transition_verified_at: 2026-07-27T09:54:45+08:00
     state_driven_runtime_status: paused_with_next_run_at_null
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+    ai_cost_governance: enabled_report_ai_cost
   tmf_experimental_paper_post_market:
     id: tmf-carry
     status: active
@@ -574,6 +629,10 @@ automations:
     deterministic_live_readiness: enabled
     memory_cycle: enabled_after_reconciliation_and_review
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
+    context_version: 1.4.0
+    protocol_version: 2.0.0
+    ai_cost_governance: enabled_report_ai_cost
+    automation_config_sha256: bb35f08c477b4b8396144e675b04a6f29b0d9104b3b2e3e714c2322ef2047f43
   autonomous_nightly_research:
     id: ai-quant-lab-2
     status: active
@@ -581,15 +640,45 @@ automations:
     model: gpt-5.6-sol
     reasoning_effort: high
     memory_recall: enabled_before_idea_selection
+    ai_cost_governance: enabled_report_ai_cost
+    automation_config_sha256: 8b2b28be5d1b5701efa32ae1aa4065cc53ef9d22fef4d8991874493e5fdfed9b
+  confirmed_reversion_shadow:
+    id: tx-confirmed-reversion-shadow
+    status: active
+    schedule: 台北時間每週五19:15
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    ai_cost_governance: enabled_report_ai_cost
+    engine_fingerprint: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
+    protocol_version: 1
+    batch_all_unseen_complete_sessions: true
+    observation_state_policy: immutable_supersedes_chain
+    critical_path: false
+    automation_config_sha256: d486fc1e4a74886e6d936a400719fad9a2396e2de9fcddd66265fdd1a7b167c5
+  directional_carry_shadow:
+    id: tx-directional-carry-shadow
+    status: active
+    schedule: 台北時間每週五19:15
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    ai_cost_governance: enabled_report_ai_cost
+    engine_fingerprint: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+    protocol_versions:
+      tx-directional-carry-0.1.0: 7
+      tx-directional-carry-0.2.1: 3
+    batch_all_unseen_complete_sessions: true
+    observation_state_policy: immutable_supersedes_chain
+    critical_path: false
+    automation_config_sha256: 567f75ee2c8138a291c210b9d21c504e6c42b6481e188881708b734efefc3447
 verification:
-  completed_at: 2026-07-27T13:32:00+08:00
-  automated_tests_passed: 197
-  yaml_files_parsed: 376
-  json_files_parsed: 273
-  automation_contracts_verified: 4
+  completed_at: 2026-07-27T19:56:52+08:00
+  automated_tests_passed: 219
+  yaml_files_parsed: 484
+  json_files_parsed: 339
+  automation_contracts_verified: 7
   repository_audit:
-    checks: 1084
+    checks: 1224
     new_failures: 0
     legacy_pre_audit_integrity_gaps: 4
-    artifact: reports/audit/2026-07-27/audit-dbca95e6dadb.json
-    sha256: 42b3a2942ef948b2cc96d6b1f13b4f9300aad247c78362558e6d53dc28669d48
+    artifact: reports/audit/2026-07-27/audit-3bbb8fe7a14f.json
+    sha256: 0a9036bc57fda3ce5fd998f8067303369de564550ba2de63a6dd0e33a33ec54b

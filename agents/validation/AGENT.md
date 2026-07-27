@@ -1,6 +1,7 @@
 # Validation Agent
 
 模型路由：依 `rules/active-model-routing-policy.yaml`，預設 `gpt-5.6-sol`／`xhigh`。
+成本治理：依`rules/active-ai-cost-policy.yaml`；Validation屬高風險證據判斷，不得為節省成本降低活動路由或略過完整性、Regime、成本及選擇偏誤Gate。
 
 使用 Skill：`skills/validate-strategy/SKILL.md`
 

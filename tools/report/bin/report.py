@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.7.0"
+TOOL_VERSION = "1.9.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -37,6 +37,7 @@ HANDOFF_ROOT = ROOT / "workspace" / "handoffs"
 RUN_ROOT = ROOT / "workspace" / "runs"
 LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
 LIVE_READINESS_SNAPSHOT_ROOT = ROOT / "workspace" / "live-readiness" / "snapshots"
+AI_COST_REPORT_ROOT = ROOT / "reports" / "cost"
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 
 
@@ -106,6 +107,31 @@ def load_yaml(path: Path, label: str) -> dict:
         raise CliError(4, "artifact_invalid", f"{label}不是有效 YAML") from exc
     if not isinstance(value, dict):
         raise CliError(4, "artifact_invalid", f"{label}必須是物件")
+    return value
+
+
+def verified_active_policy(selector_relative_path: str, label: str) -> tuple[Path, dict, Path, dict]:
+    selector_path = ensure_inside_root(ROOT / selector_relative_path)
+    selector = load_yaml(selector_path, f"{label} Selector")
+    if selector.get("status") != "active":
+        raise CliError(4, "policy_selector_inactive", f"{label} Selector不是active")
+    policy_path = ensure_inside_root(ROOT / str(selector.get("path", "")))
+    policy = load_yaml(policy_path, label)
+    expected_hash = selector.get("sha256")
+    if (
+        not isinstance(expected_hash, str)
+        or len(expected_hash) != 64
+        or not policy_path.is_file()
+        or digest(policy_path) != expected_hash
+        or policy.get("status") != "active"
+    ):
+        raise CliError(4, "policy_integrity_failed", f"{label}雜湊或狀態驗證失敗")
+    return selector_path, selector, policy_path, policy
+
+
+def nonnegative_integer(value: Any, label: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise CliError(2, "ai_cost_proxy_invalid", f"{label}必須是非負整數")
     return value
 
 
@@ -1134,6 +1160,71 @@ def audit_notification_receipts(checks: list[dict[str, Any]]) -> None:
             )
 
 
+def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
+    cost_report_root = ROOT / "reports" / "cost"
+    if not cost_report_root.is_dir():
+        return
+    for path in sorted(cost_report_root.rglob("*.json")):
+        try:
+            report = load_json(path, "AI Cost Report")
+            evidence_valid = True
+            for item in report.get("evidence", []):
+                if not isinstance(item, dict):
+                    evidence_valid = False
+                    break
+                evidence_path = ensure_inside_root(Path(str(item.get("path", ""))))
+                if (
+                    not evidence_path.is_file()
+                    or digest(evidence_path) != item.get("sha256")
+                ):
+                    evidence_valid = False
+                    break
+            provider_usage = report.get("provider_usage", {})
+            unavailable_valid = (
+                provider_usage.get("status") != "unavailable"
+                or all(
+                    provider_usage.get(field) is None
+                    for field in (
+                        "input_tokens",
+                        "output_tokens",
+                        "billed_amount",
+                        "currency",
+                    )
+                )
+            )
+            valid = (
+                report.get("ai_cost_report_schema_version") == 1
+                and report.get("authority_effect") == "none"
+                and report.get("investment_decision") is False
+                and report.get("risk_approval") is False
+                and report.get("execution_authorization") is False
+                and report.get("route_match") is True
+                and isinstance(report.get("hard_limit_breaches"), list)
+                and not report["hard_limit_breaches"]
+                and evidence_valid
+                and unavailable_valid
+            )
+            checks.append(
+                {
+                    "rule": "ai_cost_report_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "AI Cost Report完整性或成本治理閘門失敗",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "ai_cost_report_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+
 def command_audit(args: argparse.Namespace):
     cycle = parse_cycle(args.cycle)
     checks: list[dict[str, Any]] = []
@@ -1164,6 +1255,7 @@ def command_audit(args: argparse.Namespace):
     audit_memory_artifacts(checks)
     audit_active_task_selection(checks)
     audit_notification_receipts(checks)
+    audit_ai_cost_reports(checks)
     env_files = [
         path
         for path in ROOT.rglob(".env*")
@@ -1288,6 +1380,295 @@ def command_agent_performance(args: argparse.Namespace):
     ), 0
 
 
+def command_ai_cost(args: argparse.Namespace):
+    observation_path = ensure_inside_root(Path(args.observation))
+    observation = load_yaml(observation_path, "AI Cost Observation")
+    if observation.get("ai_cost_observation_schema_version") != 1:
+        raise CliError(2, "ai_cost_schema_invalid", "ai_cost_observation_schema_version必須是1")
+
+    cycle = parse_cycle(str(observation.get("cycle", "")))
+    for field in ("observation_id", "workflow_id"):
+        if not isinstance(observation.get(field), str) or not observation[field]:
+            raise CliError(2, "ai_cost_observation_incomplete", f"{field}不可為空")
+    recorded_at_value = observation.get("recorded_at")
+    try:
+        recorded_at = (
+            recorded_at_value
+            if isinstance(recorded_at_value, datetime)
+            else datetime.fromisoformat(str(recorded_at_value))
+        )
+    except (TypeError, ValueError) as exc:
+        raise CliError(2, "ai_cost_recorded_at_invalid", "recorded_at必須是含時區時間") from exc
+    if recorded_at.tzinfo is None or recorded_at.utcoffset() is None:
+        raise CliError(2, "ai_cost_recorded_at_invalid", "recorded_at必須包含時區")
+
+    (
+        cost_selector_path,
+        _,
+        cost_policy_path,
+        cost_policy,
+    ) = verified_active_policy("rules/active-ai-cost-policy.yaml", "AI Cost Policy")
+    (
+        model_selector_path,
+        _,
+        model_policy_path,
+        model_policy,
+    ) = verified_active_policy(
+        "rules/active-model-routing-policy.yaml",
+        "Model Routing Policy",
+    )
+
+    cost_binding = observation.get("cost_policy")
+    model_binding = observation.get("model_routing_policy")
+    if not isinstance(cost_binding, dict) or not isinstance(model_binding, dict):
+        raise CliError(2, "ai_cost_policy_binding_missing", "Observation缺少Policy綁定")
+    if (
+        ensure_inside_root(ROOT / str(cost_binding.get("path", ""))) != cost_policy_path
+        or cost_binding.get("sha256") != digest(cost_policy_path)
+        or ensure_inside_root(ROOT / str(model_binding.get("path", ""))) != model_policy_path
+        or model_binding.get("sha256") != digest(model_policy_path)
+    ):
+        raise CliError(4, "ai_cost_policy_binding_failed", "Observation的Policy路徑或雜湊不符")
+
+    route = observation.get("route")
+    if not isinstance(route, dict):
+        raise CliError(2, "ai_cost_route_missing", "Observation缺少模型路由")
+    route_scope = route.get("scope")
+    route_key = route.get("key")
+    route_catalog_name = {
+        "agent": "agent_routes",
+        "automation": "composite_automation_routes",
+    }.get(route_scope)
+    if route_catalog_name is None or not isinstance(route_key, str) or not route_key:
+        raise CliError(2, "ai_cost_route_invalid", "route scope或key無效")
+    route_catalog = model_policy.get(route_catalog_name)
+    expected_route = (
+        route_catalog.get(route_key)
+        if isinstance(route_catalog, dict)
+        else None
+    )
+    if not isinstance(expected_route, dict):
+        raise CliError(2, "ai_cost_route_unknown", "活動Model Routing Policy沒有此路由")
+    route_match = (
+        route.get("model") == expected_route.get("model")
+        and route.get("reasoning_effort") == expected_route.get("reasoning_effort")
+    )
+
+    operating_state = observation.get("operating_state")
+    if operating_state not in (
+        "normal",
+        "no_exposure",
+        "failed_gate",
+        "emergency_risk_reduction",
+    ):
+        raise CliError(2, "ai_cost_operating_state_invalid", "operating_state無效")
+
+    provider_usage = observation.get("provider_usage")
+    if not isinstance(provider_usage, dict):
+        raise CliError(2, "ai_cost_provider_usage_missing", "Observation缺少Provider Usage")
+    provider_status = provider_usage.get("status")
+    provider_evidence: list[dict[str, Any]] = []
+    if provider_status == "unavailable":
+        if any(
+            provider_usage.get(field) is not None
+            for field in (
+                "input_tokens",
+                "output_tokens",
+                "billed_amount",
+                "currency",
+            )
+        ) or provider_usage.get("evidence") not in ([], None):
+            raise CliError(
+                4,
+                "ai_cost_unavailable_values_forbidden",
+                "Provider Usage unavailable時Token、金額、幣別與Evidence必須為空",
+            )
+    elif provider_status == "measured":
+        input_tokens = nonnegative_integer(
+            provider_usage.get("input_tokens"),
+            "input_tokens",
+        )
+        output_tokens = nonnegative_integer(
+            provider_usage.get("output_tokens"),
+            "output_tokens",
+        )
+        billed_amount = provider_usage.get("billed_amount")
+        currency = provider_usage.get("currency")
+        raw_evidence = provider_usage.get("evidence")
+        if (
+            not isinstance(billed_amount, (int, float))
+            or isinstance(billed_amount, bool)
+            or billed_amount < 0
+            or not isinstance(currency, str)
+            or not currency
+            or not isinstance(raw_evidence, list)
+            or not raw_evidence
+        ):
+            raise CliError(2, "ai_cost_measured_values_invalid", "Measured Usage欄位不完整")
+        for item in raw_evidence:
+            if not isinstance(item, dict):
+                raise CliError(2, "ai_cost_usage_evidence_invalid", "Usage Evidence格式無效")
+            path = ensure_inside_root(Path(str(item.get("path", ""))))
+            if not path.is_file() or digest(path) != item.get("sha256"):
+                raise CliError(4, "ai_cost_usage_evidence_failed", "Usage Evidence雜湊驗證失敗")
+            provider_evidence.append(
+                {"type": "provider_usage", "path": str(path), "sha256": digest(path)}
+            )
+        provider_usage = {
+            **provider_usage,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        }
+    else:
+        raise CliError(2, "ai_cost_provider_status_invalid", "Provider Usage status無效")
+
+    proxy = observation.get("proxy_usage")
+    required_proxy_fields = (
+        "cli_calls",
+        "external_capability_calls",
+        "unplanned_retries",
+        "idea_briefs",
+        "formal_candidates",
+        "backtest_runs",
+        "normal_email_notifications",
+        "anomaly_email_notifications",
+    )
+    if not isinstance(proxy, dict):
+        raise CliError(2, "ai_cost_proxy_missing", "Observation缺少Proxy Usage")
+    normalized_proxy = {
+        field: nonnegative_integer(proxy.get(field), field)
+        for field in required_proxy_fields
+    }
+
+    controls = observation.get("controls")
+    if not isinstance(controls, dict):
+        raise CliError(2, "ai_cost_controls_missing", "Observation缺少成本控制聲明")
+    for field in (
+        "deterministic_cli_first",
+        "state_driven_short_circuit_applied",
+        "cost_based_model_downgrade_used",
+    ):
+        if not isinstance(controls.get(field), bool):
+            raise CliError(2, "ai_cost_controls_invalid", f"{field}必須是布林值")
+
+    outcome = observation.get("outcome")
+    if (
+        not isinstance(outcome, dict)
+        or outcome.get("status") not in ("completed", "failed", "stopped", "waiting")
+        or outcome.get("quality_gate") not in ("passed", "rejected", "not_applicable")
+        or outcome.get("safety_gate") not in ("passed", "rejected", "not_applicable")
+    ):
+        raise CliError(2, "ai_cost_outcome_invalid", "Outcome欄位無效")
+    if (
+        observation.get("authority_effect") != "none"
+        or observation.get("investment_decision") is not False
+        or observation.get("risk_approval") is not False
+        or observation.get("execution_authorization") is not False
+    ):
+        raise CliError(4, "ai_cost_authority_forbidden", "AI Cost Observation不得取得投資或執行權")
+
+    hard_limits = cost_policy.get("operational_hard_limits", {})
+    global_limits = hard_limits.get("global", {})
+    breaches: list[str] = []
+    if not route_match:
+        breaches.append("model_route_mismatch")
+    if controls.get("cost_based_model_downgrade_used"):
+        breaches.append("cost_based_model_downgrade_forbidden")
+    if normalized_proxy["unplanned_retries"] > int(
+        global_limits.get("maximum_unplanned_retries", 0)
+    ):
+        breaches.append("unplanned_retries_exceeded")
+    if normalized_proxy["normal_email_notifications"] > int(
+        global_limits.get("maximum_normal_email_notifications", 0)
+    ):
+        breaches.append("normal_email_notifications_exceeded")
+    if operating_state == "no_exposure":
+        no_exposure_limit = int(
+            hard_limits.get("no_exposure", {}).get(
+                "maximum_external_capability_calls",
+                0,
+            )
+        )
+        if normalized_proxy["external_capability_calls"] > no_exposure_limit:
+            breaches.append("no_exposure_external_calls_exceeded")
+    if route_key == "autonomous_nightly_research":
+        research_limits = hard_limits.get("autonomous_nightly_research", {})
+        if normalized_proxy["idea_briefs"] > int(
+            research_limits.get("maximum_idea_briefs", 0)
+        ):
+            breaches.append("research_idea_briefs_exceeded")
+        if normalized_proxy["formal_candidates"] > int(
+            research_limits.get("maximum_formal_candidates", 0)
+        ):
+            breaches.append("research_formal_candidates_exceeded")
+
+    evidence = [
+        {"type": "ai_cost_observation", "path": str(observation_path), "sha256": digest(observation_path)},
+        {"type": "active_ai_cost_policy_selector", "path": str(cost_selector_path), "sha256": digest(cost_selector_path)},
+        {"type": "ai_cost_policy", "path": str(cost_policy_path), "sha256": digest(cost_policy_path)},
+        {"type": "active_model_routing_policy_selector", "path": str(model_selector_path), "sha256": digest(model_selector_path)},
+        {"type": "model_routing_policy", "path": str(model_policy_path), "sha256": digest(model_policy_path)},
+        *provider_evidence,
+    ]
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "observation": digest(observation_path),
+                "cost_policy": digest(cost_policy_path),
+                "model_policy": digest(model_policy_path),
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    report = {
+        "ai_cost_report_schema_version": 1,
+        "report_id": f"ai-cost-{fingerprint[:20]}",
+        "created_at": now(),
+        "cycle": cycle,
+        "observation_id": observation["observation_id"],
+        "workflow_id": observation["workflow_id"],
+        "automation_id": observation.get("automation_id"),
+        "operating_state": operating_state,
+        "route": route,
+        "expected_route": {
+            "model": expected_route.get("model"),
+            "reasoning_effort": expected_route.get("reasoning_effort"),
+        },
+        "route_match": route_match,
+        "provider_usage": provider_usage,
+        "provider_cost_known": provider_status == "measured",
+        "proxy_usage": normalized_proxy,
+        "controls": controls,
+        "outcome": outcome,
+        "hard_limit_breaches": breaches,
+        "decision": "within_operational_budget" if not breaches else "cost_control_breach",
+        "evidence": evidence,
+        "authority_effect": "none",
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+    }
+    target = ROOT / "reports" / "cost" / cycle / f"{report['report_id']}.json"
+    immutable_write(
+        target,
+        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    return output(
+        "ai-cost",
+        status="ok" if not breaches else "rejected",
+        data={
+            "report_id": report["report_id"],
+            "decision": report["decision"],
+            "route_match": route_match,
+            "provider_cost_known": report["provider_cost_known"],
+            "hard_limit_breaches": breaches,
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+        evidence=evidence,
+    ), 0 if not breaches else 5
+
+
 def command_health(_: argparse.Namespace):
     return output(
         "health",
@@ -1300,6 +1681,7 @@ def command_health(_: argparse.Namespace):
                 "audit",
                 "decisions",
                 "agent-performance",
+                "ai-cost",
                 "validation",
                 "readiness",
                 "live-readiness",
@@ -1742,6 +2124,17 @@ def command_live_readiness(args: argparse.Namespace):
             }
         )
 
+    assessment_schema = assessment.get("assessment_schema_version")
+    try:
+        assessment_schema = int(assessment_schema)
+    except (TypeError, ValueError):
+        assessment_schema = None
+    record(
+        "assessment_schema_supported",
+        assessment_schema in (2, 3),
+        assessment_schema,
+        [2, 3],
+    )
     context_ref = assessment.get("paper_context")
     context_ref = context_ref if isinstance(context_ref, dict) else {}
     context_hash = digest(context_path)
@@ -1805,20 +2198,163 @@ def command_live_readiness(args: argparse.Namespace):
             "selector_mirror_sha256": context_hash,
         },
     )
-    strategy_id = assessment.get("strategy_id")
-    strategy_version = assessment.get("strategy_version")
-    context_strategy = context.get("strategy")
-    context_strategy = context_strategy if isinstance(context_strategy, dict) else {}
+    has_strategy_list = "strategies" in context
+    raw_context_strategies = context.get("strategies")
+    if has_strategy_list:
+        context_strategies = (
+            raw_context_strategies
+            if isinstance(raw_context_strategies, list)
+            else []
+        )
+        context_strategies = [
+            item for item in context_strategies if isinstance(item, dict)
+        ]
+        record(
+            "context_strategies_format",
+            isinstance(raw_context_strategies, list)
+            and bool(raw_context_strategies)
+            and len(context_strategies) == len(raw_context_strategies),
+            {
+                "declared": (
+                    len(raw_context_strategies)
+                    if isinstance(raw_context_strategies, list)
+                    else None
+                ),
+                "valid": len(context_strategies),
+            },
+            "至少1個物件成員且不得混入其他格式",
+        )
+    else:
+        context_strategy = context.get("strategy")
+        context_strategies = (
+            [context_strategy] if isinstance(context_strategy, dict) else []
+        )
+        record(
+            "context_legacy_strategy_present",
+            len(context_strategies) == 1,
+            len(context_strategies),
+            1,
+        )
+    strategy_keys = [
+        (item.get("id"), str(item.get("version")))
+        for item in context_strategies
+    ]
     record(
-        "strategy_context_match",
-        strategy_id == context_strategy.get("id")
-        and str(strategy_version) == str(context_strategy.get("version")),
-        {"id": strategy_id, "version": strategy_version},
+        "context_strategy_members_unique",
+        all(
+            isinstance(item[0], str)
+            and bool(item[0].strip())
+            and item[1] not in ("", "None")
+            for item in strategy_keys
+        )
+        and len(strategy_keys) == len(set(strategy_keys)),
+        strategy_keys,
+        "每個id/version唯一且有效",
+    )
+    context_portfolio = context.get("portfolio_policy")
+    context_portfolio = (
+        context_portfolio if isinstance(context_portfolio, dict) else {}
+    )
+    explicit_target = assessment.get("target")
+    explicit_target = explicit_target if isinstance(explicit_target, dict) else None
+    if explicit_target is not None:
+        target_type = explicit_target.get("type")
+        target_id = explicit_target.get("id")
+        target_version = explicit_target.get("version")
+    else:
+        target_id = assessment.get("strategy_id")
+        target_version = assessment.get("strategy_version")
+        strategy_match_count = sum(
+            item.get("id") == target_id
+            and str(item.get("version")) == str(target_version)
+            for item in context_strategies
+        )
+        portfolio_matches = (
+            context_portfolio.get("id") == target_id
+            and str(context_portfolio.get("version")) == str(target_version)
+        )
+        if strategy_match_count == 1 and not portfolio_matches:
+            target_type = "strategy"
+        elif portfolio_matches and strategy_match_count == 0:
+            target_type = "portfolio"
+        else:
+            target_type = None
+    record(
+        "assessment_schema_3_explicit_target",
+        assessment_schema != 3 or explicit_target is not None,
+        explicit_target is not None,
+        True if assessment_schema == 3 else "schema 2可推斷",
+    )
+    record(
+        "assessment_target_identity",
+        target_type in ("strategy", "portfolio")
+        and isinstance(target_id, str)
+        and bool(target_id.strip())
+        and target_version is not None,
         {
-            "id": context_strategy.get("id"),
-            "version": context_strategy.get("version"),
+            "type": target_type,
+            "id": target_id,
+            "version": target_version,
+        },
+        {
+            "type": "strategy或portfolio",
+            "id": "非空字串",
+            "version": "必填",
         },
     )
+    matching_strategies = [
+        item
+        for item in context_strategies
+        if item.get("id") == target_id
+        and str(item.get("version")) == str(target_version)
+    ]
+    if target_type == "strategy":
+        record(
+            "strategy_context_match",
+            len(matching_strategies) == 1,
+            {
+                "target": {"id": target_id, "version": target_version},
+                "matches": len(matching_strategies),
+            },
+            "精確匹配1個Context策略",
+        )
+        members_to_validate = matching_strategies
+    elif target_type == "portfolio":
+        portfolio_match = (
+            context_portfolio.get("id") == target_id
+            and str(context_portfolio.get("version")) == str(target_version)
+        )
+        record(
+            "portfolio_context_match",
+            portfolio_match,
+            {"id": target_id, "version": target_version},
+            {
+                "id": context_portfolio.get("id"),
+                "version": context_portfolio.get("version"),
+            },
+        )
+        record(
+            "portfolio_context_uses_strategy_list",
+            has_strategy_list and bool(context_strategies),
+            {
+                "strategies_field_present": has_strategy_list,
+                "member_count": len(context_strategies),
+            },
+            "portfolio必須綁定非空strategies清單",
+        )
+        members_to_validate = context_strategies
+    else:
+        record(
+            "assessment_target_resolved",
+            False,
+            {
+                "id": target_id,
+                "version": target_version,
+                "strategy_matches": len(matching_strategies),
+            },
+            "唯一strategy或portfolio目標",
+        )
+        members_to_validate = []
     protocol_ref = assessment.get("protocol")
     protocol_ref = protocol_ref if isinstance(protocol_ref, dict) else {}
     protocol_path = resolve_repo_path(protocol_ref.get("path"), "Protocol")
@@ -1829,49 +2365,376 @@ def command_live_readiness(args: argparse.Namespace):
         protocol_ref.get("sha256"),
         protocol_hash,
     )
-    state_path = (
-        ROOT
-        / "strategies"
-        / "state"
-        / str(strategy_id)
-        / f"{strategy_version}.json"
-    )
-    state = load_json(state_path, "Strategy State")
-    record(
-        "strategy_state",
-        state.get("stage") == "experimental_paper"
-        and state.get("portfolio_eligible") is True
-        and state.get("live_eligible") is False,
-        {
-            "stage": state.get("stage"),
-            "portfolio_eligible": state.get("portfolio_eligible"),
-            "live_eligible": state.get("live_eligible"),
-        },
-        {
-            "stage": "experimental_paper",
-            "portfolio_eligible": True,
-            "live_eligible": False,
-        },
+    protocol = (
+        load_yaml(protocol_path, "Protocol")
+        if protocol_path.is_file()
+        else {}
     )
     domains = assessment.get("domains")
     domains = domains if isinstance(domains, dict) else {}
     conclusions: dict[str, str] = {}
     bound_evidence = True
-    state_hash = digest(state_path)
-    state_evidence_path = state_path
-    if not args.dry_run:
-        state_evidence_path = LIVE_READINESS_SNAPSHOT_ROOT / f"strategy-state-{state_hash}.json"
-        immutable_write(state_evidence_path, state_path.read_text(encoding="utf-8"))
     evidence: list[dict[str, Any]] = [
         {"type": "assessment", "path": str(assessment_path), "sha256": digest(assessment_path)},
         {"type": "paper_context", "path": str(context_path), "sha256": context_hash},
         {"type": "protocol", "path": str(protocol_path), "sha256": protocol_hash},
-        {
-            "type": "strategy_state_snapshot" if not args.dry_run else "strategy_state",
-            "path": str(state_evidence_path),
-            "sha256": state_hash,
-        },
     ]
+    strategy_state_summaries: list[dict[str, Any]] = []
+
+    def validate_context_reference(
+        member_label: str,
+        reference_name: str,
+        reference: Any,
+        *,
+        required: bool,
+    ) -> tuple[Path | None, str | None]:
+        if not isinstance(reference, dict):
+            record(
+                f"{member_label}_{reference_name}_reference",
+                not required,
+                reference,
+                "含path/sha256物件" if required else "可省略",
+            )
+            return None, None
+        try:
+            referenced_path = resolve_repo_path(
+                reference.get("path"),
+                f"{member_label} {reference_name}",
+            )
+        except CliError:
+            record(
+                f"{member_label}_{reference_name}_reference",
+                False,
+                reference,
+                "Repository內有效path與sha256",
+            )
+            return None, None
+        actual_hash = digest(referenced_path) if referenced_path.is_file() else None
+        passed = actual_hash is not None and reference.get("sha256") == actual_hash
+        record(
+            f"{member_label}_{reference_name}_hash",
+            passed,
+            reference.get("sha256"),
+            actual_hash,
+        )
+        if passed:
+            evidence.append(
+                {
+                    "type": f"strategy_{reference_name}",
+                    "strategy": member_label,
+                    "path": str(referenced_path),
+                    "sha256": actual_hash,
+                    "context_hash_bound": True,
+                }
+            )
+        return referenced_path, actual_hash
+
+    for member in members_to_validate:
+        member_id = member.get("id")
+        member_version = member.get("version")
+        member_label = f"{member_id}@{member_version}"
+        required_stage = member.get("required_stage", "experimental_paper")
+        record(
+            f"{member_label}_context_requirements",
+            required_stage == "experimental_paper"
+            and (
+                not has_strategy_list
+                or member.get("portfolio_eligible_required") is True
+            ),
+            {
+                "required_stage": required_stage,
+                "portfolio_eligible_required": member.get(
+                    "portfolio_eligible_required"
+                ),
+            },
+            {
+                "required_stage": "experimental_paper",
+                "portfolio_eligible_required": (
+                    True if has_strategy_list else "legacy不強制"
+                ),
+            },
+        )
+        if has_strategy_list:
+            for reference_name in ("library", "config", "qualification"):
+                validate_context_reference(
+                    member_label,
+                    reference_name,
+                    member.get(reference_name),
+                    required=True,
+                )
+            state_path, state_hash = validate_context_reference(
+                member_label,
+                "state",
+                member.get("state"),
+                required=True,
+            )
+        else:
+            state_path = (
+                ROOT
+                / "strategies"
+                / "state"
+                / str(member_id)
+                / f"{member_version}.json"
+            )
+            state_hash = digest(state_path) if state_path.is_file() else None
+            record(
+                f"{member_label}_legacy_state_exists",
+                state_hash is not None,
+                str(state_path),
+                "存在",
+            )
+        if state_path is None or not state_path.is_file():
+            continue
+        state = load_json(state_path, f"Strategy State {member_label}")
+        state_version = state.get("version", state.get("strategy_version"))
+        record(
+            f"{member_label}_state_identity",
+            state.get("strategy_id") == member_id
+            and str(state_version) == str(member_version),
+            {
+                "strategy_id": state.get("strategy_id"),
+                "version": state_version,
+            },
+            {"strategy_id": member_id, "version": member_version},
+        )
+        record(
+            f"{member_label}_strategy_state",
+            state.get("stage") == "experimental_paper"
+            and state.get("portfolio_eligible") is True
+            and state.get("live_eligible") is False,
+            {
+                "stage": state.get("stage"),
+                "portfolio_eligible": state.get("portfolio_eligible"),
+                "live_eligible": state.get("live_eligible"),
+            },
+            {
+                "stage": "experimental_paper",
+                "portfolio_eligible": True,
+                "live_eligible": False,
+            },
+        )
+        qualification_ref = member.get("qualification")
+        qualification_ref = (
+            qualification_ref if isinstance(qualification_ref, dict) else {}
+        )
+        state_qualification = state.get("experimental_paper_qualification")
+        state_qualification = (
+            state_qualification
+            if isinstance(state_qualification, dict)
+            else {}
+        )
+        if has_strategy_list:
+            record(
+                f"{member_label}_state_qualification_hash",
+                state_qualification.get("sha256")
+                == qualification_ref.get("sha256"),
+                state_qualification.get("sha256"),
+                qualification_ref.get("sha256"),
+            )
+        state_evidence_path = state_path
+        if not args.dry_run and state_hash is not None:
+            state_evidence_path = (
+                LIVE_READINESS_SNAPSHOT_ROOT
+                / f"strategy-state-{state_hash}.json"
+            )
+            immutable_write(
+                state_evidence_path,
+                state_path.read_text(encoding="utf-8"),
+            )
+        evidence.append(
+            {
+                "type": (
+                    "strategy_state_snapshot"
+                    if not args.dry_run
+                    else "strategy_state"
+                ),
+                "strategy": member_label,
+                "path": str(state_evidence_path),
+                "sha256": state_hash,
+            }
+        )
+        strategy_state_summaries.append(
+            {
+                "id": member_id,
+                "version": str(member_version),
+                "stage": state.get("stage"),
+                "portfolio_eligible": state.get("portfolio_eligible"),
+                "live_eligible": state.get("live_eligible"),
+                "sha256": state_hash,
+            }
+        )
+
+    protocol_strategies = protocol.get("strategies")
+    protocol_strategies = (
+        protocol_strategies if isinstance(protocol_strategies, list) else []
+    )
+    protocol_strategy_keys = [
+        (item.get("id"), str(item.get("version")))
+        for item in protocol_strategies
+        if isinstance(item, dict)
+    ]
+    protocol_strategy_map = {
+        (item.get("id"), str(item.get("version"))): item
+        for item in protocol_strategies
+        if isinstance(item, dict)
+        and isinstance(item.get("id"), str)
+        and item.get("version") is not None
+    }
+    if has_strategy_list and target_type in ("strategy", "portfolio"):
+        record(
+            "protocol_strategy_members_unique",
+            all(
+                isinstance(item[0], str)
+                and bool(item[0].strip())
+                and item[1] not in ("", "None")
+                for item in protocol_strategy_keys
+            )
+            and len(protocol_strategy_keys) == len(protocol_strategies)
+            and len(protocol_strategy_keys) == len(set(protocol_strategy_keys)),
+            protocol_strategy_keys,
+            "每個Protocol策略id/version唯一且有效",
+        )
+        member_keys = {
+            (item.get("id"), str(item.get("version")))
+            for item in members_to_validate
+        }
+        if target_type == "portfolio":
+            expected_protocol_keys = set(strategy_keys)
+            record(
+                "protocol_portfolio_strategy_set",
+                set(protocol_strategy_map) == expected_protocol_keys
+                and len(protocol_strategy_map) == len(protocol_strategies),
+                sorted(
+                    (str(item[0]), str(item[1]))
+                    for item in protocol_strategy_map
+                ),
+                sorted(
+                    (str(item[0]), str(item[1]))
+                    for item in expected_protocol_keys
+                ),
+            )
+        for member in members_to_validate:
+            member_key = (member.get("id"), str(member.get("version")))
+            protocol_member = protocol_strategy_map.get(member_key, {})
+            qualification_ref = member.get("qualification")
+            qualification_ref = (
+                qualification_ref if isinstance(qualification_ref, dict) else {}
+            )
+            record(
+                f"{member_key[0]}@{member_key[1]}_protocol_membership",
+                member_key in member_keys
+                and protocol_member.get("stage") == "experimental_paper"
+                and protocol_member.get("qualification_sha256")
+                == qualification_ref.get("sha256"),
+                protocol_member,
+                {
+                    "id": member_key[0],
+                    "version": member_key[1],
+                    "stage": "experimental_paper",
+                    "qualification_sha256": qualification_ref.get("sha256"),
+                },
+            )
+
+    portfolio_policy_summary: dict[str, Any] | None = None
+    if target_type == "portfolio":
+        daily = context_portfolio.get("daily_selection")
+        daily = daily if isinstance(daily, dict) else {}
+        protocol_selection = protocol.get("portfolio_selection")
+        protocol_selection = (
+            protocol_selection
+            if isinstance(protocol_selection, dict)
+            else {}
+        )
+        expected_rules = {
+            "only_one_nonflat_eligible_signal": daily.get(
+                "only_one_nonflat_eligible_signal"
+            ),
+            "both_nonflat_same_direction": daily.get(
+                "both_nonflat_same_direction"
+            ),
+            "both_nonflat_opposite_direction": daily.get(
+                "both_nonflat_opposite_direction"
+            ),
+            "both_flat_or_unverifiable": (
+                "cash"
+                if daily.get("both_flat") == "cash"
+                and daily.get("missing_stale_or_unverifiable_evidence")
+                == "cash"
+                else None
+            ),
+            "ex_post_pnl_selection": daily.get("ex_post_pnl_selection"),
+        }
+        actual_rules = {
+            key: protocol_selection.get(key) for key in expected_rules
+        }
+        record(
+            "portfolio_policy_id",
+            protocol_selection.get("policy_id") == context_portfolio.get("id"),
+            protocol_selection.get("policy_id"),
+            context_portfolio.get("id"),
+        )
+        record(
+            "portfolio_policy_fixed_rules",
+            actual_rules == expected_rules
+            and all(value is not None for value in expected_rules.values()),
+            actual_rules,
+            expected_rules,
+        )
+        portfolio_constraints = context.get("portfolio_constraints")
+        portfolio_constraints = (
+            portfolio_constraints
+            if isinstance(portfolio_constraints, dict)
+            else {}
+        )
+        expected_limits = {
+            "maximum_selected_strategies": context_portfolio.get(
+                "selected_strategy_count_maximum"
+            ),
+            "maximum_total_contracts": context_portfolio.get(
+                "account_contract_count_maximum"
+            ),
+            "maximum_total_planned_risk_twd": portfolio_constraints.get(
+                "maximum_total_planned_risk_twd"
+            ),
+        }
+        actual_limits = {
+            key: protocol_selection.get(key) for key in expected_limits
+        }
+        record(
+            "portfolio_policy_limits",
+            actual_limits == expected_limits
+            and expected_limits["maximum_selected_strategies"] == 1
+            and expected_limits["maximum_total_contracts"] == 1,
+            actual_limits,
+            expected_limits,
+        )
+        context_alignment = context_portfolio.get("required_alignment_cli")
+        protocol_alignment = protocol_selection.get("alignment_cli")
+        record(
+            "portfolio_policy_alignment_cli",
+            isinstance(context_alignment, str)
+            and isinstance(protocol_alignment, str)
+            and protocol_alignment.startswith(context_alignment)
+            and "--purpose paper_planning" in protocol_alignment,
+            protocol_alignment,
+            f"{context_alignment} --purpose paper_planning",
+        )
+        historical = context_portfolio.get("historical_comparison")
+        historical = historical if isinstance(historical, dict) else {}
+        for reference_name in ("plan", "result"):
+            validate_context_reference(
+                f"portfolio-{target_id}@{target_version}",
+                f"historical_{reference_name}",
+                historical.get(reference_name),
+                required=True,
+            )
+        portfolio_policy_summary = {
+            "id": context_portfolio.get("id"),
+            "version": str(context_portfolio.get("version")),
+            "daily_selection": daily,
+            "limits": expected_limits,
+            "alignment_cli": protocol_alignment,
+        }
     for domain_name in LIVE_READINESS_DOMAINS:
         domain = domains.get(domain_name)
         domain = domain if isinstance(domain, dict) else {}
@@ -1944,9 +2807,12 @@ def command_live_readiness(args: argparse.Namespace):
     all_domains_sufficient = all(
         conclusions.get(name) == "sufficient" for name in LIVE_READINESS_DOMAINS
     )
+    schema_can_recommend = not (
+        target_type == "portfolio" and assessment_schema != 3
+    )
     if blockers or not all_checks_passed:
         computed_decision = "insufficient_evidence"
-    elif all_domains_sufficient and bound_evidence:
+    elif all_domains_sufficient and bound_evidence and schema_can_recommend:
         computed_decision = "recommend_first_live"
     else:
         computed_decision = "continue_paper"
@@ -1964,17 +2830,25 @@ def command_live_readiness(args: argparse.Namespace):
     elif assessment_created_at is not None:
         assessment_created_at = str(assessment_created_at)
     result = {
-        "schema_version": "1",
+        "schema_version": "2",
         "verification_id": f"live-ready-{hashlib.sha256((assessment_id + context_hash).encode('utf-8')).hexdigest()[:20]}",
         "created_at": assessment_created_at,
         "source_tool": "report",
         "command": "live-readiness",
         "assessment_id": assessment_id,
-        "strategy_id": strategy_id,
-        "strategy_version": str(strategy_version),
+        "assessment_schema_version": assessment_schema,
+        "target_type": target_type,
+        "target_id": target_id,
+        "target_version": str(target_version),
+        "strategy_id": target_id if target_type == "strategy" else None,
+        "strategy_version": (
+            str(target_version) if target_type == "strategy" else None
+        ),
         "decision": computed_decision if verified else "insufficient_evidence",
         "verified": verified,
         "all_evidence_hash_bound": bound_evidence,
+        "strategy_states": strategy_state_summaries,
+        "portfolio_policy": portfolio_policy_summary,
         "checks": checks,
         "evidence": evidence,
         "human_approval_required_for_live": True,
@@ -1992,6 +2866,9 @@ def command_live_readiness(args: argparse.Namespace):
         status="ok" if verified else "rejected",
         data={
             "verification_id": result["verification_id"],
+            "target_type": target_type,
+            "target_id": target_id,
+            "target_version": str(target_version),
             "decision": result["decision"],
             "verified": verified,
             "all_evidence_hash_bound": bound_evidence,
@@ -2022,6 +2899,9 @@ def parser():
     performance.add_argument("--from", dest="date_from", required=True)
     performance.add_argument("--to", dest="date_to", required=True)
     performance.set_defaults(handler=command_agent_performance, label="agent-performance")
+    ai_cost = commands.add_parser("ai-cost")
+    ai_cost.add_argument("--observation", required=True)
+    ai_cost.set_defaults(handler=command_ai_cost, label="ai-cost")
     validation = commands.add_parser("validation")
     validation.add_argument("--validation", required=True)
     validation.add_argument("--cycle", required=True)

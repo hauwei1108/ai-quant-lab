@@ -1,0 +1,85 @@
+incident_schema_version: 1
+incident_id: tx-directional-carry-shadow-runtime-contract-mismatch-20260727
+occurred_at: 2026-07-27T18:33:44+08:00
+recorded_at: 2026-07-27T19:04:00+08:00
+owner: Governance Review Agent
+severity: warning
+status: resolved
+scope: read_only_research_shadow
+summary: Directional Carry Shadow在回測前因凍結Runtime與Golden Tests雜湊不符而fail-closed。
+classification:
+  strategy_failure: false
+  data_failure: false
+  tool_runtime_failure: false
+  dependency_propagation_gap: true
+expected_contract:
+  engine_version: 1.16.0
+  implementation_sha256: 113bfda3677ce3f614eea6d30bd5d1f4cea8c3cac8690b971fb7adb0bfa158f4
+  golden_tests_sha256: 7dcc3761703ea046a6b9ae94be474e26fa7ca6dded832fe3d63038be652367d8
+  expected_test_count: 52
+observed_contract:
+  engine_version: 1.18.0
+  implementation:
+    path: tools/backtest/bin/backtest.py
+    sha256: e2fc55f1d023112543a9e2e27f202a54160c4f7c3863cf72fa2785de724245eb
+  golden_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: 4022d9969df23682964e16e1c2f4c2e8d5350efe25f4126b8f87b437b48a7832
+  observed_test_count: 63
+evidence:
+  cost_observation:
+    path: workspace/cost/observations/2026-07-27/tx-directional-carry-shadow.yaml
+    sha256: 771c85ab43bdef90df4546570078a29e1d9c055d075ba2fd6069e745e2ee94d6
+  cost_report:
+    path: reports/cost/2026-07-27/ai-cost-5397476e771bf0a7d856.json
+    sha256: b71b9f1014394fb22a9f4aacf9eb6fbb4a1e0b42dfe85c45a2f06b779cd8ccaa
+  protocol_0_1_0:
+    path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v6.yaml
+    sha256: 9b010189402b2ad38999dcc972e9fd09ffb420b2d30d54c205223ef55bf126d2
+  protocol_0_2_1:
+    path: workspace/observations/protocols/tx-directional-carry-0.2.1-prospective-evaluation-v2.yaml
+    sha256: 4731ed28a494e41f456d907ad24fda7b8d7115622b454b45933f428b820f0d4f
+containment:
+  automation_id: tx-directional-carry-shadow
+  action: paused
+  paused_at: 2026-07-27T19:03:00+08:00
+  automation_config_sha256: 4dbe605b8059313fffb83dba378744659195e90dc14b1c0f7dcf2f128df75b40
+resolution:
+  resolved_at: 2026-07-27T19:09:00+08:00
+  engine_fingerprint:
+    engine_id: tx-directional-carry
+    sha256: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+  compatibility:
+    path: workspace/observations/compatibility/2026-07-27-backtest-engine-1.18-shadow-compatibility.yaml
+    sha256: 02623160e56f3c252521699a8a89e1407b65d9dae12c602cc48f228eed2045df
+    result: exact_reproduction
+  replacement_protocols:
+    - path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v7.yaml
+      sha256: f421ba213419e7a67c18c06ca688490349f167d9b9accfd51f8155c29847324d
+    - path: workspace/observations/protocols/tx-directional-carry-0.2.1-prospective-evaluation-v3.yaml
+      sha256: 96b809f1616353eb99b9296f417bffcfac144d18a6043bdcfa292fb49001c54b
+  delayed_observation:
+    path: workspace/observations/runs/2026-07-27-directional-carry-comparison.md
+    result: completed
+  observation_states:
+    - path: workspace/observations/states/tx-directional-carry-0.1.0-20260727T190835.yaml
+      sha256: dc8144f81c782ae7f679e86bdf9895b8d91c7163af1c2214f70d149b99647f13
+    - path: workspace/observations/states/tx-directional-carry-0.2.1-20260727T190835.yaml
+      sha256: 0cb5a513ef0b46c7f5650c7e1a430593d9408b920bf76b0ba6ff0d2be7da2ee8
+  automation:
+    action: resumed_with_weekly_batch
+    schedule: 台北時間每週五 19:15
+    observation_state_policy: immutable_supersedes_chain
+    config_sha256: 567f75ee2c8138a291c210b9d21c504e6c42b6481e188881708b734efefc3447
+effects:
+  backtest_runs_created: 0
+  strategy_signals_created: 0
+  portfolio_calls: 0
+  risk_calls: 0
+  broker_calls: 0
+  paper_effect: none
+  live_effect: none
+root_cause: Backtest 1.17與1.18的合法平台變更未在決策影響掃描中同步更新引用整個Runtime與Golden Tests檔案雜湊的Shadow Protocol。
+corrective_action: 建立Engine-specific Fingerprint、前瞻起點前重現性證據、新版Protocol與每週批次Automation。
+decision:
+  path: workspace/decisions/2026-07-27-shadow-runtime-fingerprint-weekly-cadence.md

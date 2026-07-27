@@ -981,6 +981,417 @@ class OperationalReportTests(unittest.TestCase):
         self.assertEqual(payload["data"]["decision"], "insufficient_evidence")
         self.assertFalse(payload["data"]["verified"])
 
+    def write_multi_live_readiness_fixture(
+        self,
+        *,
+        target_type,
+        schema_version=3,
+        tamper_second_state_hash=False,
+        mismatch_portfolio_policy=False,
+        duplicate_member=False,
+        duplicate_protocol_member=False,
+    ):
+        strategy_specs = (
+            ("tmf-first", "0.1.0"),
+            ("tmf-second", "0.2.0"),
+        )
+        members = []
+        protocol_members = []
+        for strategy_id, strategy_version in strategy_specs:
+            strategy_root = self.root / "strategies" / "library" / strategy_id
+            strategy_root.mkdir(parents=True)
+            library_path = strategy_root / f"{strategy_version}.yaml"
+            library_path.write_text(
+                f"id: {strategy_id}\nversion: {strategy_version}\n",
+                encoding="utf-8",
+            )
+            config_path = (
+                self.root
+                / "workspace"
+                / "configs"
+                / f"{strategy_id}-{strategy_version}.yaml"
+            )
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text("configuration: frozen\n", encoding="utf-8")
+            qualification_path = (
+                self.root
+                / "workspace"
+                / "qualifications"
+                / f"{strategy_id}-{strategy_version}.yaml"
+            )
+            qualification_path.parent.mkdir(parents=True, exist_ok=True)
+            qualification_path.write_text(
+                "decision: experimental_paper\n",
+                encoding="utf-8",
+            )
+            qualification_hash = REPORT.digest(qualification_path)
+            state_path = (
+                self.root
+                / "strategies"
+                / "state"
+                / strategy_id
+                / f"{strategy_version}.json"
+            )
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": strategy_id,
+                        "version": strategy_version,
+                        "stage": "experimental_paper",
+                        "portfolio_eligible": True,
+                        "live_eligible": False,
+                        "experimental_paper_qualification": {
+                            "sha256": qualification_hash,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            state_hash = REPORT.digest(state_path)
+            if tamper_second_state_hash and strategy_id == "tmf-second":
+                state_hash = "0" * 64
+            members.append(
+                {
+                    "id": strategy_id,
+                    "version": strategy_version,
+                    "required_stage": "experimental_paper",
+                    "portfolio_eligible_required": True,
+                    "library": {
+                        "path": str(library_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(library_path),
+                    },
+                    "state": {
+                        "path": str(state_path.relative_to(self.root)),
+                        "sha256": state_hash,
+                    },
+                    "config": {
+                        "path": str(config_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(config_path),
+                    },
+                    "qualification": {
+                        "path": str(qualification_path.relative_to(self.root)),
+                        "sha256": qualification_hash,
+                    },
+                }
+            )
+            protocol_members.append(
+                {
+                    "id": strategy_id,
+                    "version": strategy_version,
+                    "stage": "experimental_paper",
+                    "qualification_sha256": qualification_hash,
+                }
+            )
+        if duplicate_protocol_member:
+            protocol_members.append(dict(protocol_members[1]))
+        if duplicate_member:
+            members.append(dict(members[1]))
+        plan_path = self.root / "workspace" / "portfolio-plan.yaml"
+        plan_path.write_text("policy: agreement_then_cash\n", encoding="utf-8")
+        comparison_path = self.root / "workspace" / "portfolio-result.json"
+        comparison_path.write_text('{"decision":"qualified"}\n', encoding="utf-8")
+        portfolio_id = "tmf-agreement-then-cash"
+        portfolio_version = "1.0.0"
+        context = {
+            "task_id": "paper-multi-test",
+            "mode": "paper",
+            "status": "active",
+            "live_trading_approved": False,
+            "strategy": {
+                "id": strategy_specs[0][0],
+                "version": strategy_specs[0][1],
+            },
+            "strategies": members,
+            "portfolio_policy": {
+                "id": portfolio_id,
+                "version": portfolio_version,
+                "historical_comparison": {
+                    "plan": {
+                        "path": str(plan_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(plan_path),
+                    },
+                    "result": {
+                        "path": str(comparison_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(comparison_path),
+                    },
+                },
+                "daily_selection": {
+                    "only_one_nonflat_eligible_signal": "select_that_signal",
+                    "both_nonflat_same_direction": "select_tmf_first",
+                    "both_nonflat_opposite_direction": "cash",
+                    "both_flat": "cash",
+                    "missing_stale_or_unverifiable_evidence": "cash",
+                    "ex_post_pnl_selection": "forbidden",
+                },
+                "required_alignment_cli": "portfolio align",
+                "selected_strategy_count_maximum": 1,
+                "account_contract_count_maximum": 1,
+            },
+            "portfolio_constraints": {
+                "maximum_total_planned_risk_twd": 4000,
+                "maximum_total_contracts": 1,
+            },
+        }
+        context_path = self.root / "workspace" / "context" / "paper-multi.yaml"
+        context_path.parent.mkdir(parents=True)
+        context_path.write_text(
+            REPORT.yaml.safe_dump(
+                context,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        current_task_path = self.root / "workspace" / "context" / "current-task.yaml"
+        current_task_path.write_bytes(context_path.read_bytes())
+        active_task_path = self.root / "workspace" / "context" / "active-task.yaml"
+        active_task_path.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "path": str(context_path.relative_to(self.root)),
+                    "sha256": REPORT.digest(context_path),
+                    "status": "active",
+                    "operational_mirror": {
+                        "path": str(current_task_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(current_task_path),
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        protocol_selection = {
+            "policy_id": portfolio_id,
+            "only_one_nonflat_eligible_signal": "select_that_signal",
+            "both_nonflat_same_direction": "select_tmf_first",
+            "both_nonflat_opposite_direction": (
+                "select_tmf_second"
+                if mismatch_portfolio_policy
+                else "cash"
+            ),
+            "both_flat_or_unverifiable": "cash",
+            "ex_post_pnl_selection": "forbidden",
+            "maximum_selected_strategies": 1,
+            "maximum_total_contracts": 1,
+            "maximum_total_planned_risk_twd": 4000,
+            "alignment_cli": "portfolio align --purpose paper_planning",
+        }
+        protocol_path = self.root / "workspace" / "protocol-multi.yaml"
+        protocol_path.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "protocol_id": "multi-test",
+                    "strategies": protocol_members,
+                    "portfolio_selection": protocol_selection,
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        evidence_path = self.root / "workspace" / "evidence-multi.json"
+        evidence_path.write_text('{"verified":true}\n', encoding="utf-8")
+        if target_type == "portfolio":
+            target_id = portfolio_id
+            target_version = portfolio_version
+        else:
+            target_id, target_version = strategy_specs[1]
+        assessment = {
+            "assessment_schema_version": schema_version,
+            "assessment_id": f"live-readiness-{target_type}-test",
+            "created_at": "2026-07-27T20:00:00+08:00",
+            "paper_context": {
+                "path": str(context_path.relative_to(self.root)),
+                "sha256": REPORT.digest(context_path),
+            },
+            "protocol": {
+                "path": str(protocol_path.relative_to(self.root)),
+                "sha256": REPORT.digest(protocol_path),
+            },
+            "domains": {
+                name: {
+                    "conclusion": "sufficient",
+                    "evidence": [
+                        {
+                            "path": str(evidence_path.relative_to(self.root)),
+                            "sha256": REPORT.digest(evidence_path),
+                        }
+                    ],
+                }
+                for name in REPORT.LIVE_READINESS_DOMAINS
+            },
+            "integrity_blockers": [],
+            "agent_decision": (
+                "continue_paper"
+                if target_type == "portfolio" and schema_version == 2
+                else "recommend_first_live"
+            ),
+        }
+        if schema_version == 3:
+            assessment["target"] = {
+                "type": target_type,
+                "id": target_id,
+                "version": target_version,
+            }
+        else:
+            assessment["strategy_id"] = target_id
+            assessment["strategy_version"] = target_version
+        assessment_path = self.root / "workspace" / "assessment-multi.yaml"
+        assessment_path.write_text(
+            REPORT.yaml.safe_dump(
+                assessment,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        return assessment_path, context_path
+
+    def test_live_readiness_verifies_second_context_strategy(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="strategy",
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertEqual(payload["data"]["target_type"], "strategy")
+        self.assertEqual(payload["data"]["target_id"], "tmf-second")
+        self.assertEqual(payload["data"]["decision"], "recommend_first_live")
+
+    def test_live_readiness_verifies_portfolio_and_all_member_states(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="portfolio",
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=False,
+            )
+        )
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertEqual(payload["data"]["target_type"], "portfolio")
+        self.assertEqual(len(artifact["strategy_states"]), 2)
+        self.assertEqual(artifact["portfolio_policy"]["limits"]["maximum_total_contracts"], 1)
+        self.assertIsNone(artifact["strategy_id"])
+        self.assertFalse(artifact["live_activation"])
+
+    def test_live_readiness_schema_2_portfolio_is_capped_at_continue(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="portfolio",
+            schema_version=2,
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertEqual(payload["data"]["decision"], "continue_paper")
+
+    def test_live_readiness_rejects_portfolio_policy_mismatch(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="portfolio",
+            mismatch_portfolio_policy=True,
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 5)
+        self.assertFalse(payload["data"]["verified"])
+        self.assertTrue(
+            any(
+                check["rule"] == "portfolio_policy_fixed_rules"
+                and not check["passed"]
+                for check in payload["data"]["checks"]
+            )
+        )
+
+    def test_live_readiness_rejects_tampered_secondary_state_hash(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="portfolio",
+            tamper_second_state_hash=True,
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 5)
+        self.assertFalse(payload["data"]["verified"])
+        self.assertTrue(
+            any(
+                check["rule"] == "tmf-second@0.2.0_state_hash"
+                and not check["passed"]
+                for check in payload["data"]["checks"]
+            )
+        )
+
+    def test_live_readiness_rejects_duplicate_context_member(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="portfolio",
+            duplicate_member=True,
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 5)
+        self.assertFalse(payload["data"]["verified"])
+        self.assertTrue(
+            any(
+                check["rule"] == "context_strategy_members_unique"
+                and not check["passed"]
+                for check in payload["data"]["checks"]
+            )
+        )
+
+    def test_live_readiness_rejects_duplicate_protocol_member(self):
+        assessment, context = self.write_multi_live_readiness_fixture(
+            target_type="strategy",
+            duplicate_protocol_member=True,
+        )
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=True,
+            )
+        )
+        self.assertEqual(code, 5)
+        self.assertFalse(payload["data"]["verified"])
+        self.assertTrue(
+            any(
+                check["rule"] == "protocol_strategy_members_unique"
+                and not check["passed"]
+                for check in payload["data"]["checks"]
+            )
+        )
+
     def test_memory_audit_detects_tampered_source(self):
         original_root = REPORT.ROOT
         with tempfile.TemporaryDirectory() as temporary:
@@ -1022,6 +1433,218 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.ROOT = original_root
         self.assertTrue(clean_checks[0]["passed"])
         self.assertFalse(tampered_checks[0]["passed"])
+
+
+class AiCostReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.original_root = REPORT.ROOT
+        self.original_cost_root = REPORT.AI_COST_REPORT_ROOT
+        REPORT.ROOT = self.root
+        REPORT.AI_COST_REPORT_ROOT = self.root / "reports" / "cost"
+
+        rules = self.root / "rules"
+        rules.mkdir(parents=True)
+        self.cost_policy = rules / "ai-cost-policy-1.0.0.yaml"
+        self.cost_policy.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "policy_schema_version": 1,
+                    "policy_id": "ai-cost-test",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "operational_hard_limits": {
+                        "global": {
+                            "maximum_unplanned_retries": 1,
+                            "maximum_normal_email_notifications": 0,
+                        },
+                        "no_exposure": {
+                            "maximum_external_capability_calls": 0,
+                        },
+                        "autonomous_nightly_research": {
+                            "maximum_idea_briefs": 15,
+                            "maximum_formal_candidates": 2,
+                        },
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        (rules / "active-ai-cost-policy.yaml").write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "selection_schema_version": 1,
+                    "path": "rules/ai-cost-policy-1.0.0.yaml",
+                    "sha256": REPORT.digest(self.cost_policy),
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+        self.model_policy = rules / "model-routing-policy-1.1.0.yaml"
+        self.model_policy.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "policy_id": "model-test",
+                    "version": "1.1.0",
+                    "status": "active",
+                    "agent_routes": {
+                        "research_agent": {
+                            "model": "gpt-frontier",
+                            "reasoning_effort": "high",
+                        }
+                    },
+                    "composite_automation_routes": {
+                        "autonomous_nightly_research": {
+                            "model": "gpt-frontier",
+                            "reasoning_effort": "high",
+                        }
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        (rules / "active-model-routing-policy.yaml").write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "selection_schema_version": 1,
+                    "path": "rules/model-routing-policy-1.1.0.yaml",
+                    "sha256": REPORT.digest(self.model_policy),
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        REPORT.ROOT = self.original_root
+        REPORT.AI_COST_REPORT_ROOT = self.original_cost_root
+        self.temporary.cleanup()
+
+    def write_observation(
+        self,
+        *,
+        model="gpt-frontier",
+        provider_status="unavailable",
+        input_tokens=None,
+        idea_briefs=3,
+    ):
+        observation = {
+            "ai_cost_observation_schema_version": 1,
+            "observation_id": "cost-observation-test",
+            "cycle": "2026-07-27",
+            "recorded_at": REPORT.datetime.fromisoformat("2026-07-27T20:40:00+08:00"),
+            "workflow_id": "nightly-research-test",
+            "automation_id": "ai-quant-lab-2",
+            "route": {
+                "scope": "automation",
+                "key": "autonomous_nightly_research",
+                "model": model,
+                "reasoning_effort": "high",
+            },
+            "cost_policy": {
+                "path": "rules/ai-cost-policy-1.0.0.yaml",
+                "sha256": REPORT.digest(self.cost_policy),
+            },
+            "model_routing_policy": {
+                "path": "rules/model-routing-policy-1.1.0.yaml",
+                "sha256": REPORT.digest(self.model_policy),
+            },
+            "operating_state": "normal",
+            "provider_usage": {
+                "status": provider_status,
+                "input_tokens": input_tokens,
+                "output_tokens": None,
+                "billed_amount": None,
+                "currency": None,
+                "evidence": [],
+            },
+            "proxy_usage": {
+                "cli_calls": 4,
+                "external_capability_calls": 1,
+                "unplanned_retries": 0,
+                "idea_briefs": idea_briefs,
+                "formal_candidates": 1,
+                "backtest_runs": 1,
+                "normal_email_notifications": 0,
+                "anomaly_email_notifications": 0,
+            },
+            "controls": {
+                "deterministic_cli_first": True,
+                "state_driven_short_circuit_applied": False,
+                "cost_based_model_downgrade_used": False,
+                "escalation_reason": None,
+            },
+            "outcome": {
+                "status": "completed",
+                "quality_gate": "passed",
+                "safety_gate": "passed",
+            },
+            "authority_effect": "none",
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+        }
+        path = self.root / "workspace" / "cost" / "observation.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            REPORT.yaml.safe_dump(
+                observation,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_ai_cost_accepts_unknown_provider_usage_without_inventing_amount(self):
+        observation = self.write_observation()
+        payload, code = REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "within_operational_budget")
+        self.assertFalse(payload["data"]["provider_cost_known"])
+        self.assertIsNone(artifact["provider_usage"]["input_tokens"])
+        self.assertIsNone(artifact["provider_usage"]["billed_amount"])
+        self.assertFalse(artifact["investment_decision"])
+
+    def test_ai_cost_rejects_unknown_usage_with_claimed_tokens(self):
+        observation = self.write_observation(input_tokens=123)
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        self.assertEqual(
+            raised.exception.error_code,
+            "ai_cost_unavailable_values_forbidden",
+        )
+
+    def test_ai_cost_detects_route_mismatch_and_research_budget_breach(self):
+        observation = self.write_observation(model="gpt-cheap", idea_briefs=16)
+        payload, code = REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        self.assertEqual(code, 5)
+        self.assertEqual(payload["data"]["decision"], "cost_control_breach")
+        self.assertIn("model_route_mismatch", payload["data"]["hard_limit_breaches"])
+        self.assertIn(
+            "research_idea_briefs_exceeded",
+            payload["data"]["hard_limit_breaches"],
+        )
+
+    def test_ai_cost_report_is_covered_by_repository_audit(self):
+        observation = self.write_observation()
+        REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertEqual(len(checks), 1)
+        self.assertTrue(checks[0]["passed"])
 
 
 if __name__ == "__main__":

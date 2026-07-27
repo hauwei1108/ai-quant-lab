@@ -1,0 +1,67 @@
+protocol_schema_version: 3
+protocol_id: tx-directional-carry-0.1.0-prospective-evaluation-v7
+created_at: 2026-07-27T19:08:00+08:00
+owner: Validation Agent
+status: frozen_runtime_repair_without_investment_rule_change
+strategy_id: tx-directional-carry
+strategy_version: 0.1.0
+prospective_start: 2026-07-24
+supersedes:
+  path: workspace/observations/protocols/tx-directional-carry-0.1.0-prospective-evaluation-v6.yaml
+  sha256: 9b010189402b2ad38999dcc972e9fd09ffb420b2d30d54c205223ef55bf126d2
+  inheritance: >-
+    v6 所繼承的 Observation Completion、Account Model、Confirmatory Gates、
+    Selection Bias、Early Stop、Non-stop 與 Decision Effect 原樣保留。
+revision_reason:
+  outcome_based: false
+  post_start_return_used_to_change_rules: false
+  prospective_start_reset: false
+  change_scope:
+    - 以 Engine Fingerprint 取代整個 backtest.py 與整個測試檔雜湊
+    - 以 2026-07-23 以前的資料完成舊、新 Runtime 逐欄完全重現
+    - 執行頻率改為每週批次，但每個未處理完整交易日仍納入觀察
+    - 策略、參數、Regime、成本、損益、門檻與停止規則均未變更
+runtime_contract:
+  engine_version_evidence: 1.18.0
+  engine_fingerprint:
+    command: backtest fingerprint --engine tx-directional-carry
+    schema_version: "1"
+    behavior_version: 1.0.0
+    sha256: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+    required_result: exact_match
+  full_file_hash_policy:
+    implementation_and_test_file_hashes: evidence_only
+    included_in_engine_fingerprint: false
+  compatibility:
+    path: workspace/observations/compatibility/2026-07-27-backtest-engine-1.18-shadow-compatibility.yaml
+    sha256: 02623160e56f3c252521699a8a89e1407b65d9dae12c602cc48f228eed2045df
+    comparison: tx-directional-carry-0.1.0
+    required_result: exact_reproduction
+  allowed_change_effect:
+    - Fingerprint 不符時立即停止該策略前瞻觀察
+    - 必須先以 prospective_start 以前資料完成相容性比較，再由新版 Protocol 決定延續或重設
+sources:
+  strategy:
+    path: strategies/library/tx-directional-carry/0.1.0.yaml
+    sha256: 9fadb9993057dba80e6e1f714b890e25db583ac769080cd4cf994685992d2760
+  config:
+    path: workspace/observations/configs/tx-directional-carry-0.1.0-forward.yaml
+    sha256: 9dbf68f237ee3abd261adce56595746bdd58db4d1ed892357a276bf80b7e638f
+execution_cadence:
+  frequency: weekly_batch
+  scheduled_time: 台北時間每週五 19:15
+  process_all_unseen_complete_sessions: true
+  no_new_session_is_failure: false
+observation_completion:
+  minimum_complete_sessions: 252
+  minimum_round_trips: 10
+  if_sessions_met_but_activity_insufficient: continue_without_changing_rules
+critical_path:
+  blocks_current_experimental_paper: false
+  blocks_current_live_readiness_work: false
+  purpose: 長期累積獨立研究證據
+decision_effect:
+  when_all_gates_pass: request_human_approval_for_new_validation_cycle
+  automatic_validation: forbidden
+  automatic_paper_promotion: forbidden
+  risk_or_broker_use: forbidden

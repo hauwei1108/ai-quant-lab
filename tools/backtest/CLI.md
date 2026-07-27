@@ -6,6 +6,7 @@ Candidate Schema v4 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine
 
 ```text
 backtest health
+backtest fingerprint --engine <engine_id>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD>
 backtest compare --runs <run_id,run_id,...>
@@ -14,6 +15,20 @@ backtest result --run <run_id>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 ```
+
+## Engine Fingerprint契約
+
+`fingerprint`只讀取Repository內目前Backtest實作及Golden Tests，以Engine為單位產生確定性行為指紋；不讀市場資料、不執行策略、不產生績效，也不改變生命週期。
+
+- 第一版支援`tx-directional-carry`與`tx-sideway-confirmed-reversion`。
+- 每個Engine明確列出會影響其資料處理、Regime、狀態轉移、成本、損益、到期安全及Signal的實作元件。
+- 每個Engine明確列出相關Golden Test方法；Fingerprint包含各元件及相關測試的獨立SHA-256。
+- 最終`fingerprint`只由Schema、Engine ID、行為版本、Engine契約、相關實作元件及相關Golden Tests的正規化內容計算。
+- 整個`backtest.py`、整個測試檔、其他Engine、新增無關命令或無關Golden Tests的雜湊只能作Evidence揭露，不得進入Engine Fingerprint。
+- 任一已登錄元件或Golden Test不存在時fail-closed，不得略過。
+- Fingerprint相同只證明登錄的Engine行為表面未改變；前瞻Protocol仍須另外綁定Strategy、Config、Regime、Product Spec與資料截止點。
+- Fingerprint不同時不得把新Runtime當成相容；必須完成事前資料重現性比較，並由新版Protocol決定延續或重設前瞻起點。
+- Tool不替Validation Agent判斷策略合格，也不建立Portfolio、Risk、Broker、Paper或Live效果。
 
 目前支援：
 

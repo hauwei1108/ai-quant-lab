@@ -1,0 +1,36 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-postmarket-review-20260727
+scanned_at: 2026-07-27T19:17:48+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent
+trigger: 例行投資決定
+decision_summary: 2026-07-27轉換日只核對1.3.0單策略既有Artifact；Carry維持Experimental Paper，Price Shock Reversal與agreement_then_cash不追溯補做決策，三者Live Evidence均繼續累積。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立不覆寫歷史的盤後Review、Experimental Paper Observation、Live Evidence Assessment與跨Agent交接
+  - 對Report CLI尚未支援Context 1.4.0多策略及組合Live Readiness驗證建立Tool Gap
+  - 在零submitted委託及零開放部位確認後，以Codex Automation Tool驗證並暫停曝險監控
+no_update_rationale: 不調整策略規則、agreement_then_cash、資金、Risk Policy、Broker Policy、Automation排程或Live權限；2026-07-27單日零損益不得改變組合規則。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-27-multi-strategy-live-readiness-report-cli.md
+verification:
+  tests: []
+  audit:
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 3
+impact_scan_status: in_progress

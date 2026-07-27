@@ -1,0 +1,55 @@
+run_schema_version: 1
+run_id: report-multi-strategy-live-readiness-repair-20260727
+created_at: 2026-07-27T19:54:20+08:00
+owner: Platform Agent
+status: completed
+decision_id: report-multi-strategy-live-readiness-20260727
+scope:
+  - Report CLI契約
+  - 多策略與Portfolio Live Readiness驗證
+  - 測試、Registry、Tool Gap解決及Audit
+changes:
+  contract:
+    path: tools/report/CLI.md
+    sha256: db5888c1fb7e71cdbe7bbdebcaf4b4d6eec1124b5d727c7aef4a713d358839c0
+  implementation:
+    path: tools/report/bin/report.py
+    sha256: b935978f063a38317d5fc52e5f4a38ef9a3a6ed503c583687028cd69091d9193
+  tests:
+    path: tools/report/tests/test_report_cli.py
+    sha256: ebdc5f4021ca267c3c78bde62152a4754b141533de08dba6da45c7b424da4ebd
+  workflow:
+    path: workflows/live/readiness.md
+    sha256: 0ec2f480a9edb0896f4a2e9ab66742b1d853413ce2f68d4d9d5e0ff976a16ebe
+  template:
+    path: workspace/templates/live-evidence-sufficiency.yaml
+    sha256: d0dc6e18c84e8b510b008ff3d3a7fbd08fc008f20163f1e772d3a33ea8c482ba
+verification:
+  report_tests:
+    command: python -m unittest tools.report.tests.test_report_cli
+    passed: 29
+  actual_context_dry_runs:
+    total: 3
+    verified: 3
+    rejected: 0
+    decisions:
+      insufficient_evidence: 3
+      continue_paper: 0
+      recommend_first_live: 0
+  full_tool_suite:
+    command: python -m unittest tools.market.tests.test_market_cli tools.strategy.tests.test_strategy_cli tools.backtest.tests.test_backtest_cli tools.portfolio.tests.test_portfolio_cli tools.risk.tests.test_risk_cli tools.broker.tests.test_broker_cli tools.memory.tests.test_memory_cli tools.report.tests.test_report_cli
+    passed: 219
+  artifact_parse:
+    yaml: 483
+    json: 338
+  repository_audit:
+    command: report audit --cycle 2026-07-27
+    passed: true
+    checks: 1224
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-3bbb8fe7a14f.json
+    sha256: 0a9036bc57fda3ce5fd998f8067303369de564550ba2de63a6dd0e33a33ec54b
+authority_effect: none
+live_activation: false
+capital_effect: none

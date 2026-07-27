@@ -15,6 +15,81 @@ BACKTEST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BACKTEST)
 
 
+class EngineFingerprintTests(unittest.TestCase):
+    def test_registered_engine_fingerprint_is_deterministic(self):
+        first, first_evidence = BACKTEST.build_engine_fingerprint(
+            "tx-directional-carry"
+        )
+        second, second_evidence = BACKTEST.build_engine_fingerprint(
+            "tx-directional-carry"
+        )
+
+        self.assertEqual(first["fingerprint"], second["fingerprint"])
+        self.assertEqual(first["implementation_components"], second["implementation_components"])
+        self.assertEqual(first["golden_tests"], second["golden_tests"])
+        self.assertGreater(first["implementation_component_count"], 0)
+        self.assertGreater(first["golden_test_count"], 0)
+        self.assertTrue(first["full_file_hashes_excluded_from_fingerprint"])
+        self.assertTrue(
+            all(not item["included_in_fingerprint"] for item in first_evidence)
+        )
+        self.assertEqual(first_evidence, second_evidence)
+
+    def test_engines_have_independent_behavior_surfaces(self):
+        directional, _ = BACKTEST.build_engine_fingerprint("tx-directional-carry")
+        confirmed, _ = BACKTEST.build_engine_fingerprint(
+            "tx-sideway-confirmed-reversion"
+        )
+
+        self.assertNotEqual(directional["fingerprint"], confirmed["fingerprint"])
+        self.assertIn(
+            "run_term_structure_carry",
+            directional["implementation_components"],
+        )
+        self.assertNotIn(
+            "run_term_structure_carry",
+            confirmed["implementation_components"],
+        )
+        self.assertIn(
+            "run_confirmed_reversion",
+            confirmed["implementation_components"],
+        )
+
+    def test_unregistered_engine_fails_closed(self):
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.build_engine_fingerprint("unknown-engine")
+
+        self.assertEqual(
+            context.exception.error_code,
+            "fingerprint_engine_unsupported",
+        )
+
+    def test_missing_registered_component_fails_closed(self):
+        original = BACKTEST.ENGINE_FINGERPRINT_SPECS["tx-directional-carry"]
+        modified = json.loads(json.dumps(original))
+        modified["implementation_components"].append("missing_component")
+        BACKTEST.ENGINE_FINGERPRINT_SPECS["tx-directional-carry"] = modified
+        try:
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.build_engine_fingerprint("tx-directional-carry")
+        finally:
+            BACKTEST.ENGINE_FINGERPRINT_SPECS["tx-directional-carry"] = original
+
+        self.assertEqual(
+            context.exception.error_code,
+            "fingerprint_component_missing",
+        )
+
+    def test_parser_routes_fingerprint_command(self):
+        args = BACKTEST.parser().parse_args(
+            ["fingerprint", "--engine", "tx-directional-carry"]
+        )
+
+        self.assertEqual(args.label, "fingerprint")
+        self.assertEqual(args.engine, "tx-directional-carry")
+        self.assertIs(args.handler, BACKTEST.command_fingerprint)
+
+
 class RegimeTests(unittest.TestCase):
     def setUp(self):
         self.spec = {

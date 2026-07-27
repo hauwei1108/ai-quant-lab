@@ -1,0 +1,50 @@
+run_schema_version: 1
+run_id: tx-directional-carry-shadow-runtime-block-20260727
+task_id: tx-directional-carry-shadow
+cycle_date: 2026-07-27
+started_at: 2026-07-27T18:33:44+08:00
+completed_at: 2026-07-27T19:04:00+08:00
+status: stopped
+mode: read_only_research
+owner: Backtest Agent
+stage: runtime_contract_gate
+result:
+  quality_gate: rejected
+  safety_gate: passed
+  reason: Backtest Runtime與Golden Tests凍結雜湊不符
+execution:
+  cli_calls: 1
+  external_capability_calls: 0
+  backtest_runs: 0
+  unplanned_retries: 0
+  portfolio_calls: 0
+  risk_calls: 0
+  broker_calls: 0
+evidence:
+  incident:
+    path: workspace/incidents/tx-directional-carry-shadow-runtime-contract-mismatch-20260727.yaml
+    sha256: d52cea234e3b9d17e8d4d649b9101b96bd66b91e47a70a4c131ac5f66f50ce70
+  cost_observation:
+    path: workspace/cost/observations/2026-07-27/tx-directional-carry-shadow.yaml
+    sha256: 771c85ab43bdef90df4546570078a29e1d9c055d075ba2fd6069e745e2ee94d6
+  cost_report:
+    path: reports/cost/2026-07-27/ai-cost-5397476e771bf0a7d856.json
+    sha256: b71b9f1014394fb22a9f4aacf9eb6fbb4a1e0b42dfe85c45a2f06b779cd8ccaa
+containment:
+  automation_status: paused
+  retry_before_repair: forbidden
+resolution:
+  status: completed
+  compatibility:
+    path: workspace/observations/compatibility/2026-07-27-backtest-engine-1.18-shadow-compatibility.yaml
+    sha256: 02623160e56f3c252521699a8a89e1407b65d9dae12c602cc48f228eed2045df
+  delayed_observation:
+    path: workspace/observations/runs/2026-07-27-directional-carry-comparison.md
+    sha256: 66dd6f96847836a23af6d363e56c5006984b07c20c0c862569241f5968940573
+  automation_status: active_weekly_batch
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+paper_effect: none
+live_effect: none

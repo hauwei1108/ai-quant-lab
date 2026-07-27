@@ -6,9 +6,9 @@
 
 ## 執行
 
-1. 讀取活動 Mandate、Paper Context、策略狀態及 Experimental Paper Protocol。
+1. 讀取活動 Mandate、Paper Context、全部策略狀態、Portfolio Policy及 Experimental Paper Protocol。
 2. 驗證所有 Market、Signal、Portfolio、Risk、Authorization、Broker Event、Snapshot、Reconciliation、Report 與 Alert 證據雜湊。
-3. 依 `workspace/templates/live-evidence-sufficiency.yaml` 分別評估：
+3. 依 `workspace/templates/live-evidence-sufficiency.yaml` 為每個策略及投資組合分別建立schema 3 Assessment，使用`target.type/id/version`明確綁定目標，並分別評估：
    - 策略優勢與 Regime 適配。
    - Paper 成交品質。
    - 已實現與未實現風險行為。
@@ -19,9 +19,11 @@
 5. 證據仍少但沒有失敗時，結論為 `continue_paper`，明確列出最能降低不確定性的下一個觀察。
 6. 六個證據領域均足夠且沒有阻塞時，Agent 建立待驗證 Assessment，並執行：
    `report live-readiness --assessment <assessment.yaml> --context <versioned-paper-context.yaml>`。
-7. 只有 Report Tool 驗證所有引用SHA-256、活動Paper Context、Protocol、策略狀態與六個證據領域後，才可輸出`recommend_first_live`；舊式未在Assessment綁定SHA-256的證據，結論最高只能是`continue_paper`。
-8. Validation Agent與Portfolio Agent再以`strategy recommend-live --id <strategy> --version <version> --assessment <verified-result.json>`建立`live_eligible`建議狀態。Strategy Tool只接受Report Tool verified目錄內的確定性結果。
-9. `recommend_first_live`及`live_eligible`都只是一項建議。第一次 Live、實際入金與 Live Context 必須由人類明確批准；目前 Broker CLI 也沒有正式下單能力。
+7. 策略Assessment只有在Report Tool驗證目標唯一性、Context成員的Library／State／Config／Qualification引用、Protocol成員資格、六個證據領域與全部SHA-256後，才可輸出`recommend_first_live`。
+8. 投資組合Assessment只有在Report Tool再驗證全部Context策略成員、Portfolio Policy固定規則、最大入選數、最大總口數、最大計畫風險及Alignment CLI後，才可輸出`recommend_first_live`。Schema 2推斷式Portfolio Assessment最高只能`continue_paper`。
+9. 舊式未在Assessment綁定SHA-256的證據，結論最高只能是`continue_paper`。成員重複、目標不唯一或任一引用、Policy、Protocol不一致時一律`insufficient_evidence`並拒絕驗證。
+10. Validation Agent與Portfolio Agent只能將`target.type: strategy`的verified結果交給`strategy recommend-live --id <strategy> --version <version> --assessment <verified-result.json>`建立`live_eligible`建議狀態。Portfolio verified結果不得直接修改任何策略生命週期。
+11. `recommend_first_live`及`live_eligible`都只是一項建議。第一次 Live、實際入金與 Live Context 必須由人類明確批准；目前 Broker CLI 也沒有正式下單能力。
 
 ## 快速但不跳級
 

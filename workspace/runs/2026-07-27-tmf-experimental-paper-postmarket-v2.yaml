@@ -1,0 +1,33 @@
+run_schema_version: 1
+run_id: tmf-experimental-paper-postmarket-20260727-v2
+created_at: 2026-07-27T19:23:00+08:00
+owner: Execution Agent_and_Risk Agent_and_Review Agent_and_Validation Agent_and_Portfolio Agent_and_Memory Agent
+status: review_completed_with_unresolved_operational_blockers_pending_memory_and_audit
+supersedes:
+  path: workspace/runs/2026-07-27-tmf-experimental-paper-postmarket.yaml
+  sha256: 2ae145b8987488714fe4819d0f1c16716735c36bb209d681ad1f4daf71966787
+task_id: experimental-paper-tmf-intraday
+cycle_date: 2026-07-27
+mode: paper
+product: TMF
+results:
+  market_date: 2026-07-27
+  premarket_decision: cash
+  submitted_orders: 0
+  fills: 0
+  open_positions: 0
+  equity_twd: 200000
+  realized_pnl_twd: 0
+  unrealized_pnl_twd: 0
+  risk_state: normal
+  production_accessed: false
+  automation_pause_status: unknown_handler_unavailable
+live_readiness:
+  carry: insufficient_evidence
+  price_shock_reversal: insufficient_evidence
+  agreement_then_cash: insufficient_evidence
+notification:
+  anomaly_email_notifications: 1
+  receipt_saved: true
+human_approval_requested: []
+next_step: 先產生日報，再執行Memory Index、Memory Audit、Repository Audit與AI Cost Observation。

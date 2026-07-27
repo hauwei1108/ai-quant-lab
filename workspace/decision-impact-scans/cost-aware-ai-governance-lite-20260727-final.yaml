@@ -1,0 +1,79 @@
+impact_scan_schema_version: 1
+decision_id: cost-aware-ai-governance-lite-20260727
+scanned_at: 2026-07-27T17:22:00+08:00
+owner: Governance Review Agent
+trigger: 決策同步完成後固定點重掃
+decision_summary: 建立Cost-Aware Governance Lite，以安全優先的模型路由、確定性CLI、狀態短路、重試上限、研究產量上限及不可變Cost Observation控制AI營運成本。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_and_updated
+  mandate_and_policies: checked_cost_policy_added_investment_mandate_unchanged
+  contexts_and_selectors: checked_cost_and_model_selectors_updated_paper_context_unchanged
+  agents: checked_and_updated
+  skills: checked_no_change
+  workflows: checked_and_updated
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_and_updated
+  templates_artifacts_and_reports: checked_and_updated
+  automations_hashes_and_schedules: checked_prompts_and_hashes_updated_schedules_unchanged
+  tests_audit_notifications_and_live_gates: checked_and_verified
+updates_completed:
+  - 建立AI Cost Policy 1.0.0及活動Selector
+  - 建立AI成本治理Workflow及Cost Observation模板
+  - 同步AGENTS、Rules讀取順序、Research Workflow與Research、Backtest、Validation Agent責任
+  - 擴充Report CLI ai-cost命令及Repository Audit完整性檢查
+  - 新增4項AI成本治理測試並完成全部8個Tool共207項測試
+  - 建立Model Routing Policy 1.2，補齊既有兩個盤中Automation路由且未變更實際模型或推理強度
+  - 透過Codex Automation Tool更新7個Recurring Automation Prompt及雜湊
+  - 建立驗證Observation、不可變AI成本報告、Run、Handoff及治理報告
+  - 更新Tool Registry並完成Repository Audit
+no_update_rationale: Investment Mandate、Experimental Paper Context、Strategy Lifecycle、Risk Policy、Broker Policy、資金、風險上限、Automation排程與Live Gate均未改變；成本治理不具有投資、風控或交易授權。
+immutable_artifacts_to_supersede:
+  - workspace/decision-impact-scans/cost-aware-ai-governance-lite-20260727-initial.yaml
+tool_gaps:
+  - provider_token_and_billing_usage_not_exposed_to_repository_cli
+tool_gap_disposition: 非阻斷校準缺口；在取得可驗證Provider Usage Evidence前，實際Token與帳單金額必須保持unknown及null，禁止捏造估算。
+automation_verification:
+  schedules_changed: false
+  models_changed: false
+  reasoning_efforts_changed: false
+  statuses_changed: false
+  prompt_contracts_updated: 7
+  configurations:
+    ai-quant-lab: ea10a923ec027fe8d57e737b9a1766125b1ddda5ad7d6158a0cf2b8f8150397f
+    ai-quant-lab-tmf-experimental-paper-2: 64a4bbb4590d50cdfba6e0540cc92cddd2609cc08afebe69e30176c401e543ed
+    ai-quant-lab-tmf-experimental-paper: 78248d5d8202d95d341b887adcb6fc2b7d17ea60cdf4fe94de12e8736e5541c6
+    tmf-carry: bb35f08c477b4b8396144e675b04a6f29b0d9104b3b2e3e714c2322ef2047f43
+    ai-quant-lab-2: 8b2b28be5d1b5701efa32ae1aa4065cc53ef9d22fef4d8991874493e5fdfed9b
+    tx-confirmed-reversion-shadow: f3cb7eef3c326a85e0e666a37ec70019208417b4385ea31b4d7264c3777a46c1
+    tx-directional-carry-shadow: 831c471c235fa0dbe19be9077ef0f24f16eed9d4a054210edfb77ad9a6036cdc
+verification:
+  tests:
+    - 207項Market、Strategy、Backtest、Portfolio、Risk、Broker、Report與Memory Tool測試全數通過
+    - Report CLI新增的4項AI成本治理測試全數通過
+    - YAML與JSON完整解析零失敗
+  audit:
+    artifact: reports/audit/2026-07-27/audit-c16df58e65b2.json
+    sha256: 3e985b7214ba73139be9c6a8275444fe43bfcabcaf90cea1c88a6ce5b9f826f4
+    checks: 1138
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - rules/ai-cost-policy-1.0.0.yaml=1c73057da3c2687664cc75e90e107ae2be85f088ba98ae9ff98568afffb77d5b
+    - rules/active-ai-cost-policy.yaml=e8f3eda7555a4b75a9e67c35a178dae8a59dbd7b46c3cb1666819bffae611b65
+    - rules/model-routing-policy-1.2.0.yaml=89cf83ed16834ca3e6a54d4a1d8ccdf46206d16d5bbc4d39ce8301c475ced665
+    - rules/active-model-routing-policy.yaml=291fd7cd7235d5687e1b1c0faea20c327a2c1e6fd6cd945b66755dbb8ed8ed41
+    - workflows/governance/ai-cost-control.md=adf3d2e19f0cc76996dc0f8d8093f2037e339b734a06b3b18353b1e8134d780a
+    - workspace/templates/ai-cost-observation.yaml=21760a962d6f1f77edd3f36ab1ac8992c5c154d83ae24d542224c6714353d529
+    - tools/report/bin/report.py=57dfd71fa25b0f43c9fdf35d3a91cf17a8df912fd327efc98b850cd18c544086
+    - tools/report/CLI.md=8c85d1e6cd2b5ae1a90590dab5728a1bc1eb43bf8c148b58aa6ce1f1ad40affe
+    - tools/REGISTRY.yaml=2fbc3e4ea76564142967b28d1b508c894fec78608fb6da614434b09cd4eddfeb
+    - workspace/runs/2026-07-27-cost-aware-ai-governance-lite.yaml=bb398b9abab3b5c194163abef86a2f08dfae776ffc4065efc743369dad733f96
+rescan:
+  completed_at: 2026-07-27T17:22:00+08:00
+  newly_discovered_items:
+    - 初次掃描發現盤中狀態閘門與曝險監控缺少正式Model Route；已以Policy 1.2補齊且未更換既有模型。
+    - 驗證發現YAML時間戳會被解析為timezone-aware datetime；Report CLI已支援並新增測試。
+    - 驗證發現AI成本Audit測試未隔離暫存Root；已改為動態解析Root並新增測試。
+  unresolved_items: 0
+impact_scan_status: completed

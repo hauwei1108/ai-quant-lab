@@ -11,7 +11,7 @@ Workflow 是 Agent 的可執行工作順序。總控 Skill 依使用者意圖選
 研究 Workflow：
 
 - `research/strategy-pipeline.md`：Idea 到正式驗證的研究生命週期。
-- `research/shadow-observation.md`：凍結策略後累積前瞻研究證據，不送單、不改寫既有 Validation。
+- `research/shadow-observation.md`：凍結策略後以 Engine Fingerprint 與每週批次累積長期前瞻研究證據；不送單、不改寫既有 Validation，也不阻擋目前 Paper／Live 準備。
 - `research/autonomous-funnel.md`：每週期最多 15 個 Idea、事前選最多 2 個正式 Candidate，強制揭露 Trial 與歷史資料重用。
 
 Paper 與 Live Workflow：

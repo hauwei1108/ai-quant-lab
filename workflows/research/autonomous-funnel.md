@@ -6,6 +6,8 @@
 
 固定 Context：`workspace/context/autonomous-research-operations.yaml`
 
+每輪另須讀取`rules/active-ai-cost-policy.yaml`並依`workflows/governance/ai-cost-control.md`記錄成本代理指標。最多15個Idea與2個Candidate是硬上限，不是產量目標；0個Idea或0個Candidate都是正常結果。
+
 ## 角色隔離
 
 ```text
@@ -31,6 +33,7 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 9. 只有 `historical_validation_allowed` 且資料未被先前選擇使用時，Validation Agent 才能依活動 Policy 執行歷史 Validation；通過可成為 `validated_candidate`。
 10. 將全部 Idea、未選原因、選擇排名、Candidate、Run、Validation、Tool Gap、Memory Recall與資料重用揭露寫入 `workspace/research/cycles/<cycle-id>/`。
 11. 歷史 Validation 通過不等於符合 Experimental Paper 資格；必須以授權資本、實際候選契約、確定性 Signal Runtime、Paper Broker 與對帳能力建立 Qualification。Mandate 2.0 允許 Agent 在全部 Gate 通過後自主啟用 Experimental Paper。
+12. 依`workspace/templates/ai-cost-observation.yaml`記錄Idea、Candidate、Backtest、CLI、外部能力及無計畫重試數，再以`report ai-cost`驗證；沒有Provider Usage Evidence時Token與金額必須為null。
 
 ## Fail-closed
 
@@ -39,3 +42,4 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 - Hypothesis Fingerprint 重複：淘汰或明確列為 replication。
 - Candidate 欄位、Trial 數或資料重用揭露不合格：`strategy register` 必須拒絕。
 - 不因 nightly 配額而硬湊 15 個 Idea 或 2 個 Candidate。
+- 超過活動AI Cost Policy硬上限、模型路由不符或成本Observation捏造實際Token／金額時停止新增研究成本。

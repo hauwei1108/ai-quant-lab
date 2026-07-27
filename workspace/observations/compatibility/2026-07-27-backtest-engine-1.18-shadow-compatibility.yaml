@@ -1,0 +1,148 @@
+compatibility_schema_version: 1
+compatibility_id: backtest-engine-1.18-shadow-compatibility-20260727
+created_at: 2026-07-27T19:07:00+08:00
+owner: Platform Agent
+reviewer: Validation Agent
+purpose: >-
+  在不讀取 prospective_start 之後報酬的前提下，確認 Backtest Engine
+  1.18.0 能逐欄重現 Directional Carry 與 Confirmed Reversion 的既有結果。
+decision: compatible
+prospective_evidence_used_for_compatibility: false
+data_cutoff: 2026-07-23
+engine_fingerprints:
+  tx-directional-carry:
+    schema_version: "1"
+    behavior_version: 1.0.0
+    fingerprint: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+    implementation_component_count: 24
+    golden_test_count: 13
+  tx-sideway-confirmed-reversion:
+    schema_version: "1"
+    behavior_version: 1.0.0
+    fingerprint: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
+    implementation_component_count: 17
+    golden_test_count: 7
+fingerprint_evidence:
+  implementation:
+    path: tools/backtest/bin/backtest.py
+    sha256: 01af2f53ca57596c111bd37a9a815a48058e655df8d11503a978945c43e0e0bd
+    included_in_engine_fingerprint: false
+  golden_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: ac070fcd7e9141afe1a70ee7e803e59e9fdfc993e4e82e025aa057b24fa09557
+    test_count: 68
+    result: pass
+    included_in_engine_fingerprint: false
+comparisons:
+  - strategy_id: tx-directional-carry
+    strategy_version: 0.1.0
+    baseline:
+      run_id: bt-54afef5baba5627a30bb
+      engine_version: 1.10.0
+      path: workspace/backtests/runs/bt-54afef5baba5627a30bb.json
+      sha256: 16d69718c4f32d0e35fdd28f87bc6ec021982b3c543220fcf40472acd3f25cf8
+    reproduction:
+      run_id: bt-ba61da60ad31211ba6bc
+      engine_version: 1.18.0
+      path: workspace/backtests/runs/bt-ba61da60ad31211ba6bc.json
+      sha256: 236da3c300ac37872a9866bd9f5c62ca088c0655d1b3feceb3a41bda07b1c7b3
+    config_sha256: 73a98034c534f5383a50edd2d9a10940acb36519c7dd93984562d65eba860039
+    exact_equal:
+      config: true
+      sample: true
+      parameters: true
+      metrics: true
+      period_log: true
+      state_log: true
+      trade_log: true
+      round_trip_log: true
+      regime_evidence: true
+      curve_integrity_evidence: true
+      data_reuse_evidence: true
+      exit_reason_counts: true
+      warnings: true
+    canonical_result_hashes:
+      metrics: e6346162cafb5df53ba5252c2d3806cd019535a1563e99194de426fdeb2fb4b8
+      period_log: 52d34d51cfc2d7d8277a4d06a7393b2e4bcef529a8ccf160fe6420cccd0b7ed1
+      state_log: 07014ccaf52b558ccfdcedb6a6c647426fcaeaad1af077413e1e326ea24d3e32
+      trade_log: 9c18c8920517e67629a949cf3dabebe1af2982e1ea27a1ad88b684961d97cb63
+      round_trip_log: 11d3b4567fb25f594c92bbe66e0764bd6c7af30c1554cb33e01f087a625d7dca
+    result: exact_reproduction
+  - strategy_id: tx-directional-carry
+    strategy_version: 0.2.1
+    baseline:
+      run_id: bt-4aaf18016a19b26ed379
+      engine_version: 1.15.0
+      path: workspace/backtests/runs/bt-4aaf18016a19b26ed379.json
+      sha256: e060e6a430b2692e7ad49e7f02c5fb6ac6c28f0c9a4e18d539015967dca7480f
+    reproduction:
+      run_id: bt-a7c31cd6878b3da4ff04
+      engine_version: 1.18.0
+      path: workspace/backtests/runs/bt-a7c31cd6878b3da4ff04.json
+      sha256: dcdbe3856180f27d84ea0ebff85433012263ab32750a72828dbc8c3345f16da3
+    config_sha256: 73a98034c534f5383a50edd2d9a10940acb36519c7dd93984562d65eba860039
+    exact_equal:
+      config: true
+      sample: true
+      parameters: true
+      metrics: true
+      period_log: true
+      state_log: true
+      trade_log: true
+      round_trip_log: true
+      regime_evidence: true
+      curve_integrity_evidence: true
+      data_reuse_evidence: true
+      exit_reason_counts: true
+      warnings: true
+    canonical_result_hashes:
+      metrics: a3a26d0e04308ef08566ed606cab2893e556546198d887de06be82133e5275f5
+      period_log: 04f4e2585a63984820f658f7b79b432d5ac4f0ca01f69745cd26e9e671b943c4
+      state_log: 47dae905811385812d102a7ef1f7d86beccb3a5c6cd3d1cb3aa342be85d42310
+      trade_log: 3d839ae0b9e59d22c9c9e0bc10b85456c4cc36374541b056b8a7772b48e91671
+      round_trip_log: e849192684ed6378e0734452b7783c6ea2aac8744cb8314f32dd907d8e436b21
+    result: exact_reproduction
+  - strategy_id: tx-sideway-confirmed-reversion
+    strategy_version: 0.1.0
+    baseline:
+      run_id: bt-aa7b497a7c5aa6faedc8
+      engine_version: 1.5.0
+      path: workspace/backtests/runs/bt-aa7b497a7c5aa6faedc8.json
+      sha256: 53ccc2ed45322324b3b3550388d1d04c15c1da0134f486a8b89232067743c25a
+    reproduction:
+      run_id: bt-df4acf8dd01b39f26a85
+      engine_version: 1.18.0
+      path: workspace/backtests/runs/bt-df4acf8dd01b39f26a85.json
+      sha256: f4d72edfcc90c914ff501bc6260f9031182e195c49d25e927586d239c5cdefe6
+    config_sha256: 54ef451628f3beeeff39ffde6a2fbcba1afa281eb735b6523567bbdc816779ad
+    exact_equal:
+      config: true
+      sample: true
+      parameters: true
+      metrics: true
+      state_log: true
+      trade_log: true
+      round_trip_log: true
+      regime_evidence: true
+      data_reuse_evidence: true
+      arm_cancellation_counts: true
+      warnings: true
+    canonical_result_hashes:
+      metrics: 436a2d1dbf2274dc1a0c78d888acf780e319c7bce5b225491c9d46537010229b
+      state_log: b85ac2df05f6a57566a575b330ca2ffda902666e626fa6c3c449ab8bf02a7f30
+      trade_log: ad9bc3d313bf0fa13f23d7dd4174ee6f4d13491aa8a728ab5accda03f008b15d
+      round_trip_log: b013abd7695768d0b0358168bd1f8c698313ce6258871a6da6b50fbdda9a603c
+    result: exact_reproduction
+conclusion:
+  runtime_change_affected_registered_strategy_behavior: false
+  prospective_start_reset_required: false
+  delayed_observation_backfill_allowed: true
+  reason: >-
+    三個版本在相同事前資料、相同 Strategy 與相同 Config 下，所有策略結果欄位逐欄完全一致；
+    新增的 Runtime 能力未改變這三個策略的既有行為。
+restrictions:
+  historical_reproduction_is_new_strategy_validation: false
+  changes_strategy_stage: false
+  authorizes_paper: false
+  authorizes_live: false
+  authorizes_risk_or_broker: false

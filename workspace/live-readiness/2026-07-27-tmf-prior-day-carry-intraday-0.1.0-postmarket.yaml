@@ -1,0 +1,84 @@
+assessment_schema_version: 2
+assessment_id: live-readiness-tmf-prior-day-carry-intraday-0.1.0-20260727-postmarket
+created_at: 2026-07-27T19:24:30+08:00
+owner:
+  - Validation Agent
+  - Portfolio Agent
+strategy_id: tmf-prior-day-carry-intraday
+strategy_version: 0.1.0
+paper_context:
+  path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+protocol:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+  sha256: 854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5
+paper_evidence_cutoff: 2026-07-27
+fixed_minimum_calendar_days: null
+fixed_minimum_round_trips: null
+domains:
+  strategy_edge_and_regime_fit:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/validation/experimental-paper/tmf-prior-day-carry-intraday-0.1.0.yaml
+        sha256: b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9
+    rationale: Bull×High符合策略Regime但本日Signal為flat；歷史資料只作探索，尚無前瞻成交樣本
+  paper_execution_quality:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v3.yaml
+        sha256: 4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498
+    rationale: 零委託日可驗證狀態短路，但沒有成交、滑價、未成交、部分成交或停損品質證據
+  realized_and_unrealized_risk_behavior:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/risk/decisions/risk-80c7b66db3a6f531b131.json
+        sha256: c81dc1b29f15f2b7791ee426b1d8f2042dcd0a8fdf5583b84be63fdbd0d314e1
+    rationale: Risk Monitor為normal且零曝險，但尚未觀察實際持倉、未實現損益、停損或強制降風險行為
+  reconciliation_and_operational_reliability:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/incidents/tmf-experimental-paper-postmarket-automation-status-unknown-20260727-191748.yaml
+        sha256: a08dc1675890966bbdf2d26f587b9194854f7ba3eb4036bb26a37d38b6039cec
+    rationale: Snapshot與零事件鏈一致，但Codex Automation Tool無法確認曝險監控PAUSED，不能宣稱完整收盤
+  notification_and_incident_handling:
+    conclusion: sufficient
+    evidence:
+      - path: workspace/notifications/receipts/alert-c1aec8e94698f6a50306.json
+        sha256: 49badafe8a67e56fb27a60b10b5ee2cdf2267115f1df3b80594902335e1d2ea0
+    rationale: 異常經Report Outbox、Gmail Gate、本人寄送與雜湊Receipt完成閉環
+  account_fit_and_margin_buffer:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/data/market/taifex/margins/2026-07-25-TMF.json
+        sha256: bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3
+    rationale: 20萬元與一口TMF官方31,800元原始保證金相容，但永豐實際費率與帳戶別加收證據仍待取得
+integrity_blockers:
+  - automation_pause_status_unverified
+uncertainties:
+  - 尚無非flat成交、滑價、未成交與停損前瞻樣本
+  - 永豐TMF實際費率證明未完成
+agent_decision: insufficient_evidence
+decision_rationale: 核心零曝險帳務通過，但Automation狀態未驗證且成交與風險行為證據仍不足
+proposed_first_live_constraints:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  live_capital_twd: 待人類批准
+  rollback_conditions:
+    - Automation狀態無法驗證
+    - 對帳不一致或事件鏈損壞
+    - 日終部位未歸零
+    - 重大異常或20%高水位回撤
+human_approval:
+  required: true
+  status: not_requested
+tool_verification:
+  deterministic_cli_available: true
+  command: report live-readiness
+  note: Carry為Context舊式相容strategy欄位，可由Report Tool確定性驗證
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/tmf-experimental-paper-postmarket-20260727-fixed-point-rescan.yaml
+  sha256: f29e8523c2b1adc7bd91d86df74260f0609bce661bbacb03f46b393b36eb164a
+  updates_required:
+    - Automation Tool恢復後確認PAUSED
+    - 擴充多策略及組合Live Readiness契約
+  unresolved_items: 2

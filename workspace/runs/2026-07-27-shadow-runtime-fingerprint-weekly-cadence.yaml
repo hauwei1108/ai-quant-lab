@@ -1,0 +1,101 @@
+run_schema_version: 1
+run_id: shadow-runtime-fingerprint-weekly-cadence-20260727
+task_id: shadow-runtime-fingerprint-weekly-cadence
+cycle_date: 2026-07-27
+started_at: 2026-07-27T19:02:00+08:00
+completed_at: 2026-07-27T19:18:00+08:00
+status: completed
+mode: platform_governance_repair
+owner: Platform Agent
+decision:
+  path: workspace/decisions/2026-07-27-shadow-runtime-fingerprint-weekly-cadence.md
+result:
+  directional_runtime_block_resolved: true
+  engine_specific_fingerprint_implemented: true
+  historical_exact_reproduction_passed: true
+  prospective_start_preserved: true
+  delayed_directional_observation_completed: true
+  shadow_cadence: weekly_batch
+  observation_state_policy: immutable_supersedes_chain
+  current_paper_or_live_blocked_by_shadow: false
+engine_fingerprints:
+  tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+  tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
+compatibility:
+  path: workspace/observations/compatibility/2026-07-27-backtest-engine-1.18-shadow-compatibility.yaml
+  sha256: 02623160e56f3c252521699a8a89e1407b65d9dae12c602cc48f228eed2045df
+  result: three_strategy_versions_exact_reproduction
+prospective_backfill:
+  report:
+    path: workspace/observations/runs/2026-07-27-directional-carry-comparison.md
+    sha256: 66dd6f96847836a23af6d363e56c5006984b07c20c0c862569241f5968940573
+  tx-directional-carry-0.1.0:
+    run_id: bt-f7d3d53575c65818e182
+    sha256: ee6e3a97b160c077fc67b2c57fa3dedac35573deccb9d4f8b40ab417ffedd07f
+    complete_sessions: 1
+    round_trips: 0
+    position: cash
+  tx-directional-carry-0.2.1:
+    run_id: bt-a02664e0d97674da0fee
+    sha256: 359683787926d44967cbdbe605ad3b61d13ee502dc7bb199564ad54498cf7738
+    complete_sessions: 1
+    round_trips: 0
+    position: cash
+observation_states:
+  baselines_preserved_for_memory_integrity: true
+  states:
+    - path: workspace/observations/states/tx-directional-carry-0.1.0-20260727T190835.yaml
+      sha256: dc8144f81c782ae7f679e86bdf9895b8d91c7163af1c2214f70d149b99647f13
+    - path: workspace/observations/states/tx-directional-carry-0.2.1-20260727T190835.yaml
+      sha256: 0cb5a513ef0b46c7f5650c7e1a430593d9408b920bf76b0ba6ff0d2be7da2ee8
+    - path: workspace/observations/states/tx-sideway-confirmed-reversion-0.1.0-20260727T190835.yaml
+      sha256: 0895da3c141380c4a33a8e2d0ed5116db68e5cf8444f91922c2029d858d4abac
+automations:
+  tx-directional-carry-shadow:
+    status: active
+    schedule: 台北時間每週五 19:15
+    config_sha256: 567f75ee2c8138a291c210b9d21c504e6c42b6481e188881708b734efefc3447
+  tx-confirmed-reversion-shadow:
+    status: active
+    schedule: 台北時間每週五 19:15
+    config_sha256: d486fc1e4a74886e6d936a400719fad9a2396e2de9fcddd66265fdd1a7b167c5
+implementation_evidence:
+  backtest_cli:
+    path: tools/backtest/CLI.md
+    sha256: 3280e28ae3bd6a806d682f926475cc47aa40e707479aa041ccd3f29be873cef1
+  backtest_runtime:
+    path: tools/backtest/bin/backtest.py
+    sha256: 01af2f53ca57596c111bd37a9a815a48058e655df8d11503a978945c43e0e0bd
+  backtest_tests:
+    path: tools/backtest/tests/test_backtest_cli.py
+    sha256: ac070fcd7e9141afe1a70ee7e803e59e9fdfc993e4e82e025aa057b24fa09557
+  shadow_workflow:
+    path: workflows/research/shadow-observation.md
+    sha256: 39cc527aa9cd9152a46b163f592daca0c52e98b6038507a0536cfbdac31f0c63
+  backtest_agent:
+    path: agents/backtest/AGENT.md
+    sha256: e178491f332799314fa75baf81d39356552bb1b7d6c3d4fbe57afe22fbde6e4a
+  backtest_skill:
+    path: skills/backtest-strategy/SKILL.md
+    sha256: 6266d4d08f715a06543d88b0c208356c07b348da95076f909619a92473f1bde4
+verification:
+  automated_tests:
+    passed: 212
+    failed: 0
+  yaml_parse:
+    passed: true
+  json_parse:
+    passed: true
+  repository_audit:
+    passed: true
+    checks: 1200
+    new_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-2f72b7c667d2.json
+    sha256: 07df2ecf63d206c8dd6e26fd2e4cfe9ca3ddbae2c13acd3307f652d2f89273bd
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+paper_effect: none
+live_effect: none

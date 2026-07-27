@@ -1,0 +1,53 @@
+roadmap_schema_version: 1
+roadmap_id: production-trading-agent
+created_at: 2026-07-27T17:35:00+08:00
+owner: AI Hedge Fund Manager
+status: pending_future_planning
+current_phase:
+  implementation: not_started
+  activation: not_approved
+  runtime_instance: none
+  automation: none
+  model_route: none
+  investment_authority: none
+  risk_authority: none
+  execution_authority: none
+decision:
+  path: workspace/decisions/2026-07-27-production-trading-agent-deferred-roadmap.md
+purpose: 未來以單一交易日狀態機協調既有Market、Portfolio、Risk、Execution、Broker、Review與Memory角色，不取代其專業判斷或固定權限閘門。
+future_scope:
+  - 維護跨盤前、盤中、盤後的交易日生命週期狀態
+  - 協調既有Agent與CLI交接
+  - 從Repository Evidence與Broker Snapshot恢復狀態
+  - 處理委託、成交、拒單、斷線、重啟與核對異常
+  - 產生可稽核的交易日交接與完成報告
+forbidden_scope:
+  - 直接呼叫券商API
+  - 繞過Risk Tool或Broker Tool
+  - 自行啟用未批准策略
+  - 取得獨立風控覆寫權
+  - 在未來Decision批准前新增排程或Live權限
+planning_triggers:
+  required_evidence:
+    - 至少一次完整Paper訊號、Risk、委託、成交、監控、平倉與核對生命週期
+    - 至少一次拒單、斷線、重啟或部位不一致的恢復演練
+    - 證明可由Repository Evidence及Broker Snapshot恢復狀態
+    - 證明不會與現行Recurring Automation重複執行或產生競態
+  fixed_waiting_days: none
+  fixed_trade_count: none
+  planning_begins_when_evidence_complete: true
+future_approval_gates:
+  - 重新確認角色與權限契約
+  - 定義狀態機與失敗恢復契約
+  - 決定是否整合或取代部分現行Automation
+  - 定義Model Route及Cost-Aware限制
+  - 完成Paper-only測試、異常演練與決策影響掃描
+  - 由人類另行批准實作與啟用
+effects_now:
+  paper_trading: unchanged
+  live_trading: unchanged_and_disabled
+  strategy_qualification: unchanged
+  risk_limits: unchanged
+  broker_access: unchanged
+  automation_schedule: unchanged
+next_review: 取得第一筆完整Paper交易生命週期或發生需要跨Automation恢復的營運事件時

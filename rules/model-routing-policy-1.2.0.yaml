@@ -1,0 +1,108 @@
+policy_id: ai-investment-team-model-routing
+version: 1.2.0
+effective_at: 2026-07-27T16:55:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: rules/model-routing-policy-1.1.0.yaml
+  sha256: d9d24a0c169c52a47f07414a28c96f7621af75a7949afe700f55694852cea31e
+  reason: 補齊既有盤中狀態閘門與曝險監控的正式複合路由，供Cost-Aware治理驗證；不改變任何Automation模型或推理強度
+objectives:
+  - 把高階判斷能力優先配置給研究、投資組合、驗證、檢討與治理
+  - 把確定性計算、記憶索引與執行交給CLI，避免用更強模型取代Tool Gate
+  - 固定Shadow、記憶召回及機械性工作成本，不降低資金安全
+available_models:
+  frontier:
+    id: gpt-5.6-sol
+    role: 高風險判斷、複雜證據整合、研究與治理
+  balanced:
+    id: gpt-5.6-terra
+    role: 確定性CLI編排、固定Protocol、記憶召回與例行監控
+agent_routes:
+  orchestrator:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  governance_review_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  market_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  research_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  backtest_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  validation_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+  portfolio_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  strategy_runtime_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  risk_orchestration_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    authority_note: Risk Tool是唯一裁決者，模型不得覆寫拒絕
+  execution_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+  review_agent:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  memory_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    authority_note: 只整理與召回來源；重大矛盾或治理建議升級給governance_review_agent
+composite_automation_routes:
+  tmf_experimental_paper_pre_market:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: 包含Portfolio Agent，採該次流程最高風險角色需求；Memory召回不降低路由
+  tmf_experimental_paper_intraday_state_gate:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 固定Protocol的零曝險與狀態核對；有曝險時仍由Risk Tool裁決且不得降低路由
+  tmf_experimental_paper_intraday_exposure_monitor:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 固定Protocol的曝險監控、停損與對帳編排；Risk Tool拒絕不可覆寫
+  autonomous_nightly_research:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: Research Agent負責新假設與事前選擇；Memory召回不降低路由
+  tmf_experimental_paper_post_market:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    routing_basis: 包含Validation Agent與Live Evidence Sufficiency；Memory整理不降低路由
+  confirmed_reversion_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol與確定性Backtest CLI
+  directional_carry_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol、版本比較與確定性Backtest CLI
+governance:
+  tool_output_overrides_model_opinion: true
+  risk_rejection_overridable_by_model: false
+  broker_authorization_may_be_inferred_by_model: false
+  memory_may_change_investment_authority: false
+  memory_recall_requires_time_cutoff: true
+  proposed_memory_may_be_treated_as_policy: false
+  silent_model_downgrade_for_capital_decision: forbidden
+  model_change_requires_decision_impact_scan: true
+  composite_automation_uses_highest_risk_route: true
+  emergency_risk_reduction:
+    may_use_available_model: true
+    may_only_reduce_risk: true
+    impact_scan_required_before_risk_resume: true
+fallback:
+  target_model_unavailable:
+    research_or_shadow: stop_and_report
+    memory_recall: stop_and_report
+    new_risk_or_live_readiness: stop_and_alert
+    emergency_risk_reduction: use_available_model_with_tool_gates

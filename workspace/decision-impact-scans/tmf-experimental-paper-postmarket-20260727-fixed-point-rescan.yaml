@@ -1,0 +1,54 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-postmarket-review-20260727
+scanned_at: 2026-07-27T19:24:00+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent
+trigger: 更新決定
+decision_summary: 固定點重掃將三項Live Evidence結論收斂為insufficient_evidence；零曝險結果與agreement_then_cash不變，兩項營運阻塞保持明示。
+risk_or_authority_change: false
+supersedes:
+  path: workspace/decision-impact-scans/tmf-experimental-paper-postmarket-20260727-final-rescan.yaml
+  sha256: 25820f62367a751795485552e6df0aeca3859cc631e6b88da61d319ccb52dbda
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - Codex Automation Tool handler恢復後確認並設定ai-quant-lab-tmf-experimental-paper為PAUSED
+  - 另開平台任務擴充report live-readiness對Context strategies清單與agreement_then_cash組合Assessment的驗證契約
+no_update_rationale: 最新Review、Observation、Run與Handoff已把未解除營運失敗正確反映為insufficient_evidence；不修改策略、組合、資金、Risk、Broker或Live權限。
+immutable_artifacts_to_supersede:
+  - reports/review/2026-07-27-tmf-experimental-paper-post-market-review.md
+  - workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+  - workspace/handoffs/2026-07-27-post-market-review-to-memory-validation-portfolio.md
+  - workspace/runs/2026-07-27-tmf-experimental-paper-postmarket.yaml
+tool_gaps:
+  - workspace/tool-gaps/2026-07-27-multi-strategy-live-readiness-report-cli.md
+verification:
+  tests: []
+  audit:
+    status: pending_after_memory
+  hashes_recalculated:
+    - path: reports/review/2026-07-27-tmf-experimental-paper-post-market-review-v2.md
+      sha256: 6e3a71157b67b82dc49b3c44bfddd81c28db72a7b491ae70461e837eea1dbc33
+    - path: workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v3.yaml
+      sha256: 4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498
+    - path: workspace/handoffs/2026-07-27-post-market-review-to-memory-validation-portfolio-v2.md
+      sha256: 8ce1abe822ac20fd91f061fdf2de65d7157bd0cf7f988a107d6718c4f6566707
+    - path: workspace/runs/2026-07-27-tmf-experimental-paper-postmarket-v2.yaml
+      sha256: 6b2a0a52d4ebbfe058696c2bccd890338965b32a2b7642c37d9491cb604406cf
+rescan:
+  completed_at: 2026-07-27T19:24:00+08:00
+  newly_discovered_items: []
+  resolved_items:
+    - 三項Live Evidence結論已由continue_paper修正為insufficient_evidence
+    - 舊版Artifact保留並由新版明確supersede
+  unresolved_items: 2
+impact_scan_status: blocked
