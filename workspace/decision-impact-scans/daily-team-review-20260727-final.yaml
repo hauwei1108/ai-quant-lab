@@ -1,0 +1,56 @@
+impact_scan_schema_version: 1
+decision_id: daily-team-review-20260727
+scanned_at: 2026-07-27T20:53:29+08:00
+owner: Review Agent
+trigger: 例行投資決定
+decision_summary: 2026-07-27完整日Review、Memory、日報及Audit已完成；改善項目維持建議，不立即改變治理或權限。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_change
+  skills: checked_no_change
+  workflows: checked_recommendations_not_applied
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_no_change
+  templates_artifacts_and_reports: checked_and_completed
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: checked_and_verified
+updates_required: []
+no_update_rationale: Review只完成例行核對、報告、Memory與交接；過時Pending Decision、最終盤後Run呈現、探索性否證狀態及Recall效率均先保留為改善建議，未修改治理契約。
+completed_updates:
+  - 建立reports/daily/2026-07-27/ai-investment-team-final-review.md
+  - 建立Review Run及最終completed supersedes Run
+  - 建立Review至Memory、Validation與Portfolio交接
+  - 建立Review後Memory Index並通過6/6檢查
+  - 使用Report CLI建立Daily Summary並通過Repository Audit
+immutable_artifacts_to_supersede:
+  - workspace/runs/2026-07-27-ai-investment-team-final-review.yaml
+tool_gaps: []
+verification:
+  cli:
+    - memory audit：514個來源，6/6檢查通過
+    - report daily：1份Review、23個Run及1筆歷史Pending Decision被整理
+    - report audit：1243項檢查、阻斷失敗0
+    - report decisions：1筆過時Engine開發Pending Decision
+    - strategy show：夜間Candidate為backtested且未取得Portfolio或Live資格
+  audit:
+    artifact: reports/audit/2026-07-27/audit-4287441705aa.json
+    sha256: 934f54506f6a91614a2368b8f003308b4a2f9e28a4f4eff258eaff4212e3fcea
+    checks: 1243
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+  hashes_recalculated:
+    - reports/daily/2026-07-27/ai-investment-team-final-review.md
+    - workspace/runs/2026-07-27-ai-investment-team-final-review.yaml
+    - workspace/handoffs/2026-07-27-final-review-to-memory-validation-portfolio.md
+    - workspace/memory/indexes/2026-07-27/memory-index-f5d21fc5ae423154da29.json
+    - reports/daily/2026-07-27/daily-summary-5e9bfd7e49b9.md
+rescan:
+  completed_at: 2026-07-27T20:53:29+08:00
+  newly_discovered_items:
+    - report decisions仍顯示已被後續實作事實取代的Pending開發問題；列為治理清理建議，不影響明日Paper。
+    - 夜間Candidate的backtested狀態需搭配探索性否證Observation解讀；未授予Portfolio或Live資格。
+  unresolved_items: 0
+impact_scan_status: completed

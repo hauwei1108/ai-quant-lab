@@ -1,0 +1,35 @@
+impact_scan_schema_version: 1
+decision_id: daily-team-review-20260727
+scanned_at: 2026-07-27T20:51:23+08:00
+owner: Review Agent
+trigger: 例行投資決定
+decision_summary: 核對2026-07-27全部排程與夜間研究，判定資金安全及稽核合格、投資證據不足，並提出不立即改變治理的改善建議。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: review_artifacts_required
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: review_verification_required
+updates_required:
+  - 建立完整日Review報告
+  - 建立Review Run與Memory／Validation／Portfolio交接
+  - 完成Memory Audit、Repository Audit及固定點重掃
+no_update_rationale: 本次只核對既有Artifact並提出改善建議，不修改Policy、Context、Strategy、Risk、Broker、Automation或Live權限。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 3
+impact_scan_status: in_progress
