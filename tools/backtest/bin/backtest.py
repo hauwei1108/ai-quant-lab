@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.19.1"
+ENGINE_VERSION = "1.20.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -37,6 +37,7 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-day-price-shock-night-reversal",
+    "tx-day-price-shock-cross-session-reversal",
 ]
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,6 +57,7 @@ STRATEGY_INTEGRITY_FAILURE_CODES = {
     "held_contract_price_missing",
     "single_leg_exposure",
     "intraday_contract_price_missing",
+    "cross_session_contract_price_missing",
     "overnight_exposure",
 }
 FINGERPRINT_SCHEMA_VERSION = "1"
@@ -196,6 +198,57 @@ ENGINE_FINGERPRINT_SPECS = {
             "TermStructureCarryTests.test_price_shock_forbidden_and_uncertain_regime_has_zero_exposure",
             "TermStructureCarryTests.test_price_shock_contract_change_and_expiry_unsafe_stay_cash",
             "TermStructureCarryTests.test_price_shock_missing_execution_open_is_integrity_failure",
+        ],
+    },
+    "tx-day-price-shock-cross-session-reversal": {
+        "behavior_version": "1.0.0",
+        "contract": {
+            "signal": "complete_day_session_price_shock_trailing_only",
+            "position": "same_explicit_near_contract_night_through_next_day",
+            "pnl": "night_open_to_next_complete_day_exit_with_segment_attribution",
+            "cost": "two_outright_sides_per_active_cross_session_trade",
+            "protective_stop": "trading_session_stop_and_closed_gap_next_open_fill",
+            "expiry": "versioned_product_spec_and_official_calendar",
+            "regime": "bull_normal_or_high_trailing_only_with_uncertain_cash",
+            "session": "1500_through_0500_closed_interval_to_next_day_1345",
+            "weekend_and_holiday": "entry_forbidden",
+            "final_position": "zero_after_next_complete_day_close",
+            "contract_substitution": "forbidden",
+        },
+        "implementation_components": [
+            "load_strategy",
+            "strategy_engine_id",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "parse_day",
+            "load_market",
+            "front_series",
+            "term_structure_series",
+            "apply_contract_expiry_calendar",
+            "load_official_market_calendar",
+            "apply_official_future_expiry_calendar",
+            "official_calendar_is_trading_day",
+            "percentile",
+            "tag_regimes",
+            "validate_parameter_space",
+            "validate_price_shock_cross_session_declaration",
+            "validate_price_shock_intraday_constraints",
+            "build_price_shock_observations",
+            "price_shock_expiry_safe",
+            "term_structure_regime_applicable",
+            "max_drawdown",
+            "run_price_shock_cross_session_reversal",
+            "evaluate_price_shock_intraday_signal",
+        ],
+        "golden_tests": [
+            "TermStructureCarryTests.test_price_shock_cross_session_attributes_night_gap_and_day_pnl",
+            "TermStructureCarryTests.test_price_shock_cross_session_weekend_and_holiday_stay_cash",
+            "TermStructureCarryTests.test_price_shock_cross_session_gap_stop_uses_next_open",
+            "TermStructureCarryTests.test_price_shock_cross_session_contract_change_stays_cash",
+            "TermStructureCarryTests.test_price_shock_cross_session_missing_price_is_integrity_failure",
+            "TermStructureCarryTests.test_price_shock_cross_session_signal_holds_after_0500_without_future_prices",
+            "TermStructureCarryTests.test_price_shock_cross_session_forbidden_regime_has_zero_exposure",
         ],
     },
 }
@@ -829,6 +882,29 @@ def apply_official_future_expiry_calendar(
             else "official_schedule_adjusted"
         )
         observation["trading_days_to_last_trading_day"] = trading_days
+
+
+def official_calendar_is_trading_day(
+    value: date,
+    calendar: dict[str, Any],
+) -> bool:
+    """只依版本化官方日曆判斷指定日是否為排定交易日。"""
+    if int(calendar.get("year", 0)) != value.year:
+        raise CliError(
+            4,
+            "official_calendar_year_mismatch",
+            "跨Session下一日曆日超出已驗證官方日曆年份",
+        )
+    holidays = {
+        date.fromisoformat(item)
+        for item in calendar.get("scheduled_non_trading_dates", [])
+    }
+    holidays.update(
+        date.fromisoformat(item["date"])
+        for item in calendar.get("extraordinary_non_trading_dates", [])
+        if isinstance(item, dict) and item.get("date")
+    )
+    return value.weekday() < 5 and value not in holidays
 
 
 def positive_float(value: Any) -> float | None:
@@ -1702,6 +1778,66 @@ def validate_price_shock_night_declaration(strategy: dict[str, Any]) -> None:
             4,
             "regime_eligibility_invalid",
             "Price-Shock Night Reversal 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
+        )
+
+
+def validate_price_shock_cross_session_declaration(
+    strategy: dict[str, Any],
+) -> None:
+    """驗證日盤衝擊反轉跨夜盤、閉市區間與下一日盤的事前邊界。"""
+    if strategy.get("strategy_role") != "regime_specialist":
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Price-Shock Cross-Session Reversal 必須是 regime_specialist",
+        )
+    constraints = strategy.get("parameter_constraints")
+    required = {
+        "0 < shock_percentile < 1",
+        "minimum_reference_observations <= reference_observations",
+        "atr_lookback >= 2",
+        "minimum_true_range_atr_ratio > 0",
+        "minimum_trading_days_to_expiry >= 1",
+        "protective_stop_points > 0",
+        "衝擊分位與ATR只使用訊號日前合格觀察",
+        "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+        "訊號日夜盤與下一完整日盤必須使用同一明確near契約",
+        "下一日曆日不是交易日、契約改變或到期不安全時維持現金",
+        "05:00至08:45停損不可執行，跳空穿越停損時以下一日盤open保守成交",
+        "每筆部位自夜盤15:00持有，最晚於下一完整日盤13:45歸零",
+        "損益分列夜盤、閉市跳空與下一日盤，且不得替換或補值持有契約",
+    }
+    if not isinstance(constraints, list) or not required.issubset(set(constraints)):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Price-Shock Cross-Session Reversal 缺少凍結限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    prohibited = eligibility.get("prohibited") if isinstance(eligibility, dict) else None
+    if (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not all(
+            isinstance(rule, dict)
+            and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+            and isinstance(rule.get("volatility"), list)
+            and bool(rule["volatility"])
+            and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            for rule in eligibility["applicable"]
+        )
+        or not isinstance(prohibited, dict)
+        or "uncertain" not in set(prohibited.get("direction", []))
+        or "uncertain" not in set(prohibited.get("volatility", []))
+        or eligibility.get("signal_conflict_result") != "cash"
+        or eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Price-Shock Cross-Session Reversal 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
         )
 
 
@@ -5137,6 +5273,619 @@ def run_price_shock_intraday_reversal(
     }
 
 
+def run_price_shock_cross_session_reversal(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    night_curve_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    product_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """日盤衝擊後自夜盤持有至下一日盤，閉市跳空採下一open保守成交。"""
+    if regime_spec is None or product_spec is None:
+        raise CliError(
+            4,
+            "versioned_spec_required",
+            "Price-Shock Cross-Session Reversal 必須使用版本化 Regime 與 Product Spec",
+        )
+    validate_price_shock_cross_session_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    shock_percentile = float(config.get("shock_percentile", -1))
+    atr_lookback = int(config.get("atr_lookback", 0))
+    minimum_true_range_atr_ratio = float(
+        config.get("minimum_true_range_atr_ratio", 0)
+    )
+    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    protective_stop_points = float(config.get("protective_stop_points", 0))
+    comparison_warmup = int(
+        config.get(
+            "comparison_warmup",
+            max(minimum_reference, atr_lookback) + 1,
+        )
+    )
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    parameters = {
+        "reference_observations": reference_observations,
+        "shock_percentile": shock_percentile,
+        "atr_lookback": atr_lookback,
+        "minimum_true_range_atr_ratio": minimum_true_range_atr_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+        "protective_stop_points": protective_stop_points,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_expiry_days < 1
+        or protective_stop_points <= 0
+        or comparison_warmup <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(
+            2,
+            "config_invalid",
+            "Price-Shock Cross-Session Reversal 回測參數無效",
+        )
+    validate_price_shock_intraday_constraints(
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_true_range_atr_ratio=minimum_true_range_atr_ratio,
+    )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "Price-Shock跨Session回測資料不足")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    close_by_date = {
+        item["date"]: float(item["close"]) for item in regime_price_series
+    }
+    for observation in curve_series:
+        if observation["date"] not in regime_by_date:
+            raise CliError(4, "regime_alignment_failed", "價格衝擊與Regime日期無法對齊")
+    shock_records = build_price_shock_observations(
+        curve_series,
+        reference_observations=reference_observations,
+        minimum_reference_observations=minimum_reference,
+        shock_percentile=shock_percentile,
+        atr_lookback=atr_lookback,
+        minimum_expiry_days=minimum_expiry_days,
+    )
+    night_by_date = {
+        str(observation["date"]): observation
+        for observation in night_curve_series
+    }
+    evaluation_start = parse_day(
+        config.get(
+            "evaluation_start_date",
+            curve_series[comparison_warmup - 1]["date"],
+        ),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", curve_series[-1]["date"]),
+        "評估結束日期",
+    )
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(curve_series) - 1)
+        if evaluation_start
+        <= parse_day(curve_series[index]["date"], "資料日期")
+        and parse_day(curve_series[index + 1]["date"], "資料日期")
+        <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "指定期間沒有跨Session評估資料")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    regime_buckets = defaultdict(
+        lambda: {
+            "observations": 0,
+            "applicable_observations": 0,
+            "active_observations": 0,
+            "pnl_points": 0.0,
+            "returns": [],
+        }
+    )
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_observations = 0
+    uncertain_exposure_observations = 0
+    reference_ready_observations = 0
+    shock_threshold_observations = 0
+    true_range_filter_observations = 0
+    weekend_holiday_cash_observations = 0
+    execution_contract_change_cash_observations = 0
+    expiry_safety_cash_observations = 0
+    cross_session_exposure_observations = 0
+    closed_interval_exposure_observations = 0
+    night_stop_exits = 0
+    closed_gap_stop_exits = 0
+    day_stop_exits = 0
+    turnover_sides = 0
+    segment_night_points: list[float] = []
+    segment_gap_points: list[float] = []
+    segment_day_points: list[float] = []
+    benchmark_night_only_points: list[float] = []
+    incremental_points: list[float] = []
+    gap_stop_slippage_points: list[float] = []
+
+    for index in eligible_indices:
+        signal_observation = curve_series[index]
+        exit_observation = curve_series[index + 1]
+        signal_date = parse_day(signal_observation["date"], "訊號日期")
+        exit_date = parse_day(exit_observation["date"], "退出日期")
+        night_observation = night_by_date.get(signal_observation["date"])
+        shock = shock_records[index]
+        tag = regime_by_date[signal_observation["date"]]
+        is_regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=True,
+        )
+        absolute_return = shock.get("absolute_intraday_return")
+        shock_boundary = shock.get("shock_boundary")
+        true_range_atr_ratio = shock.get("true_range_atr_ratio")
+        shock_triggered = bool(
+            absolute_return is not None
+            and shock_boundary is not None
+            and float(absolute_return) >= float(shock_boundary)
+        )
+        range_filter_passed = bool(
+            true_range_atr_ratio is not None
+            and float(true_range_atr_ratio) >= minimum_true_range_atr_ratio
+        )
+        calendar_adjacent = exit_date == signal_date + timedelta(days=1)
+        contract = shock.get("near_contract")
+        night_contract_unchanged = bool(
+            night_observation
+            and contract
+            and night_observation.get("near_contract") == contract
+        )
+        exit_contract_unchanged = bool(
+            contract and exit_observation.get("near_contract") == contract
+        )
+        night_expiry_safe = bool(
+            night_observation
+            and price_shock_expiry_safe(
+                night_observation,
+                minimum_expiry_days,
+            )
+        )
+        exit_expiry_safe = price_shock_expiry_safe(
+            exit_observation,
+            minimum_expiry_days,
+        )
+
+        position = 0
+        reason = "cash"
+        if not shock["signal_contract_eligible"]:
+            reason = "signal_contract_ineligible_cash"
+        elif not shock["ohlc_complete"]:
+            reason = "signal_ohlc_incomplete_cash"
+        elif not is_regime_applicable:
+            reason = "regime_cash"
+        elif not shock["reference_ready"]:
+            reason = "reference_warmup_cash"
+        elif not shock_triggered:
+            reason = "shock_below_threshold_cash"
+        elif not range_filter_passed:
+            reason = "true_range_filter_cash"
+        elif not calendar_adjacent:
+            reason = "weekend_or_holiday_cash"
+        elif night_observation is None:
+            raise CliError(
+                4,
+                "cross_session_contract_price_missing",
+                "跨Session策略缺少訊號日夜盤資料",
+                {
+                    "signal_date": signal_observation["date"],
+                    "exit_date": exit_observation["date"],
+                    "held_contract": contract,
+                    "missing_session": "night",
+                },
+            )
+        elif not night_contract_unchanged or not exit_contract_unchanged:
+            reason = "cross_session_contract_changed_cash"
+        elif not night_expiry_safe or not exit_expiry_safe:
+            reason = "expiry_safety_cash"
+        elif float(shock["intraday_return"]) > 0:
+            position = -1
+            reason = "positive_shock_cross_session_short"
+        elif float(shock["intraday_return"]) < 0:
+            position = 1
+            reason = "negative_shock_cross_session_long"
+        else:
+            reason = "zero_return_cash"
+
+        entry_price = None
+        exit_price = None
+        night_close = None
+        day_open = None
+        stop_price = None
+        exit_reason = "cash"
+        night_points = 0.0
+        gap_points = 0.0
+        day_points = 0.0
+        gross_points = 0.0
+        benchmark_gross_points = 0.0
+        position_after_night_close = 0
+        gap_stop_slippage = 0.0
+        if position:
+            price_fields = {
+                "night_open": night_observation["open_by_contract"].get(str(contract)),
+                "night_high": night_observation["high_by_contract"].get(str(contract)),
+                "night_low": night_observation["low_by_contract"].get(str(contract)),
+                "night_close": night_observation["close_by_contract"].get(str(contract)),
+                "day_open": exit_observation["open_by_contract"].get(str(contract)),
+                "day_high": exit_observation["high_by_contract"].get(str(contract)),
+                "day_low": exit_observation["low_by_contract"].get(str(contract)),
+                "day_close": exit_observation["close_by_contract"].get(str(contract)),
+            }
+            missing = [key for key, value in price_fields.items() if value is None]
+            if missing:
+                raise CliError(
+                    4,
+                    "cross_session_contract_price_missing",
+                    "跨Session持有契約缺少夜盤或下一日盤OHLC",
+                    {
+                        "signal_date": signal_observation["date"],
+                        "exit_date": exit_observation["date"],
+                        "held_contract": contract,
+                        "missing_fields": missing,
+                    },
+                )
+            entry_price = float(price_fields["night_open"])
+            night_high = float(price_fields["night_high"])
+            night_low = float(price_fields["night_low"])
+            night_close = float(price_fields["night_close"])
+            day_open = float(price_fields["day_open"])
+            day_high = float(price_fields["day_high"])
+            day_low = float(price_fields["day_low"])
+            day_close = float(price_fields["day_close"])
+            stop_price = entry_price - position * protective_stop_points
+            night_stop_hit = (
+                night_low <= stop_price if position == 1 else night_high >= stop_price
+            )
+            if night_stop_hit:
+                exit_price = stop_price
+                exit_reason = "protective_stop_night_session"
+                night_points = position * (exit_price - entry_price)
+                benchmark_gross_points = night_points
+                night_stop_exits += 1
+            else:
+                night_points = position * (night_close - entry_price)
+                benchmark_gross_points = night_points
+                position_after_night_close = position
+                cross_session_exposure_observations += 1
+                closed_interval_exposure_observations += 1
+                gap_stop_hit = (
+                    day_open <= stop_price if position == 1 else day_open >= stop_price
+                )
+                if gap_stop_hit:
+                    exit_price = day_open
+                    exit_reason = "protective_stop_closed_gap_next_open"
+                    gap_points = position * (day_open - night_close)
+                    gap_stop_slippage = abs(day_open - stop_price)
+                    closed_gap_stop_exits += 1
+                else:
+                    gap_points = position * (day_open - night_close)
+                    day_stop_hit = (
+                        day_low <= stop_price if position == 1 else day_high >= stop_price
+                    )
+                    if day_stop_hit:
+                        exit_price = stop_price
+                        exit_reason = "protective_stop_next_day_session"
+                        day_stop_exits += 1
+                    else:
+                        exit_price = day_close
+                        exit_reason = "next_complete_day_session_close_1345"
+                    day_points = position * (exit_price - day_open)
+            gross_points = night_points + gap_points + day_points
+
+        normalization_price = float(
+            entry_price
+            or signal_observation.get("near_settlement")
+            or exit_observation.get("near_settlement")
+            or 1.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        benchmark_net_points = benchmark_gross_points - cost_points
+        incremental = net_points - benchmark_net_points
+        normalized = net_points / normalization_price
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        turnover_sides += 2 if position else 0
+        segment_night_points.append(night_points)
+        segment_gap_points.append(gap_points)
+        segment_day_points.append(day_points)
+        benchmark_night_only_points.append(benchmark_net_points)
+        incremental_points.append(incremental)
+        gap_stop_slippage_points.append(gap_stop_slippage)
+        period_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "entry_date": signal_observation["date"],
+                "exit_date": exit_observation["date"],
+                "effective_to": exit_observation["date"],
+                "position": position,
+                "position_after_night_close": position_after_night_close,
+                "position_after_next_day_close": 0,
+                "end_of_day_position": 0,
+                "held_contract": contract if position else None,
+                "entry_price_night_open": entry_price,
+                "night_close": night_close,
+                "next_day_open": day_open,
+                "exit_price": exit_price,
+                "stop_price": stop_price,
+                "night_pnl_points": night_points,
+                "closed_gap_pnl_points": gap_points,
+                "next_day_pnl_points": day_points,
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "benchmark_0500_net_pnl_points": benchmark_net_points,
+                "incremental_vs_0500_points": incremental,
+                "gap_stop_slippage_points": gap_stop_slippage,
+                "normalization_price": normalization_price,
+                "price_normalized_return": normalized,
+                "turnover_sides": 2 if position else 0,
+                "exit_reason": exit_reason,
+            }
+        )
+        if position:
+            round_trip_log.append(
+                {
+                    "direction": "long" if position == 1 else "short",
+                    "signal_date": signal_observation["date"],
+                    "entry_date": signal_observation["date"],
+                    "exit_date": exit_observation["date"],
+                    "held_contract": contract,
+                    "entry_price": entry_price,
+                    "exit_price": exit_price,
+                    "holding_periods": 2,
+                    "net_pnl_points": net_points,
+                    "night_pnl_points": night_points,
+                    "closed_gap_pnl_points": gap_points,
+                    "next_day_pnl_points": day_points,
+                    "benchmark_0500_net_pnl_points": benchmark_net_points,
+                    "incremental_vs_0500_points": incremental,
+                    "gap_stop_slippage_points": gap_stop_slippage,
+                    "exit_reason": exit_reason,
+                    "winning": net_points > 0,
+                }
+            )
+
+        reference_ready_observations += int(shock["reference_ready"])
+        shock_threshold_observations += int(shock_triggered)
+        true_range_filter_observations += int(range_filter_passed)
+        weekend_holiday_cash_observations += int(
+            reason == "weekend_or_holiday_cash"
+        )
+        execution_contract_change_cash_observations += int(
+            reason == "cross_session_contract_changed_cash"
+        )
+        expiry_safety_cash_observations += int(reason == "expiry_safety_cash")
+        applicable_observations += int(is_regime_applicable)
+        forbidden_exposure_observations += int(
+            not is_regime_applicable and position != 0
+        )
+        is_uncertain = (
+            tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        )
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+        bucket = regime_buckets[f"{tag['direction']}|{tag['volatility']}"]
+        bucket["observations"] += 1
+        bucket["applicable_observations"] += int(is_regime_applicable)
+        bucket["active_observations"] += int(position != 0)
+        bucket["pnl_points"] += net_points
+        bucket["returns"].append(normalized)
+        state_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "night_entry_date": signal_observation["date"],
+                "next_day_exit_date": exit_observation["date"],
+                "signal_near_contract": contract,
+                "night_near_contract": (
+                    night_observation.get("near_contract")
+                    if night_observation is not None
+                    else None
+                ),
+                "exit_day_near_contract": exit_observation.get("near_contract"),
+                "intraday_return": shock.get("intraday_return"),
+                "shock_boundary": shock_boundary,
+                "true_range_atr_ratio": true_range_atr_ratio,
+                "reference_ready": shock["reference_ready"],
+                "shock_triggered": shock_triggered,
+                "true_range_filter_passed": range_filter_passed,
+                "calendar_adjacent": calendar_adjacent,
+                "night_contract_unchanged": night_contract_unchanged,
+                "exit_contract_unchanged": exit_contract_unchanged,
+                "night_expiry_safe": night_expiry_safe,
+                "exit_expiry_safe": exit_expiry_safe,
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "regime_applicable": is_regime_applicable,
+                "cross_session_position": position,
+                "position_after_night_close": position_after_night_close,
+                "position_after_next_day_close": 0,
+                "entry_event": reason,
+                "exit_event": exit_reason,
+            }
+        )
+
+    if any(item["position_after_next_day_close"] != 0 for item in period_log):
+        raise CliError(7, "overnight_exposure", "跨Session策略在下一日盤收盤後仍有部位")
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    volatility = deviation * math.sqrt(annualization)
+    sharpe = (
+        mean_return / deviation * math.sqrt(annualization)
+        if deviation > 0
+        else None
+    )
+    years = len(returns) / annualization
+    annualized_return = (
+        (1 + total_return) ** (1 / years) - 1
+        if years > 0 and total_return > -1
+        else None
+    )
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    first_entry_date = period_log[0]["entry_date"]
+    last_exit_date = period_log[-1]["exit_date"]
+    regime_evidence = {
+        "regime_spec_id": regime_spec.get("regime_spec_id"),
+        "regime_spec_version": str(regime_spec.get("version")),
+        "historical_decision_role": "回測證據，不取代Market Agent每日最終判斷",
+        "applicable_regime_observations": applicable_observations,
+        "uncertain_regime_observations": uncertain_observations,
+        "by_regime": {
+            key: {
+                "observations": value["observations"],
+                "applicable_observations": value["applicable_observations"],
+                "active_observations": value["active_observations"],
+                "market_exposure_ratio": value["active_observations"]
+                / value["observations"],
+                "total_pnl_points": value["pnl_points"],
+                "total_return_price_normalized": math.prod(
+                    1 + item for item in value["returns"]
+                )
+                - 1,
+            }
+            for key, value in sorted(regime_buckets.items())
+        },
+    }
+    return {
+        "sample": {
+            "start": first_entry_date,
+            "end": last_exit_date,
+            "observations": len(returns),
+        },
+        "parameters": {
+            **parameters,
+            "minimum_reference_observations": minimum_reference,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "cost_interpretation": "entry_and_exit_outright_side",
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": annualized_return,
+            "annualized_volatility": volatility,
+            "sharpe_zero_rate": sharpe,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": turnover_sides,
+            "positive_period_ratio": sum(value > 0 for value in pnl_points)
+            / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions)
+            / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": close_by_date[last_exit_date]
+            / close_by_date[first_entry_date]
+            - 1,
+            "applicable_regime_observations": applicable_observations,
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations
+            / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations
+            / len(positions),
+            "reference_ready_observations": reference_ready_observations,
+            "shock_threshold_observations": shock_threshold_observations,
+            "true_range_filter_observations": true_range_filter_observations,
+            "weekend_holiday_cash_observations": weekend_holiday_cash_observations,
+            "weekend_exposure_observations": 0,
+            "execution_contract_change_cash_observations": execution_contract_change_cash_observations,
+            "expiry_safety_cash_observations": expiry_safety_cash_observations,
+            "expiry_unsafe_exposure_observations": 0,
+            "cross_session_exposure_observations": cross_session_exposure_observations,
+            "closed_interval_exposure_observations": closed_interval_exposure_observations,
+            "position_after_next_day_close_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "night_stop_exits": night_stop_exits,
+            "closed_gap_stop_exits": closed_gap_stop_exits,
+            "day_stop_exits": day_stop_exits,
+            "night_total_pnl_points": sum(segment_night_points),
+            "closed_gap_total_pnl_points": sum(segment_gap_points),
+            "next_day_total_pnl_points": sum(segment_day_points),
+            "benchmark_0500_total_pnl_points": sum(benchmark_night_only_points),
+            "incremental_vs_0500_total_pnl_points": sum(incremental_points),
+            "maximum_closed_gap_adverse_points": max(
+                [-value for value in segment_gap_points if value < 0] or [0.0]
+            ),
+            "maximum_gap_stop_slippage_points": max(
+                gap_stop_slippage_points or [0.0]
+            ),
+            "worst_trade_net_pnl_points": min(pnl_points),
+            "round_trips": len(round_trip_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log)
+                / len(round_trip_log)
+                if round_trip_log
+                else None
+            ),
+            "average_holding_days": 1 if round_trip_log else None,
+        },
+        "cross_session_integrity_evidence": {
+            "signal_information_cutoff": "complete_day_session_ohlc",
+            "shock_reference_includes_current": False,
+            "atr_reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "entry_price_method": "same_explicit_near_contract_same_day_night_open",
+            "exit_price_method": "protective_stop_or_same_explicit_near_contract_next_day_close",
+            "closed_interval_stop_fill": "next_complete_day_open_when_gap_crosses_stop",
+            "segment_attribution": [
+                "night_open_to_night_close_or_stop",
+                "night_close_to_next_day_open",
+                "next_day_open_to_close_or_stop",
+            ],
+            "calendar_rule": "next_calendar_day_must_be_observed_trading_day",
+            "weekend_and_holiday_entry_allowed": False,
+            "held_contract_substitution_allowed": False,
+            "position_after_next_day_close": 0,
+            "missing_held_contract_price_observations": 0,
+            "cost_interpretation": "two_outright_sides_per_active_cross_session_trade",
+            "product_spec_id": product_spec.get("product_spec_id"),
+            "product_spec_version": str(product_spec.get("version")),
+        },
+        "regime_evidence": regime_evidence,
+        "data_reuse_evidence": json_safe(strategy.get("data_reuse_policy")),
+        "state_log": state_log,
+        "period_log": period_log,
+        "trade_log": round_trip_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "05:00至08:45不可交易；跳空穿越停損時以下一日盤open保守成交",
+            "週末、長假、換月、到期不安全或明確契約不一致時維持現金",
+            "日線OHLC不是保證可成交價格，Paper前仍須校正滑價、費用與監控",
+            "既有歷史已被研究團隊看過，本結果只能作探索或前瞻所需證據",
+        ],
+    }
+
+
 def evaluate_directional_carry_signal(
     curve_series: list[dict[str, Any]],
     regime_price_series: list[dict[str, Any]],
@@ -5527,12 +6276,16 @@ def evaluate_price_shock_intraday_signal(
     as_of: date,
     *,
     execution_session: str = "day",
+    official_calendar: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """只使用截至 as_of 的價格衝擊與前期參考分布，預覽次日日內方向。"""
     if regime_spec is None:
         raise CliError(4, "regime_spec_required", "Price-Shock Signal必須使用版本化Regime")
     same_date_night = execution_session == "night"
-    if same_date_night:
+    cross_session = execution_session == "cross_session"
+    if cross_session:
+        validate_price_shock_cross_session_declaration(strategy)
+    elif same_date_night:
         validate_price_shock_night_declaration(strategy)
     else:
         validate_price_shock_intraday_declaration(strategy)
@@ -5619,33 +6372,64 @@ def evaluate_price_shock_intraday_signal(
         reason = "shock_below_threshold_cash"
     elif not range_filter_passed:
         reason = "true_range_filter_cash"
+    elif cross_session and official_calendar is None:
+        raise CliError(
+            4,
+            "official_calendar_required",
+            "跨Session Signal必須使用版本化官方開休市日曆",
+        )
+    elif cross_session and not official_calendar_is_trading_day(
+        as_of + timedelta(days=1),
+        official_calendar,
+    ):
+        reason = "next_calendar_day_non_trading_cash"
     elif float(shock["intraday_return"]) > 0:
         position = -1
-        reason = "positive_shock_intraday_short_next_session"
+        reason = (
+            "positive_shock_cross_session_short"
+            if cross_session
+            else "positive_shock_intraday_short_next_session"
+        )
     elif float(shock["intraday_return"]) < 0:
         position = 1
-        reason = "negative_shock_intraday_long_next_session"
+        reason = (
+            "negative_shock_cross_session_long"
+            if cross_session
+            else "negative_shock_intraday_long_next_session"
+        )
     else:
         reason = "zero_return_cash"
     return {
         "as_of": observation["date"],
         "effective_session": (
-            "same_trading_date_night_session_1500_to_0500"
-            if same_date_night
-            else "next_complete_day_session_open_to_close"
+            "same_trading_date_night_1500_through_next_complete_day_1345"
+            if cross_session
+            else (
+                "same_trading_date_night_session_1500_to_0500"
+                if same_date_night
+                else "next_complete_day_session_open_to_close"
+            )
         ),
         "raw_signal": "long" if position == 1 else "short" if position == -1 else "flat",
         "action": (
             (
-                "open_at_same_trading_date_night_session_then_force_close_0500"
-                if same_date_night
-                else "open_at_next_day_session_then_force_close"
+                "open_at_same_trading_date_night_then_hold_to_next_day_close"
+                if cross_session
+                else (
+                    "open_at_same_trading_date_night_session_then_force_close_0500"
+                    if same_date_night
+                    else "open_at_next_day_session_then_force_close"
+                )
             )
             if position
             else "cash"
         ),
         "target_position_during_session": position,
-        "target_position_after_session_close": 0,
+        "target_position_after_session_close": position if cross_session else 0,
+        "target_position_after_night_close": position if cross_session else 0,
+        "target_position_during_closed_interval": position if cross_session else 0,
+        "target_position_during_next_day_session": position if cross_session else 0,
+        "target_position_after_next_day_close": 0,
         "signal_near_contract": shock.get("near_contract"),
         "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
         "intraday_return": shock.get("intraday_return"),
@@ -5664,9 +6448,10 @@ def evaluate_price_shock_intraday_signal(
         "regime_direction_evidence": tag["direction"],
         "regime_volatility_evidence": tag["volatility"],
         "regime_applicable_evidence": regime_applicable,
-        "overnight_position_allowed": False,
-        "calendar_midnight_within_session": same_date_night,
-        "post_session_position_allowed": False,
+        "overnight_position_allowed": cross_session,
+        "calendar_midnight_within_session": same_date_night or cross_session,
+        "post_session_position_allowed": cross_session,
+        "weekend_or_holiday_position_allowed": False,
         "future_execution_prices_read": False,
         "decision_reason": reason,
     }
@@ -5719,6 +6504,7 @@ def command_signal(args: argparse.Namespace):
         "tx-prior-day-carry-intraday",
         "tx-prior-day-price-shock-intraday-reversal",
         "tx-day-price-shock-night-reversal",
+        "tx-day-price-shock-cross-session-reversal",
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -5752,6 +6538,7 @@ def command_signal(args: argparse.Namespace):
     elif engine_id in (
         "tx-prior-day-price-shock-intraday-reversal",
         "tx-day-price-shock-night-reversal",
+        "tx-day-price-shock-cross-session-reversal",
     ):
         signal = evaluate_price_shock_intraday_signal(
             curve_series,
@@ -5761,10 +6548,15 @@ def command_signal(args: argparse.Namespace):
             regime_spec,
             as_of,
             execution_session=(
-                "night"
-                if engine_id == "tx-day-price-shock-night-reversal"
-                else "day"
+                "cross_session"
+                if engine_id == "tx-day-price-shock-cross-session-reversal"
+                else (
+                    "night"
+                    if engine_id == "tx-day-price-shock-night-reversal"
+                    else "day"
+                )
             ),
+            official_calendar=official_calendar,
         )
     else:
         signal = evaluate_directional_carry_signal(
@@ -5889,6 +6681,22 @@ def command_run(args: argparse.Namespace):
                     regime_spec,
                     product_spec,
                 )
+            elif engine_id == "tx-day-price-shock-cross-session-reversal":
+                night_curve_series = term_structure_series(rows, "night")
+                if product_spec is not None:
+                    apply_contract_expiry_calendar(
+                        night_curve_series,
+                        product_spec,
+                    )
+                result = run_price_shock_cross_session_reversal(
+                    curve_series,
+                    series,
+                    night_curve_series,
+                    config,
+                    strategy,
+                    regime_spec,
+                    product_spec,
+                )
             elif engine_id in (
                 "tx-prior-day-price-shock-intraday-reversal",
                 "tx-day-price-shock-night-reversal",
@@ -5948,6 +6756,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
                 if engine_id == "tx-day-price-shock-night-reversal"
+                else "complete_day_price_shock_same_night_through_next_day_explicit_near_contract"
+                if engine_id == "tx-day-price-shock-cross-session-reversal"
                 else
                 (
                     "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"
@@ -6052,6 +6862,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
             if engine_id == "tx-day-price-shock-night-reversal"
+            else "complete_day_price_shock_same_night_through_next_day_explicit_near_contract"
+            if engine_id == "tx-day-price-shock-cross-session-reversal"
             else
             (
                 "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"

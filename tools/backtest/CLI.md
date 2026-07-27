@@ -20,7 +20,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `fingerprint`只讀取Repository內目前Backtest實作及Golden Tests，以Engine為單位產生確定性行為指紋；不讀市場資料、不執行策略、不產生績效，也不改變生命週期。
 
-- 目前支援`tx-directional-carry`、`tx-sideway-confirmed-reversion`與`tx-day-price-shock-night-reversal`。
+- 目前支援`tx-directional-carry`、`tx-sideway-confirmed-reversion`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal`。
 - 每個Engine明確列出會影響其資料處理、Regime、狀態轉移、成本、損益、到期安全及Signal的實作元件。
 - 每個Engine明確列出相關Golden Test方法；Fingerprint包含各元件及相關測試的獨立SHA-256。
 - 最終`fingerprint`只由Schema、Engine ID、行為版本、Engine契約、相關實作元件及相關Golden Tests的正規化內容計算。
@@ -41,8 +41,9 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
+- `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
-`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`與`tx-day-price-shock-night-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
+`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 
@@ -148,6 +149,17 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - `signal` 只使用截至 `as-of` 的資料預覽下一個完整日盤方向與明確契約；不讀取未來 open、close、契約變更或報酬，也不建立委託。
 - Artifact 必須保存方向別完整往返、衝擊與 ATR 參考樣本數、門檻、真實波幅比、Regime、換月現金、到期安全、缺價、成本、`overnight_exposure_observations=0` 與 `end_of_day_open_position_observations=0`。
 - Engine 1.17.0 的 Golden Tests 必須涵蓋正衝擊映射空、負衝擊映射多、門檻不使用當日或未來資料、禁止／uncertain Regime 零曝險、換月與到期不安全現金、執行契約缺價硬失敗，以及每日日盤收盤歸零。
+
+`tx-day-price-shock-cross-session-reversal`沿用價格衝擊訊號，但持有與風險契約獨立：
+
+- 進場固定為訊號日同一明確near契約的夜盤15:00 open；最晚於下一完整日盤13:45 close歸零。
+- 下一日曆日若為週末、排定休市或資料顯示長假，固定維持現金，不建立週末或長假曝險。
+- 訊號日夜盤與下一日盤必須維持同一明確near契約；換月、到期不安全或契約不一致時維持現金。
+- 有效部位缺少夜盤或下一日盤任一OHLC時，以`cross_session_contract_price_missing`建立不可變Failed Run；不得替換契約、補值或使用連續契約。
+- 保護性停損在夜盤與下一日盤交易時段內依凍結停損價執行。05:00至08:45不可成交；若下一日盤open已穿越停損，必須以該open保守成交，不得假設停損價成交。
+- Artifact分列夜盤、閉市跳空與下一日盤損益，另保存相同訊號05:00歸零基準及增量損益。
+- `signal`只使用截至完整日盤收盤的資料，明確輸出05:00後合法目標部位、下一日盤歸零、週末禁令與無未來執行價格。
+- Engine 1.20.0 Golden Tests涵蓋分段損益、週末／休市現金、閉市跳空保守成交、契約連續、缺價硬失敗、禁止Regime零曝險與下一日盤歸零。
 
 ## Multi-Strategy Portfolio Compare 契約
 

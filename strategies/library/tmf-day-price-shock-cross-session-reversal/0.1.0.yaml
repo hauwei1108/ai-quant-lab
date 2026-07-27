@@ -1,0 +1,148 @@
+registration:
+  registered_at: '2026-07-27T23:47:36.784656+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\candidates\tmf-day-price-shock-cross-session-reversal-0.1.0.yaml
+  source_sha256: 24e4621d212eeee68b5119ecce73f8fe917686e655c3835319be0c0ba81811b0
+candidate:
+  candidate_schema_version: 4
+  strategy_role: regime_specialist
+  strategy_id: tmf-day-price-shock-cross-session-reversal
+  engine_id: tx-day-price-shock-cross-session-reversal
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-07-27 23:45:00+08:00
+  owner: Research Agent
+  name: TMF日盤價格衝擊跨Session反轉
+  hypothesis: 在Bull × Normal/High行情中，TMF完整日盤出現極端價格衝擊後，同一明確near契約自夜盤15:00反向持有並跨越05:00至08:45閉市區間，至下一完整日盤13:45或保護性停損退出；扣除成本與保守跳空後，應具有正向總優勢且相較05:00歸零版本提供正增量優勢。
+  falsifiable_claim: 基準探索的總報酬與Sharpe必須大於0、最大回撤不低於-20%、至少8筆完整往返且long與short各至少2筆；相同訊號相較05:00歸零的增量點數必須大於0；每單邊8點成本後仍須同時保持正總損益與正增量，四個事前結構版本至少三個總損益為正且至少兩個增量為正；禁止、uncertain、週末、到期不安全、契約替換與下一日盤收盤後曝險均須為零。
+  research_lineage:
+    family_id: index-day-price-shock-cross-session-reversal
+    cycle_id: research-20260727-tmf-cross-session-candidate
+    hypothesis_fingerprint: 3cd0051d2787843f8f252926bdec0a6347cfa6a0a77a0632a91bc206652bda4c
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 2
+    selection_basis: 既有Idea與持有規則在任何新跨Session回測前已固定；新Engine可直接檢驗核心增量假設與帳戶風險
+    data_reuse_disclosure: 團隊已看過TMF價格衝擊日內與夜盤家族歷史；截至2026-07-24資料只能作探索與Paper Gate，不宣稱獨立OOS
+  market:
+    product: TMF
+    session: day_to_night_closed_interval_next_day
+    signal_session: day
+    entry_session: night
+    exit_session: next_complete_day
+    frequency: daily_signal_cross_session_execution
+    traded_instrument: explicit signal-day near outright contract
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  regime_spec:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - Bear
+      - Sideway
+      - uncertain
+      volatility:
+      - Low
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: 進場前Regime不再合格則cash；進場後依凍結停損與下一日盤退出，不在閉市區間假裝可成交
+    minimum_live_market_agent_confidence: 0.7
+  rules:
+    signal_information_cutoff: 完整日盤13:45後；衝擊分位、ATR與Regime只使用訊號日及以前資料，參考分布排除訊號日
+    intraday_return: signal_day_explicit_near_day_close / signal_day_explicit_near_day_open
+      - 1
+    true_range: max(day_high-day_low, abs(day_high-previous_same_contract_day_close),
+      abs(day_low-previous_same_contract_day_close))
+    shock_boundary: 訊號日前最近reference_observations個合格絕對日盤報酬的shock_percentile
+    prior_atr: 訊號日前最近atr_lookback個合格日盤真實波幅算術平均
+    enter_long_when: Bull × Normal/High、負衝擊達門檻且真實波幅／前期ATR達最低比率
+    enter_short_when: Bull × Normal/High、正衝擊達門檻且真實波幅／前期ATR達最低比率
+    execution: 訊號日同一明確near契約夜盤15:00 open進場，最晚下一完整日盤13:45 close歸零
+    protective_stop: 以夜盤entry為基準固定點數；夜盤與下一日盤可執行，05:00至08:45穿越時以下一日盤open成交
+    weekend_policy: 下一日曆日不是交易日則cash，不持有週末或長假
+    contract_policy: 訊號日盤、夜盤及下一日盤near契約必須相同；不得替換、補值或使用連續契約
+  parameters:
+    minimum_reference_observations: 63
+  parameter_space:
+    reference_observations:
+    - 63
+    - 126
+    shock_percentile:
+    - 0.85
+    - 0.9
+    atr_lookback:
+    - 14
+    - 20
+    minimum_true_range_atr_ratio:
+    - 1.0
+    - 1.25
+    minimum_trading_days_to_expiry:
+    - 1
+    - 2
+    - 3
+    protective_stop_points:
+    - 250
+    - 300
+    - 350
+  parameter_constraints:
+  - 0 < shock_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - atr_lookback >= 2
+  - minimum_true_range_atr_ratio > 0
+  - minimum_trading_days_to_expiry >= 1
+  - protective_stop_points > 0
+  - 衝擊分位與ATR只使用訊號日前合格觀察
+  - 正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單
+  - 訊號日夜盤與下一完整日盤必須使用同一明確near契約
+  - 下一日曆日不是交易日、契約改變或到期不安全時維持現金
+  - 05:00至08:45停損不可執行，跳空穿越停損時以下一日盤open保守成交
+  - 每筆部位自夜盤15:00持有，最晚於下一完整日盤13:45歸零
+  - 損益分列夜盤、閉市跳空與下一日盤，且不得替換或補值持有契約
+  cost_assumptions:
+    baseline_points_per_side: 4
+    realistic_points_per_side: 8
+    extreme_informational_points_per_side: 12
+    point_value_twd: 10
+  account_fit:
+    equity_twd: 200000
+    baseline_protective_stop_points: 300
+    baseline_planned_loss_before_gap_twd: 3000
+    maximum_planned_loss_per_trade_twd: 4000
+    maximum_contracts: 1
+  data_reuse_policy:
+    historical_data_through: 2026-07-24
+    role: exploratory_cross_session_feasibility_and_paper_gate_only
+    evaluation_use: prospective_required
+    prospective_unseen_start: 2026-07-28
+    historical_validation_allowed: false
+    warning: 相同商品與價格衝擊家族歷史已被團隊查看，不得宣稱獨立歷史Validation。
+  failure_conditions:
+  - 基準總報酬或Sharpe不大於0、最大回撤低於-20%或方向別活動不足
+  - 基準相較05:00歸零的增量點數不大於0
+  - 每單邊8點成本後總損益或增量任一不大於0
+  - 四個事前結構版本少於三個總損益為正，或少於兩個增量為正
+  - 週末、禁止／uncertain、到期不安全、契約替換或下一日盤收盤後有曝險
+  - 閉市跳空與帳戶壓力超過Mandate 2.0.1絕對風險Gate
+  evidence:
+  - type: research_selection
+    path: workspace/research/cycles/research-20260727-tmf-cross-session-candidate/selection.yaml
+  - type: engine_resolution
+    path: workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine-resolution.md

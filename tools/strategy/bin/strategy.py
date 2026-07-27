@@ -45,6 +45,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-day-price-shock-night-reversal",
+    "tx-day-price-shock-cross-session-reversal",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -87,6 +88,21 @@ PRICE_SHOCK_NIGHT_CONSTRAINTS = {
     "日盤與夜盤明確near契約不同或到期不安全時維持現金",
     "每筆部位只存在於同一交易日夜盤，次日05:00夜盤收盤後部位必須為零",
     "夜盤損益只使用訊號日明確 near 契約在同一交易日夜盤的 open 與 close",
+}
+PRICE_SHOCK_CROSS_SESSION_CONSTRAINTS = {
+    "0 < shock_percentile < 1",
+    "minimum_reference_observations <= reference_observations",
+    "atr_lookback >= 2",
+    "minimum_true_range_atr_ratio > 0",
+    "minimum_trading_days_to_expiry >= 1",
+    "protective_stop_points > 0",
+    "衝擊分位與ATR只使用訊號日前合格觀察",
+    "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+    "訊號日夜盤與下一完整日盤必須使用同一明確near契約",
+    "下一日曆日不是交易日、契約改變或到期不安全時維持現金",
+    "05:00至08:45停損不可執行，跳空穿越停損時以下一日盤open保守成交",
+    "每筆部位自夜盤15:00持有，最晚於下一完整日盤13:45歸零",
+    "損益分列夜盤、閉市跳空與下一日盤，且不得替換或補值持有契約",
 }
 
 
@@ -302,6 +318,16 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "parameter_constraints_incomplete",
                     "Price-Shock Night Reversal Candidate 缺少引擎必要參數約束",
                 )
+        if engine_id == "tx-day-price-shock-cross-session-reversal":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not PRICE_SHOCK_CROSS_SESSION_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Price-Shock Cross-Session Reversal Candidate 缺少引擎必要參數約束",
+                )
     return strategy_id, version
 
 
@@ -343,6 +369,7 @@ def command_health(_: argparse.Namespace):
                     "tx-prior-day-carry-intraday",
                     "tx-prior-day-price-shock-intraday-reversal",
                     "tx-day-price-shock-night-reversal",
+                    "tx-day-price-shock-cross-session-reversal",
                 ],
                 "schema_v4_strategy_aliases": True,
                 "portfolio_decision": False,

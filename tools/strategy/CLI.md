@@ -33,12 +33,13 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-day-price-shock-night-reversal` Candidate另須聲明同交易日完整日盤訊號、同一明確near契約夜盤15:00至次日05:00執行、允許Session內跨曆日午夜但禁止跨過05:00、禁止週末持倉，以及缺少夜盤明確契約open／close時完整性失敗。
+- Schema v4 的 `tx-day-price-shock-cross-session-reversal` Candidate必須聲明同一明確near契約自夜盤15:00持有至下一完整日盤、週末與長假不進場、05:00至08:45停損不可執行且跳空穿越時以下一日盤open保守成交、分段損益歸因及下一日盤收盤歸零。
 - 每個自主研究週期最多 15 個 Idea Brief、最多 2 個正式 Candidate；選擇必須在查看該次新回測結果前完成。
 - 已看過家族或完整 Library 歷史結果者，不得把重用的相同歷史資料標成獨立驗證，只能標記 `exploratory_only` 或 `prospective_required`。
 - `strategy list` 會回傳 Schema、Engine、Family 與 Evaluation Use，供 Agent 去重與治理。
 - 舊版 Candidate 可讀取與稽核，但新的自主研究應使用 Schema v4。
 - CLI 不執行歷史績效回測、不做 Portfolio 決策、不批准策略。
-- `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`與`tx-day-price-shock-night-reversal`。
+- `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal`。
 - `research` 可使用 trailing-only Regime 證據，但產物固定標記 `portfolio_decision=false`、`risk_approved=false`、`execution_authorized=false`。
 - `paper`／`live` 必須提供同日 Market Agent Regime Artifact；信心不足、Regime 不適用或 uncertain 時，effective signal 固定為 `flat`。
 - `paper`接受`experimental_paper`以上且`portfolio_eligible=true`的策略；`live`仍只接受`live`，Experimental Paper不能藉Signal Runtime取得Live權限。

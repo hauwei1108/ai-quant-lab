@@ -1,0 +1,70 @@
+impact_scan_schema_version: 1
+decision_id: tmf-cross-session-candidate-rejection-20260727
+scanned_at: 2026-07-27T23:50:30+08:00
+owner: Governance Review Agent
+trigger: 更新決定
+decision_summary: 固定點重掃確認跨Session Candidate拒絕、研究證據、生命週期、成本報告與Audit已同步，且未建立Paper或Live權限
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: Strategy只到backtested且探索拒絕；既有日盤、夜盤、多策略Paper Context、Risk、Broker、Automation、通知、資金與Live閘門均不受影響。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  initial_scan:
+    path: workspace/decision-impact-scans/tmf-cross-session-candidate-selection-20260727-initial.yaml
+    sha256: cacb0c8a923c99cdf85a69b2c4a34e80d8e40c3d73834aeae4f371679988e63c
+  final_scan:
+    path: workspace/decision-impact-scans/tmf-cross-session-candidate-rejection-20260727-final.yaml
+    sha256: 82e5e30fb6c4a2da1cbdb845c602957814e820420fdf16b69b4a8b8fc2092dbe
+  research_context:
+    path: workspace/context/tasks/research-tmf-cross-session-candidate-2026-07-27.yaml
+    sha256: da169e51128a08a1de0309ba4a4f8cc4efb9bc0a7492282bb9fe75dae72c6677
+  assessment_plan:
+    path: workspace/research/cycles/research-20260727-tmf-cross-session-candidate/exploratory-assessment-plan.yaml
+    sha256: 4194173b5d0f64cc4745d7f3937be852e92e2da32480ce1c4d2e54babea15087
+  run_record:
+    path: workspace/research/cycles/research-20260727-tmf-cross-session-candidate/run-record.yaml
+    sha256: cf6460203ec1f4419536cb634d950f8edf34a5c9a21e2c64123ceb2c1e647023
+  observation:
+    path: workspace/observations/tmf-day-price-shock-cross-session-reversal-0.1.0-exploratory.yaml
+    sha256: 85195f48447775c0af552256b4ab4616d32479cb1d93eb8187ec4c73c7dcf093
+  decision:
+    path: workspace/decisions/2026-07-27-tmf-cross-session-candidate-rejection.md
+    sha256: 29b8656e68590c8de07a2077006d139dcc648eb8f11bfbdb4f7d35b47aa08985
+  report:
+    path: reports/research/2026-07-27-tmf-cross-session-price-shock-exploratory.md
+    sha256: 99fc0fe4328c4a8b6c7c3eef70c58e26ce1726fd540adb0d8e78db16b450f78a
+  handoff:
+    path: workspace/handoffs/2026-07-27-backtest-to-validation-cross-session-price-shock.md
+    sha256: b9027be3e7f4000faa03c66d5bbf08cc7ad612043e09c7b8aa54b6919bd89ac3
+  tests:
+    - Backtest Tool 76 passed
+    - Strategy Tool 23 passed
+    - Memory Audit 6/6 passed
+  cost_observation:
+    run_id: dce5e9d15b32464ba506522c280a5ca9
+    decision: within_operational_budget
+  audit:
+    run_id: 80a648fff86d4f10a164ff84cf61d892
+    artifact: reports/audit/2026-07-27/audit-6c051ec01c46.json
+    sha256: 823d33430c0b11b876e17331af1ef7b4aa9d54c8fa99b311bd0fa7d27302ea0d
+    checks: 1348
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+rescan:
+  completed_at: 2026-07-27T23:50:30+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

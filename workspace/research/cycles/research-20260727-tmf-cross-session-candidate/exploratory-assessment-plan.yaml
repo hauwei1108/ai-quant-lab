@@ -1,0 +1,104 @@
+assessment_plan_schema_version: 1
+plan_id: tmf-day-price-shock-cross-session-reversal-0.1.0-exploratory
+created_at: 2026-07-27T23:45:00+08:00
+owner: Validation Agent
+status: completed_with_baseline_short_circuit
+strategy_id: tmf-day-price-shock-cross-session-reversal
+strategy_version: 0.1.0
+strategy_role: regime_specialist
+evaluation_use: prospective_required
+historical_validation_allowed: false
+data_cutoff: 2026-07-24
+execution_order:
+  - baseline
+  - realistic_cost_if_baseline_passes
+  - extreme_cost_informational_if_realistic_passes
+  - shock90_if_baseline_passes
+  - reference63_if_baseline_passes
+  - stop250_if_baseline_passes
+baseline_hard_gates:
+  execution_status: completed
+  integrity_failure: null
+  minimum_total_return_price_normalized_exclusive: 0
+  minimum_sharpe_zero_rate_exclusive: 0
+  minimum_max_drawdown_inclusive: -0.20
+  minimum_round_trips: 8
+  minimum_long_round_trips: 2
+  minimum_short_round_trips: 2
+  minimum_incremental_vs_0500_total_pnl_points_exclusive: 0
+  maximum_forbidden_regime_exposure_ratio: 0
+  maximum_uncertain_regime_exposure_ratio: 0
+  maximum_weekend_exposure_observations: 0
+  maximum_expiry_unsafe_exposure_observations: 0
+  maximum_position_after_next_day_close_observations: 0
+  maximum_missing_held_contract_price_observations: 0
+baseline_failure_effect: exploratory_rejected_stop_remaining_runs
+cost_resilience:
+  realistic_cost_points_per_side: 8
+  required_total_return_price_normalized_exclusive: 0
+  required_incremental_vs_0500_total_pnl_points_exclusive: 0
+  failure_effect: exploratory_rejected_cost
+  extreme_cost_points_per_side: 12
+  extreme_cost_role: informational
+parameter_stability:
+  baseline_plus_variants: 4
+  minimum_positive_total_return_versions: 3
+  minimum_positive_incremental_versions: 2
+  variants_are_single_factor_only: true
+  failure_effect: exploratory_rejected_instability
+account_risk:
+  equity_twd: 200000
+  point_value_twd: 10
+  maximum_contracts: 1
+  maximum_planned_loss_per_trade_twd: 4000
+  daily_new_risk_block_twd: 10000
+  daily_forced_pause_twd: 15000
+  drawdown_de_risk_twd: 30000
+  maximum_drawdown_twd: 40000
+  historical_worst_loss_buffer_multiplier: 1.25
+  account_risk_stress_required_for_paper: true
+decision_space:
+  - exploratory_rejected_integrity
+  - exploratory_rejected_no_aggregate_edge
+  - exploratory_rejected_no_incremental_edge
+  - exploratory_rejected_activity
+  - exploratory_rejected_cost
+  - exploratory_rejected_instability
+  - exploratory_passed_for_account_and_paper_gate_assessment
+formal_validation_effect: none
+paper_effect: none
+live_effect: none
+execution_result:
+  completed_at: 2026-07-27T23:48:04+08:00
+  judgment: exploratory_rejected_no_incremental_edge
+  baseline_run: bt-9ecaccc124f367615728
+  integrity_gate: passed
+  aggregate_edge_gate: passed
+  activity_gate: passed
+  incremental_edge_gate: rejected
+  total_return_price_normalized: 0.048254124970154466
+  sharpe_zero_rate: 0.4045388072431494
+  max_drawdown: -0.057893875390117366
+  total_pnl_points: 1611
+  benchmark_0500_total_pnl_points: 5248
+  incremental_vs_0500_total_pnl_points: -3637
+  maximum_closed_gap_adverse_points: 1855
+  maximum_gap_stop_slippage_points: 1160
+  round_trips: 23
+  long_round_trips: 9
+  short_round_trips: 14
+  sequential_short_circuit:
+    applied: true
+    reason: 跨Session增量損益為負3637點，未通過事前要求大於0的核心門檻；停止成本與單因子變體，避免依結果反向調參。
+    unexecuted_configs:
+      - cost8.yaml
+      - cost12.yaml
+      - shock90.yaml
+      - reference63.yaml
+      - stop250.yaml
+  backtest_validate_called: false
+  account_risk_stress_called: false
+  portfolio_risk_broker_called: false
+  formal_validation_effect: none
+  paper_effect: none
+  live_effect: none

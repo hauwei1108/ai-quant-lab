@@ -87,6 +87,7 @@ tools:
         - tmf-prior-day-carry-intraday
         - tx-prior-day-price-shock-intraday-reversal
         - tx-day-price-shock-night-reversal
+        - tx-day-price-shock-cross-session-reversal
       research_requires_portfolio_eligibility: false
       paper_requires_portfolio_eligibility: true
       live_requires_live_stage: true
@@ -136,7 +137,8 @@ tools:
       - tx-prior-day-carry-intraday
       - tx-prior-day-price-shock-intraday-reversal
       - tx-day-price-shock-night-reversal
-    engine_version: 1.19.1
+      - tx-day-price-shock-cross-session-reversal
+    engine_version: 1.20.0
     strategy_engine_routing:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true
@@ -148,12 +150,13 @@ tools:
         tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
         tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
         tx-day-price-shock-night-reversal: 58be76e22dde77e9e4cfd82b20180fc38fd898532c1d47e6bd59974ee80bb204
+        tx-day-price-shock-cross-session-reversal: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
       implementation_component_hashes: included
       golden_test_method_hashes: included
       whole_file_hashes: evidence_only
       missing_registered_component_effect: fail_closed
       lifecycle_effect: none
-      platform_tests: 69_passed_2026-07-27
+      platform_tests: 76_passed_2026-07-27
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -219,6 +222,19 @@ tools:
       experimental_paper_qualified: true
       live_eligible: false
       platform_tests: 69_passed_2026-07-27
+    day_price_shock_cross_session_reversal:
+      signal_cutoff: same_trading_date_complete_day_session
+      execution_window: same_day_night_1500_through_next_complete_day_1345
+      pnl_contract: same_explicit_near_contract_segmented_night_gap_day
+      protective_stop: trading_session_stop_closed_gap_next_open_fill
+      closed_interval: 0500_to_0845_non_executable
+      weekend_and_holiday_entry: forbidden
+      position_after_next_day_close: zero
+      missing_execution_ohlc_effect: integrity_failure
+      contract_substitution_allowed: false
+      engine_fingerprint: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
+      lifecycle_effect: none
+      platform_tests: 76_passed_2026-07-27
     signal_preview:
       command: signal
       reads_future_return: false

@@ -260,6 +260,30 @@ class CandidateSchemaTests(unittest.TestCase):
             ("tx-autonomous-carry", "0.1.0"),
         )
 
+    def test_schema_v4_accepts_price_shock_cross_session_engine_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-day-price-shock-cross-session-reversal"
+        value["parameter_constraints"] = sorted(
+            STRATEGY.PRICE_SHOCK_CROSS_SESSION_CONSTRAINTS
+        )
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_rejects_cross_session_missing_gap_fill_boundary(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-day-price-shock-cross-session-reversal"
+        value["parameter_constraints"] = [
+            item
+            for item in STRATEGY.PRICE_SHOCK_CROSS_SESSION_CONSTRAINTS
+            if item
+            != "05:00至08:45停損不可執行，跳空穿越停損時以下一日盤open保守成交"
+        ]
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "parameter_constraints_incomplete")
+
     def test_record_validation_updates_lifecycle_through_tool(self):
         original_library = STRATEGY.LIBRARY
         original_state = STRATEGY.STATE_ROOT

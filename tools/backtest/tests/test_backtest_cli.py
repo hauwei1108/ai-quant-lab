@@ -1498,6 +1498,28 @@ class TermStructureCarryTests(unittest.TestCase):
         ]
         return strategy
 
+    def make_price_shock_cross_session_strategy(self):
+        strategy = self.make_price_shock_strategy()
+        strategy["strategy_id"] = "tmf-day-price-shock-cross-session-reversal"
+        strategy["engine_id"] = "tx-day-price-shock-cross-session-reversal"
+        strategy["parameter_space"]["protective_stop_points"] = [300]
+        strategy["parameter_constraints"] = [
+            "0 < shock_percentile < 1",
+            "minimum_reference_observations <= reference_observations",
+            "atr_lookback >= 2",
+            "minimum_true_range_atr_ratio > 0",
+            "minimum_trading_days_to_expiry >= 1",
+            "protective_stop_points > 0",
+            "衝擊分位與ATR只使用訊號日前合格觀察",
+            "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+            "訊號日夜盤與下一完整日盤必須使用同一明確near契約",
+            "下一日曆日不是交易日、契約改變或到期不安全時維持現金",
+            "05:00至08:45停損不可執行，跳空穿越停損時以下一日盤open保守成交",
+            "每筆部位自夜盤15:00持有，最晚於下一完整日盤13:45歸零",
+            "損益分列夜盤、閉市跳空與下一日盤，且不得替換或補值持有契約",
+        ]
+        return strategy
+
     def price_shock_config(self):
         return {
             "reference_observations": 5,
@@ -1510,6 +1532,22 @@ class TermStructureCarryTests(unittest.TestCase):
             "annualization_periods": 252,
             "point_value_twd": 10,
         }
+
+    def price_shock_cross_session_config(self):
+        config = self.price_shock_config()
+        config["protective_stop_points"] = 300
+        return config
+
+    def make_price_shock_night_curve(self, day_curve):
+        night_curve = json.loads(json.dumps(day_curve))
+        for index, item in enumerate(night_curve):
+            item["open_by_contract"] = {"202001": 1000.0}
+            item["high_by_contract"] = {"202001": 1020.0}
+            item["low_by_contract"] = {"202001": 980.0}
+            item["close_by_contract"] = {
+                "202001": 990.0 if index % 2 else 1010.0
+            }
+        return night_curve
 
     def test_price_shock_signal_maps_positive_to_short_and_negative_to_long(self):
         curve = self.make_price_shock_curve()
@@ -1600,6 +1638,235 @@ class TermStructureCarryTests(unittest.TestCase):
                 for item in result["round_trip_log"]
             )
         )
+
+    def test_price_shock_cross_session_attributes_night_gap_and_day_pnl(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_cross_session_reversal(
+                day_curve,
+                regime,
+                night_curve,
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(result["metrics"]["round_trips"], 0)
+        self.assertGreater(
+            result["metrics"]["cross_session_exposure_observations"],
+            0,
+        )
+        self.assertTrue(
+            all(
+                math.isclose(
+                    item["gross_pnl_points"],
+                    item["night_pnl_points"]
+                    + item["closed_gap_pnl_points"]
+                    + item["next_day_pnl_points"],
+                )
+                for item in result["period_log"]
+            )
+        )
+        self.assertTrue(
+            all(
+                item["position_after_next_day_close"] == 0
+                for item in result["period_log"]
+            )
+        )
+
+    def test_price_shock_cross_session_weekend_and_holiday_stay_cash(self):
+        day_curve = self.make_price_shock_curve()
+        for index in range(6, len(day_curve)):
+            day_curve[index]["date"] = (
+                date.fromisoformat(day_curve[index]["date"]) + timedelta(days=1)
+            ).isoformat()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_cross_session_reversal(
+                day_curve,
+                regime,
+                night_curve,
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(
+            result["metrics"]["weekend_holiday_cash_observations"],
+            0,
+        )
+        self.assertEqual(result["metrics"]["weekend_exposure_observations"], 0)
+
+    def test_price_shock_cross_session_gap_stop_uses_next_open(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        day_curve[6]["open_by_contract"]["202001"] = 1400.0
+        day_curve[6]["high_by_contract"]["202001"] = 1410.0
+        day_curve[6]["low_by_contract"]["202001"] = 1390.0
+        day_curve[6]["close_by_contract"]["202001"] = 1400.0
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_cross_session_reversal(
+                day_curve,
+                regime,
+                night_curve,
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        gap_exits = [
+            item
+            for item in result["round_trip_log"]
+            if item["exit_reason"] == "protective_stop_closed_gap_next_open"
+        ]
+        self.assertTrue(gap_exits)
+        self.assertEqual(gap_exits[0]["exit_price"], 1400.0)
+        self.assertGreater(gap_exits[0]["gap_stop_slippage_points"], 0)
+
+    def test_price_shock_cross_session_contract_change_stays_cash(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        night_curve[5]["near_contract"] = "202002"
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            result = BACKTEST.run_price_shock_cross_session_reversal(
+                day_curve,
+                regime,
+                night_curve,
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertIn(
+            "cross_session_contract_changed_cash",
+            {item["entry_event"] for item in result["state_log"]},
+        )
+
+    def test_price_shock_cross_session_missing_price_is_integrity_failure(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        day_curve[6]["open_by_contract"] = {}
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.run_price_shock_cross_session_reversal(
+                    day_curve,
+                    regime,
+                    night_curve,
+                    self.price_shock_cross_session_config(),
+                    self.make_price_shock_cross_session_strategy(),
+                    {"regime_spec_id": "test", "version": "1"},
+                    {
+                        "product_spec_id": "taifex-tmf-monthly-contract",
+                        "version": "1.0.0",
+                    },
+                )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(
+            context.exception.error_code,
+            "cross_session_contract_price_missing",
+        )
+
+    def test_price_shock_cross_session_signal_holds_after_0500_without_future_prices(self):
+        curve = self.make_price_shock_curve()
+        regime = self.make_regime_series(curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            signal = BACKTEST.evaluate_price_shock_intraday_signal(
+                curve[:6],
+                regime[:6],
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                date.fromisoformat(curve[5]["date"]),
+                execution_session="cross_session",
+                official_calendar={
+                    "year": 2020,
+                    "scheduled_non_trading_dates": [],
+                    "extraordinary_non_trading_dates": [],
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(signal["raw_signal"], "short")
+        self.assertEqual(signal["target_position_after_night_close"], -1)
+        self.assertEqual(signal["target_position_after_next_day_close"], 0)
+        self.assertTrue(signal["post_session_position_allowed"])
+        self.assertFalse(signal["future_execution_prices_read"])
+
+    def test_price_shock_cross_session_forbidden_regime_has_zero_exposure(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = self.make_price_shock_night_curve(day_curve)
+        regime = self.make_regime_series(day_curve)
+
+        def uncertain_tags(rows, _spec):
+            return [
+                {
+                    "date": row["date"],
+                    "direction": "uncertain",
+                    "volatility": "uncertain",
+                    "evidence": {},
+                }
+                for row in rows
+            ]
+
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = uncertain_tags
+        try:
+            result = BACKTEST.run_price_shock_cross_session_reversal(
+                day_curve,
+                regime,
+                night_curve,
+                self.price_shock_cross_session_config(),
+                self.make_price_shock_cross_session_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["forbidden_regime_exposure_ratio"], 0)
+        self.assertEqual(result["metrics"]["uncertain_regime_exposure_ratio"], 0)
 
     def test_price_shock_references_exclude_current_and_future_observations(self):
         curve = self.make_price_shock_curve()

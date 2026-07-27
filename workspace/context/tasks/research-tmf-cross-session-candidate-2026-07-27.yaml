@@ -1,0 +1,63 @@
+context_schema_version: 1
+context_id: research-tmf-cross-session-candidate
+version: 1.0.0
+task_id: research-tmf-cross-session-candidate-2026-07-27
+objective: 依已解決的跨Session Engine建立正式TMF價格衝擊反轉Candidate，完成事前凍結探索、Validation與20萬元Paper資格評估
+requested_at: 2026-07-27T23:44:30+08:00
+requested_by: AI Hedge Fund Manager
+market: 台灣期貨
+mode: autonomous_research
+status: completed_rejected_before_paper_qualification
+test_only: true
+live_trading_approved: false
+products:
+  - TMF
+investment_mandate:
+  id: taiwan-futures-agent-autonomy-mandate
+  version: 2.0.1
+  path: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+engine:
+  id: tx-day-price-shock-cross-session-reversal
+  version: 1.20.0
+  fingerprint: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
+  resolution: workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine-resolution.md
+research_governance:
+  maximum_idea_briefs: 15
+  maximum_formal_candidates: 2
+  selected_formal_candidates: 1
+  selection_before_new_backtest: true
+  repeated_history_independent_oos: false
+  evaluation_use: prospective_required
+permissions:
+  allowed_actions:
+    - 使用Memory、Market、Strategy與Backtest CLI建立研究證據
+    - 登錄一個Schema v4 Candidate
+    - 依事前Plan執行Baseline、成本與單因子穩定性回測
+    - 由Validation Agent建立探索判定與20萬元帳戶資格
+    - 歷史與帳戶Gate全通過後由Validation及Portfolio Agent自主建立Experimental Paper Qualification
+    - 建立Decision Impact Scan、Run、Handoff、Report與Audit
+  prohibited_actions:
+    - 把既有歷史宣稱為獨立OOS或正式歷史Validation
+    - 因看見本輪回測結果修改Candidate、排名、門檻或參數空間
+    - 在資格完成前呼叫Portfolio、Risk或Broker建立新風險
+    - 修改既有夜盤0.1.0策略、Context、Protocol或Automation
+    - 建立Live權限、使用真實資金或正式券商委託
+outputs:
+  cycle: workspace/research/cycles/research-20260727-tmf-cross-session-candidate/
+  candidates: workspace/candidates/
+  backtests: workspace/backtests/runs/
+  validation: workspace/observations/
+  risk_stress: workspace/risk/stress/
+  qualifications: workspace/validation/experimental-paper/
+failure_policy:
+  baseline_gate_failed: stop_after_baseline
+  realistic_cost_gate_failed: stop_before_paper_qualification
+  account_risk_gate_failed: stop_before_paper_qualification
+  signal_or_broker_capability_missing: record_tool_gap_and_stop
+completion:
+  completed_at: 2026-07-27T23:48:04+08:00
+  result: exploratory_rejected_no_incremental_edge
+  baseline_run: bt-9ecaccc124f367615728
+  risk_or_broker_authority_created: false
+  paper_or_live_effect: none

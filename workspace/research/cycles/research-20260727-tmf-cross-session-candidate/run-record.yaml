@@ -1,0 +1,80 @@
+run_record_schema_version: 1
+run_id: research-20260727-tmf-cross-session-candidate
+cycle_id: research-20260727-tmf-cross-session-candidate
+started_at: 2026-07-27T23:44:30+08:00
+completed_at: 2026-07-27T23:48:04+08:00
+status: completed_candidate_falsified_before_paper_qualification
+route:
+  key: research_agent
+  model: gpt-5.6-sol
+  reasoning_effort: high
+agents:
+  memory: completed
+  research: completed
+  backtest: completed_with_predeclared_short_circuit
+  validation: completed_exploratory_rejection_without_validate_cli
+  portfolio: not_called
+  risk: not_called
+  execution: not_called
+tool_runs:
+  memory_index: 07695842746843a6a0b6e7f07e71d384
+  memory_recall: e0c1ad2218624ba4b7e628bbe9abe9d7
+  memory_audit: 60275607bf82464085459bf6e4e0fa7e
+  strategy_register_initial_invalid: research_lineage_invalid
+  strategy_register: 19fc52acf0dc4e299edacbbaecb99715
+  backtest_run: ac61a9f27e3343e188b34e8606119b2b
+  backtest_artifact_run: bt-9ecaccc124f367615728
+  strategy_transition: 4acb4972b6ac42d68d856167c56f1105
+counts:
+  idea_briefs: 1
+  formal_candidates: 1
+  backtest_runs: 1
+  validation_cli_calls: 0
+  account_risk_calls: 0
+  broker_calls: 0
+result:
+  strategy_id: tmf-day-price-shock-cross-session-reversal
+  version: 0.1.0
+  lifecycle_stage: backtested
+  judgment: exploratory_rejected_no_incremental_edge
+  total_return_price_normalized: 0.048254124970154466
+  sharpe_zero_rate: 0.4045388072431494
+  max_drawdown: -0.057893875390117366
+  total_pnl_points: 1611
+  benchmark_0500_total_pnl_points: 5248
+  incremental_vs_0500_total_pnl_points: -3637
+  round_trips: 23
+sequential_short_circuit:
+  applied: true
+  unexecuted_configs:
+    - cost8.yaml
+    - cost12.yaml
+    - shock90.yaml
+    - reference63.yaml
+    - stop250.yaml
+governance:
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  backtest_validate_called: false
+  historical_validation_allowed: false
+  paper_or_live_effect: none
+  portfolio_risk_broker_called: false
+  external_capability_calls: 0
+  email_notifications: 0
+  ai_cost_report:
+    run_id: dce5e9d15b32464ba506522c280a5ca9
+    path: reports/cost/2026-07-27/ai-cost-74dd326000236db64b5a.json
+    sha256: 08878db349df4cc3805e8d7cb6ce7c00b0ecacb58e2c946e3a96bfe053900027
+    decision: within_operational_budget
+  audit:
+    run_id: 80a648fff86d4f10a164ff84cf61d892
+    path: reports/audit/2026-07-27/audit-6c051ec01c46.json
+    sha256: 823d33430c0b11b876e17331af1ef7b4aa9d54c8fa99b311bd0fa7d27302ea0d
+    passed: true
+    checks: 1348
+    blocking_failures: 0
+    unrelated_legacy_gaps: 4
+prohibited_actions_confirmed:
+  - 未依看見結果後修改Candidate、參數、門檻或執行順序
+  - 未呼叫Portfolio、Risk或Broker
+  - 未建立Experimental Paper Qualification、委託或Live權限
