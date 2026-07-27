@@ -20,9 +20,9 @@ report alert-receipt --outbox <alert.json> --provider gmail_oauth_connector --me
 
 全部契約命令均已實作：
 
-- `daily`：依 cycle 整理既有 Daily Report、Workflow Run 與 pending Decision，使用來源指紋產生不可覆寫摘要；不補寫投資理由。
+- `daily`：依 cycle 整理既有 Daily Report、Workflow Run 與尚未被有效 Decision 取代的 pending Decision，使用來源指紋產生不可覆寫摘要；不補寫投資理由。
 - `audit`：驗證 YAML／JSON、一般 Evidence、Market Agent 巢狀 Tool Evidence 的 SHA-256、Execution Event Hash Chain、Memory Index／Recall／Lesson來源與權限標記、活動任務 Selector／版本化 Context／`current-task` 鏡像一致性與 `.env` 禁令，輸出不可覆寫 JSON Audit。
-- `decisions`：只依 Decision Frontmatter 的實際 status 篩選，不推測是否已批准。
+- `decisions`：依 Decision Frontmatter 的實際 status 篩選，並驗證 `approved`、`rejected` 或 `superseded` Decision 的 `supersedes.path`、SHA-256、`impact_scan_status: completed`及`unresolved_items: 0`；通過驗證的歷史 pending Decision不再列為活動待批准事項，仍以`superseded_history`保留完整稽核鏈。Tool不依文字或實作結果推測批准。
 - `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
 - `ai-cost`：驗證活動AI Cost Policy與Model Routing Policy、模型路由、Provider Usage證據、代理用量及營運硬上限，建立不可變JSON Cost Report。Codex未提供可驗證Usage Evidence時，Token、金額及幣別必須為`null`；不得以估算值冒充實際帳單。此命令不取得投資、Risk、Execution或Live權限。
 - `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。

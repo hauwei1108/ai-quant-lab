@@ -473,7 +473,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_decisions_agent_activity_validation_readiness_and_multi_strategy_portfolio_live_readiness_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_supersedes_aware_decisions_agent_activity_validation_readiness_and_multi_strategy_portfolio_live_readiness_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -488,6 +488,11 @@ tools:
       - risk-stress
       - alert
       - alert-receipt
+    decision_reporting:
+      tool_version: 1.10.0
+      valid_supersedes_resolution: path_sha256_completed_scan_and_zero_unresolved_required
+      superseded_pending_history_excluded_from_active_pending: true
+      superseded_history_preserved_in_output: true
     failed_validation_reporting:
       integrity_short_circuit: true
       invents_performance: false
@@ -591,11 +596,14 @@ automations:
     schedule_rule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,13;BYMINUTE=45
     role: 零曝險開盤與收盤核對，並依submitted委託或開放部位控制曝險監控
     no_exposure_external_login: false
+    no_exposure_automation_unknown_escalation: same_trading_day_two_consecutive_state_gates
+    first_no_exposure_query_failure_email: false
+    exposure_monitor_unavailable_with_exposure_email: immediate
     model: gpt-5.6-terra
     reasoning_effort: high
     context_version: 1.4.0
     protocol_version: 2.0.0
-    automation_config_sha256: 64a4bbb4590d50cdfba6e0540cc92cddd2609cc08afebe69e30176c401e543ed
+    automation_config_sha256: b31e531e818e87797b2b31c405f6980c1a007a8b06d855ed07c42aaf11e7f3f1
     last_runtime_validation: 2026-07-27T13:51:57+08:00
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
@@ -628,11 +636,13 @@ automations:
     reasoning_effort: xhigh
     deterministic_live_readiness: enabled
     memory_cycle: enabled_after_reconciliation_and_review
+    final_run_contract: one_completed_run_after_reconciliation_readiness_memory_audit_automation_state_and_ai_cost
+    final_daily_and_audit_after_final_run: required
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     context_version: 1.4.0
     protocol_version: 2.0.0
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: bb35f08c477b4b8396144e675b04a6f29b0d9104b3b2e3e714c2322ef2047f43
+    automation_config_sha256: 06d8d1efc9ad03a0e06dadc6136d7c1c16badf47bac12660a1b96308aa51d224
   autonomous_nightly_research:
     id: ai-quant-lab-2
     status: active

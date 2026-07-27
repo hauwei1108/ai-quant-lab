@@ -14,10 +14,13 @@
    - Review改善建議與Live Evidence結論都必須完成Decision Impact Scan；若需要更新任何Policy、Context、Strategy、Tool或Automation，完成同步後再次掃描。
 6. 使用 `report daily` 產生日報。
 7. Review與對帳完成後，Memory Agent依週期完成時間執行`memory index`；只有具有多項來源、跨週期重複且已核對的現象才可用`memory propose`建立待驗證教訓。
-8. 執行`memory audit`驗證當次Index，再使用`report audit`驗證包括Memory與Gmail送達回執在內的全部Artifact。
+8. 執行`memory audit`驗證當次Index，再使用`report audit`驗證包括Memory與Gmail送達回執在內的全部既有Artifact。
 9. 當日submitted委託與開放部位均已歸零且對帳完成後，透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`PAUSED`，作為次日預設零曝險狀態；不得直接修改Automation檔案。若仍有曝險、對帳失敗或無法確認Automation狀態，建立異常Outbox，不得聲稱完整收盤。
-10. 將需提高絕對風險上限、投入資金、第一次 Live 或重大異常後重啟的事項建立 Decision，等待人類批准。
-11. 將可研究的題目交給 Research Agent，不在 Review 或 Memory 階段直接改策略。
+10. 完成活動AI Cost Policy要求的Observation與`report ai-cost`；成本紀錄失敗不得改變既有投資、風控或對帳結論，但必須記錄Tool Gap。
+11. 只有步驟2至10全部完成或已明確記錄非阻斷缺口後，才建立當日唯一一份`status: completed`最終Run；它必須引用當日Context、最終Snapshot、Execution Reconcile、分策略與組合Live Readiness、Memory Index/Audit、Repository Audit、Automation安全狀態、AI Cost結果、異常與待人類批准事項。先前中間Run不得冒充最終完成狀態；需要更正時建立不可變`supersedes`新Run。
+12. 建立最終Run後重新執行`report daily`及`report audit`，確認最終Run已納入日報與Repository Audit；若失敗，最終狀態只能是`completed_pending_final_audit`或`blocked`，不得聲稱完整收盤。
+13. 將需提高絕對風險上限、投入資金、第一次 Live 或重大異常後重啟的事項建立 Decision，等待人類批准。
+14. 將可研究的題目交給 Research Agent，不在 Review 或 Memory 階段直接改策略。
 
 ## 當前限制
 

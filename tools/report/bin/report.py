@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.9.0"
+TOOL_VERSION = "1.10.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -174,27 +174,90 @@ def source_fingerprint(paths: list[Path]) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def decision_records(status: str | None = None) -> list[dict[str, Any]]:
-    records = []
+def decision_inventory() -> tuple[list[dict[str, Any]], dict[Path, dict[str, Any]]]:
+    entries = []
     if not DECISION_ROOT.is_dir():
-        return records
+        return entries, {}
     for path in sorted(DECISION_ROOT.glob("*.md")):
         metadata = markdown_frontmatter(path)
-        record_status = str(metadata.get("status", "unknown"))
-        if status is not None and record_status != status:
-            continue
-        records.append(
+        entries.append(
             {
-                "decision_id": metadata.get("decision_id"),
-                "status": record_status,
-                "owner": metadata.get("owner"),
-                "decision_type": metadata.get("decision_type"),
-                "created_at": str(metadata.get("created_at", "")),
-                "path": str(path),
-                "sha256": digest(path),
+                "metadata": metadata,
+                "path_object": path.resolve(),
+                "record": {
+                    "decision_id": metadata.get("decision_id"),
+                    "status": str(metadata.get("status", "unknown")),
+                    "owner": metadata.get("owner"),
+                    "decision_type": metadata.get("decision_type"),
+                    "created_at": str(metadata.get("created_at", "")),
+                    "path": str(path),
+                    "sha256": digest(path),
+                },
             }
         )
+
+    resolutions: dict[Path, dict[str, Any]] = {}
+    decision_root = DECISION_ROOT.resolve()
+    for entry in entries:
+        metadata = entry["metadata"]
+        if (
+            str(metadata.get("status")) not in {"approved", "rejected", "superseded"}
+            or metadata.get("impact_scan_status") != "completed"
+            or metadata.get("unresolved_items") != 0
+        ):
+            continue
+        supersedes = metadata.get("supersedes")
+        if not isinstance(supersedes, dict):
+            continue
+        raw_path = supersedes.get("path")
+        expected_hash = str(supersedes.get("sha256", "")).lower()
+        if not isinstance(raw_path, str) or not raw_path or len(expected_hash) != 64:
+            continue
+        target = Path(raw_path)
+        if not target.is_absolute():
+            target = ROOT / target
+        target = target.resolve()
+        try:
+            target.relative_to(decision_root)
+        except ValueError:
+            continue
+        if not target.is_file() or digest(target) != expected_hash:
+            continue
+        resolutions[target] = entry["record"]
+    return entries, resolutions
+
+
+def decision_records(status: str | None = None) -> list[dict[str, Any]]:
+    entries, resolutions = decision_inventory()
+    records = []
+    for entry in entries:
+        record = entry["record"]
+        record_status = record["status"]
+        if status is not None and record_status != status:
+            continue
+        if record_status == "pending" and entry["path_object"] in resolutions:
+            continue
+        records.append(record)
     return records
+
+
+def resolved_decision_history(status: str | None = None) -> list[dict[str, Any]]:
+    entries, resolutions = decision_inventory()
+    resolved = []
+    for entry in entries:
+        record = entry["record"]
+        if entry["path_object"] not in resolutions:
+            continue
+        if status is not None and record["status"] != status:
+            continue
+        resolved.append(
+            {
+                **record,
+                "effective_status": "superseded",
+                "superseded_by": resolutions[entry["path_object"]],
+            }
+        )
+    return resolved
 
 
 def verified_evidence(validation: dict) -> list[tuple[dict, Path, dict]]:
@@ -645,7 +708,16 @@ def command_daily(args: argparse.Namespace):
             }
         )
     pending = decision_records("pending")
-    sources = report_paths + run_paths + [Path(item["path"]) for item in pending]
+    resolved_pending = resolved_decision_history("pending")
+    sources = (
+        report_paths
+        + run_paths
+        + [Path(item["path"]) for item in pending]
+        + [
+            Path(item["superseded_by"]["path"])
+            for item in resolved_pending
+        ]
+    )
     fingerprint = source_fingerprint(sources)
     target = daily_root / f"daily-summary-{fingerprint[:12]}.md"
     lines = [
@@ -1331,13 +1403,37 @@ def command_audit(args: argparse.Namespace):
 
 def command_decisions(args: argparse.Namespace):
     records = decision_records(args.status)
+    resolved = resolved_decision_history(args.status)
+    evidence_by_path = {
+        item["path"]: {
+            "type": "decision",
+            "path": item["path"],
+            "sha256": item["sha256"],
+        }
+        for item in records
+    }
+    for item in resolved:
+        evidence_by_path[item["path"]] = {
+            "type": "superseded_decision_history",
+            "path": item["path"],
+            "sha256": item["sha256"],
+        }
+        resolver = item["superseded_by"]
+        evidence_by_path[resolver["path"]] = {
+            "type": "superseding_decision",
+            "path": resolver["path"],
+            "sha256": resolver["sha256"],
+        }
     return output(
         "decisions",
-        data={"status_filter": args.status, "count": len(records), "decisions": records},
-        evidence=[
-            {"type": "decision", "path": item["path"], "sha256": item["sha256"]}
-            for item in records
-        ],
+        data={
+            "status_filter": args.status,
+            "count": len(records),
+            "decisions": records,
+            "superseded_history_count": len(resolved),
+            "superseded_history": resolved,
+        },
+        evidence=list(evidence_by_path.values()),
     ), 0
 
 

@@ -502,6 +502,86 @@ class OperationalReportTests(unittest.TestCase):
         )
         self.assertEqual(decision_code, 0)
         self.assertEqual(decisions["data"]["count"], 1)
+        self.assertEqual(decisions["data"]["superseded_history_count"], 0)
+
+    def test_decisions_excludes_pending_history_with_valid_superseding_decision(self):
+        cycle = "2026-07-24"
+        pending_path = REPORT.DECISION_ROOT / "pending.md"
+        self.write_markdown(
+            pending_path,
+            {
+                "decision_id": "decision-pending",
+                "status": "pending",
+                "owner": "AI Hedge Fund Manager",
+            },
+            "歷史待決策",
+        )
+        self.write_markdown(
+            REPORT.DECISION_ROOT / "approved.md",
+            {
+                "decision_id": "decision-approved",
+                "status": "approved",
+                "owner": "AI Hedge Fund Manager",
+                "impact_scan_status": "completed",
+                "unresolved_items": 0,
+                "supersedes": {
+                    "path": "workspace/decisions/pending.md",
+                    "sha256": REPORT.digest(pending_path),
+                },
+            },
+            "正式批准",
+        )
+        REPORT.REPORT_ROOT.joinpath(cycle).mkdir(parents=True)
+        REPORT.RUN_ROOT.mkdir(parents=True)
+
+        decisions, decision_code = REPORT.command_decisions(
+            Namespace(status="pending")
+        )
+        daily, daily_code = REPORT.command_daily(Namespace(cycle=cycle))
+
+        self.assertEqual((decision_code, daily_code), (0, 0))
+        self.assertEqual(decisions["data"]["count"], 0)
+        self.assertEqual(decisions["data"]["superseded_history_count"], 1)
+        self.assertEqual(
+            decisions["data"]["superseded_history"][0]["effective_status"],
+            "superseded",
+        )
+        self.assertEqual(daily["data"]["pending_decision_count"], 0)
+
+    def test_decisions_keeps_pending_when_superseding_hash_is_invalid(self):
+        pending_path = REPORT.DECISION_ROOT / "pending.md"
+        self.write_markdown(
+            pending_path,
+            {
+                "decision_id": "decision-pending",
+                "status": "pending",
+                "owner": "AI Hedge Fund Manager",
+            },
+            "仍待決策",
+        )
+        self.write_markdown(
+            REPORT.DECISION_ROOT / "invalid-approved.md",
+            {
+                "decision_id": "decision-invalid-approved",
+                "status": "approved",
+                "owner": "AI Hedge Fund Manager",
+                "impact_scan_status": "completed",
+                "unresolved_items": 0,
+                "supersedes": {
+                    "path": "workspace/decisions/pending.md",
+                    "sha256": "0" * 64,
+                },
+            },
+            "無效取代",
+        )
+
+        decisions, decision_code = REPORT.command_decisions(
+            Namespace(status="pending")
+        )
+
+        self.assertEqual(decision_code, 0)
+        self.assertEqual(decisions["data"]["count"], 1)
+        self.assertEqual(decisions["data"]["superseded_history_count"], 0)
 
     def test_agent_performance_counts_handoff_artifacts_only(self):
         self.write_markdown(
