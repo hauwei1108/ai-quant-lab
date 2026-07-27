@@ -65,7 +65,7 @@ Decision 未完成影響掃描時只能是 `approved_pending_propagation`，不�
 - 指令可能揭露或使用已暴露的憑證。
 - 決策影響掃描尚未完成、第二次掃描仍有未處理項目，或受影響雜湊／Automation／測試尚未同步。
 - 高風險角色的指定模型不可用或Automation模型與活動Model Routing Policy不一致。
-- 夜盤Context、日盤Context、研究Context或Shadow Context混用，或夜盤部位可能跨過05:00。
+- 夜盤Context、日盤Context、研究Context或Shadow Context混用，或活動策略／Context要求05:00歸零卻可能跨過05:00。已由版本化策略、Qualification、Context、Risk與Broker Tool明確批准的跨Session策略不適用此項停止條件。
 
 ## 對基金經理人的回報
 

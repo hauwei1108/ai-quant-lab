@@ -17,7 +17,8 @@ idea → backtested → experimental_paper → validated_candidate → live_elig
 7. 歷史 Validation 通過者可標記 `validated_candidate`；若歷史資料已被研究使用，則保持探索性證據，不冒充獨立 OOS。
 8. Mandate 2.0 下，`backtested` 或 `validated_candidate` 通過完整 Qualification 後，可由 Validation Agent 與 Portfolio Agent 自主啟用 `experimental_paper`；`rejected` 或 `needs_revision` 不得進入。
 9. Experimental Paper 不使用真實資金，不設固定等待日數或筆數；每個完整週期都更新 Live Evidence Sufficiency。
-10. 第一次 Live、實際入金、提高絕對風險上限及重大異常後重啟仍只能由人類批准。
+10. 若策略要跨日盤、夜盤、休市時段或週末持倉，必須建立新策略版本並額外完成每個持有Session的資料、跳空、流動性、成本、保證金、停損不可執行區間、持倉監控、Broker退出及Risk Stress資格；通過後由Validation Agent與Portfolio Agent自主決定Paper使用，不要求人類逐策略批准。
+11. 第一次 Live、實際入金、提高絕對風險上限及重大異常後重啟仍只能由人類批准。
 
 ## 當前限制
 

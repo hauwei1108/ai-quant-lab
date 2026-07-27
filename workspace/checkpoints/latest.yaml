@@ -1,7 +1,7 @@
 selector_schema_version: 1
-selected_at: 2026-07-27T22:54:00+08:00
+selected_at: 2026-07-27T23:15:00+08:00
 selected_by: Governance Review Agent
-checkpoint_id: session-checkpoint-20260727-006
-path: workspace/checkpoints/history/2026-07-27-session-checkpoint-006.md
-sha256: f40d0ea2055eb3fe8ed20c53365fb4431981587d7ca300daf1339e44bdf9a6f1
+checkpoint_id: session-checkpoint-20260727-007
+path: workspace/checkpoints/history/2026-07-27-session-checkpoint-007.md
+sha256: 2d47dbc9c619c7379a25c3aacaf6a68c9438682c30bb6025d0b60b5e7f94cfee
 status: active

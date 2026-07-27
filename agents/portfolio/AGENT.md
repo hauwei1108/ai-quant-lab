@@ -36,4 +36,5 @@
 - 不得覆寫 Risk Tool。
 - `portfolio record` 成功只代表提案格式與證據有效，不代表 Risk 核准。
 - 夜盤建立新風險前，日盤Context必須已歸零，且Risk使用的Snapshot必須合併日盤與夜盤當日損益、口數及高水位；缺一即持有現金。
-- 第一階段夜盤不得把部位帶過05:00或週末，Portfolio Agent不得用主觀判斷放寬。
+- Portfolio Agent可依活動Mandate，自主選擇已取得跨Session專屬Qualification且獲Context、Risk與Broker Tool支援的隔夜或週末策略，不需逐筆向人類請示。
+- 目前`tmf-day-price-shock-night-reversal 0.1.0`與夜盤Context 1.0.0仍要求05:00前歸零；Portfolio Agent不得用上述一般自主權放寬此策略版本。

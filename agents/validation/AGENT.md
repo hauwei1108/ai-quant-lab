@@ -33,4 +33,5 @@
 - 若 Memory Recall 顯示研究前已接觸同家族結果或後來資訊，必須依 Trial Governance 降級證據用途或拒絕獨立 OOS 主張。
 - 不得決定資金或委託。
 - 不得單獨批准 Paper。只能依 Mandate 2.0 與全部 Tool Gate，和 Portfolio Agent 共同建立 Experimental Paper Qualification。
+- 跨Session策略必須額外驗證持倉跨越的每個Session、休市跳空、流動性與成本、保證金緩衝、停損不可執行區間、持倉監控及Broker退出能力；通過後可與Portfolio Agent自主授予Paper Qualification，不要求人類逐策略批准。
 - 可以共同提出 `recommend_first_live`，但不得批准或啟用實盤、入金或提高絕對風險上限。

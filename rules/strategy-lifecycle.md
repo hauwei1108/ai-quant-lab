@@ -15,6 +15,7 @@ idea
 - Research Agent 只能建立 `idea`。
 - Candidate 必須聲明適用與禁止的 Market Regime、Regime 改變時的退出規則、無合格狀態時的現金退路，以及實際決策所需的最低信心。
 - Regime 規格、策略規則或適用狀態改變，必須建立新版本並重新走完整生命週期。
+- 持倉跨越日盤、夜盤、休市時段或週末屬於策略規則的一部分；從Session內歸零改為跨Session持有時，必須建立新策略版本，並補齊對應Session資料、跳空、流動性、成本、保證金、停損可執行性、持倉監控及Broker資格。
 - Backtest Agent 只能產生回測證據。
 - Validation Agent 決定歷史 Validation 結果是否為 `rejected`、`needs_revision` 或 `validated_candidate`，並與 Portfolio Agent 共同判斷 `experimental_paper` Qualification 與 Live Evidence Sufficiency。
 - Validation 必須驗證不同 Regime 的證據及禁止 Regime 的零曝險，不得只看全期間總績效。
@@ -24,6 +25,7 @@ idea
 - `backtested`或`validated_candidate`在成功Backtest、完整性、現實成本、實際商品帳戶風險、Signal Runtime及Paper Broker能力通過後，可由Agent自主進入`experimental_paper`；已`rejected`或`needs_revision`不得進入。
 - `experimental_paper`只允許模擬資本與Paper Broker，不需要固定前瞻天數或交易數，也不產生Live資格。
 - Agent可自主啟用、暫停、替換及淘汰`experimental_paper`策略，必須保存Qualification與理由。
+- 活動Mandate允許時，Validation Agent與Portfolio Agent可在上述跨Session資格及Risk Tool全部通過後，自主決定該策略是否在Paper使用隔夜或週末持倉；不得把這項自主權套用到仍要求Session結束歸零的舊策略版本。
 - `live_eligible`由Validation Agent與Portfolio Agent依策略、Paper成交、風險、對帳、通知及帳戶證據綜合建議，不設固定月份或交易數。
 - 第一次`live`、實際入金及提高絕對風險限額必須由人類批准。
 - 任一階段的資料、假設或風控失效時，可立即降級或停止。

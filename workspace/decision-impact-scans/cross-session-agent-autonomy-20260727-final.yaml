@@ -1,0 +1,78 @@
+impact_scan_schema_version: 1
+decision_id: cross-session-agent-autonomy-20260727
+scanned_at: 2026-07-27T23:14:00+08:00
+owner: Governance Review Agent
+trigger: 跨Session Agent自主權同步後的第二次固定點掃描
+decision_summary: Agent可在活動Mandate、版本化策略與Context、跨Session專屬Qualification、Risk及Broker Tool全部通過後，自主決定隔夜、跨日夜盤及週末持倉；現有夜盤策略與排程維持05:00前歸零。
+risk_or_authority_change: true
+supersedes:
+  path: workspace/decision-impact-scans/cross-session-agent-autonomy-20260727-initial.yaml
+  sha256: 24574ede0ca6f94e5ca2c99f35cabc3a540a0d89e6412be78fe587293557223c
+surfaces:
+  rules: authority_and_strategy_lifecycle_updated
+  mandate_and_policies: mandate_2_0_1_verified_unchanged
+  contexts_and_selectors: night_context_1_0_0_and_all_selectors_verified_unchanged
+  agents: portfolio_and_validation_updated
+  skills: manage_portfolio_and_run_investment_team_updated
+  workflows: research_strategy_pipeline_updated_current_night_workflows_unchanged
+  strategies_and_lifecycle: current_strategy_show_verified_same_session_only
+  cli_tools_and_registry: no_tool_or_registry_change_required
+  templates_artifacts_and_reports: decision_handoff_run_and_checkpoint_created
+  automations_hashes_and_schedules: all_five_night_automation_configs_verified_unchanged
+  tests_audit_notifications_and_live_gates: 233_tests_and_1328_audit_checks_passed_live_activation_unchanged
+updates_required: []
+completed_updates:
+  - Authority明定跨Session不需逐筆或逐策略人類批准
+  - Strategy Lifecycle明定Session邊界改變必須建立新策略版本並重走資格
+  - Portfolio與Validation Agent新增跨Session自主決策及專屬驗證責任
+  - Skills與Research Workflow區分目前05:00歸零策略與未來已取得跨Session資格的策略
+  - 夜盤Context、Protocol、Strategy State、Execution Profile、Paper Broker Policy與Automation完全不變
+no_update_rationale: 活動Mandate 2.0.1的session_policy原已授權overnight_position及weekend_position為allowed_by_strategy_and_risk；本次不建立新版Mandate、不提高風險上限、不批准Live，也不更改目前策略規則。
+immutable_artifacts_to_supersede:
+  - path: workspace/decisions/2026-07-27-tmf-night-experimental-paper-activated.md
+    sha256: d1b77ed141c5ba684ecc7e898789a09d20f74f187b96bb63473d4055319f1a15
+    disposition: superseded_by_cross_session_agent_autonomy_decision_with_all_other_night_activation_terms_preserved
+tool_gaps: []
+verification:
+  strategy_cli:
+    command: strategy_show
+    run_id: a74b1102c2024bb2a72e29a42ea6dfff
+    strategy: tmf-day-price-shock-night-reversal
+    version: 0.1.0
+    stage: experimental_paper
+    current_position_policy: same_night_session_flat_by_0500
+  immutable_hashes:
+    mandate_2_0_1: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+    night_context_1_0_0: 45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393
+    night_protocol_1_0_0: f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578
+    current_strategy_state: 519f231e69f1ed4b1c6d71d5b475820472207a3c9b3ce5d81d77938722211512
+  automation_status:
+    pre_session: ACTIVE
+    entry_gate: ACTIVE
+    exposure_monitor: PAUSED
+    force_flat: ACTIVE
+    close_and_review: ACTIVE
+  tests:
+    passed: 233
+    failed: 0
+  audit:
+    checks: 1328
+    new_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-ae9275e05e6e.json
+    sha256: 94de1418fe0afe284380bf564c0aa66be182c5af4e88423beca670c02d213c4d
+  hashes_recalculated:
+    - rules/authority.md
+    - rules/strategy-lifecycle.md
+    - agents/portfolio/AGENT.md
+    - agents/validation/AGENT.md
+    - skills/manage-portfolio/SKILL.md
+    - skills/run-investment-team/SKILL.md
+    - workflows/research/strategy-pipeline.md
+rescan:
+  completed_at: 2026-07-27T23:14:00+08:00
+  newly_discovered_items:
+    - 活動Mandate 2.0.1早已授權跨Session與週末由策略及Risk決定，因此不需要擴大Mandate
+    - 目前夜盤策略本身明確禁止跨Session，故自主權更正不會改變明日Automation行為
+  unresolved_items: 0
+impact_scan_status: completed

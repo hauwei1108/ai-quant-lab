@@ -779,14 +779,14 @@ automations:
     ai_cost_governance: enabled_report_ai_cost
     automation_config_sha256: f5492604a70541588c5804766b93ab132f90f37f97c66663eb4dcad88c3986dc
 verification:
-  completed_at: 2026-07-27T22:59:04+08:00
+  completed_at: 2026-07-27T23:16:04+08:00
   automated_tests_passed: 233
-  yaml_files_parsed: 540
-  json_files_parsed: 306
+  yaml_files_parsed: 544
+  json_files_parsed: 307
   automation_contracts_verified: 12
   repository_audit:
-    checks: 1328
+    checks: 1330
     new_failures: 0
     legacy_pre_audit_integrity_gaps: 4
-    artifact: reports/audit/2026-07-27/audit-ae9275e05e6e.json
-    sha256: 94de1418fe0afe284380bf564c0aa66be182c5af4e88423beca670c02d213c4d
+    artifact: reports/audit/2026-07-27/audit-a7bcb5848d49.json
+    sha256: 9dc9ec7a374e80b5ded2124ff044675be9fbb9fe9ad3c0c5a4ba2355ce01b3a3

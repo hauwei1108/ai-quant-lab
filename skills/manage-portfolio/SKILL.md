@@ -16,6 +16,7 @@ description: 讓 Portfolio Agent 根據兩維 Market Regime、已驗證策略、
 8. 將 Agent 決策寫成 `workspace/templates/portfolio-agent-decision.yaml` 契約，使用 `portfolio record` 驗證證據並封存。CLI 不得替 Agent 改變選擇。
 9. 將 Portfolio CLI 產生的 Proposal 逐筆交給 Risk CLI；Risk 拒絕即移除該委託，不得覆寫。
 10. 將核准提案交給 Execution Agent。
-11. 夜盤第一階段的任何非現金提案都必須明定同一明確TMF契約、保護停損與04:55至05:00強制歸零；`overnight_position`與`weekend_position`均為false。
+11. 目前夜盤Context 1.0.0與`tmf-day-price-shock-night-reversal 0.1.0`的任何非現金提案都必須明定同一明確TMF契約、保護停損與04:55至05:00強制歸零；`overnight_position`與`weekend_position`均為false。
+12. 未來策略只有在新版本已聲明跨Session規則，且Session資料、Qualification、跳空與保證金壓力、持倉監控、Broker退出能力及Risk Tool全部通過後，Portfolio Agent才可依Mandate自主使用隔夜或週末持倉；不需逐筆人類批准，也不得把資格借給其他策略。
 
 市場、模式、商品、限額與策略由本次任務決定，不從環境變數取得。
