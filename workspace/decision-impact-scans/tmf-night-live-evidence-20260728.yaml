@@ -1,0 +1,40 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-live-evidence-20260728
+scanned_at: 2026-07-28T06:58:30+08:00
+owner: Validation Agent_and_Portfolio Agent
+trigger: 例行Live Evidence Sufficiency決定
+decision_summary: 2026-07-27為夜盤過渡Session且沒有前瞻Signal、委託、成交或風險行為；另有Risk Monitor Evidence契約異常，結論為insufficient_evidence並維持experimental_paper。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_validation_2_1_model_routing_1_3_and_ai_cost_1_1
+  contexts_and_selectors: checked_night_context_transition_session
+  agents: checked_validation_and_portfolio_advisory_only
+  skills: checked_live_evidence_cannot_enable_live
+  workflows: checked_live_readiness_schema_3
+  strategies_and_lifecycle: checked_remains_experimental_paper_and_live_eligible_false
+  cli_tools_and_registry: report_live_readiness_available_risk_monitor_gap_separate
+  templates_artifacts_and_reports: assessment_to_be_created
+  automations_hashes_and_schedules: exposure_monitor_paused_no_schedule_change
+  tests_audit_notifications_and_live_gates: first_live_human_approval_unchanged
+updates_required: []
+no_update_rationale: insufficient_evidence只維持既有Paper狀態，不升級策略、不批准Live、不入金且不改變任何權限或排程。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-28-risk-monitor-idempotency-artifact-hash.md
+verification:
+  tests: []
+  audit:
+    path: reports/audit/2026-07-27/audit-d2bc26c6e4fb.json
+    sha256: 70e077a2aa9964ba18b53d71e862b221b3e1903142ff4415689ca1fa72ed21ef
+    result: passed
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-night-1.0.0.yaml
+    - workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v1.yaml
+    - strategies/state/tmf-day-price-shock-night-reversal/0.1.0.json
+    - workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0.yaml
+rescan:
+  completed_at: 2026-07-28T06:58:30+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

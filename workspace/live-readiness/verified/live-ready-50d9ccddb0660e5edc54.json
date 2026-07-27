@@ -1,0 +1,420 @@
+{
+  "all_evidence_hash_bound": true,
+  "assessment_id": "live-readiness-tmf-day-price-shock-night-reversal-0.1.0-20260727-post-session",
+  "assessment_schema_version": 3,
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": 3,
+      "expected": [
+        2,
+        3
+      ],
+      "passed": true,
+      "rule": "assessment_schema_supported"
+    },
+    {
+      "actual": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393",
+      "expected": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393",
+      "passed": true,
+      "rule": "paper_context_hash"
+    },
+    {
+      "actual": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "expected": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "passed": true,
+      "rule": "paper_context_mode"
+    },
+    {
+      "actual": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "status": "active"
+      },
+      "expected": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-night-1.0.0.yaml",
+        "sha256": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393",
+        "status": "active"
+      },
+      "passed": false,
+      "rule": "active_task_selected_context"
+    },
+    {
+      "actual": {
+        "current_task_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "selector_mirror_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa"
+      },
+      "expected": {
+        "current_task_sha256": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393",
+        "selector_mirror_sha256": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393"
+      },
+      "passed": false,
+      "rule": "current_task_mirror"
+    },
+    {
+      "actual": 1,
+      "expected": 1,
+      "passed": true,
+      "rule": "context_legacy_strategy_present"
+    },
+    {
+      "actual": [
+        [
+          "tmf-day-price-shock-night-reversal",
+          "0.1.0"
+        ]
+      ],
+      "expected": "每個id/version唯一且有效",
+      "passed": true,
+      "rule": "context_strategy_members_unique"
+    },
+    {
+      "actual": true,
+      "expected": true,
+      "passed": true,
+      "rule": "assessment_schema_3_explicit_target"
+    },
+    {
+      "actual": {
+        "id": "tmf-day-price-shock-night-reversal",
+        "type": "strategy",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "id": "非空字串",
+        "type": "strategy或portfolio",
+        "version": "必填"
+      },
+      "passed": true,
+      "rule": "assessment_target_identity"
+    },
+    {
+      "actual": {
+        "matches": 1,
+        "target": {
+          "id": "tmf-day-price-shock-night-reversal",
+          "version": "0.1.0"
+        }
+      },
+      "expected": "精確匹配1個Context策略",
+      "passed": true,
+      "rule": "strategy_context_match"
+    },
+    {
+      "actual": "f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578",
+      "expected": "f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578",
+      "passed": true,
+      "rule": "protocol_hash"
+    },
+    {
+      "actual": {
+        "portfolio_eligible_required": true,
+        "required_stage": "experimental_paper"
+      },
+      "expected": {
+        "portfolio_eligible_required": "legacy不強制",
+        "required_stage": "experimental_paper"
+      },
+      "passed": true,
+      "rule": "tmf-day-price-shock-night-reversal@0.1.0_context_requirements"
+    },
+    {
+      "actual": "C:\\repos\\AI Quant Lab\\strategies\\state\\tmf-day-price-shock-night-reversal\\0.1.0.json",
+      "expected": "存在",
+      "passed": true,
+      "rule": "tmf-day-price-shock-night-reversal@0.1.0_legacy_state_exists"
+    },
+    {
+      "actual": {
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "version": "0.1.0"
+      },
+      "passed": true,
+      "rule": "tmf-day-price-shock-night-reversal@0.1.0_state_identity"
+    },
+    {
+      "actual": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "expected": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "passed": true,
+      "rule": "tmf-day-price-shock-night-reversal@0.1.0_strategy_state"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_present"
+    },
+    {
+      "actual": "8495b5cc1e17918ca814b4a5bc8d2bc4d362f43d631d3b3885a8019be3265fd1",
+      "expected": "8495b5cc1e17918ca814b4a5bc8d2bc4d362f43d631d3b3885a8019be3265fd1",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_paper_execution_quality_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_present"
+    },
+    {
+      "actual": "f9acbf8bd546fdb1a57486d44dd8311a94006ca31bac5afea42732ffe6c12852",
+      "expected": "f9acbf8bd546fdb1a57486d44dd8311a94006ca31bac5afea42732ffe6c12852",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_present"
+    },
+    {
+      "actual": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "expected": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_present"
+    },
+    {
+      "actual": "750016e3e02e9207f44df0ab3da7507181b2cae8db82ebfd1adfbde96cbca961",
+      "expected": "750016e3e02e9207f44df0ab3da7507181b2cae8db82ebfd1adfbde96cbca961",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_hash"
+    },
+    {
+      "actual": "ec6bb69071e25dc71de3896bdd06c4a0e9f4c61671c9499c6e71ec5519d12b34",
+      "expected": "ec6bb69071e25dc71de3896bdd06c4a0e9f4c61671c9499c6e71ec5519d12b34",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_hash"
+    },
+    {
+      "actual": "sufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_present"
+    },
+    {
+      "actual": "4c589979b15c97fb262b500892c46952672a63b313528dd8ceabdb7eab8aee97",
+      "expected": "4c589979b15c97fb262b500892c46952672a63b313528dd8ceabdb7eab8aee97",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_hash"
+    },
+    {
+      "actual": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "expected": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_hash"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_present"
+    },
+    {
+      "actual": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "expected": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_hash"
+    },
+    {
+      "actual": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "expected": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_hash"
+    },
+    {
+      "actual": "insufficient_evidence",
+      "expected": "insufficient_evidence",
+      "passed": true,
+      "rule": "agent_decision_consistent"
+    }
+  ],
+  "command": "live-readiness",
+  "created_at": "2026-07-28T07:00:36+08:00",
+  "decision": "insufficient_evidence",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\2026-07-27-tmf-day-price-shock-night-reversal-0.1.0-post-session.yaml",
+      "sha256": "2a33fafd538ba3f79d956463eaae7a9f08ea99b55fd0aa8c9d65f7fd275fafdf",
+      "type": "assessment"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-night-1.0.0.yaml",
+      "sha256": "45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393",
+      "type": "paper_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\protocols\\tmf-night-price-shock-experimental-paper-v1.yaml",
+      "sha256": "f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578",
+      "type": "protocol"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\snapshots\\strategy-state-519f231e69f1ed4b1c6d71d5b475820472207a3c9b3ce5d81d77938722211512.json",
+      "sha256": "519f231e69f1ed4b1c6d71d5b475820472207a3c9b3ce5d81d77938722211512",
+      "strategy": "tmf-day-price-shock-night-reversal@0.1.0",
+      "type": "strategy_state_snapshot"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-day-price-shock-night-reversal-0.1.0.yaml",
+      "sha256": "8495b5cc1e17918ca814b4a5bc8d2bc4d362f43d631d3b3885a8019be3265fd1",
+      "type": "strategy_edge_and_regime_fit"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\2026-07-28-tmf-night-force-flat-0500-final.yaml",
+      "sha256": "f9acbf8bd546fdb1a57486d44dd8311a94006ca31bac5afea42732ffe6c12852",
+      "type": "paper_execution_quality"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260727-day-night-post-session-review-aggregate.json",
+      "sha256": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "type": "realized_and_unrealized_risk_behavior"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-071b9d752469798398a9.json",
+      "sha256": "750016e3e02e9207f44df0ab3da7507181b2cae8db82ebfd1adfbde96cbca961",
+      "type": "reconciliation_and_operational_reliability"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-a431a5ccc296e2924692.json",
+      "sha256": "ec6bb69071e25dc71de3896bdd06c4a0e9f4c61671c9499c6e71ec5519d12b34",
+      "type": "reconciliation_and_operational_reliability"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\receipts\\alert-3667247c2d6b9bac7e97.json",
+      "sha256": "4c589979b15c97fb262b500892c46952672a63b313528dd8ceabdb7eab8aee97",
+      "type": "notification_and_incident_handling"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\connector-verifications\\2026-07-26-gmail-oauth.yaml",
+      "sha256": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "type": "notification_and_incident_handling"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\taifex\\margins\\2026-07-25-TMF.json",
+      "sha256": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "type": "account_fit_and_margin_buffer"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260727-day-night-post-session-review-aggregate.json",
+      "sha256": "23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99",
+      "type": "account_fit_and_margin_buffer"
+    }
+  ],
+  "human_approval_required_for_live": true,
+  "live_activation": false,
+  "portfolio_policy": null,
+  "schema_version": "2",
+  "source_tool": "report",
+  "strategy_id": "tmf-day-price-shock-night-reversal",
+  "strategy_states": [
+    {
+      "id": "tmf-day-price-shock-night-reversal",
+      "live_eligible": false,
+      "portfolio_eligible": true,
+      "sha256": "519f231e69f1ed4b1c6d71d5b475820472207a3c9b3ce5d81d77938722211512",
+      "stage": "experimental_paper",
+      "version": "0.1.0"
+    }
+  ],
+  "strategy_version": "0.1.0",
+  "target_id": "tmf-day-price-shock-night-reversal",
+  "target_type": "strategy",
+  "target_version": "0.1.0",
+  "verification_id": "live-ready-50d9ccddb0660e5edc54",
+  "verified": false
+}

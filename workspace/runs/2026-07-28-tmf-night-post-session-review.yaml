@@ -1,0 +1,109 @@
+run_schema_version: 1
+run_id: tmf-night-post-session-review-20260728
+workflow:
+  - workflows/night/post-session.md
+  - workflows/live/readiness.md
+  - workflows/memory/daily-memory-cycle.md
+  - workflows/governance/decision-impact-scan.md
+task_id: experimental-paper-tmf-night
+cycle_date: 2026-07-27
+created_at: 2026-07-28T07:02:00+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent_and_Memory Agent
+status: stopped_new_risk_pending_memory_and_final_audit
+mode: paper
+product: TMF
+route:
+  key: tmf_night_experimental_paper_close_and_review
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+calendar_and_session:
+  local_run_started_at: 2026-07-28T05:12:43+08:00
+  trading_date: 2026-07-27
+  mapping: 凌晨05:10後映射至前一交易日夜盤
+  taifex_calendar_result: 2026-07-27為週一且未列於排定或特別休市日
+  context_cycle_type: transition_session
+  first_full_trading_date: 2026-07-28
+artifacts:
+  context:
+    path: workspace/context/experimental-paper-tmf-night-1.0.0.yaml
+    sha256: 45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393
+  protocol:
+    path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v1.yaml
+    sha256: f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578
+  full_night_summary:
+    path: workspace/runs/evidence/2026-07-27-tmf-night-force-flat-summary.json
+    sha256: 16c2e720a9f067bd28cf8fbc76a4303049272a7745e0b92df2f679e6b61e2adc
+  night_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260727-night-post-session-review.json
+    sha256: 4d86cc2b6153b672a54e5af1f52b391f9184b06a260dcb129775445025a38598
+  aggregate_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260727-day-night-post-session-review-aggregate.json
+    sha256: 23e31f1c42ac4434d3ffce6a6d8fa7a60ab063f6bc7dd59d246dc4f687f2cd99
+execution_replay:
+  paper_settle: not_applicable_no_client_order
+  paper_monitor_stops:
+    inspected_open_positions: 0
+    triggered_count: 0
+  paper_close_session:
+    inspected_open_positions: 0
+    flattened_count: 0
+  paper_snapshot: completed
+  execution_reconcile: not_applicable_no_client_order
+account_results:
+  equity_twd: 200000
+  available_margin_twd: 200000
+  current_total_contracts: 0
+  position_count: 0
+  daily_realized_pnl_twd: 0
+  daily_unrealized_pnl_twd: 0
+  peak_to_trough_drawdown_twd: 0
+  margin_utilization: 0
+risk_monitor:
+  first_decision:
+    path: workspace/risk/decisions/risk-071b9d752469798398a9.json
+    sha256: 750016e3e02e9207f44df0ab3da7507181b2cae8db82ebfd1adfbde96cbca961
+    decision: approved
+  replay_decision:
+    path: workspace/risk/decisions/risk-a431a5ccc296e2924692.json
+    sha256: ec6bb69071e25dc71de3896bdd06c4a0e9f4c61671c9499c6e71ec5519d12b34
+    decision: approved
+  risk_state: normal
+  contract_gap: 相同輸入產生不同Decision ID且CLI回傳SHA-256不等於落地檔案
+review:
+  day_shock_signal: not_observed_transition_session
+  prospective_long_samples: 0
+  prospective_short_samples: 0
+  lmt_orders: 0
+  fills: 0
+  unfilled_orders: 0
+  fill_delay_samples: 0
+  slippage_samples: 0
+  protective_stop_samples: 0
+  mandatory_flat_0455: passed
+  zero_exposure_after_0500: passed
+live_evidence:
+  assessment: workspace/live-readiness/2026-07-27-tmf-day-price-shock-night-reversal-0.1.0-post-session.yaml
+  agent_decision: insufficient_evidence
+  report_verification: rejected_due_explicit_context_not_global_selector
+  strategy_state_changed: false
+notification:
+  incident: workspace/incidents/tmf-night-risk-monitor-idempotency-hash-mismatch-20260728.yaml
+  outbox: workspace/notifications/outbox/alert-3667247c2d6b9bac7e97.json
+  receipt: workspace/notifications/receipts/alert-3667247c2d6b9bac7e97.json
+  anomaly_email_sent: true
+  normal_email_sent: false
+automation:
+  id: ai-quant-lab-tmf-experimental-paper-3
+  persisted_status: PAUSED
+security:
+  production_accessed: false
+  simulation_accessed: false
+  ca_accessed: false
+  live_order_sent: false
+pending:
+  - Memory Index與Audit
+  - Report Daily與最終Audit
+  - AI Cost Observation與Report
+  - Decision Impact固定點重掃
+  - Repository commit與push
+next_step: 維持零曝險並停止新增風險；完成收尾Artifacts後另開平台開發任務修正兩項Tool Gap。
