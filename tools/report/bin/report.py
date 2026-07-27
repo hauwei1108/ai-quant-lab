@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.10.1"
+TOOL_VERSION = "1.10.2"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -2307,11 +2307,22 @@ def command_live_readiness(args: argparse.Namespace):
     context_ref = assessment.get("paper_context")
     context_ref = context_ref if isinstance(context_ref, dict) else {}
     context_hash = digest(context_path)
+    declared_context_path = resolve_repo_path(
+        context_ref.get("path"),
+        "Assessment Paper Context",
+    )
     record(
-        "paper_context_hash",
-        context_ref.get("sha256") == context_hash,
-        context_ref.get("sha256"),
-        context_hash,
+        "paper_context_reference",
+        declared_context_path == context_path
+        and context_ref.get("sha256") == context_hash,
+        {
+            "path": str(declared_context_path),
+            "sha256": context_ref.get("sha256"),
+        },
+        {
+            "path": str(context_path),
+            "sha256": context_hash,
+        },
     )
     record(
         "paper_context_mode",
@@ -2326,45 +2337,92 @@ def command_live_readiness(args: argparse.Namespace):
         {"mode": "paper", "status": "active", "live_trading_approved": False},
     )
     active_selector_path = ROOT / "workspace" / "context" / "active-task.yaml"
-    active_selector = load_yaml(active_selector_path, "Active Task Selector")
-    selected_context_path = resolve_repo_path(
-        active_selector.get("path"),
-        "Active Task Selected Context",
-    )
     current_task_path = ROOT / "workspace" / "context" / "current-task.yaml"
-    selected_hash = active_selector.get("sha256")
-    record(
-        "active_task_selected_context",
-        selected_context_path == context_path
-        and selected_hash == context_hash
-        and active_selector.get("status") == "active",
-        {
-            "path": str(selected_context_path),
-            "sha256": selected_hash,
-            "status": active_selector.get("status"),
-        },
-        {
-            "path": str(context_path),
-            "sha256": context_hash,
-            "status": "active",
-        },
+    active_selector: dict[str, Any] = {}
+    selected_context_path: Path | None = None
+    selected_context_hash: str | None = None
+    current_task_hash: str | None = None
+    selector_valid = False
+    if active_selector_path.is_file():
+        try:
+            active_selector = load_yaml(
+                active_selector_path,
+                "Active Task Selector",
+            )
+            selected_context_path = resolve_repo_path(
+                active_selector.get("path"),
+                "Active Task Selected Context",
+            )
+            selected_context_hash = (
+                digest(selected_context_path)
+                if selected_context_path.is_file()
+                else None
+            )
+            current_task_hash = (
+                digest(current_task_path)
+                if current_task_path.is_file()
+                else None
+            )
+            operational_mirror = active_selector.get("operational_mirror")
+            operational_mirror = (
+                operational_mirror
+                if isinstance(operational_mirror, dict)
+                else {}
+            )
+            mirror_path = resolve_repo_path(
+                operational_mirror.get("path"),
+                "Active Task Operational Mirror",
+            )
+            selector_valid = (
+                active_selector.get("status") == "active"
+                and active_selector.get("sha256") == selected_context_hash
+                and mirror_path == current_task_path
+                and operational_mirror.get("sha256") == current_task_hash
+                and selected_context_hash == current_task_hash
+            )
+        except CliError:
+            selector_valid = False
+    selector_matches_context = (
+        selector_valid
+        and selected_context_path == context_path
+        and selected_context_hash == context_hash
     )
-    current_task_hash = digest(current_task_path) if current_task_path.is_file() else None
-    operational_mirror = active_selector.get("operational_mirror")
-    operational_mirror = (
-        operational_mirror if isinstance(operational_mirror, dict) else {}
+    context_root = (ROOT / "workspace" / "context").resolve()
+    explicit_versioned_context = (
+        context_path.parent == context_root
+        and context_path.name not in {"active-task.yaml", "current-task.yaml"}
+        and isinstance(context.get("context_id"), str)
+        and bool(context.get("context_id", "").strip())
+        and context.get("version") is not None
+        and declared_context_path == context_path
+        and context_ref.get("sha256") == context_hash
     )
+    if selector_matches_context:
+        context_selection_source = "active_task_selector"
+    elif explicit_versioned_context:
+        context_selection_source = "explicit_versioned_context"
+    else:
+        context_selection_source = "invalid"
     record(
-        "current_task_mirror",
-        current_task_hash == context_hash
-        and operational_mirror.get("sha256") == context_hash,
+        "paper_context_selection",
+        context_selection_source != "invalid",
         {
-            "current_task_sha256": current_task_hash,
-            "selector_mirror_sha256": operational_mirror.get("sha256"),
+            "source": context_selection_source,
+            "selector_valid": selector_valid,
+            "selector_path": (
+                str(selected_context_path)
+                if selected_context_path is not None
+                else None
+            ),
+            "selector_sha256": selected_context_hash,
         },
         {
-            "current_task_sha256": context_hash,
-            "selector_mirror_sha256": context_hash,
+            "source": [
+                "explicit_versioned_context",
+                "active_task_selector",
+            ],
+            "context_path": str(context_path),
+            "context_sha256": context_hash,
         },
     )
     has_strategy_list = "strategies" in context
@@ -2548,6 +2606,21 @@ def command_live_readiness(args: argparse.Namespace):
         {"type": "paper_context", "path": str(context_path), "sha256": context_hash},
         {"type": "protocol", "path": str(protocol_path), "sha256": protocol_hash},
     ]
+    if context_selection_source == "active_task_selector":
+        evidence.extend(
+            [
+                {
+                    "type": "active_task_selector",
+                    "path": str(active_selector_path),
+                    "sha256": digest(active_selector_path),
+                },
+                {
+                    "type": "current_task_mirror",
+                    "path": str(current_task_path),
+                    "sha256": current_task_hash,
+                },
+            ]
+        )
     strategy_state_summaries: list[dict[str, Any]] = []
 
     def validate_context_reference(
@@ -3000,9 +3073,10 @@ def command_live_readiness(args: argparse.Namespace):
         assessment_created_at = str(assessment_created_at)
     result = {
         "schema_version": "2",
-        "verification_id": f"live-ready-{hashlib.sha256((assessment_id + context_hash).encode('utf-8')).hexdigest()[:20]}",
+        "verification_id": f"live-ready-{hashlib.sha256((assessment_id + context_hash + TOOL_VERSION).encode('utf-8')).hexdigest()[:20]}",
         "created_at": assessment_created_at,
         "source_tool": "report",
+        "tool_version": TOOL_VERSION,
         "command": "live-readiness",
         "assessment_id": assessment_id,
         "assessment_schema_version": assessment_schema,
@@ -3013,6 +3087,7 @@ def command_live_readiness(args: argparse.Namespace):
         "strategy_version": (
             str(target_version) if target_type == "strategy" else None
         ),
+        "context_selection_source": context_selection_source,
         "decision": computed_decision if verified else "insufficient_evidence",
         "verified": verified,
         "all_evidence_hash_bound": bound_evidence,
@@ -3038,6 +3113,7 @@ def command_live_readiness(args: argparse.Namespace):
             "target_type": target_type,
             "target_id": target_id,
             "target_version": str(target_version),
+            "context_selection_source": context_selection_source,
             "decision": result["decision"],
             "verified": verified,
             "all_evidence_hash_bound": bound_evidence,

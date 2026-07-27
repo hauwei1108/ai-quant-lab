@@ -19,6 +19,7 @@
 5. 證據仍少但沒有失敗時，結論為 `continue_paper`，明確列出最能降低不確定性的下一個觀察。
 6. 六個證據領域均足夠且沒有阻塞時，Agent 建立待驗證 Assessment，並執行：
    `report live-readiness --assessment <assessment.yaml> --context <versioned-paper-context.yaml>`。
+   `--context`必須與Assessment的`paper_context.path/sha256`完全一致。使用者或Automation明確指定且通過雜湊驗證的版本化Context優先於全域Selector；Report Tool不得為單次日盤或夜盤驗證切換`active-task.yaml`或`current-task.yaml`，並必須輸出實際Context來源。
 7. 策略Assessment只有在Report Tool驗證目標唯一性、Context成員的Library／State／Config／Qualification引用、Protocol成員資格、六個證據領域與全部SHA-256後，才可輸出`recommend_first_live`。
 8. 投資組合Assessment只有在Report Tool再驗證全部Context策略成員、Portfolio Policy固定規則、最大入選數、最大總口數、最大計畫風險及Alignment CLI後，才可輸出`recommend_first_live`。Schema 2推斷式Portfolio Assessment最高只能`continue_paper`。
 9. 舊式未在Assessment綁定SHA-256的證據，結論最高只能是`continue_paper`。成員重複、目標不唯一或任一引用、Policy、Protocol不一致時一律`insufficient_evidence`並拒絕驗證。

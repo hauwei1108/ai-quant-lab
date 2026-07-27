@@ -1,0 +1,58 @@
+tool_gap_resolution_schema_version: 1
+resolution_id: live-readiness-explicit-context-selector-resolution-20260728
+resolved_at: 2026-07-28T07:23:52+08:00
+owner: Platform Agent
+status: resolved
+authority_effect: none
+original_tool_gap:
+  path: workspace/tool-gaps/2026-07-28-live-readiness-explicit-context-selector.md
+  sha256: 24107d93f9c8f696e2cc41407b0568e37861c68a7239dbc388d3b5f209d7cb63
+resolution:
+  tool: report
+  command: live-readiness
+  tool_version: 1.10.2
+  context_sources:
+    - explicit_versioned_context
+    - active_task_selector
+  explicit_context_requirements:
+    - 位於workspace/context
+    - 不是active-task.yaml或current-task.yaml
+    - 具有context_id與version
+    - Assessment paper_context.path與sha256完全相符
+    - Context為active Paper且live_trading_approved為false
+  selector_mutation: forbidden
+  unchanged_gates:
+    - Context成員唯一性
+    - Protocol SHA-256
+    - Strategy State與Lifecycle
+    - 六個Evidence Domain
+    - 全部Evidence SHA-256
+verification:
+  focused_tests:
+    command: python -m unittest tools.report.tests.test_report_cli
+    passed: 34
+  actual_night_context:
+    path: workspace/context/experimental-paper-tmf-night-1.0.0.yaml
+    sha256: 45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393
+  parallel_active_day_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    selector_unchanged: true
+    current_task_unchanged: true
+  verified_result:
+    path: workspace/live-readiness/verified/live-ready-3a6ee2109247f0a11501.json
+    sha256: 48a386cdde82c0853a9339deefeba8b4127d151e70acf9df210ca4e25eb81d8e
+    context_selection_source: explicit_versioned_context
+    verified: true
+    decision: insufficient_evidence
+    live_activation: false
+  implementation:
+    path: tools/report/bin/report.py
+    sha256: 4cd6f64ec98288b0b060b75c7b67878f33a4e34530e55d7e91de58b7c27eca8b
+  tests:
+    path: tools/report/tests/test_report_cli.py
+    sha256: a29318fb4d1ef74143c184e72d07ff6187231803c51b0c1986225c29fb1678f8
+live_effect: none
+capital_effect: none
+strategy_lifecycle_effect: none
+next_use: 下一個完整夜盤週期建立新的Assessment；本次verified結果仍為insufficient_evidence，不得啟用Live。

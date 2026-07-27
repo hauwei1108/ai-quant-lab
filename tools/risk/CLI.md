@@ -97,6 +97,12 @@ Snapshot 不得包含帳號、身分證、姓名或秘密。
 
 `tx-day-price-shock-night-reversal`使用同交易日夜盤`after_market`明確契約OHLC執行相同的停損壓力。Session內跨越曆日午夜不等於跨Session持倉；只要05:00後曝險為零，隔夜緩衝標記不適用，但日夜盤共用20萬元帳戶時，Risk必須使用Broker彙總Snapshot計算合併當日損益、口數與回撤。
 
+### Monitor 冪等與產物雜湊
+
+`monitor` 的 Decision ID 綁定 Context、Snapshot、Risk Policy 與完整檢查狀態。相同證據在同一檢查狀態內重播時，必須重用同一不可變 Decision；Snapshot 從 `current` 轉為 `stale`、從未來時間轉為有效，或其他檢查狀態改變時，必須建立新的 Decision。Snapshot 時效檢查保存固定的 `as_of`、`not_before`、`expires_at` 與狀態，不把每次呼叫的浮動分鐘數寫入不可變內容。
+
+非 dry-run 的 `data.sha256` 必須直接由 `data.artifact` 的實際檔案位元組計算；不得以另一種 JSON 序列化結果代替落盤檔案雜湊。Run、Handoff 或 Report 引用該 Decision 時也必須使用這個實際檔案 SHA-256，供 `report audit` 驗證。
+
 ## Execution Authorization
 
 - 只有不可覆寫且所有檢查均通過的 `approved` Risk Decision 可以發行。

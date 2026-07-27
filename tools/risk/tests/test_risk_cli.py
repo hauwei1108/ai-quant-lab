@@ -754,6 +754,81 @@ class RiskCliTest(unittest.TestCase):
         self.assertEqual(first["data"]["decision_id"], second["data"]["decision_id"])
         self.assertEqual(first["data"]["artifact"], second["data"]["artifact"])
 
+    def test_monitor_replay_is_state_idempotent_and_hashes_artifact_bytes(self) -> None:
+        class FrozenDateTime(datetime):
+            current = datetime(2026, 7, 28, 12, 0, tzinfo=TAIPEI)
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.current.astimezone(tz) if tz else cls.current
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            context, _, snapshot_path = fixtures(root)
+            snapshot = yaml.safe_load(snapshot_path.read_text(encoding="utf-8"))
+            snapshot["as_of"] = "2026-07-28T11:55:00+08:00"
+            write_yaml(snapshot_path, snapshot)
+            original_root = risk_cli.DECISION_ROOT
+            original_datetime = risk_cli.datetime
+            risk_cli.DECISION_ROOT = root / "decisions"
+            risk_cli.datetime = FrozenDateTime
+            try:
+                first, first_exit = risk_cli.command_monitor(
+                    SimpleNamespace(
+                        context=str(context),
+                        positions=str(snapshot_path),
+                        dry_run=False,
+                    )
+                )
+                FrozenDateTime.current = datetime(
+                    2026,
+                    7,
+                    28,
+                    12,
+                    5,
+                    tzinfo=TAIPEI,
+                )
+                replay, replay_exit = risk_cli.command_monitor(
+                    SimpleNamespace(
+                        context=str(context),
+                        positions=str(snapshot_path),
+                        dry_run=False,
+                    )
+                )
+                FrozenDateTime.current = datetime(
+                    2026,
+                    7,
+                    28,
+                    12,
+                    20,
+                    tzinfo=TAIPEI,
+                )
+                stale, stale_exit = risk_cli.command_monitor(
+                    SimpleNamespace(
+                        context=str(context),
+                        positions=str(snapshot_path),
+                        dry_run=False,
+                    )
+                )
+            finally:
+                risk_cli.DECISION_ROOT = original_root
+                risk_cli.datetime = original_datetime
+            artifact = Path(first["data"]["artifact"])
+            artifact_hash = hashlib.sha256(artifact.read_bytes()).hexdigest()
+
+        self.assertEqual((first_exit, replay_exit, stale_exit), (0, 0, 5))
+        self.assertEqual(first["data"]["decision_id"], replay["data"]["decision_id"])
+        self.assertEqual(first["data"]["artifact"], replay["data"]["artifact"])
+        self.assertEqual(first["data"]["sha256"], artifact_hash)
+        self.assertEqual(replay["data"]["sha256"], artifact_hash)
+        self.assertNotEqual(first["data"]["decision_id"], stale["data"]["decision_id"])
+        freshness = next(
+            item
+            for item in stale["data"]["checks"]
+            if item["rule"] == "broker_snapshot_current"
+        )
+        self.assertEqual(freshness["actual"]["state"], "stale")
+
     def test_monitor_rejects_active_stop_condition(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

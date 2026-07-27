@@ -1,0 +1,97 @@
+impact_scan_schema_version: 1
+decision_id: risk-monitor-live-readiness-tool-repair-20260728
+scanned_at: 2026-07-28T07:27:32+08:00
+owner: Platform Agent
+trigger: 更新決定
+decision_summary: Risk Monitor冪等與落盤雜湊、Live Readiness明確版本化Context Selector契約已修復並完成治理固定點。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 初始掃描的7項同步均已完成；Rules、Mandate、Policy、Context、Selector、Protocol、策略、Lifecycle、資金、Broker正式行為、Automation、通知與Live權限均未改變。
+completed_updates:
+  - Risk Monitor Decision ID已綁定Context、Snapshot、Policy與完整檢查狀態；同狀態重播冪等，狀態轉換建立新Decision。
+  - Risk非dry-run回傳SHA-256已改為實際Decision檔案位元組雜湊。
+  - Report 1.10.2已驗證Assessment明確Context路徑與SHA-256，並輸出explicit_versioned_context或active_task_selector。
+  - 並行日盤Selector與current-task沒有為夜盤Live Readiness切換或覆寫。
+  - Risk與Report CLI契約、Live Readiness workflow及Tool Registry已同步。
+  - 兩份歷史Tool Gap已有獨立不可變resolution，沒有覆寫原始缺口。
+  - Run、Handoff、Platform Report、AI Cost Observation與Report已完成。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - command: python -m unittest tools.risk.tests.test_risk_cli
+      passed: 27
+    - command: python -m unittest tools.report.tests.test_report_cli
+      passed: 34
+    - command: python -m unittest eight_tool_modules
+      executed: 244
+      passed: 243
+      errors: 1
+      disposition: 與本次修復無關的Broker 04:55固定時鐘測試已建立獨立Tool Gap；Broker正式時序拒絕維持不變。
+    - command: python filtered_eight_tool_suite_excluding_known_clock_coupled_test
+      passed: 243
+      failures: 0
+      errors: 0
+  actual_risk_replay:
+    decision_id: risk-5a1502de6f0a61cea941
+    replay_decision_id: risk-5a1502de6f0a61cea941
+    artifact_sha256: c41e4f18433bf76482cadbe3f286f799696d921ffca7bd7561952b8c5f6be95a
+    replay_sha256: c41e4f18433bf76482cadbe3f286f799696d921ffca7bd7561952b8c5f6be95a
+    file_sha256_match: true
+    decision: rejected
+    reason: Snapshot已自然過期，Risk失敗關閉且不可覆寫
+  actual_live_readiness:
+    path: workspace/live-readiness/verified/live-ready-3a6ee2109247f0a11501.json
+    sha256: 48a386cdde82c0853a9339deefeba8b4127d151e70acf9df210ca4e25eb81d8e
+    verified: true
+    context_selection_source: explicit_versioned_context
+    decision: insufficient_evidence
+    live_activation: false
+  audit:
+    command: report audit --cycle 2026-07-28
+    passed: true
+    checks: 1372
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-28/audit-d667fb497dc4.json
+    sha256: 102c1dd297623cca697a41836e4eacabe54d500b13125f5871675728003a4acc
+  ai_cost:
+    path: reports/cost/2026-07-28/ai-cost-e33d986e015d0d70955c.json
+    sha256: 417061d9197ce16fc2f49680f5b0e44e926630d00109a7c49a127d3cdab7242b
+    decision: within_operational_budget
+    provider_cost_known: false
+  automation:
+    id: ai-quant-lab-tmf-experimental-paper-3
+    persisted_status: PAUSED
+  hashes_recalculated:
+    - tools/risk/bin/risk.py
+    - tools/risk/tests/test_risk_cli.py
+    - tools/risk/CLI.md
+    - tools/report/bin/report.py
+    - tools/report/tests/test_report_cli.py
+    - tools/report/CLI.md
+    - workflows/live/readiness.md
+    - tools/REGISTRY.yaml
+    - workspace/tool-gaps/resolutions/2026-07-28-risk-monitor-idempotency-artifact-hash.yaml
+    - workspace/tool-gaps/resolutions/2026-07-28-live-readiness-explicit-context-selector.yaml
+newly_discovered_items:
+  - path: workspace/tool-gaps/2026-07-28-broker-night-0455-test-clock-coupling.md
+    disposition: 已隔離記錄為後續Broker測試夾具修復；不放寬Broker時序、不影響本次兩項Tool契約修復。
+rescan:
+  completed_at: 2026-07-28T07:27:32+08:00
+  newly_discovered_items:
+    - broker_night_0455_test_clock_coupling_recorded_nonblocking
+  unresolved_items: 0
+impact_scan_status: completed

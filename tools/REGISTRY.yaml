@@ -345,6 +345,9 @@ tools:
       command: monitor
       status: implemented_with_layered_loss_drawdown_snapshot_freshness_margin_and_stop_gates
       rejection_overridable: false
+      state_idempotent_decision_id: context_snapshot_policy_and_check_state_bound
+      freshness_state_transition_creates_new_decision: true
+      artifact_sha256_matches_file_bytes: true
       high_water_drawdown: enforced
       layered_states:
         - normal
@@ -354,7 +357,7 @@ tools:
         - forced_pause
         - major_anomaly
       context_opening_price_type_binding: enforced_for_policy_1.3
-      platform_tests: 25_passed_2026-07-25
+      platform_tests: 27_passed_2026-07-28
     stress_backtest:
       command: stress-backtest
       cross_product_execution_profile: supported
@@ -514,7 +517,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_supersedes_aware_decisions_agent_activity_validation_readiness_and_multi_strategy_portfolio_live_readiness_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_supersedes_aware_decisions_agent_activity_validation_readiness_and_explicit_context_multi_strategy_portfolio_live_readiness_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -530,7 +533,7 @@ tools:
       - alert
       - alert-receipt
     decision_reporting:
-      tool_version: 1.10.1
+      tool_version: 1.10.2
       valid_supersedes_resolution: path_sha256_completed_scan_and_zero_unresolved_required
       superseded_pending_history_excluded_from_active_pending: true
       superseded_history_preserved_in_output: true
@@ -557,7 +560,7 @@ tools:
       structured_gate_values: supported
     live_readiness:
       command: live-readiness
-      tool_version: 1.9.0
+      tool_version: 1.10.2
       assessment_schema_versions:
         - 2
         - 3
@@ -565,6 +568,11 @@ tools:
         - strategy
         - portfolio
       context_strategy_list_validation: exact_unique_members
+      context_selection_sources:
+        - explicit_versioned_context
+        - active_task_selector
+      assessment_context_path_and_sha256_exact_match: required
+      parallel_global_selector_mutation: forbidden
       context_member_references:
         - library
         - state
@@ -587,8 +595,8 @@ tools:
       all_evidence_sha256_required_for_live_recommendation: true
       strategy_state_snapshot: immutable
       live_activation: false
-      focused_tests: 10_passed_2026-07-27
-      report_tool_tests: 33_passed_2026-07-27
+      focused_tests: 11_passed_2026-07-28
+      report_tool_tests: 34_passed_2026-07-28
     risk_stress_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false

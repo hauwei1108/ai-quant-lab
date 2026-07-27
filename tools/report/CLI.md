@@ -33,6 +33,8 @@ report alert-receipt --outbox <alert.json> --provider gmail_oauth_connector --me
   - Assessment schema 3使用`target.type/id/version`明確綁定目標。Schema 2保留相容：`strategy_id/strategy_version`若精確匹配Context策略或Portfolio Policy，Tool可推斷目標；但Schema 2的`portfolio`Assessment最高只能`continue_paper`，不能得到`recommend_first_live`。
   - 多策略成員重複、目標不唯一、Policy或Protocol不一致、引用缺失或SHA-256不符時失敗關閉。
   - 舊式未綁雜湊Evidence不能得到`recommend_first_live`；任何結果都不啟用Live、不入金、不改策略狀態。
+`live-readiness` 的 `--context` 必須與 Assessment `paper_context.path/sha256` 完全相符。若它同時是完整有效的全域 Selector Context，輸出 `context_selection_source: active_task_selector`；否則，只要它是 `workspace/context/` 內具 `context_id/version` 的明確版本化 Context，輸出 `context_selection_source: explicit_versioned_context`，且不得切換或覆寫並行工作的 `active-task.yaml`／`current-task.yaml`。Selector 只在來源為 `active_task_selector` 時納入本次 Evidence；明確版本化 Context 的隔離仍由 Assessment 精確綁定、Context 身分、Protocol、成員唯一性、Strategy State 與全部 Evidence SHA-256 強制。
+
 - `risk-stress`：驗證既有 Risk Stress Artifact 與 Backtest、Execution Profile、投資授權及市場資料證據雜湊，產生不可覆寫的繁體中文帳戶風險壓力報告；不重算、不調參、不批准交易。
 - `alert`：驗證異常事件、Context通知政策及來源證據雜湊，建立去識別化、冪等、不可覆寫的Email Outbox。Repository只保存`recipient_alias: fund_manager`，不得保存收件地址；Connector尚未核准或驗證時為`awaiting_approved_connector`，已核准且驗證後為`pending_connector_delivery`。本命令本身不外寄。
 - `alert-receipt`：只接受正式Outbox、已批准的`gmail_oauth_connector`及Connector成功回傳的非空識別碼，建立獨立不可變送達回執。Repository只保存Connector識別碼SHA-256，不保存原始識別碼、Email地址或OAuth資料；重複相同回執冪等，不同回執衝突時停止。

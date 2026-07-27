@@ -968,14 +968,8 @@ def persist_decision(decision: dict[str, Any], dry_run: bool) -> tuple[str | Non
     else:
         rendered = json.dumps(decision, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         path.write_text(rendered, encoding="utf-8")
-    canonical = json.dumps(
-        decision,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    digest = hashlib.sha256(canonical).hexdigest()
-    return str(path), digest
+    artifact_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return str(path), artifact_digest
 
 
 def command_health(_: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -1158,21 +1152,49 @@ def command_monitor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evaluation_time = datetime.now(TAIPEI).replace(second=0, microsecond=0)
     as_of = parse_timestamp(snapshot.get("as_of"))
     max_age = risk.get("max_snapshot_age_minutes")
-    age_minutes = (
-        (evaluation_time - as_of.astimezone(TAIPEI)).total_seconds() / 60
-        if as_of
+    snapshot_time = as_of.astimezone(TAIPEI) if as_of else None
+    freshness_not_before = (
+        snapshot_time - timedelta(minutes=1)
+        if snapshot_time is not None
         else None
     )
+    freshness_expires_at = (
+        snapshot_time + timedelta(minutes=float(max_age))
+        if snapshot_time is not None
+        and finite_number(max_age)
+        and max_age > 0
+        else None
+    )
+    if freshness_not_before is None or freshness_expires_at is None:
+        freshness_state = "invalid"
+    elif evaluation_time < freshness_not_before:
+        freshness_state = "future"
+    elif evaluation_time <= freshness_expires_at:
+        freshness_state = "current"
+    else:
+        freshness_state = "stale"
     check(
         checks,
         "broker_snapshot_current",
-        finite_number(age_minutes)
-        and age_minutes >= -1
-        and finite_number(max_age)
-        and max_age > 0
-        and age_minutes <= max_age,
-        actual=age_minutes,
-        limit=max_age,
+        freshness_state == "current",
+        actual={
+            "state": freshness_state,
+            "as_of": snapshot_time.isoformat() if snapshot_time else None,
+            "not_before": (
+                freshness_not_before.isoformat()
+                if freshness_not_before
+                else None
+            ),
+            "expires_at": (
+                freshness_expires_at.isoformat()
+                if freshness_expires_at
+                else None
+            ),
+        },
+        limit={
+            "state": "current",
+            "max_snapshot_age_minutes": max_age,
+        },
         message="Monitor Snapshot 必須在 Context 時效內",
     )
     total = snapshot.get("current_total_contracts")
@@ -1314,8 +1336,16 @@ def command_monitor(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     )
     risk_state = derive_risk_state(daily_pnl, drawdown_twd, risk, policy)
     safe = all(item["status"] == "passed" for item in checks)
+    check_state_hash = hashlib.sha256(
+        json.dumps(
+            checks,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
     decision_id = decision_identity(
-        [snapshot_hash, context_hash, policy_hash, evaluation_time.isoformat()],
+        [snapshot_hash, context_hash, policy_hash, check_state_hash],
         policy.get("version"),
         "monitor",
     )

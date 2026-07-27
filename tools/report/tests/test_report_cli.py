@@ -894,6 +894,9 @@ class OperationalReportTests(unittest.TestCase):
         context_path.write_text(
             REPORT.yaml.safe_dump(
                 {
+                    "context_schema_version": 3,
+                    "context_id": "paper-test",
+                    "version": "1.0.0",
                     "task_id": "paper-test",
                     "mode": "paper",
                     "status": "active",
@@ -1042,6 +1045,76 @@ class OperationalReportTests(unittest.TestCase):
         self.assertFalse(artifact["live_activation"])
         self.assertEqual(artifact["capital_effect"], "none")
         self.assertTrue(artifact["human_approval_required_for_live"])
+
+    def test_live_readiness_uses_explicit_context_without_switching_parallel_selector(self):
+        assessment, context = self.write_live_readiness_fixture(
+            bound_evidence=True,
+            decision="recommend_first_live",
+        )
+        context_root = self.root / "workspace" / "context"
+        day_context = context_root / "parallel-day-1.0.0.yaml"
+        day_context.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "context_schema_version": 3,
+                    "context_id": "parallel-day",
+                    "version": "1.0.0",
+                    "task_id": "parallel-day",
+                    "mode": "paper",
+                    "status": "active",
+                    "live_trading_approved": False,
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        current_task = context_root / "current-task.yaml"
+        current_task.write_bytes(day_context.read_bytes())
+        active_task = context_root / "active-task.yaml"
+        active_task.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "selection_schema_version": 1,
+                    "path": str(day_context.relative_to(self.root)),
+                    "sha256": REPORT.digest(day_context),
+                    "status": "active",
+                    "operational_mirror": {
+                        "path": str(current_task.relative_to(self.root)),
+                        "sha256": REPORT.digest(current_task),
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        selector_before = active_task.read_bytes()
+        mirror_before = current_task.read_bytes()
+
+        payload, code = REPORT.command_live_readiness(
+            Namespace(
+                assessment=str(assessment),
+                context=str(context),
+                dry_run=False,
+            )
+        )
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertEqual(
+            payload["data"]["context_selection_source"],
+            "explicit_versioned_context",
+        )
+        self.assertEqual(
+            artifact["context_selection_source"],
+            "explicit_versioned_context",
+        )
+        self.assertEqual(active_task.read_bytes(), selector_before)
+        self.assertEqual(current_task.read_bytes(), mirror_before)
 
     def test_live_readiness_rejects_tampered_evidence(self):
         assessment, context = self.write_live_readiness_fixture(
