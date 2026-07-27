@@ -1,0 +1,66 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-session-track-20260727
+scanned_at: 2026-07-27T23:00:00+08:00
+owner: Governance Review Agent
+trigger: 夜盤能力、首次零曝險試跑、Automation暫停恢復、Memory與Repository Audit完成後的關閉重掃
+decision_summary: 夜盤Experimental Paper作業線已完整生效；五段排程已建立，曝險監控目前PAUSED，第一個完整夜盤週期自2026-07-28 14:15開始。
+risk_or_authority_change: false
+supersedes:
+  path: workspace/decision-impact-scans/tmf-night-session-track-20260727-fixed-point.yaml
+  sha256: 65553c5a0787dbd04a4731f93d27ecd9157398e2604d53cdac8c994d211b699d
+surfaces:
+  rules: checked_complete
+  mandate_and_policies: checked_complete
+  contexts_and_selectors: checked_complete
+  agents: checked_complete
+  skills: checked_complete
+  workflows: checked_complete
+  strategies_and_lifecycle: checked_complete
+  cli_tools_and_registry: checked_complete
+  templates_artifacts_and_reports: checked_complete
+  automations_hashes_and_schedules: checked_complete
+  tests_audit_notifications_and_live_gates: checked_complete
+updates_required: []
+no_update_rationale: 全部已識別影響面已同步；日盤保持原狀、Live保持關閉、第一階段夜盤05:00前強制歸零。
+immutable_artifacts_to_supersede:
+  - path: workspace/decision-impact-scans/tmf-night-session-track-20260727-fixed-point.yaml
+    disposition: preserved_prior_rescan
+tool_gaps: []
+verification:
+  automated_tests:
+    passed: 233
+    failed: 0
+  automation:
+    exposure_monitor_id: ai-quant-lab-tmf-experimental-paper-3
+    status: PAUSED
+    config_sha256: 1ed62177306b42a32653759a5b72d4963b6b34308623c1ed3a7ed237de51a9ef
+  memory:
+    path: workspace/memory/indexes/2026-07-27/memory-index-1700475fbe18de8519ef.json
+    sha256: 467cbb11f183fdd1695483130fd911978a4c7490ddfa69494f5946dbe1129d69
+    checks: 6
+    failures: 0
+  audit:
+    path: reports/audit/2026-07-27/audit-ae9275e05e6e.json
+    sha256: 94de1418fe0afe284380bf564c0aa66be182c5af4e88423beca670c02d213c4d
+    checks: 1328
+    new_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+  notification:
+    initial_pause_timeout_alert_delivered: true
+    subsequent_pause_state_verified: true
+    normal_zero_exposure_email_sent: false
+  trade_effect:
+    paper_orders: 0
+    open_positions: 0
+    real_orders: 0
+    live_accessed: false
+  hashes_recalculated:
+    - all_12_automation_configs
+    - tools/REGISTRY.yaml
+    - workspace/checkpoints/latest.yaml
+rescan:
+  completed_at: 2026-07-27T23:00:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
+

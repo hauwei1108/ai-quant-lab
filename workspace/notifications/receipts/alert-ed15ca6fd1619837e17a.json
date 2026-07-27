@@ -1,0 +1,16 @@
+{
+  "alert_id": "alert-ed15ca6fd1619837e17a",
+  "connector_accepted_at": "2026-07-27T22:53:29.646489+08:00",
+  "connector_message_id_sha256": "f982ba805373aa667522355220bef86b439684a3bf1d7919539ec321e0ff7bb9",
+  "connector_thread_id_sha256": "f982ba805373aa667522355220bef86b439684a3bf1d7919539ec321e0ff7bb9",
+  "contains_recipient_address": false,
+  "delivery_status": "connector_accepted",
+  "outbox": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\outbox\\alert-ed15ca6fd1619837e17a.json",
+    "sha256": "1040be41e4c35c20b1bf2f4936900fd1afbf4d39d0f6edfb7e60d5512ad8b183"
+  },
+  "provider": "gmail_oauth_connector",
+  "receipt_schema_version": 1,
+  "recipient_alias": "fund_manager",
+  "recorded_at": "2026-07-27T22:53:29.896728+08:00"
+}

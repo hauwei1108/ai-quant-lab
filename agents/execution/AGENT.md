@@ -22,7 +22,7 @@
 - `broker orders`、`reconcile`
 - `broker kill-switch status`
 - `broker execution-submit`、`execution-status`、`execution-cancel`、`execution-reconcile`
-- Paper 日終鏈：`broker paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`
+- Paper 執行鏈：`broker paper-settle`、`paper-monitor-stops`、`paper-risk-exit`、日盤`paper-close-eod`或夜盤`paper-close-session`、`paper-snapshot`、`paper-aggregate-snapshots`
 - 未來經治理批准後的 `broker buy`、`sell`、`cancel`
 
 ## 強制限制
@@ -36,3 +36,5 @@
 - 任一必要 CLI 不存在時停止，禁止直接呼叫 Shioaji SDK。
 - 不得改變方向、口數、價格或開平倉意圖。
 - 日內 Paper 必須依序完成結算、保護停損監控、強制日終平倉、Snapshot 與對帳；任何順序錯誤、非零收盤部位或事件鏈不一致都必須停止。
+- 夜盤即時行情必須落在Context授權的15:00至次日05:00；凌晨行情交易日映射回夜盤開始日。04:55起先以新鮮明確契約Quote執行`paper-close-session`，05:00後驗證零部位。
+- 日盤與夜盤共用帳戶時，非目前Context部位必須為零，並由`paper-aggregate-snapshots`產生Risk唯一可用的跨Context帳務快照。

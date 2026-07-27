@@ -1726,6 +1726,88 @@ class AiCostReportTests(unittest.TestCase):
         self.assertEqual(len(checks), 1)
         self.assertTrue(checks[0]["passed"])
 
+    def test_ai_cost_audit_accepts_selector_superseded_after_report(self):
+        observation = self.write_observation()
+        REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        rules = self.root / "rules"
+        new_cost_policy = rules / "ai-cost-policy-1.1.0.yaml"
+        new_cost_policy.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "policy_schema_version": 1,
+                    "policy_id": "ai-cost-test",
+                    "version": "1.1.0",
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        new_model_policy = rules / "model-routing-policy-1.2.0.yaml"
+        new_model_policy.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "policy_id": "model-test",
+                    "version": "1.2.0",
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        (rules / "active-ai-cost-policy.yaml").write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "selection_schema_version": 1,
+                    "selected_at": "2099-01-01T00:00:00+08:00",
+                    "policy_id": "ai-cost-test",
+                    "path": "rules/ai-cost-policy-1.1.0.yaml",
+                    "sha256": REPORT.digest(new_cost_policy),
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        (rules / "active-model-routing-policy.yaml").write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "selection_schema_version": 1,
+                    "selected_at": "2099-01-01T00:00:00+08:00",
+                    "policy_id": "model-test",
+                    "path": "rules/model-routing-policy-1.2.0.yaml",
+                    "sha256": REPORT.digest(new_model_policy),
+                    "status": "active",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertTrue(checks[0]["passed"])
+        self.assertEqual(
+            set(checks[0]["superseded_selector_evidence"]),
+            {
+                "active_ai_cost_policy_selector",
+                "active_model_routing_policy_selector",
+            },
+        )
+
+    def test_ai_cost_audit_rejects_changed_selector_without_later_selection(self):
+        observation = self.write_observation()
+        REPORT.command_ai_cost(Namespace(observation=str(observation)))
+        selector = self.root / "rules" / "active-ai-cost-policy.yaml"
+        value = REPORT.yaml.safe_load(selector.read_text(encoding="utf-8"))
+        value["selected_at"] = "2000-01-01T00:00:00+08:00"
+        selector.write_text(
+            REPORT.yaml.safe_dump(value, sort_keys=False),
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertFalse(checks[0]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

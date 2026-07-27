@@ -342,6 +342,7 @@ def write_paper_market_evidence(
     product: str = "TX",
     filename: str = "paper-market.json",
     open_price: float = 45010.0,
+    session: str = "day",
 ) -> Path:
     path = Path(root) / "workspace" / "runs" / filename
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -358,10 +359,11 @@ def write_paper_market_evidence(
                 "data": {
                     "product": product,
                     "date": evidence_date,
-                    "requested_session": "day",
+                    "requested_session": session,
+                    "session_complete": True,
                     "front_contract": "202608",
                     "sessions": {
-                        "position": {
+                        ("position" if session == "day" else "after_market"): {
                             "open": open_price,
                             "high": high,
                             "low": low,
@@ -388,6 +390,7 @@ def write_realtime_quote_evidence(
     age_seconds: float = 1.0,
     last: float = 45010.0,
     filename: str = "quote.json",
+    observed_at: str | None = None,
 ) -> Path:
     path = Path(root) / "workspace" / "data" / "market" / "realtime" / filename
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -410,8 +413,11 @@ def write_realtime_quote_evidence(
                         "contract": "TMFH6",
                         "canonical_contract": "TMF202608",
                         "delivery_month": "202608",
-                        "observed_at": datetime.now(
-                            ZoneInfo("Asia/Taipei")
+                        "observed_at": observed_at
+                        or datetime.combine(
+                            datetime.now(ZoneInfo("Asia/Taipei")).date(),
+                            datetime.min.time().replace(hour=10),
+                            tzinfo=ZoneInfo("Asia/Taipei"),
                         ).isoformat(),
                         "timezone": "Asia/Taipei",
                         "age_seconds": age_seconds,
@@ -423,6 +429,74 @@ def write_realtime_quote_evidence(
                 "evidence": [],
                 "warnings": [],
                 "error": None,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def write_paper_account_snapshot(
+    root: str,
+    *,
+    task_id: str,
+    equity: float,
+    daily_realized_pnl: float,
+    current_total_contracts: int = 0,
+    filename: str,
+) -> Path:
+    path = Path(root) / "workspace" / "risk" / "snapshots" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    positions = (
+        [
+            {
+                "contract": "TMF202608",
+                "direction": "Buy",
+                "quantity": current_total_contracts,
+                "average_price": 45000,
+                "mark_price": 45010,
+                "unrealized_pnl": 100,
+                "reserved_margin": 31800,
+            }
+        ]
+        if current_total_contracts
+        else []
+    )
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "snapshot_id": f"snapshot-{task_id}",
+                "source_tool": "broker",
+                "verified": True,
+                "environment": "paper",
+                "paper": True,
+                "simulation": False,
+                "production_accessed": False,
+                "test_fixture": False,
+                "task_id": task_id,
+                "product": "TMF",
+                "as_of": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(),
+                "market_date": "2026-07-28",
+                "initial_equity": 200000,
+                "equity": equity,
+                "account_high_water_mark": max(200000, equity),
+                "peak_to_trough_drawdown_twd": max(0, 200000 - equity),
+                "peak_to_trough_drawdown_ratio": max(0, 200000 - equity)
+                / 200000,
+                "available_margin": equity
+                - (31800 if current_total_contracts else 0),
+                "reserved_margin": 31800 if current_total_contracts else 0,
+                "current_total_contracts": current_total_contracts,
+                "position_count": len(positions),
+                "daily_realized_pnl": daily_realized_pnl,
+                "daily_unrealized_pnl": 100 if current_total_contracts else 0,
+                "cumulative_fees": 80,
+                "active_stop_conditions": [],
+                "positions": positions,
+                "identifiers_redacted": True,
+                "evidence": [],
             },
             ensure_ascii=False,
         ),
@@ -491,6 +565,145 @@ class BrokerCliTest(unittest.TestCase):
                     allow_realtime=True,
                 )
         self.assertEqual(error.exception.error_code, "paper_realtime_quote_invalid")
+
+    def test_paper_day_context_rejects_night_realtime_quote(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            quote = write_realtime_quote_evidence(
+                temp_dir,
+                observed_at="2026-07-28T02:00:00+08:00",
+            )
+            with self.assertRaises(broker_cli.CliError) as error:
+                broker_cli.load_paper_market_evidence(
+                    str(context),
+                    str(quote),
+                    {"product": "TMF", "contract": "TMF202608"},
+                    allow_realtime=True,
+                )
+        self.assertEqual(
+            error.exception.error_code,
+            "paper_realtime_quote_outside_session",
+        )
+
+    def test_paper_night_quote_after_midnight_maps_to_prior_trading_date(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write("sessions:\n  - night\n")
+            quote = write_realtime_quote_evidence(
+                temp_dir,
+                observed_at="2026-07-28T02:00:00+08:00",
+            )
+            market, _, _, _ = broker_cli.load_paper_market_evidence(
+                str(context),
+                str(quote),
+                {"product": "TMF", "contract": "TMF202608"},
+                allow_realtime=True,
+            )
+            _, trading_date, _ = broker_cli.paper_market_identity(market)
+        self.assertEqual(trading_date, "2026-07-27")
+        self.assertEqual(
+            market["data"]["observation"]["paper_session"],
+            "night",
+        )
+
+    def test_paper_aggregate_snapshots_combines_day_and_night_account_risk(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "paper_account:\n"
+                    "  initial_equity: 200000\n"
+                    "  aggregate_task_ids:\n"
+                    "    - experimental-paper-tmf-intraday\n"
+                    "    - broker-test\n"
+                )
+            day = write_paper_account_snapshot(
+                temp_dir,
+                task_id="experimental-paper-tmf-intraday",
+                equity=198000,
+                daily_realized_pnl=-2000,
+                filename="day.json",
+            )
+            night = write_paper_account_snapshot(
+                temp_dir,
+                task_id="broker-test",
+                equity=199000,
+                daily_realized_pnl=-1000,
+                current_total_contracts=1,
+                filename="night.json",
+            )
+            output = (
+                Path(temp_dir)
+                / "workspace"
+                / "risk"
+                / "snapshots"
+                / "aggregate.json"
+            )
+            envelope, exit_code = broker_cli.command_paper_aggregate_snapshots(
+                SimpleNamespace(
+                    context=str(context),
+                    snapshot=[str(day), str(night)],
+                    output=str(output),
+                    dry_run=False,
+                )
+            )
+            aggregate = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["equity"], 197000)
+        self.assertEqual(aggregate["daily_realized_pnl"], -3000)
+        self.assertEqual(aggregate["daily_unrealized_pnl"], 100)
+        self.assertEqual(aggregate["current_total_contracts"], 1)
+        self.assertEqual(
+            aggregate["contributing_task_ids"],
+            ["broker-test", "experimental-paper-tmf-intraday"],
+        )
+
+    def test_paper_aggregate_rejects_open_position_from_day_context(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "paper_account:\n"
+                    "  initial_equity: 200000\n"
+                    "  aggregate_task_ids:\n"
+                    "    - experimental-paper-tmf-intraday\n"
+                    "    - broker-test\n"
+                )
+            day = write_paper_account_snapshot(
+                temp_dir,
+                task_id="experimental-paper-tmf-intraday",
+                equity=200000,
+                daily_realized_pnl=0,
+                current_total_contracts=1,
+                filename="day-open.json",
+            )
+            night = write_paper_account_snapshot(
+                temp_dir,
+                task_id="broker-test",
+                equity=200000,
+                daily_realized_pnl=0,
+                filename="night-flat.json",
+            )
+            with self.assertRaises(broker_cli.CliError) as error:
+                broker_cli.command_paper_aggregate_snapshots(
+                    SimpleNamespace(
+                        context=str(context),
+                        snapshot=[str(day), str(night)],
+                        output=str(
+                            Path(temp_dir)
+                            / "workspace"
+                            / "risk"
+                            / "snapshots"
+                            / "aggregate-reject.json"
+                        ),
+                        dry_run=True,
+                    )
+                )
+        self.assertEqual(
+            error.exception.error_code,
+            "paper_cross_context_exposure_forbidden",
+        )
 
     def test_realtime_paper_limit_rests_until_touched_then_fills(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1861,6 +2074,157 @@ class BrokerCliTest(unittest.TestCase):
                 )
 
         self.assertEqual(raised.exception.error_code, "paper_stop_monitor_required")
+
+    def test_tmf_paper_night_session_closes_at_0500_with_explicit_context(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            policy_path = (
+                Path(__file__).resolve().parents[3]
+                / "rules"
+                / "paper-broker-policy-tmf-1.2.0.yaml"
+            )
+            policy_hash = hashlib.sha256(policy_path.read_bytes()).hexdigest()
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "sessions:\n"
+                    "  - night\n"
+                    "paper_account:\n"
+                    "  initial_equity: 200000\n"
+                    "strategy:\n"
+                    "  end_of_session_flat_required: true\n"
+                    "paper_broker_policy:\n"
+                    "  id: taiwan-futures-paper-broker-tmf\n"
+                    "  version: 1.2.0\n"
+                    "  path: rules/paper-broker-policy-tmf-1.2.0.yaml\n"
+                    f"  sha256: {policy_hash}\n"
+                )
+            authorization = write_execution_authorization(
+                temp_dir,
+                mode="paper",
+                product="TMF",
+            )
+            broker_cli.command_execution_submit(
+                SimpleNamespace(
+                    context=str(context),
+                    authorization=str(authorization),
+                    client_order_id="exec-paper-tmf-night-001",
+                    dry_run=False,
+                    confirm_simulation=False,
+                    confirm_taiwan_ip=False,
+                )
+            )
+            market = write_paper_market_evidence(
+                temp_dir,
+                product="TMF",
+                low=44900,
+                session="night",
+            )
+            broker_cli.command_paper_settle(
+                SimpleNamespace(
+                    context=str(context),
+                    client_order_id="exec-paper-tmf-night-001",
+                    market_evidence=str(market),
+                    dry_run=False,
+                )
+            )
+            closed, close_exit = broker_cli.command_paper_close_eod(
+                SimpleNamespace(
+                    context=str(context),
+                    market_evidence=str(market),
+                    dry_run=False,
+                    command_label="paper-close-session",
+                )
+            )
+            output = (
+                Path(temp_dir)
+                / "workspace"
+                / "risk"
+                / "snapshots"
+                / "paper-tmf-night-snapshot.json"
+            )
+            broker_cli.command_paper_snapshot(
+                SimpleNamespace(
+                    context=str(context),
+                    market_evidence=str(market),
+                    output=str(output),
+                    dry_run=False,
+                )
+            )
+            snapshot = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(close_exit, 0)
+        self.assertEqual(closed["command"], "paper-close-session")
+        self.assertEqual(closed["data"]["session"], "night")
+        self.assertEqual(closed["data"]["flattened_count"], 1)
+        self.assertEqual(snapshot["current_total_contracts"], 0)
+
+    def test_tmf_night_force_flat_accepts_fresh_0455_quote(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            policy_path = (
+                Path(__file__).resolve().parents[3]
+                / "rules"
+                / "paper-broker-policy-tmf-1.2.0.yaml"
+            )
+            policy_hash = hashlib.sha256(policy_path.read_bytes()).hexdigest()
+            with context.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "sessions:\n"
+                    "  - night\n"
+                    "strategy:\n"
+                    "  end_of_session_flat_required: true\n"
+                    "paper_broker_policy:\n"
+                    "  id: taiwan-futures-paper-broker-tmf\n"
+                    "  version: 1.2.0\n"
+                    "  path: rules/paper-broker-policy-tmf-1.2.0.yaml\n"
+                    f"  sha256: {policy_hash}\n"
+                )
+            authorization = write_execution_authorization(
+                temp_dir,
+                mode="paper",
+                product="TMF",
+            )
+            authorization_value = json.loads(
+                authorization.read_text(encoding="utf-8")
+            )
+            authorization_value["order"]["contract"] = "TMF202608"
+            authorization.write_text(
+                json.dumps(authorization_value, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            broker_cli.command_execution_submit(
+                SimpleNamespace(
+                    context=str(context),
+                    authorization=str(authorization),
+                    client_order_id="exec-paper-tmf-night-quote-close-001",
+                    dry_run=False,
+                    confirm_simulation=False,
+                    confirm_taiwan_ip=False,
+                )
+            )
+            quote = write_realtime_quote_evidence(
+                temp_dir,
+                last=44990,
+                observed_at="2026-07-28T04:55:00+08:00",
+            )
+            broker_cli.command_paper_settle(
+                SimpleNamespace(
+                    context=str(context),
+                    client_order_id="exec-paper-tmf-night-quote-close-001",
+                    market_evidence=str(quote),
+                    dry_run=False,
+                )
+            )
+            closed, close_exit = broker_cli.command_paper_close_eod(
+                SimpleNamespace(
+                    context=str(context),
+                    market_evidence=str(quote),
+                    dry_run=False,
+                    command_label="paper-close-session",
+                )
+            )
+        self.assertEqual(close_exit, 0)
+        self.assertEqual(closed["data"]["market_date"], "2026-07-27")
+        self.assertEqual(closed["data"]["flattened_count"], 1)
 
     def test_execution_submit_rejects_expired_authorization(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

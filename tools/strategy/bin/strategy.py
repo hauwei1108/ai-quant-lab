@@ -44,6 +44,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-directional-carry",
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
+    "tx-day-price-shock-night-reversal",
 }
 TX_DIRECTIONAL_CARRY_CONSTRAINTS = {
     "lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile",
@@ -74,6 +75,18 @@ PRICE_SHOCK_INTRADAY_CONSTRAINTS = {
     "執行日契約改變或到期不安全時維持現金",
     "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
     "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+}
+PRICE_SHOCK_NIGHT_CONSTRAINTS = {
+    "0 < shock_percentile < 1",
+    "minimum_reference_observations <= reference_observations",
+    "atr_lookback >= 2",
+    "minimum_true_range_atr_ratio > 0",
+    "minimum_trading_days_to_expiry >= 1",
+    "衝擊分位與ATR只使用訊號日前合格觀察",
+    "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+    "日盤與夜盤明確near契約不同或到期不安全時維持現金",
+    "每筆部位只存在於同一交易日夜盤，次日05:00夜盤收盤後部位必須為零",
+    "夜盤損益只使用訊號日明確 near 契約在同一交易日夜盤的 open 與 close",
 }
 
 
@@ -279,6 +292,16 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "parameter_constraints_incomplete",
                     "Price-Shock Intraday Reversal Candidate 缺少引擎必要參數約束",
                 )
+        if engine_id == "tx-day-price-shock-night-reversal":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not PRICE_SHOCK_NIGHT_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Price-Shock Night Reversal Candidate 缺少引擎必要參數約束",
+                )
     return strategy_id, version
 
 
@@ -319,6 +342,7 @@ def command_health(_: argparse.Namespace):
                     "tx-directional-carry",
                     "tx-prior-day-carry-intraday",
                     "tx-prior-day-price-shock-intraday-reversal",
+                    "tx-day-price-shock-night-reversal",
                 ],
                 "schema_v4_strategy_aliases": True,
                 "portfolio_decision": False,

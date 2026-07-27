@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.10.0"
+TOOL_VERSION = "1.10.1"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -1239,18 +1239,90 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
     for path in sorted(cost_report_root.rglob("*.json")):
         try:
             report = load_json(path, "AI Cost Report")
+            evidence_items = report.get("evidence", [])
+            if not isinstance(evidence_items, list):
+                evidence_items = []
+            report_created_at = datetime.fromisoformat(
+                str(report.get("created_at", "")).replace("Z", "+00:00")
+            )
+            if report_created_at.tzinfo is None:
+                raise ValueError("AI Cost Report建立時間缺少時區")
+            versioned_policy_types = {
+                "active_ai_cost_policy_selector": "ai_cost_policy",
+                "active_model_routing_policy_selector": "model_routing_policy",
+            }
+            selector_paths = {
+                "active_ai_cost_policy_selector": (
+                    ROOT / "rules" / "active-ai-cost-policy.yaml"
+                ).resolve(),
+                "active_model_routing_policy_selector": (
+                    ROOT / "rules" / "active-model-routing-policy.yaml"
+                ).resolve(),
+            }
+            superseded_selectors: list[str] = []
             evidence_valid = True
-            for item in report.get("evidence", []):
+            for item in evidence_items:
                 if not isinstance(item, dict):
                     evidence_valid = False
                     break
                 evidence_path = ensure_inside_root(Path(str(item.get("path", ""))))
+                if evidence_path.is_file() and digest(evidence_path) == item.get(
+                    "sha256"
+                ):
+                    continue
+                evidence_type = item.get("type")
+                historical_policy_type = versioned_policy_types.get(
+                    str(evidence_type)
+                )
                 if (
-                    not evidence_path.is_file()
-                    or digest(evidence_path) != item.get("sha256")
+                    historical_policy_type is None
+                    or evidence_path != selector_paths.get(str(evidence_type))
+                    or not evidence_path.is_file()
                 ):
                     evidence_valid = False
                     break
+                selector = load_yaml(evidence_path, "目前活動Policy Selector")
+                selected_at = datetime.fromisoformat(
+                    str(selector.get("selected_at", "")).replace("Z", "+00:00")
+                )
+                if (
+                    selected_at.tzinfo is None
+                    or selected_at <= report_created_at
+                    or selector.get("status") != "active"
+                ):
+                    evidence_valid = False
+                    break
+                historical_items = [
+                    candidate
+                    for candidate in evidence_items
+                    if isinstance(candidate, dict)
+                    and candidate.get("type") == historical_policy_type
+                ]
+                if len(historical_items) != 1:
+                    evidence_valid = False
+                    break
+                historical_item = historical_items[0]
+                historical_path = ensure_inside_root(
+                    Path(str(historical_item.get("path", "")))
+                )
+                if (
+                    not historical_path.is_file()
+                    or digest(historical_path) != historical_item.get("sha256")
+                ):
+                    evidence_valid = False
+                    break
+                historical_policy = load_yaml(
+                    historical_path,
+                    "AI Cost Report歷史版本Policy",
+                )
+                selector_policy_id = selector.get("policy_id")
+                if (
+                    selector_policy_id is not None
+                    and historical_policy.get("policy_id") != selector_policy_id
+                ):
+                    evidence_valid = False
+                    break
+                superseded_selectors.append(str(evidence_type))
             provider_usage = report.get("provider_usage", {})
             unavailable_valid = (
                 provider_usage.get("status") != "unavailable"
@@ -1282,6 +1354,7 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                     "path": str(path),
                     "passed": valid,
                     "blocking": True,
+                    "superseded_selector_evidence": superseded_selectors,
                     "message": None if valid else "AI Cost Report完整性或成本治理閘門失敗",
                 }
             )

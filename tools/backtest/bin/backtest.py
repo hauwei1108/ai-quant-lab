@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.18.0"
+ENGINE_VERSION = "1.19.1"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -36,6 +36,7 @@ SUPPORTED_STRATEGIES = [
     "tx-directional-carry",
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
+    "tx-day-price-shock-night-reversal",
 ]
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -149,6 +150,52 @@ ENGINE_FINGERPRINT_SPECS = {
             "ConfirmedReversionTests.test_parameter_constraint_is_enforced",
             "ConfirmedReversionTests.test_candidate_must_declare_frozen_constraint",
             "ConfirmedReversionTests.test_engine_records_arms_confirmations_cancellations_and_round_trips",
+        ],
+    },
+    "tx-day-price-shock-night-reversal": {
+        "behavior_version": "1.0.0",
+        "contract": {
+            "signal": "complete_day_session_price_shock_trailing_only",
+            "position": "same_explicit_near_contract_same_trading_date_night",
+            "pnl": "night_session_open_to_close",
+            "cost": "two_outright_sides_per_active_night",
+            "expiry": "versioned_product_spec_and_official_calendar",
+            "regime": "bull_normal_or_high_trailing_only_with_uncertain_cash",
+            "session": "1500_to_0500_force_flat",
+            "post_session_position": "forbidden",
+            "contract_substitution": "forbidden",
+        },
+        "implementation_components": [
+            "load_strategy",
+            "strategy_engine_id",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "parse_day",
+            "load_market",
+            "front_series",
+            "term_structure_series",
+            "apply_contract_expiry_calendar",
+            "load_official_market_calendar",
+            "apply_official_future_expiry_calendar",
+            "percentile",
+            "tag_regimes",
+            "validate_parameter_space",
+            "validate_price_shock_night_declaration",
+            "validate_price_shock_intraday_constraints",
+            "build_price_shock_observations",
+            "price_shock_expiry_safe",
+            "term_structure_regime_applicable",
+            "max_drawdown",
+            "run_price_shock_intraday_reversal",
+            "evaluate_price_shock_intraday_signal",
+        ],
+        "golden_tests": [
+            "TermStructureCarryTests.test_price_shock_night_uses_same_trading_date_and_flattens_at_0500",
+            "TermStructureCarryTests.test_price_shock_references_exclude_current_and_future_observations",
+            "TermStructureCarryTests.test_price_shock_forbidden_and_uncertain_regime_has_zero_exposure",
+            "TermStructureCarryTests.test_price_shock_contract_change_and_expiry_unsafe_stay_cash",
+            "TermStructureCarryTests.test_price_shock_missing_execution_open_is_integrity_failure",
         ],
     },
 }
@@ -1600,6 +1647,61 @@ def validate_price_shock_intraday_declaration(strategy: dict[str, Any]) -> None:
             4,
             "regime_eligibility_invalid",
             "Price-Shock Intraday Reversal 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
+        )
+
+
+def validate_price_shock_night_declaration(strategy: dict[str, Any]) -> None:
+    """驗證日盤衝擊到同交易日夜盤反轉的事前邊界。"""
+    if strategy.get("strategy_role") != "regime_specialist":
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Price-Shock Night Reversal 必須是 regime_specialist",
+        )
+    constraints = strategy.get("parameter_constraints")
+    required = {
+        "0 < shock_percentile < 1",
+        "minimum_reference_observations <= reference_observations",
+        "atr_lookback >= 2",
+        "minimum_true_range_atr_ratio > 0",
+        "minimum_trading_days_to_expiry >= 1",
+        "衝擊分位與ATR只使用訊號日前合格觀察",
+        "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+        "日盤與夜盤明確near契約不同或到期不安全時維持現金",
+        "每筆部位只存在於同一交易日夜盤，次日05:00夜盤收盤後部位必須為零",
+        "夜盤損益只使用訊號日明確 near 契約在同一交易日夜盤的 open 與 close",
+    }
+    if not isinstance(constraints, list) or not required.issubset(set(constraints)):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Price-Shock Night Reversal 缺少凍結限制",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    prohibited = eligibility.get("prohibited") if isinstance(eligibility, dict) else None
+    if (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not all(
+            isinstance(rule, dict)
+            and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+            and isinstance(rule.get("volatility"), list)
+            and bool(rule["volatility"])
+            and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            for rule in eligibility["applicable"]
+        )
+        or not isinstance(prohibited, dict)
+        or "uncertain" not in set(prohibited.get("direction", []))
+        or "uncertain" not in set(prohibited.get("volatility", []))
+        or eligibility.get("signal_conflict_result") != "cash"
+        or eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Price-Shock Night Reversal 必須聲明確定Regime、雙向能力、uncertain禁令與現金退路",
         )
 
 
@@ -4359,7 +4461,6 @@ def run_prior_day_carry_intraday(
                     "winning": net_points > 0,
                 }
             )
-
         curve_eligible_observations += int(signal_curve_eligible)
         reference_ready_observations += int(boundaries_ready)
         execution_contract_change_cash_observations += int(
@@ -4545,6 +4646,9 @@ def run_price_shock_intraday_reversal(
     strategy: dict[str, Any],
     regime_spec: dict[str, Any] | None,
     product_spec: dict[str, Any] | None,
+    *,
+    execution_curve_series: list[dict[str, Any]] | None = None,
+    execution_session: str = "day",
 ) -> dict[str, Any]:
     """以前一日明確 near 契約價格衝擊，建立次日日內反向部位。"""
     if regime_spec is None or product_spec is None:
@@ -4553,7 +4657,11 @@ def run_price_shock_intraday_reversal(
             "versioned_spec_required",
             "Price-Shock Intraday Reversal 必須使用版本化 Regime 與 Product Spec",
         )
-    validate_price_shock_intraday_declaration(strategy)
+    same_date_night = execution_session == "night"
+    if same_date_night:
+        validate_price_shock_night_declaration(strategy)
+    else:
+        validate_price_shock_intraday_declaration(strategy)
     frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
     reference_observations = int(config.get("reference_observations", 0))
@@ -4616,6 +4724,10 @@ def run_price_shock_intraday_reversal(
         atr_lookback=atr_lookback,
         minimum_expiry_days=minimum_expiry_days,
     )
+    execution_series = execution_curve_series or curve_series
+    execution_by_date = {
+        str(observation["date"]): observation for observation in execution_series
+    }
     evaluation_start = parse_day(
         config.get(
             "evaluation_start_date",
@@ -4635,8 +4747,17 @@ def run_price_shock_intraday_reversal(
         and parse_day(curve_series[index + 1]["date"], "資料日期")
         <= evaluation_end
     ]
+    if same_date_night:
+        eligible_indices = [
+            index
+            for index in range(comparison_warmup - 1, len(curve_series))
+            if evaluation_start
+            <= parse_day(curve_series[index]["date"], "資料日期")
+            <= evaluation_end
+            and str(curve_series[index]["date"]) in execution_by_date
+        ]
     if not eligible_indices:
-        raise CliError(4, "evaluation_period_empty", "指定期間沒有價格衝擊日內資料")
+        raise CliError(4, "evaluation_period_empty", "指定期間沒有價格衝擊Session資料")
 
     returns: list[float] = []
     pnl_points: list[float] = []
@@ -4667,7 +4788,11 @@ def run_price_shock_intraday_reversal(
 
     for index in eligible_indices:
         signal_observation = curve_series[index]
-        execution_observation = curve_series[index + 1]
+        execution_observation = (
+            execution_by_date[str(signal_observation["date"])]
+            if same_date_night
+            else curve_series[index + 1]
+        )
         shock = shock_records[index]
         tag = regime_by_date[signal_observation["date"]]
         is_regime_applicable = term_structure_regime_applicable(
@@ -4678,7 +4803,6 @@ def run_price_shock_intraday_reversal(
         contract = shock.get("near_contract")
         execution_contract_unchanged = bool(
             contract
-            and execution_observation.get("complete")
             and execution_observation.get("near_contract") == contract
         )
         execution_expiry_safe = price_shock_expiry_safe(
@@ -4795,6 +4919,8 @@ def run_price_shock_intraday_reversal(
         signal_contract_eligible_observations += int(
             shock["signal_contract_eligible"]
         )
+        if position and same_date_night:
+            round_trip_log[-1]["exit_reason"] = "night_session_close_0500"
         reference_ready_observations += int(shock["reference_ready"])
         shock_threshold_observations += int(shock_triggered)
         true_range_filter_observations += int(range_filter_passed)
@@ -4868,8 +4994,12 @@ def run_price_shock_intraday_reversal(
     )
     long_trades = [item for item in round_trip_log if item["direction"] == "long"]
     short_trades = [item for item in round_trip_log if item["direction"] == "short"]
-    first_execution_date = curve_series[eligible_indices[0] + 1]["date"]
-    last_execution_date = curve_series[eligible_indices[-1] + 1]["date"]
+    first_execution_date = curve_series[
+        eligible_indices[0] if same_date_night else eligible_indices[0] + 1
+    ]["date"]
+    last_execution_date = curve_series[
+        eligible_indices[-1] if same_date_night else eligible_indices[-1] + 1
+    ]["date"]
     regime_evidence = {
         "regime_spec_id": regime_spec.get("regime_spec_id"),
         "regime_spec_version": str(regime_spec.get("version")),
@@ -4939,6 +5069,10 @@ def run_price_shock_intraday_reversal(
             "expiry_unsafe_exposure_observations": 0,
             "overnight_exposure_observations": 0,
             "end_of_day_open_position_observations": 0,
+            "post_session_exposure_observations": 0,
+            "calendar_midnight_exposure_observations": (
+                len(round_trip_log) if same_date_night else 0
+            ),
             "missing_held_contract_price_observations": 0,
             "round_trips": len(round_trip_log),
             "long_round_trips": len(long_trades),
@@ -4960,9 +5094,18 @@ def run_price_shock_intraday_reversal(
             "shock_reference_includes_current": False,
             "atr_reference_includes_current": False,
             "reference_uses_future_observations": False,
-            "execution_price_method": "same_explicit_near_contract_next_day_open_to_close",
-            "position_after_day_close": 0,
+            "execution_price_method": (
+                "same_explicit_near_contract_same_trading_date_night_open_to_close"
+                if same_date_night
+                else "same_explicit_near_contract_next_day_open_to_close"
+            ),
+            "execution_session": execution_session,
+            "position_after_session_close": 0,
+            "position_after_day_close": 0 if not same_date_night else "not_applicable",
             "overnight_exposure_observations": 0,
+            "calendar_midnight_exposure_observations": (
+                len(round_trip_log) if same_date_night else 0
+            ),
             "held_contract_substitution_allowed": False,
             "missing_held_contract_price_observations": 0,
             "cost_interpretation": "two_outright_sides_per_active_day",
@@ -4977,7 +5120,16 @@ def run_price_shock_intraday_reversal(
         "trade_log": round_trip_log,
         "round_trip_log": round_trip_log,
         "warnings": [
-            "本策略只持有下一個完整日盤open-to-close，日盤收盤後固定為現金",
+            (
+                "夜盤部位可能跨越曆日午夜，但只存在於單一連續夜盤並於次日05:00歸零"
+                if same_date_night
+                else "策略在日盤收盤後歸零"
+            ),
+            (
+                "本策略只持有同交易日夜盤15:00至次日05:00，05:00後固定為現金"
+                if same_date_night
+                else "本策略只持有下一個完整日盤open-to-close，日盤收盤後固定為現金"
+            ),
             "日線open與close不是保證可成交價格，Paper前仍須校正滑價與費用",
             "價格衝擊與ATR參考分布都排除訊號當日與未來資料",
             "既有歷史已被研究團隊看過，本結果只能作探索或前瞻所需證據",
@@ -5373,11 +5525,17 @@ def evaluate_price_shock_intraday_signal(
     strategy: dict[str, Any],
     regime_spec: dict[str, Any] | None,
     as_of: date,
+    *,
+    execution_session: str = "day",
 ) -> dict[str, Any]:
     """只使用截至 as_of 的價格衝擊與前期參考分布，預覽次日日內方向。"""
     if regime_spec is None:
         raise CliError(4, "regime_spec_required", "Price-Shock Signal必須使用版本化Regime")
-    validate_price_shock_intraday_declaration(strategy)
+    same_date_night = execution_session == "night"
+    if same_date_night:
+        validate_price_shock_night_declaration(strategy)
+    else:
+        validate_price_shock_intraday_declaration(strategy)
     frozen = strategy.get("parameters", {})
     eligibility = strategy["regime_eligibility"]
     reference_observations = int(config.get("reference_observations", 0))
@@ -5471,10 +5629,18 @@ def evaluate_price_shock_intraday_signal(
         reason = "zero_return_cash"
     return {
         "as_of": observation["date"],
-        "effective_session": "next_complete_day_session_open_to_close",
+        "effective_session": (
+            "same_trading_date_night_session_1500_to_0500"
+            if same_date_night
+            else "next_complete_day_session_open_to_close"
+        ),
         "raw_signal": "long" if position == 1 else "short" if position == -1 else "flat",
         "action": (
-            "open_at_next_day_session_then_force_close"
+            (
+                "open_at_same_trading_date_night_session_then_force_close_0500"
+                if same_date_night
+                else "open_at_next_day_session_then_force_close"
+            )
             if position
             else "cash"
         ),
@@ -5499,6 +5665,8 @@ def evaluate_price_shock_intraday_signal(
         "regime_volatility_evidence": tag["volatility"],
         "regime_applicable_evidence": regime_applicable,
         "overnight_position_allowed": False,
+        "calendar_midnight_within_session": same_date_night,
+        "post_session_position_allowed": False,
         "future_execution_prices_read": False,
         "decision_reason": reason,
     }
@@ -5550,6 +5718,7 @@ def command_signal(args: argparse.Namespace):
         "tx-directional-carry",
         "tx-prior-day-carry-intraday",
         "tx-prior-day-price-shock-intraday-reversal",
+        "tx-day-price-shock-night-reversal",
     ):
         raise CliError(3, "signal_strategy_unsupported", "Signal Runtime 尚未支援此Engine")
     config, config_path, config_hash = load_yaml(args.config, "Signal Config")
@@ -5580,7 +5749,10 @@ def command_signal(args: argparse.Namespace):
             regime_spec,
             as_of,
         )
-    elif engine_id == "tx-prior-day-price-shock-intraday-reversal":
+    elif engine_id in (
+        "tx-prior-day-price-shock-intraday-reversal",
+        "tx-day-price-shock-night-reversal",
+    ):
         signal = evaluate_price_shock_intraday_signal(
             curve_series,
             price_series,
@@ -5588,6 +5760,11 @@ def command_signal(args: argparse.Namespace):
             strategy,
             regime_spec,
             as_of,
+            execution_session=(
+                "night"
+                if engine_id == "tx-day-price-shock-night-reversal"
+                else "day"
+            ),
         )
     else:
         signal = evaluate_directional_carry_signal(
@@ -5712,7 +5889,25 @@ def command_run(args: argparse.Namespace):
                     regime_spec,
                     product_spec,
                 )
-            elif engine_id == "tx-prior-day-price-shock-intraday-reversal":
+            elif engine_id in (
+                "tx-prior-day-price-shock-intraday-reversal",
+                "tx-day-price-shock-night-reversal",
+            ):
+                execution_session = (
+                    "night"
+                    if engine_id == "tx-day-price-shock-night-reversal"
+                    else "day"
+                )
+                execution_curve_series = (
+                    term_structure_series(rows, "night")
+                    if execution_session == "night"
+                    else None
+                )
+                if execution_curve_series is not None and product_spec is not None:
+                    apply_contract_expiry_calendar(
+                        execution_curve_series,
+                        product_spec,
+                    )
                 result = run_price_shock_intraday_reversal(
                     curve_series,
                     series,
@@ -5720,6 +5915,8 @@ def command_run(args: argparse.Namespace):
                     strategy,
                     regime_spec,
                     product_spec,
+                    execution_curve_series=execution_curve_series,
+                    execution_session=execution_session,
                 )
             else:
                 result = run_term_structure_carry(
@@ -5749,6 +5946,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-carry-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
+                else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
+                if engine_id == "tx-day-price-shock-night-reversal"
                 else
                 (
                     "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"
@@ -5851,6 +6050,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-carry-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
+            else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
+            if engine_id == "tx-day-price-shock-night-reversal"
             else
             (
                 "day_session_adjacent_month_curve_signal_explicit_near_contract_settlement"

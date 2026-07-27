@@ -1480,6 +1480,24 @@ class TermStructureCarryTests(unittest.TestCase):
             item["trading_days_to_last_trading_day"] = 20
         return curve
 
+    def make_price_shock_night_strategy(self):
+        strategy = self.make_price_shock_strategy()
+        strategy["strategy_id"] = "tmf-day-price-shock-night-reversal"
+        strategy["engine_id"] = "tx-day-price-shock-night-reversal"
+        strategy["parameter_constraints"] = [
+            "0 < shock_percentile < 1",
+            "minimum_reference_observations <= reference_observations",
+            "atr_lookback >= 2",
+            "minimum_true_range_atr_ratio > 0",
+            "minimum_trading_days_to_expiry >= 1",
+            "衝擊分位與ATR只使用訊號日前合格觀察",
+            "正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單",
+            "日盤與夜盤明確near契約不同或到期不安全時維持現金",
+            "每筆部位只存在於同一交易日夜盤，次日05:00夜盤收盤後部位必須為零",
+            "夜盤損益只使用訊號日明確 near 契約在同一交易日夜盤的 open 與 close",
+        ]
+        return strategy
+
     def price_shock_config(self):
         return {
             "reference_observations": 5,
@@ -1522,6 +1540,66 @@ class TermStructureCarryTests(unittest.TestCase):
         self.assertEqual(negative["raw_signal"], "long")
         self.assertEqual(negative["decision_reason"], "negative_shock_intraday_long_next_session")
         self.assertFalse(positive["future_execution_prices_read"])
+
+    def test_price_shock_night_uses_same_trading_date_and_flattens_at_0500(self):
+        day_curve = self.make_price_shock_curve()
+        night_curve = json.loads(json.dumps(day_curve))
+        for index, item in enumerate(night_curve):
+            item["open_by_contract"] = {"202001": 1000.0}
+            item["close_by_contract"] = {
+                "202001": 990.0 if index % 2 else 1010.0
+            }
+        regime = self.make_regime_series(day_curve)
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = self.constant_tags
+        try:
+            signal = BACKTEST.evaluate_price_shock_intraday_signal(
+                day_curve[:6],
+                regime[:6],
+                self.price_shock_config(),
+                self.make_price_shock_night_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                date.fromisoformat(day_curve[5]["date"]),
+                execution_session="night",
+            )
+            result = BACKTEST.run_price_shock_intraday_reversal(
+                day_curve,
+                regime,
+                self.price_shock_config(),
+                self.make_price_shock_night_strategy(),
+                {"regime_spec_id": "test", "version": "1"},
+                {
+                    "product_spec_id": "taifex-tmf-monthly-contract",
+                    "version": "1.0.0",
+                },
+                execution_curve_series=night_curve,
+                execution_session="night",
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertEqual(
+            signal["effective_session"],
+            "same_trading_date_night_session_1500_to_0500",
+        )
+        self.assertTrue(signal["calendar_midnight_within_session"])
+        self.assertGreater(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["post_session_exposure_observations"], 0)
+        self.assertEqual(
+            result["metrics"]["calendar_midnight_exposure_observations"],
+            result["metrics"]["round_trips"],
+        )
+        self.assertTrue(
+            all(
+                item["signal_date"] == item["entry_date"] == item["exit_date"]
+                for item in result["round_trip_log"]
+            )
+        )
+        self.assertTrue(
+            all(
+                item["exit_reason"] == "night_session_close_0500"
+                for item in result["round_trip_log"]
+            )
+        )
 
     def test_price_shock_references_exclude_current_and_future_observations(self):
         curve = self.make_price_shock_curve()

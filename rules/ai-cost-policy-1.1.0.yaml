@@ -1,0 +1,114 @@
+policy_schema_version: 1
+policy_id: ai-investment-team-cost-aware-governance
+version: 1.1.0
+effective_at: 2026-07-27T22:35:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: rules/ai-cost-policy-1.0.0.yaml
+  sha256: 1c73057da3c2687664cc75e90e107ae2be85f088ba98ae9ff98568afffb77d5b
+  reason: 將夜盤Experimental Paper納入狀態驅動與零曝險短路，不降低任何風控品質
+scope:
+  - Codex Automation
+  - Agent模型路由
+  - CLI與外部能力呼叫
+  - 自主研究候選漏斗
+  - 組織記憶與報告
+objectives:
+  - 在品質、證據與安全邊界達標後降低不必要的模型、Token、重試與外部呼叫成本
+  - 讓成本成為可稽核的營運資訊，不讓成本取得投資、風控或交易權
+  - 在缺少供應商用量證據時明確記錄unknown，不捏造Token或金額
+principles:
+  quality_and_safety_before_cost: true
+  deterministic_cli_first: true
+  state_driven_execution: true
+  cheapest_capable_route_within_approved_policy: true
+  silent_downgrade_for_capital_risk_validation_or_live: forbidden
+  risk_tool_rejection_overridable_for_cost: false
+  broker_gate_bypass_for_cost: false
+  fill_research_quota: forbidden
+measurement:
+  phase: calibration
+  provider_usage_telemetry:
+    repository_cli_available: false
+    actual_input_tokens: unknown_until_provider_evidence
+    actual_output_tokens: unknown_until_provider_evidence
+    billed_amount: unknown_until_provider_evidence
+    invented_or_estimated_as_actual: forbidden
+  monetary_budget:
+    status: not_set_without_measured_provider_evidence
+    minimum_measured_automation_runs_before_proposal: 5
+  allowed_proxy_metrics:
+    - cli_calls
+    - external_capability_calls
+    - unplanned_retries
+    - idea_briefs
+    - formal_candidates
+    - backtest_runs
+    - normal_email_notifications
+    - anomaly_email_notifications
+routing:
+  selector:
+    path: rules/active-model-routing-policy.yaml
+  route_must_match_active_policy: true
+  composite_automation_uses_highest_risk_role: true
+  cost_based_model_change_requires_new_policy_version_and_impact_scan: true
+  high_risk_routes_never_downgrade_for_cost:
+    - orchestrator
+    - governance_review_agent
+    - research_agent
+    - validation_agent
+    - portfolio_agent
+    - review_agent
+    - tmf_experimental_paper_pre_market
+    - tmf_night_experimental_paper_pre_session
+    - tmf_night_experimental_paper_close_and_review
+    - autonomous_nightly_research
+    - tmf_experimental_paper_post_market
+operational_hard_limits:
+  global:
+    maximum_unplanned_retries: 1
+    maximum_normal_email_notifications: 0
+  no_exposure:
+    maximum_external_capability_calls: 0
+  tmf_night_experimental_paper:
+    zero_exposure_continuous_polling: forbidden
+    entry_state_gate_runs_per_session: 1
+    close_state_gate_runs_per_session: 1
+    exposure_monitor_enabled_only_when_exposure_or_open_order: true
+    force_flat_and_risk_reduction_exempt_from_cost_block: true
+  autonomous_nightly_research:
+    maximum_idea_briefs: 15
+    maximum_formal_candidates: 2
+    quota_filling_forbidden: true
+    duplicate_hypothesis_requires_short_circuit_or_replication_label: true
+  failed_deterministic_gate:
+    additional_downstream_model_work: forbidden
+recording:
+  command: report ai-cost --observation <observation.yaml>
+  template: workspace/templates/ai-cost-observation.yaml
+  recurring_automations_must_record: true
+  observation_is_investment_decision: false
+  observation_is_risk_approval: false
+  observation_is_execution_authorization: false
+  provider_usage_unavailable_requires_all_actual_values_null: true
+  measured_provider_usage_requires_hash_bound_evidence: true
+failure_effects:
+  route_mismatch:
+    new_risk: stop_and_alert
+    research: stop_and_report
+  operational_hard_limit_breach:
+    action: stop_additional_cost_and_report
+    may_reduce_existing_risk: true
+  cost_observation_failure:
+    may_block_emergency_risk_reduction: false
+    may_create_investment_authority: false
+    action: preserve_core_run_and_record_tool_gap
+review:
+  cadence: after_each_recurring_automation_and_periodic_governance_review
+  required_questions:
+    - 是否使用了活動Model Routing Policy指定路由
+    - 是否先使用確定性CLI與狀態短路
+    - 是否出現無計畫重試、配額填充或重複研究
+    - 是否有可信Provider Usage Evidence
+    - 成本降低是否以犧牲品質、風控或證據完整性為代價

@@ -20,7 +20,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `fingerprint`只讀取Repository內目前Backtest實作及Golden Tests，以Engine為單位產生確定性行為指紋；不讀市場資料、不執行策略、不產生績效，也不改變生命週期。
 
-- 第一版支援`tx-directional-carry`與`tx-sideway-confirmed-reversion`。
+- 目前支援`tx-directional-carry`、`tx-sideway-confirmed-reversion`與`tx-day-price-shock-night-reversal`。
 - 每個Engine明確列出會影響其資料處理、Regime、狀態轉移、成本、損益、到期安全及Signal的實作元件。
 - 每個Engine明確列出相關Golden Test方法；Fingerprint包含各元件及相關測試的獨立SHA-256。
 - 最終`fingerprint`只由Schema、Engine ID、行為版本、Engine契約、相關實作元件及相關Golden Tests的正規化內容計算。
@@ -40,8 +40,9 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-directional-carry`：以相鄰月份期限結構決定明確近月單一期貨方向的持有策略。
 - `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
+- `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 
-`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday` 與 `tx-prior-day-price-shock-intraday-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出下一個完整日盤期間的 `long`／`short`／`flat` 原始訊號，不計算或讀取下一期報酬，不做 Portfolio 決策，也不產生委託。
+`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`與`tx-day-price-shock-night-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 

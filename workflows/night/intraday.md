@@ -1,0 +1,28 @@
+# TMF夜盤盤中 Workflow
+
+## 15:00 Entry State Gate
+
+1. 驗證14:15盤前Run、Regime、Signal、Portfolio決策及夜盤Context。
+2. 以Market CLI取得15:00後明確TMF契約的新鮮唯讀Quote；Quote必須在夜盤時段且不超過15秒。
+3. 以日盤Context最新收盤零部位Snapshot與夜盤Context當前Snapshot執行`broker paper-aggregate-snapshots`。日盤未歸零、交易日不一致或共用帳戶總口數不符即停止。
+4. Signal為現金時只記錄`no_exposure`並短路，不呼叫外部行情輪詢。
+5. Signal非現金時，Portfolio Agent以最新Quote決定明確LMT、保護停損及不超過4,000元的預定損失；依序執行`portfolio record`、`risk evaluate`、`risk authorize-execution`、`broker execution-submit --dry-run`及正式本地Paper submit。
+6. 使用`paper-settle`處理限價觸及。未觸及即維持submitted，不得改MKT追價。
+7. 只有存在submitted委託或非零部位時，才啟用五分鐘曝險Monitor；全部為零時立即暫停。
+
+## 有曝險時每五分鐘
+
+1. 取得新鮮夜盤Quote；凌晨00:00至05:00必須映射回前一交易日。
+2. 依序執行`paper-settle`、`paper-monitor-stops`、`paper-snapshot`、`paper-aggregate-snapshots`與`risk monitor`。
+3. Risk拒絕時只允許`paper-risk-exit`降低部位，不得新增或反轉。
+4. 每次確認事件鏈、委託、部位、保護停損與共用帳戶口數一致。
+5. 連續曝險歸零後立即暫停Monitor；正常輪詢不寄Email。
+
+## 04:55至05:00強制歸零
+
+1. 取得新鮮明確契約Quote。
+2. 先執行`paper-monitor-stops`，再執行`paper-close-session`，不可顛倒。
+3. 取消仍未成交的開倉委託，禁止在04:55後建立任何新風險。
+4. 產生Snapshot與Reconcile；任何非零部位或狀態不明立即建立異常Outbox。
+
+成本Observation失敗不得阻止停損、Risk Exit、取消或強制歸零。

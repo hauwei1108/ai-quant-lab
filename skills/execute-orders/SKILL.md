@@ -13,7 +13,10 @@ description: 讓 Execution Agent 對已通過 Risk Tool 的明確委託使用 br
 6. 只有任務 Context 明確允許、Risk Tool 已核准且 Authorization 未過期時才可執行。
 7. 使用 `execution-status` 追蹤狀態；需要取消時先 dry-run，再使用 `execution-cancel`。
 8. 完成後執行 `execution-reconcile`；正式帳務另使用 `broker reconcile`。
-9. 日內 Paper 在完整日盤證據可用後，必須依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
+9. 日內 Paper 依Context授權的Session執行：
+   - 日盤在完整日盤證據可用後，依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor`與`execution-reconcile`。
+   - 夜盤以新鮮、時段正確且明確契約的唯讀Quote結算與監控；04:55起先執行`paper-monitor-stops`，再執行`paper-close-session`。05:00後用完整夜盤Summary建立`paper-snapshot`並確認零部位。
+   - 共用日夜盤帳戶使用`paper-aggregate-snapshots`把兩個Task的已驗證Snapshot交給Risk；非目前Context仍有部位時命令必須拒絕。
 10. 正常執行不寄Email。異常必須先以Report CLI建立去識別Outbox；只有活動Context標記Gmail為`connected_and_verified`、Outbox為`pending_connector_delivery`且尚無同Alert回執時才可寄給本人，成功後立即執行`report alert-receipt`。Connector失敗時只保留Codex與Outbox，不得聲稱Email已送達。
 11. 將結果交給 Review Agent。
 

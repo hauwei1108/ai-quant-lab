@@ -19,6 +19,8 @@ market margin --product TMF --context <task-context.yaml> --output <workspace/da
 market news --market taiwan-futures
 ```
 
+`market summary`只會回傳已完整收盤的Session。日盤交易日於台北時間當日13:45後完整；夜盤資料的`date`是夜盤起始交易日，必須等到次日05:00後才完整。若資料源已出現尚未收完的當期夜盤，`--session night`會自動退回上一個完整夜盤，並以`source_latest_date`、`latest_incomplete_session_skipped`、`session_completed_at`揭露；`--session all`若最新交易日含未完成Session則拒絕，避免把部分K棒當作完整證據。
+
 所有資料輸出必須包含來源、截止時間、日夜盤、契約月份及品質警告。
 
 本地資料保存於：

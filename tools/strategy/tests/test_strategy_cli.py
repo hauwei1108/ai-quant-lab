@@ -249,6 +249,17 @@ class CandidateSchemaTests(unittest.TestCase):
             STRATEGY.validate(value)
         self.assertEqual(error.exception.error_code, "parameter_constraints_incomplete")
 
+    def test_schema_v4_accepts_price_shock_night_engine_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-day-price-shock-night-reversal"
+        value["parameter_constraints"] = sorted(
+            STRATEGY.PRICE_SHOCK_NIGHT_CONSTRAINTS
+        )
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
     def test_record_validation_updates_lifecycle_through_tool(self):
         original_library = STRATEGY.LIBRARY
         original_state = STRATEGY.STATE_ROOT

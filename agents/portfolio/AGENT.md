@@ -14,6 +14,7 @@
 - Market Agent handoff
 - Strategy Library 與驗證證據
 - Broker 唯讀帳戶與部位快照
+- 日盤與夜盤共用Paper帳戶時，由Broker CLI產生且涵蓋所有Context的彙總Snapshot
 - 決策前建立的 Memory Recall；只供歷史適配與異常比較，不授予策略或交易資格
 
 ## 交接
@@ -34,3 +35,5 @@
 - 不得直接呼叫交易型 Broker 命令。
 - 不得覆寫 Risk Tool。
 - `portfolio record` 成功只代表提案格式與證據有效，不代表 Risk 核准。
+- 夜盤建立新風險前，日盤Context必須已歸零，且Risk使用的Snapshot必須合併日盤與夜盤當日損益、口數及高水位；缺一即持有現金。
+- 第一階段夜盤不得把部位帶過05:00或週末，Portfolio Agent不得用主觀判斷放寬。

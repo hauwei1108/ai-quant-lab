@@ -1,0 +1,28 @@
+run_id: tmf-night-exposure-monitor-pause-recovered-20260727
+workflow:
+  - workflows/night/intraday.md
+  - workflows/governance/decision-impact-scan.md
+task_id: experimental-paper-tmf-night
+cycle_date: 2026-07-27
+completed_at: 2026-07-27T22:55:00+08:00
+status: recovered
+mode: paper
+product: TMF
+supersedes:
+  path: workspace/runs/2026-07-27-tmf-night-experimental-paper-exposure-monitor-224802.yaml
+  sha256: 41d94829e0a707a69a926c3cba3c23414657b4f2e7f54a4c5d5a92a7602d635c
+outcome:
+  submitted_orders: 0
+  open_positions: 0
+  external_market_calls: 0
+  broker_calls: 0
+  automation_id: ai-quant-lab-tmf-experimental-paper-3
+  automation_status: PAUSED
+  automation_config_sha256: 1ed62177306b42a32653759a5b72d4963b6b34308623c1ed3a7ed237de51a9ef
+  new_risk_created: false
+  live_accessed: false
+notification:
+  alert_created: true
+  gmail_connector_receipt_recorded: true
+next_step: 只有15:00進場閘門建立submitted委託或開放Paper部位時，才可重新啟用夜盤曝險監控。
+

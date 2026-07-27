@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -484,6 +484,89 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(indicator_envelope["data"]["observation_count"], 28)
             finally:
                 market_cli.DATA_ROOT = original_root
+
+    def test_night_summary_skips_current_incomplete_session(self) -> None:
+        rows = [
+            {
+                "date": trading_day,
+                "futures_id": "TMF",
+                "contract_date": "202608",
+                "open": 43000,
+                "max": 43100,
+                "min": 42900,
+                "close": 43050,
+                "volume": 100,
+                "settlement_price": 43050,
+                "open_interest": 10,
+                "trading_session": "after_market",
+            }
+            for trading_day in ("2026-07-24", "2026-07-27")
+        ]
+        with (
+            patch.object(market_cli, "load_rows", return_value=(rows, [])),
+            patch.object(
+                market_cli,
+                "current_time",
+                return_value=datetime(
+                    2026,
+                    7,
+                    27,
+                    22,
+                    0,
+                    tzinfo=market_cli.TAIPEI,
+                ),
+            ),
+        ):
+            envelope, exit_code = market_cli.command_summary(
+                SimpleNamespace(context=None, product="TMF", session="night")
+            )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["date"], "2026-07-24")
+        self.assertEqual(envelope["data"]["source_latest_date"], "2026-07-27")
+        self.assertTrue(envelope["data"]["latest_incomplete_session_skipped"])
+        self.assertTrue(envelope["data"]["session_complete"])
+        self.assertEqual(
+            envelope["data"]["session_completed_at"],
+            "2026-07-25T05:00:00+08:00",
+        )
+
+    def test_night_summary_accepts_session_after_next_day_close(self) -> None:
+        rows = [
+            {
+                "date": "2026-07-27",
+                "futures_id": "TMF",
+                "contract_date": "202608",
+                "open": 43000,
+                "max": 43100,
+                "min": 42900,
+                "close": 43050,
+                "volume": 100,
+                "settlement_price": 43050,
+                "open_interest": 10,
+                "trading_session": "after_market",
+            }
+        ]
+        with (
+            patch.object(market_cli, "load_rows", return_value=(rows, [])),
+            patch.object(
+                market_cli,
+                "current_time",
+                return_value=datetime(
+                    2026,
+                    7,
+                    28,
+                    5,
+                    1,
+                    tzinfo=market_cli.TAIPEI,
+                ),
+            ),
+        ):
+            envelope, exit_code = market_cli.command_summary(
+                SimpleNamespace(context=None, product="TMF", session="night")
+            )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["date"], "2026-07-27")
+        self.assertFalse(envelope["data"]["latest_incomplete_session_skipped"])
 
     def test_realtime_quote_is_fresh_read_only_and_contract_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

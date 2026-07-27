@@ -1,0 +1,25 @@
+cycle_id: research-20260727-tmf-night-session
+created_at: 2026-07-27T22:35:00+08:00
+owner: Research Agent
+knowledge_cutoff: 2026-07-27T22:35:00+08:00
+objective: 為TMF夜盤建立第一個可否證、可由既有資料與正式CLI驗證的策略
+ideas:
+  - rank: 1
+    id: day-shock-night-reversal
+    hypothesis_fingerprint: 7dc55864c6f066443c8b1b81f2f703a97ea2c635642b0e212af59abfe3177078
+    mechanism: 日盤極端價格衝擊混合強迫平倉與短期流動性需求，夜盤重新定價時可能部分反轉
+    selected: true
+    reason: 訊號於13:45完整、15:00後才執行，資料界線明確；TMF日夜盤均有明確契約OHLC，且能在05:00前歸零
+  - rank: 2
+    id: night-trend-continuation
+    mechanism: 日盤方向可能延續至夜盤
+    selected: false
+    reason: 與既有價格衝擊家族相比差異不足，且在未先驗證反轉與延續競爭假設前容易增加同資料試驗數
+formal_candidates_selected: 1
+maximum_formal_candidates: 2
+selection_completed_before_new_engine_backtest: true
+data_reuse_disclosure: 團隊已看過同商品日盤價格衝擊與其他策略歷史結果；截至2026-07-24的TMF資料只能作探索與Paper Qualification證據，不宣稱獨立OOS
+decision_impact_scan:
+  path: workspace/decision-impact-scans/tmf-night-session-track-20260727-initial.yaml
+  status: in_progress
+

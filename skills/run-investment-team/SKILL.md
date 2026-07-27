@@ -26,6 +26,9 @@ description: 操作 AI Quant Lab 的 AI 投資團隊，依規則、角色、專�
    - 盤前：`workflows/daily/pre-market.md`
    - 盤中：`workflows/daily/intraday.md`
    - 盤後：`workflows/daily/post-market.md`
+   - 夜盤盤前：`workflows/night/pre-session.md`
+   - 夜盤盤中：`workflows/night/intraday.md`
+   - 夜盤收盤與檢討：`workflows/night/post-session.md`
    - 策略研究：`workflows/research/strategy-pipeline.md`
    - 組織記憶：`workflows/memory/daily-memory-cycle.md`
 7. 讀取該 Workflow 涉及的 Agent 與專屬 Skill。
@@ -62,6 +65,7 @@ Decision 未完成影響掃描時只能是 `approved_pending_propagation`，不�
 - 指令可能揭露或使用已暴露的憑證。
 - 決策影響掃描尚未完成、第二次掃描仍有未處理項目，或受影響雜湊／Automation／測試尚未同步。
 - 高風險角色的指定模型不可用或Automation模型與活動Model Routing Policy不一致。
+- 夜盤Context、日盤Context、研究Context或Shadow Context混用，或夜盤部位可能跨過05:00。
 
 ## 對基金經理人的回報
 

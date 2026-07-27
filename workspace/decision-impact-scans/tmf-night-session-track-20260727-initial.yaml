@@ -1,0 +1,53 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-session-track-20260727
+scanned_at: 2026-07-27T22:15:00+08:00
+owner: Governance Review Agent
+trigger: 使用者明確批准新增夜盤作業線
+decision_summary: 保留既有TMF日盤雙策略Experimental Paper，新增獨立夜盤15:00至次日05:00的研究、回測、風控、Paper、監控、Review與Automation；第一階段每個夜盤結束前強制歸零，不開放跨夜盤或週末持倉。
+risk_or_authority_change: true
+surfaces:
+  rules: update_night_session_operating_boundaries
+  mandate_and_policies: add_night_paper_policy_without_changing_absolute_limits
+  contexts_and_selectors: add_explicit_night_context_without_replacing_active_day_context
+  agents: update_execution_and_operating_session_awareness
+  skills: update_market_execution_and_portfolio_session_steps
+  workflows: add_night_pre_session_intraday_post_session_and_paper_flow
+  strategies_and_lifecycle: research_and_validate_one_night_session_candidate_before_activation
+  cli_tools_and_registry: update_market_backtest_strategy_risk_broker_and_registry
+  templates_artifacts_and_reports: add_candidate_configs_qualification_decisions_handoffs_runs_and_reports
+  automations_hashes_and_schedules: add_independent_night_automations_after_all_tool_gates_pass
+  tests_audit_notifications_and_live_gates: add_regression_tests_full_audit_and_keep_live_disabled
+updates_required:
+  - Market CLI必須分辨夜盤交易日與曆日，並拒絕把尚未到次日05:00的夜盤Summary標成完整證據
+  - 先定義夜盤Backtest與Signal CLI契約，再新增只使用已完成日盤訊號、夜盤開盤進場、夜盤收盤歸零的Engine
+  - Strategy CLI必須驗證夜盤Candidate的事前規則、有限參數空間與零跨Session曝險
+  - Risk Stress必須支援夜盤明確契約OHLC、午夜持有與05:00歸零語意
+  - Broker Paper CLI必須依Context授權的session驗證Market Evidence，並提供通用paper-close-session命令
+  - 新增夜盤Paper Policy、Execution Profile與獨立Context，日盤Context與Selector保持不變
+  - 首個夜盤策略必須完成事前Candidate、回測、Validation、成本、Risk Stress、Signal Runtime與Paper Qualification；未通過則停在Shadow或Research
+  - 只有全部Gate通過後才建立15:00至05:00的獨立Automation，零曝險時不得持續輪詢行情
+  - 更新相關Agent、Skill、Workflow、Tool Registry、Model Routing與AI Cost治理
+  - 建立Decision、Handoff、Run、Report、Memory與Checkpoint，完成第二次影響掃描
+  - 執行相關單元測試、全Repository Audit、commit與push並確認遠端SHA一致
+no_update_rationale: 不提高20萬元帳戶的任何絕對風險上限、不開放Live、不改變Broker唯一出口與Risk拒絕不可覆寫原則；第一階段夜盤不得把部位帶過05:00，也不得持有至週末。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - Market Summary目前未驗證當期夜盤是否已於次日05:00完整結束
+  - Backtest與Strategy Signal目前沒有夜盤Engine
+  - Broker Paper完整行情與強制平倉流程目前寫死為day與position
+  - 現有TMF Paper Policy與Context只批准日盤
+verification:
+  tests:
+    - 待新增Market夜盤完整性與交易日映射測試
+    - 待新增Backtest與Signal夜盤無未來資訊測試
+    - 待新增Strategy Candidate契約測試
+    - 待新增Risk夜盤壓力測試
+    - 待新增Broker夜盤Paper結算、停損、強制歸零與對帳測試
+    - 待執行全部相關Tool測試與Repository Audit
+  audit: pending
+  hashes_recalculated: []
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 11
+impact_scan_status: in_progress

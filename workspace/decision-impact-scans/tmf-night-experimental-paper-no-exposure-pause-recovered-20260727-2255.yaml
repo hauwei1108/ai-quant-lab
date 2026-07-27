@@ -1,0 +1,61 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-experimental-paper-no-exposure-pause-20260727-2248
+scanned_at: 2026-07-27T22:55:00+08:00
+owner: Governance Review Agent
+trigger: Codex Automation管理能力恢復後完成零曝險暫停
+decision_summary: 夜盤TMF Experimental Paper無submitted委託且無開放部位；曝險監控已持久化為PAUSED，不再進行零曝險五分鐘輪詢。
+risk_or_authority_change: false
+supersedes:
+  path: workspace/decision-impact-scans/tmf-night-experimental-paper-no-exposure-pause-20260727-2248.yaml
+  sha256: d0bdb7dc345f7e376b7740de4be0d7bfcf0ccb9cfa7f4cd1fc9401dafb9759f9
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_night_context_unchanged
+  agents: checked_no_change
+  skills: checked_no_change
+  workflows: checked_zero_exposure_pause_completed
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_registry_automation_hash_updated
+  templates_artifacts_and_reports: checked_incident_run_handoff_outbox_receipt_and_recovery_run_preserved
+  automations_hashes_and_schedules: checked_ai_quant_lab_tmf_experimental_paper_3_paused_and_hash_recalculated
+  tests_audit_notifications_and_live_gates: checked_no_trade_effect_email_receipt_preserved_live_disabled
+updates_required: []
+no_update_rationale: 此處置只停止無曝險輪詢，不改變策略、商品、風險上限、Context、Policy、Broker權限或Live狀態。
+immutable_artifacts_to_supersede:
+  - path: workspace/decision-impact-scans/tmf-night-experimental-paper-no-exposure-pause-20260727-2248.yaml
+    disposition: preserved_blocked_history
+tool_gaps: []
+verification:
+  automation:
+    id: ai-quant-lab-tmf-experimental-paper-3
+    persisted_status: PAUSED
+    config_sha256: 1ed62177306b42a32653759a5b72d4963b6b34308623c1ed3a7ed237de51a9ef
+  exposure:
+    submitted_orders: 0
+    open_positions: 0
+    market_quote_called: false
+    broker_called: false
+    live_accessed: false
+  notification:
+    incident:
+      path: workspace/incidents/tmf-night-experimental-paper-automation-pause-failed-20260727-2248.yaml
+      sha256: 68eea7ddc3c6aaf49263b7bb24a0b1a27f4de2c439f8737eacd51bb1fb9837b4
+    outbox:
+      path: workspace/notifications/outbox/alert-ed15ca6fd1619837e17a.json
+      sha256: 1040be41e4c35c20b1bf2f4936900fd1afbf4d39d0f6edfb7e60d5512ad8b183
+    receipt:
+      path: workspace/notifications/receipts/alert-ed15ca6fd1619837e17a.json
+      sha256: a45280003ac7a63ef10328ab9325007eecf333d2cc33479e1b4ba2102fcb80c2
+  tests: inherited_full_suite_233_passed
+  audit: required_after_recovery_artifacts
+  hashes_recalculated:
+    - ai-quant-lab-tmf-experimental-paper-3
+    - tools/REGISTRY.yaml
+rescan:
+  completed_at: 2026-07-27T22:55:00+08:00
+  newly_discovered_items:
+    - Automation建立後立即試跑且自我暫停工具逾時；已由治理流程重試一次並確認持久化PAUSED
+  unresolved_items: 0
+impact_scan_status: completed
+

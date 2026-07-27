@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -134,6 +134,24 @@ class HtmlTableParser(HTMLParser):
 
 def now_iso() -> str:
     return datetime.now(TAIPEI).isoformat()
+
+
+def current_time() -> datetime:
+    """提供可測試的台北現在時間；投資判斷不得覆寫此時鐘。"""
+    return datetime.now(TAIPEI)
+
+
+def session_completed_at(trading_date: str, session: str) -> datetime:
+    """回傳FinMind交易日所代表Session的完整收盤時間。"""
+    try:
+        day = date.fromisoformat(trading_date)
+    except ValueError as exc:
+        raise CliError(4, "market_date_invalid", "市場資料日期格式無效") from exc
+    if session == "day":
+        return datetime.combine(day, time(13, 45), tzinfo=TAIPEI)
+    if session == "night":
+        return datetime.combine(day + timedelta(days=1), time(5, 0), tzinfo=TAIPEI)
+    raise CliError(2, "session_invalid", "無法判定交易時段完整性")
 
 
 def make_envelope(
@@ -879,7 +897,52 @@ def command_summary(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if not rows:
         raise CliError(4, "data_unavailable", "指定交易時段沒有資料")
 
-    latest_date = max(str(row.get("date")) for row in rows)
+    source_latest_date = max(str(row.get("date")) for row in rows)
+    now_value = current_time()
+    requested_session = args.session
+    if requested_session in ("day", "night"):
+        complete_dates = sorted(
+            {
+                str(row.get("date"))
+                for row in rows
+                if session_completed_at(str(row.get("date")), requested_session)
+                <= now_value
+            }
+        )
+        if not complete_dates:
+            raise CliError(
+                4,
+                "complete_session_unavailable",
+                "指定交易時段尚無已完整收盤的資料",
+                {
+                    "requested_session": requested_session,
+                    "source_latest_date": source_latest_date,
+                },
+            )
+        latest_date = complete_dates[-1]
+        completed_at = session_completed_at(latest_date, requested_session)
+    else:
+        latest_date = source_latest_date
+        latest_source_sessions = {
+            str(row.get("trading_session"))
+            for row in rows
+            if str(row.get("date")) == latest_date
+        }
+        completion_session = (
+            "night" if "after_market" in latest_source_sessions else "day"
+        )
+        completed_at = session_completed_at(latest_date, completion_session)
+        if completed_at > now_value:
+            raise CliError(
+                4,
+                "complete_session_unavailable",
+                "最新交易日仍含尚未完整收盤的時段；請明確指定day或night",
+                {
+                    "requested_session": requested_session,
+                    "source_latest_date": source_latest_date,
+                    "incomplete_session": completion_session,
+                },
+            )
     latest_rows = [row for row in rows if str(row.get("date")) == latest_date]
     front_contract = choose_front_contract(latest_rows)
     front_rows = [
@@ -903,6 +966,11 @@ def command_summary(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "product": product,
             "date": latest_date,
             "requested_session": args.session,
+            "source_latest_date": source_latest_date,
+            "latest_incomplete_session_skipped": latest_date != source_latest_date,
+            "session_complete": True,
+            "session_completed_at": completed_at.isoformat(),
+            "timezone": "Asia/Taipei",
             "front_contract": front_contract,
             "front_contract_selection": "指定日期各契約成交量最大者",
             "sessions": session_rows,

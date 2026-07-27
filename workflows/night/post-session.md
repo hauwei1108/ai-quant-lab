@@ -1,0 +1,26 @@
+# TMF夜盤收盤與檢討 Workflow
+
+## 時間與目標
+
+次曆日05:05起驗證前一交易日夜盤已完整、帳務歸零且證據可重現，再分別檢討策略、執行、風控與流程。
+
+## 步驟
+
+1. Market CLI只接受`requested_session: night`、`session_complete: true`且交易日映射正確的夜盤Summary。
+2. 依序完成`paper-settle`、`paper-monitor-stops`、`paper-close-session`冪等重播、`paper-snapshot`與`execution-reconcile`。
+3. 以同交易日的日盤最終Snapshot與夜盤最終Snapshot建立`paper-aggregate-snapshots`；確認共用帳戶口數為零、當日損益與高水位可驗證。
+4. 執行`risk monitor`。非零部位、事件鏈損壞、交易日錯置、日夜盤損益未合併或Risk拒絕均為重大異常。
+5. Review Agent分開評估：
+   - 日盤衝擊訊號是否符合凍結條件；
+   - 多方與空方的前瞻樣本，不以單日結果改規則；
+   - LMT未成交、成交延遲、滑價與停損；
+   - 04:55強制歸零與05:00後零曝險；
+   - 共用帳戶日損、回撤與保證金；
+   - Agent、CLI、Automation與通知是否遵循流程。
+6. Validation與Portfolio Agent更新該夜盤策略的Live Evidence Sufficiency；歷史仍是探索資料，Paper筆數不足不是固定等待期，但證據不足不得建議Live。
+7. 完成Decision Impact Scan、Memory Index/Audit、Report Daily/Audit與AI Cost Observation。
+8. 全部submitted與部位歸零且對帳完成後，曝險Monitor維持暫停。正常結果不寄Email，異常才走Outbox與Gmail回執。
+
+## 權限
+
+本Workflow只操作本地Paper，不登入正式交易帳務、不送正式委託、不開放跨05:00或週末持倉，也不批准第一次Live。

@@ -1,0 +1,82 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-session-track-20260727
+scanned_at: 2026-07-27T22:52:00+08:00
+owner: Governance Review Agent
+trigger: 夜盤能力完成同步後的第二次固定點影響掃描
+decision_summary: 保留既有TMF日盤雙策略Experimental Paper，新增獨立夜盤15:00至次日05:00的Agent作業線；第一階段每個夜盤結束前強制歸零，不開放跨Session或週末持倉。
+risk_or_authority_change: true
+supersedes:
+  path: workspace/decision-impact-scans/tmf-night-session-track-20260727-initial.yaml
+  sha256: 007bece6faeaef468ffe3fb8edf8eeaaae35cf1008877f99fdebb972fecf843d
+surfaces:
+  rules: checked_and_versioned_night_paper_execution_model_and_cost_policies
+  mandate_and_policies: checked_absolute_account_limits_unchanged
+  contexts_and_selectors: checked_independent_night_context_added_day_context_and_selector_unchanged
+  agents: checked_market_portfolio_execution_review_session_awareness_updated
+  skills: checked_market_portfolio_execution_and_team_sop_updated
+  workflows: checked_night_pre_session_intraday_post_session_added
+  strategies_and_lifecycle: checked_night_strategy_qualified_experimental_paper_only
+  cli_tools_and_registry: checked_market_backtest_strategy_risk_broker_report_and_registry_updated
+  templates_artifacts_and_reports: checked_candidate_configs_qualification_handoff_run_report_and_memory_created
+  automations_hashes_and_schedules: checked_five_night_automations_and_seven_existing_policy_references
+  tests_audit_notifications_and_live_gates: checked_233_tests_audit_email_path_and_live_disabled
+updates_required: []
+completed_updates:
+  - Market CLI以夜盤開始日作交易日，次曆日05:00前不把當期夜盤標成完整
+  - Backtest與Signal新增tx-day-price-shock-night-reversal 1.19.1及23項實作指紋元件與5項Golden Tests
+  - Strategy CLI驗證有限參數空間、單一夜盤與零Post-Session曝險，策略狀態僅為experimental_paper
+  - Risk Stress支援夜盤午夜持有與05:00歸零語意，20萬元帳戶壓力閘門通過
+  - Broker Paper支援夜盤行情閘門、午夜交易日映射、paper-close-session與日夜共享帳戶Snapshot
+  - 新增夜盤Paper Policy、Execution Profile、Context與Protocol，日盤活動Context及Selector未被取代
+  - 建立14:15盤前、15:00進場閘門、狀態驅動曝險監控、04:55強制歸零、05:10結算Review排程
+  - Model Routing及AI Cost Policy已版本化；零曝險不登入行情，風險降低動作不受成本觀測失敗阻擋
+  - Report Audit 1.10.1可驗證Policy切版前產生的不可變AI Cost Report，不再把合法歷史Selector雜湊誤判為目前失敗
+  - Decision、Handoff、Run、Readiness Report及Memory Index已建立
+no_update_rationale: 日盤雙策略流程、20萬元帳戶絕對風險上限、Broker唯一出口、Risk拒絕不可覆寫、Live關閉與實際入金批准邊界均不改變；夜盤只增加獨立Experimental Paper能力。
+immutable_artifacts_to_supersede:
+  - path: workspace/decision-impact-scans/tmf-night-session-track-20260727-initial.yaml
+    disposition: preserved_and_superseded_by_this_final_scan
+tool_gaps: []
+verification:
+  tests:
+    market: 21
+    backtest: 69
+    strategy: 21
+    portfolio: 8
+    risk: 26
+    broker: 49
+    memory: 6
+    report: 33
+    total: 233
+    result: passed
+  audit:
+    status: passed
+    checks: 1315
+    new_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-27/audit-6e3aeae2d72f.json
+    sha256: 352ae05fb58c9a6a67d0811f5e2a59110cc2eb5a33ed2c2b3719a3d562d93838
+  memory:
+    index: workspace/memory/indexes/2026-07-27/memory-index-fa06beb68e8be3b3a32d.json
+    sha256: 1be347fec0ebdc2d81118c1befff857d9bd05a33f3d1e7a51cb50e34a186c2c1
+    audit_checks: 6
+    audit_failures: 0
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-night-1.0.0.yaml
+    - workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v1.yaml
+    - strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml
+    - strategies/state/tmf-day-price-shock-night-reversal/0.1.0.json
+    - workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0.yaml
+    - rules/paper-broker-policy-tmf-1.2.0.yaml
+    - rules/execution-profiles/tmf-night-direct-1.0.0.yaml
+    - rules/model-routing-policy-1.3.0.yaml
+    - rules/ai-cost-policy-1.1.0.yaml
+    - all_12_automation_configs
+rescan:
+  completed_at: 2026-07-27T22:52:00+08:00
+  newly_discovered_items:
+    - 日盤與夜盤共用20萬元帳戶，已新增跨Context合併Snapshot且要求非當前Context必須為flat
+    - 活動Policy Selector切版會使歷史AI Cost Report的Selector雜湊改變，已以報告時間與版本化Policy雜湊修復Audit語意
+  unresolved_items: 0
+impact_scan_status: completed
+

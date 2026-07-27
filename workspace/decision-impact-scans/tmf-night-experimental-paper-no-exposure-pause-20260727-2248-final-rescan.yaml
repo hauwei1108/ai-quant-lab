@@ -1,0 +1,40 @@
+impact_scan_schema_version: 1
+decision_id: tmf-night-experimental-paper-no-exposure-pause-20260727-2248
+scan_type: final_rescan
+scanned_at: 2026-07-27T22:53:51+08:00
+owner: Market、Risk、Execution Agent 團隊
+trigger: 例行投資決定固定點重掃
+decision_summary: 維持指定夜盤 TMF Experimental Paper 零曝險，不建立新風險；外部輪詢已短路，Automation 已持久化為 PAUSED。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_explicit_night_context_only
+  agents: checked_no_role_or_authority_change
+  skills: checked_no_change
+  workflows: checked_zero_exposure_short_circuit_applied
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_no_investment_cli_or_external_market_call
+  templates_artifacts_and_reports: alert_outbox_receipt_cost_report_and_audit_recorded
+  automations_hashes_and_schedules: pause_state_persisted
+  tests_audit_notifications_and_live_gates: audit_passed_alert_receipt_saved_live_unchanged
+updates_required: []
+no_update_rationale: 本輪不改變投資決定、策略、契約、限額、Broker、Risk 或 Live 權限；零曝險監控已確認持久化為 PAUSED。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+    path: reports/audit/2026-07-27/audit-11e556b6e3a9.json
+    sha256: 8000932f8b913c270b09b4360a994aceced9cd18504c2aafdf6a346565413d4f
+    result: passed
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-night-1.0.0.yaml
+    - workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v1.yaml
+    - rules/model-routing-policy-1.3.0.yaml
+    - rules/ai-cost-policy-1.1.0.yaml
+rescan:
+  completed_at: 2026-07-27T22:53:51+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

@@ -14,7 +14,7 @@ import re
 import sys
 import uuid
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from enum import Enum
 from pathlib import Path
 from typing import Any, Iterator
@@ -55,7 +55,9 @@ AUTHORIZED_EXECUTION_COMMANDS = (
     "paper-monitor-stops",
     "paper-risk-exit",
     "paper-close-eod",
+    "paper-close-session",
     "paper-snapshot",
+    "paper-aggregate-snapshots",
 )
 DISABLED_TRADING_COMMANDS = (
     "buy",
@@ -197,11 +199,39 @@ def validate_context(context: str | None, *, required: bool) -> tuple[dict[str, 
     return context_data, [{"type": "task_context", "path": str(path)}]
 
 
-def load_paper_policy(product: str = "TX") -> tuple[dict[str, Any], Path, str]:
+def load_paper_policy(
+    product: str = "TX",
+    context_data: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], Path, str]:
     if yaml is None:
         raise CliError(3, "yaml_unavailable", "Paper Broker Policy 需要 YAML 能力")
     normalized_product = product.upper()
-    path = PAPER_POLICY_PATHS.get(normalized_product)
+    reference = (
+        context_data.get("paper_broker_policy")
+        if isinstance(context_data, dict)
+        and isinstance(context_data.get("paper_broker_policy"), dict)
+        else None
+    )
+    if reference is not None:
+        relative_path = reference.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise CliError(
+                4,
+                "paper_policy_reference_invalid",
+                "Context的Paper Policy參照無效",
+            )
+        repository_root = Path(__file__).resolve().parents[3]
+        path = (repository_root / relative_path).resolve()
+        try:
+            path.relative_to(repository_root)
+        except ValueError as exc:
+            raise CliError(
+                4,
+                "paper_policy_reference_invalid",
+                "Paper Policy必須位於Repository內",
+            ) from exc
+    else:
+        path = PAPER_POLICY_PATHS.get(normalized_product)
     if path is None:
         raise CliError(4, "paper_product_unsupported", "Paper Broker 不支援此商品")
     try:
@@ -211,10 +241,47 @@ def load_paper_policy(product: str = "TX") -> tuple[dict[str, Any], Path, str]:
         raise CliError(3, "paper_policy_unavailable", "Paper Broker Policy 無法讀取") from exc
     if not isinstance(value, dict):
         raise CliError(3, "paper_policy_invalid", "Paper Broker Policy 格式無效")
+    digest = hashlib.sha256(raw).hexdigest()
+    if reference is not None and (
+        value.get("policy_id") != reference.get("id")
+        or str(value.get("version")) != str(reference.get("version"))
+        or digest != reference.get("sha256")
+    ):
+        raise CliError(
+            4,
+            "paper_policy_reference_mismatch",
+            "Context的Paper Policy ID、版本或SHA-256不一致",
+        )
     supported = value.get("supported", {}).get("products", [])
     if normalized_product not in [str(item).upper() for item in supported]:
         raise CliError(4, "paper_policy_product_mismatch", "Paper Policy 與商品不一致")
-    return value, path, hashlib.sha256(raw).hexdigest()
+    if context_data is not None:
+        expected_session = paper_session_from_context(context_data)
+        policy_sessions = value.get("supported", {}).get("sessions", [])
+        if expected_session not in policy_sessions:
+            raise CliError(
+                5,
+                "paper_policy_session_mismatch",
+                "Paper Policy未授權Context指定的交易Session",
+            )
+    return value, path, digest
+
+
+def paper_session_from_context(context_data: dict[str, Any]) -> str:
+    sessions = context_data.get("sessions")
+    if sessions is None:
+        return "day"
+    if (
+        not isinstance(sessions, list)
+        or len(sessions) != 1
+        or sessions[0] not in {"day", "night"}
+    ):
+        raise CliError(
+            5,
+            "paper_session_not_explicit",
+            "Paper Context必須明確且只授權day或night其中一個Session",
+        )
+    return str(sessions[0])
 
 
 def secret_status() -> dict[str, str]:
@@ -2051,6 +2118,8 @@ def load_paper_market_evidence(
     *,
     allow_realtime: bool = False,
 ) -> tuple[dict[str, Any], Path, str, dict[str, float]]:
+    context_data, _ = validate_context(context, required=True)
+    expected_session = paper_session_from_context(context_data)
     workspace = workspace_path_from_context(context)
     path = path_within(
         workspace,
@@ -2090,6 +2159,44 @@ def load_paper_market_evidence(
                 "paper_realtime_quote_invalid",
                 "Paper盤中監控只接受新鮮、唯讀且契約明確的Market Quote",
             )
+        observed_at_raw = str(observation.get("observed_at", ""))
+        try:
+            observed_at = datetime.fromisoformat(observed_at_raw)
+        except ValueError as exc:
+            raise CliError(
+                4,
+                "paper_realtime_quote_invalid",
+                "Paper盤中行情時間無效",
+            ) from exc
+        if observed_at.tzinfo is None:
+            raise CliError(
+                4,
+                "paper_realtime_quote_invalid",
+                "Paper盤中行情必須包含時區",
+            )
+        observed_at = observed_at.astimezone(TAIPEI)
+        observed_time = observed_at.timetz().replace(tzinfo=None)
+        if expected_session == "day":
+            inside_session = time(8, 45) <= observed_time <= time(13, 45)
+            trading_date = observed_at.date()
+        else:
+            inside_session = (
+                observed_time >= time(15, 0)
+                or observed_time <= time(5, 0)
+            )
+            trading_date = (
+                observed_at.date() - timedelta(days=1)
+                if observed_time <= time(5, 0)
+                else observed_at.date()
+            )
+        if not inside_session:
+            raise CliError(
+                4,
+                "paper_realtime_quote_outside_session",
+                f"Paper即時行情不在Context授權的{expected_session}時段",
+            )
+        observation["paper_trading_date"] = trading_date.isoformat()
+        observation["paper_session"] = expected_session
         last = observation.get("last")
         age = observation.get("age_seconds")
         maximum_age = observation.get("maximum_age_seconds")
@@ -2137,7 +2244,8 @@ def load_paper_market_evidence(
         else ""
     )
     sessions = data.get("sessions") if isinstance(data, dict) else None
-    session = sessions.get("position") if isinstance(sessions, dict) else None
+    source_session = "position" if expected_session == "day" else "after_market"
+    session = sessions.get(source_session) if isinstance(sessions, dict) else None
     if (
         payload.get("tool") != "market"
         or payload.get("command") != "summary"
@@ -2145,7 +2253,8 @@ def load_paper_market_evidence(
         or not isinstance(data, dict)
         or expected_product not in PAPER_POLICY_PATHS
         or str(data.get("product", "")).upper() != expected_product
-        or data.get("requested_session") != "day"
+        or data.get("requested_session") != expected_session
+        or data.get("session_complete") is not True
         or not isinstance(session, dict)
     ):
         raise CliError(
@@ -2188,6 +2297,21 @@ def paper_market_identity(market: dict[str, Any]) -> tuple[str, str, str]:
     if market.get("command") == "quote":
         observation = data.get("observation")
         observation = observation if isinstance(observation, dict) else {}
+        paper_trading_date = observation.get("paper_trading_date")
+        if isinstance(paper_trading_date, str):
+            try:
+                market_date = date.fromisoformat(paper_trading_date).isoformat()
+            except ValueError as exc:
+                raise CliError(
+                    4,
+                    "paper_realtime_quote_invalid",
+                    "Paper盤中行情交易日無效",
+                ) from exc
+            return (
+                str(observation.get("product", "")).upper(),
+                market_date,
+                str(observation.get("delivery_month", "")),
+            )
         observed_at = str(observation.get("observed_at", ""))
         try:
             market_date = datetime.fromisoformat(observed_at).date().isoformat()
@@ -2226,6 +2350,7 @@ def command_paper_settle(args: argparse.Namespace) -> tuple[dict[str, Any], int]
         "blocked",
         "protective_stop_filled",
         "end_of_day_flattened",
+        "end_of_session_flattened",
         "risk_exit_filled",
     }
     current_state = events[-1].get("state")
@@ -2258,7 +2383,8 @@ def command_paper_settle(args: argparse.Namespace) -> tuple[dict[str, Any], int]
         allow_realtime=True,
     )
     policy, policy_path, policy_hash = load_paper_policy(
-        str(order.get("product", ""))
+        str(order.get("product", "")),
+        context_data,
     )
     _, market_date, _ = paper_market_identity(market)
     realtime_quote = market.get("command") == "quote"
@@ -2410,7 +2536,7 @@ def command_paper_monitor_stops(args: argparse.Namespace) -> tuple[dict[str, Any
         allow_realtime=True,
     )
     product, market_date, _ = paper_market_identity(market)
-    policy, policy_path, policy_hash = load_paper_policy(product)
+    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
     execution_root = workspace_path_from_context(args.context) / "broker" / "executions"
     inspected = 0
     triggered: list[dict[str, Any]] = []
@@ -2622,7 +2748,7 @@ def command_paper_risk_exit(args: argparse.Namespace) -> tuple[dict[str, Any], i
         allow_realtime=True,
     )
     product, market_date, _ = paper_market_identity(market)
-    policy, policy_path, policy_hash = load_paper_policy(product)
+    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
     execution_root = workspace / "broker" / "executions"
     inspected = 0
     already_flat = 0
@@ -2646,6 +2772,7 @@ def command_paper_risk_exit(args: argparse.Namespace) -> tuple[dict[str, Any], i
             if current_state in {
                 "protective_stop_filled",
                 "end_of_day_flattened",
+                "end_of_session_flattened",
                 "risk_exit_filled",
             }:
                 already_flat += 1
@@ -2759,19 +2886,32 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
         if isinstance(context_data.get("strategy"), dict)
         else {}
     )
-    if strategy.get("end_of_day_flat_required") is not True:
+    session = paper_session_from_context(context_data)
+    close_command = getattr(args, "command_label", "paper-close-eod")
+    flat_required = (
+        strategy.get("end_of_day_flat_required") is True
+        if session == "day"
+        else strategy.get("end_of_session_flat_required") is True
+    )
+    if not flat_required:
         raise CliError(
             5,
             "paper_end_of_day_flat_not_authorized",
             "Paper Context 未明定日盤收盤後強制歸零",
         )
+    if session == "night" and close_command != "paper-close-session":
+        raise CliError(
+            5,
+            "paper_night_close_command_required",
+            "夜盤必須使用paper-close-session，不得以paper-close-eod冒充",
+        )
     market, market_path, market_hash, prices = load_paper_market_evidence(
         args.context,
         args.market_evidence,
+        allow_realtime=True,
     )
-    product = str(market["data"].get("product", "")).upper()
-    policy, policy_path, policy_hash = load_paper_policy(product)
-    market_date = str(market["data"].get("date", ""))
+    product, market_date, _ = paper_market_identity(market)
+    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
     execution_root = workspace_path_from_context(args.context) / "broker" / "executions"
     inspected = 0
     already_flat = 0
@@ -2792,7 +2932,11 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
             ):
                 continue
             current_state = events[-1].get("state")
-            if current_state in {"protective_stop_filled", "end_of_day_flattened"}:
+            if current_state in {
+                "protective_stop_filled",
+                "end_of_day_flattened",
+                "end_of_session_flattened",
+            }:
                 already_flat += 1
                 continue
             if current_state != "filled":
@@ -2802,6 +2946,7 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
                 args.context,
                 args.market_evidence,
                 order,
+                allow_realtime=True,
             )
             fill_status = events[-1].get("broker_status")
             if (
@@ -2841,7 +2986,11 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
                 "market_date": market_date,
                 "market_evidence_path": str(market_path),
                 "market_evidence_sha256": market_hash,
-                "reason": "mandatory_end_of_day_flat_at_session_close",
+                "reason": (
+                    "mandatory_night_session_flat_at_0500"
+                    if session == "night"
+                    else "mandatory_end_of_day_flat_at_session_close"
+                ),
                 "deal_quantity": order.get("quantity"),
                 "fill_price": prices["close"],
                 "close_action": "Sell" if action == "Buy" else "Buy",
@@ -2859,8 +3008,16 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
                     request_hash,
                     events,
                     hashes,
-                    event_type="paper-end-of-day-flat-filled",
-                    state="end_of_day_flattened",
+                    event_type=(
+                        "paper-night-session-flat-filled"
+                        if session == "night"
+                        else "paper-end-of-day-flat-filled"
+                    ),
+                    state=(
+                        "end_of_session_flattened"
+                        if session == "night"
+                        else "end_of_day_flattened"
+                    ),
                     broker_status=status,
                     evidence=[
                         {
@@ -2879,9 +3036,10 @@ def command_paper_close_eod(args: argparse.Namespace) -> tuple[dict[str, Any], i
             flattened.append(item)
     return (
         make_envelope(
-            "paper-close-eod",
+            close_command,
             data={
                 "product": product,
+                "session": session,
                 "market_date": market_date,
                 "inspected_open_positions": inspected,
                 "flattened_count": len(flattened),
@@ -2932,12 +3090,14 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
         allow_realtime=True,
     )
     product, market_date, front = paper_market_identity(market)
-    policy, policy_path, policy_hash = load_paper_policy(product)
+    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
     multiplier = float(policy["accounting"]["contract_multiplier"][product])
     fee_per_side = float(policy["accounting"]["fee_twd_per_contract_side"][product])
     positions: dict[str, dict[str, Any]] = {}
     realized_gross = 0.0
+    daily_realized_gross = 0.0
     total_fees = 0.0
+    daily_fees = 0.0
     reserved_margin = 0.0
     filled_events: list[dict[str, Any]] = []
     execution_root = workspace_path_from_context(args.context) / "broker" / "executions"
@@ -2970,6 +3130,7 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
                     "filled",
                     "protective_stop_filled",
                     "end_of_day_flattened",
+                    "end_of_session_flattened",
                     "risk_exit_filled",
                 ):
                     continue
@@ -3001,6 +3162,7 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
         if item["state"] in (
             "protective_stop_filled",
             "end_of_day_flattened",
+            "end_of_session_flattened",
             "risk_exit_filled",
         ):
             order["action"] = item["status"].get("close_action")
@@ -3011,6 +3173,9 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
         fill_price = float(item["status"]["fill_price"])
         signed = quantity if order["action"] == "Buy" else -quantity
         total_fees += fee_per_side * quantity
+        event_market_date = str(item["status"].get("market_date", ""))
+        if event_market_date == market_date:
+            daily_fees += fee_per_side * quantity
         current = positions.get(
             contract,
             {
@@ -3036,9 +3201,12 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
             if not current_signed or (current_signed > 0) == (signed > 0) or quantity > abs(current_signed):
                 raise CliError(7, "paper_close_invalid", "Paper Close 與既有部位不符")
             direction = 1 if current_signed > 0 else -1
-            realized_gross += (
+            realized_delta = (
                 fill_price - float(current["average_price"])
             ) * direction * multiplier * quantity
+            realized_gross += realized_delta
+            if event_market_date == market_date:
+                daily_realized_gross += realized_delta
             released = float(current["reserved_margin"]) * quantity / abs(current_signed)
             current["reserved_margin"] -= released
             reserved_margin -= released
@@ -3095,6 +3263,7 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
             }
         )
     realized_net = realized_gross - total_fees
+    daily_realized_net = daily_realized_gross - daily_fees
     equity = float(initial_equity) + realized_net + unrealized
     prior_high_water = float(initial_equity)
     for prior_path in sorted(output_path.parent.glob("*.json")):
@@ -3151,7 +3320,7 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
         "reserved_margin": reserved_margin,
         "current_total_contracts": sum(item["quantity"] for item in public_positions),
         "position_count": len(public_positions),
-        "daily_realized_pnl": realized_net,
+        "daily_realized_pnl": daily_realized_net,
         "daily_unrealized_pnl": unrealized,
         "cumulative_fees": total_fees,
         "active_stop_conditions": active_stops,
@@ -3194,6 +3363,235 @@ def command_paper_snapshot(args: argparse.Namespace) -> tuple[dict[str, Any], in
             },
             evidence=evidence + snapshot["evidence"],
             warnings=["Paper 帳務是版本化模擬結果，不是券商或 Live 成交證據"],
+        ),
+        0,
+    )
+
+
+def command_paper_aggregate_snapshots(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], int]:
+    context_data, evidence = validate_context(args.context, required=True)
+    if context_data.get("mode") != "paper":
+        raise CliError(
+            2,
+            "paper_context_required",
+            "Paper彙總Snapshot只接受mode: paper",
+        )
+    account = (
+        context_data.get("paper_account")
+        if isinstance(context_data.get("paper_account"), dict)
+        else {}
+    )
+    initial_equity = account.get("initial_equity")
+    aggregate_task_ids = account.get("aggregate_task_ids")
+    if (
+        not isinstance(initial_equity, (int, float))
+        or isinstance(initial_equity, bool)
+        or not isinstance(aggregate_task_ids, list)
+        or len(aggregate_task_ids) < 2
+        or len(set(str(item) for item in aggregate_task_ids))
+        != len(aggregate_task_ids)
+        or context_data.get("task_id") not in aggregate_task_ids
+    ):
+        raise CliError(
+            5,
+            "paper_account_aggregation_not_authorized",
+            "Paper Context必須明定初始權益與至少兩個不重複的aggregate_task_ids",
+        )
+    workspace = workspace_path_from_context(args.context)
+    loaded: list[tuple[dict[str, Any], Path, str]] = []
+    for value in args.snapshot:
+        path = path_within(
+            workspace,
+            value,
+            label="Paper Snapshot",
+            suffix=".json",
+        )
+        snapshot, digest = load_json_artifact(path, "Paper Snapshot")
+        loaded.append((snapshot, path, digest))
+    if len(loaded) != len(aggregate_task_ids):
+        raise CliError(
+            4,
+            "paper_snapshot_set_incomplete",
+            "Paper彙總Snapshot數量必須與Context授權的Task數量一致",
+        )
+    expected_tasks = {str(item) for item in aggregate_task_ids}
+    actual_tasks: set[str] = set()
+    products: set[str] = set()
+    market_dates: set[str] = set()
+    positions: list[dict[str, Any]] = []
+    active_stops: set[str] = set()
+    total_equity_delta = 0.0
+    daily_realized = 0.0
+    daily_unrealized = 0.0
+    reserved_margin = 0.0
+    cumulative_fees = 0.0
+    for snapshot, _, _ in loaded:
+        task_id = str(snapshot.get("task_id", ""))
+        product = str(snapshot.get("product", "")).upper()
+        current_contracts = snapshot.get("current_total_contracts")
+        snapshot_positions = snapshot.get("positions")
+        if (
+            snapshot.get("source_tool") != "broker"
+            or snapshot.get("verified") is not True
+            or snapshot.get("paper") is not True
+            or snapshot.get("simulation") is not False
+            or snapshot.get("production_accessed") is not False
+            or snapshot.get("test_fixture") is not False
+            or task_id not in expected_tasks
+            or task_id in actual_tasks
+            or product not in PAPER_POLICY_PATHS
+            or not isinstance(snapshot_positions, list)
+            or not isinstance(current_contracts, int)
+            or current_contracts < 0
+            or not isinstance(snapshot.get("equity"), (int, float))
+            or isinstance(snapshot.get("equity"), bool)
+            or float(snapshot.get("initial_equity", -1)) != float(initial_equity)
+        ):
+            raise CliError(
+                4,
+                "paper_snapshot_aggregate_source_invalid",
+                "Paper彙總來源必須是同帳戶、完整且不重複的Broker Paper Snapshot",
+            )
+        if task_id != context_data.get("task_id") and current_contracts != 0:
+            raise CliError(
+                5,
+                "paper_cross_context_exposure_forbidden",
+                "非目前Context的Paper部位必須先歸零，才可建立夜盤新風險",
+            )
+        actual_tasks.add(task_id)
+        products.add(product)
+        market_dates.add(str(snapshot.get("market_date", "")))
+        positions.extend(snapshot_positions)
+        active_stops.update(
+            str(item) for item in snapshot.get("active_stop_conditions", [])
+        )
+        total_equity_delta += float(snapshot["equity"]) - float(initial_equity)
+        daily_realized += float(snapshot.get("daily_realized_pnl", 0))
+        daily_unrealized += float(snapshot.get("daily_unrealized_pnl", 0))
+        reserved_margin += float(snapshot.get("reserved_margin", 0))
+        cumulative_fees += float(snapshot.get("cumulative_fees", 0))
+    if (
+        actual_tasks != expected_tasks
+        or len(products) != 1
+        or len(market_dates) != 1
+        or "" in market_dates
+    ):
+        raise CliError(
+            4,
+            "paper_snapshot_set_mismatch",
+            "Paper彙總來源的Task、商品或交易日不一致",
+        )
+    product = next(iter(products))
+    market_date = next(iter(market_dates))
+    equity = float(initial_equity) + total_equity_delta
+    output_path = risk_snapshot_output_path(args.context, args.output)
+    prior_high_water = float(initial_equity)
+    for prior_path in sorted(output_path.parent.glob("*.json")):
+        try:
+            prior = json.loads(prior_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (
+            isinstance(prior, dict)
+            and prior.get("source_tool") == "broker"
+            and prior.get("paper") is True
+            and prior.get("account_scope") == "aggregate_tasks"
+            and prior.get("task_id") == context_data.get("task_id")
+            and str(prior.get("product", "")).upper() == product
+        ):
+            candidate = prior.get("account_high_water_mark")
+            if isinstance(candidate, (int, float)) and not isinstance(
+                candidate,
+                bool,
+            ):
+                prior_high_water = max(prior_high_water, float(candidate))
+    high_water = max(prior_high_water, equity)
+    drawdown_twd = high_water - equity
+    current_total_contracts = sum(
+        int(item.get("quantity", 0))
+        for item in positions
+        if isinstance(item, dict)
+    )
+    snapshot_hashes = [digest for _, _, digest in loaded]
+    aggregate = {
+        "schema_version": 1,
+        "snapshot_id": "broker-paper-aggregate-" + hashlib.sha256(
+            json.dumps(
+                {
+                    "task_id": context_data.get("task_id"),
+                    "snapshot_sha256": snapshot_hashes,
+                    "market_date": market_date,
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:20],
+        "source_tool": "broker",
+        "verified": True,
+        "environment": "paper",
+        "paper": True,
+        "simulation": False,
+        "production_accessed": False,
+        "test_fixture": False,
+        "task_id": context_data.get("task_id"),
+        "account_scope": "aggregate_tasks",
+        "contributing_task_ids": sorted(actual_tasks),
+        "product": product,
+        "as_of": now_iso(),
+        "market_date": market_date,
+        "initial_equity": float(initial_equity),
+        "equity": equity,
+        "account_high_water_mark": high_water,
+        "peak_to_trough_drawdown_twd": drawdown_twd,
+        "peak_to_trough_drawdown_ratio": (
+            drawdown_twd / high_water if high_water > 0 else 1.0
+        ),
+        "available_margin": equity - reserved_margin,
+        "reserved_margin": reserved_margin,
+        "current_total_contracts": current_total_contracts,
+        "position_count": len(positions),
+        "daily_realized_pnl": daily_realized,
+        "daily_unrealized_pnl": daily_unrealized,
+        "cumulative_fees": cumulative_fees,
+        "active_stop_conditions": sorted(active_stops),
+        "positions": positions,
+        "identifiers_redacted": True,
+        "evidence": [
+            {
+                "type": "paper_source_snapshot",
+                "path": str(path),
+                "sha256": digest,
+                "task_id": snapshot.get("task_id"),
+            }
+            for snapshot, path, digest in loaded
+        ],
+    }
+    artifact_hash = (
+        None
+        if args.dry_run
+        else write_json_artifact(output_path, aggregate)
+    )
+    return (
+        make_envelope(
+            "paper-aggregate-snapshots",
+            data={
+                "dry_run": args.dry_run,
+                "artifact": None if args.dry_run else str(output_path),
+                "sha256": artifact_hash,
+                "snapshot_id": aggregate["snapshot_id"],
+                "market_date": market_date,
+                "equity": equity,
+                "available_margin": aggregate["available_margin"],
+                "current_total_contracts": current_total_contracts,
+                "contributing_task_ids": aggregate["contributing_task_ids"],
+                "paper": True,
+                "production_accessed": False,
+            },
+            evidence=evidence + aggregate["evidence"],
+            warnings=[
+                "彙總Snapshot只整合已驗證Paper帳務；Risk Tool仍是唯一風險裁決者"
+            ],
         ),
         0,
     )
@@ -3788,6 +4186,18 @@ def build_parser() -> argparse.ArgumentParser:
         command_label="paper-close-eod",
     )
 
+    paper_close_session = commands.add_parser(
+        "paper-close-session",
+        help="依Context指定的完整Session收盤價強制歸零已授權Paper部位",
+    )
+    add_common_options(paper_close_session, context_required=True)
+    paper_close_session.add_argument("--market-evidence", required=True)
+    paper_close_session.add_argument("--dry-run", action="store_true")
+    paper_close_session.set_defaults(
+        handler=command_paper_close_eod,
+        command_label="paper-close-session",
+    )
+
     paper_snapshot = commands.add_parser(
         "paper-snapshot",
         help="由 Paper Fill Event 重建 Risk 可用帳務快照",
@@ -3799,6 +4209,24 @@ def build_parser() -> argparse.ArgumentParser:
     paper_snapshot.set_defaults(
         handler=command_paper_snapshot,
         command_label="paper-snapshot",
+    )
+
+    paper_aggregate = commands.add_parser(
+        "paper-aggregate-snapshots",
+        help="彙總同一Paper帳戶跨日盤與夜盤Task的已驗證Snapshot",
+    )
+    add_common_options(paper_aggregate, context_required=True)
+    paper_aggregate.add_argument(
+        "--snapshot",
+        action="append",
+        required=True,
+        help="可重複指定；必須完整覆蓋Context的aggregate_task_ids",
+    )
+    paper_aggregate.add_argument("--output", required=True)
+    paper_aggregate.add_argument("--dry-run", action="store_true")
+    paper_aggregate.set_defaults(
+        handler=command_paper_aggregate_snapshots,
+        command_label="paper-aggregate-snapshots",
     )
 
     simulation_capabilities = commands.add_parser(

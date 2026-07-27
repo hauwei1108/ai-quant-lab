@@ -1494,6 +1494,11 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
     if stop_distance_points <= 0:
         raise CliError(4, "stress_stop_budget_invalid", "保護性停損距離不足一點")
 
+    stress_market_session = (
+        "after_market"
+        if run.get("engine_id") == "tx-day-price-shock-night-reversal"
+        else "position"
+    )
     rows_by_contract_date: dict[tuple[str, str], dict[str, Any]] = {}
     market_evidence: list[dict[str, Any]] = []
     for item in run.get("evidence", []):
@@ -1511,7 +1516,7 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
         market_evidence.append({"type": "market_data", "path": str(path), "sha256": expected})
         for line in path.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
-            if row.get("trading_session") != "position":
+            if row.get("trading_session") != stress_market_session:
                 continue
             contract = str(row.get("contract_date", ""))
             trading_day = str(row.get("date", ""))
@@ -1773,6 +1778,9 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
             "gap_overrun_trades": gap_overrun_count,
             "conservative_gap_fill": True,
             "cooldown_until_original_strategy_exit": True,
+            "market_session": (
+                "night" if stress_market_session == "after_market" else "day"
+            ),
         },
         "stress_qualification": {
             "policy_version": mandate.get("version"),
