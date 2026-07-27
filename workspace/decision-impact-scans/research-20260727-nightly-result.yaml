@@ -1,0 +1,39 @@
+impact_scan_schema_version: 1
+scan_id: research-20260727-nightly-result
+decision_id: research-20260727-nightly-exploratory-rejection
+triggered_at: 2026-07-27T20:40:51+08:00
+triggered_by: Validation Agent
+decision: Bull Low價格衝擊Candidate探索基準未通過Aggregate Edge Gate；停止成本與參數變體，不呼叫歷史Validation或Shadow。
+risk_or_authority_increase: false
+first_scan:
+  scopes_checked:
+    - 活動Rules、Validation Policy、AI Cost Policy與Model Routing Policy
+    - Autonomous Research Context與釘選Mandate
+    - Candidate、Strategy State、Backtest Run與Assessment Plan
+    - Research、Backtest、Validation Handoff與Report
+    - Portfolio、Risk、Broker、Paper、Live及Automation
+  updates_required:
+    - 更新Cycle與Assessment Plan結果
+    - 保存探索Observation、三角色分離Handoff、Run與Report
+  prohibited_or_no_change:
+    - 不修改Candidate假設、角色、Regime、參數、排名或資料重用揭露
+    - 不修改Policy、Context、Tool、Automation或任何投資權限
+synchronization:
+  status: completed
+  artifacts:
+    - workspace/observations/tmf-bull-low-prior-day-price-shock-intraday-reversal-0.1.0-exploratory.yaml
+    - workspace/handoffs/2026-07-27-nightly-backtest-to-validation-price-shock.md
+    - workspace/handoffs/2026-07-27-nightly-validation-to-research-price-shock.md
+    - workspace/research/cycles/research-20260727-nightly/run-record.yaml
+    - reports/research/cycles/2026-07-27-nightly-autonomous-funnel.md
+second_scan:
+  completed_at: 2026-07-27T20:43:36+08:00
+  new_impacts_found: []
+  updates_required: []
+  unresolved_items: 0
+  verification:
+    report_audit_run_id: 92b8e2a3d0104b19b0927d28ba230b47
+    blocking_failures: 0
+    policy_context_tool_or_automation_changes: 0
+status: completed
+authority_effect: none

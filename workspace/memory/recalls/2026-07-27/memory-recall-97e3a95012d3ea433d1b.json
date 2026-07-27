@@ -1,0 +1,645 @@
+{
+  "as_of": "2026-07-27T20:33:26+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T20:34:41.194700+08:00",
+  "execution_authorization": false,
+  "filters": {},
+  "index": {
+    "index_id": "memory-index-8706a518d9546892e447",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-8706a518d9546892e447.json",
+    "sha256": "ea93c9f798a1dcea63f44261ebd3df1c9b44ef0d5b9da4671745dffd51f75959"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf-prior-day-carry-intraday",
+  "recall_id": "memory-recall-97e3a95012d3ea433d1b",
+  "result_count": 50,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T13:52:27.161148+08:00",
+      "match_score": 376,
+      "metadata": {
+        "decision": "qualified_for_portfolio_agent_review",
+        "product": "TMF"
+      },
+      "path": "workspace/validation/portfolio-comparisons/portfolio-comparison-b9db1c70e9986f992a17.json",
+      "sha256": "f6251cb3db2cddc1f5b6d69ed973851481decb73b60758bd0c03536a947e70d2",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-25T11:40:00+08:00",
+      "match_score": 9,
+      "metadata": {
+        "decision": "continue_paper",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-f9558dc2354b692c363f.json",
+      "sha256": "d45ad163e8cf23240123bbeaac0ef1873893d52d1ef91136eddcf7d64ff08a43",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:52:01+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml",
+      "sha256": "312a672c067e3c15020405f396b5500755d91011a63f0d0776449cc6bc82a2ed",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-26T00:15:20+08:00",
+      "match_score": 8,
+      "metadata": {
+        "decision": "continue_paper",
+        "status": "active_waiting_for_first_eligible_trading_day",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml",
+      "sha256": "f80f6bdba69ee992dd13ce66221c26ca047b6086a84efef04cc72ab7637a9bb8",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-26T00:15:20+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml",
+      "sha256": "ccb6e5bd391d2b38abbcb34c3e5abc8319391ceba0e7cd917ee498d6160a2bcb",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T23:59:59.999999+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "waiting_for_new_data",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0.yaml",
+      "sha256": "4ec6f27b4a229c142defc2734e05822c5966d9df12a9d6c2650edd183ab6b8db",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T11:45:00+08:00",
+      "match_score": 8,
+      "metadata": {
+        "decision": "continue_paper",
+        "status": "active_waiting_for_first_eligible_trading_day",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v3.yaml",
+      "sha256": "98cc75e567bb649d18aea0a3fdabb3dedd105393ae3f520b8fe735159c3c618d",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T11:36:00+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v4.yaml",
+      "sha256": "dd8c7e1daf591b1951d5cb3d1873111e8abd763521190ac287414f1b4dc1133b",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:40:00+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v3.yaml",
+      "sha256": "2126be9c69a14192719f1b5a40a486b5afab2b3939bcc1a89194d1f033e5d72b",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:35:00+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "not_requested",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/2026-07-25-tmf-prior-day-carry-intraday-0.1.0-initial.yaml",
+      "sha256": "15cd0f35c52d85720e6c30f4b4609fd20e1e529bb82a7a538d2e4e85e73e97fb",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:30:00+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v2.yaml",
+      "sha256": "88aa24220cedb8e503f279ff254914f7d41d8ab5539815be1293af8082c9720c",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T19:24:30+08:00",
+      "match_score": 7,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-018fa41211dc49a9c288.json",
+      "sha256": "e378e1a1148d00e7c026d1c9ed2d258cdacb84435d5b6cf2abaa75c05b8d2820",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:55:21+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "state_driven_cadence_configured_pending_first_gate_runtime",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v6.yaml",
+      "sha256": "dd61fddcb7726edc70e124201d6f35e353fe2b4acf168dc1d183e90256a51b6e",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:15:36+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "active_intraday_schedule_verified_no_exposure",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper-v5.yaml",
+      "sha256": "303481304316ab7753123afa3661d1d8bf00041a90f3ff01f56de394a6c9d2e0",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T11:40:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "not_requested",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/2026-07-25-tmf-prior-day-carry-intraday-0.1.0-context-1.2-initial.yaml",
+      "sha256": "200df965e681cc087d82759628d65759ac7bd5c26eb13124e793895e76805561",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:35:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "active_waiting_for_first_eligible_trading_day",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/observations/tmf-prior-day-carry-intraday-0.1.0-experimental-paper.yaml",
+      "sha256": "287ec7f49eeb608f50566f6b4ce815a438726970f87e3eccd8bb6f029f21f99c",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:39:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "frozen_before_first_post_start_complete_session",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/observations/protocols/tmf-prior-day-carry-intraday-0.1.0-prospective-evaluation.yaml",
+      "sha256": "eb7dfde8f87f32f56de412d444273a59c273cff7832998d1b00bce583075923d",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:42:00+08:00",
+      "match_score": 6,
+      "metadata": {
+        "product": "TMF",
+        "run_id": "bt-84e2aa0f4401cc9d78ab",
+        "status": "frozen_before_comparison",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/validation/plans/tmf-carry-price-shock-portfolio-comparison-1.0.0.yaml",
+      "sha256": "f08150c428d9c3b9b3fa132a2994fff898e1fb82f3323961a9bb168f59d537ff",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:41:00+08:00",
+      "match_score": 6,
+      "metadata": {
+        "status": "not_requested",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/2026-07-25-tmf-prior-day-carry-intraday-0.1.0-context-1.1-initial.yaml",
+      "sha256": "8174c42cb6eedc017c0854ee1c876ad9dcd30a68d09ba760f9648ced3a34cc4c",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-27T19:24:30+08:00",
+      "match_score": 5,
+      "metadata": {
+        "status": "not_requested",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/2026-07-27-tmf-prior-day-carry-intraday-0.1.0-postmarket.yaml",
+      "sha256": "bd3561171d6e66f996d79206f55ae7c1d0ac004fee7d7f44a4271a49e36315b5",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-27T14:00:00+08:00",
+      "match_score": 5,
+      "metadata": {
+        "decision": {
+          "impact_scan_status_required_before_new_risk": "completed",
+          "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-operations.md",
+          "status_required_before_new_risk": "approved",
+          "unresolved_items_required_before_new_risk": 0
+        },
+        "status": "active"
+      },
+      "path": "workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v1.yaml",
+      "sha256": "f252d2b57295bf4d695cf4cb678e232348d43e07bd88b6c48f5bfcc82a1c26f0",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T08:23:20.237861+08:00",
+      "match_score": 5,
+      "metadata": {
+        "direction": "Bull",
+        "product": "TMF",
+        "run_id": "0c4c5a362a9c46a38f30d74d4e8f13fd",
+        "session": "day",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0",
+        "volatility": "High"
+      },
+      "path": "workspace/signals/2026-07-24/sig-bf7835c62108ad4ecb70.json",
+      "sha256": "8f98b679b3990805149685d74697f67050faf5727fa39e93b70de4fca25d8ef5",
+      "source_type": "strategy_signal"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:03:00+08:00",
+      "match_score": 5,
+      "metadata": {
+        "decision": "eligible_for_experimental_paper",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0",
+        "task_id": "tmf-intraday-experimental-paper-planning-2026-07-25"
+      },
+      "path": "workspace/validation/experimental-paper/tmf-prior-day-carry-intraday-0.1.0.yaml",
+      "sha256": "b1b4b42798e52b4b18dee12152fac4e80adac548fe71d73542dc3cc785b742b9",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:39:00+08:00",
+      "match_score": 4,
+      "metadata": {
+        "decision_id": "tmf-prior-day-carry-intraday-protocol-2026-07-25",
+        "status": "recorded"
+      },
+      "path": "workspace/decisions/2026-07-25-tmf-prior-day-carry-intraday-prospective-protocol.md",
+      "sha256": "65d533c25522affcc13c6af9a4c86dc28cb59647ef5e5a5c353f949f7509c6c8",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-25T23:59:59.999999+08:00",
+      "match_score": 3,
+      "metadata": {},
+      "path": "reports/research/2026-07-25-tmf-prior-day-carry-intraday-exploratory.md",
+      "sha256": "211942e4f2098ba0621e084bc70ba03469699599c649eb6252ca75b7f14bb62e",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-25T13:14:16.813753+08:00",
+      "match_score": 3,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "direction": "short",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-cost12-200k-mandate-2.0-stop-aware.json",
+      "sha256": "04f29bdc2717a92aa61d4aa0436efc56d589976c47cc7f1eb8cf10c8a2eee479",
+      "source_type": "risk"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:01:27.226587+08:00",
+      "match_score": 3,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "direction": "short",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-200k-mandate-2.0-stop-aware.json",
+      "sha256": "c8cf304a28523bcb1c5dbbe0236089de81fe424ac7599016247254d647d9ef9c",
+      "source_type": "risk"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:00:38.783313+08:00",
+      "match_score": 3,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "direction": "short",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/risk/stress/tmf-prior-day-carry-intraday-0.1.0-200k-mandate-2.0.json",
+      "sha256": "5e571a7cfd7fe90a469e91719e5e6bf21b391e052137456f870d7fb6630fc3fe",
+      "source_type": "risk"
+    },
+    {
+      "knowledge_time": "2026-07-27T08:24:25.882964+08:00",
+      "match_score": 2,
+      "metadata": {
+        "decision": "cash",
+        "direction": "Bull",
+        "mode": "paper",
+        "product": "TMF",
+        "run_id": "0c4c5a362a9c46a38f30d74d4e8f13fd",
+        "session": "day",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0",
+        "task_id": "experimental-paper-tmf-intraday",
+        "volatility": "High"
+      },
+      "path": "workspace/portfolio/decisions/2026-07-24/portfolio-20180250b6141f01e574.json",
+      "sha256": "5e9ea74f78ddf881a611ef18d396848aaf28cd225cc613cb6a5e96053e2f9395",
+      "source_type": "portfolio"
+    },
+    {
+      "knowledge_time": "2026-07-25T13:14:16.813753+08:00",
+      "match_score": 2,
+      "metadata": {
+        "report_id": "stress-a5350a092132a37ade32",
+        "source_agent": "Risk Agent",
+        "status": "account_limits_passed"
+      },
+      "path": "reports/risk/2026-07-25/tmf-prior-day-carry-intraday-0.1.0-stress-a5350a092132a37ade32.md",
+      "sha256": "7280af87bd97373509bde5da0358512e259b959d0b6f30086476b69d38c44336",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-25T10:20:00+08:00",
+      "match_score": 2,
+      "metadata": {
+        "handoff_id": "governance-to-experimental-paper-operations-20260725",
+        "status": "ready_for_next_eligible_trading_day"
+      },
+      "path": "workspace/handoffs/2026-07-25-governance-to-experimental-paper-operations.md",
+      "sha256": "ed2043fb35209be9db4739b08d9a01ccabdf6859cb9489a2af834021c4fcf11e",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:33:00+08:00",
+      "match_score": 2,
+      "metadata": {
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260725-prior-day-carry-intraday/formal-selection-after-engine.yaml",
+      "sha256": "211cd8a8a2db62728954f51d50781482e63d2e67aebfe0aa19e2c797a879f6fd",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T14:12:00+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision_id": "tmf-multi-strategy-experimental-paper-activation-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-activation.md",
+      "sha256": "b2635d15a8430e979350e3e0e22717ac3ac471a85efb72c7f7192db049c7845b",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T14:11:00+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision_id": "tmf-multi-strategy-experimental-paper-activation-20260727",
+        "status": "active"
+      },
+      "path": "workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml",
+      "sha256": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T14:06:00+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision": "qualified_for_portfolio_agent_review",
+        "mode": "paper",
+        "status": "scheduled"
+      },
+      "path": "workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v1.yaml",
+      "sha256": "6710ca016d59bd7b97e5cd1516697b25e321f1adcf989ac2c14c1f3552127644",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:58:02+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision_id": "tmf-multi-strategy-experimental-paper-operations-20260727",
+        "status": "approved_pending_propagation"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-operations.md",
+      "sha256": "9cc8c72a28f775c730cecf61a3d13712cfe882860288d7fa6e952ab599e164d5",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:53:02+08:00",
+      "match_score": 1,
+      "metadata": {
+        "mode": "paper",
+        "product": "TMF",
+        "run_id": "tmf-experimental-paper-intraday-20260727-135157",
+        "status": "state_gate_no_exposure_alerted",
+        "task_id": "experimental-paper-tmf-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-experimental-paper-intraday-135157.yaml",
+      "sha256": "9b43ffc75d8fdf8036b18b2dbd3500a3f9cd79f4fa63271840796d0ca7dac645",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 1,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-price-shock-intraday/autonomous-research-batch.yaml",
+      "sha256": "08cebf8ac4c7b4277fec947d9dbaf839c4950af87a33018a21552678e7189b1c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:23:26+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Platform Tool Agent",
+        "handoff_id": "platform-to-research-price-shock-engine-20260727",
+        "status": "ready_for_governed_research",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-platform-to-research-price-shock-engine.md",
+      "sha256": "33f4da48e695d77545017dba79a8701d442d41916a205b433d7ed32a0fda65f9",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 1,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_candidate_rejected",
+        "strategy_id": "tmf-bull-low-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-bull-low-carry/autonomous-research-batch.yaml",
+      "sha256": "7786c7fd49a1c59388ceba01f4d03cee5cc122d0ca3d143075b5c38fcab3a71d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision_id": "tmf-bull-low-carry-research-selection-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-bull-low-carry-research-selection.md",
+      "sha256": "98bef493f4bdde5befdb707ffeb4e2472012151ac32dd75c0e2314f3bee1b48a",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:10:34+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Validation Agent",
+        "handoff_id": "validation-to-research-tmf-multi-strategy-20260727",
+        "status": "no_candidate_qualified",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent and Review Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-validation-to-research-tmf-multi-strategy.md",
+      "sha256": "dc2361810d3c8dafb3a9111e68637185c8f236e737af23a56c05392bdc0dc03e",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 1,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-sideway-confirmed-reversion"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/autonomous-research-batch.yaml",
+      "sha256": "2cb0fc0e04c2d296128988e49295cd430147922b3105c07b677f2c5d3df7dc1d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 1,
+      "metadata": {
+        "decision_id": "tmf-multi-strategy-research-selection-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-research-selection.md",
+      "sha256": "a1ea87d31eee4140b6349e810e833bfc8c211455742a5887720689699f638c60",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:52:15+08:00",
+      "match_score": 1,
+      "metadata": {
+        "mode": "paper",
+        "product": "TMF",
+        "run_id": "tmf-experimental-paper-intraday-20260727-095215",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-experimental-paper-intraday-095215.yaml",
+      "sha256": "1010f578e9533350ac416c5f84e7a3c8dcaafb2ad49161de711e2a7dcd29c05e",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:52:15+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Market、Risk、Execution Agent 團隊",
+        "handoff_id": "intraday-market-risk-execution-no-exposure-20260727-095215",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday",
+        "to_agent": "下一個盤中監控週期"
+      },
+      "path": "workspace/handoffs/2026-07-27-intraday-market-risk-execution-no-exposure-095215.md",
+      "sha256": "6436ea29948b95701791822f5804d0511f5678183cfcff7106f68016bb5f2ff0",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:48:09+08:00",
+      "match_score": 1,
+      "metadata": {
+        "mode": "paper",
+        "product": "TMF",
+        "run_id": "tmf-experimental-paper-intraday-20260727-094809",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-experimental-paper-intraday-094809.yaml",
+      "sha256": "1b05837a2f19e2421066fa254c1b24baec92e25a59f20520e4207079014d3b1b",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:48:09+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Market、Risk、Execution Agent 團隊",
+        "handoff_id": "intraday-market-risk-execution-no-exposure-20260727-094809",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday",
+        "to_agent": "下一個盤中監控週期"
+      },
+      "path": "workspace/handoffs/2026-07-27-intraday-market-risk-execution-no-exposure-094809.md",
+      "sha256": "667cb058f6006d9bae9a1a0072905f82c17e8e5657483b4662e205be7f05411d",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:43:29+08:00",
+      "match_score": 1,
+      "metadata": {
+        "mode": "paper",
+        "product": "TMF",
+        "run_id": "tmf-experimental-paper-intraday-20260727-094329",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-experimental-paper-intraday-094329.yaml",
+      "sha256": "fa12b9c023c8d6c7344d8b0ed8c8d521d679a62d4a469349cd68a2b3c2808d0c",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T09:43:29+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Market、Risk、Execution Agent 團隊",
+        "handoff_id": "intraday-market-risk-execution-no-exposure-20260727-094329",
+        "status": "no_exposure",
+        "task_id": "experimental-paper-tmf-intraday",
+        "to_agent": "下一個盤中監控週期"
+      },
+      "path": "workspace/handoffs/2026-07-27-intraday-market-risk-execution-no-exposure-094329.md",
+      "sha256": "7fbb9847f98e267557cdc36d2200acb981f5131757ee994d84c8a4f712597e9d",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}

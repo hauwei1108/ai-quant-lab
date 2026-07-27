@@ -1,0 +1,115 @@
+{
+  "as_of": "2026-07-27T20:33:26+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-27T20:34:41.181394+08:00",
+  "execution_authorization": false,
+  "filters": {},
+  "index": {
+    "index_id": "memory-index-8706a518d9546892e447",
+    "path": "workspace/memory/indexes/2026-07-27/memory-index-8706a518d9546892e447.json",
+    "sha256": "ea93c9f798a1dcea63f44261ebd3df1c9b44ef0d5b9da4671745dffd51f75959"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf-sideway-confirmed-reversion",
+  "recall_id": "memory-recall-db110f5281b8ba539847",
+  "result_count": 7,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T12:10:34+08:00",
+      "match_score": 8,
+      "metadata": {
+        "decision": {
+          "blocking_reason": "評估期沒有任何事前允許的Sideway × Low/Normal觀察，零交易不是策略成功，也不是經濟假設被否證。",
+          "result": "cannot_assess_economic_hypothesis",
+          "short_circuit": {
+            "applied": true,
+            "reason": "參數與成本變體不能創造缺少的適用Regime觀察。",
+            "unexecuted_groups": [
+              "minimum_regime_days_parameter_neighborhood",
+              "realistic_cost_8_points_per_side",
+              "extreme_cost_12_points_per_side"
+            ]
+          }
+        },
+        "status": "insufficient_regime_coverage",
+        "strategy_id": "tmf-sideway-confirmed-reversion"
+      },
+      "path": "workspace/observations/tmf-sideway-confirmed-reversion-0.1.0-exploratory.yaml",
+      "sha256": "a512d5f0eef91b58f71edec664b257b1fc17ca4f88cf573e7306ef4a673038ed",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "completed_with_sequential_short_circuit"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/exploratory-assessment-plan.yaml",
+      "sha256": "4be6dc32a5f1fb9732ca1377472656eb7adaa880b76141c87aa6ce38df8160c3",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:10:34+08:00",
+      "match_score": 6,
+      "metadata": {
+        "status": "completed_no_candidate_qualified"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/run-record.yaml",
+      "sha256": "ca247207aa874b62cfd23f86c30df93da96c7a1bdbfda66fff86dcdd361169be",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 4,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-sideway-confirmed-reversion"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/autonomous-research-batch.yaml",
+      "sha256": "2cb0fc0e04c2d296128988e49295cd430147922b3105c07b677f2c5d3df7dc1d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 2,
+      "metadata": {
+        "decision_id": "tmf-multi-strategy-research-selection-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-research-selection.md",
+      "sha256": "a1ea87d31eee4140b6349e810e833bfc8c211455742a5887720689699f638c60",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:10:34+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Backtest Agent",
+        "handoff_id": "backtest-to-validation-tmf-multi-strategy-20260727",
+        "status": "exploratory_evidence_ready",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Validation Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-backtest-to-validation-tmf-multi-strategy.md",
+      "sha256": "c5effd4ead21f112c5f484238c5339e2db308c97eb31792e2a0c71282356acf4",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 1,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-tmf-multi-strategy-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-tmf-multi-strategy.md",
+      "sha256": "f7f23b0951de94e6ba783404f72010154dfdb3e0d739434f871bcc0c08e0d262",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}
