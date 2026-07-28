@@ -8,7 +8,7 @@ Candidate Schema v4 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine
 backtest health
 backtest fingerprint --engine <engine_id>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
-backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD>
+backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of]
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
@@ -44,6 +44,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
+
+`signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 

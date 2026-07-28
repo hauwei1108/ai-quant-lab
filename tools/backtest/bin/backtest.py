@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.20.0"
+ENGINE_VERSION = "1.20.1"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -6476,6 +6476,8 @@ def command_health(_: argparse.Namespace):
             "prior_day_price_shock_intraday_reversal_aware": True,
             "multi_strategy_portfolio_compare": True,
             "latest_signal_preview": True,
+            "prospective_signal_as_of_explicit": True,
+            "prospective_signal_preserves_config": True,
             "engine_fingerprint": True,
             "fingerprint_schema_version": FINGERPRINT_SCHEMA_VERSION,
             "fingerprint_supported_engines": sorted(ENGINE_FINGERPRINT_SPECS),
@@ -6514,7 +6516,9 @@ def command_signal(args: argparse.Namespace):
     as_of = parse_day(args.as_of, "Signal as-of")
     start = parse_day(config.get("start_date"), "開始日期")
     configured_end = parse_day(config.get("end_date"), "結束日期")
-    if as_of < start or as_of > configured_end:
+    allow_prospective = bool(getattr(args, "allow_prospective_as_of", False))
+    prospective_extension_used = as_of > configured_end
+    if as_of < start or (prospective_extension_used and not allow_prospective):
         raise CliError(2, "signal_date_outside_config", "Signal as-of 不在固定 Config 期間內")
     rows, data_evidence = load_market(args.data, start, as_of)
     price_series = front_series(rows, config.get("session", "day"))
@@ -6596,6 +6600,15 @@ def command_signal(args: argparse.Namespace):
             "strategy_version": args.version,
             "data_product": args.data.upper(),
             "signal": signal,
+            "signal_window": {
+                "config_start_date": start.isoformat(),
+                "config_end_date": configured_end.isoformat(),
+                "as_of": as_of.isoformat(),
+                "prospective_extension_requested": allow_prospective,
+                "prospective_extension_used": prospective_extension_used,
+                "historical_config_unchanged": True,
+                "market_data_cutoff": as_of.isoformat(),
+            },
             "portfolio_decision": False,
             "risk_approved": False,
             "execution_authorized": False,
@@ -6606,7 +6619,14 @@ def command_signal(args: argparse.Namespace):
             "Regime 欄位是歷史 trailing-only 證據，不取代 Market Agent 的當日最終 Regime",
             "本命令只產生凍結規則的原始訊號，不選策略、不配置資金、不下單",
             "未來到期日使用 TAIFEX 年度官方開休市表；臨時停市仍須由每日公告監控",
-        ],
+        ]
+        + (
+            [
+                "本Signal使用凍結Config期間之後的新完整市場資料；Config內容與歷史評估證據未修改",
+            ]
+            if prospective_extension_used
+            else []
+        ),
     ), 0
 
 
@@ -8922,6 +8942,7 @@ def parser():
     signal.add_argument("--data", required=True)
     signal.add_argument("--config", required=True)
     signal.add_argument("--as-of", required=True)
+    signal.add_argument("--allow-prospective-as-of", action="store_true")
     signal.set_defaults(handler=command_signal, label="signal")
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)

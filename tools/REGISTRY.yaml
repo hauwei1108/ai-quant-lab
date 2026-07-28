@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-07-27
+updated_at: 2026-07-28
 tools:
   market:
     contract: tools/market/CLI.md
@@ -97,7 +97,13 @@ tools:
       execution_authorization: false
       immutable_artifact: true
       show_lifecycle_interpretation: historical_restriction_and_experimental_paper_authority_distinguished
-      tests: 21_passed_2026-07-27
+      prospective_signal_window:
+        research_outside_config: rejected
+        paper_and_live_after_config_end: explicit_extension
+        historical_config_mutation: forbidden
+        market_data_cutoff: exact_as_of
+        artifact_disclosure: required
+      tests: 24_passed_2026-07-28
     experimental_paper:
       activation_command: activate-experimental
       deactivation_command: deactivate-experimental
@@ -138,7 +144,7 @@ tools:
       - tx-prior-day-price-shock-intraday-reversal
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
-    engine_version: 1.20.0
+    engine_version: 1.20.1
     strategy_engine_routing:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true
@@ -156,7 +162,13 @@ tools:
       whole_file_hashes: evidence_only
       missing_registered_component_effect: fail_closed
       lifecycle_effect: none
-      platform_tests: 76_passed_2026-07-27
+      platform_tests: 79_passed_2026-07-28
+      known_gaps:
+        tx-day-price-shock-night-reversal:
+          path: workspace/tool-gaps/2026-07-28-night-price-shock-engine-fingerprint-registry-drift.md
+          current_recalculated_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+          registered_historical_fingerprint: 58be76e22dde77e9e4cfd82b20180fc38fd898532c1d47e6bd59974ee80bb204
+          effect: affected_strategy_new_risk_blocked_until_revalidated
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -241,6 +253,14 @@ tools:
       portfolio_decision: false
       official_calendar: taifex-futures-market-calendar:2026.1
       emergency_closure_monitoring_required: true
+      prospective_as_of:
+        default_outside_config: rejected
+        explicit_flag: allow-prospective-as-of
+        before_config_start: rejected
+        config_and_historical_evidence_unchanged: true
+        exact_market_data_cutoff: required
+        authority_effect: none
+      platform_tests: 79_passed_2026-07-28
     paper_readiness:
       command: readiness
       cross_product_execution_profile: supported

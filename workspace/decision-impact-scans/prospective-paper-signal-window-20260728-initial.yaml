@@ -1,0 +1,42 @@
+impact_scan_schema_version: 1
+decision_id: prospective-paper-signal-window-20260728
+scanned_at: 2026-07-28T08:48:00+08:00
+owner: Governance Review Agent
+trigger: 新決定
+decision_summary: 採用資料截止日與歷史Config期間分離契約；只讓明確Paper／Live purpose向Backtest Signal Runtime請求前瞻延伸，Research預設仍受Config期間限制
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - Backtest Signal新增明確前瞻延伸旗標，預設保持Config期間硬閘門
+  - Strategy evaluate只對已通過既有生命週期與purpose資格的Paper／Live呼叫前瞻延伸
+  - Signal輸出與警告明確揭露歷史Config期間、as_of與是否使用前瞻延伸
+  - 補上Research不可延伸與Paper可延伸的Golden Tests
+  - 更新Strategy／Backtest CLI文件與Tool Registry
+  - 保持兩個歷史Config、Qualification、Strategy State與活動Context不變
+  - 只執行dry-run重現，不補做2026-07-28盤前投資決定
+  - 完成Resolution、Run、Handoff、Audit及固定點重掃
+no_update_rationale: 不改策略數學、參數、歷史證據、Portfolio規則、Risk、Broker、Automation時程、資金與Live權限，因此不需新活動Context或Automation版本。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-28-tmf-dual-strategy-prospective-config-window.md
+    treatment: 建立獨立Resolution，不覆寫原始缺口
+verification:
+  tests: []
+  audit: null
+  hashes_recalculated: []
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 8
+impact_scan_status: in_progress

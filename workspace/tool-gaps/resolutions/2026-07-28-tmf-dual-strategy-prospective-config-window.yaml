@@ -1,0 +1,66 @@
+tool_gap_resolution_schema_version: 1
+resolution_id: tmf-dual-strategy-prospective-config-window-resolution-20260728
+resolved_at: 2026-07-28T08:58:00+08:00
+owner: Platform Agent
+status: resolved
+authority_effect: none
+original_tool_gap:
+  path: workspace/tool-gaps/2026-07-28-tmf-dual-strategy-prospective-config-window.md
+  sha256: bdf706b689e4816c832f8e54e3093a84bf75911686911930d270da2fd39580f3
+resolution:
+  tools:
+    - strategy
+    - backtest
+  contract:
+    default_backtest_signal_window: frozen_config_start_through_end
+    explicit_prospective_flag: allow-prospective-as-of
+    allowed_after_config_end: true
+    allowed_before_config_start: false
+    strategy_purposes_requesting_extension:
+      - paper
+      - live
+    research_requests_extension: false
+    historical_config_mutation: forbidden
+    historical_evidence_mutation: forbidden
+    market_data_cutoff: exact_as_of
+    signal_artifact_disclosure: required
+  safety:
+    portfolio_decision: false
+    risk_approved: false
+    execution_authorized: false
+    today_premarket_replayed: false
+    paper_order_created: false
+    live_effect: none
+verification:
+  focused_tests:
+    backtest:
+      command: python -m unittest tools.backtest.tests.test_backtest_cli
+      passed: 79
+    strategy:
+      command: python -m unittest tools.strategy.tests.test_strategy_cli
+      passed: 24
+  paper_dry_runs:
+    - strategy_id: tmf-prior-day-carry-intraday
+      run_id: 8179b32064ec430e99212a25548dcd47
+      as_of: 2026-07-27
+      config_end_date: 2026-07-24
+      market_data_cutoff: 2026-07-27
+      raw_signal: flat
+      effective_signal: flat
+    - strategy_id: tmf-prior-day-price-shock-intraday-reversal
+      run_id: 98dd8cc182324eb08503a3a964f520e9
+      as_of: 2026-07-27
+      config_end_date: 2026-07-24
+      market_data_cutoff: 2026-07-27
+      raw_signal: flat
+      effective_signal: flat
+  research_negative_test:
+    strategy_id: tmf-prior-day-carry-intraday
+    run_id: a14685d2d2004e7c8403b44ba62004aa
+    expected_error: signal_date_outside_config
+  immutable_hashes_unchanged:
+    carry_config: e8aabd4f93485e41be8abc58f6f176b9b2f6a45ff90982867b875b6b477e23fb
+    price_shock_config: b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1
+    carry_state: 9054545cd008a1d504a80e60284816969fe5a7065630b37ff95a3427826aa494
+    price_shock_state: 2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0
+next_use: 下一個完整交易日由既有盤前Workflow重新執行；不得補做或改寫2026-07-28已停止的盤前決定。

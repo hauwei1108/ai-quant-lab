@@ -372,6 +372,9 @@ def command_health(_: argparse.Namespace):
                     "tx-day-price-shock-cross-session-reversal",
                 ],
                 "schema_v4_strategy_aliases": True,
+                "prospective_as_of_for_operational_purpose": True,
+                "research_outside_config_rejected": True,
+                "historical_config_mutation": False,
                 "portfolio_decision": False,
                 "execution_authorization": False,
             },
@@ -496,6 +499,8 @@ def command_evaluate(args: argparse.Namespace):
         "--as-of",
         parsed_as_of,
     ]
+    if purpose in ("paper", "live"):
+        command.append("--allow-prospective-as-of")
     completed = subprocess.run(
         command,
         cwd=str(ROOT),
@@ -518,6 +523,21 @@ def command_evaluate(args: argparse.Namespace):
     raw = raw_payload.get("data", {}).get("signal")
     if not isinstance(raw, dict) or raw.get("as_of") != parsed_as_of:
         raise CliError(4, "signal_engine_invalid_output", "Backtest Signal Runtime 缺少指定日期訊號")
+    signal_window = raw_payload.get("data", {}).get("signal_window")
+    operational_purpose = purpose in ("paper", "live")
+    if (
+        not isinstance(signal_window, dict)
+        or signal_window.get("as_of") != parsed_as_of
+        or signal_window.get("historical_config_unchanged") is not True
+        or signal_window.get("market_data_cutoff") != parsed_as_of
+        or signal_window.get("prospective_extension_requested")
+        is not operational_purpose
+        or (
+            purpose == "research"
+            and signal_window.get("prospective_extension_used") is not False
+        )
+    ):
+        raise CliError(4, "signal_engine_invalid_output", "Backtest Signal Runtime 缺少日期契約證據")
     raw_signal = str(raw.get("raw_signal"))
     if raw_signal not in ("long", "short", "flat"):
         raise CliError(4, "signal_engine_invalid_output", "原始訊號分類無效")
@@ -575,6 +595,7 @@ def command_evaluate(args: argparse.Namespace):
         "as_of": parsed_as_of,
         "purpose": purpose,
         "raw_signal": raw,
+        "signal_window": signal_window,
         "market_regime_sha256": market_regime_hash,
         "effective_signal": effective_signal,
     }
@@ -599,6 +620,7 @@ def command_evaluate(args: argparse.Namespace):
             "market_agent_regime": market_regime,
         },
         "signal_detail": raw,
+        "signal_runtime_window": signal_window,
         "portfolio_decision": False,
         "portfolio_eligible": state.get("portfolio_eligible") is True,
         "risk_approved": False,
@@ -639,6 +661,7 @@ def command_evaluate(args: argparse.Namespace):
             "as_of": parsed_as_of,
             "raw_signal": raw_signal,
             "effective_signal": effective_signal,
+            "signal_runtime_window": signal_window,
             "portfolio_eligible": state.get("portfolio_eligible") is True,
             "portfolio_decision": False,
             "risk_approved": False,

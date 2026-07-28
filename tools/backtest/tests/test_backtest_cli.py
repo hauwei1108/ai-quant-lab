@@ -3,6 +3,7 @@ import json
 import math
 import tempfile
 import unittest
+from argparse import Namespace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -13,6 +14,115 @@ MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "backtest.py"
 SPEC = importlib.util.spec_from_file_location("backtest_cli_under_test", MODULE_PATH)
 BACKTEST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BACKTEST)
+
+
+class ProspectiveSignalWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.originals = {
+            "load_strategy": BACKTEST.load_strategy,
+            "strategy_engine_id": BACKTEST.strategy_engine_id,
+            "load_yaml": BACKTEST.load_yaml,
+            "load_regime_spec": BACKTEST.load_regime_spec,
+            "load_product_spec": BACKTEST.load_product_spec,
+            "validate_product_alignment": BACKTEST.validate_product_alignment,
+            "load_market": BACKTEST.load_market,
+            "front_series": BACKTEST.front_series,
+            "term_structure_series": BACKTEST.term_structure_series,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
+            "load_official_market_calendar": BACKTEST.load_official_market_calendar,
+            "apply_official_future_expiry_calendar": BACKTEST.apply_official_future_expiry_calendar,
+            "evaluate_prior_day_intraday_signal": BACKTEST.evaluate_prior_day_intraday_signal,
+        }
+        self.fake_path = Path("workspace/fake.yaml")
+        self.loaded_market_end = None
+        BACKTEST.load_strategy = lambda *_args: (
+            {"market": {"product": "TMF"}},
+            self.fake_path,
+            "strategy-hash",
+        )
+        BACKTEST.strategy_engine_id = (
+            lambda *_args: "tx-prior-day-carry-intraday"
+        )
+        BACKTEST.load_yaml = lambda *_args: (
+            {
+                "start_date": "2026-01-01",
+                "end_date": "2026-07-24",
+                "session": "day",
+            },
+            self.fake_path,
+            "config-hash",
+        )
+        BACKTEST.load_regime_spec = lambda *_args: (
+            {"regime_spec_id": "test", "version": "1"},
+            self.fake_path,
+            "regime-hash",
+        )
+        BACKTEST.load_product_spec = lambda *_args: (
+            {"product": "TMF"},
+            self.fake_path,
+            "product-hash",
+        )
+        BACKTEST.validate_product_alignment = lambda *_args: None
+
+        def load_market(_product, _start, end):
+            self.loaded_market_end = end
+            return [], [{"type": "market_manifest", "sha256": "market-hash"}]
+
+        BACKTEST.load_market = load_market
+        BACKTEST.front_series = lambda *_args: []
+        BACKTEST.term_structure_series = lambda *_args: []
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        BACKTEST.load_official_market_calendar = lambda *_args: (
+            {"holidays": []},
+            self.fake_path,
+            "calendar-hash",
+        )
+        BACKTEST.apply_official_future_expiry_calendar = lambda *_args: None
+        BACKTEST.evaluate_prior_day_intraday_signal = (
+            lambda *_args: {
+                "as_of": "2026-07-27",
+                "raw_signal": "flat",
+            }
+        )
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            setattr(BACKTEST, name, value)
+
+    def args(self, *, as_of="2026-07-27", allow=False):
+        return Namespace(
+            strategy="tmf-prior-day-carry-intraday",
+            version="0.1.0",
+            data="TMF",
+            config=str(self.fake_path),
+            as_of=as_of,
+            allow_prospective_as_of=allow,
+        )
+
+    def test_signal_rejects_after_config_end_by_default(self):
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_signal(self.args())
+        self.assertEqual(error.exception.error_code, "signal_date_outside_config")
+        self.assertIsNone(self.loaded_market_end)
+
+    def test_signal_allows_explicit_prospective_extension_without_changing_config(self):
+        payload, code = BACKTEST.command_signal(self.args(allow=True))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.loaded_market_end, date(2026, 7, 27))
+        window = payload["data"]["signal_window"]
+        self.assertEqual(window["config_end_date"], "2026-07-24")
+        self.assertEqual(window["as_of"], "2026-07-27")
+        self.assertTrue(window["prospective_extension_requested"])
+        self.assertTrue(window["prospective_extension_used"])
+        self.assertTrue(window["historical_config_unchanged"])
+        self.assertEqual(window["market_data_cutoff"], "2026-07-27")
+
+    def test_prospective_extension_never_allows_date_before_config_start(self):
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_signal(
+                self.args(as_of="2025-12-31", allow=True)
+            )
+        self.assertEqual(error.exception.error_code, "signal_date_outside_config")
 
 
 class EngineFingerprintTests(unittest.TestCase):

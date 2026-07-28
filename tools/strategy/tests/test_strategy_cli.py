@@ -78,6 +78,150 @@ def autonomous_candidate():
 
 
 class CandidateSchemaTests(unittest.TestCase):
+    def test_evaluate_requests_prospective_extension_only_for_operational_purpose(self):
+        originals = {
+            "get_registered": STRATEGY.get_registered,
+            "load_state": STRATEGY.load_state,
+            "state_path": STRATEGY.state_path,
+            "load_regime_artifact": STRATEGY.load_regime_artifact,
+            "SIGNAL_ROOT": STRATEGY.SIGNAL_ROOT,
+            "subprocess_run": STRATEGY.subprocess.run,
+        }
+        captured_commands = []
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            strategy_path = root / "strategy.yaml"
+            state_path = root / "state.json"
+            regime_path = root / "regime.json"
+            strategy_path.write_text("strategy", encoding="utf-8")
+            state_path.write_text("state", encoding="utf-8")
+            regime_path.write_text("regime", encoding="utf-8")
+            registration = {
+                "candidate": {
+                    "regime_eligibility": {
+                        "applicable": [
+                            {
+                                "direction": "Bull",
+                                "volatility": ["Normal"],
+                                "allowed_positions": ["long"],
+                            }
+                        ],
+                        "minimum_live_market_agent_confidence": 0.7,
+                    }
+                }
+            }
+            STRATEGY.get_registered = lambda *_args: (
+                registration,
+                strategy_path,
+                "strategy-hash",
+            )
+            STRATEGY.load_state = lambda *_args: {
+                "stage": "experimental_paper",
+                "portfolio_eligible": True,
+            }
+            STRATEGY.state_path = lambda *_args: state_path
+            STRATEGY.load_regime_artifact = lambda *_args: (
+                {
+                    "direction": "Bull",
+                    "volatility": "Normal",
+                    "confidence": 0.9,
+                },
+                regime_path,
+                "regime-hash",
+            )
+            STRATEGY.SIGNAL_ROOT = root / "signals"
+
+            def fake_run(command, **_kwargs):
+                captured_commands.append(command)
+                operational = "--allow-prospective-as-of" in command
+
+                class Completed:
+                    returncode = 0
+                    stdout = json.dumps(
+                        {
+                            "status": "ok",
+                            "data": {
+                                "signal": {
+                                    "as_of": "2026-07-27",
+                                    "raw_signal": "long",
+                                },
+                                "signal_window": {
+                                    "config_start_date": "2024-07-29",
+                                    "config_end_date": "2026-07-24",
+                                    "as_of": "2026-07-27",
+                                    "prospective_extension_requested": operational,
+                                    "prospective_extension_used": operational,
+                                    "historical_config_unchanged": True,
+                                    "market_data_cutoff": "2026-07-27",
+                                },
+                            },
+                            "evidence": [],
+                            "warnings": [],
+                        }
+                    )
+
+                return Completed()
+
+            STRATEGY.subprocess.run = fake_run
+            try:
+                paper_payload, paper_code = STRATEGY.command_evaluate(
+                    Namespace(
+                        id="tmf-prior-day-carry-intraday",
+                        version="0.1.0",
+                        data="TMF",
+                        config="frozen.yaml",
+                        as_of="2026-07-27",
+                        purpose="paper",
+                        market_regime=str(regime_path),
+                        dry_run=True,
+                    )
+                )
+                research_payload, research_code = STRATEGY.command_evaluate(
+                    Namespace(
+                        id="tmf-prior-day-carry-intraday",
+                        version="0.1.0",
+                        data="TMF",
+                        config="frozen.yaml",
+                        as_of="2026-07-27",
+                        purpose="research",
+                        market_regime=None,
+                        dry_run=True,
+                    )
+                )
+            finally:
+                STRATEGY.get_registered = originals["get_registered"]
+                STRATEGY.load_state = originals["load_state"]
+                STRATEGY.state_path = originals["state_path"]
+                STRATEGY.load_regime_artifact = originals[
+                    "load_regime_artifact"
+                ]
+                STRATEGY.SIGNAL_ROOT = originals["SIGNAL_ROOT"]
+                STRATEGY.subprocess.run = originals["subprocess_run"]
+        self.assertEqual(paper_code, 0)
+        self.assertEqual(research_code, 0)
+        self.assertIn("--allow-prospective-as-of", captured_commands[0])
+        self.assertNotIn("--allow-prospective-as-of", captured_commands[1])
+        self.assertTrue(
+            paper_payload["data"]["signal_runtime_window"][
+                "prospective_extension_used"
+            ]
+        )
+        self.assertTrue(
+            research_payload["data"]["signal_runtime_window"][
+                "historical_config_unchanged"
+            ]
+        )
+        self.assertFalse(
+            research_payload["data"]["signal_runtime_window"][
+                "prospective_extension_requested"
+            ]
+        )
+        self.assertFalse(
+            research_payload["data"]["signal_runtime_window"][
+                "prospective_extension_used"
+            ]
+        )
+
     def test_show_distinguishes_historical_restriction_from_experimental_paper_authority(self):
         payload, code = STRATEGY.command_show(
             Namespace(id="tmf-prior-day-carry-intraday", version="0.1.0")
