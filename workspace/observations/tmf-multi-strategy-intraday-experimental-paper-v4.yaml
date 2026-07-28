@@ -1,0 +1,128 @@
+observation_schema_version: 2
+observation_id: tmf-multi-strategy-intraday-experimental-paper-postmarket-20260728-v1
+created_at: 2026-07-28T18:56:06+08:00
+owner: Validation Agent_and_Portfolio Agent_and_Review Agent
+status: full_cycle_cash_after_failed_signal_gate_zero_exposure_reconciled
+mode: paper
+real_capital: false
+live_effect: none
+supersedes:
+  path: workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v3.yaml
+  sha256: 4d757d70d190f5a3abdd3ab809eb906be817c5c1c8457ebfb8d87ab8430fd498
+context:
+  path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+protocol:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+  sha256: 854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5
+cycle:
+  date: 2026-07-28
+  type: first_full_multi_strategy_cycle
+  completion_status: completed_without_new_risk_after_signal_integrity_gate
+strategy_reviews:
+  tmf-prior-day-carry-intraday:
+    version: 0.1.0
+    signal_status: unavailable_signal_date_outside_config
+    portfolio_status: not_selected_cash
+    order_count: 0
+    fill_count: 0
+    realized_pnl_twd: 0
+    review: 本日沒有合法前瞻Signal或部位，零損益不代表策略有效或失效；不得據此改變規則。
+  tmf-prior-day-price-shock-intraday-reversal:
+    version: 0.1.0
+    signal_status: unavailable_signal_date_outside_config
+    portfolio_status: not_selected_cash
+    order_count: 0
+    fill_count: 0
+    realized_pnl_twd: 0
+    review: 本日沒有合法前瞻Signal或部位，零損益不代表策略有效或失效；不得據此改變規則。
+portfolio_review:
+  policy_id: tmf-carry-price-shock-agreement-then-cash
+  version: 1.0.0
+  outcome: cash_due_missing_or_unverifiable_signal_evidence
+  deterministic_alignment_created: false
+  rationale: 兩個必要Signal均未建立，依固定現金退路停止新增風險；不得補造Alignment、事後以損益選策略或借用其他Session證據。
+results:
+  submitted_orders: 0
+  fills: 0
+  unfilled_orders: 0
+  stop_events: 0
+  open_positions: 0
+  realized_pnl_twd: 0
+  unrealized_pnl_twd: 0
+  fees_twd: 0
+  slippage_twd: 0
+  equity_twd: 200000
+  available_margin_twd: 200000
+  peak_to_trough_drawdown_twd: 0
+  production_accessed: false
+  simulation_accessed: false
+evidence:
+  premarket_run:
+    path: workspace/runs/2026-07-28-tmf-experimental-paper-premarket.yaml
+    sha256: f73aa5be64574b226a4f0bbb8a29266635900ac89d77a49c7002485599913cfb
+  intraday_state_gate:
+    path: workspace/runs/2026-07-28-tmf-experimental-paper-intraday-084648.yaml
+    sha256: 6cdec81baab008541b8de7f0663fcf31fa376a5970bfdee5108e2441e3ff088b
+  premarket_incident:
+    path: workspace/incidents/tmf-premarket-dual-signal-config-window-20260728.yaml
+    sha256: 065b9bb31a1a3fbab81487b4067e74342ade104402e6bec38b89d4852df73017
+  signal_runtime_resolution:
+    path: workspace/tool-gaps/resolutions/2026-07-28-tmf-dual-strategy-prospective-config-window.yaml
+    sha256: 061905b0dd96699e79952d5214952b13f6535b95367f79cf03371fa6df9c8aa1
+    applicability: 下一個完整交易日；不得補做或改寫本日盤前決定
+  market_summary:
+    path: workspace/runs/evidence/2026-07-28-tmf-experimental-paper-post-market-summary.json
+    sha256: bf32f792d154a3b0b1fc1b1febe6abc81ee29faffa213ad8e3a747e3249e9bce
+  paper_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-post-market.json
+    sha256: c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8
+  risk_monitor:
+    path: workspace/risk/decisions/risk-ce78df3ff2374c2107d9.json
+    sha256: 1cd65e2661a90e4e96ae956560e65c88ca2eec6656f8f21f82c097a9bac00c9e
+  premarket_alert_receipt:
+    path: workspace/notifications/receipts/alert-cacee238ea3300e9a4e3.json
+    sha256: 4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0
+  automation_registry:
+    path: tools/REGISTRY.yaml
+    sha256: 8152b881a6e470a6e639ced9b1cbf373270242ec02bd34c457d256d0e351bc24
+paper_chain:
+  paper_settle: no_client_order_id_state_short_circuit
+  paper_monitor_stops_run_id: 63e2e87f89ed4261a43c4454193cfad2
+  paper_close_eod_run_id: 7f97e77f7ef04a34b598f18424d18e77
+  paper_snapshot_run_id: 52d0ba29ea614eba886f75e5a08d76e7
+  risk_monitor_run_id: 7645de43e32944bf901736346e0be580
+  execution_reconcile: no_client_order_id_state_short_circuit
+event_chain:
+  request_count: 0
+  client_order_id_count: 0
+  event_count: 0
+  chain_status: not_applicable_no_execution_request
+reconciliation:
+  status: passed_zero_request_zero_order_zero_position
+  risk_decision: approved
+  risk_state: normal
+automation_state:
+  id: ai-quant-lab-tmf-experimental-paper
+  required_state: PAUSED
+  codex_automation_tool_status: unavailable_no_handler
+  local_config_status: PAUSED
+  local_config_sha256: b561fe8199ffc6ce3ba6ac3fa809e45eb327775a275e434126ec84ae494076a2
+  registry_status: paused_no_exposure
+  state_change_required: false
+notification:
+  premarket_anomaly_closed_with_receipt: true
+  postmarket_new_anomaly_outbox_required: false
+  normal_email_sent: false
+live_readiness:
+  carry: insufficient_evidence
+  price_shock_reversal: insufficient_evidence
+  agreement_then_cash: insufficient_evidence
+  first_live_recommended: false
+  live_eligible_recommended: false
+  human_approval_requested: false
+next_required_evidence:
+  - 下一個完整交易日產生兩策略合法前瞻Signal與可驗證Alignment
+  - 未來非flat週期的LMT未成交、成交、滑價、停損、持倉風險及日終歸零
+  - 永豐TMF實際費率與帳戶別保證金證明
+  - 多個無完整性或營運異常的完整週期

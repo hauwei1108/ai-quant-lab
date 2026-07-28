@@ -1,0 +1,41 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-live-evidence-20260728
+scan_type: fixed_point_rescan
+scanned_at: 2026-07-28T18:57:12+08:00
+owner: Validation Agent_and_Portfolio Agent
+trigger: 例行分策略及組合Live Evidence Sufficiency決定
+decision_summary: Carry、Price Shock Reversal及agreement_then_cash在2026-07-28週期均維持insufficient_evidence，不提出第一次Live或live_eligible建議。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_validation_2_1_risk_1_3_model_1_3_cost_1_1
+  contexts_and_selectors: checked_context_1_4_and_current_task_mirror
+  agents: checked_validation_and_portfolio_only_recommend_live
+  skills: checked_validation_portfolio_review_and_memory_authority_boundaries
+  workflows: checked_live_readiness_experimental_paper_and_post_market
+  strategies_and_lifecycle: checked_both_states_remain_experimental_paper_live_eligible_false
+  cli_tools_and_registry: checked_report_live_readiness_supports_schema_3_strategy_and_portfolio
+  templates_artifacts_and_reports: checked_schema_3_target_identity_and_six_evidence_domains
+  automations_hashes_and_schedules: checked_no_live_or_automation_activation_effect
+  tests_audit_notifications_and_live_gates: checked_first_live_and_deposit_still_require_human_approval
+updates_required: []
+no_update_rationale: 三個目標均缺少合法前瞻成交、滑價、持倉風險及多週期可靠性證據，且本日曾發生Signal完整性閘門；維持Experimental Paper與現金退路即可，無需修改任何治理或平台表面。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - Context、Protocol、兩策略Library／State／Config／Qualification與Portfolio Policy引用雜湊已核對
+    - 完整日盤、零部位Snapshot及Risk Monitor approved／normal已核對
+    - 既有異常Outbox已有Gmail送達回執且沒有新的待送Outbox
+  audit: 將於Assessment、Memory與最終Run建立後由report audit完成
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    - workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+    - workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v4.yaml
+    - workspace/risk/snapshots/paper-tmf-20260728-post-market.json
+    - workspace/risk/decisions/risk-ce78df3ff2374c2107d9.json
+rescan:
+  completed_at: 2026-07-28T18:57:12+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

@@ -1,0 +1,544 @@
+{
+  "all_evidence_hash_bound": true,
+  "assessment_id": "live-readiness-tmf-prior-day-price-shock-intraday-reversal-0.1.0-20260728-postmarket",
+  "assessment_schema_version": 3,
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": 3,
+      "expected": [
+        2,
+        3
+      ],
+      "passed": true,
+      "rule": "assessment_schema_supported"
+    },
+    {
+      "actual": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa"
+      },
+      "expected": {
+        "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa"
+      },
+      "passed": true,
+      "rule": "paper_context_reference"
+    },
+    {
+      "actual": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "expected": {
+        "live_trading_approved": false,
+        "mode": "paper",
+        "status": "active"
+      },
+      "passed": true,
+      "rule": "paper_context_mode"
+    },
+    {
+      "actual": {
+        "selector_path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "selector_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "selector_valid": true,
+        "source": "active_task_selector"
+      },
+      "expected": {
+        "context_path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+        "context_sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+        "source": [
+          "explicit_versioned_context",
+          "active_task_selector"
+        ]
+      },
+      "passed": true,
+      "rule": "paper_context_selection"
+    },
+    {
+      "actual": {
+        "declared": 2,
+        "valid": 2
+      },
+      "expected": "至少1個物件成員且不得混入其他格式",
+      "passed": true,
+      "rule": "context_strategies_format"
+    },
+    {
+      "actual": [
+        [
+          "tmf-prior-day-carry-intraday",
+          "0.1.0"
+        ],
+        [
+          "tmf-prior-day-price-shock-intraday-reversal",
+          "0.1.0"
+        ]
+      ],
+      "expected": "每個id/version唯一且有效",
+      "passed": true,
+      "rule": "context_strategy_members_unique"
+    },
+    {
+      "actual": true,
+      "expected": true,
+      "passed": true,
+      "rule": "assessment_schema_3_explicit_target"
+    },
+    {
+      "actual": {
+        "id": "tmf-prior-day-price-shock-intraday-reversal",
+        "type": "strategy",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "id": "非空字串",
+        "type": "strategy或portfolio",
+        "version": "必填"
+      },
+      "passed": true,
+      "rule": "assessment_target_identity"
+    },
+    {
+      "actual": {
+        "matches": 1,
+        "target": {
+          "id": "tmf-prior-day-price-shock-intraday-reversal",
+          "version": "0.1.0"
+        }
+      },
+      "expected": "精確匹配1個Context策略",
+      "passed": true,
+      "rule": "strategy_context_match"
+    },
+    {
+      "actual": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "expected": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "passed": true,
+      "rule": "protocol_hash"
+    },
+    {
+      "actual": {
+        "portfolio_eligible_required": true,
+        "required_stage": "experimental_paper"
+      },
+      "expected": {
+        "portfolio_eligible_required": true,
+        "required_stage": "experimental_paper"
+      },
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_context_requirements"
+    },
+    {
+      "actual": "988405e4ea906fc6af86f4dfb33a27420b9a82872c2415be9a71129bae3b3326",
+      "expected": "988405e4ea906fc6af86f4dfb33a27420b9a82872c2415be9a71129bae3b3326",
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_library_hash"
+    },
+    {
+      "actual": "b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1",
+      "expected": "b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1",
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_config_hash"
+    },
+    {
+      "actual": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "expected": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_qualification_hash"
+    },
+    {
+      "actual": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "expected": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_state_hash"
+    },
+    {
+      "actual": {
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "version": "0.1.0"
+      },
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_state_identity"
+    },
+    {
+      "actual": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "expected": {
+        "live_eligible": false,
+        "portfolio_eligible": true,
+        "stage": "experimental_paper"
+      },
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_strategy_state"
+    },
+    {
+      "actual": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "expected": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_state_qualification_hash"
+    },
+    {
+      "actual": [
+        [
+          "tmf-prior-day-carry-intraday",
+          "0.1.0"
+        ],
+        [
+          "tmf-prior-day-price-shock-intraday-reversal",
+          "0.1.0"
+        ]
+      ],
+      "expected": "每個Protocol策略id/version唯一且有效",
+      "passed": true,
+      "rule": "protocol_strategy_members_unique"
+    },
+    {
+      "actual": {
+        "id": "tmf-prior-day-price-shock-intraday-reversal",
+        "qualification_sha256": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+        "stage": "experimental_paper",
+        "version": "0.1.0"
+      },
+      "expected": {
+        "id": "tmf-prior-day-price-shock-intraday-reversal",
+        "qualification_sha256": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+        "stage": "experimental_paper",
+        "version": "0.1.0"
+      },
+      "passed": true,
+      "rule": "tmf-prior-day-price-shock-intraday-reversal@0.1.0_protocol_membership"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_present"
+    },
+    {
+      "actual": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "expected": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_hash"
+    },
+    {
+      "actual": "f73aa5be64574b226a4f0bbb8a29266635900ac89d77a49c7002485599913cfb",
+      "expected": "f73aa5be64574b226a4f0bbb8a29266635900ac89d77a49c7002485599913cfb",
+      "passed": true,
+      "rule": "domain_strategy_edge_and_regime_fit_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_paper_execution_quality_conclusion"
+    },
+    {
+      "actual": 1,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_present"
+    },
+    {
+      "actual": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "expected": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "passed": true,
+      "rule": "domain_paper_execution_quality_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_present"
+    },
+    {
+      "actual": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "expected": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_hash"
+    },
+    {
+      "actual": "1cd65e2661a90e4e96ae956560e65c88ca2eec6656f8f21f82c097a9bac00c9e",
+      "expected": "1cd65e2661a90e4e96ae956560e65c88ca2eec6656f8f21f82c097a9bac00c9e",
+      "passed": true,
+      "rule": "domain_realized_and_unrealized_risk_behavior_evidence_hash"
+    },
+    {
+      "actual": "insufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_present"
+    },
+    {
+      "actual": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "expected": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_hash"
+    },
+    {
+      "actual": "065b9bb31a1a3fbab81487b4067e74342ade104402e6bec38b89d4852df73017",
+      "expected": "065b9bb31a1a3fbab81487b4067e74342ade104402e6bec38b89d4852df73017",
+      "passed": true,
+      "rule": "domain_reconciliation_and_operational_reliability_evidence_hash"
+    },
+    {
+      "actual": "sufficient",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_present"
+    },
+    {
+      "actual": "4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0",
+      "expected": "4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_hash"
+    },
+    {
+      "actual": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "expected": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "passed": true,
+      "rule": "domain_notification_and_incident_handling_evidence_hash"
+    },
+    {
+      "actual": "uncertain",
+      "expected": [
+        "sufficient",
+        "insufficient",
+        "uncertain"
+      ],
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_conclusion"
+    },
+    {
+      "actual": 2,
+      "expected": "至少1項",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_present"
+    },
+    {
+      "actual": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "expected": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_hash"
+    },
+    {
+      "actual": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "expected": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "passed": true,
+      "rule": "domain_account_fit_and_margin_buffer_evidence_hash"
+    },
+    {
+      "actual": "insufficient_evidence",
+      "expected": "insufficient_evidence",
+      "passed": true,
+      "rule": "agent_decision_consistent"
+    }
+  ],
+  "command": "live-readiness",
+  "context_selection_source": "active_task_selector",
+  "created_at": "2026-07-28T18:57:42+08:00",
+  "decision": "insufficient_evidence",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\2026-07-28-tmf-prior-day-price-shock-intraday-reversal-0.1.0-postmarket.yaml",
+      "sha256": "00952106bbfce9f5dc2973ce0478709645296f72e4baa1c76fd5436014c9bef7",
+      "type": "assessment"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "paper_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\protocols\\tmf-multi-strategy-intraday-experimental-paper-v2.yaml",
+      "sha256": "854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5",
+      "type": "protocol"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\active-task.yaml",
+      "sha256": "ed369897efffe0e759a26b66ba0fa74e1e7c738a7073d6914d673efc516483ed",
+      "type": "active_task_selector"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\current-task.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "current_task_mirror"
+    },
+    {
+      "context_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tmf-prior-day-price-shock-intraday-reversal\\0.1.0.yaml",
+      "sha256": "988405e4ea906fc6af86f4dfb33a27420b9a82872c2415be9a71129bae3b3326",
+      "strategy": "tmf-prior-day-price-shock-intraday-reversal@0.1.0",
+      "type": "strategy_library"
+    },
+    {
+      "context_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\configs-price-shock-intraday\\tmf-price-shock-baseline.yaml",
+      "sha256": "b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1",
+      "strategy": "tmf-prior-day-price-shock-intraday-reversal@0.1.0",
+      "type": "strategy_config"
+    },
+    {
+      "context_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml",
+      "sha256": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "strategy": "tmf-prior-day-price-shock-intraday-reversal@0.1.0",
+      "type": "strategy_qualification"
+    },
+    {
+      "context_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\state\\tmf-prior-day-price-shock-intraday-reversal\\0.1.0.json",
+      "sha256": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "strategy": "tmf-prior-day-price-shock-intraday-reversal@0.1.0",
+      "type": "strategy_state"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\live-readiness\\snapshots\\strategy-state-2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0.json",
+      "sha256": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "strategy": "tmf-prior-day-price-shock-intraday-reversal@0.1.0",
+      "type": "strategy_state_snapshot"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml",
+      "sha256": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "type": "strategy_edge_and_regime_fit"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\2026-07-28-tmf-experimental-paper-premarket.yaml",
+      "sha256": "f73aa5be64574b226a4f0bbb8a29266635900ac89d77a49c7002485599913cfb",
+      "type": "strategy_edge_and_regime_fit"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\tmf-multi-strategy-intraday-experimental-paper-v4.yaml",
+      "sha256": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "type": "paper_execution_quality"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260728-post-market.json",
+      "sha256": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "type": "realized_and_unrealized_risk_behavior"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-ce78df3ff2374c2107d9.json",
+      "sha256": "1cd65e2661a90e4e96ae956560e65c88ca2eec6656f8f21f82c097a9bac00c9e",
+      "type": "realized_and_unrealized_risk_behavior"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\observations\\tmf-multi-strategy-intraday-experimental-paper-v4.yaml",
+      "sha256": "642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4",
+      "type": "reconciliation_and_operational_reliability"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-premarket-dual-signal-config-window-20260728.yaml",
+      "sha256": "065b9bb31a1a3fbab81487b4067e74342ade104402e6bec38b89d4852df73017",
+      "type": "reconciliation_and_operational_reliability"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\receipts\\alert-cacee238ea3300e9a4e3.json",
+      "sha256": "4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0",
+      "type": "notification_and_incident_handling"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\notifications\\connector-verifications\\2026-07-26-gmail-oauth.yaml",
+      "sha256": "c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834",
+      "type": "notification_and_incident_handling"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\taifex\\margins\\2026-07-25-TMF.json",
+      "sha256": "bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3",
+      "type": "account_fit_and_margin_buffer"
+    },
+    {
+      "assessment_hash_bound": true,
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260728-post-market.json",
+      "sha256": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "type": "account_fit_and_margin_buffer"
+    }
+  ],
+  "human_approval_required_for_live": true,
+  "live_activation": false,
+  "portfolio_policy": null,
+  "schema_version": "2",
+  "source_tool": "report",
+  "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+  "strategy_states": [
+    {
+      "id": "tmf-prior-day-price-shock-intraday-reversal",
+      "live_eligible": false,
+      "portfolio_eligible": true,
+      "sha256": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "stage": "experimental_paper",
+      "version": "0.1.0"
+    }
+  ],
+  "strategy_version": "0.1.0",
+  "target_id": "tmf-prior-day-price-shock-intraday-reversal",
+  "target_type": "strategy",
+  "target_version": "0.1.0",
+  "tool_version": "1.10.2",
+  "verification_id": "live-ready-726f8c367ed4be0de6ab",
+  "verified": true
+}

@@ -1,0 +1,95 @@
+assessment_schema_version: 3
+assessment_id: live-readiness-tmf-prior-day-price-shock-intraday-reversal-0.1.0-20260728-postmarket
+created_at: 2026-07-28T18:57:42+08:00
+owner:
+  - Validation Agent
+  - Portfolio Agent
+target:
+  type: strategy
+  id: tmf-prior-day-price-shock-intraday-reversal
+  version: 0.1.0
+paper_context:
+  path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+protocol:
+  path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+  sha256: 854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5
+paper_evidence_cutoff: 2026-07-28
+fixed_minimum_calendar_days: null
+fixed_minimum_round_trips: null
+domains:
+  strategy_edge_and_regime_fit:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/validation/experimental-paper/tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml
+        sha256: 44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b
+      - path: workspace/runs/2026-07-28-tmf-experimental-paper-premarket.yaml
+        sha256: f73aa5be64574b226a4f0bbb8a29266635900ac89d77a49c7002485599913cfb
+    rationale: Qualification仍有效，但本策略在首個完整週期沒有合法前瞻Signal；歷史探索結果與零損益都不能取代前瞻證據。
+  paper_execution_quality:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v4.yaml
+        sha256: 642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4
+    rationale: 本策略沒有Paper委託、LMT未成交、成交、滑價、停損或強制平倉樣本。
+  realized_and_unrealized_risk_behavior:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/risk/snapshots/paper-tmf-20260728-post-market.json
+        sha256: c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8
+      - path: workspace/risk/decisions/risk-ce78df3ff2374c2107d9.json
+        sha256: 1cd65e2661a90e4e96ae956560e65c88ca2eec6656f8f21f82c097a9bac00c9e
+    rationale: Risk Monitor通過且帳戶零曝險，但沒有本策略實際持倉風險、未實現損益或停損行為。
+  reconciliation_and_operational_reliability:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/observations/tmf-multi-strategy-intraday-experimental-paper-v4.yaml
+        sha256: 642598f388f5e5a73e092a7b0da597cdd031394881a0211dcc69b3859111bef4
+      - path: workspace/incidents/tmf-premarket-dual-signal-config-window-20260728.yaml
+        sha256: 065b9bb31a1a3fbab81487b4067e74342ade104402e6bec38b89d4852df73017
+    rationale: 盤後零事件鏈與零部位一致，但首個完整週期在Signal閘門停止，尚無正常端到端組合證據。
+  notification_and_incident_handling:
+    conclusion: sufficient
+    evidence:
+      - path: workspace/notifications/receipts/alert-cacee238ea3300e9a4e3.json
+        sha256: 4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0
+      - path: workspace/notifications/connector-verifications/2026-07-26-gmail-oauth.yaml
+        sha256: c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834
+    rationale: 已對本日Signal完整性異常完成Outbox、Gmail送達與Report回執閉環，沒有未送達異常。
+  account_fit_and_margin_buffer:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/data/market/taifex/margins/2026-07-25-TMF.json
+        sha256: bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3
+      - path: workspace/risk/snapshots/paper-tmf-20260728-post-market.json
+        sha256: c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8
+    rationale: 一口TMF保證金低於20萬元帳戶上限，但實際費率、帳戶別加收及本策略前瞻成本仍未知。
+integrity_blockers:
+  - current_cycle_signal_integrity_gate_failed
+  - no_forward_execution_or_position_risk_sample
+uncertainties:
+  - 下一個完整交易日能否建立合法Price Shock Reversal前瞻Signal
+  - 多方與空方的LMT成交、滑價、停損及強制歸零樣本
+  - 永豐TMF實際費率與帳戶別保證金
+agent_decision: insufficient_evidence
+decision_rationale: 首個完整週期未通過Signal完整性閘門，且沒有本策略成交、風險或正常端到端營運證據。
+proposed_first_live_constraints:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  live_capital_twd: 待人類批准
+  rollback_conditions:
+    - Signal或Evidence完整性失敗
+    - 對帳不一致、事件鏈損壞或日終部位未歸零
+    - 重大異常或20%高水位回撤
+human_approval:
+  required: true
+  status: not_requested
+tool_verification:
+  deterministic_cli_available: true
+  command: report live-readiness
+  note: 只驗證就緒建議，不啟用Live或改變策略狀態。
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/tmf-experimental-paper-live-evidence-20260728.yaml
+  sha256: 84a3704f043f0593207855d4d665f5e96c781c67d0909a11629e99a95a90c1a3
+  updates_required: []
+  unresolved_items: 0

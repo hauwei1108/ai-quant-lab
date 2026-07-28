@@ -1,0 +1,81 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-postmarket-20260728
+scan_type: final_rescan
+scanned_at: 2026-07-28T19:03:36+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent_and_Memory Agent
+trigger: 日盤盤後結算、Review、Live Evidence、Memory、Report與AI Cost完成後固定點重掃
+decision_summary: 2026-07-28日盤完整收盤並維持全現金；零委託、零事件、零部位與帳務已核對，三個Live Evidence目標均為insufficient_evidence，不變更策略規則、風險、Automation排程或Live權限。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_active_mandate_validation_risk_model_and_cost_hashes_match
+  contexts_and_selectors: checked_context_1_4_active_selector_and_current_task_mirror_match
+  agents: checked_review_execution_risk_validation_portfolio_memory_and_governance_handoffs
+  skills: checked_investment_market_execution_review_validation_portfolio_memory_and_gmail_boundaries
+  workflows: checked_experimental_paper_post_market_live_readiness_memory_cost_notification_and_version_control
+  strategies_and_lifecycle: checked_both_strategies_remain_experimental_paper_portfolio_eligible_true_live_eligible_false
+  cli_tools_and_registry: checked_required_cli_commands_report_live_readiness_schema_3_and_automation_registry
+  templates_artifacts_and_reports: checked_observation_three_assessments_verified_results_handoff_memory_cost_final_run_daily_and_audit
+  automations_hashes_and_schedules: checked_exposure_monitor_local_config_and_registry_are_paused_with_matching_sha256_no_change_required
+  tests_audit_notifications_and_live_gates: checked_repository_audit_passed_existing_alert_receipt_present_no_pending_outbox_and_first_live_approval_unchanged
+updates_required: []
+no_update_rationale: 初次掃描列出的七項盤後同步已全部完成；本輪不增加風險或權限，既有Automation Handler缺口由安全的PAUSED本地設定與Registry雜湊驗證短路，沒有需傳播的Context、Policy、Strategy、Risk、Broker、Workflow、Automation或測試變更。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-28-codex-automation-update-handler-unavailable.md
+    sha256: b66975029ab9022d59e99c6ead7dab4ef80b7eaf13d0f789059a31912a5784ed
+    blocking: false
+    disposition: 目標Automation既已PAUSED且Registry保存相同automation.toml SHA-256；本輪不需狀態變更，不建立新風險。
+verification:
+  tests:
+    - Market完整日盤同步及Summary通過
+    - Paper停損監控、日終平倉及Snapshot通過
+    - Risk Monitor approved／normal且零口數、零部位、零損益、零費用、零滑價
+    - Carry、Price Shock Reversal與Portfolio schema 3 Live Readiness全部由Report CLI驗證
+    - Memory Index 648個來源且Audit 6/6通過
+    - AI Cost路由相符、Provider Usage維持unknown/null且無硬上限違反
+    - 正常盤後沒有寄送Email；既有盤前異常有不可變Receipt且無待送Outbox
+  audit:
+    path: reports/audit/2026-07-28/audit-67098d168d99.json
+    sha256: 820b31a5d02f1ce2faf875dfed2e79085ea88aca6b5d86e535fa2d0c9aa57a6f
+    checks: 1504
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 4
+  final_daily_report:
+    path: reports/daily/2026-07-28/daily-summary-1bc64e229dd6.md
+    sha256: 1bfd99d0999aacd0ed12aff1398804e68c7e862287aafafb68d414efd1723ebf
+  final_run:
+    path: workspace/runs/2026-07-28-tmf-experimental-paper-postmarket-final.yaml
+    sha256: 53cff2d6b54a616415277468a9cde328fc067aaaea77badea3ed14289abfcb88
+  memory:
+    path: workspace/memory/indexes/2026-07-28/memory-index-74b59c361165efb10cfc.json
+    sha256: 87251ee578d73a914df3989959bdfdd444aaa90902d981936d78eb823353b14e
+    result: passed_6_of_6
+  ai_cost:
+    path: reports/cost/2026-07-28/ai-cost-95c38507f29d1763636d.json
+    sha256: 87eef687ebb83fe726901b7d8a9e477ed48b9a1198147d271c34b18e00d1246b
+    result: within_operational_budget
+  live_readiness:
+    - path: workspace/live-readiness/verified/live-ready-458d24746fc0076eaba3.json
+      sha256: 224d56e9b1cf52c3cd7668a1ffac773fde0f5e440332c0bdb0cf7060ff3bcb68
+      decision: insufficient_evidence
+    - path: workspace/live-readiness/verified/live-ready-726f8c367ed4be0de6ab.json
+      sha256: 840770726de38b73ed81a3c0ca6fc73bc712652ecbaf31c51936a2c1e011226e
+      decision: insufficient_evidence
+    - path: workspace/live-readiness/verified/live-ready-14c88e9af22897689821.json
+      sha256: 91ce963319943ed496256a2fb319cea3e0c0086ef1a3a3d72ed92a31b634e822
+      decision: insufficient_evidence
+  handoff:
+    path: workspace/handoffs/2026-07-28-post-market-review-to-memory-validation-portfolio.md
+    sha256: 02dcbb519e51b698b84989a933b2f5d768745d8a64c8a6d34ab559872d2d7f10
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    - workspace/context/current-task.yaml
+    - workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+    - workspace/risk/snapshots/paper-tmf-20260728-post-market.json
+    - workspace/risk/decisions/risk-ce78df3ff2374c2107d9.json
+rescan:
+  completed_at: 2026-07-28T19:03:36+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

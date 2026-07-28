@@ -1,0 +1,138 @@
+{
+  "checks": [
+    {
+      "actual": {
+        "source_tool": "broker",
+        "verified": true
+      },
+      "limit": {
+        "source_tool": "broker",
+        "verified": true
+      },
+      "message": "Monitor Snapshot 必須由 Broker Tool 驗證",
+      "rule": "broker_snapshot_verified",
+      "status": "passed"
+    },
+    {
+      "actual": {
+        "context_test_only": false,
+        "test_fixture": false
+      },
+      "limit": "Fixture 只能用於 test_only Context",
+      "message": "測試 Snapshot 不得進入一般營運監控",
+      "rule": "broker_snapshot_scope",
+      "status": "passed"
+    },
+    {
+      "actual": {
+        "as_of": "2026-07-28T18:53:51.186942+08:00",
+        "expires_at": "2026-07-28T19:08:51.186942+08:00",
+        "not_before": "2026-07-28T18:52:51.186942+08:00",
+        "state": "current"
+      },
+      "limit": {
+        "max_snapshot_age_minutes": 15,
+        "state": "current"
+      },
+      "message": "Monitor Snapshot 必須在 Context 時效內",
+      "rule": "broker_snapshot_current",
+      "status": "passed"
+    },
+    {
+      "actual": 0,
+      "limit": 1,
+      "message": "目前總口數不可超過限額",
+      "rule": "max_total_contracts",
+      "status": "passed"
+    },
+    {
+      "actual": {
+        "daily_forced_pause": 15000,
+        "daily_major_anomaly": 20000,
+        "daily_new_risk_stop": 10000,
+        "drawdown_de_risk": 30000,
+        "drawdown_hard_stop": 40000,
+        "drawdown_warning": 20000
+      },
+      "limit": "每日與回撤門檻必須完整且嚴格遞增",
+      "message": "Risk Policy 1.2 分層門檻缺失或順序無效",
+      "rule": "layered_risk_thresholds_valid",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 10000.0,
+      "message": "達 5% 後禁止新增風險",
+      "rule": "daily_new_risk_stop",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 15000.0,
+      "message": "達 7.5% 後強制暫停",
+      "rule": "daily_forced_pause",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 20000.0,
+      "message": "達 10% 後視為重大異常並要求人類審核",
+      "rule": "daily_major_anomaly",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 40000,
+      "message": "帳戶由高水位起算的回撤不可超過硬上限",
+      "rule": "max_peak_to_trough_drawdown",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 30000.0,
+      "message": "達 15% 回撤後必須降低風險",
+      "rule": "drawdown_de_risk",
+      "status": "passed"
+    },
+    {
+      "actual": 0.0,
+      "limit": 0.4,
+      "message": "目前保證金使用率不可超過限額",
+      "rule": "max_margin_utilization",
+      "status": "passed"
+    },
+    {
+      "actual": [],
+      "limit": [],
+      "message": "存在停止條件時拒絕繼續持有",
+      "rule": "no_active_stop_condition",
+      "status": "passed"
+    }
+  ],
+  "created_at": "2026-07-28T18:53:00+08:00",
+  "decision": "approved",
+  "decision_id": "risk-ce78df3ff2374c2107d9",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260728-post-market.json",
+      "sha256": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "type": "positions_snapshot"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\risk-policy-1.3.0.yaml",
+      "sha256": "47425c8f90cb5ba03264cc1d6860bd06d7183cde23f8790dbe26b353a46e6c37",
+      "type": "risk_policy"
+    }
+  ],
+  "overridable": false,
+  "policy_id": "taiwan-futures-mandate-risk",
+  "policy_version": "1.3.0",
+  "risk_state": "normal",
+  "schema_version": "1",
+  "task_id": "experimental-paper-tmf-intraday"
+}
