@@ -30,3 +30,5 @@
 ## 權限
 
 本Workflow只操作本地Paper，不登入正式交易帳務、不送正式委託、不開放跨05:00或週末持倉，也不批准第一次Live。
+
+曝險監控狀態切換優先使用Codex Automation Tool；Handler不可用時，依`rules/automation-change-control.md`受控修改既有Automation並重讀驗證。歸零後設為PAUSED屬降低風險；不得藉備援修改擴張新風險或Live權限。

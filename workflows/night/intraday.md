@@ -33,3 +33,5 @@
 4. 產生Snapshot與Reconcile；任何非零部位或狀態不明立即建立異常Outbox。
 
 成本Observation失敗不得阻止停損、Risk Exit、取消或強制歸零。
+
+Automation狀態切換優先使用Codex Automation Tool；Handler不可用時，依`rules/automation-change-control.md`受控修改既有Automation的`status`與`updated_at`，重新解析TOML、核對其餘欄位並同步Registry雜湊。ACTIVE仍須先滿足本Workflow的submitted委託或非零部位條件。

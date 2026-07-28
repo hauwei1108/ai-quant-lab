@@ -169,7 +169,7 @@ tools:
           classification: behavior_compatible_schema_expansion
           historical_reproduction_scenarios: 5
           forward_paper_origin_reset: false
-          automation_propagation_gap: workspace/tool-gaps/2026-07-28-night-automation-requalification-propagation-blocked.md
+          automation_propagation_resolution: workspace/tool-gaps/2026-07-28-night-automation-requalification-propagation-blocked.md
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -235,7 +235,7 @@ tools:
       engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
       qualification: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml
       experimental_paper_qualified: true
-      operational_new_risk: blocked_pending_automation_binding_propagation
+      operational_new_risk: enabled_subject_to_context_portfolio_risk_and_broker_gates
       live_eligible: false
       platform_tests: 69_passed_2026-07-27
     day_price_shock_cross_session_reversal:
@@ -756,40 +756,38 @@ automations:
     automation_config_sha256: 566f31ba2b62339929c31feff707d1c2ee5ef7907948ed3f557bd14edb5a30bf
   tmf_night_experimental_paper_pre_session:
     id: ai-quant-lab-tmf-experimental-paper-4
-    status: active_fail_closed_pending_binding_update
+    status: active
     schedule: 台北時間週一至週五14:15
     model: gpt-5.6-sol
     reasoning_effort: high
-    context_version: 1.0.0
-    context_sha256: 45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393
-    protocol_version: 1.0.0
-    protocol_sha256: f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578
-    required_context_version: 1.1.0
-    required_context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
-    required_protocol_version: 1.1.0
-    required_protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
-    new_risk_effect: blocked_until_automation_update_handler_available
+    context_version: 1.1.0
+    context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    protocol_version: 1.1.0
+    protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    binding_verified: true
     no_preopen_risk_authorization: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 480c5fdb8254f38f66bf43bae178cab9a4f304b624899184bf344c9049819e61
+    automation_config_sha256: f124453a93736c23380e28e0719770428e3ffcb4541aebd494833242e7246f83
   tmf_night_experimental_paper_entry_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-5
-    status: active_fail_closed_pending_binding_update
+    status: active
     schedule: 台北時間週一至週五15:00
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.0.0
-    protocol_version: 1.0.0
-    required_context_version: 1.1.0
-    required_protocol_version: 1.1.0
-    new_risk_effect: blocked_until_automation_update_handler_available
+    context_version: 1.1.0
+    context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    protocol_version: 1.1.0
+    protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    binding_verified: true
     aggregate_day_and_night_snapshot_required: true
     day_context_flat_required: true
     activates_exposure_monitor_only_with_order_or_position: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 12f2158ed54e333a7194874c808b8217fc92fb60abc9082ee85a6460ba4d0a47
+    automation_config_sha256: 95b4d22ff4f4214e47e1a4bc71c2d97b83c94a6b52816f8692f482d4a6acbfe6
   tmf_night_experimental_paper_exposure_monitor:
     id: ai-quant-lab-tmf-experimental-paper-3
     status: paused_no_exposure
@@ -800,40 +798,44 @@ automations:
     no_exposure_external_login: false
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.0.0
-    protocol_version: 1.0.0
-    required_context_version: 1.1.0
-    required_protocol_version: 1.1.0
-    activation_effect: blocked_until_automation_update_handler_available
+    context_version: 1.1.0
+    context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    protocol_version: 1.1.0
+    protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    binding_verified: true
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 1ed62177306b42a32653759a5b72d4963b6b34308623c1ed3a7ed237de51a9ef
+    automation_config_sha256: de1b7187c5e2ec56c30f74a8459d8a7f1d98187af613fddc6d8f26bb390cdf25
   tmf_night_experimental_paper_force_flat:
     id: ai-quant-lab-tmf-experimental-paper-6
-    status: active_fail_closed_pending_binding_update
+    status: active
     schedule: 台北時間週二至週六04:55
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.0.0
-    protocol_version: 1.0.0
-    required_context_version: 1.1.0
-    required_protocol_version: 1.1.0
-    new_risk_effect: forbidden_regardless_of_binding
+    context_version: 1.1.0
+    context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    protocol_version: 1.1.0
+    protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    binding_verified: true
     command_order: paper_monitor_stops_then_paper_close_session
     new_risk_after_gate: forbidden
     cost_failure_may_block_risk_reduction: false
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 01b7629d33d5bf0eeea31efe217576d4f2bd720de1153b3dd1f4ecb61a471f7d
+    automation_config_sha256: 7372c3d8d489a19b78dbae525431cf52a28da5678a471ac17f0646a3d9078a22
   tmf_night_experimental_paper_close_and_review:
     id: ai-quant-lab-tmf-experimental-paper-7
-    status: active_fail_closed_pending_binding_update
+    status: active
     schedule: 台北時間週二至週六05:10
     model: gpt-5.6-sol
     reasoning_effort: xhigh
-    context_version: 1.0.0
-    protocol_version: 1.0.0
-    required_context_version: 1.1.0
-    required_protocol_version: 1.1.0
+    context_version: 1.1.0
+    context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    protocol_version: 1.1.0
+    protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    binding_verified: true
     complete_night_summary_required: true
     combined_account_risk_review: true
     directional_subleg_review: true
@@ -841,7 +843,20 @@ automations:
     memory_cycle: enabled_after_reconciliation_and_review
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: f5492604a70541588c5804766b93ab132f90f37f97c66663eb4dcad88c3986dc
+    automation_config_sha256: 76e2b93f8f5f96dd40cb86acaa83268403e5630ff4e0822c3571aed8f81b586c
+  latest_night_binding_verification:
+    completed_at: 2026-07-28T09:50:52+08:00
+    authorization: workspace/decisions/2026-07-28-direct-automation-binding-update-authorization.md
+    direct_fallback_policy: rules/automation-change-control.md
+    automations_verified: 5
+    old_active_bindings_found: 0
+    toml_parse_passed: true
+    registry_hash_matches_actual_files: true
+    report_tests_passed: 34
+    strategy_tests_passed: 24
+    repository_audit_checks: 1432
+    repository_audit_new_failures: 0
+    unresolved_items: 0
 verification:
   completed_at: 2026-07-27T23:16:04+08:00
   automated_tests_passed: 233

@@ -10,9 +10,9 @@
    - `ai-quant-lab-tmf-intraday-state-gate`只在08:45與13:45核對不可變Paper Execution Request、Event Chain與部位。
    - `flat`、零submitted委託且零開放部位時記錄`no_exposure`，不登入外部行情，且每5分鐘曝險監控必須為`PAUSED`。
    - 零曝險時若Automation狀態查詢暫時失敗，08:45第一次只保存`automation_status_unknown_no_exposure` Warning Run、Handoff及Decision Impact Scan，不建立Outbox、不寄Email；13:45只有在同一交易日08:45已有相同未解除Warning且中間沒有成功驗證時，才視為連續兩個狀態閘門失敗並建立異常Outbox。任一次成功確認`PAUSED`即解除連續失敗。
-   - 存在submitted委託或開放部位時，狀態閘門必須透過Codex Automation Tool確認`ai-quant-lab-tmf-experimental-paper`為`ACTIVE`，不得直接修改Automation檔案。
+   - 存在submitted委託或開放部位時，狀態閘門優先透過Codex Automation Tool確認`ai-quant-lab-tmf-experimental-paper`為`ACTIVE`；Handler不可用時依`rules/automation-change-control.md`受控更新並重讀驗證。
    - 存在submitted委託或開放部位而Automation無法確認為`ACTIVE`時，不適用零曝險延後規則；立即停止新增風險、建立異常Outbox並依通知Gate外寄。
-   - 每5分鐘曝險監控發現已驗證歸零時，保存最後一次Run後立即將自己設為`PAUSED`，避免重複`no_exposure`。
+   - 每5分鐘曝險監控發現已驗證歸零時，保存最後一次Run後立即將自己設為`PAUSED`；Tool Handler不可用時可依`rules/automation-change-control.md`受控更新，避免重複`no_exposure`。
 2. 從不可變Execution Request取得明確契約，先執行`market quote`並保存唯一Artifact；不得用`R1`連續契約或自行換月。
 3. Quote必須是`status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過Context上限，且Vendor／Canonical Contract與委託一致。任一失敗停止標價，先建立去識別Outbox，再依活動Context透過Gmail傳送並保存`alert-receipt`。
 4. submitted Paper限價單執行`broker paper-settle`；未觸及保持submitted，觸及才建立Fill。

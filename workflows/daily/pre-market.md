@@ -19,7 +19,7 @@
 8. 對 Portfolio CLI 產生的每筆 Proposal 執行 `risk evaluate`，保存 Risk Decision。
 9. Execution Agent 使用 `execute-orders`，只接受通過風控、符合模式且具備批准的提案。
 10. 依不可變Paper Execution Request、Event Chain與最新Snapshot控制盤中曝險監控Automation：
-    - 存在submitted委託或開放Paper部位時，必須透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`；不得直接修改Automation檔案。
+    - 存在submitted委託或開放Paper部位時，優先透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`；Handler不可用時，依`rules/automation-change-control.md`受控更新既有Automation狀態並重讀驗證。
     - `flat`、零submitted委託且零開放部位時，將該Automation維持或設為`PAUSED`。
     - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常Outbox。
 11. 使用 `report daily` 產生盤前摘要與待批准事項。
