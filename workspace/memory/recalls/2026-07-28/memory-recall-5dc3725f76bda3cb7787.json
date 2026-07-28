@@ -1,0 +1,23 @@
+{
+  "as_of": "2026-07-28T20:34:53+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-28T20:36:13.357051+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TX",
+    "source_type": "tool_gap"
+  },
+  "index": {
+    "index_id": "memory-index-01bf13de0aac3b6ca0c9",
+    "path": "workspace/memory/indexes/2026-07-28/memory-index-01bf13de0aac3b6ca0c9.json",
+    "sha256": "2a886f6d4c96e94046299b5d539d274f48dd094954c286edd547ac5a7768da33"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "open-interest-term-structure-dislocation",
+  "recall_id": "memory-recall-5dc3725f76bda3cb7787",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

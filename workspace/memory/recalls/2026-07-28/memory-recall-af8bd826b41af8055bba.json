@@ -1,0 +1,38 @@
+{
+  "as_of": "2026-07-28T20:34:53+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-28T20:36:14.338115+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "source_type": "research"
+  },
+  "index": {
+    "index_id": "memory-index-01bf13de0aac3b6ca0c9",
+    "path": "workspace/memory/indexes/2026-07-28/memory-index-01bf13de0aac3b6ca0c9.json",
+    "sha256": "2a886f6d4c96e94046299b5d539d274f48dd094954c286edd547ac5a7768da33"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "autonomous research candidate trial data reuse",
+  "recall_id": "memory-recall-af8bd826b41af8055bba",
+  "result_count": 1,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 50,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    }
+  ],
+  "risk_approval": false
+}

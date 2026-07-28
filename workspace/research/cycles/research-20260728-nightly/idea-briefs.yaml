@@ -1,0 +1,154 @@
+idea_brief_schema_version: 1
+cycle_id: research-20260728-nightly
+created_at: 2026-07-28T20:39:38+08:00
+owner: Research Agent
+status: completed_no_formal_candidate
+knowledge_cutoff: 2026-07-28T20:34:53+08:00
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-28/memory-index-01bf13de0aac3b6ca0c9.json
+    sha256: 2a886f6d4c96e94046299b5d539d274f48dd094954c286edd547ac5a7768da33
+    source_count: 650
+  audit_run_id: 98c3b4995b9f4a43b78a7fd1d317f7bd
+  recalls:
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-0093ff4776644cab99da.json
+      sha256: 85da801ec4c64cb0d4412d26c17ab2f9119b6df51a5455a871a87ec23f79cfa8
+      subject: 夜盤價格衝擊
+      result_count: 8
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-259d959ab92f4e18e6b8.json
+      sha256: c2c3ed6e1e016ab138eaf90c5cce2d191deb24f8138fb0c3e0db8d27b87ecfb3
+      subject: 跨Session價格衝擊
+      result_count: 7
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-d17ba670e5fa6f090f29.json
+      sha256: 0bee2646f2ec05283d1912c28991b895810ee1bdcc69458d18c33e8d32b9cc50
+      subject: 前一日價格衝擊日內反轉
+      result_count: 6
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-559622342e29b758b23d.json
+      sha256: 8e6e9ba6b8bca63bbb9c37eae715a426667475d39b0946a8c872186c7ae74144
+      subject: 前一日Carry日內策略
+      result_count: 8
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-77762a410b5163470b57.json
+      sha256: c1103e385df273ec319268d84034ac427e938c07c9a365ee937b1ab3f04eb683
+      subject: Breakout與Confirmed Reversion
+      result_count: 4
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-5dc3725f76bda3cb7787.json
+      sha256: 194fb746e58360576eddb53e47119eb06277af4da2cb0225296074b030c68cf6
+      subject: 未平倉量期限結構Tool Gap
+      result_count: 0
+    - path: workspace/memory/recalls/2026-07-28/memory-recall-af8bd826b41af8055bba.json
+      sha256: f1c85615ea657975f74fd0cdb495b9817b872ed85c8b641e04c0ec41f1259a83
+      subject: 歷史自主研究Cycle
+      result_count: 1
+library_snapshot:
+  path: workspace/research/cycles/research-20260728-nightly/library-snapshot.json
+  sha256: 2fb2c578050664cb71f0874b08b9b4a26d19326d2b337d131db49530974daa85
+  strategy_list_run_id: 281cbfb8c579422aa97bac3c54ab3d21
+  registered_versions: 20
+market_evidence:
+  product: TMF
+  data_status_run_id: 41c1c2e3b9cc40beb652a0e2cf01ffe3
+  data_start: 2024-07-29
+  data_end: 2026-07-28
+  observations: 485
+  indicators_run_id: 3b7b84509eb14a78813d1c4ced5c2b3b
+  curve_history_run_id: 8e69c8a7db264667b24fab5bbd4e2216
+  complete_curve_days: 485
+  curve_coverage_ratio: 1.0
+  use: 只確認長期資料與跨契約輸入存在；不以2026-07-28單日-5.24%報酬或當日曲線決定假設。
+engine_registry:
+  health_run_id: 1bc8e25ec06c48edb44f0f394d663f71
+  engine_version: 1.20.1
+  required_engine_id: tx-prior-day-price-shock-cross-contract-nonconfirmation-intraday-reversal
+  registered: false
+ideas:
+  - rank: 1
+    idea_id: tmf-price-shock-cross-contract-nonconfirmation-intraday-reversal
+    proposed_version: 0.1.0
+    hypothesis_fingerprint: 390c49aa7c7da1a7c378f30464e6dbf7deffd3f2a5ee8b5b7431459ba2b2c931
+    canonical_hypothesis: 在Bull × Normal／High Regime，TMF前一完整日盤明確near契約若出現只用訊號日前資料估計的極端日內價格衝擊與真實波幅，但同一訊號日明確次近月契約的收盤對前收報酬未同向確認或其絕對幅度僅達近月衝擊的有限比例，該衝擊較可能是近月特有的短期流動性失衡而非跨契約資訊更新；次一完整日盤以同一明確near契約反向open-to-close並收盤歸零，扣除保守成本後應比未加跨契約不確認過濾的價格衝擊基準有更高Sharpe且保留多空雙向正報酬。
+    research_lineage:
+      family_id: index-price-shock-cross-contract-nonconfirmation-reversal
+      family_trial_number: 1
+      parent_families:
+        - index-prior-day-price-shock-intraday-reversal
+        - index-directional-term-structure-carry
+      prior_result_access: full_library_seen
+      related_historical_results_seen: true
+      lineage_interpretation: 這是結合兩個既有資料家族的新條件式機制，不是任一家族既有版本的獨立OOS複製。
+    trial_governance:
+      evaluation_use: prospective_required
+      historical_validation_allowed: false
+      independent_oos_claim: forbidden
+      hypothesis_selected_before_new_backtest: true
+      backtest_seen_this_cycle_before_selection: false
+      historical_data_reuse:
+        start: 2024-07-29
+        end: 2026-07-28
+        role: exploratory_design_only
+    strategy_role: regime_specialist
+    economic_mechanism: 若廣泛資訊更新驅動近月衝擊，次近月通常也應同向反應；次近月不確認時，近月特有的停損、換手與流動性需求較可能在次日日盤回復。
+    product: TMF
+    session: 前一完整日盤形成訊號，次一完整日盤open-to-close執行
+    frequency: daily
+    regime_spec:
+      id: tmf-daily-two-dimensional
+      version: 1.0.0
+      path: rules/market-regime/tmf-daily-1.0.0.yaml
+    regime_eligibility:
+      applicable:
+        - direction: Bull
+          volatility: [Normal, High]
+          allowed_positions: [long, short]
+      prohibited:
+        direction: [Bear, Sideway, uncertain]
+        volatility: [Low, uncertain]
+      signal_conflict_result: cash
+      regime_change_exit_rule: 執行日前若Regime不再適用則不進場；有效日內部位仍於當日日盤收盤歸零。
+      minimum_confidence: 0.70
+      cash_fallback: true
+    signal_and_execution:
+      near_shock: 訊號日明確near契約close/open-1，分位與ATR參考分布排除訊號日及未來。
+      next_contract_confirmation: 同一訊號日明確次近月契約close對其訊號日前最後已知close的報酬；契約不相鄰、缺前收或缺價時cash。
+      nonconfirmation: 次近月報酬未與近月衝擊同向，或同向但絕對幅度比不高於凍結門檻。
+      direction_mapping: 近月正衝擊次日做空；近月負衝擊次日做多。
+      execution_contract: 固定使用訊號日明確near契約；執行日換月、到期不安全或缺open／close時cash或fail-closed，不得替換。
+      exit: 次一完整日盤收盤強制歸零；禁止隔夜與同日反手。
+    finite_parameter_space:
+      reference_observations: [126]
+      shock_percentile: [0.85, 0.90]
+      atr_lookback: [20]
+      minimum_true_range_atr_ratio: [1.0, 1.25]
+      next_to_near_confirmation_ratio_max: [0.25, 0.50]
+      minimum_trading_days_to_expiry: [2]
+      cost_points_per_side:
+        baseline: 4
+        realistic: 8
+        extreme_informational: 12
+    falsification:
+      - 在完全相同日期、Regime與成本下，過濾後Sharpe沒有高於既有價格衝擊基準。
+      - 基準總報酬不為正、Sharpe低於0.30或最大回撤低於-20%。
+      - 現實成本8點單邊下總報酬不為正。
+      - 完整往返少於8筆、多空任一方向少於2筆，或優勢只集中於單一方向。
+      - 禁止／uncertain Regime、換月、到期不安全、隔夜或收盤後曝險不為零。
+    engine_id: tx-prior-day-price-shock-cross-contract-nonconfirmation-intraday-reversal
+    engine_status: missing_registered_engine
+    disposition: retained_as_falsifiable_idea_blocked_by_tool_gap
+    selected_for_formal_candidate: false
+    exclusion_reason: Backtest 1.20.1沒有同時驗證近月價格衝擊、次近月前收不確認、明確契約連續與次日日盤歸零的已登錄Engine；不得臨時拼接既有Run或改程式。
+formal_selection:
+  selected_count: 0
+  maximum_formal_candidates: 2
+  completed_at: 2026-07-28T20:39:38+08:00
+  selection_completed_before_new_backtest: true
+  new_backtest_results_seen: false
+  quota_filling_used: false
+tool_gap:
+  path: workspace/tool-gaps/2026-07-28-tmf-price-shock-cross-contract-nonconfirmation-engine.md
+decision_impact_scan:
+  path: workspace/decision-impact-scans/research-20260728-nightly-selection.yaml
+  status: completed
+  unresolved_items: 0
+paper_or_live_effect: none

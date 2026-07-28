@@ -1,0 +1,72 @@
+{
+  "as_of": "2026-07-28T20:34:53+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-28T20:36:12.469413+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-01bf13de0aac3b6ca0c9",
+    "path": "workspace/memory/indexes/2026-07-28/memory-index-01bf13de0aac3b6ca0c9.json",
+    "sha256": "2a886f6d4c96e94046299b5d539d274f48dd094954c286edd547ac5a7768da33"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf-sideway-confirmed-reversion tmf-high-volatility-breakout",
+  "recall_id": "memory-recall-77762a410b5163470b57",
+  "result_count": 4,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T12:10:34+08:00",
+      "match_score": 16,
+      "metadata": {
+        "status": "completed_no_candidate_qualified"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/run-record.yaml",
+      "sha256": "ca247207aa874b62cfd23f86c30df93da96c7a1bdbfda66fff86dcdd361169be",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 11,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-sideway-confirmed-reversion"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-multi-strategy/autonomous-research-batch.yaml",
+      "sha256": "2cb0fc0e04c2d296128988e49295cd430147922b3105c07b677f2c5d3df7dc1d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 7,
+      "metadata": {
+        "run_id": "research-20260727-tmf-multi-strategy",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-high-volatility-breakout",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-multi-strategy-research.yaml",
+      "sha256": "680a009431d9fbe2e05cdc43d7e048db46860ecc79b4b5a39a20a4b81bcb1b7d",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 6,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-tmf-multi-strategy-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-tmf-multi-strategy.md",
+      "sha256": "f7f23b0951de94e6ba783404f72010154dfdb3e0d739434f871bcc0c08e0d262",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}

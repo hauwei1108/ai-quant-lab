@@ -1,0 +1,149 @@
+research_batch_schema_version: 2
+cycle_id: research-20260728-nightly
+created_at: 2026-07-28T20:39:38+08:00
+owner: Research Agent
+status: completed_with_tool_gap_no_formal_candidate
+market: 台灣期貨
+product: TMF
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+  mandate:
+    path: workspace/context/investment-mandate-2.0.0.yaml
+    sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+  active_mandate_observed:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  note: 本次明確Context釘選Mandate 2.0.0；2.0.1的研究上限相同，但本輪不借用其Email、Paper或其他權限。
+knowledge_cutoff: 2026-07-28T20:34:53+08:00
+policies:
+  model_routing:
+    path: rules/model-routing-policy-1.3.0.yaml
+    sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548
+    route: autonomous_nightly_research
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  ai_cost:
+    path: rules/ai-cost-policy-1.1.0.yaml
+    sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f
+  validation:
+    path: rules/validation-policy-2.1.0.yaml
+    sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-28/memory-index-01bf13de0aac3b6ca0c9.json
+    sha256: 2a886f6d4c96e94046299b5d539d274f48dd094954c286edd547ac5a7768da33
+    source_count: 650
+    excluded_unknown_time: 171
+    excluded_after_cutoff: 9
+  audit:
+    run_id: 98c3b4995b9f4a43b78a7fd1d317f7bd
+    checks_passed: 6
+    checks_total: 6
+  recalls:
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-0093ff4776644cab99da.json, sha256: 85da801ec4c64cb0d4412d26c17ab2f9119b6df51a5455a871a87ec23f79cfa8, result_count: 8}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-259d959ab92f4e18e6b8.json, sha256: c2c3ed6e1e016ab138eaf90c5cce2d191deb24f8138fb0c3e0db8d27b87ecfb3, result_count: 7}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-d17ba670e5fa6f090f29.json, sha256: 0bee2646f2ec05283d1912c28991b895810ee1bdcc69458d18c33e8d32b9cc50, result_count: 6}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-559622342e29b758b23d.json, sha256: 8e6e9ba6b8bca63bbb9c37eae715a426667475d39b0946a8c872186c7ae74144, result_count: 8}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-77762a410b5163470b57.json, sha256: c1103e385df273ec319268d84034ac427e938c07c9a365ee937b1ab3f04eb683, result_count: 4}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-5dc3725f76bda3cb7787.json, sha256: 194fb746e58360576eddb53e47119eb06277af4da2cb0225296074b030c68cf6, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-28/memory-recall-af8bd826b41af8055bba.json, sha256: f1c85615ea657975f74fd0cdb495b9817b872ed85c8b641e04c0ec41f1259a83, result_count: 1}
+  interpretation:
+    confirmed_facts:
+      - Strategy Library已有價格衝擊日內、夜盤、跨Session、Carry、Breakout與Confirmed Reversion家族。
+      - 既有價格衝擊與期限結構歷史皆已被團隊閱讀，新組合Idea不得宣稱獨立OOS。
+      - High-Volatility Breakout與Bull Low Carry已呈負面探索結果；Confirmed Reversion沒有適用Regime觀察。
+      - Backtest 1.20.1沒有近月價格衝擊與次近月不確認的組合Engine。
+    historical_inferences:
+      - 次近月不確認可把近月特有流動性失衡與跨契約資訊更新分開，但只能以新Engine及前瞻證據檢驗。
+    applicability: 只用於去重、Trial、資料重用與能力短路；不授予策略資格。
+    authority_effect: none
+library_snapshot:
+  path: workspace/research/cycles/research-20260728-nightly/library-snapshot.json
+  sha256: 2fb2c578050664cb71f0874b08b9b4a26d19326d2b337d131db49530974daa85
+  strategy_list_run_id: 281cbfb8c579422aa97bac3c54ab3d21
+  registered_versions: 20
+market_evidence:
+  data_status_run_id: 41c1c2e3b9cc40beb652a0e2cf01ffe3
+  day_summary_run_id: 06916f3e8684444aa8bd83bf0ce75641
+  night_summary_run_id: 377b323a1f8c4ed7919af2b11e7efc45
+  indicators_run_id: 3b7b84509eb14a78813d1c4ced5c2b3b
+  curve_history_run_id: 8e69c8a7db264667b24fab5bbd4e2216
+  data_start: 2024-07-29
+  data_end: 2026-07-28
+  observation_count: 485
+  complete_curve_days: 485
+  coverage_ratio: 1.0
+  latest_incomplete_night_skipped: true
+engine_registry:
+  health_run_id: 1bc8e25ec06c48edb44f0f394d663f71
+  engine_version: 1.20.1
+  required_engine_id: tx-prior-day-price-shock-cross-contract-nonconfirmation-intraday-reversal
+  required_engine_registered: false
+ideas:
+  artifact:
+    path: workspace/research/cycles/research-20260728-nightly/idea-briefs.yaml
+    sha256: 2b2802c3fc273d54345b2e87fb6f2c276a5e25d621cc668a769ded57c905c1d0
+  considered: 1
+  retained_for_future_tool_feasibility: 1
+  discarded: 0
+  fingerprint: 390c49aa7c7da1a7c378f30464e6dbf7deffd3f2a5ee8b5b7431459ba2b2c931
+formal_selection:
+  candidates: []
+  selected_count: 0
+  selected_at: 2026-07-28T20:39:38+08:00
+  result_seen_before_selection: false
+  quota_filling_used: false
+  exclusion_reason: 唯一Idea缺少已登錄組合Engine；依Fail-closed規則不建立Candidate或臨時改程式。
+data_reuse:
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  historical_validation_allowed: false
+  independent_oos_claim: forbidden
+  prospective_start: 必須等待未來新Candidate與Protocol事前凍結，不由本輪回填。
+results:
+  completed_at: 2026-07-28T20:43:55+08:00
+  formal_candidates: 0
+  backtest_runs: 0
+  validation_cli_calls: 0
+  shadow_protocols: 0
+  judgment: stopped_missing_registered_engine
+  historical_validation_effect: none
+  paper_or_live_effect: none
+outputs:
+  tool_gaps:
+    - workspace/tool-gaps/2026-07-28-tmf-price-shock-cross-contract-nonconfirmation-engine.md
+  handoffs:
+    - workspace/handoffs/2026-07-28-nightly-research-to-backtest-cross-contract-nonconfirmation.md
+    - workspace/handoffs/2026-07-28-nightly-backtest-to-validation-cross-contract-nonconfirmation.md
+    - workspace/handoffs/2026-07-28-nightly-validation-to-research-cross-contract-nonconfirmation.md
+  report: reports/research/cycles/2026-07-28-nightly-autonomous-funnel.md
+  ai_cost_observation: workspace/cost/observations/2026-07-28/ai-quant-lab-2-nightly-research.yaml
+  decision_impact_scan: workspace/decision-impact-scans/research-20260728-nightly-selection.yaml
+  ai_cost_report:
+    run_id: 73f6a3d9a88149b7ae15949893f136dc
+    path: reports/cost/2026-07-28/ai-cost-4f0daa439b89974ea43b.json
+    sha256: 22af826cb23e3d1d629442666638819bf721de31d0637d91e8a4a45ebc98297b
+    decision: within_operational_budget
+  repository_audit_before_rescan:
+    run_id: 6c66c96991814a9d81802f279b5da084
+    path: reports/audit/2026-07-28/audit-715694f58dc9.json
+    sha256: 48b8aa0f177077d8cebd2b38375485d7a6e9da20702949ae54e22a0485e41809
+    checks: 1513
+    blocking_failures: 0
+    unrelated_legacy_gaps: 4
+  repository_audit_final:
+    run_id: 91de2d577a7e46de8a832598bbae8d90
+    path: reports/audit/2026-07-28/audit-715694f58dc9.json
+    sha256: 48b8aa0f177077d8cebd2b38375485d7a6e9da20702949ae54e22a0485e41809
+    checks: 1513
+    blocking_failures: 0
+    unrelated_legacy_gaps: 4
+prohibited_actions_confirmed:
+  - 未呼叫Portfolio、Risk或Broker
+  - 未建立委託、Paper、Simulation或Live行為
+  - 未修改Policy、Context、Tool、Strategy State或Automation
+  - 未依任何新Backtest結果改寫假設、角色、Regime、參數、排名或資料重用揭露

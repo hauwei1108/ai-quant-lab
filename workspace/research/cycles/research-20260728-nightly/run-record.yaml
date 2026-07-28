@@ -1,0 +1,98 @@
+run_record_schema_version: 1
+run_id: research-20260728-nightly
+cycle_id: research-20260728-nightly
+started_at: 2026-07-28T20:34:53+08:00
+completed_at: 2026-07-28T20:43:55+08:00
+status: completed_with_tool_gap_no_formal_candidate
+route:
+  key: autonomous_nightly_research
+  model: gpt-5.6-sol
+  reasoning_effort: high
+agents:
+  memory: completed
+  research: completed_no_formal_candidate
+  backtest: stopped_missing_registered_engine
+  validation: not_evaluated_ineligible
+  review: completed_final_audit
+tool_runs:
+  initial_parse_failures:
+    memory_index: 33f836a9ce02437f93668d591302056c
+    strategy_list: b2945ca2cd12446e9e69c12eca52bfe9
+    common_reason: 啟動器不接受共同--format/--output選項；未產生投資或研究Evidence。
+  memory_index: 60ce36e2d27a41209a8623a374910d06
+  memory_audit: 98c3b4995b9f4a43b78a7fd1d317f7bd
+  memory_recalls:
+    - 2903b53e148549d8a2456d4e67d89a80
+    - 997daedae1494c4cbfa01034ada96e81
+    - cabc6d95ec074c478c9fa764ba924a96
+    - 474dd7eeeaad47be96808d21736a5e12
+    - d75755bd563e47bc82a61dae0e4cc8f0
+    - 4c1450cbc1594315962278302345cbe9
+    - a26a0a604cfc4cfc9b9875c8317d1055
+  strategy_list: 281cbfb8c579422aa97bac3c54ab3d21
+  market_data_status: 41c1c2e3b9cc40beb652a0e2cf01ffe3
+  market_day_summary: 06916f3e8684444aa8bd83bf0ce75641
+  market_night_summary: 377b323a1f8c4ed7919af2b11e7efc45
+  market_indicators: 3b7b84509eb14a78813d1c4ced5c2b3b
+  market_curve_history: 8e69c8a7db264667b24fab5bbd4e2216
+  backtest_health: 1bc8e25ec06c48edb44f0f394d663f71
+  strategy_register: not_called
+  backtest_run: not_called
+  backtest_validate: not_called
+  report_ai_cost: 73f6a3d9a88149b7ae15949893f136dc
+  report_audit_pre_rescan: 6c66c96991814a9d81802f279b5da084
+  report_audit_final: 91de2d577a7e46de8a832598bbae8d90
+counts:
+  idea_briefs: 1
+  formal_candidates: 0
+  backtest_runs: 0
+  validation_cli_calls: 0
+  shadow_protocols: 0
+  cli_calls_planned_total: 21
+  external_capability_calls: 0
+  unplanned_retry_events: 1
+short_circuit:
+  applied: true
+  reason: 缺少已登錄的近月價格衝擊×次近月不確認組合Engine。
+  downstream_not_started:
+    - Candidate登錄
+    - Backtest Config與Run
+    - Backtest Compare
+    - 歷史Validation
+    - Shadow Protocol
+governance:
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  historical_validation_allowed: false
+  paper_or_live_effect: none
+  portfolio_risk_broker_called: false
+  provider_usage_status: unavailable
+  actual_input_tokens: null
+  actual_output_tokens: null
+  billed_amount: null
+  currency: null
+  ai_cost_report:
+    path: reports/cost/2026-07-28/ai-cost-4f0daa439b89974ea43b.json
+    sha256: 22af826cb23e3d1d629442666638819bf721de31d0637d91e8a4a45ebc98297b
+    decision: within_operational_budget
+  decision_impact_scan:
+    path: workspace/decision-impact-scans/research-20260728-nightly-selection.yaml
+    status: completed
+    unresolved_items: 0
+  pre_rescan_audit:
+    path: reports/audit/2026-07-28/audit-715694f58dc9.json
+    sha256: 48b8aa0f177077d8cebd2b38375485d7a6e9da20702949ae54e22a0485e41809
+    checks: 1513
+    blocking_failures: 0
+    unrelated_legacy_gaps: 4
+  final_audit:
+    run_id: 91de2d577a7e46de8a832598bbae8d90
+    path: reports/audit/2026-07-28/audit-715694f58dc9.json
+    sha256: 48b8aa0f177077d8cebd2b38375485d7a6e9da20702949ae54e22a0485e41809
+    checks: 1513
+    blocking_failures: 0
+    unrelated_legacy_gaps: 4
+prohibited_actions_confirmed:
+  - 未呼叫Portfolio、Risk或Broker
+  - 未建立委託、Paper、Simulation或Live行為
+  - 未臨時修改程式或直接呼叫第三方API
