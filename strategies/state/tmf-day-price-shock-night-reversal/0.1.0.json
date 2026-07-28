@@ -21,16 +21,23 @@
       "at": "2026-07-27T22:30:21.208915+08:00",
       "event": "experimental_paper_activated",
       "evidence": "8495b5cc1e17918ca814b4a5bc8d2bc4d362f43d631d3b3885a8019be3265fd1"
+    },
+    {
+      "from": "experimental_paper",
+      "to": "experimental_paper",
+      "at": "2026-07-28T09:27:28.572034+08:00",
+      "event": "experimental_paper_activated",
+      "evidence": "726ac10d533ed5840013d5b2fcfc63514105e387d509da5098cb00b081636f8a"
     }
   ],
   "portfolio_evaluation_eligible": true,
   "portfolio_eligible": true,
   "experimental_paper_qualification": {
-    "qualification_id": "exp-tmf-day-price-shock-night-reversal-0.1.0-20260727",
-    "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-day-price-shock-night-reversal-0.1.0.yaml",
-    "sha256": "8495b5cc1e17918ca814b4a5bc8d2bc4d362f43d631d3b3885a8019be3265fd1",
+    "qualification_id": "exp-tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1-20260728",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml",
+    "sha256": "726ac10d533ed5840013d5b2fcfc63514105e387d509da5098cb00b081636f8a",
     "mandate_sha256": "2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7",
-    "context_sha256": "690cef325d3f8d95d04bc0754c6e32a9e60d2fe4c759c01b07e398ceb713643e"
+    "context_sha256": "ce9058be305b3dfd569a8202b8eae92435260681f34e2da8eec48dd2a18bcbed"
   },
   "live_eligible": false
 }

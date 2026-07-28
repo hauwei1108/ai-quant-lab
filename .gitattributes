@@ -1,0 +1,6 @@
+# 本批不可變Evidence以原始位元組計算SHA-256；禁止Git依平台改寫換行。
+workspace/context/experimental-paper-tmf-night-1.1.0.yaml -text
+workspace/context/tasks/tmf-night-engine-requalification-2026-07-28.yaml -text
+workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml -text
+workspace/validation/compatibility/tmf-night-price-shock-engine-1.20.1-reproduction-2026-07-28.yaml -text
+workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml -text

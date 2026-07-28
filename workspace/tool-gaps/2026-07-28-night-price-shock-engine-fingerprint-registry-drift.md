@@ -4,8 +4,8 @@ created_at: 2026-07-28T08:58:00+08:00
 reported_by: Governance Review Agent
 workflow: workflows/governance/decision-impact-scan.md
 step: 前瞻Paper Signal日期契約修復的策略行為指紋不變驗證
-status: open
-severity: blocking_new_risk_for_affected_strategy
+status: resolved_by_immutable_revalidation
+severity: resolved
 ---
 
 # 夜盤 Price Shock Engine 指紋登錄值與目前實作不一致
@@ -28,3 +28,12 @@ severity: blocking_new_risk_for_affected_strategy
 1. 比對`4d297b1`建立夜盤Engine後與`3358f02`跨Session Engine加入後的共享實作元件差異。
 2. 證明夜盤行為未變時，建立新版本Qualification與Protocol綁定目前指紋；若行為有變，先重跑完整Backtest與Validation。
 3. 更新Tool Registry並執行相關測試、Audit與決策影響固定點重掃。
+
+## 2026-07-28重新驗證結果
+
+- 現行Engine 1.20.1以原Config重跑基準、加嚴成本、shock90、reference63與range125，共五個情境。
+- 全部績效、逐日狀態、完整往返、交易與完整性結果均重現。
+- 唯一差異是修正舊版錯置的日盤警告文字；不影響訊號、部位或損益。
+- 新版Qualification：`workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml`。
+- 新版Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml`。
+- 本Engine指紋漂移缺口已解決；Automation綁定傳播另由獨立Tool Gap管理。

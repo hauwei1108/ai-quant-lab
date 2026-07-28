@@ -155,7 +155,7 @@ tools:
       supported_engines:
         tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
         tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
-        tx-day-price-shock-night-reversal: 58be76e22dde77e9e4cfd82b20180fc38fd898532c1d47e6bd59974ee80bb204
+        tx-day-price-shock-night-reversal: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
         tx-day-price-shock-cross-session-reversal: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
       implementation_component_hashes: included
       golden_test_method_hashes: included
@@ -163,12 +163,13 @@ tools:
       missing_registered_component_effect: fail_closed
       lifecycle_effect: none
       platform_tests: 79_passed_2026-07-28
-      known_gaps:
+      revalidated_engines:
         tx-day-price-shock-night-reversal:
-          path: workspace/tool-gaps/2026-07-28-night-price-shock-engine-fingerprint-registry-drift.md
-          current_recalculated_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
-          registered_historical_fingerprint: 58be76e22dde77e9e4cfd82b20180fc38fd898532c1d47e6bd59974ee80bb204
-          effect: affected_strategy_new_risk_blocked_until_revalidated
+          compatibility_evidence: workspace/validation/compatibility/tmf-night-price-shock-engine-1.20.1-reproduction-2026-07-28.yaml
+          classification: behavior_compatible_schema_expansion
+          historical_reproduction_scenarios: 5
+          forward_paper_origin_reset: false
+          automation_propagation_gap: workspace/tool-gaps/2026-07-28-night-automation-requalification-propagation-blocked.md
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -229,9 +230,12 @@ tools:
       weekend_exposure: forbidden
       missing_execution_open_or_close_effect: integrity_failure
       contract_substitution_allowed: false
-      exploratory_baseline_run: bt-8b55d3efdf12258301a0
-      realistic_cost_run: bt-e9cf05c77bd9bec8241c
+      exploratory_baseline_run: bt-d8a2ea101ef802e49568
+      realistic_cost_run: bt-d656b42756d972017b62
+      engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+      qualification: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml
       experimental_paper_qualified: true
+      operational_new_risk: blocked_pending_automation_binding_propagation
       live_eligible: false
       platform_tests: 69_passed_2026-07-27
     day_price_shock_cross_session_reversal:
@@ -752,7 +756,7 @@ automations:
     automation_config_sha256: 566f31ba2b62339929c31feff707d1c2ee5ef7907948ed3f557bd14edb5a30bf
   tmf_night_experimental_paper_pre_session:
     id: ai-quant-lab-tmf-experimental-paper-4
-    status: active
+    status: active_fail_closed_pending_binding_update
     schedule: 台北時間週一至週五14:15
     model: gpt-5.6-sol
     reasoning_effort: high
@@ -760,18 +764,26 @@ automations:
     context_sha256: 45cb77fe73ab39624d8c9d9247628278761caa83b235dac82e0bc4a4737f2393
     protocol_version: 1.0.0
     protocol_sha256: f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578
+    required_context_version: 1.1.0
+    required_context_sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+    required_protocol_version: 1.1.0
+    required_protocol_sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+    new_risk_effect: blocked_until_automation_update_handler_available
     no_preopen_risk_authorization: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
     automation_config_sha256: 480c5fdb8254f38f66bf43bae178cab9a4f304b624899184bf344c9049819e61
   tmf_night_experimental_paper_entry_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-5
-    status: active
+    status: active_fail_closed_pending_binding_update
     schedule: 台北時間週一至週五15:00
     model: gpt-5.6-terra
     reasoning_effort: high
     context_version: 1.0.0
     protocol_version: 1.0.0
+    required_context_version: 1.1.0
+    required_protocol_version: 1.1.0
+    new_risk_effect: blocked_until_automation_update_handler_available
     aggregate_day_and_night_snapshot_required: true
     day_context_flat_required: true
     activates_exposure_monitor_only_with_order_or_position: true
@@ -790,16 +802,22 @@ automations:
     reasoning_effort: high
     context_version: 1.0.0
     protocol_version: 1.0.0
+    required_context_version: 1.1.0
+    required_protocol_version: 1.1.0
+    activation_effect: blocked_until_automation_update_handler_available
     ai_cost_governance: enabled_report_ai_cost
     automation_config_sha256: 1ed62177306b42a32653759a5b72d4963b6b34308623c1ed3a7ed237de51a9ef
   tmf_night_experimental_paper_force_flat:
     id: ai-quant-lab-tmf-experimental-paper-6
-    status: active
+    status: active_fail_closed_pending_binding_update
     schedule: 台北時間週二至週六04:55
     model: gpt-5.6-terra
     reasoning_effort: high
     context_version: 1.0.0
     protocol_version: 1.0.0
+    required_context_version: 1.1.0
+    required_protocol_version: 1.1.0
+    new_risk_effect: forbidden_regardless_of_binding
     command_order: paper_monitor_stops_then_paper_close_session
     new_risk_after_gate: forbidden
     cost_failure_may_block_risk_reduction: false
@@ -808,12 +826,14 @@ automations:
     automation_config_sha256: 01b7629d33d5bf0eeea31efe217576d4f2bd720de1153b3dd1f4ecb61a471f7d
   tmf_night_experimental_paper_close_and_review:
     id: ai-quant-lab-tmf-experimental-paper-7
-    status: active
+    status: active_fail_closed_pending_binding_update
     schedule: 台北時間週二至週六05:10
     model: gpt-5.6-sol
     reasoning_effort: xhigh
     context_version: 1.0.0
     protocol_version: 1.0.0
+    required_context_version: 1.1.0
+    required_protocol_version: 1.1.0
     complete_night_summary_required: true
     combined_account_risk_review: true
     directional_subleg_review: true

@@ -1,5 +1,11 @@
 # TMF夜盤收盤與檢討 Workflow
 
+## 固定綁定
+
+- Context：`workspace/context/experimental-paper-tmf-night-1.1.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml`
+- Engine Fingerprint：`9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3`
+
 ## 時間與目標
 
 次曆日05:05起驗證前一交易日夜盤已完整、帳務歸零且證據可重現，再分別檢討策略、執行、風控與流程。

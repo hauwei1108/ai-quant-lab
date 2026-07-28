@@ -6,7 +6,9 @@
 
 ## 固定Context與時間
 
-- Context：`workspace/context/experimental-paper-tmf-night-1.0.0.yaml`
+- Context：`workspace/context/experimental-paper-tmf-night-1.1.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml`
+- Engine Fingerprint：`9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3`
 - 首個完整週期：2026-07-28
 - 盤前時間：交易日14:15
 - 訊號截止：同交易日13:45完整日盤
@@ -15,10 +17,10 @@
 
 ## 步驟
 
-1. 驗證Context、Investment Mandate、Risk、Paper Broker、Model Routing、AI Cost、Strategy Library、State、Config及Qualification的SHA-256。
+1. 驗證Context、Protocol、Engine Fingerprint、Investment Mandate、Risk、Paper Broker、Model Routing、AI Cost、Strategy Library、State、Config及Qualification的SHA-256。
 2. 以`memory index`與具14:15以前截止時間的`memory recall`提供歷史異常；Memory不得改變當日規則。
 3. 以Market CLI同步並驗證同交易日完整日盤，建立`Bull／Bear／Sideway × High／Normal／Low` Regime。日盤未完整或Regime不確定即現金。
-4. 只對`tmf-day-price-shock-night-reversal 0.1.0`執行`strategy evaluate --purpose paper`；Signal必須聲明同交易日夜盤15:00至05:00、同一明確契約、未讀取未來價格。
+4. 只對`tmf-day-price-shock-night-reversal 0.1.0`執行`strategy evaluate --purpose paper`；Signal必須聲明同交易日夜盤15:00至05:00、同一明確契約、未讀取未來價格，且`target_position_after_night_close`、`target_position_during_closed_interval`、`target_position_during_next_day_session`及`target_position_after_next_day_close`皆為零。
 5. Portfolio Agent依Signal與Regime決定現金或最多一口TMF計畫。不得因歷史空方弱勢臨時刪除空方規則，也不得事後挑參數。
 6. 若Signal為現金，封存Portfolio cash決策與Impact Scan，夜盤連續曝險Monitor維持暫停；仍保留15:00與04:55固定狀態閘門。
 7. 若Signal非現金，只封存待15:00重新定價的Portfolio意圖；不在夜盤開始前建立Risk Authorization或假設成交。
@@ -26,4 +28,4 @@
 
 ## Fail-closed
 
-Context混用、日盤未完整、夜盤Summary被誤當已完成、策略資格或雜湊不符、Signal契約不明、模型路由錯誤時停止，不建立新風險。
+Context混用、日盤未完整、夜盤Summary被誤當已完成、策略資格、Engine Fingerprint或雜湊不符、Signal契約或05:00後目標部位不明、模型路由錯誤時停止，不建立新風險。

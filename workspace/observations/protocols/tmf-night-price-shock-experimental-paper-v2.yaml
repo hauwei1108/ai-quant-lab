@@ -1,0 +1,127 @@
+protocol_schema_version: 1
+protocol_id: tmf-night-price-shock-experimental-paper
+version: 1.1.0
+created_at: 2026-07-28T09:29:00+08:00
+owner: Validation Agent_and_Portfolio Agent
+status: active
+mode: paper
+real_capital: false
+supersedes:
+  path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v1.yaml
+  sha256: f0bd8cfb14dca456d1556558aa919fb5a8f9736ae487d2f10fa5c555d4f59578
+  forward_observations_preserved: true
+context:
+  path: workspace/context/experimental-paper-tmf-night-1.1.0.yaml
+qualification:
+  path: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml
+  sha256: 726ac10d533ed5840013d5b2fcfc63514105e387d509da5098cb00b081636f8a
+compatibility_reproduction:
+  path: workspace/validation/compatibility/tmf-night-price-shock-engine-1.20.1-reproduction-2026-07-28.yaml
+  sha256: 58ebdcca1a6244f70c49c3f084418656f9c180e2e17b011533919ad7be574a11
+  classification: behavior_compatible_schema_expansion
+  forward_paper_origin_reset: false
+strategy:
+  id: tmf-day-price-shock-night-reversal
+  version: 0.1.0
+  engine_id: tx-day-price-shock-night-reversal
+  engine_version: 1.20.1
+  engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+signal_contract:
+  effective_session: same_trading_date_night_session_1500_to_0500
+  target_position_after_night_close: 0
+  target_position_during_closed_interval: 0
+  target_position_during_next_day_session: 0
+  target_position_after_next_day_close: 0
+  weekend_or_holiday_position_allowed: false
+  future_execution_prices_read: false
+session:
+  trading_date_basis: night_session_start_date
+  signal_cutoff: "13:45"
+  open: "15:00"
+  force_flat_start: "04:55"
+  close: "05:00"
+  calendar_midnight_within_session: true
+  position_after_close: 0
+  cross_session_position_allowed: false
+  weekend_position_allowed: false
+account_scope:
+  initial_equity_twd: 200000
+  aggregate_tasks:
+    - experimental-paper-tmf-intraday
+    - experimental-paper-tmf-night
+  day_task_must_be_flat_before_night_risk: true
+  aggregate_snapshot_command: broker paper-aggregate-snapshots
+  maximum_total_contracts: 1
+  maximum_planned_loss_per_trade_twd: 4000
+operating_cycles:
+  pre_session:
+    local_time: "14:15"
+    weekdays: [MO, TU, WE, TH, FR]
+    route: tmf_night_experimental_paper_pre_session
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  entry_state_gate:
+    local_time: "15:00"
+    weekdays: [MO, TU, WE, TH, FR]
+    route: tmf_night_experimental_paper_entry_state_gate
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  exposure_monitor:
+    cadence_minutes: 5
+    only_when: submitted_order_or_nonzero_position
+    zero_exposure_state: paused
+    route: tmf_night_experimental_paper_exposure_monitor
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  force_flat:
+    local_time: "04:55"
+    weekdays: [TU, WE, TH, FR, SA]
+    route: tmf_night_experimental_paper_exposure_monitor
+    model: gpt-5.6-terra
+    reasoning_effort: high
+  post_session:
+    local_time: "05:10"
+    weekdays: [TU, WE, TH, FR, SA]
+    route: tmf_night_experimental_paper_close_and_review
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+state_machine:
+  pre_session_cash:
+    entry_gate: verify_once
+    exposure_monitor: paused
+    force_flat_gate: verify_zero
+  pre_session_nonflat:
+    entry_gate: reprice_risk_authorize_and_submit
+    exposure_monitor: active_only_after_submitted_or_filled
+    force_flat_gate: mandatory
+  submitted_or_exposed:
+    quote_session_gate: required
+    paper_settle: required
+    protective_stop_monitor: required
+    aggregate_snapshot: required
+    risk_monitor: required
+    reconcile: required
+  flat_transition:
+    exposure_monitor: pause_immediately
+    external_polling_after_pause: forbidden
+  force_flat_window:
+    new_risk: forbidden
+    order: monitor_stops_then_close_session
+    cost_observation_may_block_risk_reduction: false
+evidence_requirements:
+  - 完整日盤Summary與同日Regime
+  - 凍結策略Signal且未讀取未來夜盤價格
+  - Signal必須明示05:00後、閉市區間與下一日盤目標部位皆為零
+  - 明確TMF契約新鮮夜盤Quote
+  - 日盤零部位Snapshot與夜盤Snapshot
+  - 跨Context彙總Snapshot
+  - Portfolio Decision、Risk Decision與短效Authorization
+  - Broker不可變Event Chain與Execution Reconcile
+  - 05:00後零部位與完整夜盤Summary
+  - 多空方向分離的Paper Evidence
+  - Decision Impact Scan、Memory、Report Audit與AI Cost Observation
+limitations:
+  - 歷史資料只作探索，不是獨立OOS
+  - 基準空方歷史子樣本為負，僅能以前瞻證據評估，不得事後改規則
+  - 夜盤日線OHLC無法辨識Session內路徑，停損壓力採保守處理
+  - 本Protocol不啟用Live、不登入正式交易帳務、不送正式委託

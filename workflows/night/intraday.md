@@ -1,8 +1,15 @@
 # TMF夜盤盤中 Workflow
 
+## 固定綁定
+
+- Context：`workspace/context/experimental-paper-tmf-night-1.1.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml`
+- Engine Fingerprint：`9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3`
+- 任一綁定、Qualification或Signal的05:00後零部位目標不一致時，禁止新增風險。
+
 ## 15:00 Entry State Gate
 
-1. 驗證14:15盤前Run、Regime、Signal、Portfolio決策及夜盤Context。
+1. 驗證14:15盤前Run、Regime、Signal、Portfolio決策、夜盤Context、Protocol及Engine Fingerprint。
 2. 以Market CLI取得15:00後明確TMF契約的新鮮唯讀Quote；Quote必須在夜盤時段且不超過15秒。
 3. 以日盤Context最新收盤零部位Snapshot與夜盤Context當前Snapshot執行`broker paper-aggregate-snapshots`。日盤未歸零、交易日不一致或共用帳戶總口數不符即停止。
 4. Signal為現金時只記錄`no_exposure`並短路，不呼叫外部行情輪詢。
