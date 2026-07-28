@@ -1,0 +1,74 @@
+run_schema_version: 1
+run_id: tmf-night-force-flat-20260729-0500
+workflow:
+  - workflows/night/intraday.md
+  - workflows/governance/ai-cost-control.md
+  - workflows/governance/decision-impact-scan.md
+task_id: experimental-paper-tmf-night
+cycle_date: 2026-07-28
+created_at: 2026-07-29T05:04:38+08:00
+owner: Execution Agent_and_Risk Agent_and_Review Agent
+status: completed_with_major_anomaly_notification_pending
+mode: paper
+product: TMF
+route:
+  key: tmf_night_experimental_paper_exposure_monitor
+  model: gpt-5.6-terra
+  reasoning_effort: high
+calendar_and_session:
+  local_force_flat_window: 2026-07-29T04:55:00+08:00_to_2026-07-29T05:00:00+08:00
+  trading_date: 2026-07-28
+  mapping: 凌晨時段正確映射至前一交易日夜盤；2026-07-28為非週末且未列於TAIFEX排定或特別休市日。
+event_chain_reconciliation:
+  matching_task_execution_requests: 0
+  submitted_orders: 0
+  open_positions_before_post_close_snapshot: 0
+  execution_cancel: not_applicable_no_matching_submitted_order
+  execution_reconcile: not_applicable_no_matching_client_order_id
+  integrity: verified_no_matching_task_event_chain
+force_flat_actions:
+  paper_monitor_stops: rejected_at_0458_due_to_stale_quote
+  paper_close_session: rejected_at_0458_due_to_stale_quote
+  post_close_paper_snapshot: verified_zero_exposure
+  new_risk_after_0455: false
+artifacts:
+  context:
+    path: workspace/context/experimental-paper-tmf-night-1.1.0.yaml
+    sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+  protocol:
+    path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml
+    sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+  full_night_summary:
+    path: workspace/runs/evidence/2026-07-28-tmf-night-force-flat-summary.json
+    sha256: 9b916470a863cabaa43624f36e30c63e29a20f9f40292d02dc7f765a86207032
+  night_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-night-force-flat.json
+    sha256: 98b5c93c5661f9d5518b17b423e2ed90034aa4b5d451fca6a8a8041253d1edd6
+  aggregate_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-day-night-force-flat-aggregate.json
+    sha256: da5f9091dae73fc7d8887a277694bc1eb166dd08bee9e7fa392fe1f9135eee2b
+  risk_monitor:
+    path: workspace/risk/decisions/risk-7f4c3b026d7f63295ba2.json
+    sha256: bb97e8e366787d81f218671db2f981c01acface07a967ec2c28ec95cd495d751
+  anomaly_outbox:
+    path: workspace/notifications/outbox/alert-a6782be2507cbf14a012.json
+    sha256: 38ecb4c3cec73ad0dd3369d62a6c59e73f6adb9152c6af3a0942b6f6f6081a44
+results:
+  aggregate_current_total_contracts: 0
+  aggregate_position_count: 0
+  risk_monitor_decision: approved
+  risk_state: normal
+  production_accessed: false
+  simulation_accessed: false
+  ca_accessed: false
+  live_order_sent: false
+automation:
+  id: ai-quant-lab-tmf-experimental-paper-3
+  persisted_status: PAUSED
+  management_tool_status: view_timed_out_without_response
+notification:
+  normal_email_sent: false
+  anomaly_outbox_created: true
+  delivery_status: pending_connector_delivery
+  alert_receipt_created: false
+next_step: 維持停止新增風險與PAUSED；修正市場報價時鐘後，確認重大異常Outbox送達或依治理流程人工處理。

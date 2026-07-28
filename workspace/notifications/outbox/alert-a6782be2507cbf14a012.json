@@ -1,0 +1,50 @@
+{
+  "alert_id": "alert-a6782be2507cbf14a012",
+  "category": "force_flat_market_quote_clock_mismatch",
+  "channel": "email",
+  "contains_recipient_address": false,
+  "created_at": "2026-07-29T04:58:52.043334+08:00",
+  "dedup_key": "tmf-night-force-flat-stale-quote-20260729",
+  "delivery_status": "pending_connector_delivery",
+  "details": [
+    "Market CLI取得TMFH6明確契約，但回傳observed_at為2026-07-29T12:57:54+08:00，晚於本機received_at，age_seconds為負值，fresh為false。",
+    "Broker paper-monitor-stops與paper-close-session均因paper_realtime_quote_invalid拒絕；不可確認本輪Event Chain中的submitted委託或持倉是否已於05:00前歸零。",
+    "本輪僅使用production_market_data唯讀登入；未登入正式帳務、未使用Simulation或CA，亦未送出正式委託。"
+  ],
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-night-force-flat-stale-quote-20260729-0458.yaml",
+      "sha256": "e068c167ff265933bae07b533c1d80cae5792cd4a6526181c1c80f78f2cbfea5",
+      "type": "alert_incident"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-night-1.1.0.yaml",
+      "sha256": "a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-night-1.1.0.yaml",
+      "sha256": "a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\realtime\\tmf-night-contracts-20260729-0457.json",
+      "sha256": "07442d060351671058673613bd554a2aec9555701e1b3b8fd2dd5f6df505f443",
+      "type": "market_contracts"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\realtime\\tmf-night-quote-TMFH6-20260729-0458.json",
+      "sha256": "208d092bdd5dcfe07426501d58166b92a8c60909c553a1d2484a1d97e8330513",
+      "type": "stale_market_quote"
+    }
+  ],
+  "external_delivery_attempted": false,
+  "occurred_at": "2026-07-29T04:58:13+08:00",
+  "recipient_alias": "fund_manager",
+  "recommended_action": "維持停止新增風險並修正市場資料與本機時鐘同步；以完整夜盤Summary重新建立Snapshot、彙總Snapshot與對帳，確認零曝險後才可恢復任何Paper曝險監控。",
+  "requires_connector": true,
+  "schema_version": "1",
+  "severity": "major_anomaly",
+  "summary": "TMF夜盤04:55強制歸零窗口的即時報價時間晚於本機，無法驗證並執行本地Paper停損或平倉。",
+  "task_id": "experimental-paper-tmf-night"
+}
