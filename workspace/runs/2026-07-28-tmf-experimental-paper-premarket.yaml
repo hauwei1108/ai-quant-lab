@@ -1,0 +1,114 @@
+run_id: tmf-experimental-paper-premarket-20260728
+workflow:
+  - workflows/memory/daily-memory-cycle.md
+  - workflows/paper/experimental-paper.md
+  - workflows/daily/pre-market.md
+  - workflows/live/readiness.md
+task_id: experimental-paper-tmf-intraday
+cycle_date: 2026-07-28
+started_at: 2026-07-28T08:18:35+08:00
+updated_at: 2026-07-28T08:36:47+08:00
+status: stopped_failed_signal_gate
+mode: paper
+product: TMF
+route:
+  key: tmf_experimental_paper_pre_market
+  model: gpt-5.6-sol
+  reasoning_effort: high
+state_transitions:
+  - state: governance_context_policy_hashes_verified
+    at: 2026-07-28T08:18:35+08:00
+  - state: memory_index_and_recalls_completed
+    at: 2026-07-28T08:19:26+08:00
+  - state: latest_complete_market_data_verified
+    at: 2026-07-28T08:20:38+08:00
+  - state: market_regime_recorded
+    at: 2026-07-28T08:21:21+08:00
+  - state: both_strategy_signal_gates_failed
+    at: 2026-07-28T08:21:45+08:00
+  - state: zero_exposure_snapshot_verified
+    at: 2026-07-28T08:22:16+08:00
+  - state: anomaly_outbox_delivered_and_receipt_recorded
+    at: 2026-07-28T08:35:51+08:00
+agents:
+  Memory Agent:
+    result: index_and_three_zero_result_recalls_verified
+    status: completed
+  Market Agent:
+    result: Bull × High
+    confidence: 0.95
+    status: completed
+  Strategy Runtime Agent:
+    carry_result: signal_date_outside_config
+    price_shock_result: signal_date_outside_config
+    status: failed_closed
+  Portfolio Agent:
+    result: cash_stop_no_alignment_due_missing_signals
+    status: stopped_upstream_gate
+  Risk Orchestration Agent:
+    result: no_proposal
+    status: not_called_by_design
+  Execution Agent:
+    result: no_authorization_no_order
+    status: completed_no_action
+cli_runs:
+  broker_capabilities: f03e9870de1f446d80393c021d28a277
+  memory_index: b19f34e93e5b459db9405fcceb028cf8
+  memory_recall_market: f51beb32d3ce4031a60a21dc39489db2
+  memory_recall_carry: 5de8699f59ce48b8a81e41e26578e767
+  memory_recall_price_shock: 2c95a5c6a0ac462b93afae25441f979e
+  market_summary: ac62abd0269c43bc88cf9613c8c7fcd0
+  market_indicators: 346c8286c03d4771b49c8ab46a1c62ef
+  strategy_evaluate_carry: 36389a1340c744e9af752a6f59f191c9
+  strategy_evaluate_price_shock: 04cbbd653ec44c43ada6ba7e7b7f0ac5
+  paper_snapshot: f256f1734ce14bee926446e3aedb3c7c
+  report_alert: a1a50f8af20140b487b76e8b6f88579b
+  report_alert_receipt: c580b9bdf15d4ee8b2da6ed045b3ea52
+artifacts:
+  memory_index:
+    path: workspace/memory/indexes/2026-07-28/memory-index-1dc22ab478d1ca5a58f0.json
+    sha256: dabb0c679f890147c24f3378f41c07942b399bb072af1f08f923f047a1faaf14
+  market_regime:
+    path: workspace/market-regimes/2026-07-27/regime-tmf-20260727-bull-high.json
+    sha256: 6de408182d6ccd083cc6ab8b92ebb44370c61d76761a86c7a5e6b401ef561105
+  paper_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-premarket.json
+    sha256: 3a7835ec724fb31c380ad9fe8ada7b93242c4e61dd41aebf51521a59a6ff40a7
+  signal_tool_gap:
+    path: workspace/tool-gaps/2026-07-28-tmf-dual-strategy-prospective-config-window.md
+    sha256: bdf706b689e4816c832f8e54e3093a84bf75911686911930d270da2fd39580f3
+  alert_outbox:
+    path: workspace/notifications/outbox/alert-cacee238ea3300e9a4e3.json
+    sha256: ef4eecd7290f4b9ce005b37140398e26603a7ed4d979609036fed3c6fd48b8b0
+  alert_receipt:
+    path: workspace/notifications/receipts/alert-cacee238ea3300e9a4e3.json
+    sha256: 4cfd1ac143a1f1e8654510e7b666668d55229f636a8090b6a5875c33184ec7b0
+portfolio_alignment:
+  required: true
+  created: false
+  reason: 兩個必要Signal均未建立；不得補造或以歷史Signal替代
+trade_effect:
+  risk_called: false
+  risk_reason: 無Risk Proposal且上游Signal完整性閘門失敗
+  execution_authorization_created: false
+  broker_execution_submit_called: false
+  proposal_count: 0
+  order_count: 0
+  paper_position_count: 0
+  production_accessed: false
+  simulation_accessed: false
+  live_accessed: false
+automation_state:
+  id: ai-quant-lab-tmf-experimental-paper
+  required_state: PAUSED
+  persisted_state: PAUSED
+  state_change_required: false
+  management_tool_status: unavailable_no_handler
+notification:
+  normal_result: false
+  alert_outbox_created: true
+  anomaly_email_sent: true
+  connector_receipt_recorded: true
+pending_approval: []
+blocking_tool_gap: workspace/tool-gaps/2026-07-28-tmf-dual-strategy-prospective-config-window.md
+next_step: Governance Review建立可前瞻評估的版本化Config或Signal Runtime契約並完成固定點；本次不得重跑或補做。

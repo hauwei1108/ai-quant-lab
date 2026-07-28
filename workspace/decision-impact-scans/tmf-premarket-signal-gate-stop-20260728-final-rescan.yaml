@@ -1,0 +1,59 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-premarket-signal-gate-stop-20260728
+scanned_at: 2026-07-28T08:38:36+08:00
+owner: Governance Review Agent
+trigger: 例行投資決定
+decision_summary: TMF日盤雙策略Signal確定性閘門失敗後，完成停止新增風險、零曝險確認、異常通知回執、Run、Handoff、AI Cost、Daily Report與Audit同步。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 本決定只停止新增風險並維持現金；未變更Context、Config、策略生命週期、Policy、限額、Tool契約、Automation設定或Live權限。Alignment因必要Signal均不存在而依法不建立，不得補造。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-28-tmf-dual-strategy-prospective-config-window.md
+    effect: 阻塞未來新風險，不阻塞本次停止與零曝險安全狀態生效
+  - path: workspace/tool-gaps/2026-07-28-codex-automation-update-handler-unavailable.md
+    effect: 目前Automation已為PAUSED且無需變更；若未來需改狀態則阻塞
+verification:
+  tests:
+    - Strategy CLI兩次指定evaluate均已各執行一次並確定性失敗，未重跑
+    - Broker Paper Snapshot驗證零口數、零部位、權益與可用保證金均200,000元
+    - Memory Audit 6/6通過，0項新增失敗
+    - AI Cost Report判定within_operational_budget且路由一致
+    - Gmail送達只使用Report CLI驗證Outbox，Report CLI回執已保存
+  audit:
+    artifact: reports/audit/2026-07-28/audit-e78c38362a5e.json
+    sha256: 519a42da65725e6828a6011182986f5986645ffab0f74ab7af22c875ac65d89c
+    passed: true
+    checks: 1396
+    new_failures: 0
+    legacy_non_blocking_gaps: 4
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    - workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+    - workspace/market-regimes/2026-07-27/regime-tmf-20260727-bull-high.json
+    - workspace/risk/snapshots/paper-tmf-20260728-premarket.json
+    - workspace/runs/2026-07-28-tmf-experimental-paper-premarket.yaml
+    - workspace/handoffs/2026-07-28-pre-market-market-strategy-to-portfolio.md
+    - workspace/handoffs/2026-07-28-pre-market-portfolio-to-execution-review.md
+    - workspace/notifications/outbox/alert-cacee238ea3300e9a4e3.json
+    - workspace/notifications/receipts/alert-cacee238ea3300e9a4e3.json
+    - workspace/cost/observations/2026-07-28/tmf-experimental-paper-premarket.yaml
+    - reports/cost/2026-07-28/ai-cost-bbd2b47d72293601bfe2.json
+    - reports/daily/2026-07-28/daily-summary-f86d66a6d813.md
+rescan:
+  completed_at: 2026-07-28T08:38:36+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
