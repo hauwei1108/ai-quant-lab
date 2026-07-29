@@ -23,6 +23,7 @@ report automation-watchdog --contract <automation-contract.yaml> --cycle <YYYY-M
 report automation-config-inspect --automation-id <id> --runtime-status not_queried|unknown_handler_unavailable
 report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
 report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
+report operational-preflight --manifest <operational-preflight.yaml> --target offline_release|paper_runtime
 ```
 
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
@@ -55,6 +56,7 @@ report automation-canary --contract <automation-contract.yaml> --label <日盤�
 - `automation-config-inspect`：解析指定ID的本機Codex Automation TOML，以SHA-256核對Tools Registry並保存去敏設定觀測。輸出永遠是`runtime_verified: false`；它不能證明Scheduler已載入、下一次執行或歷史Run，正式Handler不可用時必須明示`unknown_handler_unavailable`。
 - `automation-readiness`：以同一週期所要求的啟動／終態 Ledger 與 Run Artifact SHA-256 產生不可變營運就緒判定。`operational_ready`只代表指定排程的時效和交接證據完整；它不代表策略有效、Risk核准、Paper成交或Live資格。
 - `automation-canary`：彙整同一組 required schedules 的 hash-bound Readiness Artifact，只在最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它不增加新風險、不擴大Paper、不影響Live；Canary中斷、遲到或契約綁定變更後都必須重新累積。
+- `operational-preflight`：驗證已由基金經理人確認的Architecture Scope、完整且不多不少的離線情境矩陣、全部Evidence SHA-256及零權限擴張聲明。`offline_release_ready`只證明可提交離線變更；Paper Runtime另須正式控制面`verified_active`及至少三個不同完整週期的`operational_ready` Readiness，否則固定輸出`runtime_canary_pending`。它不驗證策略Edge、不擴張Paper、不啟用Live。
 
 `validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。
 

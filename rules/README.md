@@ -6,19 +6,20 @@
 
 1. `core-principles.md`
 2. `decision-change-control.md`
-3. `authority.md`
-4. `security.md`
-5. `tool-boundaries.md`
-6. `memory-governance.md`
-7. `session-checkpoint.md`
-8. `version-control.md`
-9. `strategy-lifecycle.md`
-10. `active-validation-policy.yaml` 指向的版本化 Validation Policy
-11. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
-12. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
-13. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
-14. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
-15. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+3. `architecture-and-operational-release-gates.md`
+4. `authority.md`
+5. `security.md`
+6. `tool-boundaries.md`
+7. `memory-governance.md`
+8. `session-checkpoint.md`
+9. `version-control.md`
+10. `strategy-lifecycle.md`
+11. `active-validation-policy.yaml` 指向的版本化 Validation Policy
+12. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
+13. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
+14. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
+15. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
+16. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
 
 任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
 

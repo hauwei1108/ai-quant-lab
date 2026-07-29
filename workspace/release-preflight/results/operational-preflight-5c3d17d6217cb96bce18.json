@@ -1,0 +1,175 @@
+{
+  "capital_effect": "none",
+  "checks": [
+    {
+      "passed": true,
+      "rule": "architecture_scope_confirmed"
+    },
+    {
+      "actual": {
+        "duplicates": [],
+        "extra": [],
+        "failed": [],
+        "missing": []
+      },
+      "passed": true,
+      "rule": "required_offline_scenarios_exact_and_passed"
+    },
+    {
+      "passed": true,
+      "rule": "authority_not_expanded"
+    },
+    {
+      "actual": {
+        "handler_status": "unknown_handler_unavailable",
+        "required_cycles": 3,
+        "verified_cycles": []
+      },
+      "passed": false,
+      "required_for_target": "paper_runtime",
+      "rule": "runtime_handler_and_complete_cycles"
+    }
+  ],
+  "configuration_verified": false,
+  "created_at": "2026-07-29T16:54:00+08:00",
+  "decision": "runtime_canary_pending",
+  "evidence": [
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "automation_dependency_missing",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "automation_late_fail_closed",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "automation_missing_start_retry_once",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "context_and_strategy_identity",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "crash_recovery_after_submit",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "cross_midnight_session_mapping",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "day_cash",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "day_trade_round_trip",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "execution_reconcile_before_retry",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "forced_flat",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "night_cash",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "night_trade_round_trip",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-operational-release-offline-verification.yaml",
+      "scenario_id": "secret_scan",
+      "sha256": "e6dab2c9667abfa29f79a013330bf567f65f03a070f44fce3539fbc43badb9a5",
+      "type": "operational_preflight_scenario"
+    }
+  ],
+  "investment_validated": false,
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-07-29-architecture-and-operational-release-gates.yaml",
+    "preflight_id": "architecture-and-operational-release-gates-20260729",
+    "release_id": "architecture-and-operational-release-gates-1.0.0",
+    "sha256": "2c75d81a9ded08ba1c07826452489253d18bd784ce1dd06bc1cf2edbf58a7e72"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_result_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "release_decision": {
+    "path": "workspace/decisions/2026-07-29-architecture-and-operational-release-gates.md",
+    "sha256": "82af0366b11f87bf33fe4be336c959dc4df5910b95763f5672d1ae0c2b70e15b"
+  },
+  "result_id": "operational-preflight-5c3d17d6217cb96bce18",
+  "runtime_verified": false,
+  "scope": {
+    "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml",
+    "sha256": "594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7"
+  },
+  "target": "paper_runtime"
+}

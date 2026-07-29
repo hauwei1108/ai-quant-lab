@@ -569,7 +569,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_operational_ledger_and_hash_bound_ai_cost_supersession_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_operational_ledger_operational_release_preflight_and_hash_bound_ai_cost_supersession_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -592,8 +592,9 @@ tools:
       - automation-config-inspect
       - automation-readiness
       - automation-canary
+      - operational-preflight
     decision_reporting:
-      tool_version: 1.14.0
+      tool_version: 1.15.0
       valid_supersedes_resolution: one_or_more_path_sha256_completed_scan_and_zero_unresolved_required
       superseded_history_excluded_from_active_records: true
       superseded_history_preserved_in_output: true
@@ -664,7 +665,7 @@ tools:
       strategy_state_snapshot: immutable
       live_activation: false
       focused_tests: 11_passed_2026-07-28
-      report_tool_tests: 49_passed_2026-07-29
+      report_tool_tests: 53_passed_2026-07-29
     risk_stress_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false
@@ -713,7 +714,24 @@ tools:
       control_plane_unknown_effect: new_risk_blocked
       canary_complete_cycles_required: 3
       live_effect: none
-      tests: 9_passed_2026-07-29
+      tests: 10_passed_2026-07-29
+    operational_preflight:
+      command: operational-preflight
+      architecture_scope_confirmation: required
+      exact_offline_scenario_matrix: required
+      all_evidence_sha256: required
+      offline_release_ready_runtime_effect: none
+      paper_runtime_handler_status: verified_active_required
+      paper_runtime_complete_cycles_minimum: 3
+      evidence_levels_separated:
+        - offline_verified
+        - configuration_verified
+        - runtime_verified
+        - investment_validated
+      authority_expansion: forbidden
+      live_effect: none
+      focused_tests: 3_passed_2026-07-29
+      complete_tool_suite: 278_passed_2026-07-29
 automations:
   tmf_experimental_paper_operational_validation:
     contract: workspace/automation/contracts/tmf-experimental-paper-1.1.0.yaml
@@ -721,6 +739,15 @@ automations:
     run_ledger: workspace/automation/run-ledger/
     readiness: workspace/automation/readiness/
     operational_status: operational_not_ready_night_pre_missing_evidence_canary_reset_pending_three_complete_market_cycles
+    offline_release_preflight:
+      decision: offline_release_ready
+      artifact: workspace/release-preflight/results/operational-preflight-8df51526c8cb4328d4e1.json
+      sha256: da3860f3ff6c855ea8d55bdb83498166be5ccb5a1eeaf1c84f12425201fa4a46
+    paper_runtime_preflight:
+      decision: runtime_canary_pending
+      reason: official_control_plane_unknown_and_zero_of_three_complete_cycles
+      artifact: workspace/release-preflight/results/operational-preflight-5c3d17d6217cb96bce18.json
+      sha256: 4f4188a73437372f55c2b342177a7dd6b72246b4ef4f58eb170bdb01cdae7146
     schedule_change: existing_fixed_automations_add_one_short_circuit_retry_trigger
     model_route_change: none
     paper_or_live_authority_change: none

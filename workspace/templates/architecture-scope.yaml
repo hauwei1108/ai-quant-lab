@@ -1,0 +1,47 @@
+architecture_scope_schema_version: 1
+scope_id: 唯一ID
+version: 版本
+created_at: 含時區時間
+owner: AI Hedge Fund Manager
+status: draft|active|superseded
+confirmation_status: pending_human_decision|confirmed
+markets: []
+products: []
+brokers: []
+sessions:
+  day: required|excluded|pending_human_decision
+  night: required|excluded|pending_human_decision
+  cross_midnight: required|excluded|pending_human_decision
+  closed_interval_position: allowed|forbidden|pending_human_decision
+modes:
+  research: true|false
+  backtest: true|false
+  paper: true|false
+  live: true|false
+capital_and_risk:
+  capital_twd:
+  max_contracts:
+  drawdown_boundary:
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true|false
+  human_approval_events: []
+strategy_lifecycle:
+  unvalidated_live_forbidden: true
+  selection_owner: Portfolio Agent
+data_and_costs:
+  market_data_sources: []
+  fee_evidence_status: unknown|assumption_only|verified
+execution_and_recovery:
+  broker_tool_only: true
+  stop_and_force_flat_required: true
+  crash_recovery_required: true
+automation_and_notifications:
+  schedules: []
+  retry_policy:
+  anomaly_channel:
+acceptance:
+  offline_scenarios_required: true
+  complete_runtime_cycles_required:
+  live_requires_separate_human_approval: true
+pending_human_decisions: []

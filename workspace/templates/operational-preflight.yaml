@@ -1,0 +1,27 @@
+operational_preflight_schema_version: 1
+preflight_id: 唯一ID
+created_at: 含時區時間
+release_id: 發佈ID
+scope:
+  path: workspace/governance/operating-scope/<scope>.yaml
+  sha256: SHA256
+decision:
+  path: workspace/decisions/<decision>.md
+  sha256: SHA256
+offline_scenarios:
+  - scenario_id: day_cash
+    status: passed|failed|failed_closed
+    evidence:
+      path: workspace/runs/<evidence>.yaml
+      sha256: SHA256
+runtime:
+  handler_status: verified_active|unknown_handler_unavailable|not_queried
+  required_complete_cycles: 3
+  readiness_evidence: []
+credentials:
+  rotation_status: unknown|rotation_confirmed|not_exposed
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false

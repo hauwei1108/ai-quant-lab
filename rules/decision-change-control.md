@@ -6,6 +6,16 @@
 
 不得因變更看似很小、先前掃描過、由人類直接指示或只是文字更新而略過。
 
+## 重大架構先確認鐵律
+
+市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程、資料來源、
+告警方式或完成標準的決定，必須先依`rules/architecture-and-operational-release-gates.md`
+完成版本化 Scope 與基金經理人確認。Agent不得因使用者沒有主動提到夜盤、故障恢復、
+費率或其他項目就自行排除，也不得在實作後才補問。
+
+投資營運相關實作在發佈前必須通過`report operational-preflight`。單元測試通過、
+設定為ACTIVE或本機可執行都不能替代真實Runtime Ledger與Canary。
+
 ## 告警與時間序列鐵律
 
 任何告警、異常、Incident、Email通知或排程狀態的分析、處理、升級與決策前，必須先依`workflows/governance/alert-triage.md`取得含時區的目前台北時間，並明確比較事件發生、觀測、接收、建立／寄送通知、排程預定與實際執行時間。

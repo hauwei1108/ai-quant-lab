@@ -23,7 +23,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.14.0"
+TOOL_VERSION = "1.15.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -50,8 +50,30 @@ AUTOMATION_CANARY_ROOT = ROOT / "workspace" / "automation" / "canary"
 AUTOMATION_WATCHDOG_ROOT = ROOT / "workspace" / "automation" / "watchdog"
 AUTOMATION_CONTROL_PLANE_ROOT = ROOT / "workspace" / "automation" / "control-plane"
 AUTOMATION_CONFIG_ROOT = Path.home() / ".codex" / "automations"
+OPERATIONAL_PREFLIGHT_ROOT = ROOT / "workspace" / "release-preflight" / "results"
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 STRATEGY_IDENTITY_ENFORCED_AT = "2026-07-29T15:10:29+08:00"
+REQUIRED_OFFLINE_SCENARIOS = {
+    "day_cash",
+    "day_trade_round_trip",
+    "night_cash",
+    "night_trade_round_trip",
+    "automation_missing_start_retry_once",
+    "automation_late_fail_closed",
+    "automation_dependency_missing",
+    "control_plane_unknown_blocks_new_risk",
+    "gate_missing_or_wrong_cycle",
+    "no_exposure_stale_quote_short_circuit",
+    "exposure_stale_quote_fail_closed",
+    "execution_reconcile_before_retry",
+    "crash_recovery_after_submit",
+    "duplicate_trigger_short_circuit",
+    "forced_flat",
+    "cross_midnight_session_mapping",
+    "holiday_and_roll_fail_closed",
+    "context_and_strategy_identity",
+    "secret_scan",
+}
 
 
 class CliError(Exception):
@@ -597,6 +619,247 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "new_risk_permitted": False,
         },
     ), 0 if configuration_verified else 5
+
+
+def verified_preflight_reference(value: object, label: str) -> tuple[Path, str]:
+    if not isinstance(value, dict):
+        raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用必須是物件")
+    path_value = value.get("path")
+    expected_hash = value.get("sha256")
+    if not isinstance(path_value, str) or not isinstance(expected_hash, str):
+        raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用缺少path或sha256")
+    path = repository_path(path_value, label)
+    actual_hash = digest(path)
+    if expected_hash != actual_hash:
+        raise CliError(4, "operational_preflight_evidence_hash_mismatch", f"{label} SHA-256不一致")
+    return path, actual_hash
+
+
+def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
+    """Validate architecture scope, offline scenarios and runtime evidence."""
+    manifest_path = repository_path(args.manifest, "Operational Preflight Manifest")
+    manifest = load_yaml(manifest_path, "Operational Preflight Manifest")
+    manifest_hash = digest(manifest_path)
+    if (
+        manifest.get("operational_preflight_schema_version") != 1
+        or not isinstance(manifest.get("preflight_id"), str)
+        or not manifest["preflight_id"].strip()
+        or not isinstance(manifest.get("release_id"), str)
+        or not manifest["release_id"].strip()
+    ):
+        raise CliError(4, "operational_preflight_manifest_invalid", "Operational Preflight Manifest格式無效")
+    manifest_created_at = parse_aware_timestamp(
+        str(manifest.get("created_at", "")),
+        "Operational Preflight建立時間",
+    )
+    scope_path, scope_hash = verified_preflight_reference(
+        manifest.get("scope"),
+        "Architecture Scope",
+    )
+    decision_path, decision_hash = verified_preflight_reference(
+        manifest.get("decision"),
+        "Release Decision",
+    )
+    scope = load_yaml(scope_path, "Architecture Scope")
+    scope_sessions = (
+        scope.get("sessions") if isinstance(scope.get("sessions"), dict) else {}
+    )
+    scope_valid = (
+        scope.get("architecture_scope_schema_version") == 1
+        and scope.get("status") == "active"
+        and scope.get("confirmation_status") == "confirmed"
+        and scope.get("pending_human_decisions") == []
+        and isinstance(scope.get("markets"), list)
+        and bool(scope.get("markets"))
+        and isinstance(scope.get("products"), list)
+        and bool(scope.get("products"))
+        and scope_sessions.get("day") == "required"
+        and scope_sessions.get("night") == "required"
+    )
+    scenarios = manifest.get("offline_scenarios")
+    scenario_map: dict[str, dict] = {}
+    scenario_evidence: list[dict] = []
+    duplicate_scenarios: set[str] = set()
+    if isinstance(scenarios, list):
+        for item in scenarios:
+            if not isinstance(item, dict) or not isinstance(item.get("scenario_id"), str):
+                continue
+            scenario_id = item["scenario_id"]
+            if scenario_id in scenario_map:
+                duplicate_scenarios.add(scenario_id)
+            scenario_map[scenario_id] = item
+    missing_scenarios = sorted(REQUIRED_OFFLINE_SCENARIOS - set(scenario_map))
+    extra_scenarios = sorted(set(scenario_map) - REQUIRED_OFFLINE_SCENARIOS)
+    scenario_failures: list[str] = []
+    for scenario_id in sorted(REQUIRED_OFFLINE_SCENARIOS & set(scenario_map)):
+        item = scenario_map[scenario_id]
+        try:
+            path, evidence_hash = verified_preflight_reference(
+                item.get("evidence"),
+                f"離線情境 {scenario_id}",
+            )
+            scenario_evidence.append(
+                {
+                    "type": "operational_preflight_scenario",
+                    "scenario_id": scenario_id,
+                    "path": relative_repository_path(path),
+                    "sha256": evidence_hash,
+                }
+            )
+            if item.get("status") != "passed":
+                scenario_failures.append(scenario_id)
+        except CliError:
+            scenario_failures.append(scenario_id)
+    authority = manifest.get("authority") if isinstance(manifest.get("authority"), dict) else {}
+    authority_unchanged = all(
+        authority.get(field) is False
+        for field in (
+            "capital_changed",
+            "risk_limits_changed",
+            "broker_authority_changed",
+            "live_authority_changed",
+        )
+    )
+    scenarios_complete = (
+        not missing_scenarios
+        and not extra_scenarios
+        and not duplicate_scenarios
+        and not scenario_failures
+    )
+    offline_complete = scope_valid and scenarios_complete and authority_unchanged
+    runtime = manifest.get("runtime") if isinstance(manifest.get("runtime"), dict) else {}
+    handler_status = runtime.get("handler_status")
+    required_cycles = runtime.get("required_complete_cycles")
+    readiness_items = runtime.get("readiness_evidence")
+    readiness_evidence: list[dict] = []
+    readiness_cycles: set[str] = set()
+    readiness_valid = isinstance(readiness_items, list)
+    if readiness_valid:
+        for index, item in enumerate(readiness_items):
+            try:
+                path, evidence_hash = verified_preflight_reference(
+                    item,
+                    f"Runtime Readiness {index + 1}",
+                )
+                readiness = load_json(path, "Runtime Readiness")
+                if (
+                    readiness.get("automation_readiness_schema_version") != 1
+                    or readiness.get("decision") != "operational_ready"
+                    or not isinstance(readiness.get("cycle"), str)
+                    or readiness.get("cycle") in readiness_cycles
+                ):
+                    readiness_valid = False
+                    continue
+                readiness_cycles.add(readiness["cycle"])
+                readiness_evidence.append(
+                    {
+                        "type": "automation_readiness",
+                        "cycle": readiness["cycle"],
+                        "path": relative_repository_path(path),
+                        "sha256": evidence_hash,
+                    }
+                )
+            except CliError:
+                readiness_valid = False
+    runtime_complete = (
+        offline_complete
+        and handler_status == "verified_active"
+        and isinstance(required_cycles, int)
+        and not isinstance(required_cycles, bool)
+        and required_cycles >= 3
+        and readiness_valid
+        and len(readiness_cycles) >= required_cycles
+    )
+    if not offline_complete:
+        decision = "offline_release_blocked"
+        exit_code = 5
+    elif args.target == "offline_release":
+        decision = "offline_release_ready"
+        exit_code = 0
+    elif runtime_complete:
+        decision = "operational_ready"
+        exit_code = 0
+    else:
+        decision = "runtime_canary_pending"
+        exit_code = 5
+    checks = [
+        {"rule": "architecture_scope_confirmed", "passed": scope_valid},
+        {
+            "rule": "required_offline_scenarios_exact_and_passed",
+            "passed": scenarios_complete,
+            "actual": {
+                "missing": missing_scenarios,
+                "extra": extra_scenarios,
+                "duplicates": sorted(duplicate_scenarios),
+                "failed": sorted(set(scenario_failures)),
+            },
+        },
+        {"rule": "authority_not_expanded", "passed": authority_unchanged},
+        {
+            "rule": "runtime_handler_and_complete_cycles",
+            "passed": runtime_complete,
+            "actual": {
+                "handler_status": handler_status,
+                "required_cycles": required_cycles,
+                "verified_cycles": sorted(readiness_cycles),
+            },
+            "required_for_target": "paper_runtime",
+        },
+    ]
+    artifact = {
+        "operational_preflight_result_schema_version": 1,
+        "result_id": "operational-preflight-"
+        + hashlib.sha256(f"{manifest_hash}|{args.target}".encode("utf-8")).hexdigest()[:20],
+        "created_at": manifest_created_at.isoformat(),
+        "target": args.target,
+        "decision": decision,
+        "manifest": {
+            "path": relative_repository_path(manifest_path),
+            "sha256": manifest_hash,
+            "preflight_id": manifest["preflight_id"],
+            "release_id": manifest["release_id"],
+        },
+        "scope": {"path": relative_repository_path(scope_path), "sha256": scope_hash},
+        "release_decision": {
+            "path": relative_repository_path(decision_path),
+            "sha256": decision_hash,
+        },
+        "checks": checks,
+        "evidence": scenario_evidence + readiness_evidence,
+        "offline_verified": offline_complete,
+        "configuration_verified": False,
+        "runtime_verified": runtime_complete,
+        "investment_validated": False,
+        "new_risk_permitted": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    target = OPERATIONAL_PREFLIGHT_ROOT / f"{artifact['result_id']}.json"
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    return output(
+        "operational-preflight",
+        status="ok" if exit_code == 0 else "rejected",
+        data={
+            "decision": decision,
+            "target": args.target,
+            "offline_verified": offline_complete,
+            "runtime_verified": runtime_complete,
+            "artifact": str(target),
+            "sha256": digest(target),
+            "new_risk_permitted": False,
+            "live_effect": "none",
+            "checks": checks,
+        },
+        evidence=[
+            {"type": "operational_preflight_manifest", "path": str(manifest_path), "sha256": manifest_hash},
+            {"type": "architecture_scope", "path": str(scope_path), "sha256": scope_hash},
+            {"type": "release_decision", "path": str(decision_path), "sha256": decision_hash},
+        ],
+    ), exit_code
 
 
 def automation_start_record(args: argparse.Namespace) -> tuple[dict, int]:
@@ -2872,6 +3135,107 @@ def audit_portfolio_strategy_identity(checks: list[dict[str, Any]]) -> None:
             )
 
 
+def audit_operational_preflight(checks: list[dict[str, Any]]) -> None:
+    for path in (
+        sorted(OPERATIONAL_PREFLIGHT_ROOT.glob("*.json"))
+        if OPERATIONAL_PREFLIGHT_ROOT.is_dir()
+        else []
+    ):
+        try:
+            result = load_json(path, "Operational Preflight Result")
+            references = [
+                result.get("manifest"),
+                result.get("scope"),
+                result.get("release_decision"),
+            ]
+            references_valid = True
+            for reference in references:
+                if not isinstance(reference, dict):
+                    references_valid = False
+                    break
+                source = repository_path(
+                    str(reference.get("path", "")),
+                    "Operational Preflight Reference",
+                )
+                if reference.get("sha256") != digest(source):
+                    references_valid = False
+                    break
+            evidence_items = result.get("evidence")
+            evidence_valid = isinstance(evidence_items, list)
+            if evidence_valid:
+                for item in evidence_items:
+                    if not isinstance(item, dict):
+                        evidence_valid = False
+                        break
+                    source = repository_path(
+                        str(item.get("path", "")),
+                        "Operational Preflight Evidence",
+                    )
+                    if item.get("sha256") != digest(source):
+                        evidence_valid = False
+                        break
+            decision = result.get("decision")
+            target = result.get("target")
+            offline = result.get("offline_verified")
+            runtime = result.get("runtime_verified")
+            decision_valid = (
+                (
+                    decision == "offline_release_blocked"
+                    and offline is False
+                    and runtime is False
+                )
+                or (
+                    decision == "offline_release_ready"
+                    and target == "offline_release"
+                    and offline is True
+                    and isinstance(runtime, bool)
+                )
+                or (
+                    decision == "runtime_canary_pending"
+                    and target == "paper_runtime"
+                    and offline is True
+                    and runtime is False
+                )
+                or (
+                    decision == "operational_ready"
+                    and target == "paper_runtime"
+                    and offline is True
+                    and runtime is True
+                )
+            )
+            valid = (
+                result.get("operational_preflight_result_schema_version") == 1
+                and references_valid
+                and evidence_valid
+                and decision_valid
+                and isinstance(result.get("checks"), list)
+                and result.get("investment_validated") is False
+                and result.get("new_risk_permitted") is False
+                and result.get("paper_expansion_permitted") is False
+                and result.get("live_effect") == "none"
+                and result.get("capital_effect") == "none"
+            )
+            checks.append(
+                {
+                    "rule": "operational_preflight_result_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Operational Preflight證據、分級或權限標記無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "operational_preflight_result_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+
 def audit_automation_canaries(
     checks: list[dict[str, Any]], contract_hashes: set[str]
 ) -> None:
@@ -2979,6 +3343,7 @@ def command_audit(args: argparse.Namespace):
     audit_ai_cost_reports(checks)
     audit_automation_validation(checks)
     audit_portfolio_strategy_identity(checks)
+    audit_operational_preflight(checks)
     env_files = [
         path
         for path in ROOT.rglob(".env*")
@@ -3550,6 +3915,7 @@ def command_health(_: argparse.Namespace):
                 "automation-config-inspect",
                 "automation-readiness",
                 "automation-canary",
+                "operational-preflight",
             ],
         },
     ), 0
@@ -4943,6 +5309,17 @@ def parser():
     automation_canary.add_argument("--label", required=True)
     automation_canary.add_argument("--required", action="append", default=[])
     automation_canary.set_defaults(handler=command_automation_canary, label="automation-canary")
+    operational_preflight = commands.add_parser("operational-preflight")
+    operational_preflight.add_argument("--manifest", required=True)
+    operational_preflight.add_argument(
+        "--target",
+        required=True,
+        choices=("offline_release", "paper_runtime"),
+    )
+    operational_preflight.set_defaults(
+        handler=command_operational_preflight,
+        label="operational-preflight",
+    )
     return root
 
 

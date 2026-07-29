@@ -81,6 +81,11 @@ Live 交易權限。
 
 ## Canary 與發佈閘門
 
+任何Automation或其上下游Tool進入本Workflow前，必須先依
+`workflows/governance/operational-release-preflight.md`取得
+`offline_release_ready`；沒有版本化Scope、情境矩陣或Evidence SHA-256時，不得
+啟用未來排程。`offline_release_ready`不代表本Workflow的真實Canary已完成。
+
 ### 離線發佈閘門
 
 任何 Report、Portfolio、Risk、Broker、Workflow、Context、Policy 或既有

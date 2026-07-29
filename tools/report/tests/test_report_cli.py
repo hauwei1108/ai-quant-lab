@@ -428,6 +428,7 @@ class OperationalReportTests(unittest.TestCase):
             "AUTOMATION_RUN_LEDGER_ROOT": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
             "AUTOMATION_READINESS_ROOT": REPORT.AUTOMATION_READINESS_ROOT,
             "AUTOMATION_CANARY_ROOT": REPORT.AUTOMATION_CANARY_ROOT,
+            "OPERATIONAL_PREFLIGHT_ROOT": REPORT.OPERATIONAL_PREFLIGHT_ROOT,
         }
         REPORT.ROOT = self.root
         REPORT.VALIDATION_ROOT = self.root / "workspace" / "validation" / "results"
@@ -455,6 +456,9 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.root / "workspace" / "automation" / "run-ledger"
         REPORT.AUTOMATION_READINESS_ROOT = self.root / "workspace" / "automation" / "readiness"
         REPORT.AUTOMATION_CANARY_ROOT = self.root / "workspace" / "automation" / "canary"
+        REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
+            self.root / "workspace" / "release-preflight" / "results"
+        )
 
     def tearDown(self):
         for name, value in self.originals.items():
@@ -2566,6 +2570,222 @@ class AutomationValidationReportTests(unittest.TestCase):
         )
         self.assertEqual(terminal_code, 5)
         self.assertFalse(terminal["data"]["complete"])
+
+    def test_control_plane_unknown_blocks_new_risk(self):
+        self.set_now("2026-07-29T08:15:30+08:00")
+        started, start_code = self.start(
+            "day-pre-market",
+            "2026-07-29T08:15:00+08:00",
+        )
+        self.assertEqual(start_code, 0)
+        self.set_now("2026-07-29T08:16:00+08:00")
+        gated, gate_code = REPORT.command_automation_gate(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                start_record=started["data"]["artifact"],
+                control_plane_status="unknown",
+                dependency_record=[],
+                new_risk=True,
+            )
+        )
+        self.assertEqual(gate_code, 5)
+        self.assertFalse(gated["data"]["new_risk_permitted"])
+        control_check = next(
+            item
+            for item in gated["data"]["checks"]
+            if item["rule"] == "control_plane_verified_active_for_new_risk"
+        )
+        self.assertFalse(control_check["passed"])
+        self.assertEqual(control_check["actual"], "unknown")
+
+
+class OperationalPreflightReportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.original_root = REPORT.ROOT
+        self.original_preflight_root = REPORT.OPERATIONAL_PREFLIGHT_ROOT
+        self.original_now = REPORT.now
+        REPORT.ROOT = self.root
+        REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
+            self.root / "workspace" / "release-preflight" / "results"
+        )
+        REPORT.now = lambda: "2026-07-29T16:40:00+08:00"
+        self.scope = self.root / "workspace" / "governance" / "scope.yaml"
+        self.scope.parent.mkdir(parents=True)
+        self.scope.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "architecture_scope_schema_version": 1,
+                    "scope_id": "test-scope",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "confirmation_status": "confirmed",
+                    "markets": ["TAIFEX"],
+                    "products": ["TMF"],
+                    "sessions": {"day": "required", "night": "required"},
+                    "pending_human_decisions": [],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        self.decision = self.root / "workspace" / "decisions" / "release.md"
+        self.decision.parent.mkdir(parents=True)
+        self.decision.write_text("# Release Decision\n", encoding="utf-8")
+        self.scenario_evidence = self.root / "workspace" / "runs" / "offline.yaml"
+        self.scenario_evidence.parent.mkdir(parents=True)
+        self.scenario_evidence.write_text(
+            "status: offline_verified\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        REPORT.ROOT = self.original_root
+        REPORT.OPERATIONAL_PREFLIGHT_ROOT = self.original_preflight_root
+        REPORT.now = self.original_now
+        self.temporary.cleanup()
+
+    def write_manifest(
+        self,
+        *,
+        handler_status="unknown_handler_unavailable",
+        readiness=None,
+        omit_scenario=None,
+    ):
+        scenarios = [
+            {
+                "scenario_id": scenario_id,
+                "status": "passed",
+                "evidence": {
+                    "path": str(self.scenario_evidence.relative_to(self.root)),
+                    "sha256": REPORT.digest(self.scenario_evidence),
+                },
+            }
+            for scenario_id in sorted(REPORT.REQUIRED_OFFLINE_SCENARIOS)
+            if scenario_id != omit_scenario
+        ]
+        manifest = self.root / "workspace" / "release-preflight" / "manifest.yaml"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_preflight_schema_version": 1,
+                    "preflight_id": "preflight-test",
+                    "created_at": "2026-07-29T16:39:00+08:00",
+                    "release_id": "release-test",
+                    "scope": {
+                        "path": str(self.scope.relative_to(self.root)),
+                        "sha256": REPORT.digest(self.scope),
+                    },
+                    "decision": {
+                        "path": str(self.decision.relative_to(self.root)),
+                        "sha256": REPORT.digest(self.decision),
+                    },
+                    "offline_scenarios": scenarios,
+                    "runtime": {
+                        "handler_status": handler_status,
+                        "required_complete_cycles": 3,
+                        "readiness_evidence": readiness or [],
+                    },
+                    "credentials": {"rotation_status": "unknown"},
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        return manifest
+
+    def readiness_references(self):
+        references = []
+        for day in (27, 28, 29):
+            path = (
+                self.root
+                / "workspace"
+                / "automation"
+                / "readiness"
+                / f"2026-07-{day}.json"
+            )
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(
+                    {
+                        "automation_readiness_schema_version": 1,
+                        "decision": "operational_ready",
+                        "cycle": f"2026-07-{day}",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            references.append(
+                {
+                    "path": str(path.relative_to(self.root)),
+                    "sha256": REPORT.digest(path),
+                }
+            )
+        return references
+
+    def test_offline_release_is_distinct_from_runtime_readiness(self):
+        manifest = self.write_manifest()
+        offline, offline_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        runtime, runtime_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="paper_runtime")
+        )
+        self.assertEqual(offline_code, 0)
+        self.assertEqual(offline["data"]["decision"], "offline_release_ready")
+        self.assertFalse(offline["data"]["runtime_verified"])
+        self.assertEqual(runtime_code, 5)
+        self.assertEqual(runtime["data"]["decision"], "runtime_canary_pending")
+        self.assertFalse(runtime["data"]["new_risk_permitted"])
+        replay, replay_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        self.assertEqual(replay_code, 0)
+        self.assertEqual(replay["data"]["artifact"], offline["data"]["artifact"])
+        self.assertEqual(replay["data"]["sha256"], offline["data"]["sha256"])
+        checks = []
+        REPORT.audit_operational_preflight(checks)
+        self.assertTrue(checks)
+        self.assertTrue(all(item["passed"] for item in checks))
+
+    def test_three_verified_runtime_cycles_are_required(self):
+        manifest = self.write_manifest(
+            handler_status="verified_active",
+            readiness=self.readiness_references(),
+        )
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="paper_runtime")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(result["data"]["decision"], "operational_ready")
+        self.assertTrue(result["data"]["runtime_verified"])
+        self.assertFalse(result["data"]["new_risk_permitted"])
+
+    def test_missing_required_scenario_blocks_offline_release(self):
+        manifest = self.write_manifest(omit_scenario="night_cash")
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(result["data"]["decision"], "offline_release_blocked")
+        scenario_check = next(
+            item
+            for item in result["data"]["checks"]
+            if item["rule"] == "required_offline_scenarios_exact_and_passed"
+        )
+        self.assertEqual(scenario_check["actual"]["missing"], ["night_cash"])
 
 
 if __name__ == "__main__":

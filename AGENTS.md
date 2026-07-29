@@ -18,9 +18,11 @@
 6. 將跨 Agent 交接寫入 `workspace/handoffs/`。
 7. 將重大決策寫入 `workspace/decisions/`。
 8. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
-9. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
-10. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
-11. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
+9. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。
+10. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；離線測試、設定、Runtime與投資驗證不得互相冒充。
+11. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
+12. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
+13. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
 
 ## 告警與時間序列鐵律
 
@@ -43,6 +45,7 @@
 - 只有 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 可由執行環境注入。
 - 市場、模式、商品、策略、限額與任務範圍由使用者任務與 `workspace/context/` 決定，不得轉成環境變數。
 - Repository 不得建立、讀取或依賴 `.env`。
+- 曾貼入對話、日誌或其他非秘密通道的憑證視為可能外洩；不得重述，只能要求人類撤銷並重新產生，Repository僅記錄去識別輪替狀態。
 - 不得輸出、記錄或提交秘密、憑證密碼及個人帳號。
 - 文件、CLI、日誌、交接與使用者可見訊息使用繁體中文。
 - 程式識別字與第三方 API 欄位可保留英文。

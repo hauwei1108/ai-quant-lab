@@ -641,6 +641,138 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         for payload in (submit, settled, monitored, closed, snapshot):
             self.assertFalse(payload["data"]["production_accessed"])
 
+    def test_day_cash_short_circuits_before_risk_and_broker(self):
+        context, _, agent_decision = self.make_flow_inputs(strategy_flat_proven=True)
+        decision_value = yaml.safe_load(agent_decision.read_text(encoding="utf-8"))
+        decision_value["decision"] = "cash"
+        decision_value["orders"] = []
+        decision_value["reason_codes"] = ["offline_day_cash_scenario"]
+        write_yaml(agent_decision, decision_value)
+        portfolio, portfolio_code = PORTFOLIO.command_record(
+            Namespace(decision=str(agent_decision), context=str(context), dry_run=False)
+        )
+        self.assertEqual(portfolio_code, 0)
+        self.assertEqual(portfolio["data"]["decision"], "cash")
+        self.assertEqual(portfolio["data"]["risk_proposals"], [])
+        self.assertFalse((self.root / "workspace" / "broker" / "executions").exists())
+        self.assertFalse(
+            (self.root / "workspace" / "execution" / "authorizations").exists()
+        )
+
+    def test_night_cash_short_circuits_before_risk_and_broker(self):
+        context, _, agent_decision = self.make_night_flow_inputs()
+        decision_value = yaml.safe_load(agent_decision.read_text(encoding="utf-8"))
+        decision_value["decision"] = "cash"
+        decision_value["orders"] = []
+        decision_value["reason_codes"] = ["offline_night_cash_scenario"]
+        write_yaml(agent_decision, decision_value)
+        portfolio, portfolio_code = PORTFOLIO.command_record(
+            Namespace(decision=str(agent_decision), context=str(context), dry_run=False)
+        )
+        self.assertEqual(portfolio_code, 0)
+        self.assertEqual(portfolio["data"]["decision"], "cash")
+        self.assertEqual(portfolio["data"]["risk_proposals"], [])
+        self.assertFalse((self.root / "workspace" / "broker" / "executions").exists())
+        self.assertFalse(
+            (self.root / "workspace" / "execution" / "authorizations").exists()
+        )
+
+    def test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay(self):
+        context, _, agent_decision = self.make_flow_inputs(strategy_flat_proven=True)
+        portfolio, portfolio_code = PORTFOLIO.command_record(
+            Namespace(decision=str(agent_decision), context=str(context), dry_run=False)
+        )
+        self.assertEqual(portfolio_code, 0)
+        proposal = Path(portfolio["data"]["risk_proposals"][0]["path"])
+        risk, risk_code = RISK.command_evaluate(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(self.automation_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(risk_code, 0)
+        authorization_path = (
+            self.root
+            / "workspace"
+            / "execution"
+            / "authorizations"
+            / "response-loss-e2e.json"
+        )
+        authorization, authorization_code = RISK.command_authorize_execution(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                decision=risk["data"]["artifact"],
+                output=str(authorization_path),
+                automation_gate=str(self.automation_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(authorization_code, 0)
+        self.assertTrue(authorization["data"]["authorized"])
+
+        # 第一次送出已成功寫入 Broker Execution Chain，但呼叫端假設回應遺失。
+        client_order_id = "paper-response-loss-e2e-001"
+        first, first_code = BROKER.command_execution_submit(
+            Namespace(
+                context=str(context),
+                authorization=str(authorization_path),
+                client_order_id=client_order_id,
+                dry_run=False,
+                confirm_simulation=False,
+                confirm_taiwan_ip=False,
+            )
+        )
+        self.assertEqual(first_code, 0)
+        request_path = Path(first["data"]["request"])
+        execution_dir = request_path.parent
+        initial_events = sorted((execution_dir / "events").glob("*.json"))
+        self.assertEqual(len(initial_events), 1)
+
+        # 復原程序不得盲目重送：先讀本機狀態，再對帳完整鏈。
+        status, status_code = BROKER.command_execution_status(
+            Namespace(
+                context=str(context),
+                client_order_id=client_order_id,
+                refresh=False,
+            )
+        )
+        reconciled, reconcile_code = BROKER.command_execution_reconcile(
+            Namespace(
+                context=str(context),
+                client_order_id=client_order_id,
+                refresh=False,
+            )
+        )
+        replay, replay_code = BROKER.command_execution_submit(
+            Namespace(
+                context=str(context),
+                authorization=str(authorization_path),
+                client_order_id=client_order_id,
+                dry_run=False,
+                confirm_simulation=False,
+                confirm_taiwan_ip=False,
+            )
+        )
+        self.assertEqual((status_code, reconcile_code, replay_code), (0, 0, 0))
+        self.assertEqual(status["data"]["state"], "submitted")
+        self.assertTrue(reconciled["data"]["matched"])
+        self.assertTrue(reconciled["data"]["external_state_verified"])
+        self.assertTrue(replay["data"]["idempotent_replay"])
+        self.assertFalse(replay["data"]["order_resent"])
+        self.assertEqual(replay["data"]["request_sha256"], first["data"]["request_sha256"])
+        self.assertEqual(
+            replay["data"]["last_event_sha256"],
+            first["data"]["event_sha256"],
+        )
+        self.assertEqual(
+            sorted((execution_dir / "events").glob("*.json")),
+            initial_events,
+        )
+        self.assertEqual(len(list(execution_dir.glob("request.json"))), 1)
+
     def test_unproven_same_day_flat_contract_is_rejected_before_authorization(self):
         context, _, agent_decision = self.make_flow_inputs(strategy_flat_proven=False)
         portfolio, portfolio_code = PORTFOLIO.command_record(
