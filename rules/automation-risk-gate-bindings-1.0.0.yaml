@@ -1,0 +1,35 @@
+automation_risk_gate_binding_schema_version: 1
+policy_id: automation-risk-gate-bindings
+version: 1.0.0
+created_at: 2026-07-29T15:10:29+08:00
+owner: AI Hedge Fund Manager
+status: active
+authority_effect: restrict_new_risk_only
+live_effect: none
+bindings:
+  - context_id: experimental-paper-tmf-intraday
+    context_version: 1.4.0
+    task_id: experimental-paper-tmf-intraday
+    mode: paper
+    risk_schedule_id: day-pre-market
+    contract:
+      path: workspace/automation/contracts/tmf-experimental-paper-1.1.0.yaml
+      sha256: e40987de8a4b89872716b4cf1f93161e6e8d55efc00c6e5de4c641220124aeac
+  - context_id: experimental-paper-tmf-night
+    context_version: 1.1.0
+    task_id: experimental-paper-tmf-night
+    mode: paper
+    risk_schedule_id: night-entry-state-gate
+    contract:
+      path: workspace/automation/contracts/tmf-experimental-paper-1.1.0.yaml
+      sha256: e40987de8a4b89872716b4cf1f93161e6e8d55efc00c6e5de4c641220124aeac
+safety:
+  exact_context_version_required: true
+  same_cycle_required: true
+  same_schedule_required: true
+  gate_new_risk_permitted_required: true
+  gate_control_plane_status_allowed:
+    - verified_active
+    - activation_pending
+  missing_selector_binding_or_evidence: reject
+  agent_override: forbidden

@@ -17,8 +17,9 @@
 
 ## 步驟
 
-1. 依`workflows/governance/automation-validation.md`以本夜盤起始交易日建立
-   `night-pre-session`啟動Ledger，再驗證Context、Protocol、Engine Fingerprint、
+1. 依`workflows/governance/automation-validation.md`以本夜盤起始交易日及14:15
+   主要預定時間執行`report automation-watchdog`；14:18只允許缺Start Ledger時
+   取得一次重試，再建立`night-pre-session`啟動Ledger並驗證Context、Protocol、Engine Fingerprint、
    Investment Mandate、Risk、Paper Broker、Model Routing、AI Cost、Strategy Library、
    State、Config及Qualification的SHA-256。逾時時本輪只能cash。
 2. 以`memory index`與具14:15以前截止時間的`memory recall`提供歷史異常；Memory不得改變當日規則。

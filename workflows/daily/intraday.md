@@ -7,7 +7,9 @@
 ## 步驟
 
 1. 只在活動Context批准的交易時段內執行，並依
-   `workflows/governance/automation-validation.md`先建立對應狀態閘門或曝險監控
+   `workflows/governance/automation-validation.md`先對08:45／13:45主要時間執行
+   `report automation-watchdog`；08:48／13:48只允許缺Start Ledger時取得一次重試
+   Claim，再建立對應狀態閘門或曝險監控
    的啟動／終態Ledger，再依狀態選擇節奏：
    - `ai-quant-lab-tmf-intraday-state-gate`只在08:45與13:45核對不可變Paper Execution Request、Event Chain與部位。
    - `flat`、零submitted委託且零開放部位時記錄`no_exposure`，不登入外部行情，且每5分鐘曝險監控必須為`PAUSED`。

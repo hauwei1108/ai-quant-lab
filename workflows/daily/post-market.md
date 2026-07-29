@@ -6,7 +6,9 @@
 
 ## 步驟
 
-1. Review Agent依`workflows/governance/automation-validation.md`建立`day-post-market`
+1. Review Agent依`workflows/governance/automation-validation.md`先對18:45主要時間
+   執行`report automation-watchdog`；18:50只允許缺Start Ledger時取得一次重試，
+   再建立`day-post-market`
    啟動Ledger，再取得當日 Context、handoff、Risk Decision 與 Tool run。
 2. 正式唯讀模式使用 `broker reconcile`；Paper 模式先以同日不可變 Market Summary 依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
 3. 收盤後任何非零部位、對帳不一致、事件鏈損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox；只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存`alert-receipt`，失敗則保留Outbox。

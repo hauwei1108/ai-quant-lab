@@ -2148,6 +2148,9 @@ class AutomationValidationReportTests(unittest.TestCase):
             "AUTOMATION_RUN_LEDGER_ROOT": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
             "AUTOMATION_READINESS_ROOT": REPORT.AUTOMATION_READINESS_ROOT,
             "AUTOMATION_CANARY_ROOT": REPORT.AUTOMATION_CANARY_ROOT,
+            "AUTOMATION_WATCHDOG_ROOT": REPORT.AUTOMATION_WATCHDOG_ROOT,
+            "AUTOMATION_CONTROL_PLANE_ROOT": REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
+            "AUTOMATION_CONFIG_ROOT": REPORT.AUTOMATION_CONFIG_ROOT,
             "now": REPORT.now,
         }
         REPORT.ROOT = self.root
@@ -2155,6 +2158,11 @@ class AutomationValidationReportTests(unittest.TestCase):
         REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.root / "workspace" / "automation" / "run-ledger"
         REPORT.AUTOMATION_READINESS_ROOT = self.root / "workspace" / "automation" / "readiness"
         REPORT.AUTOMATION_CANARY_ROOT = self.root / "workspace" / "automation" / "canary"
+        REPORT.AUTOMATION_WATCHDOG_ROOT = self.root / "workspace" / "automation" / "watchdog"
+        REPORT.AUTOMATION_CONTROL_PLANE_ROOT = (
+            self.root / "workspace" / "automation" / "control-plane"
+        )
+        REPORT.AUTOMATION_CONFIG_ROOT = self.root / ".codex" / "automations"
         self.contract = REPORT.AUTOMATION_CONTRACT_ROOT / "contract.yaml"
         self.contract.parent.mkdir(parents=True, exist_ok=True)
         self.contract.write_text(
@@ -2177,6 +2185,12 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "terminal_deadline_seconds": 900,
                             "allowed_outcomes": ["completed", "failed_closed"],
                             "new_risk_prerequisites": [],
+                            "retry_policy": {
+                                "enabled": True,
+                                "retry_after_seconds": 60,
+                                "retry_trigger_time": "08:16",
+                                "max_attempts": 1,
+                            },
                         },
                         {
                             "schedule_id": "night-entry",
@@ -2340,6 +2354,168 @@ class AutomationValidationReportTests(unittest.TestCase):
         REPORT.audit_automation_validation(audit_checks)
         self.assertTrue(audit_checks)
         self.assertTrue(all(item["passed"] for item in audit_checks))
+
+    def test_flat_cycle_completes_without_risk_gate_or_broker_effect(self):
+        self.set_now("2026-07-29T08:15:20+08:00")
+        watched, watch_code = REPORT.command_automation_watchdog(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+            )
+        )
+        self.assertEqual(watch_code, 0)
+        self.assertEqual(watched["data"]["action"], "run_primary")
+        started, start_code = self.start(
+            "day-pre-market",
+            "2026-07-29T08:15:00+08:00",
+        )
+        self.assertEqual(start_code, 0)
+        self.set_now("2026-07-29T08:18:00+08:00")
+        terminal, terminal_code = self.terminal(
+            "day-pre-market",
+            started["data"]["artifact"],
+            "completed",
+            new_risk_attempted=False,
+        )
+        self.assertEqual(terminal_code, 0)
+        readiness, readiness_code = REPORT.command_automation_readiness(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                label="Flat E2E",
+                required=["day-pre-market"],
+            )
+        )
+        self.assertEqual(readiness_code, 0)
+        self.assertEqual(readiness["data"]["decision"], "operational_ready")
+        terminal_record = json.loads(
+            Path(terminal["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertFalse(terminal_record["new_risk_attempted"])
+        self.assertEqual(terminal_record["capital_effect"], "none")
+
+    def test_watchdog_authorizes_only_one_retry_when_start_is_missing(self):
+        self.set_now("2026-07-29T08:16:00+08:00")
+        retried, retry_code = REPORT.command_automation_watchdog(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+            )
+        )
+        self.assertEqual(retry_code, 0)
+        self.assertEqual(retried["data"]["action"], "retry_authorized")
+        self.assertTrue(retried["data"]["workflow_start_permitted"])
+        replayed, replay_code = REPORT.command_automation_watchdog(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+            )
+        )
+        self.assertEqual(replay_code, 5)
+        self.assertEqual(replayed["data"]["action"], "retry_already_claimed")
+        self.assertFalse(replayed["data"]["workflow_start_permitted"])
+
+    def test_watchdog_never_duplicates_an_existing_start(self):
+        self.set_now("2026-07-29T08:15:10+08:00")
+        started, start_code = self.start(
+            "day-pre-market",
+            "2026-07-29T08:15:00+08:00",
+        )
+        self.assertEqual(start_code, 0)
+        self.set_now("2026-07-29T08:16:00+08:00")
+        watched, watch_code = REPORT.command_automation_watchdog(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+            )
+        )
+        self.assertEqual(watch_code, 0)
+        self.assertEqual(watched["data"]["action"], "skip_in_progress")
+        self.assertFalse(watched["data"]["workflow_start_permitted"])
+        self.assertTrue(Path(started["data"]["artifact"]).is_file())
+
+    def test_watchdog_fails_closed_after_original_start_deadline(self):
+        self.set_now("2026-07-29T08:17:01+08:00")
+        watched, watch_code = REPORT.command_automation_watchdog(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+            )
+        )
+        self.assertEqual(watch_code, 5)
+        self.assertEqual(
+            watched["data"]["action"],
+            "fail_closed_start_deadline_missed",
+        )
+        self.assertFalse(watched["data"]["workflow_start_permitted"])
+
+    def test_config_inspection_never_claims_runtime_verified(self):
+        config_path = (
+            REPORT.AUTOMATION_CONFIG_ROOT
+            / "paper-pre"
+            / "automation.toml"
+        )
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            "\n".join(
+                [
+                    'version = 1',
+                    'id = "paper-pre"',
+                    'kind = "cron"',
+                    'name = "Paper Pre"',
+                    'prompt = "只供測試"',
+                    'status = "ACTIVE"',
+                    'rrule = "FREQ=WEEKLY;BYHOUR=8;BYMINUTE=15"',
+                    'model = "gpt-5.6-sol"',
+                    'reasoning_effort = "high"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        registry = self.root / "tools" / "REGISTRY.yaml"
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        registry.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "automations": {
+                        "paper_pre": {
+                            "id": "paper-pre",
+                            "status": "active",
+                            "automation_config_sha256": REPORT.digest(config_path),
+                        }
+                    }
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        self.set_now("2026-07-29T08:14:00+08:00")
+        inspected, inspect_code = REPORT.command_automation_config_inspect(
+            Namespace(
+                automation_id="paper-pre",
+                runtime_status="unknown_handler_unavailable",
+            )
+        )
+        self.assertEqual(inspect_code, 0)
+        self.assertTrue(inspected["data"]["configuration_verified"])
+        self.assertFalse(inspected["data"]["runtime_verified"])
+        artifact = json.loads(
+            Path(inspected["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertNotIn("prompt", artifact["configuration"])
+        self.assertIn("prompt_sha256", artifact["configuration"])
 
     def test_late_start_is_preserved_but_fails_readiness(self):
         self.set_now("2026-07-29T08:18:01+08:00")

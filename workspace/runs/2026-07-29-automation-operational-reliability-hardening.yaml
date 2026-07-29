@@ -1,0 +1,59 @@
+run_schema_version: 1
+run_id: automation-operational-reliability-hardening-20260729
+task_id: platform-automation-operational-reliability
+cycle_date: 2026-07-29
+created_at: 2026-07-29T16:02:05+08:00
+owner: Platform Agent_and_Validation Agent
+status: completed_offline_runtime_canary_pending
+mode: platform
+workflow:
+  - workflows/governance/automation-validation.md
+  - workflows/governance/decision-impact-scan.md
+  - workflows/governance/version-control-sync.md
+analysis_timeline:
+  analysis_as_of: 2026-07-29T16:02:05+08:00
+  historical:
+    - 2026-07-29日盤與夜盤關鍵排程未形成完整Run Ledger
+    - 2026-07-29T15:00:00+08:00夜盤進場主要時點已錯過
+    - 2026-07-29T15:03:00+08:00夜盤進場重試時點已錯過
+  current:
+    - 九個關鍵Automation本機設定與Tools Registry雜湊一致
+    - Codex Automation Tool Handler仍回傳No handler registered
+    - Runtime狀態因此為unknown，不得授權新風險
+  future_scheduled:
+    - 未來交易日由固定主觸發與一次短路重試觸發執行
+    - 2026-07-29錯過的週期不補跑
+  unknown:
+    - Codex Scheduler Runtime是否已載入本機設定
+    - 下一個真實交易日是否能準時完成全部Start與Terminal Ledger
+artifacts:
+  automation_contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-1.1.0.yaml
+    sha256: e40987de8a4b89872716b4cf1f93161e6e8d55efc00c6e5de4c641220124aeac
+  automation_risk_gate_policy:
+    path: rules/automation-risk-gate-bindings-1.0.0.yaml
+    sha256: 61f66a5f02b9cc72718d1aaa50f978f4c497d7e27b5629dc89a9ae92182de4d2
+verification:
+  focused_tests: 90
+  full_tool_tests: 271
+  yaml_json_parse_errors: 0
+  automation_registry_hash_mismatches: 0
+  active_automation_old_contract_references: 0
+  possible_secret_assignment_paths: 0
+  preliminary_repository_audit:
+    passed: true
+    checks: 1632
+    blocking_failures: 0
+    legacy_nonblocking_gaps: 4
+safety:
+  production_account_accessed: false
+  simulation_accessed: false
+  live_order_sent: false
+  paper_order_sent_outside_temporary_test_workspace: false
+  capital_effect: none
+  live_authority_changed: false
+  risk_limits_changed: false
+remaining_operational_gate:
+  - 累積三個完整真實市場週期且每輪Readiness為operational_ready
+  - 正式Automation Tool Handler恢復前，Runtime狀態不得標為verified_active
+  - 任何控制面unknown皆維持cash並拒絕新風險

@@ -17,7 +17,8 @@
 11. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
 12. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
 13. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
-14. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+14. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
+15. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
 
 任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
 

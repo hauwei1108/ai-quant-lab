@@ -154,37 +154,70 @@ def intraday_holding_period_qualification(
     signal: dict[str, Any],
     order: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Only declare no overnight/weekend exposure when Context proves it.
+    """Only declare no cross-session/weekend exposure when Context proves it.
 
     Portfolio does not decide whether a strategy may carry risk across a
-    session.  It may only pass the deterministic day-flat qualification to
-    Risk when both the active Context and the exact selected strategy say so.
+    session.  It may only pass a deterministic day-flat or night-session-flat
+    qualification to Risk when both the active Context and the exact selected
+    strategy say so.
     All other cases deliberately omit the qualification so that Risk remains
     fail-closed.
     """
     if order.get("position_effect") != "Open":
         return None
     execution = context.get("execution")
-    if not isinstance(execution, dict) or execution.get("same_day_close_required") is not True:
+    if not isinstance(execution, dict):
         return None
-    strategies = context.get("strategies")
-    if not isinstance(strategies, list):
+    if execution.get("same_day_close_required") is True:
+        strategies = context.get("strategies")
+        if not isinstance(strategies, list):
+            return None
+        matched = [
+            item
+            for item in strategies
+            if isinstance(item, dict)
+            and item.get("id") == signal.get("strategy_id")
+            and str(item.get("version")) == str(signal.get("strategy_version"))
+        ]
+        if len(matched) != 1 or matched[0].get("end_of_day_flat_required") is not True:
+            return None
+        return {
+            "overnight_position": False,
+            "weekend_position": False,
+            "basis": {
+                "context_same_day_close_required": True,
+                "strategy_end_of_day_flat_required": True,
+            },
+        }
+    if execution.get("same_session_close_required") is not True:
         return None
-    matched = [
-        item
-        for item in strategies
-        if isinstance(item, dict)
-        and item.get("id") == signal.get("strategy_id")
-        and str(item.get("version")) == str(signal.get("strategy_version"))
-    ]
-    if len(matched) != 1 or matched[0].get("end_of_day_flat_required") is not True:
+    sessions = context.get("sessions")
+    session_definition = context.get("session_definition")
+    strategy = context.get("strategy")
+    if (
+        sessions != ["night"]
+        or not isinstance(session_definition, dict)
+        or session_definition.get("mandatory_flat_start") != "04:55"
+        or session_definition.get("session_close") != "05:00"
+        or session_definition.get("post_session_position_allowed") is not False
+        or session_definition.get("weekend_position_allowed") is not False
+        or not isinstance(strategy, dict)
+        or strategy.get("id") != signal.get("strategy_id")
+        or str(strategy.get("version")) != str(signal.get("strategy_version"))
+        or strategy.get("end_of_session_flat_required") is not True
+        or strategy.get("mandatory_flat_time") != "05:00"
+        or strategy.get("post_session_position_allowed") is not False
+        or strategy.get("weekend_position_allowed") is not False
+    ):
         return None
     return {
         "overnight_position": False,
         "weekend_position": False,
         "basis": {
-            "context_same_day_close_required": True,
-            "strategy_end_of_day_flat_required": True,
+            "context_same_session_close_required": True,
+            "context_mandatory_flat_time": "05:00",
+            "strategy_end_of_session_flat_required": True,
+            "strategy_mandatory_flat_time": "05:00",
         },
     }
 
@@ -795,6 +828,7 @@ def command_record(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 {
                     "proposal_id": proposal_id,
                     "task_id": task_id,
+                    "as_of": as_of,
                     "mode": mode,
                     "test_only": context.get("test_only") is True,
                     "strategy": {

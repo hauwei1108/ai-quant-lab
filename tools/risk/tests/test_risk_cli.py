@@ -154,6 +154,63 @@ def mandate_12_fixtures(root: Path) -> tuple[Path, Path, Path]:
 
 
 class RiskCliTest(unittest.TestCase):
+    def test_automation_gate_binding_policy_cannot_escape_repository(self) -> None:
+        original_root = risk_cli.REPOSITORY_ROOT
+        original_selector = risk_cli.AUTOMATION_RISK_BINDING_SELECTOR
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "repository"
+            root.mkdir()
+            outside = Path(temp_dir) / "outside-binding.yaml"
+            write_yaml(
+                outside,
+                {
+                    "automation_risk_gate_binding_schema_version": 1,
+                    "policy_id": "automation-risk-gate-bindings",
+                    "version": "test",
+                    "status": "active",
+                    "bindings": [],
+                },
+            )
+            selector = root / "rules" / "active-automation-risk-gate-bindings.yaml"
+            selector.parent.mkdir()
+            write_yaml(
+                selector,
+                {
+                    "policy_id": "automation-risk-gate-bindings",
+                    "version": "test",
+                    "path": "../outside-binding.yaml",
+                    "sha256": hashlib.sha256(outside.read_bytes()).hexdigest(),
+                    "status": "active",
+                },
+            )
+            risk_cli.REPOSITORY_ROOT = root
+            risk_cli.AUTOMATION_RISK_BINDING_SELECTOR = selector
+            try:
+                valid, actual, gate_path, gate_hash = (
+                    risk_cli.automation_gate_requirement(
+                        {
+                            "context_id": "governed-paper",
+                            "version": "1.0.0",
+                            "task_id": "governed-paper",
+                            "mode": "paper",
+                            "experimental_paper": True,
+                            "test_only": False,
+                        },
+                        {"as_of": "2026-07-29"},
+                        None,
+                    )
+                )
+            finally:
+                risk_cli.REPOSITORY_ROOT = original_root
+                risk_cli.AUTOMATION_RISK_BINDING_SELECTOR = original_selector
+        self.assertFalse(valid)
+        self.assertIsNone(gate_path)
+        self.assertIsNone(gate_hash)
+        self.assertIn(
+            "automation_risk_binding_path_invalid",
+            actual["error"],
+        )
+
     def test_price_shock_intraday_stress_uses_same_day_ohlc_and_current_mandate(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

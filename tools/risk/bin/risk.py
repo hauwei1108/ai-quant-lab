@@ -30,6 +30,9 @@ DECISION_ROOT = REPOSITORY_ROOT / "workspace" / "risk" / "decisions"
 AUTHORIZATION_ROOT = REPOSITORY_ROOT / "workspace" / "execution" / "authorizations"
 SIMULATION_CAPITAL_ROOT = REPOSITORY_ROOT / "workspace" / "risk" / "simulation-capital"
 STRESS_ROOT = REPOSITORY_ROOT / "workspace" / "risk" / "stress"
+AUTOMATION_RISK_BINDING_SELECTOR = (
+    REPOSITORY_ROOT / "rules" / "active-automation-risk-gate-bindings.yaml"
+)
 
 
 class CliError(Exception):
@@ -220,6 +223,144 @@ def evidence_hash(decision: dict[str, Any], evidence_type: str) -> str | None:
             value = item.get("sha256")
             return value if isinstance(value, str) else None
     return None
+
+
+def automation_gate_requirement(
+    context: dict[str, Any],
+    proposal: dict[str, Any],
+    value: str | None,
+) -> tuple[bool, dict[str, Any], Path | None, str | None]:
+    """Validate the immutable Report Tool gate required before creating new risk."""
+    automation: dict[str, Any] = {}
+    binding_error = None
+    governed_context = (
+        context.get("mode") == "paper"
+        and context.get("experimental_paper") is True
+        and context.get("test_only") is not True
+    )
+    selector_path = AUTOMATION_RISK_BINDING_SELECTOR
+    if selector_path.is_file():
+        try:
+            selector, _, _ = load_yaml(selector_path, "Automation Risk Gate Selector")
+            policy_path = (REPOSITORY_ROOT / str(selector.get("path", ""))).resolve()
+            try:
+                policy_path.relative_to(REPOSITORY_ROOT.resolve())
+            except ValueError as exc:
+                raise CliError(
+                    4,
+                    "automation_risk_binding_path_invalid",
+                    "Automation Risk Gate Binding Policy必須位於Repository內",
+                ) from exc
+            policy, _, policy_hash = load_yaml(
+                policy_path,
+                "Automation Risk Gate Binding Policy",
+            )
+            if (
+                selector.get("status") != "active"
+                or policy.get("status") != "active"
+                or selector.get("policy_id") != policy.get("policy_id")
+                or str(selector.get("version")) != str(policy.get("version"))
+                or selector.get("sha256") != policy_hash
+                or policy.get("automation_risk_gate_binding_schema_version") != 1
+            ):
+                if governed_context:
+                    binding_error = "automation_risk_binding_selector_invalid"
+            else:
+                matches = [
+                    item
+                    for item in policy.get("bindings", [])
+                    if isinstance(item, dict)
+                    and item.get("context_id") == context.get("context_id")
+                    and str(item.get("context_version")) == str(context.get("version"))
+                    and item.get("task_id") == context.get("task_id")
+                    and item.get("mode") == context.get("mode")
+                ]
+                if len(matches) == 1:
+                    automation = matches[0]
+                elif governed_context:
+                    binding_error = "active_experimental_paper_context_binding_missing"
+        except CliError as exc:
+            if governed_context:
+                binding_error = exc.error_code
+        except (OSError, ValueError) as exc:
+            if governed_context:
+                binding_error = str(exc)
+    elif governed_context:
+        binding_error = "automation_risk_binding_selector_missing"
+    required = bool(automation) or binding_error is not None
+    expected_schedule = automation.get("risk_schedule_id")
+    contract = automation.get("contract") if isinstance(automation.get("contract"), dict) else {}
+    actual: dict[str, Any] = {
+        "required": required,
+        "provided": bool(value),
+        "schedule_id": None,
+        "cycle": None,
+        "new_risk_permitted": None,
+        "control_plane_status": None,
+        "error": None,
+    }
+    if binding_error is not None:
+        actual["error"] = binding_error
+        return False, actual, None, None
+    if not required:
+        return True, actual, None, None
+    if (
+        not isinstance(expected_schedule, str)
+        or not expected_schedule
+        or not isinstance(contract.get("path"), str)
+        or not isinstance(contract.get("sha256"), str)
+    ):
+        actual["error"] = "context_automation_validation_invalid"
+        return False, actual, None, None
+    if not value:
+        actual["error"] = "automation_gate_missing"
+        return False, actual, None, None
+    try:
+        gate, gate_path, gate_hash = load_json(value, "Automation Gate")
+        gate_path.relative_to(REPOSITORY_ROOT.resolve())
+        gate_path.relative_to(
+            (REPOSITORY_ROOT / "workspace" / "automation" / "run-ledger").resolve()
+        )
+        contract_path = (REPOSITORY_ROOT / contract["path"]).resolve()
+        contract_path.relative_to(REPOSITORY_ROOT.resolve())
+        contract_hash = hashlib.sha256(contract_path.read_bytes()).hexdigest()
+        gate_contract = gate.get("contract") if isinstance(gate.get("contract"), dict) else {}
+        gate_checks = gate.get("checks")
+        proposal_cycle = str(proposal.get("as_of", ""))[:10]
+        valid = (
+            gate.get("automation_run_ledger_schema_version") == 1
+            and gate.get("phase") == "gate"
+            and gate.get("schedule_id") == expected_schedule
+            and gate.get("cycle") == proposal_cycle
+            and gate.get("new_risk_requested") is True
+            and gate.get("new_risk_permitted") is True
+            and gate.get("control_plane_status")
+            in {"verified_active", "activation_pending"}
+            and isinstance(gate_checks, list)
+            and bool(gate_checks)
+            and all(
+                isinstance(item, dict) and item.get("passed") is True
+                for item in gate_checks
+            )
+            and contract_hash == contract["sha256"]
+            and gate_contract.get("sha256") == contract["sha256"]
+            and gate_contract.get("path") == contract["path"]
+        )
+        actual.update(
+            {
+                "schedule_id": gate.get("schedule_id"),
+                "cycle": gate.get("cycle"),
+                "new_risk_permitted": gate.get("new_risk_permitted"),
+                "control_plane_status": gate.get("control_plane_status"),
+                "sha256": gate_hash,
+            }
+        )
+        if not valid:
+            actual["error"] = "automation_gate_contract_or_state_invalid"
+        return valid, actual, gate_path, gate_hash
+    except (CliError, OSError, ValueError) as exc:
+        actual["error"] = str(exc)
+        return False, actual, None, None
 
 
 def write_immutable_json(path: Path, payload: dict[str, Any]) -> str:
@@ -1006,6 +1147,19 @@ def command_evaluate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         {"type": "task_context", "path": str(context_path), "sha256": context_hash},
         {"type": "risk_policy", "path": str(policy_path), "sha256": policy_hash},
     ]
+    gate_valid, gate_actual, gate_path, gate_hash = automation_gate_requirement(
+        context,
+        proposal,
+        getattr(args, "automation_gate", None),
+    )
+    if gate_path is not None and gate_hash is not None:
+        evidence.append(
+            {
+                "type": "automation_gate",
+                "path": str(gate_path),
+                "sha256": gate_hash,
+            }
+        )
     if snapshot_path and snapshot_path.is_file():
         snapshot, snapshot_path, snapshot_hash = load_yaml(snapshot_path, "Broker Snapshot")
         evidence.append(
@@ -1058,6 +1212,14 @@ def command_evaluate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         policy,
         evaluation_time,
     )
+    check(
+        checks,
+        "automation_gate_required_and_valid",
+        gate_valid,
+        actual=gate_actual,
+        limit="Context要求時必須是同週期、同排程、同契約且允許新風險的Gate",
+        message="新風險必須先通過不可變Automation Gate",
+    )
     risk_state = snapshot_risk_state(snapshot, context, policy)
     approved = all(item["status"] == "passed" for item in checks)
     decision_id = decision_identity(
@@ -1067,6 +1229,7 @@ def command_evaluate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             snapshot_hash,
             simulation_capital_hash,
             overnight_stress_hash,
+            gate_hash or "not_required",
             policy_hash,
             evaluation_time.isoformat(),
         ],
@@ -1887,6 +2050,11 @@ def command_authorize_execution(
     decision, decision_path, decision_hash = load_json(decision_path, "Risk Decision")
     policy, policy_path, policy_hash = load_policy(context)
     output_path = authorization_output_path(args.output)
+    gate_valid, gate_actual, gate_path, gate_hash = automation_gate_requirement(
+        context,
+        proposal,
+        getattr(args, "automation_gate", None),
+    )
 
     snapshot_path = resolve_snapshot(proposal_path, proposal.get("account_snapshot"))
     snapshot = None
@@ -2018,6 +2186,21 @@ def command_authorize_execution(
     )
     check(
         checks,
+        "automation_gate_still_valid_and_bound",
+        gate_valid
+        and (
+            gate_hash is None
+            or evidence_hash(decision, "automation_gate") == gate_hash
+        ),
+        actual={
+            **gate_actual,
+            "decision_sha256": evidence_hash(decision, "automation_gate"),
+        },
+        limit="同一有效Automation Gate必須由Risk Decision綁定",
+        message="Execution Authorization不得脫離Risk核准時的Automation Gate",
+    )
+    check(
+        checks,
         "snapshot_evidence_hash",
         snapshot_hash is not None
         and evidence_hash(decision, "broker_snapshot") == snapshot_hash,
@@ -2113,6 +2296,7 @@ def command_authorize_execution(
                     policy_hash,
                     snapshot_hash or "",
                     simulation_capital_hash or "",
+                    gate_hash or "not_required",
                 ]
             ).encode("utf-8")
         ).hexdigest()[:20]
@@ -2147,6 +2331,10 @@ def command_authorize_execution(
             "simulation_capital_ledger": {
                 "path": str(capital_path) if capital_path else None,
                 "sha256": simulation_capital_hash,
+            },
+            "automation_gate": {
+                "path": str(gate_path) if gate_path else None,
+                "sha256": gate_hash,
             },
         },
     }
@@ -2314,6 +2502,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate = commands.add_parser("evaluate")
     evaluate.add_argument("--proposal", required=True)
     evaluate.add_argument("--context", required=True)
+    evaluate.add_argument("--automation-gate")
     common(evaluate, dry_run=True)
     evaluate.set_defaults(handler=command_evaluate, command_label="evaluate")
     monitor = commands.add_parser("monitor")
@@ -2340,6 +2529,7 @@ def build_parser() -> argparse.ArgumentParser:
     authorize.add_argument("--decision", required=True)
     authorize.add_argument("--context", required=True)
     authorize.add_argument("--output", required=True)
+    authorize.add_argument("--automation-gate")
     common(authorize, dry_run=True)
     authorize.set_defaults(
         handler=command_authorize_execution,

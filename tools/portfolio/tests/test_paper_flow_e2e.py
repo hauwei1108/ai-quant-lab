@@ -36,6 +36,7 @@ def load_module(name: str, relative_path: str):
 PORTFOLIO = load_module("paper_flow_portfolio", "tools/portfolio/bin/portfolio.py")
 RISK = load_module("paper_flow_risk", "tools/risk/bin/risk.py")
 BROKER = load_module("paper_flow_broker", "tools/broker/bin/broker.py")
+REPORT = load_module("paper_flow_report", "tools/report/bin/report.py")
 
 
 def write_yaml(path: Path, value: dict) -> Path:
@@ -67,6 +68,11 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
             "risk_authorizations": RISK.AUTHORIZATION_ROOT,
             "risk_simulation_capital": RISK.SIMULATION_CAPITAL_ROOT,
             "risk_stress": RISK.STRESS_ROOT,
+            "risk_automation_binding_selector": RISK.AUTOMATION_RISK_BINDING_SELECTOR,
+            "report_root": REPORT.ROOT,
+            "report_run_ledger": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
+            "report_contract_root": REPORT.AUTOMATION_CONTRACT_ROOT,
+            "report_now": REPORT.now,
         }
         PORTFOLIO.DECISION_ROOT = self.root / "workspace" / "portfolio" / "decisions"
         PORTFOLIO.RISK_PROPOSAL_ROOT = self.root / "workspace" / "risk" / "proposals"
@@ -79,6 +85,204 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         RISK.AUTHORIZATION_ROOT = self.root / "workspace" / "execution" / "authorizations"
         RISK.SIMULATION_CAPITAL_ROOT = self.root / "workspace" / "risk" / "simulation-capital"
         RISK.STRESS_ROOT = self.root / "workspace" / "risk" / "stress"
+        REPORT.ROOT = self.root
+        REPORT.AUTOMATION_RUN_LEDGER_ROOT = (
+            self.root / "workspace" / "automation" / "run-ledger"
+        )
+        REPORT.AUTOMATION_CONTRACT_ROOT = (
+            self.root / "workspace" / "automation" / "contracts"
+        )
+        contract = write_yaml(
+            self.root / "workspace" / "automation" / "contracts" / "e2e.yaml",
+            {
+                "automation_validation_contract_schema_version": 1,
+                "contract_id": "paper-e2e",
+                "version": "1.0.0",
+                "status": "active",
+                "timezone": "Asia/Taipei",
+                "canary_acceptance": {"minimum_complete_market_cycles": 1},
+                "schedules": [
+                    {
+                        "schedule_id": "day-pre-market",
+                        "automation_id": "paper-day-pre",
+                        "session": "day",
+                        "scheduled_time": "08:15",
+                        "cycle_day_offset": 0,
+                        "start_deadline_seconds": 600,
+                        "terminal_deadline_seconds": 1800,
+                        "allowed_outcomes": ["completed"],
+                        "new_risk_prerequisites": [],
+                    },
+                    {
+                        "schedule_id": "night-pre-session",
+                        "automation_id": "paper-night-pre",
+                        "session": "night",
+                        "scheduled_time": "14:15",
+                        "cycle_day_offset": 0,
+                        "start_deadline_seconds": 600,
+                        "terminal_deadline_seconds": 2700,
+                        "allowed_outcomes": ["completed"],
+                        "new_risk_prerequisites": [],
+                    },
+                    {
+                        "schedule_id": "night-entry-state-gate",
+                        "automation_id": "paper-night-entry",
+                        "session": "night",
+                        "scheduled_time": "15:00",
+                        "cycle_day_offset": 0,
+                        "start_deadline_seconds": 300,
+                        "terminal_deadline_seconds": 1800,
+                        "allowed_outcomes": ["completed"],
+                        "new_risk_prerequisites": ["night-pre-session"],
+                    },
+                ],
+            },
+        )
+        binding = write_yaml(
+            self.root / "rules" / "automation-risk-gate-bindings.yaml",
+            {
+                "automation_risk_gate_binding_schema_version": 1,
+                "policy_id": "automation-risk-gate-bindings",
+                "version": "e2e",
+                "status": "active",
+                "bindings": [
+                    {
+                        "context_id": "experimental-paper-tmf-intraday",
+                        "context_version": "e2e",
+                        "task_id": "experimental-paper-tmf-intraday",
+                        "mode": "paper",
+                        "risk_schedule_id": "day-pre-market",
+                        "contract": {
+                            "path": "workspace/automation/contracts/e2e.yaml",
+                            "sha256": sha256(contract),
+                        },
+                    },
+                    {
+                        "context_id": "experimental-paper-tmf-night",
+                        "context_version": "e2e-night",
+                        "task_id": "experimental-paper-tmf-night",
+                        "mode": "paper",
+                        "risk_schedule_id": "night-entry-state-gate",
+                        "contract": {
+                            "path": "workspace/automation/contracts/e2e.yaml",
+                            "sha256": sha256(contract),
+                        },
+                    },
+                ],
+            },
+        )
+        selector = write_yaml(
+            self.root / "rules" / "active-automation-risk-gate-bindings.yaml",
+            {
+                "selection_schema_version": 1,
+                "policy_id": "automation-risk-gate-bindings",
+                "version": "e2e",
+                "path": "rules/automation-risk-gate-bindings.yaml",
+                "sha256": sha256(binding),
+                "status": "active",
+            },
+        )
+        RISK.AUTOMATION_RISK_BINDING_SELECTOR = selector
+        REPORT.now = lambda: "2026-07-29T08:15:10+08:00"
+        day_start, day_start_code = REPORT.command_automation_run(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                scheduled_at="2026-07-29T08:15:00+08:00",
+                phase="start",
+                start_record=None,
+                outcome=None,
+                run_artifact=None,
+                gate_record=None,
+                new_risk_attempted=False,
+            )
+        )
+        assert day_start_code == 0
+        self.day_start = Path(day_start["data"]["artifact"])
+        REPORT.now = lambda: "2026-07-29T08:16:00+08:00"
+        day_gate, day_gate_code = REPORT.command_automation_gate(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                start_record=day_start["data"]["artifact"],
+                control_plane_status="verified_active",
+                dependency_record=[],
+                new_risk=True,
+            )
+        )
+        assert day_gate_code == 0
+        self.automation_gate = Path(day_gate["data"]["artifact"])
+
+        REPORT.now = lambda: "2026-07-29T14:15:10+08:00"
+        night_pre_start, night_pre_start_code = REPORT.command_automation_run(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="night-pre-session",
+                scheduled_at="2026-07-29T14:15:00+08:00",
+                phase="start",
+                start_record=None,
+                outcome=None,
+                run_artifact=None,
+                gate_record=None,
+                new_risk_attempted=False,
+            )
+        )
+        assert night_pre_start_code == 0
+        night_pre_run = write_yaml(
+            self.root / "workspace" / "runs" / "night-pre-e2e.yaml",
+            {"status": "completed"},
+        )
+        REPORT.now = lambda: "2026-07-29T14:20:00+08:00"
+        night_pre_terminal, night_pre_terminal_code = REPORT.command_automation_run(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="night-pre-session",
+                scheduled_at=None,
+                phase="terminal",
+                start_record=night_pre_start["data"]["artifact"],
+                outcome="completed",
+                run_artifact=str(night_pre_run),
+                gate_record=None,
+                new_risk_attempted=False,
+                control_plane_status="not_applicable",
+            )
+        )
+        assert night_pre_terminal_code == 0
+        REPORT.now = lambda: "2026-07-29T15:00:10+08:00"
+        night_entry_start, night_entry_start_code = REPORT.command_automation_run(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="night-entry-state-gate",
+                scheduled_at="2026-07-29T15:00:00+08:00",
+                phase="start",
+                start_record=None,
+                outcome=None,
+                run_artifact=None,
+                gate_record=None,
+                new_risk_attempted=False,
+            )
+        )
+        assert night_entry_start_code == 0
+        self.night_entry_start = Path(night_entry_start["data"]["artifact"])
+        REPORT.now = lambda: "2026-07-29T15:01:00+08:00"
+        night_gate, night_gate_code = REPORT.command_automation_gate(
+            Namespace(
+                contract=str(contract),
+                cycle="2026-07-29",
+                schedule_id="night-entry-state-gate",
+                start_record=night_entry_start["data"]["artifact"],
+                control_plane_status="verified_active",
+                dependency_record=[night_pre_terminal["data"]["artifact"]],
+                new_risk=True,
+            )
+        )
+        assert night_gate_code == 0
+        self.night_automation_gate = Path(night_gate["data"]["artifact"])
 
     def tearDown(self):
         PORTFOLIO.DECISION_ROOT = self.originals["portfolio_decisions"]
@@ -89,6 +293,13 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         RISK.AUTHORIZATION_ROOT = self.originals["risk_authorizations"]
         RISK.SIMULATION_CAPITAL_ROOT = self.originals["risk_simulation_capital"]
         RISK.STRESS_ROOT = self.originals["risk_stress"]
+        RISK.AUTOMATION_RISK_BINDING_SELECTOR = self.originals[
+            "risk_automation_binding_selector"
+        ]
+        REPORT.ROOT = self.originals["report_root"]
+        REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.originals["report_run_ledger"]
+        REPORT.AUTOMATION_CONTRACT_ROOT = self.originals["report_contract_root"]
+        REPORT.now = self.originals["report_now"]
         self.temporary.cleanup()
 
     def make_flow_inputs(self, *, strategy_flat_proven: bool = True):
@@ -253,9 +464,81 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         )
         return context, snapshot, agent_decision
 
-    def market_evidence(self):
+    def make_night_flow_inputs(self):
+        context, snapshot, agent_decision = self.make_flow_inputs(
+            strategy_flat_proven=True
+        )
+        strategy_id = "tmf-day-price-shock-night-reversal"
+        context_value = yaml.safe_load(context.read_text(encoding="utf-8"))
+        context_value.update(
+            {
+                "context_id": "experimental-paper-tmf-night",
+                "version": "e2e-night",
+                "task_id": "experimental-paper-tmf-night",
+                "sessions": ["night"],
+                "session_definition": {
+                    "mandatory_flat_start": "04:55",
+                    "session_close": "05:00",
+                    "post_session_position_allowed": False,
+                    "weekend_position_allowed": False,
+                },
+                "strategy": {
+                    "id": strategy_id,
+                    "version": "0.1.0",
+                    "end_of_session_flat_required": True,
+                    "mandatory_flat_time": "05:00",
+                    "post_session_position_allowed": False,
+                    "weekend_position_allowed": False,
+                },
+                "execution": {
+                    "opening_price_type": "LMT",
+                    "same_session_close_required": True,
+                },
+            }
+        )
+        context_value.pop("strategies", None)
+        context_value["paper_account"].update(
+            {
+                "account_scope": "shared_day_and_night_paper",
+                "aggregate_task_ids": [
+                    "experimental-paper-tmf-intraday",
+                    "experimental-paper-tmf-night",
+                ],
+            }
+        )
+        paper_policy = REPOSITORY_ROOT / "rules" / "paper-broker-policy-tmf-1.2.0.yaml"
+        context_value["paper_broker_policy"] = {
+            "id": "taiwan-futures-paper-broker-tmf",
+            "version": "1.2.0",
+            "path": "rules/paper-broker-policy-tmf-1.2.0.yaml",
+            "sha256": sha256(paper_policy),
+        }
+        write_yaml(context, context_value)
+
+        snapshot_value = json.loads(snapshot.read_text(encoding="utf-8"))
+        snapshot_value["task_id"] = "experimental-paper-tmf-night"
+        write_json(snapshot, snapshot_value)
+
+        decision_value = yaml.safe_load(agent_decision.read_text(encoding="utf-8"))
+        decision_value["task_id"] = "experimental-paper-tmf-night"
+        signal_path = Path(decision_value["signals"][0]["artifact"])
+        signal_value = json.loads(signal_path.read_text(encoding="utf-8"))
+        signal_value["strategy_id"] = strategy_id
+        write_json(signal_path, signal_value)
+        decision_value["signals"][0]["sha256"] = sha256(signal_path)
+        profile_path = Path(decision_value["execution_profile"]["artifact"])
+        profile_value = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+        profile_value["eligible_strategies"] = [
+            {"strategy_id": strategy_id, "version": "0.1.0"}
+        ]
+        write_yaml(profile_path, profile_value)
+        decision_value["execution_profile"]["sha256"] = sha256(profile_path)
+        write_yaml(agent_decision, decision_value)
+        return context, snapshot, agent_decision
+
+    def market_evidence(self, *, session: str = "day"):
         return write_json(
-            self.root / "workspace" / "runs" / "market-summary.json",
+            self.root / "workspace" / "runs" / f"market-summary-{session}.json",
             {
                 "schema_version": "1",
                 "tool": "market",
@@ -266,11 +549,11 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                 "data": {
                     "product": "TMF",
                     "date": datetime.now(TAIPEI).date().isoformat(),
-                    "requested_session": "day",
+                    "requested_session": session,
                     "session_complete": True,
                     "front_contract": "202608",
                     "sessions": {
-                        "position": {
+                        ("position" if session == "day" else "after_market"): {
                             "open": 45010,
                             "high": 45100,
                             "low": 44900,
@@ -297,7 +580,12 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
             proposal_value["risk_qualification"]["overnight_position"], False
         )
         risk, risk_code = RISK.command_evaluate(
-            Namespace(context=str(context), proposal=str(proposal), dry_run=False)
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(self.automation_gate),
+                dry_run=False,
+            )
         )
         self.assertEqual(risk_code, 0)
         authorization_path = self.root / "workspace" / "execution" / "authorizations" / "e2e.json"
@@ -307,6 +595,7 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                 proposal=str(proposal),
                 decision=risk["data"]["artifact"],
                 output=str(authorization_path),
+                automation_gate=str(self.automation_gate),
                 dry_run=False,
             )
         )
@@ -362,7 +651,12 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         proposal_value = json.loads(proposal.read_text(encoding="utf-8"))
         self.assertNotIn("risk_qualification", proposal_value)
         risk, risk_code = RISK.command_evaluate(
-            Namespace(context=str(context), proposal=str(proposal), dry_run=False)
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(self.automation_gate),
+                dry_run=False,
+            )
         )
         self.assertEqual(risk_code, 5)
         self.assertEqual(risk["data"]["decision"], "rejected")
@@ -373,6 +667,7 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                 proposal=str(proposal),
                 decision=risk["data"]["artifact"],
                 output=str(authorization_path),
+                automation_gate=str(self.automation_gate),
                 dry_run=False,
             )
         )
@@ -380,6 +675,264 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
         self.assertFalse(authorization["data"]["authorized"])
         self.assertFalse(authorization_path.exists())
         self.assertFalse((self.root / "workspace" / "broker" / "executions").exists())
+
+    def test_missing_or_wrong_cycle_automation_gate_is_fail_closed(self):
+        context, _, agent_decision = self.make_flow_inputs(strategy_flat_proven=True)
+        portfolio, portfolio_code = PORTFOLIO.command_record(
+            Namespace(decision=str(agent_decision), context=str(context), dry_run=False)
+        )
+        self.assertEqual(portfolio_code, 0)
+        proposal = Path(portfolio["data"]["risk_proposals"][0]["path"])
+
+        missing, missing_code = RISK.command_evaluate(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=None,
+                dry_run=False,
+            )
+        )
+        self.assertEqual(missing_code, 5)
+        missing_check = next(
+            item
+            for item in missing["data"]["checks"]
+            if item["rule"] == "automation_gate_required_and_valid"
+        )
+        self.assertEqual(missing_check["status"], "failed")
+        self.assertEqual(missing_check["actual"]["error"], "automation_gate_missing")
+
+        wrong_cycle_gate = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "run-ledger"
+            / "2026-07-28"
+            / "day-pre-market"
+            / "wrong-cycle-gate.json"
+        )
+        wrong_cycle_value = json.loads(
+            self.automation_gate.read_text(encoding="utf-8")
+        )
+        wrong_cycle_value["cycle"] = "2026-07-28"
+        write_json(wrong_cycle_gate, wrong_cycle_value)
+        wrong, wrong_code = RISK.command_evaluate(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(wrong_cycle_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(wrong_code, 5)
+        wrong_check = next(
+            item
+            for item in wrong["data"]["checks"]
+            if item["rule"] == "automation_gate_required_and_valid"
+        )
+        self.assertEqual(wrong_check["status"], "failed")
+        self.assertEqual(
+            wrong_check["actual"]["error"],
+            "automation_gate_contract_or_state_invalid",
+        )
+
+        approved, approved_code = RISK.command_evaluate(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(self.automation_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(approved_code, 0)
+        authorization_path = (
+            self.root
+            / "workspace"
+            / "execution"
+            / "authorizations"
+            / "wrong-gate-must-not-exist.json"
+        )
+        authorization, authorization_code = RISK.command_authorize_execution(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                decision=approved["data"]["artifact"],
+                output=str(authorization_path),
+                automation_gate=str(wrong_cycle_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(authorization_code, 5)
+        self.assertFalse(authorization["data"]["authorized"])
+        self.assertFalse(authorization_path.exists())
+
+    def test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close(self):
+        context, _, agent_decision = self.make_night_flow_inputs()
+        portfolio, portfolio_code = PORTFOLIO.command_record(
+            Namespace(decision=str(agent_decision), context=str(context), dry_run=False)
+        )
+        self.assertEqual(portfolio_code, 0)
+        proposal = Path(portfolio["data"]["risk_proposals"][0]["path"])
+        proposal_value = json.loads(proposal.read_text(encoding="utf-8"))
+        self.assertEqual(proposal_value["as_of"], "2026-07-29")
+        self.assertEqual(
+            proposal_value["risk_qualification"]["basis"],
+            {
+                "context_same_session_close_required": True,
+                "context_mandatory_flat_time": "05:00",
+                "strategy_end_of_session_flat_required": True,
+                "strategy_mandatory_flat_time": "05:00",
+            },
+        )
+        risk, risk_code = RISK.command_evaluate(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                automation_gate=str(self.night_automation_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(risk_code, 0)
+        authorization_path = (
+            self.root
+            / "workspace"
+            / "execution"
+            / "authorizations"
+            / "night-e2e.json"
+        )
+        authorization, authorization_code = RISK.command_authorize_execution(
+            Namespace(
+                context=str(context),
+                proposal=str(proposal),
+                decision=risk["data"]["artifact"],
+                output=str(authorization_path),
+                automation_gate=str(self.night_automation_gate),
+                dry_run=False,
+            )
+        )
+        self.assertEqual(authorization_code, 0)
+        self.assertTrue(authorization["data"]["authorized"])
+        submit, submit_code = BROKER.command_execution_submit(
+            Namespace(
+                context=str(context),
+                authorization=str(authorization_path),
+                client_order_id="paper-night-e2e-001",
+                dry_run=False,
+                confirm_simulation=False,
+                confirm_taiwan_ip=False,
+            )
+        )
+        market = self.market_evidence(session="night")
+        settled, settle_code = BROKER.command_paper_settle(
+            Namespace(
+                context=str(context),
+                client_order_id="paper-night-e2e-001",
+                market_evidence=str(market),
+                dry_run=False,
+            )
+        )
+        monitored, monitor_code = BROKER.command_paper_monitor_stops(
+            Namespace(context=str(context), market_evidence=str(market), dry_run=False)
+        )
+        closed, close_code = BROKER.command_paper_close_eod(
+            Namespace(
+                context=str(context),
+                market_evidence=str(market),
+                dry_run=False,
+                command_label="paper-close-session",
+            )
+        )
+        night_snapshot = (
+            self.root / "workspace" / "risk" / "snapshots" / "night-final.json"
+        )
+        snapshot, snapshot_code = BROKER.command_paper_snapshot(
+            Namespace(
+                context=str(context),
+                market_evidence=str(market),
+                output=str(night_snapshot),
+                dry_run=False,
+            )
+        )
+        day_context = (
+            self.root / "workspace" / "context" / "tmf-day-aggregate-e2e.yaml"
+        )
+        day_context_value = yaml.safe_load(context.read_text(encoding="utf-8"))
+        day_context_value.update(
+            {
+                "context_id": "experimental-paper-tmf-intraday",
+                "version": "e2e",
+                "task_id": "experimental-paper-tmf-intraday",
+                "sessions": ["day"],
+            }
+        )
+        write_yaml(day_context, day_context_value)
+        day_snapshot = (
+            self.root / "workspace" / "risk" / "snapshots" / "day-flat.json"
+        )
+        day_market = self.market_evidence(session="day")
+        day_snapshot_result, day_snapshot_code = BROKER.command_paper_snapshot(
+            Namespace(
+                context=str(day_context),
+                market_evidence=str(day_market),
+                output=str(day_snapshot),
+                dry_run=False,
+            )
+        )
+        aggregate_snapshot = (
+            self.root / "workspace" / "risk" / "snapshots" / "aggregate-final.json"
+        )
+        aggregate, aggregate_code = BROKER.command_paper_aggregate_snapshots(
+            Namespace(
+                context=str(context),
+                snapshot=[str(day_snapshot), str(night_snapshot)],
+                output=str(aggregate_snapshot),
+                dry_run=False,
+            )
+        )
+        reconciled, reconcile_code = BROKER.command_execution_reconcile(
+            Namespace(
+                context=str(context),
+                client_order_id="paper-night-e2e-001",
+                refresh=False,
+            )
+        )
+        self.assertEqual(
+            (
+                submit_code,
+                settle_code,
+                monitor_code,
+                close_code,
+                snapshot_code,
+                day_snapshot_code,
+                aggregate_code,
+                reconcile_code,
+            ),
+            (0, 0, 0, 0, 0, 0, 0, 0),
+        )
+        self.assertEqual(submit["data"]["state"], "submitted")
+        self.assertEqual(settled["data"]["state"], "filled")
+        self.assertEqual(monitored["data"]["triggered_count"], 0)
+        self.assertEqual(closed["data"]["flattened_count"], 1)
+        self.assertEqual(snapshot["data"]["current_total_contracts"], 0)
+        self.assertEqual(day_snapshot_result["data"]["current_total_contracts"], 0)
+        self.assertEqual(aggregate["data"]["current_total_contracts"], 0)
+        self.assertEqual(
+            aggregate["data"]["contributing_task_ids"],
+            [
+                "experimental-paper-tmf-intraday",
+                "experimental-paper-tmf-night",
+            ],
+        )
+        self.assertEqual(reconciled["status"], "ok")
+        for payload in (
+            submit,
+            settled,
+            monitored,
+            closed,
+            snapshot,
+            day_snapshot_result,
+            aggregate,
+        ):
+            self.assertFalse(payload["data"]["production_accessed"])
 
 
 if __name__ == "__main__":

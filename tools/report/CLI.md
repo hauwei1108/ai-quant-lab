@@ -19,6 +19,8 @@ report alert-receipt --outbox <alert.json> --provider gmail_oauth_connector --me
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <ISO-8601含時區> --phase start
 report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --start-record <ledger.json> --control-plane-status verified_active|verified_paused|activation_pending|unknown|not_applicable [--dependency-record <terminal-ledger.json>] [--new-risk]
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--new-risk-attempted --control-plane-status verified_active]
+report automation-watchdog --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <主要預定ISO-8601含時區>
+report automation-config-inspect --automation-id <id> --runtime-status not_queried|unknown_handler_unavailable
 report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
 report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
 ```
@@ -49,6 +51,8 @@ report automation-canary --contract <automation-contract.yaml> --label <日盤�
 - `alert-receipt`：只接受正式Outbox、已批准的`gmail_oauth_connector`及Connector成功回傳的非空識別碼，建立獨立不可變送達回執。Repository只保存Connector識別碼SHA-256，不保存原始識別碼、Email地址或OAuth資料；重複相同回執冪等，不同回執衝突時停止。
 - `automation-run`：依版本化 Automation 驗證契約封存排程的實際啟動或終態時間。固定時間排程會驗證其預定時間與契約完全一致，並核對 Tools Registry 中的 Automation ID 與時間規則仍未漂移，再以時限判定是否準時；即使遲到也會留下不可變證據並回傳非零結果。此命令不讀取或修改 Automation 設定、不呼叫券商，也不建立委託。
 - `automation-gate`：在任何建立新風險之前，驗證同週期啟動時效、必要前置終態與控制面。新風險可在監控啟動尚待執行的`activation_pending`狀態開始，但終態前必須轉為`verified_active`；其他不明狀態一律輸出`new_risk_permitted: false`並以非零結果停止新風險。它不會代替 Risk Tool 或改變任何排程。
+- `automation-watchdog`：固定時間排程的確定性入口。主要視窗可回傳`run_primary`；缺少Start Ledger且仍在原截止內時只建立一次不可變`retry_authorized` Claim；已有Start／Terminal時短路，超時時`fail_closed`。它不會呼叫Agent、Broker或自動重送委託，呼叫端只能依Action執行或停止。
+- `automation-config-inspect`：解析指定ID的本機Codex Automation TOML，以SHA-256核對Tools Registry並保存去敏設定觀測。輸出永遠是`runtime_verified: false`；它不能證明Scheduler已載入、下一次執行或歷史Run，正式Handler不可用時必須明示`unknown_handler_unavailable`。
 - `automation-readiness`：以同一週期所要求的啟動／終態 Ledger 與 Run Artifact SHA-256 產生不可變營運就緒判定。`operational_ready`只代表指定排程的時效和交接證據完整；它不代表策略有效、Risk核准、Paper成交或Live資格。
 - `automation-canary`：彙整同一組 required schedules 的 hash-bound Readiness Artifact，只在最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它不增加新風險、不擴大Paper、不影響Live；Canary中斷、遲到或契約綁定變更後都必須重新累積。
 

@@ -12,7 +12,9 @@
 
 ## 步驟
 
-1. 依Automation Validation Workflow以夜盤起始交易日建立`night-post-session`啟動Ledger。Market CLI只接受`requested_session: night`、`session_complete: true`且交易日映射正確的夜盤Summary。
+1. 依Automation Validation Workflow以夜盤起始交易日及05:10主要預定時間執行
+   `report automation-watchdog`；05:14只允許缺Start Ledger時取得一次重試，再建立
+   `night-post-session`啟動Ledger。Market CLI只接受`requested_session: night`、`session_complete: true`且交易日映射正確的夜盤Summary。
 2. 依序完成`paper-settle`、`paper-monitor-stops`、`paper-close-session`冪等重播、`paper-snapshot`與`execution-reconcile`。
 3. 以同交易日的日盤最終Snapshot與夜盤最終Snapshot建立`paper-aggregate-snapshots`；確認共用帳戶口數為零、當日損益與高水位可驗證。
 4. 執行`risk monitor`。非零部位、事件鏈損壞、交易日錯置、日夜盤損益未合併或Risk拒絕均為重大異常。
