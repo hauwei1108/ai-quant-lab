@@ -14,6 +14,7 @@ description: 操作 AI Quant Lab 的 AI 投資團隊，依規則、角色、專�
 - 沒有明確任務 Context 時只允許唯讀；Paper、Simulation 或 Live 由 Context 與權限規則決定。
 - 只從程序環境取得秘密，不得建立或讀取 `.env`。
 - 每次人類或 Agent 做出、批准或更新任何決定時，執行 `workflows/governance/decision-impact-scan.md`；同步後再掃描，直到未處理項目為零。
+- 分析或處理告警、異常、Incident、Email通知或排程狀態前，先依`workflows/governance/alert-triage.md`記錄目前`Asia/Taipei`時間與事件時間序列；未驗證前不得把未來排程當成已發生，也不得宣稱根因。
 
 ## 開始每次工作
 
@@ -34,6 +35,7 @@ description: 操作 AI Quant Lab 的 AI 投資團隊，依規則、角色、專�
 7. 讀取該 Workflow 涉及的 Agent 與專屬 Skill。
 8. 只呼叫已實作且符合契約的 CLI；命令不存在時建立 Tool Gap。
 9. 本次工作若包含任何決定或變更，先建立 Decision Impact Scan；例行決定沒有更新需求時也要明確保存零影響結論。
+10. 本次若為告警或異常任務，先完成`workflows/governance/alert-triage.md`的時間序列判定，再評估根因、嚴重度、交易影響或排程影響。
 
 ## 執行與交接
 

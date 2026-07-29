@@ -22,6 +22,10 @@
 10. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
 11. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
 
+## 告警與時間序列鐵律
+
+分析、解釋、升級或處理任何告警、異常、Incident、Email通知或排程狀態前，必須先讀取`workflows/governance/alert-triage.md`，取得並記錄當前`Asia/Taipei`時間，然後才可評判事件先後、目前風險與下一個排程。不得把今天稍後的排程說成已發生或即時風險，也不得只憑告警建立時間推定根因。時間、時區或事件順序無法驗證時，結論只能是`unknown`；可先採取停止新風險、取消、停損或降低部位等安全動作，但不得據此增加風險或宣稱根因已確認。
+
 不得在投資作業中直接匯入 Python 模組、直接呼叫第三方 API，或臨時改程式。CLI 缺少能力時，記錄 Tool Gap 並停止該步驟。
 
 ## 權限邊界
