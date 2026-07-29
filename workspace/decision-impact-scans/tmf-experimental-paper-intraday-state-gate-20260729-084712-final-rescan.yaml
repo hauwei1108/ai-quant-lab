@@ -1,0 +1,52 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-intraday-state-gate-20260729-084712
+scanned_at: 2026-07-29T08:48:46+08:00
+owner: Governance Review Agent
+trigger: 例行零曝險狀態閘門
+decision_summary: 完成TMF Experimental Paper 08:45零曝險狀態閘門封存、成本治理與Audit；維持既有停止新增風險狀態。Automation管理Tool無Handler，但本輪為同日首次零曝險Warning，未觸發外寄。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 本次沒有變更Context、Protocol、策略、Policy、風險限額、Tool契約、Automation設定、通知規則或Live權限；只建立例行Warning稽核紀錄。既有Automation管理Tool Gap不在本輪加劇，且零曝險不需變更狀態。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-28-codex-automation-update-handler-unavailable.md
+    effect: 零曝險時不阻塞安全短路；若submitted委託或開放部位出現，必須先修復或可驗證地確認ACTIVE，否則停止新增風險並立即通知。
+verification:
+  tests:
+    - 本輪未變更程式、Tool契約、政策或Context；無新增測試需求。
+    - 不可變Execution Request／Event Chain範圍與最新Paper Snapshot均確認本Context零submitted委託與零部位。
+    - 未呼叫Market、Risk、Broker、Simulation、CA或正式帳務。
+    - Report AI Cost路由一致、無營運硬上限違反。
+  audit:
+    artifact: reports/audit/2026-07-29/audit-31a69edcbb7b.json
+    sha256: 69ee252dbd3e7c76c9aea663c8105d47e026cbd9ac904f84ac9ffb333719a4c9
+    passed: true
+    checks: 1606
+    new_failures: 0
+    legacy_non_blocking_gaps: 4
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    - workspace/context/current-task.yaml
+    - workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+    - workspace/risk/snapshots/paper-tmf-20260729-premarket.json
+    - workspace/runs/2026-07-29-tmf-experimental-paper-intraday-084712.yaml
+    - workspace/handoffs/2026-07-29-intraday-state-gate-084712.md
+    - workspace/cost/observations/2026-07-29/tmf-experimental-paper-intraday-state-gate-084712.yaml
+    - reports/cost/2026-07-29/ai-cost-0539c39ee42c271e97d5.json
+rescan:
+  completed_at: 2026-07-29T08:48:46+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
