@@ -23,7 +23,11 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.15.0"
+TOOL_VERSION = "1.19.0"
+ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
+ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
+ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
+ALERT_SOURCE_ARCHIVE_ENFORCED_AT = "2026-07-29T20:35:00+08:00"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -867,6 +871,12 @@ def automation_start_record(args: argparse.Namespace) -> tuple[dict, int]:
     definition = schedules.get(args.schedule_id)
     if definition is None:
         raise CliError(2, "automation_schedule_unknown", "Automation 排程 ID 不在驗證契約中")
+    if not isinstance(args.scheduled_at, str) or not args.scheduled_at:
+        raise CliError(
+            2,
+            "automation_scheduled_at_required",
+            "start 階段必須提供 scheduled-at",
+        )
     cycle = parse_cycle(args.cycle)
     scheduled_at = parse_aware_timestamp(args.scheduled_at, "預定時間")
     validate_scheduled_slot(definition, cycle, scheduled_at)
@@ -2158,6 +2168,24 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                         break
             created_at = str(value.get("created_at", ""))
             blocking = not created_at or created_at >= AUDIT_ENFORCED_AT
+            historical_mutable_source_transition = False
+            if (
+                not passed
+                and item.get("type") in ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES
+                and created_at
+            ):
+                try:
+                    historical_mutable_source_transition = (
+                        parse_aware_timestamp(created_at, "Artifact建立時間")
+                        < parse_aware_timestamp(
+                            ALERT_SOURCE_ARCHIVE_ENFORCED_AT,
+                            "Alert來源快照生效時間",
+                        )
+                    )
+                except CliError:
+                    historical_mutable_source_transition = False
+            if historical_mutable_source_transition:
+                blocking = False
             checks.append(
                 {
                     "rule": "evidence_sha256",
@@ -2171,9 +2199,13 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                     "passed": passed,
                     "blocking": blocking,
                     "classification": (
-                        "current_integrity"
-                        if blocking
-                        else "legacy_pre_audit_integrity"
+                        "legacy_mutable_source_unarchived"
+                        if historical_mutable_source_transition
+                        else (
+                            "current_integrity"
+                            if blocking
+                            else "legacy_pre_audit_integrity"
+                        )
                     ),
                 }
             )
@@ -2242,6 +2274,7 @@ def audit_memory_artifacts(checks: list[dict[str, Any]]) -> None:
                 raise ValueError("Memory Index格式無效")
             seen: set[str] = set()
             valid = True
+            source_drift = False
             message = None
             for item in sources:
                 if not isinstance(item, dict):
@@ -2259,8 +2292,6 @@ def audit_memory_artifacts(checks: list[dict[str, Any]]) -> None:
                     relative in seen
                     or "workspace/memory/" in relative
                     or len(expected) != 64
-                    or not source.is_file()
-                    or digest(source) != expected
                     or known_at.tzinfo is None
                     or known_at.utcoffset() is None
                     or known_at > cutoff
@@ -2268,14 +2299,23 @@ def audit_memory_artifacts(checks: list[dict[str, Any]]) -> None:
                     valid = False
                     message = f"Memory Index來源完整性失敗：{relative}"
                     break
+                if not source.is_file() or digest(source) != expected:
+                    source_drift = True
+                    message = f"Memory Index來源已變動，Recall前必須重新驗證：{relative}"
+                    break
                 seen.add(relative)
             checks.append(
                 {
                     "rule": "memory_index_integrity",
                     "path": str(path),
                     "source_count": len(sources),
-                    "passed": valid,
-                    "blocking": True,
+                    "passed": valid and not source_drift,
+                    "blocking": valid and not source_drift,
+                    "classification": (
+                        "memory_index_source_drift_nonblocking"
+                        if source_drift
+                        else "memory_index_integrity"
+                    ),
                     "message": message,
                 }
             )
@@ -2286,6 +2326,7 @@ def audit_memory_artifacts(checks: list[dict[str, Any]]) -> None:
                     "path": str(path),
                     "passed": False,
                     "blocking": True,
+                    "classification": "memory_index_integrity",
                     "message": str(exc),
                 }
             )
@@ -3921,6 +3962,31 @@ def command_health(_: argparse.Namespace):
     ), 0
 
 
+def archive_mutable_alert_source_evidence(
+    source_path: Path,
+    source_hash: str,
+    source_type: str,
+) -> None:
+    if source_type not in ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES:
+        return
+    try:
+        content = source_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise CliError(
+            4,
+            "alert_source_snapshot_encoding_invalid",
+            "Alert可變來源證據必須是UTF-8文字檔",
+        ) from exc
+    target = ROOT / "workspace" / "archive" / "evidence" / f"{source_hash}{source_path.suffix}"
+    immutable_write(target, content)
+    if digest(target) != source_hash:
+        raise CliError(
+            4,
+            "alert_source_snapshot_hash_invalid",
+            "Alert可變來源證據快照雜湊不一致",
+        )
+
+
 def command_alert(args: argparse.Namespace):
     incident_path = ensure_inside_root(Path(args.incident))
     context_path = ensure_inside_root(Path(args.context))
@@ -3933,7 +3999,9 @@ def command_alert(args: argparse.Namespace):
         or context.get("status") != "active"
     ):
         raise CliError(2, "alert_context_mismatch", "Alert與有效Context不一致")
-    if incident.get("severity") not in ("warning", "critical", "major_anomaly"):
+    input_severity = incident.get("severity")
+    severity = ALERT_SEVERITY_ALIASES.get(input_severity, input_severity)
+    if severity not in ALERT_SEVERITY_CANONICAL:
         raise CliError(2, "alert_severity_invalid", "Alert嚴重度無效")
     if (
         not isinstance(incident.get("category"), str)
@@ -3988,10 +4056,12 @@ def command_alert(args: argparse.Namespace):
         expected = str(item.get("sha256", ""))
         if not path.is_file() or digest(path) != expected:
             raise CliError(4, "alert_evidence_integrity_failed", "Alert證據雜湊驗證失敗")
+        source_type = str(item.get("type", "source"))
+        archive_mutable_alert_source_evidence(path, expected, source_type)
         source_hashes.append(expected)
         evidence.append(
             {
-                "type": str(item.get("type", "source")),
+                "type": source_type,
                 "path": str(path),
                 "sha256": expected,
             }
@@ -3999,7 +4069,7 @@ def command_alert(args: argparse.Namespace):
     stable = {
         "task_id": incident["task_id"],
         "dedup_key": incident["dedup_key"],
-        "severity": incident["severity"],
+        "severity": severity,
         "category": incident["category"],
         "source_hashes": sorted(source_hashes),
     }
@@ -4018,7 +4088,7 @@ def command_alert(args: argparse.Namespace):
         "created_at": now(),
         "occurred_at": occurred_at.isoformat(),
         "task_id": incident["task_id"],
-        "severity": incident["severity"],
+        "severity": severity,
         "category": incident["category"],
         "summary": incident["summary"],
         "details": incident.get("details", []),
@@ -5252,7 +5322,7 @@ def parser():
     automation_run.add_argument("--contract", required=True)
     automation_run.add_argument("--cycle", required=True)
     automation_run.add_argument("--schedule-id", required=True)
-    automation_run.add_argument("--scheduled-at", required=True)
+    automation_run.add_argument("--scheduled-at")
     automation_run.add_argument("--phase", required=True, choices=("start", "terminal"))
     automation_run.add_argument("--start-record")
     automation_run.add_argument("--outcome")

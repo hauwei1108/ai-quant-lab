@@ -36,7 +36,9 @@ Live 交易權限。
    依既有 Workflow 使對應曝險監控為 `ACTIVE`，並以 Tool 或受控備援重新讀取
    驗證為 `verified_active`。無法驗證時 terminal 必須失敗關閉。
 6. 封存原本 Workflow 所需的 Run、Handoff、Decision、對帳與 Audit 後，以該
-   Run Artifact 執行 `report automation-run --phase terminal`。終態只可使用
+   Run Artifact 與已驗證的 Start Ledger 執行 `report automation-run --phase terminal`；
+   terminal 的預定時間唯一取自 Start Ledger，不得也不需要重複輸入`--scheduled-at`。
+   終態只可使用
    契約的 `allowed_outcomes`；遲到、缺 Gate、控制面不明或 Run Artifact 雜湊
     不一致都必須保留紀錄並以非零結束。
 7. 需要觀測本機設定時使用`report automation-config-inspect`；它只能證明TOML、

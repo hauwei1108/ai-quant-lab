@@ -569,7 +569,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_operational_ledger_operational_release_preflight_and_hash_bound_ai_cost_supersession_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_operational_ledger_phase_scoped_terminal_contract_alert_severity_normalization_hash_bound_mutable_alert_source_snapshot_operational_release_preflight_and_hash_bound_ai_cost_supersession_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -594,7 +594,7 @@ tools:
       - automation-canary
       - operational-preflight
     decision_reporting:
-      tool_version: 1.15.0
+      tool_version: 1.19.0
       valid_supersedes_resolution: one_or_more_path_sha256_completed_scan_and_zero_unresolved_required
       superseded_history_excluded_from_active_records: true
       superseded_history_preserved_in_output: true

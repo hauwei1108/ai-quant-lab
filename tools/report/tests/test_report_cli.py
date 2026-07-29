@@ -428,6 +428,8 @@ class OperationalReportTests(unittest.TestCase):
             "AUTOMATION_RUN_LEDGER_ROOT": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
             "AUTOMATION_READINESS_ROOT": REPORT.AUTOMATION_READINESS_ROOT,
             "AUTOMATION_CANARY_ROOT": REPORT.AUTOMATION_CANARY_ROOT,
+            "AUTOMATION_WATCHDOG_ROOT": REPORT.AUTOMATION_WATCHDOG_ROOT,
+            "AUTOMATION_CONTROL_PLANE_ROOT": REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
             "OPERATIONAL_PREFLIGHT_ROOT": REPORT.OPERATIONAL_PREFLIGHT_ROOT,
         }
         REPORT.ROOT = self.root
@@ -456,6 +458,8 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.root / "workspace" / "automation" / "run-ledger"
         REPORT.AUTOMATION_READINESS_ROOT = self.root / "workspace" / "automation" / "readiness"
         REPORT.AUTOMATION_CANARY_ROOT = self.root / "workspace" / "automation" / "canary"
+        REPORT.AUTOMATION_WATCHDOG_ROOT = self.root / "workspace" / "automation" / "watchdog"
+        REPORT.AUTOMATION_CONTROL_PLANE_ROOT = self.root / "workspace" / "automation" / "control-plane"
         REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
             self.root / "workspace" / "release-preflight" / "results"
         )
@@ -471,6 +475,16 @@ class OperationalReportTests(unittest.TestCase):
         path.write_text(
             f"---\n{frontmatter}\n---\n\n# {title}\n",
             encoding="utf-8",
+        )
+
+    def test_fixture_rebinds_all_automation_audit_roots(self):
+        self.assertEqual(
+            REPORT.AUTOMATION_WATCHDOG_ROOT,
+            self.root / "workspace" / "automation" / "watchdog",
+        )
+        self.assertEqual(
+            REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
+            self.root / "workspace" / "automation" / "control-plane",
         )
 
     def test_daily_and_decisions_are_idempotent_and_filtered(self):
@@ -952,6 +966,154 @@ class OperationalReportTests(unittest.TestCase):
         self.assertEqual(artifact["delivery_status"], "awaiting_approved_connector")
         self.assertFalse(artifact["external_delivery_attempted"])
         self.assertNotIn("@", artifact_path.read_text(encoding="utf-8"))
+
+    def test_alert_normalizes_major_alias_to_major_anomaly(self):
+        evidence_path = self.root / "workspace" / "major-alert-evidence.json"
+        evidence_path.parent.mkdir(parents=True)
+        evidence_path.write_text('{"decision":"rejected"}\n', encoding="utf-8")
+        context_path = self.root / "workspace" / "major-alert-context.yaml"
+        context_path.write_text(
+            "\n".join(
+                [
+                    "task_id: major-alert-test",
+                    "status: active",
+                    "notifications:",
+                    "  preferred_channel: email",
+                    "  recipient_alias: fund_manager",
+                    "  store_recipient_address: false",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        incident_path = self.root / "workspace" / "major-alert-incident.yaml"
+        incident_path.write_text(
+            "\n".join(
+                [
+                    "alert_schema_version: 1",
+                    "task_id: major-alert-test",
+                    "occurred_at: 2026-07-29T19:50:00+08:00",
+                    "severity: major",
+                    "category: automation_anomaly",
+                    "summary: Automation 發現需要處理的異常。",
+                    "recommended_action: 保持 fail-closed 並建立平台修復。",
+                    "dedup_key: major-alert-test",
+                    "recipient_alias: fund_manager",
+                    "channel: email",
+                    "evidence:",
+                    "  - type: automation_evidence",
+                    f"    path: {evidence_path}",
+                    f"    sha256: {REPORT.digest(evidence_path)}",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        payload, code = REPORT.command_alert(
+            Namespace(incident=str(incident_path), context=str(context_path))
+        )
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(artifact["severity"], "major_anomaly")
+
+    def test_alert_archives_mutable_source_evidence_for_future_audit(self):
+        source_path = self.root / "tools" / "report" / "bin" / "source.py"
+        source_path.parent.mkdir(parents=True)
+        source_path.write_text("VALUE = 'before'\n", encoding="utf-8")
+        source_hash = REPORT.digest(source_path)
+        context_path = self.root / "workspace" / "archive-alert-context.yaml"
+        context_path.parent.mkdir(parents=True, exist_ok=True)
+        context_path.write_text(
+            "\n".join(
+                [
+                    "task_id: archive-alert-test",
+                    "status: active",
+                    "notifications:",
+                    "  preferred_channel: email",
+                    "  recipient_alias: fund_manager",
+                    "  store_recipient_address: false",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        incident_path = self.root / "workspace" / "archive-alert-incident.yaml"
+        incident_path.write_text(
+            "\n".join(
+                [
+                    "alert_schema_version: 1",
+                    "task_id: archive-alert-test",
+                    "occurred_at: 2026-07-29T20:40:00+08:00",
+                    "severity: warning",
+                    "category: repository_validation",
+                    "summary: 保存可變來源快照。",
+                    "recommended_action: 以快照驗證歷史告警。",
+                    "dedup_key: archive-alert-test",
+                    "recipient_alias: fund_manager",
+                    "channel: email",
+                    "evidence:",
+                    "  - type: report_tool",
+                    f"    path: {source_path}",
+                    f"    sha256: {source_hash}",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        REPORT.command_alert(
+            Namespace(incident=str(incident_path), context=str(context_path))
+        )
+        archive_path = (
+            self.root / "workspace" / "archive" / "evidence" / f"{source_hash}.py"
+        )
+        self.assertTrue(archive_path.is_file())
+        self.assertEqual(REPORT.digest(archive_path), source_hash)
+        source_path.write_text("VALUE = 'after'\n", encoding="utf-8")
+        checks = []
+        REPORT.audit_evidence_hashes(checks)
+        source_check = next(
+            check
+            for check in checks
+            if check["evidence_path"] == str(source_path.resolve())
+        )
+        self.assertTrue(source_check["passed"])
+        self.assertEqual(source_check["resolved_path"], str(archive_path))
+
+    def test_audit_marks_pre_snapshot_mutable_source_gap_nonblocking(self):
+        source_path = self.root / "tools" / "report" / "bin" / "legacy-source.py"
+        source_path.parent.mkdir(parents=True)
+        source_path.write_text("VALUE = 'before'\n", encoding="utf-8")
+        source_hash = REPORT.digest(source_path)
+        source_path.write_text("VALUE = 'after'\n", encoding="utf-8")
+        artifact_path = self.root / "workspace" / "notifications" / "outbox" / "legacy.json"
+        artifact_path.parent.mkdir(parents=True)
+        artifact_path.write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-07-29T20:34:59+08:00",
+                    "evidence": [
+                        {
+                            "type": "report_tool",
+                            "path": str(source_path),
+                            "sha256": source_hash,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_evidence_hashes(checks)
+        legacy_check = next(
+            check for check in checks if check["path"] == str(artifact_path)
+        )
+        self.assertFalse(legacy_check["passed"])
+        self.assertFalse(legacy_check["blocking"])
+        self.assertEqual(
+            legacy_check["classification"], "legacy_mutable_source_unarchived"
+        )
 
     def test_connected_alert_records_redacted_idempotent_connector_receipt(self):
         evidence_path = self.root / "workspace" / "risk-decision-connected.json"
@@ -1730,6 +1892,62 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.ROOT = original_root
         self.assertTrue(clean_checks[0]["passed"])
         self.assertFalse(tampered_checks[0]["passed"])
+        self.assertFalse(tampered_checks[0]["blocking"])
+        self.assertEqual(
+            tampered_checks[0]["classification"],
+            "memory_index_source_drift_nonblocking",
+        )
+
+    def test_memory_audit_marks_historical_index_source_drift_nonblocking(self):
+        original_root = REPORT.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            REPORT.ROOT = root
+            source = root / "workspace" / "decisions" / "source.md"
+            source.parent.mkdir(parents=True)
+            source.write_text("第一版\n", encoding="utf-8")
+            first_hash = REPORT.digest(source)
+            old_index_path = root / "workspace" / "memory" / "indexes" / "2026-07-29" / "old.json"
+            old_index_path.parent.mkdir(parents=True)
+            old_index_path.write_text(
+                json.dumps(
+                    {
+                        "memory_index_schema_version": 1,
+                        "index_id": "memory-index-old",
+                        "as_of": "2026-07-29T20:00:00+08:00",
+                        "created_at": "2026-07-29T20:00:01+08:00",
+                        "sources": [{"path": "workspace/decisions/source.md", "sha256": first_hash, "knowledge_time": "2026-07-29T19:59:00+08:00"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            source.write_text("第二版\n", encoding="utf-8")
+            latest_hash = REPORT.digest(source)
+            latest_index_path = root / "workspace" / "memory" / "indexes" / "2026-07-29" / "latest.json"
+            latest_index_path.write_text(
+                json.dumps(
+                    {
+                        "memory_index_schema_version": 1,
+                        "index_id": "memory-index-latest",
+                        "as_of": "2026-07-29T20:10:00+08:00",
+                        "created_at": "2026-07-29T20:10:01+08:00",
+                        "sources": [{"path": "workspace/decisions/source.md", "sha256": latest_hash, "knowledge_time": "2026-07-29T20:09:00+08:00"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            checks = []
+            REPORT.audit_memory_artifacts(checks)
+        REPORT.ROOT = original_root
+        old_check = next(check for check in checks if check["path"] == str(old_index_path))
+        latest_check = next(check for check in checks if check["path"] == str(latest_index_path))
+        self.assertFalse(old_check["passed"])
+        self.assertFalse(old_check["blocking"])
+        self.assertEqual(
+            old_check["classification"], "memory_index_source_drift_nonblocking"
+        )
+        self.assertTrue(latest_check["passed"])
+        self.assertTrue(latest_check["blocking"])
 
 
 class AiCostReportTests(unittest.TestCase):
@@ -2271,6 +2489,40 @@ class AutomationValidationReportTests(unittest.TestCase):
                 ),
             )
         )
+
+    def test_terminal_cli_does_not_require_redundant_scheduled_at(self):
+        args = REPORT.parser().parse_args(
+            [
+                "automation-run",
+                "--contract", str(self.contract),
+                "--cycle", "2026-07-29",
+                "--schedule-id", "day-pre-market",
+                "--phase", "terminal",
+                "--start-record", "workspace/automation/run-ledger/start.json",
+                "--outcome", "completed",
+                "--run-artifact", "workspace/runs/paper-run.yaml",
+            ]
+        )
+        self.assertIsNone(args.scheduled_at)
+
+    def test_start_requires_scheduled_at_at_command_boundary(self):
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_automation_run(
+                Namespace(
+                    contract=str(self.contract),
+                    cycle="2026-07-29",
+                    schedule_id="day-pre-market",
+                    scheduled_at=None,
+                    phase="start",
+                    start_record=None,
+                    outcome=None,
+                    run_artifact=None,
+                    gate_record=None,
+                    new_risk_attempted=False,
+                    control_plane_status="not_applicable",
+                )
+            )
+        self.assertEqual(raised.exception.error_code, "automation_scheduled_at_required")
 
     def test_contract_registry_binding_detects_schedule_drift(self):
         registry_path = self.root / "tools" / "REGISTRY.yaml"

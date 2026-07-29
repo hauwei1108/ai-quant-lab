@@ -31,7 +31,8 @@
     - `flat`、零submitted委託且零開放部位時，將該Automation維持或設為`PAUSED`。
     - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常Outbox。
 12. Run、Handoff、Decision、Audit及監控狀態封存後，使用`report automation-run --phase terminal`
-    建立終態Ledger。若本輪建立新風險，終態前控制面必須已驗證為`verified_active`；
+    與本輪 Start Ledger 建立終態Ledger；預定時間由 Start Ledger 取得，不重複輸入
+    `--scheduled-at`。若本輪建立新風險，終態前控制面必須已驗證為`verified_active`；
     否則Ledger與本輪狀態皆為fail-closed。
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
 13. 使用 `report daily` 產生盤前摘要與待批准事項。
