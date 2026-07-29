@@ -26,6 +26,7 @@
 - 可以拒絕沒有可否證性的題目。
 - 必須事前指定 `return_seeking`、`regime_specialist` 或 `hedge`，不得依回測結果改角色。
 - 必須在看回測結果前固定 Regime 規格與策略適用條件。
+- 新自主研究必須先建立 Schema v5 Candidate 草稿，執行 `backtest coverage` 確認至少12個適用 Regime 完整日盤觀察並封存 Evidence；不足時淘汰，不得登錄或交給完整回測。
 - 不得把 Idea 標記為可交易。
 - 不得把 Recall 中的後來結果帶回事前假設、角色、參數或 Candidate 排名。
 - 不得回測自己的 Idea 來批准它。

@@ -2,11 +2,12 @@
 
 Backtest CLI 執行已明確定義的策略，不研究、不調參數、不宣告策略合格。
 
-Candidate Schema v4 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。
+Candidate Schema v4／v5 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。
 
 ```text
 backtest health
 backtest fingerprint --engine <engine_id>
+backtest coverage --candidate <未登錄_schema_v5_candidate.yaml> --data <product> --config <file> --output <workspace/research/cycles/.../coverage.json>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of]
 backtest compare --runs <run_id,run_id,...>
@@ -15,6 +16,18 @@ backtest result --run <run_id>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 ```
+
+## 自主研究 Regime 覆蓋率預檢
+
+`coverage` 是正式 Candidate 登錄前的確定性研究 Gate。它只讀取 Candidate 草稿、
+固定 Config、版本化 Regime Spec 與 Market Tool 已驗證資料，計算評估區間中可分類、
+符合事前 `regime_eligibility` 的完整日盤觀察數。
+
+- 只接受未登錄的 Schema v5 `idea` 草稿，且 `research_coverage.minimum_eligible_regime_observations` 必須至少為 12。
+- Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
+- 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
+- `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。
+- 此命令不執行 Backtest、不計算報酬／Sharpe、不產生 Signal、不註冊策略、不建立 Portfolio、Risk、Broker 或任何委託效果。
 
 ## Engine Fingerprint契約
 

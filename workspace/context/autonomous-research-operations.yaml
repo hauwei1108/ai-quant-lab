@@ -33,17 +33,21 @@ account_fit_governance:
   live_fixed_round_trips: null
   smaller_contract_tool_gap: workspace/tool-gaps/2026-07-25-small-contract-account-fit.md
 research_governance:
+  new_candidate_schema_version: 5
   maximum_idea_briefs_per_cycle: 15
   maximum_formal_candidates_per_cycle: 2
   require_selection_before_new_backtest_results: true
   require_hypothesis_fingerprint: true
   require_registered_engine: true
+  require_regime_coverage_precheck_before_register: true
+  minimum_eligible_regime_observations: 12
+  coverage_insufficient_effect: no_candidate_no_backtest_run
   repeated_historical_data_is_independent_oos: false
   validation_allowed_only_when_evaluation_use: historical_validation_allowed
 permissions:
   allowed_actions:
     - 使用 Market CLI 取得研究證據
-    - 由 Research Agent 建立 Idea Brief 與 Candidate Schema v4
+    - 由 Research Agent 建立 Idea Brief、Schema v5 Candidate 草稿與無績效 Regime 覆蓋率預檢
     - 使用 Strategy CLI 登錄最多 2 個事前選定正式 Candidate
     - 使用 Backtest CLI 對 Tool 已支援 Engine 執行固定 Config
     - 由 Validation Agent 依既有Policy驗證證據，或與Portfolio Agent建立Experimental Paper Qualification

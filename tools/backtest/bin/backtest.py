@@ -317,6 +317,118 @@ def canonical_sha256(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
+    """擷取不含證據指標的 Candidate 覆蓋率輸入指紋。"""
+    if candidate.get("candidate_schema_version") != 5:
+        raise CliError(
+            2,
+            "research_coverage_schema_required",
+            "Regime 覆蓋率預檢只接受 Candidate Schema v5 草稿",
+        )
+    if candidate.get("stage") != "idea":
+        raise CliError(2, "research_coverage_stage_invalid", "預檢 Candidate 必須是 idea")
+    engine_id = candidate.get("engine_id")
+    if not isinstance(engine_id, str) or engine_id not in SUPPORTED_STRATEGIES:
+        raise CliError(2, "research_coverage_engine_invalid", "預檢 Candidate 必須指定已支援 Engine")
+    market = candidate.get("market")
+    regime_spec = candidate.get("regime_spec")
+    eligibility = candidate.get("regime_eligibility")
+    coverage = candidate.get("research_coverage")
+    if (
+        not isinstance(market, dict)
+        or not isinstance(market.get("product"), str)
+        or not isinstance(regime_spec, dict)
+        or not all(regime_spec.get(field) for field in ("id", "version", "path"))
+        or not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not isinstance(coverage, dict)
+    ):
+        raise CliError(
+            2,
+            "research_coverage_incomplete",
+            "預檢 Candidate 缺少市場、Regime 或覆蓋率需求",
+        )
+    minimum = coverage.get("minimum_eligible_regime_observations")
+    if (
+        not isinstance(minimum, int)
+        or isinstance(minimum, bool)
+        or minimum < 12
+    ):
+        raise CliError(
+            2,
+            "research_coverage_minimum_invalid",
+            "最低適用 Regime 觀察數必須是至少 12 的整數",
+        )
+    return {
+        "research_coverage_schema_version": 1,
+        "engine_id": engine_id,
+        "product": market["product"].upper(),
+        "regime_spec": {
+            "id": regime_spec["id"],
+            "version": str(regime_spec["version"]),
+            "path": regime_spec["path"],
+        },
+        "regime_eligibility": eligibility,
+        "minimum_eligible_regime_observations": minimum,
+    }
+
+
+def coverage_artifact_path(path_value: str) -> Path:
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(ROOT / "workspace" / "research" / "cycles")
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "research_coverage_output_invalid",
+            "覆蓋率預檢 Artifact 必須位於 workspace/research/cycles/",
+        ) from exc
+    if path.suffix.lower() != ".json":
+        raise CliError(
+            2,
+            "research_coverage_output_invalid",
+            "覆蓋率預檢 Artifact 必須使用 .json 副檔名",
+        )
+    return path
+
+
+def immutable_write_json(path: Path, artifact: dict[str, Any], error_code: str, message: str) -> None:
+    """不可覆寫寫入；冪等重試只允許相同內容。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CliError(7, error_code, message) from exc
+        if isinstance(existing, dict):
+            artifact["created_at"] = existing.get("created_at")
+    serialized = json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    if path.exists() and path.read_text(encoding="utf-8") != serialized:
+        raise CliError(7, error_code, message)
+    if not path.exists():
+        path.write_text(serialized, encoding="utf-8")
+
+
+def coverage_regime_applicable(tag: dict[str, Any], eligibility: dict[str, Any]) -> bool:
+    """只判斷事前宣告的 Regime 是否適用，不產生訊號或部位。"""
+    if tag.get("direction") == "uncertain" or tag.get("volatility") == "uncertain":
+        return False
+    for rule in eligibility.get("applicable", []):
+        positions = rule.get("allowed_positions")
+        if (
+            tag.get("direction") == rule.get("direction")
+            and tag.get("volatility") in rule.get("volatility", [])
+            and isinstance(positions, list)
+            and bool(positions)
+        ):
+            return True
+    return False
+
+
 def python_node_hashes(
     path: Path,
     requested: list[str],
@@ -6481,6 +6593,14 @@ def command_health(_: argparse.Namespace):
             "engine_fingerprint": True,
             "fingerprint_schema_version": FINGERPRINT_SCHEMA_VERSION,
             "fingerprint_supported_engines": sorted(ENGINE_FINGERPRINT_SPECS),
+            "research_regime_coverage_precheck": {
+                "implemented": True,
+                "candidate_schema_version": 5,
+                "minimum_eligible_regime_observations": 12,
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+                "lifecycle_effect": "none",
+            },
         },
     ), 0
 
@@ -6496,6 +6616,143 @@ def command_fingerprint(args: argparse.Namespace):
             "整個實作檔與測試檔雜湊只作證據揭露，不納入 Engine Fingerprint",
         ],
     ), 0
+
+
+def command_coverage(args: argparse.Namespace):
+    """在正式登錄前檢查 Regime 專長策略的歷史樣本覆蓋；不計算績效。"""
+    candidate, candidate_path, candidate_hash = load_yaml(
+        args.candidate,
+        "Research Candidate",
+    )
+    profile = research_coverage_profile(candidate)
+    config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
+    regime_spec, regime_path, regime_hash = load_regime_spec(candidate)
+    product_spec, product_spec_path, product_spec_hash = load_product_spec(candidate)
+    if regime_spec is None:
+        raise CliError(4, "research_coverage_regime_required", "預檢 Candidate 必須使用版本化 Regime")
+    validate_product_alignment(candidate, product_spec, args.data, config)
+    if str(config.get("session", "day")) != "day":
+        raise CliError(2, "research_coverage_session_invalid", "Regime 覆蓋率預檢只接受日盤訊號 Config")
+    start = parse_day(config.get("start_date"), "開始日期")
+    end = parse_day(config.get("end_date"), "結束日期")
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", config.get("start_date")),
+        "評估開始日期",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", config.get("end_date")),
+        "評估結束日期",
+    )
+    if not (start <= evaluation_start <= evaluation_end <= end):
+        raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
+    rows, market_evidence = load_market(args.data, start, end)
+    series = front_series(rows, "day")
+    tags = tag_regimes(series, regime_spec)
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    evaluation_observations = 0
+    classification_ready_observations = 0
+    eligible_regime_observations = 0
+    for observation, tag in zip(series, tags):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        evaluation_observations += 1
+        if tag["direction"] != "uncertain" and tag["volatility"] != "uncertain":
+            classification_ready_observations += 1
+        if coverage_regime_applicable(tag, profile["regime_eligibility"]):
+            eligible_regime_observations += 1
+            applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+    minimum = profile["minimum_eligible_regime_observations"]
+    decision = (
+        "coverage_sufficient"
+        if eligible_regime_observations >= minimum
+        else "coverage_insufficient"
+    )
+    data_hash = hashlib.sha256(
+        "|".join(item["sha256"] for item in market_evidence).encode("utf-8")
+    ).hexdigest()
+    profile_hash = canonical_sha256(profile)
+    precheck_id = "coverage-" + hashlib.sha256(
+        "|".join((profile_hash, config_hash, data_hash)).encode("utf-8")
+    ).hexdigest()[:20]
+    artifact = {
+        "research_coverage_precheck_schema_version": 1,
+        "precheck_id": precheck_id,
+        "created_at": now(),
+        "decision": decision,
+        "candidate_coverage_profile": profile,
+        "candidate_coverage_profile_sha256": profile_hash,
+        "candidate_source": {"path": str(candidate_path), "sha256": candidate_hash},
+        "config": {
+            "path": str(config_path),
+            "sha256": config_hash,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "evaluation_start_date": evaluation_start.isoformat(),
+            "evaluation_end_date": evaluation_end.isoformat(),
+        },
+        "coverage": {
+            "market_day_observations": len(series),
+            "evaluation_observations": evaluation_observations,
+            "classification_ready_observations": classification_ready_observations,
+            "eligible_regime_observations": eligible_regime_observations,
+            "minimum_eligible_regime_observations": minimum,
+            "eligible_regime_ratio": (
+                eligible_regime_observations / evaluation_observations
+                if evaluation_observations
+                else 0.0
+            ),
+            "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+        },
+        "evidence": [
+            {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
+            {"type": "config", "path": str(config_path), "sha256": config_hash},
+            {"type": "regime_spec", "path": str(regime_path), "sha256": regime_hash},
+            {
+                "type": "product_spec",
+                "path": str(product_spec_path),
+                "sha256": product_spec_hash,
+            },
+            *market_evidence,
+        ],
+        "backtest_executed": False,
+        "performance_metrics_calculated": False,
+        "signal_generated": False,
+        "strategy_registered": False,
+        "portfolio_decision": False,
+        "risk_approved": False,
+        "execution_authorized": False,
+        "lifecycle_effect": "none",
+    }
+    target = coverage_artifact_path(args.output)
+    immutable_write_json(
+        target,
+        artifact,
+        "research_coverage_artifact_conflict",
+        "既有 Regime 覆蓋率預檢 Artifact 不可覆寫",
+    )
+    return (
+        output(
+            "coverage",
+            data={
+                "precheck_id": precheck_id,
+                "decision": decision,
+                "coverage": artifact["coverage"],
+                "artifact": str(target),
+                "sha256": file_hash(target),
+                "backtest_executed": False,
+                "strategy_registered": False,
+                "lifecycle_effect": "none",
+            },
+            evidence=artifact["evidence"],
+            warnings=(
+                ["適用 Regime 歷史樣本不足；不得登錄 Candidate 或啟動 Backtest Run。"]
+                if decision == "coverage_insufficient"
+                else ["覆蓋率達標只允許進入正式 Candidate 登錄；不代表策略有績效或可交易。"]
+            ),
+        ),
+        0,
+    )
 
 
 def command_signal(args: argparse.Namespace):
@@ -8930,6 +9187,12 @@ def parser():
     fingerprint = commands.add_parser("fingerprint")
     fingerprint.add_argument("--engine", required=True)
     fingerprint.set_defaults(handler=command_fingerprint, label="fingerprint")
+    coverage = commands.add_parser("coverage")
+    coverage.add_argument("--candidate", required=True)
+    coverage.add_argument("--data", required=True)
+    coverage.add_argument("--config", required=True)
+    coverage.add_argument("--output", required=True)
+    coverage.set_defaults(handler=command_coverage, label="coverage")
     run = commands.add_parser("run")
     run.add_argument("--strategy", required=True)
     run.add_argument("--version", required=True)

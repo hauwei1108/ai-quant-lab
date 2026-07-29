@@ -24,21 +24,23 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 1. 讀取 `workspace/context/active-investment-mandate.yaml` 指向的活動 Mandate、Strategy Library、State、既有 Validation／Readiness、Research Cycle 與失敗原因。
 2. Memory Agent依研究選擇前時間執行`memory index`與研究記憶`memory recall`，提供相似假設、拒絕原因、資料重用及Tool Gap來源；不得把後來結果帶回事前選擇。
 3. 以 `strategy list` 保存當時的 Library Snapshot；建立 1 至 15 個 Idea Brief，每個先計算 Hypothesis Fingerprint並與Library、歷史Cycle及Recall來源去重。
-4. 在執行任何新 Backtest 前，依經濟機制、差異性、可否證性、Investment Mandate 適配性、資料需求與已登錄 Engine 可執行性，事前選最多 2 個。
+4. 在執行任何新 Backtest 前，依經濟機制、差異性、可否證性、Investment Mandate 適配性、資料需求與已登錄 Engine 可執行性，事前選最多 2 個候選草稿方向。
    - Idea淘汰與正式選擇都屬決定，必須引用完成的Decision Impact Scan；通常更新需求為空，但不得省略掃描。
-5. 正式 Candidate 必須使用 Schema v4，包含 `engine_id`、Research Lineage 與 Trial Governance。
-6. 若 Agent 已讀取相同家族或 Library 的歷史結果，`evaluation_use` 只能是 `exploratory_only` 或 `prospective_required`；不得聲稱相同歷史資料是獨立 OOS。
-7. 使用 `strategy register` 登錄，Backtest Agent 以 Candidate 事前固定參數建立 Config 並執行 `backtest run`。
-8. `exploratory_only` 或 `prospective_required` 在 Backtest 後停止於研究證據／Shadow Protocol，不得呼叫 Validation。
-9. 只有 `historical_validation_allowed` 且資料未被先前選擇使用時，Validation Agent 才能依活動 Policy 執行歷史 Validation；通過可成為 `validated_candidate`。
-10. 將全部 Idea、未選原因、選擇排名、Candidate、Run、Validation、Tool Gap、Memory Recall與資料重用揭露寫入 `workspace/research/cycles/<cycle-id>/`。
-11. 歷史 Validation 通過不等於符合 Experimental Paper 資格；必須以授權資本、實際候選契約、確定性 Signal Runtime、Paper Broker 與對帳能力建立 Qualification。Mandate 2.0 允許 Agent 在全部 Gate 通過後自主啟用 Experimental Paper。
-12. 依`workspace/templates/ai-cost-observation.yaml`記錄Idea、Candidate、Backtest、CLI、外部能力及無計畫重試數，再以`report ai-cost`驗證；沒有Provider Usage Evidence時Token與金額必須為null。
+5. 每個候選草稿先使用 Schema v5 固定 `engine_id`、Research Lineage、Trial Governance、Regime、參數空間與 `research_coverage.minimum_eligible_regime_observations`（不得低於12）。以固定 Config 執行 `backtest coverage`，將不可變 Artifact 寫入本輪 `workspace/research/cycles/<cycle-id>/`。
+6. `coverage_insufficient` 時，記錄適用 Regime 觀察數與淘汰原因；不得 `strategy register`、不得 `backtest run`、不得為湊配額調低門檻或改寫 Regime。
+7. 只有 `coverage_sufficient` 的草稿可補入雜湊綁定 Evidence 並以 `strategy register` 登錄為正式 Candidate；Backtest Agent 才可用該 Candidate 的事前固定 Config 執行 `backtest run`。
+8. 若 Agent 已讀取相同家族或 Library 的歷史結果，`evaluation_use` 只能是 `exploratory_only` 或 `prospective_required`；不得聲稱相同歷史資料是獨立 OOS。
+9. `exploratory_only` 或 `prospective_required` 在 Backtest 後停止於研究證據／Shadow Protocol，不得呼叫 Validation。
+10. 只有 `historical_validation_allowed` 且資料未被先前選擇使用時，Validation Agent 才能依活動 Policy 執行歷史 Validation；通過可成為 `validated_candidate`。
+11. 將全部 Idea、未選原因、選擇排名、Coverage、Candidate、Run、Validation、Tool Gap、Memory Recall與資料重用揭露寫入 `workspace/research/cycles/<cycle-id>/`。
+12. 歷史 Validation 通過不等於符合 Experimental Paper 資格；必須以授權資本、實際候選契約、確定性 Signal Runtime、Paper Broker 與對帳能力建立 Qualification。Mandate 2.0 允許 Agent 在全部 Gate 通過後自主啟用 Experimental Paper。
+13. 依`workspace/templates/ai-cost-observation.yaml`記錄Idea、Coverage、Candidate、Backtest、CLI、外部能力及無計畫重試數，再以`report ai-cost`驗證；沒有Provider Usage Evidence時Token與金額必須為null。
 
 ## Fail-closed
 
 - 新策略沒有已登錄 Engine：建立 Tool Gap，不用臨時程式回測。
 - 找不到有足夠差異且可否證的 Idea：正確結果是 0 個正式 Candidate。
+- 預檢適用 Regime 觀察數不足：正確結果是 0 個正式 Candidate；不得以降低12個觀察下限、事後擴張Regime或跳過 Evidence 迴避。
 - Hypothesis Fingerprint 重複：淘汰或明確列為 replication。
 - Candidate 欄位、Trial 數或資料重用揭露不合格：`strategy register` 必須拒絕。
 - 不因 nightly 配額而硬湊 15 個 Idea 或 2 個 Candidate。

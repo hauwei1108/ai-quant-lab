@@ -200,6 +200,143 @@ class EngineFingerprintTests(unittest.TestCase):
         self.assertIs(args.handler, BACKTEST.command_fingerprint)
 
 
+class ResearchCoveragePrecheckTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.originals = {
+            "ROOT": BACKTEST.ROOT,
+            "load_yaml": BACKTEST.load_yaml,
+            "load_regime_spec": BACKTEST.load_regime_spec,
+            "load_product_spec": BACKTEST.load_product_spec,
+            "validate_product_alignment": BACKTEST.validate_product_alignment,
+            "load_market": BACKTEST.load_market,
+            "front_series": BACKTEST.front_series,
+            "tag_regimes": BACKTEST.tag_regimes,
+        }
+        BACKTEST.ROOT = self.root
+        self.candidate = {
+            "candidate_schema_version": 5,
+            "stage": "idea",
+            "engine_id": "tx-sideway-confirmed-reversion",
+            "market": {"product": "TMF"},
+            "regime_spec": {
+                "id": "tmf-daily-two-dimensional",
+                "version": "1.0.0",
+                "path": "rules/market-regime/tmf-daily-1.0.0.yaml",
+            },
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Low"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ]
+            },
+            "research_coverage": {"minimum_eligible_regime_observations": 12},
+        }
+        self.config = {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-15",
+            "evaluation_start_date": "2026-01-01",
+            "evaluation_end_date": "2026-01-15",
+            "session": "day",
+            "point_value_twd": 10,
+        }
+        self.candidate_path = self.root / "candidate.yaml"
+        self.config_path = self.root / "config.yaml"
+        BACKTEST.load_yaml = lambda path, _label: (
+            self.candidate if path == "candidate.yaml" else self.config,
+            self.candidate_path if path == "candidate.yaml" else self.config_path,
+            "candidate-hash" if path == "candidate.yaml" else "config-hash",
+        )
+        BACKTEST.load_regime_spec = lambda _candidate: (
+            {"regime_spec_id": "tmf-daily-two-dimensional", "version": "1.0.0"},
+            self.root / "regime.yaml",
+            "regime-hash",
+        )
+        BACKTEST.load_product_spec = lambda _candidate: (
+            {"product": "TMF", "point_value_twd": 10},
+            self.root / "product.json",
+            "product-hash",
+        )
+        BACKTEST.validate_product_alignment = lambda *_args: None
+        BACKTEST.load_market = lambda *_args: ([], [{"type": "market_manifest", "sha256": "market-hash"}])
+        self.series = [
+            {"date": f"2026-01-{day:02d}", "close": 100.0}
+            for day in range(1, 16)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Low"}
+            if day <= 12
+            else {"direction": "Bull", "volatility": "High"}
+            for day in range(1, 16)
+        ]
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            setattr(BACKTEST, name, value)
+        self.temporary.cleanup()
+
+    def args(self, name="coverage.json"):
+        return Namespace(
+            candidate="candidate.yaml",
+            data="TMF",
+            config="config.yaml",
+            output=f"workspace/research/cycles/test/{name}",
+        )
+
+    def test_coverage_sufficient_is_immutable_and_has_no_performance_effect(self):
+        payload, code = BACKTEST.command_coverage(self.args())
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 12)
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertFalse(artifact["strategy_registered"])
+        again, again_code = BACKTEST.command_coverage(self.args())
+        self.assertEqual(again_code, 0)
+        self.assertEqual(payload["data"]["sha256"], again["data"]["sha256"])
+
+    def test_coverage_insufficient_is_a_normal_research_stop(self):
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Low"},
+            *[{"direction": "Bull", "volatility": "High"} for _ in range(14)],
+        ]
+        payload, code = BACKTEST.command_coverage(self.args("insufficient.json"))
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_insufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 1)
+        self.assertIn("不得登錄 Candidate", payload["warnings"][0])
+
+    def test_coverage_requires_minimum_of_twelve_observations(self):
+        self.candidate["research_coverage"]["minimum_eligible_regime_observations"] = 11
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_coverage(self.args("invalid.json"))
+        self.assertEqual(error.exception.error_code, "research_coverage_minimum_invalid")
+
+    def test_parser_routes_coverage_command(self):
+        args = BACKTEST.parser().parse_args(
+            [
+                "coverage",
+                "--candidate",
+                "candidate.yaml",
+                "--data",
+                "TMF",
+                "--config",
+                "config.yaml",
+                "--output",
+                "workspace/research/cycles/test/coverage.json",
+            ]
+        )
+        self.assertIs(args.handler, BACKTEST.command_coverage)
+
+
 class RegimeTests(unittest.TestCase):
     def setUp(self):
         self.spec = {

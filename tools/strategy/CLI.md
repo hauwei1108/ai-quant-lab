@@ -28,7 +28,8 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - Research Agent 只能登錄 `idea`。
 - Candidate Schema v3 必須包含 `strategy_role`、版本化 `regime_spec` 與 `regime_eligibility`，聲明策略角色、適用／禁止狀態、退出規則、最低信心與現金退路。
 - v3 的 `strategy_role` 只能是 `return_seeking`、`regime_specialist` 或 `hedge`。
-- 自主研究的新 Candidate 使用 Schema v4，另須指定已登錄 `engine_id`、Research Lineage、Hypothesis Fingerprint 與 Trial Governance。
+- 自主研究的既有 Schema v4 Candidate 可讀取與稽核；新的自主研究 Candidate 使用 Schema v5，另須指定已登錄 `engine_id`、Research Lineage、Hypothesis Fingerprint、Trial Governance 與 Regime 覆蓋率 Evidence。
+- Schema v5 的 `research_coverage` 必須事前聲明至少 12 個適用 Regime 完整日盤觀察，並引用 `backtest coverage` 產生、位於 `workspace/research/cycles/` 的不可變雜湊 Evidence。Evidence 的 Candidate 覆蓋率輸入指紋、門檻與達標結果必須完全一致；不足時拒絕登錄。
 - Schema v4 的 `tx-directional-carry` Candidate 必須完整聲明引擎既有的分位對稱、歷史資料隔離、到期安全及明確持有契約等 `parameter_constraints`；缺漏時在登錄前拒絕。
 - Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
@@ -37,7 +38,7 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - 每個自主研究週期最多 15 個 Idea Brief、最多 2 個正式 Candidate；選擇必須在查看該次新回測結果前完成。
 - 已看過家族或完整 Library 歷史結果者，不得把重用的相同歷史資料標成獨立驗證，只能標記 `exploratory_only` 或 `prospective_required`。
 - `strategy list` 會回傳 Schema、Engine、Family 與 Evaluation Use，供 Agent 去重與治理。
-- 舊版 Candidate 可讀取與稽核，但新的自主研究應使用 Schema v4。
+- 舊版 Candidate 可讀取與稽核，但新的自主研究應使用 Schema v5。
 - CLI 不執行歷史績效回測、不做 Portfolio 決策、不批准策略。
 - `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal`。
 - `research` 可使用 trailing-only Regime 證據，但產物固定標記 `portfolio_decision=false`、`risk_approved=false`、`execution_authorized=false`。

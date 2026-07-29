@@ -123,6 +123,139 @@ def now() -> str:
     return datetime.now(TAIPEI).isoformat()
 
 
+def canonical_sha256(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
+    """建立與 Backtest coverage 相同的、不可被 Evidence 欄位影響的輸入指紋。"""
+    market = candidate.get("market")
+    regime_spec = candidate.get("regime_spec")
+    eligibility = candidate.get("regime_eligibility")
+    coverage = candidate.get("research_coverage")
+    if (
+        not isinstance(market, dict)
+        or not isinstance(market.get("product"), str)
+        or not isinstance(regime_spec, dict)
+        or not all(regime_spec.get(field) for field in ("id", "version", "path"))
+        or not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not isinstance(coverage, dict)
+    ):
+        raise CliError(
+            2,
+            "research_coverage_incomplete",
+            "Candidate 缺少 Regime 覆蓋率預檢所需欄位",
+        )
+    minimum = coverage.get("minimum_eligible_regime_observations")
+    if (
+        not isinstance(minimum, int)
+        or isinstance(minimum, bool)
+        or minimum < 12
+    ):
+        raise CliError(
+            2,
+            "research_coverage_minimum_invalid",
+            "最低適用 Regime 觀察數必須是至少 12 的整數",
+        )
+    return {
+        "research_coverage_schema_version": 1,
+        "engine_id": candidate.get("engine_id"),
+        "product": market["product"].upper(),
+        "regime_spec": {
+            "id": regime_spec["id"],
+            "version": str(regime_spec["version"]),
+            "path": regime_spec["path"],
+        },
+        "regime_eligibility": eligibility,
+        "minimum_eligible_regime_observations": minimum,
+    }
+
+
+def verify_research_coverage(candidate: dict[str, Any]) -> None:
+    coverage = candidate.get("research_coverage")
+    if not isinstance(coverage, dict) or not isinstance(coverage.get("evidence"), dict):
+        raise CliError(
+            2,
+            "research_coverage_evidence_missing",
+            "Schema v5 Candidate 必須引用 Regime 覆蓋率預檢 Evidence",
+        )
+    evidence = coverage["evidence"]
+    path_value = evidence.get("path")
+    expected_hash = evidence.get("sha256")
+    if not isinstance(path_value, str) or not SHA256.fullmatch(str(expected_hash)):
+        raise CliError(
+            2,
+            "research_coverage_evidence_invalid",
+            "Regime 覆蓋率 Evidence 缺少 Repository 路徑或 SHA-256",
+        )
+    path = (ROOT / path_value).resolve()
+    try:
+        path.relative_to(ROOT / "workspace" / "research" / "cycles")
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "research_coverage_evidence_invalid",
+            "Regime 覆蓋率 Evidence 必須位於 workspace/research/cycles/",
+        ) from exc
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash:
+        raise CliError(
+            4,
+            "research_coverage_evidence_mismatch",
+            "Regime 覆蓋率 Evidence 不存在或 SHA-256 不一致",
+        )
+    try:
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(
+            4,
+            "research_coverage_evidence_invalid",
+            "Regime 覆蓋率 Evidence 不是有效 JSON",
+        ) from exc
+    profile = research_coverage_profile(candidate)
+    profile_hash = canonical_sha256(profile)
+    artifact_coverage = artifact.get("coverage") if isinstance(artifact, dict) else None
+    if (
+        not isinstance(artifact, dict)
+        or artifact.get("research_coverage_precheck_schema_version") != 1
+        or artifact.get("decision") != "coverage_sufficient"
+        or artifact.get("candidate_coverage_profile") != profile
+        or artifact.get("candidate_coverage_profile_sha256") != profile_hash
+        or not isinstance(artifact_coverage, dict)
+        or artifact_coverage.get("minimum_eligible_regime_observations")
+        != profile["minimum_eligible_regime_observations"]
+        or not isinstance(artifact_coverage.get("eligible_regime_observations"), int)
+        or artifact_coverage["eligible_regime_observations"]
+        < profile["minimum_eligible_regime_observations"]
+        or any(
+            artifact.get(field) is not False
+            for field in (
+                "backtest_executed",
+                "performance_metrics_calculated",
+                "signal_generated",
+                "strategy_registered",
+                "portfolio_decision",
+                "risk_approved",
+                "execution_authorized",
+            )
+        )
+        or artifact.get("lifecycle_effect") != "none"
+    ):
+        raise CliError(
+            4,
+            "research_coverage_evidence_invalid",
+            "Regime 覆蓋率 Evidence 與 Candidate 或無績效預檢契約不一致",
+        )
+
+
 def json_safe(value: Any) -> Any:
     if isinstance(value, (date, datetime)):
         return value.isoformat()
@@ -185,7 +318,7 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
     if any(not candidate.get(field) for field in required):
         raise CliError(2, "candidate_incomplete", "Candidate 缺少必要研究欄位")
     schema_version = int(candidate.get("candidate_schema_version", 1))
-    if schema_version not in (1, 2, 3, 4):
+    if schema_version not in (1, 2, 3, 4, 5):
         raise CliError(2, "candidate_schema_unsupported", "不支援此 Candidate Schema 版本")
     if schema_version >= 2:
         regime_spec = candidate.get("regime_spec")
@@ -218,7 +351,7 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
         "hedge",
     ):
         raise CliError(2, "strategy_role_invalid", "Candidate Schema v3 以上必須指定有效策略角色")
-    if schema_version == 4:
+    if schema_version >= 4:
         engine_id = candidate.get("engine_id")
         lineage = candidate.get("research_lineage")
         governance = candidate.get("trial_governance")
@@ -328,6 +461,8 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "parameter_constraints_incomplete",
                     "Price-Shock Cross-Session Reversal Candidate 缺少引擎必要參數約束",
                 )
+        if schema_version == 5:
+            verify_research_coverage(candidate)
     return strategy_id, version
 
 
@@ -354,13 +489,15 @@ def command_health(_: argparse.Namespace):
             "library": str(LIBRARY),
             "register_stage": "idea",
             "lifecycle_transition": "idea_to_backtested_to_agent_experimental_paper",
-            "candidate_schema_version": 4,
+            "candidate_schema_version": 5,
             "legacy_read_supported": True,
             "autonomous_research_governance": {
                 "maximum_ideas_per_cycle": 15,
                 "maximum_formal_candidates_per_cycle": 2,
                 "registered_engine_required": True,
                 "historical_result_reuse_must_be_non_independent": True,
+                "regime_coverage_precheck_required_for_schema_v5": True,
+                "minimum_eligible_regime_observations": 12,
             },
             "signal_runtime": {
                 "implemented": True,

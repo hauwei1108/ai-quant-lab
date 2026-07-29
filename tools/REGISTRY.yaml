@@ -72,7 +72,12 @@ tools:
     implementation: lifecycle_integrity_and_frozen_multi_engine_signal_runtime_verified
     launcher: strategy.cmd
     lifecycle: idea_to_backtested_to_agent_experimental_paper_to_live_eligible_recommendation
-    candidate_schema_version: 4
+    candidate_schema_version: 5
+    legacy_candidate_schema_versions:
+      - 1
+      - 2
+      - 3
+      - 4
     integrity_rejection_recording:
       allowed_from_stage: idea
       required_validation_short_circuit: integrity_failure
@@ -120,12 +125,19 @@ tools:
       live_activation: false
       capital_effect: none
     autonomous_research:
-      candidate_schema_version: 4
+      candidate_schema_version: 5
       maximum_ideas_per_cycle: 15
       maximum_formal_candidates_per_cycle: 2
       selection_before_new_results: required
       hypothesis_fingerprint: required
       registered_engine_id: required
+      regime_coverage_precheck:
+        command: backtest coverage
+        before_strategy_register: required
+        minimum_eligible_regime_observations: 12
+        insufficient_effect: no_candidate_no_backtest_run
+        performance_or_execution_effect: none
+        immutable_artifact_root: workspace/research/cycles/
       repeated_history_independent_oos_claim: forbidden
       workflow: workflows/research/autonomous-funnel.md
   backtest:
@@ -145,6 +157,16 @@ tools:
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
     engine_version: 1.20.1
+    research_regime_coverage_precheck:
+      command: coverage
+      candidate_schema_version: 5
+      minimum_eligible_regime_observations: 12
+      output_root: workspace/research/cycles/
+      historical_regime_only: true
+      performance_metrics_calculated: false
+      signal_generated: false
+      strategy_registered: false
+      lifecycle_effect: none
     strategy_engine_routing:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true
@@ -824,6 +846,7 @@ automations:
     model: gpt-5.6-sol
     reasoning_effort: high
     memory_recall: enabled_before_idea_selection
+    regime_coverage_precheck: required_before_candidate_register
     ai_cost_governance: enabled_report_ai_cost
     automation_config_sha256: baa3d5ebf04bf1ceb2c74c6605c2d97ef855c7e6afbb7d9f3fbd6693feedad8f
   confirmed_reversion_shadow:

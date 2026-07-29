@@ -12,7 +12,8 @@ description: 讓 Research Agent 研究台灣期貨策略構想，將市場現象
 5. 寫明經濟或行為假設、進出場概念、商品、頻率、成本與可能失效原因。
 6. 指定版本化 Regime 規格，並事前聲明適用 Regime、禁止 Regime、訊號衝突結果、Regime 改變時的退出規則、最低信心與現金退路。
 7. 定義有限參數空間，禁止先看回測結果再補寫理由。
-8. 將 Candidate 以 `idea` 狀態寫入 `workspace/candidates/`。
-9. 建立交接給 Backtest Agent。
+8. 對事前選定方向建立 Schema v5 Candidate 草稿與固定 Config，先用 `backtest coverage` 檢查至少12個適用 Regime 完整日盤觀察；Coverage不足時記錄淘汰原因，不建立正式 Candidate。
+9. Coverage達標時，將雜湊綁定 Evidence 寫入 Candidate 的 `research_coverage`，再以 `strategy register` 登錄 `idea`。
+10. 建立交接給 Backtest Agent。
 
-不得回測、驗證、決定資金或交易。
+不得執行有績效的回測、驗證、決定資金或交易；`backtest coverage`僅是無績效、無訊號的確定性資料覆蓋檢查。

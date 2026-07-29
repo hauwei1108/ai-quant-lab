@@ -1,0 +1,81 @@
+operational_preflight_schema_version: 1
+preflight_id: research-regime-coverage-precheck-20260729
+created_at: 2026-07-29T21:21:00+08:00
+release_id: research-regime-coverage-precheck-1.0.0
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml
+  sha256: 594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7
+decision:
+  path: workspace/decisions/2026-07-29-research-regime-coverage-precheck.md
+  sha256: 4ebd4a8740181e76ab18412603c0f47c407e892beed27a38bfb0f8ee7d7ddd6e
+offline_scenarios:
+  - scenario_id: day_cash
+    status: passed
+    evidence: &coverage_precheck_offline_verification
+      path: workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml
+      sha256: 2c7bbf40a618c8630ce59c364d74c9925b57d4434b257c280fd177a71ebda839
+  - scenario_id: day_trade_round_trip
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: night_cash
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: night_trade_round_trip
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: automation_missing_start_retry_once
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: automation_late_fail_closed
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: automation_dependency_missing
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: control_plane_unknown_blocks_new_risk
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: gate_missing_or_wrong_cycle
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: no_exposure_stale_quote_short_circuit
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: exposure_stale_quote_fail_closed
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: execution_reconcile_before_retry
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: crash_recovery_after_submit
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: duplicate_trigger_short_circuit
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: forced_flat
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: cross_midnight_session_mapping
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: holiday_and_roll_fail_closed
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: context_and_strategy_identity
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+  - scenario_id: secret_scan
+    status: passed
+    evidence: *coverage_precheck_offline_verification
+runtime:
+  handler_status: unknown_handler_unavailable
+  required_complete_cycles: 3
+  readiness_evidence: []
+credentials:
+  rotation_status: unknown
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false

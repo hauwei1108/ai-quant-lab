@@ -330,6 +330,68 @@ class CandidateSchemaTests(unittest.TestCase):
             STRATEGY.validate(value)
         self.assertEqual(error.exception.error_code, "trial_governance_invalid")
 
+    def test_schema_v5_requires_hash_bound_coverage_evidence_before_register(self):
+        original_root = STRATEGY.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            value = autonomous_candidate()
+            value.update(
+                {
+                    "candidate_schema_version": 5,
+                    "market": {"product": "TMF"},
+                    "research_coverage": {
+                        "minimum_eligible_regime_observations": 12,
+                    },
+                }
+            )
+            with self.assertRaises(STRATEGY.CliError) as missing:
+                STRATEGY.validate(value)
+            self.assertEqual(
+                missing.exception.error_code,
+                "research_coverage_evidence_missing",
+            )
+            profile = STRATEGY.research_coverage_profile(value)
+            artifact = {
+                "research_coverage_precheck_schema_version": 1,
+                "decision": "coverage_sufficient",
+                "candidate_coverage_profile": profile,
+                "candidate_coverage_profile_sha256": STRATEGY.canonical_sha256(profile),
+                "coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "eligible_regime_observations": 12,
+                },
+                "backtest_executed": False,
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+                "strategy_registered": False,
+                "portfolio_decision": False,
+                "risk_approved": False,
+                "execution_authorized": False,
+                "lifecycle_effect": "none",
+            }
+            path = root / "workspace" / "research" / "cycles" / "test" / "coverage.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+            value["research_coverage"]["evidence"] = {
+                "path": "workspace/research/cycles/test/coverage.json",
+                "sha256": STRATEGY.hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+            try:
+                self.assertEqual(
+                    STRATEGY.validate(value),
+                    ("tx-autonomous-carry", "0.1.0"),
+                )
+                value["research_coverage"]["minimum_eligible_regime_observations"] = 13
+                with self.assertRaises(STRATEGY.CliError) as mismatch:
+                    STRATEGY.validate(value)
+                self.assertEqual(
+                    mismatch.exception.error_code,
+                    "research_coverage_evidence_invalid",
+                )
+            finally:
+                STRATEGY.ROOT = original_root
+
     def test_schema_v4_rejects_reused_history_as_independent_validation(self):
         value = autonomous_candidate()
         value["research_lineage"]["evaluation_use"] = "historical_validation_allowed"

@@ -1,0 +1,175 @@
+{
+  "capital_effect": "none",
+  "checks": [
+    {
+      "passed": true,
+      "rule": "architecture_scope_confirmed"
+    },
+    {
+      "actual": {
+        "duplicates": [],
+        "extra": [],
+        "failed": [],
+        "missing": []
+      },
+      "passed": true,
+      "rule": "required_offline_scenarios_exact_and_passed"
+    },
+    {
+      "passed": true,
+      "rule": "authority_not_expanded"
+    },
+    {
+      "actual": {
+        "handler_status": "unknown_handler_unavailable",
+        "required_cycles": 3,
+        "verified_cycles": []
+      },
+      "passed": false,
+      "required_for_target": "paper_runtime",
+      "rule": "runtime_handler_and_complete_cycles"
+    }
+  ],
+  "configuration_verified": false,
+  "created_at": "2026-07-29T21:21:00+08:00",
+  "decision": "offline_release_ready",
+  "evidence": [
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "automation_dependency_missing",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "automation_late_fail_closed",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "automation_missing_start_retry_once",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "context_and_strategy_identity",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "crash_recovery_after_submit",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "cross_midnight_session_mapping",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "day_cash",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "day_trade_round_trip",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "execution_reconcile_before_retry",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "forced_flat",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "night_cash",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "night_trade_round_trip",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-29-research-regime-coverage-precheck-offline-verification.yaml",
+      "scenario_id": "secret_scan",
+      "sha256": "fa406273109959da75a187d2cb53739fd658e38a05c2cb29199f73a8615cf16c",
+      "type": "operational_preflight_scenario"
+    }
+  ],
+  "investment_validated": false,
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-07-29-research-regime-coverage-precheck.yaml",
+    "preflight_id": "research-regime-coverage-precheck-20260729",
+    "release_id": "research-regime-coverage-precheck-1.0.0",
+    "sha256": "8c7cfeca1ea1281615a1490c89b4fbabffd169a22f92a7e8d1dd194c892600bc"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_result_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "release_decision": {
+    "path": "workspace/decisions/2026-07-29-research-regime-coverage-precheck.md",
+    "sha256": "4ebd4a8740181e76ab18412603c0f47c407e892beed27a38bfb0f8ee7d7ddd6e"
+  },
+  "result_id": "operational-preflight-adf0c9cdf7761d208f50",
+  "runtime_verified": false,
+  "scope": {
+    "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml",
+    "sha256": "594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7"
+  },
+  "target": "offline_release"
+}
