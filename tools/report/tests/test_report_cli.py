@@ -424,6 +424,10 @@ class OperationalReportTests(unittest.TestCase):
             "RUN_ROOT": REPORT.RUN_ROOT,
             "LIVE_READINESS_VERIFIED_ROOT": REPORT.LIVE_READINESS_VERIFIED_ROOT,
             "LIVE_READINESS_SNAPSHOT_ROOT": REPORT.LIVE_READINESS_SNAPSHOT_ROOT,
+            "AUTOMATION_CONTRACT_ROOT": REPORT.AUTOMATION_CONTRACT_ROOT,
+            "AUTOMATION_RUN_LEDGER_ROOT": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
+            "AUTOMATION_READINESS_ROOT": REPORT.AUTOMATION_READINESS_ROOT,
+            "AUTOMATION_CANARY_ROOT": REPORT.AUTOMATION_CANARY_ROOT,
         }
         REPORT.ROOT = self.root
         REPORT.VALIDATION_ROOT = self.root / "workspace" / "validation" / "results"
@@ -447,6 +451,10 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.LIVE_READINESS_SNAPSHOT_ROOT = (
             self.root / "workspace" / "live-readiness" / "snapshots"
         )
+        REPORT.AUTOMATION_CONTRACT_ROOT = self.root / "workspace" / "automation" / "contracts"
+        REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.root / "workspace" / "automation" / "run-ledger"
+        REPORT.AUTOMATION_READINESS_ROOT = self.root / "workspace" / "automation" / "readiness"
+        REPORT.AUTOMATION_CANARY_ROOT = self.root / "workspace" / "automation" / "canary"
 
     def tearDown(self):
         for name, value in self.originals.items():
@@ -2012,6 +2020,262 @@ class AiCostReportTests(unittest.TestCase):
         checks = []
         REPORT.audit_ai_cost_reports(checks)
         self.assertFalse(checks[0]["passed"])
+
+
+class AutomationValidationReportTests(unittest.TestCase):
+    """排程驗證必須使用不可變Ledger，而非只看Automation設定為ACTIVE。"""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.originals = {
+            "ROOT": REPORT.ROOT,
+            "AUTOMATION_CONTRACT_ROOT": REPORT.AUTOMATION_CONTRACT_ROOT,
+            "AUTOMATION_RUN_LEDGER_ROOT": REPORT.AUTOMATION_RUN_LEDGER_ROOT,
+            "AUTOMATION_READINESS_ROOT": REPORT.AUTOMATION_READINESS_ROOT,
+            "AUTOMATION_CANARY_ROOT": REPORT.AUTOMATION_CANARY_ROOT,
+            "now": REPORT.now,
+        }
+        REPORT.ROOT = self.root
+        REPORT.AUTOMATION_CONTRACT_ROOT = self.root / "workspace" / "automation" / "contracts"
+        REPORT.AUTOMATION_RUN_LEDGER_ROOT = self.root / "workspace" / "automation" / "run-ledger"
+        REPORT.AUTOMATION_READINESS_ROOT = self.root / "workspace" / "automation" / "readiness"
+        REPORT.AUTOMATION_CANARY_ROOT = self.root / "workspace" / "automation" / "canary"
+        self.contract = REPORT.AUTOMATION_CONTRACT_ROOT / "contract.yaml"
+        self.contract.parent.mkdir(parents=True, exist_ok=True)
+        self.contract.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "automation_validation_contract_schema_version": 1,
+                    "contract_id": "automation-test",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "timezone": "Asia/Taipei",
+                    "canary_acceptance": {"minimum_complete_market_cycles": 3},
+                    "schedules": [
+                        {
+                            "schedule_id": "day-pre-market",
+                            "automation_id": "paper-pre",
+                            "session": "day",
+                            "scheduled_time": "08:15",
+                            "cycle_day_offset": 0,
+                            "start_deadline_seconds": 120,
+                            "terminal_deadline_seconds": 900,
+                            "allowed_outcomes": ["completed", "failed_closed"],
+                            "new_risk_prerequisites": [],
+                        },
+                        {
+                            "schedule_id": "night-entry",
+                            "automation_id": "paper-night-entry",
+                            "session": "night",
+                            "scheduled_time": "15:00",
+                            "cycle_day_offset": 0,
+                            "start_deadline_seconds": 120,
+                            "terminal_deadline_seconds": 900,
+                            "allowed_outcomes": ["completed", "blocked_missing_dependency"],
+                            "new_risk_prerequisites": ["night-pre"],
+                        },
+                        {
+                            "schedule_id": "night-pre",
+                            "automation_id": "paper-night-pre",
+                            "session": "night",
+                            "scheduled_time": "14:15",
+                            "cycle_day_offset": 0,
+                            "start_deadline_seconds": 120,
+                            "terminal_deadline_seconds": 900,
+                            "allowed_outcomes": ["completed", "failed_closed"],
+                            "new_risk_prerequisites": [],
+                        },
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        self.run_artifact = self.root / "workspace" / "runs" / "paper-run.yaml"
+        self.run_artifact.parent.mkdir(parents=True, exist_ok=True)
+        self.run_artifact.write_text("status: completed\n", encoding="utf-8")
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            setattr(REPORT, name, value)
+        self.temporary.cleanup()
+
+    def set_now(self, value):
+        REPORT.now = lambda: value
+
+    def start(self, schedule_id, scheduled_at):
+        return REPORT.command_automation_run(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id=schedule_id,
+                scheduled_at=scheduled_at,
+                phase="start",
+                start_record=None,
+                outcome=None,
+                run_artifact=None,
+                gate_record=None,
+                new_risk_attempted=False,
+            )
+        )
+
+    def terminal(self, schedule_id, start_record, outcome, *, gate_record=None, new_risk_attempted=False):
+        return REPORT.command_automation_run(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id=schedule_id,
+                scheduled_at=None,
+                phase="terminal",
+                start_record=start_record,
+                outcome=outcome,
+                run_artifact=str(self.run_artifact),
+                gate_record=gate_record,
+                new_risk_attempted=new_risk_attempted,
+                control_plane_status=(
+                    "verified_active" if new_risk_attempted else "not_applicable"
+                ),
+            )
+        )
+
+    def test_contract_registry_binding_detects_schedule_drift(self):
+        registry_path = self.root / "tools" / "REGISTRY.yaml"
+        registry_path.parent.mkdir(parents=True, exist_ok=True)
+        registry_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automations": {"paper-pre": {"id": "paper-pre", "schedule": "08:15"}}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        contract = REPORT.yaml.safe_load(self.contract.read_text(encoding="utf-8"))
+        contract["schedules"] = [contract["schedules"][0]]
+        contract["schedules"][0]["registry_key"] = "paper-pre"
+        contract["schedules"][0]["registry_schedule_fragment"] = "08:15"
+        self.contract.write_text(
+            REPORT.yaml.safe_dump(contract, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        REPORT.load_automation_contract(str(self.contract))
+        registry_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automations": {"paper-pre": {"id": "paper-pre", "schedule": "08:16"}}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.load_automation_contract(str(self.contract))
+        self.assertEqual(
+            raised.exception.error_code, "automation_contract_registry_drift"
+        )
+
+    def test_timed_new_risk_flow_requires_gate_and_is_ready_only_after_terminal_hash(self):
+        self.set_now("2026-07-29T08:15:30+08:00")
+        started, start_code = self.start("day-pre-market", "2026-07-29T08:15:00+08:00")
+        self.assertEqual(start_code, 0)
+        self.set_now("2026-07-29T08:16:00+08:00")
+        gated, gate_code = REPORT.command_automation_gate(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="day-pre-market",
+                start_record=started["data"]["artifact"],
+                control_plane_status="verified_active",
+                dependency_record=[],
+                new_risk=True,
+            )
+        )
+        self.assertEqual(gate_code, 0)
+        self.assertTrue(gated["data"]["new_risk_permitted"])
+        self.set_now("2026-07-29T08:20:00+08:00")
+        terminal, terminal_code = self.terminal(
+            "day-pre-market",
+            started["data"]["artifact"],
+            "completed",
+            gate_record=gated["data"]["artifact"],
+            new_risk_attempted=True,
+        )
+        self.assertEqual(terminal_code, 0)
+        readiness, readiness_code = REPORT.command_automation_readiness(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                label="日盤Canary",
+                required=["day-pre-market"],
+            )
+        )
+        self.assertEqual(readiness_code, 0)
+        self.assertEqual(readiness["data"]["decision"], "operational_ready")
+        self.assertTrue(Path(terminal["data"]["artifact"]).is_file())
+        canary, canary_code = REPORT.command_automation_canary(
+            Namespace(
+                contract=str(self.contract),
+                label="日盤Canary",
+                required=["day-pre-market"],
+            )
+        )
+        self.assertEqual(canary_code, 5)
+        self.assertEqual(canary["data"]["decision"], "canary_pending")
+        self.assertEqual(canary["data"]["trailing_complete_cycles"], 1)
+        audit_checks = []
+        REPORT.audit_automation_validation(audit_checks)
+        self.assertTrue(audit_checks)
+        self.assertTrue(all(item["passed"] for item in audit_checks))
+
+    def test_late_start_is_preserved_but_fails_readiness(self):
+        self.set_now("2026-07-29T08:18:01+08:00")
+        started, start_code = self.start("day-pre-market", "2026-07-29T08:15:00+08:00")
+        self.assertEqual(start_code, 5)
+        self.set_now("2026-07-29T08:20:00+08:00")
+        terminal, terminal_code = self.terminal(
+            "day-pre-market", started["data"]["artifact"], "failed_closed"
+        )
+        self.assertEqual(terminal_code, 5)
+        readiness, readiness_code = REPORT.command_automation_readiness(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                label="日盤Canary",
+                required=["day-pre-market"],
+            )
+        )
+        self.assertEqual(readiness_code, 5)
+        self.assertEqual(readiness["data"]["decision"], "operational_not_ready")
+        self.assertFalse(terminal["data"]["complete"])
+
+    def test_missing_pre_session_forces_new_risk_gate_to_fail_closed(self):
+        self.set_now("2026-07-29T15:00:30+08:00")
+        started, start_code = self.start("night-entry", "2026-07-29T15:00:00+08:00")
+        self.assertEqual(start_code, 0)
+        self.set_now("2026-07-29T15:01:00+08:00")
+        gated, gate_code = REPORT.command_automation_gate(
+            Namespace(
+                contract=str(self.contract),
+                cycle="2026-07-29",
+                schedule_id="night-entry",
+                start_record=started["data"]["artifact"],
+                control_plane_status="verified_active",
+                dependency_record=[],
+                new_risk=True,
+            )
+        )
+        self.assertEqual(gate_code, 5)
+        self.assertFalse(gated["data"]["new_risk_permitted"])
+        self.set_now("2026-07-29T15:02:00+08:00")
+        terminal, terminal_code = self.terminal(
+            "night-entry",
+            started["data"]["artifact"],
+            "blocked_missing_dependency",
+            gate_record=gated["data"]["artifact"],
+            new_risk_attempted=True,
+        )
+        self.assertEqual(terminal_code, 5)
+        self.assertFalse(terminal["data"]["complete"])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,8 @@
 
 ## 步驟
 
-1. Review Agent 取得當日 Context、handoff、Risk Decision 與 Tool run。
+1. Review Agent依`workflows/governance/automation-validation.md`建立`day-post-market`
+   啟動Ledger，再取得當日 Context、handoff、Risk Decision 與 Tool run。
 2. 正式唯讀模式使用 `broker reconcile`；Paper 模式先以同日不可變 Market Summary 依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
 3. 收盤後任何非零部位、對帳不一致、事件鏈損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox；只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存`alert-receipt`，失敗則保留Outbox。
 4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。
@@ -21,6 +22,11 @@
 12. 建立最終Run後重新執行`report daily`及`report audit`，確認最終Run已納入日報與Repository Audit；若失敗，最終狀態只能是`completed_pending_final_audit`或`blocked`，不得聲稱完整收盤。
 13. 將需提高絕對風險上限、投入資金、第一次 Live 或重大異常後重啟的事項建立 Decision，等待人類批准。
 14. 將可研究的題目交給 Research Agent，不在 Review 或 Memory 階段直接改策略。
+15. 建立唯一最終Run後，以該Artifact建立`day-post-market` terminal Ledger，再用
+    `report automation-readiness`驗證`day-pre-market`、`day-open-state-gate`、
+    `day-close-state-gate`與`day-post-market`。未通過時只能標記
+    `operational_not_ready`，不得把當日說成正常Automation完成；再以
+    `report automation-canary`更新連續完整日盤週期數。
 
 ## 當前限制
 

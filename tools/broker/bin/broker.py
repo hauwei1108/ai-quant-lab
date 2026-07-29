@@ -2530,16 +2530,15 @@ def command_paper_monitor_stops(args: argparse.Namespace) -> tuple[dict[str, Any
     context_data, evidence = validate_context(args.context, required=True)
     if context_data.get("mode") != "paper":
         raise CliError(2, "paper_context_required", "Paper 停損監控只接受 mode: paper")
-    market, market_path, market_hash, prices = load_paper_market_evidence(
-        args.context,
-        args.market_evidence,
-        allow_realtime=True,
-    )
-    product, market_date, _ = paper_market_identity(market)
-    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
     execution_root = workspace_path_from_context(args.context) / "broker" / "executions"
-    inspected = 0
-    triggered: list[dict[str, Any]] = []
+    candidate_positions: list[tuple[Path, dict[str, str], dict, list[dict], list[str]]] = []
+    configured_products = {
+        str(item).upper()
+        for item in context_data.get("products", [])
+        if isinstance(item, str) and item
+    }
+    if not configured_products and isinstance(context_data.get("product"), str):
+        configured_products.add(str(context_data["product"]).upper())
     if execution_root.is_dir():
         for directory in sorted(path for path in execution_root.iterdir() if path.is_dir()):
             request, request_hash, events, hashes = load_execution_chain(
@@ -2551,78 +2550,114 @@ def command_paper_monitor_stops(args: argparse.Namespace) -> tuple[dict[str, Any
                 request.get("mode") != "paper"
                 or request.get("task_id") != context_data.get("task_id")
                 or not isinstance(order, dict)
-                or str(order.get("product", "")).upper() != product
+                or (
+                    bool(configured_products)
+                    and str(order.get("product", "")).upper()
+                    not in configured_products
+                )
                 or order.get("position_effect") != "Open"
+                or events[-1].get("state") != "filled"
             ):
                 continue
-            current_state = events[-1].get("state")
-            if current_state == "protective_stop_filled":
-                continue
-            if current_state != "filled":
-                continue
-            stop_price = order.get("protective_stop_price")
-            if not isinstance(stop_price, (int, float)) or isinstance(stop_price, bool):
-                raise CliError(7, "paper_protective_stop_missing", "Paper 開倉缺少已核准的保護性停損")
-            inspected += 1
-            action = order.get("action")
-            touched = (
-                prices["low"] <= float(stop_price)
-                if action == "Buy"
-                else prices["high"] >= float(stop_price)
+            candidate_positions.append((directory, request_hash, request, events, hashes))
+    if not candidate_positions:
+        product = next(iter(configured_products), None)
+        return (
+            make_envelope(
+                "paper-monitor-stops",
+                data={
+                    "product": product,
+                    "market_date": None,
+                    "inspected_open_positions": 0,
+                    "triggered_count": 0,
+                    "triggered": [],
+                    "market_evidence_required": False,
+                    "reason": "verified_zero_open_paper_positions",
+                    "dry_run": args.dry_run,
+                    "paper": True,
+                    "production_accessed": False,
+                },
+                evidence=evidence,
+                warnings=["已驗證零開放 Paper 部位；停損監控不需要讀取或驗證即時報價"],
+            ),
+            0,
+        )
+    market, market_path, market_hash, prices = load_paper_market_evidence(
+        args.context,
+        args.market_evidence,
+        allow_realtime=True,
+    )
+    product, market_date, _ = paper_market_identity(market)
+    policy, policy_path, policy_hash = load_paper_policy(product, context_data)
+    inspected = 0
+    triggered: list[dict[str, Any]] = []
+    for directory, request_hash, request, events, hashes in candidate_positions:
+        order = request["order"]
+        if str(order.get("product", "")).upper() != product:
+            continue
+        stop_price = order.get("protective_stop_price")
+        if not isinstance(stop_price, (int, float)) or isinstance(stop_price, bool):
+            raise CliError(7, "paper_protective_stop_missing", "Paper 開倉缺少已核准的保護性停損")
+        inspected += 1
+        action = order.get("action")
+        touched = (
+            prices["low"] <= float(stop_price)
+            if action == "Buy"
+            else prices["high"] >= float(stop_price)
+        )
+        if not touched:
+            continue
+        fill_price = (
+            min(float(stop_price), prices["open"])
+            if action == "Buy"
+            else max(float(stop_price), prices["open"])
+        )
+        status = {
+            "paper": True,
+            "production_accessed": False,
+            "model_policy_id": policy.get("policy_id"),
+            "model_policy_version": policy.get("version"),
+            "market_date": market_date,
+            "market_evidence_path": str(market_path),
+            "market_evidence_sha256": market_hash,
+            "reason": "protective_stop_touched_conservative_gap_fill",
+            "deal_quantity": order.get("quantity"),
+            "fill_price": fill_price,
+            "protective_stop_price": float(stop_price),
+            "close_action": "Sell" if action == "Buy" else "Buy",
+            "position_effect": "Close",
+        }
+        item = {
+            "client_order_id": directory.name,
+            "contract": order.get("contract"),
+            "protective_stop_price": float(stop_price),
+            "fill_price": fill_price,
+            "dry_run": args.dry_run,
+        }
+        if not args.dry_run:
+            event_path, event_hash = append_execution_event(
+                directory,
+                request_hash,
+                events,
+                hashes,
+                event_type="paper-protective-stop-filled",
+                state="protective_stop_filled",
+                broker_status=status,
+                evidence=[
+                    {
+                        "type": "paper_market_evidence",
+                        "path": str(market_path),
+                        "sha256": market_hash,
+                    },
+                    {
+                        "type": "paper_broker_policy",
+                        "path": str(policy_path),
+                        "sha256": policy_hash,
+                    },
+                ],
             )
-            if not touched:
-                continue
-            fill_price = (
-                min(float(stop_price), prices["open"])
-                if action == "Buy"
-                else max(float(stop_price), prices["open"])
-            )
-            status = {
-                "paper": True,
-                "production_accessed": False,
-                "model_policy_id": policy.get("policy_id"),
-                "model_policy_version": policy.get("version"),
-                "market_date": market_date,
-                "market_evidence_path": str(market_path),
-                "market_evidence_sha256": market_hash,
-                "reason": "protective_stop_touched_conservative_gap_fill",
-                "deal_quantity": order.get("quantity"),
-                "fill_price": fill_price,
-                "protective_stop_price": float(stop_price),
-                "close_action": "Sell" if action == "Buy" else "Buy",
-                "position_effect": "Close",
-            }
-            item = {
-                "client_order_id": directory.name,
-                "contract": order.get("contract"),
-                "protective_stop_price": float(stop_price),
-                "fill_price": fill_price,
-                "dry_run": args.dry_run,
-            }
-            if not args.dry_run:
-                event_path, event_hash = append_execution_event(
-                    directory,
-                    request_hash,
-                    events,
-                    hashes,
-                    event_type="paper-protective-stop-filled",
-                    state="protective_stop_filled",
-                    broker_status=status,
-                    evidence=[
-                        {
-                            "type": "paper_market_evidence",
-                            "path": str(market_path),
-                            "sha256": market_hash,
-                        },
-                        {
-                            "type": "paper_broker_policy",
-                            "path": str(policy_path),
-                            "sha256": policy_hash,
-                        },
-                    ],
-                )
-                item.update({"event": str(event_path), "event_sha256": event_hash})
-            triggered.append(item)
+            item.update({"event": str(event_path), "event_sha256": event_hash})
+        triggered.append(item)
     return (
         make_envelope(
             "paper-monitor-stops",

@@ -6,7 +6,9 @@
 
 ## 步驟
 
-1. 只在活動Context批准的交易時段內執行，並依狀態選擇節奏：
+1. 只在活動Context批准的交易時段內執行，並依
+   `workflows/governance/automation-validation.md`先建立對應狀態閘門或曝險監控
+   的啟動／終態Ledger，再依狀態選擇節奏：
    - `ai-quant-lab-tmf-intraday-state-gate`只在08:45與13:45核對不可變Paper Execution Request、Event Chain與部位。
    - `flat`、零submitted委託且零開放部位時記錄`no_exposure`，不登入外部行情，且每5分鐘曝險監控必須為`PAUSED`。
    - 零曝險時若Automation狀態查詢暫時失敗，08:45第一次只保存`automation_status_unknown_no_exposure` Warning Run、Handoff及Decision Impact Scan，不建立Outbox、不寄Email；13:45只有在同一交易日08:45已有相同未解除Warning且中間沒有成功驗證時，才視為連續兩個狀態閘門失敗並建立異常Outbox。任一次成功確認`PAUSED`即解除連續失敗。
@@ -20,7 +22,7 @@
 6. 以同一Quote執行`broker paper-snapshot`，再以最新Snapshot執行非dry-run的`risk monitor`。
 7. Risk核准時維持現況；Risk拒絕且仍有部位時，只能以`broker paper-risk-exit`綁定拒絕Decision及同一Quote退出至零，不得新增或反轉。
 8. 對每筆Execution執行`execution-status`與`execution-reconcile`，保存Event Chain、Decision、Handoff與Run。
-9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並立即通知；零曝險但無法確認暫停時依步驟1的同日兩階段規則升級，不得用持續重複Run假裝已完成成本控制，也不得把單次無曝險查詢逾時冒充資金曝險告警。
+9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並立即通知；零曝險但無法確認暫停時依步驟1的同日兩階段規則升級，不得用持續重複Run假裝已完成成本控制，也不得把單次無曝險查詢逾時冒充資金曝險告警。所有狀態都必須封存到Automation Ledger，`ACTIVE`設定本身不構成執行證明。
 10. 收盤後仍使用完整日盤依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`與最終Snapshot；盤中Artifact不可冒充完整日盤。
 11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail失敗或無回執時保留Outbox，不得聲稱Email已送達，也不得因通知失敗恢復新風險。
 

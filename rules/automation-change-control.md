@@ -33,6 +33,15 @@
 7. 執行Decision Impact Scan、相關測試、機密掃描及`report audit`。
 8. 只有最終重掃`unresolved_items: 0`才可宣稱變更完整生效。
 
+## 暫停與恢復的營運驗證
+
+- 全域或關鍵Automation暫停後，恢復前必須依
+  `workflows/governance/automation-validation.md`檢查暫停期間已錯過的固定時段。
+- 已錯過的盤前、進場、強制歸零或收盤時段不得補造Run、訊號或交易；必須留下
+  `operational_not_ready`／cash證據，並阻止依該輪建立的新風險。
+- 恢復`ACTIVE`只恢復未來排程，不得被說成過去時段已成功執行。下一次實際Run
+  必須重新建立Run Ledger與Canary證據。
+
 ## 安全規則
 
 - 降低風險的PAUSED、取消、停損、Risk Exit與強制歸零優先，不得因Tool Handler失效而阻止。

@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.11.0"
+TOOL_VERSION = "1.12.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -40,6 +40,10 @@ RUN_ROOT = ROOT / "workspace" / "runs"
 LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
 LIVE_READINESS_SNAPSHOT_ROOT = ROOT / "workspace" / "live-readiness" / "snapshots"
 AI_COST_REPORT_ROOT = ROOT / "reports" / "cost"
+AUTOMATION_CONTRACT_ROOT = ROOT / "workspace" / "automation" / "contracts"
+AUTOMATION_RUN_LEDGER_ROOT = ROOT / "workspace" / "automation" / "run-ledger"
+AUTOMATION_READINESS_ROOT = ROOT / "workspace" / "automation" / "readiness"
+AUTOMATION_CANARY_ROOT = ROOT / "workspace" / "automation" / "canary"
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 
 
@@ -84,6 +88,612 @@ def parse_cycle(value: str) -> str:
         return date.fromisoformat(value).isoformat()
     except ValueError as exc:
         raise CliError(2, "cycle_invalid", "cycle 必須是 YYYY-MM-DD") from exc
+
+
+def parse_aware_timestamp(value: str, label: str) -> datetime:
+    """Parse a timestamp without ever silently accepting a naive clock."""
+    if not isinstance(value, str) or not value.strip():
+        raise CliError(2, "timestamp_invalid", f"{label}必須是含時區的 ISO-8601 時間")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise CliError(2, "timestamp_invalid", f"{label}不是有效 ISO-8601 時間") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise CliError(2, "timestamp_timezone_missing", f"{label}必須包含時區")
+    return parsed.astimezone(TAIPEI)
+
+
+def repository_path(value: str, label: str, *, must_exist: bool = True) -> Path:
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    candidate = ensure_inside_root(candidate)
+    if must_exist and not candidate.is_file():
+        raise CliError(2, "artifact_not_found", f"{label}不存在")
+    return candidate
+
+
+def relative_repository_path(path: Path) -> str:
+    return str(path.resolve().relative_to(ROOT.resolve())).replace("\\", "/")
+
+
+def load_automation_contract(value: str) -> tuple[Path, dict, str, dict[str, dict]]:
+    path = repository_path(value, "Automation 驗證契約")
+    contract = load_yaml(path, "Automation 驗證契約")
+    if (
+        contract.get("automation_validation_contract_schema_version") != 1
+        or contract.get("status") != "active"
+        or contract.get("timezone") != "Asia/Taipei"
+        or not isinstance(contract.get("contract_id"), str)
+        or not contract["contract_id"].strip()
+    ):
+        raise CliError(4, "automation_contract_invalid", "Automation 驗證契約版本、狀態或時區無效")
+    schedules = contract.get("schedules")
+    if not isinstance(schedules, list) or not schedules:
+        raise CliError(4, "automation_contract_invalid", "Automation 驗證契約缺少排程清單")
+    schedule_map: dict[str, dict] = {}
+    for item in schedules:
+        if not isinstance(item, dict):
+            raise CliError(4, "automation_contract_invalid", "Automation 排程項目必須是物件")
+        schedule_id = item.get("schedule_id")
+        if (
+            not isinstance(schedule_id, str)
+            or not schedule_id.strip()
+            or schedule_id in schedule_map
+            or not isinstance(item.get("automation_id"), str)
+            or not item["automation_id"].strip()
+            or item.get("session") not in ("day", "night")
+            or not isinstance(item.get("start_deadline_seconds"), int)
+            or isinstance(item.get("start_deadline_seconds"), bool)
+            or not 0 < item["start_deadline_seconds"] <= 3600
+            or not isinstance(item.get("terminal_deadline_seconds"), int)
+            or isinstance(item.get("terminal_deadline_seconds"), bool)
+            or item["terminal_deadline_seconds"] < item["start_deadline_seconds"]
+            or item["terminal_deadline_seconds"] > 86400
+            or not isinstance(item.get("allowed_outcomes"), list)
+            or not item["allowed_outcomes"]
+            or not all(isinstance(outcome, str) and outcome for outcome in item["allowed_outcomes"])
+        ):
+            raise CliError(4, "automation_contract_invalid", "Automation 排程契約欄位無效")
+        scheduled_time = item.get("scheduled_time")
+        if scheduled_time is not None:
+            if not isinstance(scheduled_time, str):
+                raise CliError(4, "automation_contract_invalid", "scheduled_time 必須是 HH:MM 或 null")
+            try:
+                datetime.strptime(scheduled_time, "%H:%M")
+            except ValueError as exc:
+                raise CliError(4, "automation_contract_invalid", "scheduled_time 必須是 HH:MM") from exc
+            offset = item.get("cycle_day_offset", 0)
+            if not isinstance(offset, int) or isinstance(offset, bool) or offset not in (0, 1):
+                raise CliError(4, "automation_contract_invalid", "cycle_day_offset 必須是 0 或 1")
+        prerequisites = item.get("new_risk_prerequisites", [])
+        if not isinstance(prerequisites, list) or not all(
+            isinstance(prerequisite, str) and prerequisite for prerequisite in prerequisites
+        ):
+            raise CliError(4, "automation_contract_invalid", "new_risk_prerequisites 必須是排程 ID 清單")
+        registry_key = item.get("registry_key")
+        registry_schedule_fragment = item.get("registry_schedule_fragment")
+        if (registry_key is None) != (registry_schedule_fragment is None) or (
+            registry_key is not None
+            and (
+                not isinstance(registry_key, str)
+                or not registry_key.strip()
+                or not isinstance(registry_schedule_fragment, str)
+                or not registry_schedule_fragment.strip()
+            )
+        ):
+            raise CliError(
+                4,
+                "automation_contract_invalid",
+                "registry_key 與 registry_schedule_fragment 必須同時提供且為非空字串",
+            )
+        schedule_map[schedule_id] = item
+    for schedule_id, item in schedule_map.items():
+        missing = set(item.get("new_risk_prerequisites", [])) - set(schedule_map)
+        if missing or schedule_id in item.get("new_risk_prerequisites", []):
+            raise CliError(4, "automation_contract_invalid", "Automation 前置排程引用無效")
+    verify_automation_registry_binding(schedule_map)
+    return path, contract, digest(path), schedule_map
+
+
+def verify_automation_registry_binding(schedules: dict[str, dict]) -> None:
+    """Prevent a versioned validation contract from silently drifting from Registry.
+
+    Test-only contracts may omit the optional binding fields.  Once any binding is
+    declared, every schedule must be bound and the current Registry must still
+    declare the exact Automation ID and a schedule fragment from that contract.
+    """
+    bound = [
+        item
+        for item in schedules.values()
+        if item.get("registry_key") is not None
+    ]
+    if not bound:
+        return
+    if len(bound) != len(schedules):
+        raise CliError(
+            4,
+            "automation_contract_registry_binding_incomplete",
+            "Automation 驗證契約一旦綁定 Registry，全部排程都必須綁定",
+        )
+    registry = load_yaml(ROOT / "tools" / "REGISTRY.yaml", "Tools Registry")
+    automations = registry.get("automations")
+    if not isinstance(automations, dict):
+        raise CliError(4, "automation_registry_invalid", "Tools Registry 缺少 automations")
+    for item in bound:
+        entry = automations.get(item["registry_key"])
+        if not isinstance(entry, dict):
+            raise CliError(
+                4,
+                "automation_contract_registry_drift",
+                "Automation 驗證契約與 Tools Registry 的排程或 Automation ID 已漂移",
+            )
+        rendered = yaml.safe_dump(entry, allow_unicode=True, sort_keys=True)
+        if (
+            entry.get("id") != item["automation_id"]
+            or item["registry_schedule_fragment"] not in rendered
+        ):
+            raise CliError(
+                4,
+                "automation_contract_registry_drift",
+                "Automation 驗證契約與 Tools Registry 的排程或 Automation ID 已漂移",
+            )
+
+
+def validate_scheduled_slot(definition: dict, cycle: str, scheduled_at: datetime) -> None:
+    """Bind a fixed-time job to its declared wall-clock slot.
+
+    Conditional five-minute exposure monitors may deliberately use a null
+    scheduled_time; their activation is proved by the state-gate artifact.
+    """
+    scheduled_time = definition.get("scheduled_time")
+    if scheduled_time is None:
+        return
+    cycle_date = date.fromisoformat(cycle)
+    expected_date = cycle_date.fromordinal(
+        cycle_date.toordinal() + int(definition.get("cycle_day_offset", 0))
+    )
+    expected_clock = datetime.strptime(scheduled_time, "%H:%M").time()
+    expected = datetime.combine(expected_date, expected_clock, tzinfo=TAIPEI)
+    if scheduled_at.replace(second=0, microsecond=0) != expected:
+        raise CliError(
+            4,
+            "automation_scheduled_time_mismatch",
+            "排程記錄的預定時間與版本化契約不一致",
+        )
+
+
+def automation_record_path(cycle: str, schedule_id: str, scheduled_at: datetime, phase: str) -> Path:
+    token = scheduled_at.astimezone(TAIPEI).strftime("%Y%m%dT%H%M%S%z")
+    return AUTOMATION_RUN_LEDGER_ROOT / cycle / schedule_id / f"{token}-{phase}.json"
+
+
+def load_automation_record(value: str, label: str) -> tuple[dict, Path, str]:
+    path = repository_path(value, label)
+    record = load_json(path, label)
+    if record.get("automation_run_ledger_schema_version") != 1:
+        raise CliError(4, "automation_record_invalid", f"{label}版本無效")
+    return record, path, digest(path)
+
+
+def record_reference(record: dict, path: Path, sha256: str) -> dict:
+    return {"path": relative_repository_path(path), "sha256": sha256, "record_id": record.get("record_id")}
+
+
+def current_report_time() -> datetime:
+    return parse_aware_timestamp(now(), "Report Tool 目前時間")
+
+
+def write_automation_record(path: Path, record: dict) -> tuple[Path, str]:
+    immutable_write(path, json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return path, digest(path)
+
+
+def automation_start_record(args: argparse.Namespace) -> tuple[dict, int]:
+    contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    definition = schedules.get(args.schedule_id)
+    if definition is None:
+        raise CliError(2, "automation_schedule_unknown", "Automation 排程 ID 不在驗證契約中")
+    cycle = parse_cycle(args.cycle)
+    scheduled_at = parse_aware_timestamp(args.scheduled_at, "預定時間")
+    validate_scheduled_slot(definition, cycle, scheduled_at)
+    observed_at = current_report_time()
+    delay_seconds = (observed_at - scheduled_at).total_seconds()
+    target = automation_record_path(cycle, args.schedule_id, scheduled_at, "start")
+    record_id = "automation-start-" + hashlib.sha256(
+        f"{contract_hash}|{cycle}|{args.schedule_id}|{scheduled_at.isoformat()}".encode()
+    ).hexdigest()[:20]
+    record = {
+        "automation_run_ledger_schema_version": 1,
+        "record_id": record_id,
+        "phase": "start",
+        "cycle": cycle,
+        "schedule_id": args.schedule_id,
+        "automation_id": definition["automation_id"],
+        "session": definition["session"],
+        "contract": {
+            "path": relative_repository_path(contract_path),
+            "sha256": contract_hash,
+            "contract_id": contract["contract_id"],
+            "version": str(contract.get("version")),
+        },
+        "scheduled_at": scheduled_at.isoformat(),
+        "observed_at": observed_at.isoformat(),
+        "start_delay_seconds": delay_seconds,
+        "start_deadline_seconds": definition["start_deadline_seconds"],
+        "within_start_deadline": 0 <= delay_seconds <= definition["start_deadline_seconds"],
+        "new_risk_permitted": False,
+        "capital_effect": "none",
+    }
+    target, record_hash = write_automation_record(target, record)
+    timely = record["within_start_deadline"]
+    return output(
+        "automation-run",
+        status="ok" if timely else "rejected",
+        data={
+            "phase": "start",
+            "record_id": record_id,
+            "schedule_id": args.schedule_id,
+            "within_start_deadline": timely,
+            "artifact": str(target),
+            "sha256": record_hash,
+            "capital_effect": "none",
+        },
+        evidence=[{"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}],
+    ), 0 if timely else 5
+
+
+def validate_start_reference(
+    value: str,
+    *,
+    contract_hash: str,
+    cycle: str,
+    schedule_id: str,
+) -> tuple[dict, Path, str]:
+    record, path, record_hash = load_automation_record(value, "Automation 啟動紀錄")
+    if (
+        record.get("phase") != "start"
+        or record.get("cycle") != cycle
+        or record.get("schedule_id") != schedule_id
+        or (record.get("contract") or {}).get("sha256") != contract_hash
+    ):
+        raise CliError(4, "automation_start_reference_invalid", "Automation 啟動紀錄與本次契約不一致")
+    return record, path, record_hash
+
+
+def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
+    contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    definition = schedules.get(args.schedule_id)
+    if definition is None:
+        raise CliError(2, "automation_schedule_unknown", "Automation 排程 ID 不在驗證契約中")
+    cycle = parse_cycle(args.cycle)
+    start, start_path, start_hash = validate_start_reference(
+        args.start_record,
+        contract_hash=contract_hash,
+        cycle=cycle,
+        schedule_id=args.schedule_id,
+    )
+    dependency_references = []
+    dependency_ids = set()
+    for value in args.dependency_record or []:
+        record, path, record_hash = load_automation_record(value, "Automation 前置終態紀錄")
+        if record.get("phase") != "terminal" or record.get("cycle") != cycle:
+            raise CliError(4, "automation_dependency_invalid", "Automation 前置紀錄必須是同一週期的終態")
+        dependency_ids.add(record.get("schedule_id"))
+        dependency_references.append(record_reference(record, path, record_hash))
+    required_prerequisites = set(definition.get("new_risk_prerequisites", []))
+    missing_prerequisites = sorted(required_prerequisites - dependency_ids)
+    successful_prerequisites = all(
+        reference["record_id"]
+        and load_automation_record(reference["path"], "Automation 前置終態紀錄")[0].get("outcome") == "completed"
+        for reference in dependency_references
+        if load_automation_record(reference["path"], "Automation 前置終態紀錄")[0].get("schedule_id")
+        in required_prerequisites
+    )
+    control_plane = args.control_plane_status
+    new_risk_requested = args.new_risk is True
+    checks = [
+        {
+            "rule": "start_within_deadline",
+            "passed": start.get("within_start_deadline") is True,
+            "actual": start.get("start_delay_seconds"),
+            "limit": definition["start_deadline_seconds"],
+        },
+        {
+            "rule": "required_predecessors_completed",
+            "passed": not new_risk_requested or (not missing_prerequisites and successful_prerequisites),
+            "actual": {"missing": missing_prerequisites, "successful": successful_prerequisites},
+            "limit": "全部存在且 outcome=completed",
+        },
+        {
+            "rule": "control_plane_verified_active_for_new_risk",
+            "passed": not new_risk_requested
+            or control_plane in ("verified_active", "activation_pending"),
+            "actual": control_plane,
+            "limit": "verified_active 或 activation_pending（終態前必須驗證ACTIVE）",
+        },
+    ]
+    permitted = all(item["passed"] for item in checks)
+    scheduled_at = parse_aware_timestamp(str(start.get("scheduled_at", "")), "啟動紀錄預定時間")
+    target = automation_record_path(cycle, args.schedule_id, scheduled_at, "gate")
+    record_id = "automation-gate-" + hashlib.sha256(
+        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{new_risk_requested}|{control_plane}".encode()
+    ).hexdigest()[:20]
+    record = {
+        "automation_run_ledger_schema_version": 1,
+        "record_id": record_id,
+        "phase": "gate",
+        "cycle": cycle,
+        "schedule_id": args.schedule_id,
+        "automation_id": definition["automation_id"],
+        "session": definition["session"],
+        "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "observed_at": current_report_time().isoformat(),
+        "new_risk_requested": new_risk_requested,
+        "new_risk_permitted": permitted,
+        "control_plane_status": control_plane,
+        "checks": checks,
+        "start_record": record_reference(start, start_path, start_hash),
+        "dependency_records": dependency_references,
+        "capital_effect": "none",
+    }
+    target, record_hash = write_automation_record(target, record)
+    return output(
+        "automation-gate",
+        status="ok" if permitted else "rejected",
+        data={"record_id": record_id, "schedule_id": args.schedule_id, "new_risk_permitted": permitted, "artifact": str(target), "sha256": record_hash, "checks": checks, "capital_effect": "none"},
+        evidence=[{"type": "automation_start_record", "path": str(start_path), "sha256": start_hash}],
+    ), 0 if permitted else 5
+
+
+def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
+    contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    definition = schedules.get(args.schedule_id)
+    if definition is None:
+        raise CliError(2, "automation_schedule_unknown", "Automation 排程 ID 不在驗證契約中")
+    if not all(
+        isinstance(value, str) and value
+        for value in (args.start_record, args.outcome, args.run_artifact)
+    ):
+        raise CliError(
+            2,
+            "automation_terminal_input_missing",
+            "terminal 階段必須提供 start-record、outcome 與 run-artifact",
+        )
+    cycle = parse_cycle(args.cycle)
+    start, start_path, start_hash = validate_start_reference(args.start_record, contract_hash=contract_hash, cycle=cycle, schedule_id=args.schedule_id)
+    if args.outcome not in definition["allowed_outcomes"]:
+        raise CliError(2, "automation_outcome_invalid", "終態不在此排程契約允許清單")
+    run_artifact = repository_path(args.run_artifact, "Automation Run Artifact")
+    gate_reference = None
+    gate_permitted = not args.new_risk_attempted
+    if args.new_risk_attempted:
+        if not args.gate_record:
+            raise CliError(5, "automation_gate_required", "建立新風險前必須先通過 Automation Gate")
+        gate, gate_path, gate_hash = load_automation_record(args.gate_record, "Automation Gate 紀錄")
+        gate_permitted = (
+            gate.get("phase") == "gate"
+            and gate.get("cycle") == cycle
+            and gate.get("schedule_id") == args.schedule_id
+            and (gate.get("contract") or {}).get("sha256") == contract_hash
+            and gate.get("new_risk_requested") is True
+            and gate.get("new_risk_permitted") is True
+        )
+        gate_reference = record_reference(gate, gate_path, gate_hash)
+    observed_at = current_report_time()
+    scheduled_at = parse_aware_timestamp(str(start.get("scheduled_at", "")), "啟動紀錄預定時間")
+    terminal_delay_seconds = (observed_at - scheduled_at).total_seconds()
+    timely = 0 <= terminal_delay_seconds <= definition["terminal_deadline_seconds"]
+    control_plane = getattr(args, "control_plane_status", "not_applicable")
+    control_plane_complete = (
+        not args.new_risk_attempted or control_plane == "verified_active"
+    )
+    complete = (
+        timely
+        and start.get("within_start_deadline") is True
+        and gate_permitted
+        and control_plane_complete
+    )
+    target = automation_record_path(cycle, args.schedule_id, scheduled_at, "terminal")
+    record_id = "automation-terminal-" + hashlib.sha256(
+        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{args.outcome}|{digest(run_artifact)}".encode()
+    ).hexdigest()[:20]
+    record = {
+        "automation_run_ledger_schema_version": 1,
+        "record_id": record_id,
+        "phase": "terminal",
+        "cycle": cycle,
+        "schedule_id": args.schedule_id,
+        "automation_id": definition["automation_id"],
+        "session": definition["session"],
+        "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "outcome": args.outcome,
+        "observed_at": observed_at.isoformat(),
+        "terminal_delay_seconds": terminal_delay_seconds,
+        "terminal_deadline_seconds": definition["terminal_deadline_seconds"],
+        "within_terminal_deadline": timely,
+        "new_risk_attempted": args.new_risk_attempted is True,
+        "new_risk_permitted": gate_permitted,
+        "control_plane_status": control_plane,
+        "control_plane_verified_after_new_risk": control_plane_complete,
+        "start_record": record_reference(start, start_path, start_hash),
+        "gate_record": gate_reference,
+        "run_artifact": {"path": relative_repository_path(run_artifact), "sha256": digest(run_artifact)},
+        "complete": complete,
+        "capital_effect": "none",
+    }
+    target, record_hash = write_automation_record(target, record)
+    return output(
+        "automation-run",
+        status="ok" if complete else "rejected",
+        data={"phase": "terminal", "record_id": record_id, "schedule_id": args.schedule_id, "complete": complete, "artifact": str(target), "sha256": record_hash, "capital_effect": "none"},
+        evidence=[{"type": "automation_start_record", "path": str(start_path), "sha256": start_hash}, {"type": "automation_run_artifact", "path": str(run_artifact), "sha256": digest(run_artifact)}],
+    ), 0 if complete else 5
+
+
+def command_automation_run(args: argparse.Namespace) -> tuple[dict, int]:
+    if args.phase == "start":
+        return automation_start_record(args)
+    if args.phase == "terminal":
+        return automation_terminal_record(args)
+    raise CliError(2, "automation_phase_invalid", "phase 必須是 start 或 terminal")
+
+
+def command_automation_gate(args: argparse.Namespace) -> tuple[dict, int]:
+    return automation_gate_record(args)
+
+
+def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
+    contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    cycle = parse_cycle(args.cycle)
+    required_ids = list(dict.fromkeys(args.required or []))
+    if not required_ids:
+        raise CliError(2, "automation_required_missing", "至少要指定一個 required 排程 ID")
+    if any(schedule_id not in schedules for schedule_id in required_ids):
+        raise CliError(2, "automation_schedule_unknown", "required 含有契約外的排程 ID")
+    checks = []
+    evidence = [{"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}]
+    for schedule_id in required_ids:
+        ledger_dir = AUTOMATION_RUN_LEDGER_ROOT / cycle / schedule_id
+        records = []
+        for path in sorted(ledger_dir.glob("*.json")) if ledger_dir.is_dir() else []:
+            try:
+                record, _, record_hash = load_automation_record(str(path), "Automation Run Ledger")
+            except CliError:
+                continue
+            if record.get("cycle") == cycle and record.get("schedule_id") == schedule_id:
+                records.append((record, path, record_hash))
+        starts = [item for item in records if item[0].get("phase") == "start"]
+        terminals = [item for item in records if item[0].get("phase") == "terminal"]
+        start_valid = len(starts) == 1 and starts[0][0].get("within_start_deadline") is True
+        terminal_valid = len(terminals) == 1 and terminals[0][0].get("complete") is True
+        artifact_valid = False
+        if len(terminals) == 1:
+            artifact = terminals[0][0].get("run_artifact") or {}
+            try:
+                artifact_path = repository_path(str(artifact.get("path", "")), "Automation Run Artifact")
+                artifact_valid = artifact.get("sha256") == digest(artifact_path)
+            except CliError:
+                artifact_valid = False
+        checks.extend(
+            [
+                {"schedule_id": schedule_id, "rule": "exactly_one_timed_start", "passed": start_valid, "actual": len(starts)},
+                {"schedule_id": schedule_id, "rule": "exactly_one_complete_terminal", "passed": terminal_valid, "actual": len(terminals)},
+                {"schedule_id": schedule_id, "rule": "terminal_run_artifact_hash", "passed": artifact_valid, "actual": artifact_valid},
+            ]
+        )
+        for record, path, record_hash in records:
+            evidence.append({"type": "automation_run_ledger", "path": str(path), "sha256": record_hash})
+    passed = all(item["passed"] for item in checks)
+    identity = hashlib.sha256(
+        json.dumps({"contract": contract_hash, "cycle": cycle, "label": args.label, "required": required_ids, "evidence": [(item["path"], item["sha256"]) for item in evidence]}, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()[:20]
+    target = AUTOMATION_READINESS_ROOT / cycle / f"automation-readiness-{identity}.json"
+    artifact = {
+        "automation_readiness_schema_version": 1,
+        "readiness_id": f"automation-readiness-{identity}",
+        "created_at": current_report_time().isoformat(),
+        "cycle": cycle,
+        "label": args.label,
+        "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "required_schedules": required_ids,
+        "decision": "operational_ready" if passed else "operational_not_ready",
+        "new_risk_permitted": False,
+        "checks": checks,
+        "evidence": evidence,
+        "capital_effect": "none",
+    }
+    immutable_write(target, json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return output(
+        "automation-readiness",
+        status="ok" if passed else "rejected",
+        data={"readiness_id": artifact["readiness_id"], "cycle": cycle, "decision": artifact["decision"], "new_risk_permitted": False, "artifact": str(target), "sha256": digest(target), "checks": checks},
+        evidence=evidence,
+    ), 0 if passed else 5
+
+
+def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
+    contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    required_ids = list(dict.fromkeys(args.required or []))
+    if not required_ids or any(schedule_id not in schedules for schedule_id in required_ids):
+        raise CliError(2, "automation_canary_required_invalid", "Canary 必須指定契約內至少一個 required 排程 ID")
+    records: dict[str, tuple[dict, Path, str]] = {}
+    for path in (
+        sorted(AUTOMATION_READINESS_ROOT.rglob("*.json"))
+        if AUTOMATION_READINESS_ROOT.is_dir()
+        else []
+    ):
+        try:
+            readiness = load_json(path, "Automation Readiness")
+            if (
+                readiness.get("automation_readiness_schema_version") != 1
+                or readiness.get("label") != args.label
+                or (readiness.get("contract") or {}).get("sha256") != contract_hash
+                or readiness.get("required_schedules") != required_ids
+                or not isinstance(readiness.get("cycle"), str)
+            ):
+                continue
+            evidence = readiness.get("evidence")
+            if not isinstance(evidence, list) or not evidence:
+                continue
+            valid_evidence = True
+            for item in evidence:
+                if not isinstance(item, dict):
+                    valid_evidence = False
+                    break
+                source = repository_path(str(item.get("path", "")), "Automation Canary Evidence")
+                if item.get("sha256") != digest(source):
+                    valid_evidence = False
+                    break
+            if valid_evidence:
+                cycle = parse_cycle(readiness["cycle"])
+                records[cycle] = (readiness, path, digest(path))
+        except (CliError, OSError, TypeError, ValueError):
+            continue
+    ordered_cycles = sorted(records)
+    trailing_ready_cycles: list[str] = []
+    for cycle in reversed(ordered_cycles):
+        if records[cycle][0].get("decision") != "operational_ready":
+            break
+        trailing_ready_cycles.append(cycle)
+    trailing_ready_cycles.reverse()
+    acceptance = contract.get("canary_acceptance") if isinstance(contract.get("canary_acceptance"), dict) else {}
+    minimum = acceptance.get("minimum_complete_market_cycles")
+    if not isinstance(minimum, int) or isinstance(minimum, bool) or minimum <= 0:
+        raise CliError(4, "automation_contract_invalid", "Canary 最低完整週期設定無效")
+    passed = len(trailing_ready_cycles) >= minimum
+    evidence = [
+        {"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}
+    ] + [
+        {"type": "automation_readiness", "path": str(records[cycle][1]), "sha256": records[cycle][2]}
+        for cycle in ordered_cycles
+    ]
+    identity = hashlib.sha256(
+        json.dumps({"contract": contract_hash, "label": args.label, "required": required_ids, "cycles": [(cycle, records[cycle][2]) for cycle in ordered_cycles]}, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()[:20]
+    target = AUTOMATION_CANARY_ROOT / args.label / f"automation-canary-{identity}.json"
+    artifact = {
+        "automation_canary_schema_version": 1,
+        "canary_id": f"automation-canary-{identity}",
+        "created_at": current_report_time().isoformat(),
+        "label": args.label,
+        "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "required_schedules": required_ids,
+        "minimum_complete_market_cycles": minimum,
+        "trailing_operational_ready_cycles": trailing_ready_cycles,
+        "decision": "canary_passed" if passed else "canary_pending",
+        "new_risk_permitted": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "evidence": evidence,
+    }
+    immutable_write(target, json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return output(
+        "automation-canary",
+        status="ok" if passed else "pending",
+        data={"canary_id": artifact["canary_id"], "decision": artifact["decision"], "trailing_complete_cycles": len(trailing_ready_cycles), "minimum_complete_market_cycles": minimum, "new_risk_permitted": False, "paper_expansion_permitted": False, "artifact": str(target), "sha256": digest(target)},
+        evidence=evidence,
+    ), 0 if passed else 5
 
 
 def load_json(path: Path, label: str) -> dict:
@@ -1477,6 +2087,190 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
             )
 
 
+def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
+    """Audit the immutable scheduler proof without inferring whether a slot was due."""
+    contract_paths = (
+        sorted(AUTOMATION_CONTRACT_ROOT.glob("*.yaml"))
+        if AUTOMATION_CONTRACT_ROOT.is_dir()
+        else []
+    )
+    contract_hashes: set[str] = set()
+    for path in contract_paths:
+        try:
+            _, _, contract_hash, _ = load_automation_contract(str(path))
+            contract_hashes.add(contract_hash)
+            passed = True
+            message = None
+        except CliError as exc:
+            passed = False
+            message = exc.message
+        checks.append(
+            {
+                "rule": "automation_validation_contract_integrity",
+                "path": str(path),
+                "passed": passed,
+                "blocking": True,
+                "message": message,
+            }
+        )
+    for path in (
+        sorted(AUTOMATION_RUN_LEDGER_ROOT.rglob("*.json"))
+        if AUTOMATION_RUN_LEDGER_ROOT.is_dir()
+        else []
+    ):
+        try:
+            record, _, _ = load_automation_record(str(path), "Automation Run Ledger")
+            contract = record.get("contract") if isinstance(record.get("contract"), dict) else {}
+            contract_path = repository_path(str(contract.get("path", "")), "Automation 驗證契約")
+            contract_valid = (
+                contract.get("sha256") == digest(contract_path)
+                and str(contract.get("sha256")) in contract_hashes
+            )
+            valid = contract_valid and record.get("phase") in {"start", "gate", "terminal"}
+            if record.get("phase") == "terminal":
+                run = record.get("run_artifact") if isinstance(record.get("run_artifact"), dict) else {}
+                run_path = repository_path(str(run.get("path", "")), "Automation Run Artifact")
+                valid = valid and run.get("sha256") == digest(run_path)
+            checks.append(
+                {
+                    "rule": "automation_run_ledger_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Automation Ledger的契約或Run Artifact雜湊無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "automation_run_ledger_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+    for path in (
+        sorted(AUTOMATION_READINESS_ROOT.rglob("*.json"))
+        if AUTOMATION_READINESS_ROOT.is_dir()
+        else []
+    ):
+        try:
+            readiness = load_json(path, "Automation Readiness")
+            evidence_items = readiness.get("evidence")
+            valid = (
+                readiness.get("automation_readiness_schema_version") == 1
+                and readiness.get("new_risk_permitted") is False
+                and readiness.get("decision") in {"operational_ready", "operational_not_ready"}
+                and isinstance(evidence_items, list)
+                and bool(evidence_items)
+            )
+            if valid:
+                for item in evidence_items:
+                    if not isinstance(item, dict):
+                        valid = False
+                        break
+                    source = repository_path(str(item.get("path", "")), "Automation Readiness Evidence")
+                    if item.get("sha256") != digest(source):
+                        valid = False
+                        break
+            checks.append(
+                {
+                    "rule": "automation_readiness_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Automation Readiness證據或權限標記無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "automation_readiness_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+    audit_automation_canaries(checks, contract_hashes)
+
+
+def audit_automation_canaries(
+    checks: list[dict[str, Any]], contract_hashes: set[str]
+) -> None:
+    """Audit Canary artifacts against their exact active validation contract."""
+    for path in (
+        sorted(AUTOMATION_CANARY_ROOT.rglob("*.json"))
+        if AUTOMATION_CANARY_ROOT.is_dir()
+        else []
+    ):
+        try:
+            canary = load_json(path, "Automation Canary")
+            contract = canary.get("contract") if isinstance(canary.get("contract"), dict) else {}
+            contract_path = repository_path(
+                str(contract.get("path", "")), "Automation 驗證契約"
+            )
+            _, loaded_contract, loaded_hash, _ = load_automation_contract(
+                str(contract_path)
+            )
+            minimum = (loaded_contract.get("canary_acceptance") or {}).get(
+                "minimum_complete_market_cycles"
+            )
+            trailing = canary.get("trailing_operational_ready_cycles")
+            evidence_items = canary.get("evidence")
+            valid = (
+                canary.get("automation_canary_schema_version") == 1
+                and contract.get("sha256") == loaded_hash
+                and loaded_hash in contract_hashes
+                and isinstance(minimum, int)
+                and not isinstance(minimum, bool)
+                and minimum > 0
+                and isinstance(trailing, list)
+                and isinstance(evidence_items, list)
+                and bool(evidence_items)
+                and canary.get("new_risk_permitted") is False
+                and canary.get("paper_expansion_permitted") is False
+                and canary.get("live_effect") == "none"
+                and canary.get("decision") in {"canary_pending", "canary_passed"}
+                and (
+                    (canary.get("decision") == "canary_passed" and len(trailing) >= minimum)
+                    or (canary.get("decision") == "canary_pending" and len(trailing) < minimum)
+                )
+            )
+            if valid:
+                for item in evidence_items:
+                    if not isinstance(item, dict):
+                        valid = False
+                        break
+                    source = repository_path(
+                        str(item.get("path", "")), "Automation Canary Evidence"
+                    )
+                    if item.get("sha256") != digest(source):
+                        valid = False
+                        break
+            checks.append(
+                {
+                    "rule": "automation_canary_integrity",
+                    "path": str(path),
+                    "passed": valid,
+                    "blocking": True,
+                    "message": None if valid else "Automation Canary 證據、週期數或權限標記無效",
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "automation_canary_integrity",
+                    "path": str(path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
+
+
 def command_audit(args: argparse.Namespace):
     cycle = parse_cycle(args.cycle)
     checks: list[dict[str, Any]] = []
@@ -1508,6 +2302,7 @@ def command_audit(args: argparse.Namespace):
     audit_active_task_selection(checks)
     audit_notification_receipts(checks)
     audit_ai_cost_reports(checks)
+    audit_automation_validation(checks)
     env_files = [
         path
         for path in ROOT.rglob(".env*")
@@ -1996,6 +2791,10 @@ def command_health(_: argparse.Namespace):
                 "risk-stress",
                 "alert",
                 "alert-receipt",
+                "automation-run",
+                "automation-gate",
+                "automation-readiness",
+                "automation-canary",
             ],
         },
     ), 0
@@ -3321,6 +4120,47 @@ def parser():
     alert_receipt.add_argument("--thread-id")
     alert_receipt.add_argument("--accepted-at", required=True)
     alert_receipt.set_defaults(handler=command_alert_receipt, label="alert-receipt")
+    automation_run = commands.add_parser("automation-run")
+    automation_run.add_argument("--contract", required=True)
+    automation_run.add_argument("--cycle", required=True)
+    automation_run.add_argument("--schedule-id", required=True)
+    automation_run.add_argument("--scheduled-at", required=True)
+    automation_run.add_argument("--phase", required=True, choices=("start", "terminal"))
+    automation_run.add_argument("--start-record")
+    automation_run.add_argument("--outcome")
+    automation_run.add_argument("--run-artifact")
+    automation_run.add_argument("--gate-record")
+    automation_run.add_argument(
+        "--control-plane-status",
+        choices=("verified_active", "verified_paused", "activation_pending", "unknown", "not_applicable"),
+        default="not_applicable",
+    )
+    automation_run.add_argument("--new-risk-attempted", action="store_true")
+    automation_run.set_defaults(handler=command_automation_run, label="automation-run")
+    automation_gate = commands.add_parser("automation-gate")
+    automation_gate.add_argument("--contract", required=True)
+    automation_gate.add_argument("--cycle", required=True)
+    automation_gate.add_argument("--schedule-id", required=True)
+    automation_gate.add_argument("--start-record", required=True)
+    automation_gate.add_argument(
+        "--control-plane-status",
+        required=True,
+        choices=("verified_active", "verified_paused", "activation_pending", "unknown", "not_applicable"),
+    )
+    automation_gate.add_argument("--dependency-record", action="append", default=[])
+    automation_gate.add_argument("--new-risk", action="store_true")
+    automation_gate.set_defaults(handler=command_automation_gate, label="automation-gate")
+    automation_readiness = commands.add_parser("automation-readiness")
+    automation_readiness.add_argument("--contract", required=True)
+    automation_readiness.add_argument("--cycle", required=True)
+    automation_readiness.add_argument("--label", required=True)
+    automation_readiness.add_argument("--required", action="append", default=[])
+    automation_readiness.set_defaults(handler=command_automation_readiness, label="automation-readiness")
+    automation_canary = commands.add_parser("automation-canary")
+    automation_canary.add_argument("--contract", required=True)
+    automation_canary.add_argument("--label", required=True)
+    automation_canary.add_argument("--required", action="append", default=[])
+    automation_canary.set_defaults(handler=command_automation_canary, label="automation-canary")
     return root
 
 

@@ -1,0 +1,131 @@
+automation_validation_contract_schema_version: 1
+contract_id: tmf-experimental-paper-automation-validation
+version: 1.0.0
+created_at: 2026-07-29T10:15:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+timezone: Asia/Taipei
+purpose: 以不可變Run Ledger驗證TMF Experimental Paper日盤與夜盤Automation的實際時效、交接與fail-closed狀態；不授予交易權限
+principles:
+  - Automation為ACTIVE不等於已在預定時間執行
+  - 新風險前必須通過同週期前置交接與控制面驗證
+  - 時效、前置或控制面不明時只能停止新風險
+  - 零曝險監控可暫停，但必須由狀態閘門留下可驗證原因
+  - 夜盤05:00前歸零是硬安全時限；超時紀錄必須使Canary失敗
+schedules:
+  - schedule_id: day-pre-market
+    automation_id: ai-quant-lab
+    registry_key: tmf_experimental_paper_pre_market
+    registry_schedule_fragment: '08:15'
+    session: day
+    scheduled_time: '08:15'
+    cycle_day_offset: 0
+    start_deadline_seconds: 600
+    terminal_deadline_seconds: 1800
+    allowed_outcomes: [completed, stopped_risk_rejected, blocked_missing_dependency, failed_closed]
+    new_risk_prerequisites: []
+  - schedule_id: day-open-state-gate
+    automation_id: ai-quant-lab-tmf-experimental-paper-2
+    registry_key: tmf_experimental_paper_intraday_state_gate
+    registry_schedule_fragment: '08:45'
+    session: day
+    scheduled_time: '08:45'
+    cycle_day_offset: 0
+    start_deadline_seconds: 300
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [completed, skipped_no_exposure, failed_closed, control_plane_unknown]
+    new_risk_prerequisites: []
+  - schedule_id: day-close-state-gate
+    automation_id: ai-quant-lab-tmf-experimental-paper-2
+    registry_key: tmf_experimental_paper_intraday_state_gate
+    registry_schedule_fragment: '13:45'
+    session: day
+    scheduled_time: '13:45'
+    cycle_day_offset: 0
+    start_deadline_seconds: 300
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [completed, skipped_no_exposure, failed_closed, control_plane_unknown]
+    new_risk_prerequisites: []
+  - schedule_id: day-exposure-monitor
+    automation_id: ai-quant-lab-tmf-experimental-paper
+    registry_key: tmf_experimental_paper_intraday_exposure_monitor
+    registry_schedule_fragment: 'BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55'
+    session: day
+    scheduled_time: null
+    start_deadline_seconds: 120
+    terminal_deadline_seconds: 300
+    allowed_outcomes: [completed, skipped_no_exposure, failed_closed]
+    new_risk_prerequisites: []
+  - schedule_id: day-post-market
+    automation_id: tmf-carry
+    registry_key: tmf_experimental_paper_post_market
+    registry_schedule_fragment: '18:45'
+    session: day
+    scheduled_time: '18:45'
+    cycle_day_offset: 0
+    start_deadline_seconds: 900
+    terminal_deadline_seconds: 7200
+    allowed_outcomes: [completed, completed_with_major_anomaly, failed_closed]
+    new_risk_prerequisites: []
+  - schedule_id: night-pre-session
+    automation_id: ai-quant-lab-tmf-experimental-paper-4
+    registry_key: tmf_night_experimental_paper_pre_session
+    registry_schedule_fragment: '14:15'
+    session: night
+    scheduled_time: '14:15'
+    cycle_day_offset: 0
+    start_deadline_seconds: 600
+    terminal_deadline_seconds: 2700
+    allowed_outcomes: [completed, failed_closed, blocked_missing_dependency]
+    new_risk_prerequisites: []
+  - schedule_id: night-entry-state-gate
+    automation_id: ai-quant-lab-tmf-experimental-paper-5
+    registry_key: tmf_night_experimental_paper_entry_state_gate
+    registry_schedule_fragment: '15:00'
+    session: night
+    scheduled_time: '15:00'
+    cycle_day_offset: 0
+    start_deadline_seconds: 300
+    terminal_deadline_seconds: 1800
+    allowed_outcomes: [completed, skipped_no_exposure, stopped_risk_rejected, blocked_missing_dependency, failed_closed]
+    new_risk_prerequisites: [night-pre-session]
+  - schedule_id: night-exposure-monitor
+    automation_id: ai-quant-lab-tmf-experimental-paper-3
+    registry_key: tmf_night_experimental_paper_exposure_monitor
+    registry_schedule_fragment: '15:00至次日04:55'
+    session: night
+    scheduled_time: null
+    start_deadline_seconds: 120
+    terminal_deadline_seconds: 300
+    allowed_outcomes: [completed, skipped_no_exposure, failed_closed]
+    new_risk_prerequisites: []
+  - schedule_id: night-force-flat
+    automation_id: ai-quant-lab-tmf-experimental-paper-6
+    registry_key: tmf_night_experimental_paper_force_flat
+    registry_schedule_fragment: '04:55'
+    session: night
+    scheduled_time: '04:55'
+    cycle_day_offset: 1
+    start_deadline_seconds: 120
+    terminal_deadline_seconds: 300
+    allowed_outcomes: [completed, skipped_no_exposure, completed_with_major_anomaly, failed_closed]
+    new_risk_prerequisites: []
+  - schedule_id: night-post-session
+    automation_id: ai-quant-lab-tmf-experimental-paper-7
+    registry_key: tmf_night_experimental_paper_close_and_review
+    registry_schedule_fragment: '05:10'
+    session: night
+    scheduled_time: '05:10'
+    cycle_day_offset: 1
+    start_deadline_seconds: 300
+    terminal_deadline_seconds: 7200
+    allowed_outcomes: [completed, completed_with_major_anomaly, failed_closed]
+    new_risk_prerequisites: [night-force-flat]
+canary_acceptance:
+  minimum_complete_market_cycles: 3
+  required_readiness_decision: operational_ready
+  maximum_late_start_records: 0
+  maximum_missing_terminal_records: 0
+  hard_safety_schedules: [night-force-flat]
+  live_effect: none
+  paper_expansion_effect: none

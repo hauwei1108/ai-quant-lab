@@ -122,6 +122,7 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - 規則來自版本化 `rules/paper-broker-policy.yaml`；策略升級至 Paper 前必須由人類確認 Context 的初始權益與風險限額。
 - `paper-settle` 只接受與委託商品一致、由 Market CLI 保存的完整 TX／TMF 日盤 `summary` JSON，並把行情 SHA-256 寫入不可變 Execution Event Chain。
 - 盤中循環時，`paper-settle`也接受同一明確契約、`fresh=true`且在Context秒數上限內的`market quote`。限價尚未觸及時維持`submitted`且不新增Event；觸及後才以委託限價建立本地Paper Fill。即時Quote不允許推定MKT開盤成交。
+- `paper-monitor-stops`會先從不可變Event Chain確認是否有開放Paper部位。零開放部位時直接回傳已驗證零曝險，不讀取或驗證報價；因此過期Quote不得單獨構成零曝險的重大異常。有開放部位時仍強制要求同契約、時效合格的Market Evidence。
 - ROD 限價單只有買單日低價觸及限價、或賣單日高價觸及限價時成交；成交價固定為委託限價，不給予有利開盤改善。未觸及則在該完整日盤後 `expired`。
 - 市價單以日盤開盤價加上固定不利滑價；IOC／FOK 與部分成交因缺少盤中逐筆證據而 fail-closed。
 - `paper-monitor-stops` 只執行 Risk Authorization 已綁定於開倉的 `protective_stop_price`；多單以日低、空單以日高判斷觸及，跳空採開盤與停損價中較不利者。日線同時觸及進場與停損時保守視為先進場再停損。

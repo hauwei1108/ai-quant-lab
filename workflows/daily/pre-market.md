@@ -6,7 +6,9 @@
 
 ## 步驟
 
-1. 總控建立 `workspace/runs/` 執行紀錄並驗證本次 Context 完整。
+1. 總控依`workflows/governance/automation-validation.md`建立`day-pre-market`的
+   `report automation-run --phase start` Ledger，並建立 `workspace/runs/` 執行紀錄
+   及驗證本次 Context 完整。啟動逾時時仍保存Run，但本輪只允許cash／fail-closed。
 2. Execution Agent 執行 `broker capabilities`，確認本次模式是否可用。
 3. Memory Agent 依決策前時間執行 `memory index` 與任務相關 `memory recall`，將可驗證歷史、矛盾與未知事項交給 Market、Strategy及Portfolio Agent；Recall不得取代當日資料、活動Rules或任何Tool Gate。
 4. Market Agent 使用 `assess-market`；必要時呼叫 `market data sync`。
@@ -16,14 +18,19 @@
 7. Portfolio Agent 使用 `manage-portfolio`，只使用合格 Signal 提出「持有現金」或明確委託，再以 `portfolio record` 封存。
    - Experimental Paper 開倉必須使用活動 Context 指定的委託類型。若為 LMT，價格是最大／最小可接受成交邊界；未觸及即不成交。
    - cash與orders都屬決定，必須引用已完成且未處理項目為零的Decision Impact Scan。
-8. 對 Portfolio CLI 產生的每筆 Proposal 執行 `risk evaluate`，保存 Risk Decision。
-9. Execution Agent 使用 `execute-orders`，只接受通過風控、符合模式且具備批准的提案。
-10. 依不可變Paper Execution Request、Event Chain與最新Snapshot控制盤中曝險監控Automation：
+8. 若Portfolio Agent擬建立新風險，必須先執行`report automation-gate --new-risk`。
+   時效、控制面或任何前置不通過時，將決策改為cash，不得產生Risk Authorization。
+9. 對 Portfolio CLI 產生的每筆 Proposal 執行 `risk evaluate`，保存 Risk Decision。
+10. Execution Agent 使用 `execute-orders`，只接受通過風控、符合模式且具備批准的提案。
+11. 依不可變Paper Execution Request、Event Chain與最新Snapshot控制盤中曝險監控Automation：
     - 存在submitted委託或開放Paper部位時，優先透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`；Handler不可用時，依`rules/automation-change-control.md`受控更新既有Automation狀態並重讀驗證。
     - `flat`、零submitted委託且零開放部位時，將該Automation維持或設為`PAUSED`。
     - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常Outbox。
-11. 使用 `report daily` 產生盤前摘要與待批准事項。
-12. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context的Gmail Connector與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
+12. Run、Handoff、Decision、Audit及監控狀態封存後，使用`report automation-run --phase terminal`
+    建立終態Ledger。若本輪建立新風險，終態前控制面必須已驗證為`verified_active`；
+    否則Ledger與本輪狀態皆為fail-closed。
+13. 使用 `report daily` 產生盤前摘要與待批准事項。
+14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context的Gmail Connector與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
 
 ## 當前限制
 

@@ -566,6 +566,24 @@ class BrokerCliTest(unittest.TestCase):
                 )
         self.assertEqual(error.exception.error_code, "paper_realtime_quote_invalid")
 
+    def test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions(self) -> None:
+        """零曝險強制歸零不應因無關報價過期而升級成重大異常。"""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            context = write_context(temp_dir, mode="paper")
+            stale_quote = write_realtime_quote_evidence(temp_dir, fresh=False)
+            payload, exit_code = broker_cli.command_paper_monitor_stops(
+                SimpleNamespace(
+                    context=str(context),
+                    market_evidence=str(stale_quote),
+                    dry_run=False,
+                )
+            )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["inspected_open_positions"], 0)
+        self.assertFalse(payload["data"]["market_evidence_required"])
+        self.assertEqual(payload["data"]["reason"], "verified_zero_open_paper_positions")
+        self.assertFalse(payload["data"]["production_accessed"])
+
     def test_paper_day_context_rejects_night_realtime_quote(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             context = write_context(temp_dir, mode="paper")

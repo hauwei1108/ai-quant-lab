@@ -17,14 +17,19 @@
 
 ## 步驟
 
-1. 驗證Context、Protocol、Engine Fingerprint、Investment Mandate、Risk、Paper Broker、Model Routing、AI Cost、Strategy Library、State、Config及Qualification的SHA-256。
+1. 依`workflows/governance/automation-validation.md`以本夜盤起始交易日建立
+   `night-pre-session`啟動Ledger，再驗證Context、Protocol、Engine Fingerprint、
+   Investment Mandate、Risk、Paper Broker、Model Routing、AI Cost、Strategy Library、
+   State、Config及Qualification的SHA-256。逾時時本輪只能cash。
 2. 以`memory index`與具14:15以前截止時間的`memory recall`提供歷史異常；Memory不得改變當日規則。
 3. 以Market CLI同步並驗證同交易日完整日盤，建立`Bull／Bear／Sideway × High／Normal／Low` Regime。日盤未完整或Regime不確定即現金。
 4. 只對`tmf-day-price-shock-night-reversal 0.1.0`執行`strategy evaluate --purpose paper`；Signal必須聲明同交易日夜盤15:00至05:00、同一明確契約、未讀取未來價格，且`target_position_after_night_close`、`target_position_during_closed_interval`、`target_position_during_next_day_session`及`target_position_after_next_day_close`皆為零。
 5. Portfolio Agent依Signal與Regime決定現金或最多一口TMF計畫。不得因歷史空方弱勢臨時刪除空方規則，也不得事後挑參數。
 6. 若Signal為現金，封存Portfolio cash決策與Impact Scan，夜盤連續曝險Monitor維持暫停；仍保留15:00與04:55固定狀態閘門。
 7. 若Signal非現金，只封存待15:00重新定價的Portfolio意圖；不在夜盤開始前建立Risk Authorization或假設成交。
-8. 產生盤前Run、Handoff、Report與AI Cost Observation。正常結果不寄Email；異常依Report Outbox與Gmail回執流程處理。
+8. 產生盤前Run、Handoff、Report與AI Cost Observation，並使用該Run建立
+   `night-pre-session` terminal Ledger。正常結果不寄Email；異常依Report Outbox與
+   Gmail回執流程處理。
 
 ## Fail-closed
 

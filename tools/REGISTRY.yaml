@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-07-28
+updated_at: 2026-07-29
 tools:
   market:
     contract: tools/market/CLI.md
@@ -341,6 +341,9 @@ tools:
       context_risk_and_contract_limits: enforced
       risk_proposals_created: 0
       research_rehearsal_supported: true
+    cross_tool_paper_e2e:
+      portfolio_to_risk_to_authorization_to_local_paper_to_eod_flat: verified_2026-07-29
+      unproven_intraday_holding_period: risk_rejected_before_authorization
     platform_tests: 8_passed_2026-07-25
   risk:
     contract: tools/risk/CLI.md
@@ -487,6 +490,9 @@ tools:
         stop_monitor_precedence_enforced: true
         full_day_market_evidence_hash_binding: required
         realtime_quote_marking: implemented
+        zero_exposure_stop_monitor:
+          stale_quote_required: false
+          verified_zero_open_paper_positions_short_circuit: enforced
         realtime_limit_resting_until_touched: implemented
         rejected_risk_exit_only_reduces_position: enforced
         partial_fill: unsupported_fail_closed
@@ -547,7 +553,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_and_explicit_context_multi_strategy_portfolio_live_readiness_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_and_automation_operational_ledger_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -563,8 +569,12 @@ tools:
       - risk-stress
       - alert
       - alert-receipt
+      - automation-run
+      - automation-gate
+      - automation-readiness
+      - automation-canary
     decision_reporting:
-      tool_version: 1.11.0
+      tool_version: 1.12.0
       valid_supersedes_resolution: one_or_more_path_sha256_completed_scan_and_zero_unresolved_required
       superseded_history_excluded_from_active_records: true
       superseded_history_preserved_in_output: true
@@ -661,8 +671,32 @@ tools:
       yaml_json_parse: enforced
       env_file_prohibition: enforced
       legacy_gap_disclosure: enforced
+      automation_contract_run_ledger_and_readiness_integrity: enforced
       tests: 11_passed_2026-07-25
+    automation_validation:
+      contract: workspace/automation/contracts/tmf-experimental-paper-1.0.0.yaml
+      run_ledger: immutable_hash_bound
+      commands:
+        - automation-run
+        - automation-gate
+        - automation-readiness
+        - automation-canary
+      late_start_effect: operational_not_ready_fail_closed
+      missing_pre_session_effect: new_risk_blocked
+      control_plane_unknown_effect: new_risk_blocked
+      canary_complete_cycles_required: 3
+      live_effect: none
+      tests: 3_passed_2026-07-29
 automations:
+  tmf_experimental_paper_operational_validation:
+    contract: workspace/automation/contracts/tmf-experimental-paper-1.0.0.yaml
+    contract_sha256: 21ec38bb92fda32a23b8ed14e0cd0dbe63254cd7fa377d63a2a411cb0c47db50
+    run_ledger: workspace/automation/run-ledger/
+    readiness: workspace/automation/readiness/
+    operational_status: canary_pending_three_complete_market_cycles
+    schedule_change: none
+    model_route_change: none
+    paper_or_live_authority_change: none
   tmf_experimental_paper_pre_market:
     id: ai-quant-lab
     status: active
