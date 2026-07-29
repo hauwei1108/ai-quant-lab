@@ -2191,16 +2191,21 @@ class BrokerCliTest(unittest.TestCase):
                 json.dumps(authorization_value, ensure_ascii=False),
                 encoding="utf-8",
             )
-            broker_cli.command_execution_submit(
-                SimpleNamespace(
-                    context=str(context),
-                    authorization=str(authorization),
-                    client_order_id="exec-paper-tmf-night-quote-close-001",
-                    dry_run=False,
-                    confirm_simulation=False,
-                    confirm_taiwan_ip=False,
+            with patch.object(
+                broker_cli,
+                "now_iso",
+                return_value="2026-07-27T15:00:00+08:00",
+            ):
+                broker_cli.command_execution_submit(
+                    SimpleNamespace(
+                        context=str(context),
+                        authorization=str(authorization),
+                        client_order_id="exec-paper-tmf-night-quote-close-001",
+                        dry_run=False,
+                        confirm_simulation=False,
+                        confirm_taiwan_ip=False,
+                    )
                 )
-            )
             quote = write_realtime_quote_evidence(
                 temp_dir,
                 last=44990,

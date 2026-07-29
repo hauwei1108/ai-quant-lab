@@ -311,13 +311,19 @@ tools:
   portfolio:
     contract: tools/portfolio/CLI.md
     status: implemented
-    implementation: agent_decision_evidence_validation_cross_product_mapping_and_immutable_proposal_recording
+    implementation: agent_decision_evidence_validation_cross_product_mapping_immutable_proposal_recording_and_context_proven_intraday_holding_period_qualification
     launcher: portfolio.cmd
     agent_final_decider: Portfolio Agent
     tool_selects_strategy: false
     tool_allocates_capital: false
     market_regime_hash_binding: required
     signal_hash_binding: required
+    intraday_holding_period_qualification:
+      context_and_exact_strategy_proof_required: true
+      proven_same_day_flat_values:
+        overnight_position: false
+        weekend_position: false
+      unproven_or_cross_session: omitted_for_risk_fail_closed
     cash_decision_supported: true
     order_direction_signal_binding: required
     risk_approval: false
@@ -398,7 +404,7 @@ tools:
   broker:
     contract: tools/broker/CLI.md
     status: implemented_read_only_and_simulation_test
-    implementation: production_read_only_reconciliation_safety_control_and_simulation_test_verified
+    implementation: production_read_only_reconciliation_safety_control_simulation_test_and_fixed_clock_night_force_flat_regression_verified
     launcher: broker.cmd
     implemented_commands:
       - health
@@ -541,13 +547,14 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_supersedes_aware_decisions_agent_activity_validation_readiness_and_explicit_context_multi_strategy_portfolio_live_readiness_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_and_explicit_context_multi_strategy_portfolio_live_readiness_verified
     launcher: report.cmd
     implemented_commands:
       - health
       - daily
       - audit
       - decisions
+      - tool-gaps
       - agent-performance
       - ai-cost
       - validation
@@ -557,10 +564,15 @@ tools:
       - alert
       - alert-receipt
     decision_reporting:
-      tool_version: 1.10.2
-      valid_supersedes_resolution: path_sha256_completed_scan_and_zero_unresolved_required
-      superseded_pending_history_excluded_from_active_pending: true
+      tool_version: 1.11.0
+      valid_supersedes_resolution: one_or_more_path_sha256_completed_scan_and_zero_unresolved_required
+      superseded_history_excluded_from_active_records: true
       superseded_history_preserved_in_output: true
+    tool_gap_reporting:
+      command: tool-gaps
+      immutable_source_status: preserved
+      effective_resolution: exact_source_path_and_sha256_required
+      multiple_valid_resolutions: fail_closed_as_resolution_ambiguous
     failed_validation_reporting:
       integrity_short_circuit: true
       invents_performance: false
@@ -584,7 +596,7 @@ tools:
       structured_gate_values: supported
     live_readiness:
       command: live-readiness
-      tool_version: 1.10.2
+      tool_version: 1.11.0
       assessment_schema_versions:
         - 2
         - 3
@@ -620,7 +632,7 @@ tools:
       strategy_state_snapshot: immutable
       live_activation: false
       focused_tests: 11_passed_2026-07-28
-      report_tool_tests: 34_passed_2026-07-28
+      report_tool_tests: 36_passed_2026-07-29
     risk_stress_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false

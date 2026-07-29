@@ -418,6 +418,8 @@ class OperationalReportTests(unittest.TestCase):
             "NOTIFICATION_ROOT": REPORT.NOTIFICATION_ROOT,
             "NOTIFICATION_RECEIPT_ROOT": REPORT.NOTIFICATION_RECEIPT_ROOT,
             "DECISION_ROOT": REPORT.DECISION_ROOT,
+            "TOOL_GAP_ROOT": REPORT.TOOL_GAP_ROOT,
+            "TOOL_GAP_RESOLUTION_ROOT": REPORT.TOOL_GAP_RESOLUTION_ROOT,
             "HANDOFF_ROOT": REPORT.HANDOFF_ROOT,
             "RUN_ROOT": REPORT.RUN_ROOT,
             "LIVE_READINESS_VERIFIED_ROOT": REPORT.LIVE_READINESS_VERIFIED_ROOT,
@@ -435,6 +437,8 @@ class OperationalReportTests(unittest.TestCase):
             self.root / "workspace" / "notifications" / "receipts"
         )
         REPORT.DECISION_ROOT = self.root / "workspace" / "decisions"
+        REPORT.TOOL_GAP_ROOT = self.root / "workspace" / "tool-gaps"
+        REPORT.TOOL_GAP_RESOLUTION_ROOT = REPORT.TOOL_GAP_ROOT / "resolutions"
         REPORT.HANDOFF_ROOT = self.root / "workspace" / "handoffs"
         REPORT.RUN_ROOT = self.root / "workspace" / "runs"
         REPORT.LIVE_READINESS_VERIFIED_ROOT = (
@@ -582,6 +586,134 @@ class OperationalReportTests(unittest.TestCase):
         self.assertEqual(decision_code, 0)
         self.assertEqual(decisions["data"]["count"], 1)
         self.assertEqual(decisions["data"]["superseded_history_count"], 0)
+
+    def test_decisions_accept_multiple_valid_supersedes_for_blocked_history(self):
+        blocked_path = REPORT.DECISION_ROOT / "blocked.md"
+        second_path = REPORT.DECISION_ROOT / "second.md"
+        self.write_markdown(
+            blocked_path,
+            {"decision_id": "decision-blocked", "status": "blocked"},
+            "已修復的舊阻塞",
+        )
+        self.write_markdown(
+            second_path,
+            {"decision_id": "decision-second", "status": "pending"},
+            "已修復的舊待決策",
+        )
+        superseding = REPORT.DECISION_ROOT / "approved.md"
+        superseding.parent.mkdir(parents=True, exist_ok=True)
+        superseding.write_text(
+            "---\n"
+            + REPORT.yaml.safe_dump(
+                {
+                    "decision_id": "decision-approved",
+                    "status": "approved",
+                    "impact_scan_status": "completed",
+                    "unresolved_items": 0,
+                    "supersedes": [
+                        {
+                            "path": "workspace/decisions/blocked.md",
+                            "sha256": REPORT.digest(blocked_path),
+                        },
+                        {
+                            "path": "workspace/decisions/second.md",
+                            "sha256": REPORT.digest(second_path),
+                        },
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            )
+            + "---\n\n# 多筆取代\n",
+            encoding="utf-8",
+        )
+
+        decisions, code = REPORT.command_decisions(Namespace(status="blocked"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(decisions["data"]["count"], 0)
+        self.assertEqual(decisions["data"]["superseded_history_count"], 1)
+        self.assertEqual(
+            decisions["data"]["superseded_history"][0]["decision_id"],
+            "decision-blocked",
+        )
+
+    def test_tool_gaps_use_hash_bound_resolution_without_rewriting_source(self):
+        resolved_gap = REPORT.TOOL_GAP_ROOT / "resolved.md"
+        unresolved_gap = REPORT.TOOL_GAP_ROOT / "unresolved.md"
+        self.write_markdown(
+            resolved_gap,
+            {"gap_id": "gap-resolved", "status": "open", "severity": "high"},
+            "原始缺口",
+        )
+        self.write_markdown(
+            unresolved_gap,
+            {"gap_id": "gap-unresolved", "status": "open", "severity": "medium"},
+            "尚未結案缺口",
+        )
+        resolution = REPORT.TOOL_GAP_RESOLUTION_ROOT / "resolved.yaml"
+        resolution.parent.mkdir(parents=True, exist_ok=True)
+        resolution.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "tool_gap_resolution_schema_version": 1,
+                    "resolution_id": "gap-resolved-resolution",
+                    "resolved_at": "2026-07-29T09:30:00+08:00",
+                    "status": "resolved",
+                    "original_tool_gap": {
+                        "path": "workspace/tool-gaps/resolved.md",
+                        "sha256": REPORT.digest(resolved_gap),
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+        resolved, resolved_code = REPORT.command_tool_gaps(Namespace(status="resolved"))
+        unresolved, unresolved_code = REPORT.command_tool_gaps(
+            Namespace(status="unresolved")
+        )
+
+        self.assertEqual((resolved_code, unresolved_code), (0, 0))
+        self.assertEqual(resolved["data"]["count"], 1)
+        self.assertEqual(resolved["data"]["tool_gaps"][0]["effective_status"], "resolved")
+        self.assertEqual(unresolved["data"]["count"], 1)
+        self.assertEqual(
+            unresolved["data"]["tool_gaps"][0]["gap_id"], "gap-unresolved"
+        )
+        json.dumps(resolved, ensure_ascii=False)
+        json.dumps(unresolved, ensure_ascii=False)
+
+        conflicting = REPORT.TOOL_GAP_RESOLUTION_ROOT / "conflicting.yaml"
+        conflicting.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "tool_gap_resolution_schema_version": 1,
+                    "resolution_id": "gap-resolved-conflicting-resolution",
+                    "resolved_at": "2026-07-29T09:31:00+08:00",
+                    "status": "resolved",
+                    "original_tool_gap": {
+                        "path": "workspace/tool-gaps/resolved.md",
+                        "sha256": REPORT.digest(resolved_gap),
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        ambiguous, ambiguous_code = REPORT.command_tool_gaps(
+            Namespace(status="unresolved")
+        )
+        ambiguous_record = next(
+            item
+            for item in ambiguous["data"]["tool_gaps"]
+            if item["gap_id"] == "gap-resolved"
+        )
+        self.assertEqual(ambiguous_code, 0)
+        self.assertEqual(ambiguous_record["effective_status"], "resolution_ambiguous")
 
     def test_agent_performance_counts_handoff_artifacts_only(self):
         self.write_markdown(

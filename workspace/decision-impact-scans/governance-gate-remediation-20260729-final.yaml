@@ -1,0 +1,68 @@
+impact_scan_schema_version: 1
+decision_id: governance-gate-remediation-20260729
+scanned_at: 2026-07-29T09:34:48+08:00
+owner: AI Hedge Fund Manager
+trigger: 決策更新後第二次影響掃描
+decision_summary: 修復日內Portfolio至Risk持倉期間資格契約、Decision與Tool Gap的機器可辨識生命週期，以及Broker夜盤04:55回歸測試時鐘耦合。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_change
+  skills: checked_no_change
+  workflows: checked_no_change
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: updated_and_verified
+  templates_artifacts_and_reports: updated_and_verified
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: updated_and_verified
+completed_updates:
+  - Portfolio CLI、契約與測試：Context加上精確策略資格可證明日終歸零時，開倉Proposal才帶入overnight_position=false與weekend_position=false；未證明或跨Session情況不代填。
+  - Report CLI、契約、Registry與測試：支援一對多supersedes，且以原始Tool Gap路徑與SHA-256驗證結案Resolution，輸出有效狀態但不改寫原文。
+  - Broker測試：night 04:55案例固定委託建立時間為前一夜盤開始，保留paper_market_precedes_order的正式拒絕。
+  - 建立Portfolio和Broker兩份不可變Tool Gap Resolution。
+  - Report Tool Gap輸出測試中發現的內部Path序列化問題已修復並有JSON序列化測試。
+updates_required: []
+no_update_rationale: Risk Policy、活動Context、策略數學、資金、口數、Execution權限、Live權限、Automation、模型路由、成本政策與通知流程均未改變。本次沒有重送已拒絕Proposal，也沒有建立Paper、Simulation或Live委託。
+immutable_artifacts_to_supersede: []
+tool_gaps_resolved:
+  - path: workspace/tool-gaps/2026-07-29-portfolio-risk-holding-period-qualification.md
+    resolution: workspace/tool-gaps/resolutions/2026-07-29-portfolio-risk-holding-period-qualification.yaml
+    resolution_sha256: 9e6a0dce6fe1c51204cd9fb348b747eedeae04c52bfb49f228bf8550522cbe70
+  - path: workspace/tool-gaps/2026-07-28-broker-night-0455-test-clock-coupling.md
+    resolution: workspace/tool-gaps/resolutions/2026-07-29-broker-night-0455-test-clock-coupling.yaml
+    resolution_sha256: fdeb26df2a13ae42b732b8c134a020d574ff2024c5697987cc4502cb54d9bc50
+verification:
+  tests:
+    command: python -B -m unittest tools.backtest.tests.test_backtest_cli tools.broker.tests.test_broker_cli tools.market.tests.test_market_cli tools.memory.tests.test_memory_cli tools.portfolio.tests.test_portfolio_cli tools.report.tests.test_report_cli tools.risk.tests.test_risk_cli tools.strategy.tests.test_strategy_cli
+    passed: 252
+  report_cli:
+    blocked_decisions_active_count: 0
+    blocked_decision_superseded_history_count: 1
+    resolved_tool_gap_count: 36
+  audit:
+    command: report audit --cycle 2026-07-29
+    passed: true
+    checks: 1609
+    blocking_failures: 0
+    legacy_pre_audit_integrity_gaps: 4
+    artifact: reports/audit/2026-07-29/audit-5a76b4e5c4f1.json
+    sha256: a85ca32b95debb12adf98683fe6453bf140913758d1eb01ed707649217873805
+hashes_recalculated:
+  - tools/portfolio/bin/portfolio.py=4ac157b46f3d19f1008f1048d4589fb3759225abbefea3cbad203086c2492c9f
+  - tools/portfolio/CLI.md=600bd52ae1ae58264d62035d89a659aab110fc2b80c6926cc44d7a7e3983501e
+  - tools/portfolio/tests/test_portfolio_cli.py=9da07779a2646a809f468d6aa550f000956c0e97cc170346e71a89418a245dd9
+  - tools/report/bin/report.py=75856414a3189cf69516a39e7b3d7963b062c03599f14a0fef78740df67a0c56
+  - tools/report/CLI.md=d9e31a7319294e583aa01687f0c0cd9421e3e1d300effde4b0bd956cbcbc97d7
+  - tools/report/tests/test_report_cli.py=f7bcf5276499325bf02b8da7c79688a1f48d59162b6f78fb0ebf85e3c45a0627
+  - tools/broker/tests/test_broker_cli.py=c7e3aeaec9792ef086999735e0f18d39184475d0cfa4569c64e8daa858ef0822
+  - tools/REGISTRY.yaml=6f1cbb58a6675a70d94f380d15cf4c9293d6c1ba662092373a1f2b9c90c0e6b1
+  - workspace/tool-gaps/resolutions/2026-07-29-portfolio-risk-holding-period-qualification.yaml=9e6a0dce6fe1c51204cd9fb348b747eedeae04c52bfb49f228bf8550522cbe70
+  - workspace/tool-gaps/resolutions/2026-07-29-broker-night-0455-test-clock-coupling.yaml=fdeb26df2a13ae42b732b8c134a020d574ff2024c5697987cc4502cb54d9bc50
+rescan:
+  completed_at: 2026-07-29T09:34:48+08:00
+  newly_discovered_items:
+    - Report Tool Gap輸出曾夾帶內部Path物件而無法JSON序列化；已修復並以測試覆蓋。
+  unresolved_items: 0
+impact_scan_status: completed

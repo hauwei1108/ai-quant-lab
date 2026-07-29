@@ -1,0 +1,40 @@
+tool_gap_resolution_schema_version: 1
+resolution_id: portfolio-risk-holding-period-qualification-resolution-20260729
+resolved_at: 2026-07-29T09:38:00+08:00
+owner: Platform Agent
+status: resolved
+authority_effect: none
+original_tool_gap:
+  path: workspace/tool-gaps/2026-07-29-portfolio-risk-holding-period-qualification.md
+  sha256: bd32ecefbf601b564d4c60c03a9d93494a14019cb6a1443a16d5d8d62963090c
+resolution:
+  tool: portfolio
+  contract:
+    opening_order_only: true
+    required_context_execution_field: same_day_close_required_true
+    required_exact_strategy_fields:
+      - id
+      - version
+      - end_of_day_flat_required_true
+    emitted_when_proven:
+      overnight_position: false
+      weekend_position: false
+    unproven_or_cross_session: omit_qualification_and_risk_fail_closed
+    proposal_identity_binds_qualification: true
+  safety:
+    risk_policy_changed: false
+    historical_rejected_proposal_changed: false
+    historical_risk_decision_changed: false
+    2026-07-29_order_retried: false
+    execution_authorization_created: false
+    paper_order_created: false
+    live_effect: none
+verification:
+  focused_tests:
+    command: python -B -m unittest tools.portfolio.tests.test_portfolio_cli tools.risk.tests.test_risk_cli tools.broker.tests.test_broker_cli tools.report.tests.test_report_cli
+    passed: 121
+  contract_checks:
+    qualified_intraday_proposal_contains_false_holding_period_flags: true
+    unproven_holding_period_omits_flags: true
+    risk_tool_retains_fail_closed_authority: true
+next_use: 下一個完整交易時段由既有Workflow建立新的Portfolio Proposal；不得重送或改寫2026-07-29已拒絕的Proposal。

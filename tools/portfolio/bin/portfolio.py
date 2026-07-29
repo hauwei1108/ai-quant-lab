@@ -149,6 +149,46 @@ def context_prohibits_orders(context: dict[str, Any]) -> bool:
     )
 
 
+def intraday_holding_period_qualification(
+    context: dict[str, Any],
+    signal: dict[str, Any],
+    order: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Only declare no overnight/weekend exposure when Context proves it.
+
+    Portfolio does not decide whether a strategy may carry risk across a
+    session.  It may only pass the deterministic day-flat qualification to
+    Risk when both the active Context and the exact selected strategy say so.
+    All other cases deliberately omit the qualification so that Risk remains
+    fail-closed.
+    """
+    if order.get("position_effect") != "Open":
+        return None
+    execution = context.get("execution")
+    if not isinstance(execution, dict) or execution.get("same_day_close_required") is not True:
+        return None
+    strategies = context.get("strategies")
+    if not isinstance(strategies, list):
+        return None
+    matched = [
+        item
+        for item in strategies
+        if isinstance(item, dict)
+        and item.get("id") == signal.get("strategy_id")
+        and str(item.get("version")) == str(signal.get("strategy_version"))
+    ]
+    if len(matched) != 1 or matched[0].get("end_of_day_flat_required") is not True:
+        return None
+    return {
+        "overnight_position": False,
+        "weekend_position": False,
+        "basis": {
+            "context_same_day_close_required": True,
+            "strategy_end_of_day_flat_required": True,
+        },
+    }
+
+
 def validate_regime(
     reference: dict[str, Any],
     *,
@@ -731,6 +771,11 @@ def command_record(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 require_loss_bound=decision_schema_version == 2,
                 account_snapshot=account_snapshot,
             )
+            risk_qualification = intraday_holding_period_qualification(
+                context,
+                signal,
+                normalized_order,
+            )
             proposal_id = "proposal-" + hashlib.sha256(
                 json.dumps(
                     {
@@ -739,6 +784,7 @@ def command_record(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         "mode": mode,
                         "signal_id": signal["signal_id"],
                         "order": normalized_order,
+                        "risk_qualification": risk_qualification,
                         "index": index,
                     },
                     ensure_ascii=False,
@@ -769,6 +815,11 @@ def command_record(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         }
                         if execution_profile is not None
                         else None
+                    ),
+                    **(
+                        {"risk_qualification": risk_qualification}
+                        if risk_qualification is not None
+                        else {}
                     ),
                     "risk_approved": False,
                     "execution_authorized": False,

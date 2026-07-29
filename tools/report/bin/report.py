@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.10.2"
+TOOL_VERSION = "1.11.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -33,6 +33,8 @@ AUDIT_ROOT = ROOT / "reports" / "audit"
 NOTIFICATION_ROOT = ROOT / "workspace" / "notifications" / "outbox"
 NOTIFICATION_RECEIPT_ROOT = ROOT / "workspace" / "notifications" / "receipts"
 DECISION_ROOT = ROOT / "workspace" / "decisions"
+TOOL_GAP_ROOT = ROOT / "workspace" / "tool-gaps"
+TOOL_GAP_RESOLUTION_ROOT = TOOL_GAP_ROOT / "resolutions"
 HANDOFF_ROOT = ROOT / "workspace" / "handoffs"
 RUN_ROOT = ROOT / "workspace" / "runs"
 LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
@@ -206,24 +208,28 @@ def decision_inventory() -> tuple[list[dict[str, Any]], dict[Path, dict[str, Any
             or metadata.get("unresolved_items") != 0
         ):
             continue
-        supersedes = metadata.get("supersedes")
-        if not isinstance(supersedes, dict):
-            continue
-        raw_path = supersedes.get("path")
-        expected_hash = str(supersedes.get("sha256", "")).lower()
-        if not isinstance(raw_path, str) or not raw_path or len(expected_hash) != 64:
-            continue
-        target = Path(raw_path)
-        if not target.is_absolute():
-            target = ROOT / target
-        target = target.resolve()
-        try:
-            target.relative_to(decision_root)
-        except ValueError:
-            continue
-        if not target.is_file() or digest(target) != expected_hash:
-            continue
-        resolutions[target] = entry["record"]
+        raw_supersedes = metadata.get("supersedes")
+        supersedes_items = (
+            raw_supersedes if isinstance(raw_supersedes, list) else [raw_supersedes]
+        )
+        for supersedes in supersedes_items:
+            if not isinstance(supersedes, dict):
+                continue
+            raw_path = supersedes.get("path")
+            expected_hash = str(supersedes.get("sha256", "")).lower()
+            if not isinstance(raw_path, str) or not raw_path or len(expected_hash) != 64:
+                continue
+            target = Path(raw_path)
+            if not target.is_absolute():
+                target = ROOT / target
+            target = target.resolve()
+            try:
+                target.relative_to(decision_root)
+            except ValueError:
+                continue
+            if not target.is_file() or digest(target) != expected_hash:
+                continue
+            resolutions[target] = entry["record"]
     return entries, resolutions
 
 
@@ -235,7 +241,7 @@ def decision_records(status: str | None = None) -> list[dict[str, Any]]:
         record_status = record["status"]
         if status is not None and record_status != status:
             continue
-        if record_status == "pending" and entry["path_object"] in resolutions:
+        if entry["path_object"] in resolutions:
             continue
         records.append(record)
     return records
@@ -258,6 +264,107 @@ def resolved_decision_history(status: str | None = None) -> list[dict[str, Any]]
             }
         )
     return resolved
+
+
+def tool_gap_inventory() -> list[dict[str, Any]]:
+    """Return immutable Tool Gaps with a hash-bound effective lifecycle."""
+    if not TOOL_GAP_ROOT.is_dir():
+        return []
+    tool_gap_root = TOOL_GAP_ROOT.resolve()
+    entries: dict[Path, dict[str, Any]] = {}
+    for path in sorted(TOOL_GAP_ROOT.rglob("*.md")):
+        resolved_path = path.resolve()
+        try:
+            resolved_path.relative_to(tool_gap_root)
+        except ValueError:
+            continue
+        metadata = markdown_frontmatter(path)
+        if "status" not in metadata:
+            continue
+        entries[resolved_path] = {
+            "gap_id": metadata.get("gap_id") or metadata.get("tool_gap_id") or path.stem,
+            "declared_status": str(metadata.get("status", "unknown")),
+            "severity": metadata.get("severity"),
+            "path": str(path),
+            "sha256": digest(path),
+            "path_object": resolved_path,
+            "resolutions": [],
+        }
+
+    if TOOL_GAP_RESOLUTION_ROOT.is_dir():
+        for path in sorted(TOOL_GAP_RESOLUTION_ROOT.glob("*.yaml")):
+            metadata = load_yaml(path, "Tool Gap Resolution")
+            original = metadata.get("original_tool_gap")
+            if (
+                metadata.get("tool_gap_resolution_schema_version") != 1
+                or metadata.get("status") != "resolved"
+                or not isinstance(original, dict)
+            ):
+                continue
+            raw_path = original.get("path")
+            expected_hash = str(original.get("sha256", "")).lower()
+            if not isinstance(raw_path, str) or not raw_path or len(expected_hash) != 64:
+                continue
+            target = Path(raw_path)
+            if not target.is_absolute():
+                target = ROOT / target
+            target = target.resolve()
+            try:
+                target.relative_to(tool_gap_root)
+            except ValueError:
+                continue
+            entry = entries.get(target)
+            if entry is None or entry["sha256"] != expected_hash:
+                continue
+            entry["resolutions"].append(
+                {
+                    "resolution_id": metadata.get("resolution_id"),
+                    "resolved_at": str(metadata.get("resolved_at", "")),
+                    "path": str(path),
+                    "sha256": digest(path),
+                }
+            )
+
+    inventory = []
+    for entry in entries.values():
+        resolutions = entry.pop("resolutions")
+        entry.pop("path_object")
+        if len(resolutions) == 1:
+            effective_status = "resolved"
+            resolution = resolutions[0]
+        elif len(resolutions) > 1:
+            effective_status = "resolution_ambiguous"
+            resolution = None
+        else:
+            effective_status = entry["declared_status"]
+            resolution = None
+        inventory.append(
+            {
+                **entry,
+                "effective_status": effective_status,
+                "resolution": resolution,
+                "valid_resolution_count": len(resolutions),
+            }
+        )
+    return inventory
+
+
+def tool_gap_records(status: str) -> list[dict[str, Any]]:
+    records = []
+    for record in tool_gap_inventory():
+        effective_status = str(record["effective_status"])
+        terminal = (
+            effective_status == "resolved"
+            or effective_status.startswith("resolved")
+            or effective_status.startswith("closed")
+            or effective_status.startswith("deferred")
+        )
+        if status == "resolved" and effective_status != "resolved":
+            continue
+        if status == "unresolved" and terminal:
+            continue
+        records.append(record)
+    return records
 
 
 def verified_evidence(validation: dict) -> list[tuple[dict, Path, dict]]:
@@ -1510,6 +1617,37 @@ def command_decisions(args: argparse.Namespace):
     ), 0
 
 
+def command_tool_gaps(args: argparse.Namespace):
+    records = tool_gap_records(args.status)
+    evidence = []
+    for record in records:
+        evidence.append(
+            {
+                "type": "tool_gap",
+                "path": record["path"],
+                "sha256": record["sha256"],
+            }
+        )
+        resolution = record.get("resolution")
+        if isinstance(resolution, dict):
+            evidence.append(
+                {
+                    "type": "tool_gap_resolution",
+                    "path": resolution["path"],
+                    "sha256": resolution["sha256"],
+                }
+            )
+    return output(
+        "tool-gaps",
+        data={
+            "status_filter": args.status,
+            "count": len(records),
+            "tool_gaps": records,
+        },
+        evidence=evidence,
+    ), 0
+
+
 def command_agent_performance(args: argparse.Namespace):
     start = date.fromisoformat(parse_cycle(args.date_from))
     end = date.fromisoformat(parse_cycle(args.date_to))
@@ -1849,6 +1987,7 @@ def command_health(_: argparse.Namespace):
                 "daily",
                 "audit",
                 "decisions",
+                "tool-gaps",
                 "agent-performance",
                 "ai-cost",
                 "validation",
@@ -3140,6 +3279,13 @@ def parser():
     decisions = commands.add_parser("decisions")
     decisions.add_argument("--status", required=True)
     decisions.set_defaults(handler=command_decisions, label="decisions")
+    tool_gaps = commands.add_parser("tool-gaps")
+    tool_gaps.add_argument(
+        "--status",
+        required=True,
+        choices=("unresolved", "resolved", "all"),
+    )
+    tool_gaps.set_defaults(handler=command_tool_gaps, label="tool-gaps")
     performance = commands.add_parser("agent-performance")
     performance.add_argument("--from", dest="date_from", required=True)
     performance.add_argument("--to", dest="date_to", required=True)

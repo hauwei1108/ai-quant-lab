@@ -18,6 +18,7 @@ portfolio align --decision <agent-alignment.yaml> --context <task-context.yaml> 
 - 每筆委託方向必須與所引用 Signal 一致，並包含契約、開平倉、口數、委託方式、估計保證金與失效條件。
 - Schema v2 可把 `signal_product` 與執行 `product` 分離；跨商品時必須引用 SHA-256 完全相符的 Execution Profile，且本次 Context 的 `approved_execution_profiles` 必須有人類明確列入該 Profile ID／版本。
 - Schema v2 的每筆開倉另須包含正數 `planned_loss_twd` 與方向正確的 `protective_stop_price`；Portfolio Tool 只驗證聲明完整，實際上限仍由 Risk Tool 不可覆寫地判定。
+- 只有當 Context 同時要求當日平倉，且被選中的相同策略 ID／版本明確要求日終歸零時，開倉 Proposal 才會封裝 `risk_qualification.overnight_position: false` 與 `weekend_position: false`。未能完整證明、跨 Session 或可隔夜的情況一律不代填，交由 Risk Tool 失敗關閉。
 - Schema v2 可在 Signal 轉為 `flat` 或反向時提出 `Close`；平倉方向與口數必須由 Broker Snapshot 的實際持倉驗證，不能同時反手，也不要求新的停損欄位。
 - Research 模式、禁止建立投資提案的 Context、未批准的 Live Context 一律不得產生委託。
 

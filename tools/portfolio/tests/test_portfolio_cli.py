@@ -244,6 +244,14 @@ class PortfolioCliTest(unittest.TestCase):
             context_value = yaml.safe_load(context.read_text(encoding="utf-8"))
             context_value["products"] = ["TMF"]
             context_value["approved_execution_profiles"] = ["tx-to-tmf:1.0.0"]
+            context_value["execution"] = {"same_day_close_required": True}
+            context_value["strategies"] = [
+                {
+                    "id": "tx-test",
+                    "version": "1.0.0",
+                    "end_of_day_flat_required": True,
+                }
+            ]
             write(context, context_value)
             profile_path, profile_hash = write(
                 root / "profile.yaml",
@@ -318,6 +326,80 @@ class PortfolioCliTest(unittest.TestCase):
         self.assertEqual(proposal["signal_product"], "TX")
         self.assertEqual(proposal["order"]["planned_loss_twd"], 4000)
         self.assertEqual(proposal["execution_profile"]["id"], "tx-to-tmf")
+        self.assertEqual(
+            proposal["risk_qualification"],
+            {
+                "overnight_position": False,
+                "weekend_position": False,
+                "basis": {
+                    "context_same_day_close_required": True,
+                    "strategy_end_of_day_flat_required": True,
+                },
+            },
+        )
+
+    def test_unproven_holding_period_is_omitted_for_risk_to_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            PORTFOLIO.DECISION_ROOT = root / "decisions"
+            PORTFOLIO.RISK_PROPOSAL_ROOT = root / "proposals"
+            context, regime, signal = fixtures(
+                root,
+                mode="paper",
+                eligible=True,
+                signal_value="long",
+            )
+            context_value = yaml.safe_load(context.read_text(encoding="utf-8"))
+            context_value["execution"] = {"same_day_close_required": True}
+            context_value["strategies"] = [
+                {
+                    "id": "tx-test",
+                    "version": "1.0.0",
+                    "end_of_day_flat_required": False,
+                }
+            ]
+            write(context, context_value)
+            snapshot, _ = write(root / "snapshot.json", {"verified": True})
+            decision_path, _ = write(
+                root / "decision.yaml",
+                {
+                    "decision_schema_version": 1,
+                    "task_id": "portfolio-test",
+                    "as_of": "2026-07-24",
+                    "mode": "paper",
+                    "product": "TX",
+                    "decision": "orders",
+                    "market_regime": {"artifact": str(regime[0]), "sha256": regime[1]},
+                    "signals": [{"artifact": str(signal[0]), "sha256": signal[1]}],
+                    "reason_codes": ["eligible_signal"],
+                    "rationale": "持倉期間未能由策略資格證明。",
+                    "reassessment_conditions": ["補足策略資格"],
+                    "account_snapshot": str(snapshot),
+                    "orders": [
+                        {
+                            "signal_id": "sig-test",
+                            "contract": "TXFR1",
+                            "action": "Buy",
+                            "position_effect": "Open",
+                            "quantity": 1,
+                            "price_type": "LMT",
+                            "price": 45000,
+                            "time_in_force": "ROD",
+                            "estimated_margin": 300000,
+                            "invalidation_conditions": ["訊號轉平"],
+                        }
+                    ],
+                },
+            )
+            payload, code = PORTFOLIO.command_record(
+                Namespace(decision=str(decision_path), context=str(context), dry_run=False)
+            )
+            proposal = json.loads(
+                Path(payload["data"]["risk_proposals"][0]["path"]).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(code, 0)
+        self.assertNotIn("risk_qualification", proposal)
 
     def test_schema_v2_flat_signal_can_close_verified_position(self):
         with tempfile.TemporaryDirectory() as temporary:
