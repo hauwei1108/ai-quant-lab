@@ -656,6 +656,15 @@ class MarketCliTest(unittest.TestCase):
                 market_cli.REALTIME_ROOT = original_realtime
         self.assertEqual(exit_code, 0)
         self.assertTrue(envelope["data"]["observation"]["fresh"])
+        self.assertEqual(
+            envelope["data"]["observation"]["source_timestamp"]["normalization"],
+            "unix_epoch",
+        )
+        self.assertFalse(
+            envelope["data"]["observation"]["source_timestamp"][
+                "compatibility_repair_applied"
+            ]
+        )
         self.assertEqual(envelope["data"]["observation"]["contract"], "TMFR1")
         self.assertTrue(envelope["data"]["read_only"])
         self.assertEqual(envelope["data"]["order_effect"], "none")
@@ -740,6 +749,39 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["status"], "stale")
         self.assertFalse(envelope["data"]["observation"]["fresh"])
         self.assertTrue(envelope["warnings"])
+
+    def test_snapshot_timestamp_repairs_only_fresh_taipei_wall_clock_epoch(self) -> None:
+        received_at = datetime(2026, 7, 29, 8, 52, 45, tzinfo=market_cli.TAIPEI)
+        wall_clock_epoch = int(
+            received_at.replace(tzinfo=market_cli.UTC).timestamp() * 1_000_000_000
+        )
+        observed_at, audit = market_cli.normalize_snapshot_observation(
+            wall_clock_epoch,
+            received_at=received_at,
+            max_age_seconds=15,
+        )
+        self.assertEqual(observed_at, received_at)
+        self.assertEqual(audit["normalization"], "taipei_wall_clock_epoch_repaired")
+        self.assertTrue(audit["compatibility_repair_applied"])
+        self.assertEqual(audit["offset_seconds"], 28800.0)
+
+        stale_wall_clock_epoch = int(
+            (received_at - timedelta(minutes=5))
+            .replace(tzinfo=market_cli.UTC)
+            .timestamp()
+            * 1_000_000_000
+        )
+        stale_observed_at, stale_audit = market_cli.normalize_snapshot_observation(
+            stale_wall_clock_epoch,
+            received_at=received_at,
+            max_age_seconds=15,
+        )
+        self.assertEqual(
+            stale_observed_at,
+            received_at + timedelta(hours=8, minutes=-5),
+        )
+        self.assertEqual(stale_audit["normalization"], "unix_epoch")
+        self.assertFalse(stale_audit["compatibility_repair_applied"])
 
     def test_realtime_contracts_excludes_rolling_alias_and_maps_canonical_code(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

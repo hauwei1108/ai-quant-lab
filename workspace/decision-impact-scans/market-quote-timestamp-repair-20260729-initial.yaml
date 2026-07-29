@@ -1,0 +1,39 @@
+impact_scan_schema_version: 1
+decision_id: market-quote-timestamp-repair-20260729
+scanned_at: 2026-07-29T08:56:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 更新決定
+decision_summary: 對已重現的 Shioaji Snapshot 八小時時間戳語意不一致，建立受限且可稽核的 Market CLI 相容性修正。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - tools/market/bin/market.py：新增受限時間戳相容性修正與來源時間戳稽核欄位。
+  - tools/market/tests/test_market_cli.py：覆蓋標準 Unix、八小時相容性修正及其他 stale fail-closed 行為。
+  - tools/market/CLI.md：記錄輸出契約與 fail-closed 邊界。
+  - workspace/decisions/2026-07-29-market-quote-timestamp-repair.md：完成後更新決定狀態與最終掃描連結。
+  - workspace/decision-impact-scans/market-quote-timestamp-repair-20260729-final-rescan.yaml：完成第二次掃描。
+no_update_rationale: 不變更活動Context、策略、Risk、Broker、通知、模型路由、成本政策或Automation；既有所有下游仍以fresh Quote為唯一可用輸入。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - 待執行 Market CLI 離線測試。
+    - 待執行正式市場唯讀 Quote 驗證。
+  audit: 待執行 report audit。
+  hashes_recalculated: []
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 5
+impact_scan_status: in_progress

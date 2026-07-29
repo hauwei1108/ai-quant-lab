@@ -70,7 +70,8 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 - `contracts`及`quote`只在活動Context明確批准`sinopac_shioaji`的`production_market_data`唯讀登入時可用。
 - Market Tool只取得契約與行情，不查詢帳戶、持倉、委託或交易回報；登入固定`subscribe_trade=false`，不啟用CA，也沒有下單效果。
 - `contracts`排除`R1`／`R2`連續契約，輸出永豐明確契約代碼、交割月份及供內部Paper Event使用的Canonical Contract。
-- `quote`必須指定永豐明確契約代碼，不替Agent選月；輸出來源時間、接收時間、`Asia/Taipei`、資料年齡、Bid／Ask及成交價。
+- `quote`必須指定永豐明確契約代碼，不替Agent選月；輸出來源時間、接收時間、`Asia/Taipei`、資料年齡、Bid／Ask及成交價。每筆輸出另包含`source_timestamp`，封存原始`ts`、數值精度與正規化方式。
+- 數值`ts`預設依 Shioaji 文件作 Unix timestamp 解析。只有標準解析結果恰好快本機八小時、且將同一數值視為台北牆上時間後仍在既有新鮮度範圍時，才標記`source_timestamp.normalization=taipei_wall_clock_epoch_repaired`；其他未來時間或過期資料仍拒絕，絕不無條件減八小時。
 - 資料超過`--max-age-seconds`、時間晚於本機超過5秒、契約不符或價格無效時，以非零Exit Code保留異常Artifact並阻斷後續標價。
 - 輸出只能位於`workspace/data/market/realtime/`且不可覆寫。即時行情不代表Market Regime、Signal、Portfolio Decision或Risk Approval。
 

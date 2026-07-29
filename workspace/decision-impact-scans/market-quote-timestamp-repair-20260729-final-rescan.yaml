@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: market-quote-timestamp-repair-20260729
+scanned_at: 2026-07-29T08:59:30+08:00
+owner: AI Hedge Fund Manager
+trigger: 更新決定
+decision_summary: 對已重現的 Shioaji Snapshot 八小時時間戳語意不一致，完成受限且可稽核的 Market CLI 相容性修正。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: Market CLI Quote的時間戳處理、契約文件與離線測試已同步。活動Context及其鏡像SHA-256未變；策略、Risk、Broker、通知、模型／成本政策與Automation排程都不依賴特定時間戳正規化字串，仍只接受status=ok與fresh=true。既有夜盤強制歸零與檢討排程不需變更。
+immutable_artifacts_to_supersede:
+  - path: workspace/decisions/2026-07-29-tmf-night-force-flat-clock-mismatch.md
+    sha256: 35bc60078c4dc93300660838bbb3cab8a372804680ed647dea184b8d27f874fc
+    reason: 報價時鐘阻斷已由受限修正與正式唯讀驗證解除；Gmail送達回執亦已存在。歷史重大異常及其強制歸零結果仍保留不可變紀錄。
+tool_gaps: []
+verification:
+  tests:
+    - python -B -m unittest tools/market/tests/test_market_cli.py：22項通過。
+    - market quote --product TMF --contract TMFH6 --max-age-seconds 15 --context workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml：正式市場唯讀驗證為status=ok、age_seconds=1.192059、fresh=true、compatibility_repair_applied=true。
+  audit: report audit --cycle 2026-07-29：通過，1609項檢查、0項阻斷失敗；4項既有legacy_pre_audit_integrity不阻斷。
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml：9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa（未變）。
+rescan:
+  completed_at: 2026-07-29T08:59:30+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

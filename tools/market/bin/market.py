@@ -19,7 +19,7 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from contextlib import contextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -34,6 +34,9 @@ except ImportError:
 TOOL_NAME = "market"
 SCHEMA_VERSION = "1"
 TAIPEI = ZoneInfo("Asia/Taipei")
+UTC = timezone.utc
+SHIOAJI_TAIPEI_WALL_CLOCK_OFFSET_SECONDS = 8 * 60 * 60
+TIMESTAMP_REPAIR_TOLERANCE_SECONDS = 5
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DATA_ROOT = REPOSITORY_ROOT / "workspace" / "data" / "market"
 REALTIME_ROOT = DATA_ROOT / "realtime"
@@ -284,17 +287,25 @@ def object_value(value: Any, field: str) -> Any:
     return getattr(value, field, None)
 
 
+def snapshot_epoch_seconds(value: Any) -> tuple[float, str] | None:
+    """回傳數值 Snapshot 時間戳的秒數與來源精度。"""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    seconds = float(value)
+    if seconds > 1e16:
+        return seconds / 1_000_000_000, "nanoseconds"
+    if seconds > 1e13:
+        return seconds / 1_000_000, "microseconds"
+    if seconds > 1e11:
+        return seconds / 1_000, "milliseconds"
+    return seconds, "seconds"
+
+
 def normalize_snapshot_time(value: Any) -> datetime:
     if isinstance(value, datetime):
         parsed = value
-    elif isinstance(value, (int, float)):
-        seconds = float(value)
-        if seconds > 1e16:
-            seconds /= 1_000_000_000
-        elif seconds > 1e13:
-            seconds /= 1_000_000
-        elif seconds > 1e11:
-            seconds /= 1_000
+    elif (epoch := snapshot_epoch_seconds(value)) is not None:
+        seconds, _ = epoch
         parsed = datetime.fromtimestamp(seconds, tz=TAIPEI)
     elif isinstance(value, str):
         try:
@@ -306,6 +317,61 @@ def normalize_snapshot_time(value: Any) -> datetime:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=TAIPEI)
     return parsed.astimezone(TAIPEI)
+
+
+def normalize_snapshot_observation(
+    value: Any,
+    *,
+    received_at: datetime,
+    max_age_seconds: int,
+) -> tuple[datetime, dict[str, Any]]:
+    """正規化報價時間，並只修復已驗證的台北牆上時間 Epoch 相容性問題。
+
+    Shioaji 文件定義數值 ts 為 Unix timestamp，因此標準 Unix 轉換永遠優先。
+    現場 SDK 若將台北牆上時間錯當 UTC 編為 Epoch，標準轉換會恰好快八小時。
+    僅在偏移恰為八小時且牆上時間重解後仍符合既有新鮮度門檻時才接受修正；
+    其他未來時間或過期時間一律維持 fail closed。
+    """
+    observed_at = normalize_snapshot_time(value)
+    epoch = snapshot_epoch_seconds(value)
+    timestamp_audit: dict[str, Any] = {
+        "raw": str(value),
+        "source_format": "numeric_epoch" if epoch is not None else type(value).__name__,
+        "unit": epoch[1] if epoch is not None else None,
+        "normalization": "unix_epoch",
+        "compatibility_repair_applied": False,
+    }
+    if epoch is None:
+        return observed_at, timestamp_audit
+
+    seconds, _ = epoch
+    wall_clock_observed_at = datetime.fromtimestamp(seconds, tz=UTC).replace(
+        tzinfo=TAIPEI
+    )
+    standard_age_seconds = (received_at - observed_at).total_seconds()
+    repaired_age_seconds = (received_at - wall_clock_observed_at).total_seconds()
+    offset_seconds = (observed_at - wall_clock_observed_at).total_seconds()
+    if (
+        abs(offset_seconds - SHIOAJI_TAIPEI_WALL_CLOCK_OFFSET_SECONDS)
+        <= TIMESTAMP_REPAIR_TOLERANCE_SECONDS
+        and abs(
+            standard_age_seconds + SHIOAJI_TAIPEI_WALL_CLOCK_OFFSET_SECONDS
+        )
+        <= TIMESTAMP_REPAIR_TOLERANCE_SECONDS
+        and -TIMESTAMP_REPAIR_TOLERANCE_SECONDS
+        <= repaired_age_seconds
+        <= max_age_seconds
+    ):
+        timestamp_audit.update(
+            {
+                "normalization": "taipei_wall_clock_epoch_repaired",
+                "compatibility_repair_applied": True,
+                "standard_unix_observed_at": observed_at.isoformat(),
+                "offset_seconds": round(offset_seconds, 6),
+            }
+        )
+        return wall_clock_observed_at, timestamp_audit
+    return observed_at, timestamp_audit
 
 
 def resolve_futures_contract(api: Any, product: str, contract_code: str) -> Any:
@@ -1486,7 +1552,12 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     snapshot_code = str(object_value(snapshot, "code") or "")
     if snapshot_code != contract_code:
         raise CliError(4, "quote_contract_mismatch", "即時行情契約與要求不一致")
-    observed_at = normalize_snapshot_time(object_value(snapshot, "ts"))
+    source_timestamp = object_value(snapshot, "ts")
+    observed_at, timestamp_audit = normalize_snapshot_observation(
+        source_timestamp,
+        received_at=received_at,
+        max_age_seconds=args.max_age_seconds,
+    )
     age_seconds = (received_at - observed_at).total_seconds()
     close = numeric(object_value(snapshot, "close"))
     if close is None or close <= 0:
@@ -1512,6 +1583,7 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "observed_at": observed_at.isoformat(),
         "received_at": received_at.isoformat(),
         "timezone": "Asia/Taipei",
+        "source_timestamp": timestamp_audit,
         "age_seconds": round(age_seconds, 6),
         "maximum_age_seconds": args.max_age_seconds,
         "fresh": fresh,
