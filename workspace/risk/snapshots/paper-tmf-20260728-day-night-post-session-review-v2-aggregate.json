@@ -1,0 +1,49 @@
+{
+  "account_high_water_mark": 200000.0,
+  "account_scope": "aggregate_tasks",
+  "active_stop_conditions": [],
+  "as_of": "2026-07-29T08:36:47.291211+08:00",
+  "available_margin": 200000.0,
+  "contributing_task_ids": [
+    "experimental-paper-tmf-intraday",
+    "experimental-paper-tmf-night"
+  ],
+  "cumulative_fees": 0.0,
+  "current_total_contracts": 0,
+  "daily_realized_pnl": 0.0,
+  "daily_unrealized_pnl": 0.0,
+  "environment": "paper",
+  "equity": 200000.0,
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260728-post-market.json",
+      "sha256": "c789060cb33a800dc40c64c3a81e4558ed060bb017ba49e228723af3250f2da8",
+      "task_id": "experimental-paper-tmf-intraday",
+      "type": "paper_source_snapshot"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260728-night-post-session-review-v2.json",
+      "sha256": "bb02a15341684cddf676b5113d483b04317377d5b1e94d6c1a6a552816c3e6dc",
+      "task_id": "experimental-paper-tmf-night",
+      "type": "paper_source_snapshot"
+    }
+  ],
+  "identifiers_redacted": true,
+  "initial_equity": 200000.0,
+  "market_date": "2026-07-28",
+  "paper": true,
+  "peak_to_trough_drawdown_ratio": 0.0,
+  "peak_to_trough_drawdown_twd": 0.0,
+  "position_count": 0,
+  "positions": [],
+  "product": "TMF",
+  "production_accessed": false,
+  "reserved_margin": 0.0,
+  "schema_version": 1,
+  "simulation": false,
+  "snapshot_id": "broker-paper-aggregate-7f6d0a9880d6b6eb97ac",
+  "source_tool": "broker",
+  "task_id": "experimental-paper-tmf-night",
+  "test_fixture": false,
+  "verified": true
+}

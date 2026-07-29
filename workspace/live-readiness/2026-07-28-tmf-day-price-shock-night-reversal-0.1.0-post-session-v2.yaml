@@ -1,0 +1,99 @@
+assessment_schema_version: 3
+assessment_id: live-readiness-tmf-day-price-shock-night-reversal-0.1.0-20260728-post-session
+created_at: 2026-07-29T08:38:28+08:00
+owner:
+  - Validation Agent
+  - Portfolio Agent
+target:
+  type: strategy
+  id: tmf-day-price-shock-night-reversal
+  version: 0.1.0
+paper_context:
+  path: workspace/context/experimental-paper-tmf-night-1.1.0.yaml
+  sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+protocol:
+  path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml
+  sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+paper_evidence_cutoff: 2026-07-28
+fixed_minimum_calendar_days: null
+fixed_minimum_round_trips: null
+domains:
+  strategy_edge_and_regime_fit:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml
+        sha256: 726ac10d533ed5840013d5b2fcfc63514105e387d509da5098cb00b081636f8a
+    rationale: 歷史結果只具探索用途且空方18筆合計為負；2026-07-28沒有事前夜盤Signal，多方與空方前瞻樣本均仍為0，不得以事後夜盤漲跌補成獨立OOS或Paper樣本。
+  paper_execution_quality:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/runs/2026-07-29-tmf-night-force-flat-0500.yaml
+        sha256: bb93d230e644f59038dcd5d8fdb666e3cdaafade945b940f8b541b0b0225be74
+      - path: workspace/incidents/tmf-night-force-flat-stale-quote-20260729-0458.yaml
+        sha256: e068c167ff265933bae07b533c1d80cae5792cd4a6526181c1c80f78f2cbfea5
+    rationale: 本週期沒有LMT委託、成交、未成交、成交延遲、滑價或停損樣本；04:58即時Quote時鐘不一致使停損監控與強制平倉命令失敗關閉，零交易不能冒充成交品質證據。
+  realized_and_unrealized_risk_behavior:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/risk/snapshots/paper-tmf-20260728-day-night-post-session-review-v2-aggregate.json
+        sha256: a7537ebddaa6fd5d304e7649879f3bdb9c4b51a910d5088e926ce47e3128c902
+      - path: workspace/risk/decisions/risk-c7482c783dc9b70c63df.json
+        sha256: 1ad48ec8601bbb5df5cb76e310d3321812f8be0653195eacde586c243556cda1
+    rationale: 共用20萬元帳戶為零口、零損益、零回撤及零保證金使用，Risk為approved／normal；但沒有本策略實際Paper持倉時的已實現或未實現風險行為。
+  reconciliation_and_operational_reliability:
+    conclusion: insufficient
+    evidence:
+      - path: workspace/runs/2026-07-29-tmf-night-force-flat-0500.yaml
+        sha256: bb93d230e644f59038dcd5d8fdb666e3cdaafade945b940f8b541b0b0225be74
+      - path: workspace/risk/snapshots/paper-tmf-20260728-day-night-post-session-review-v2-aggregate.json
+        sha256: a7537ebddaa6fd5d304e7649879f3bdb9c4b51a910d5088e926ce47e3128c902
+      - path: workspace/risk/decisions/risk-c7482c783dc9b70c63df.json
+        sha256: 1ad48ec8601bbb5df5cb76e310d3321812f8be0653195eacde586c243556cda1
+    rationale: 05:00後Snapshot、日夜彙總與Risk可驗證且本Task無Execution Request或client order；但第一個完整週期缺少事前盤前與進場狀態產物，且04:55即時保護鏈因時鐘異常未執行，營運可靠性不足。
+  notification_and_incident_handling:
+    conclusion: sufficient
+    evidence:
+      - path: workspace/notifications/receipts/alert-a6782be2507cbf14a012.json
+        sha256: f1cfe2a40a8bcae29c9d6ad8067633dc29517e75849d80c9f8deff9088243a24
+      - path: workspace/notifications/connector-verifications/2026-07-26-gmail-oauth.yaml
+        sha256: c1ec6aa4b4c90d6dd1ddb2b28f327dc1942ff2d8cd15b53bae37acff10264834
+    rationale: 異常由Report CLI建立去識別Outbox，Gmail Connector接受後已由Report CLI保存不可變送達回執；正常活動未寄Email。
+  account_fit_and_margin_buffer:
+    conclusion: uncertain
+    evidence:
+      - path: workspace/data/market/taifex/margins/2026-07-25-TMF.json
+        sha256: bb1df4491ed19dd5fc026bd373d3b35fd7f669f5e91bfa0217e951b748858cf3
+      - path: workspace/risk/snapshots/paper-tmf-20260728-day-night-post-session-review-v2-aggregate.json
+        sha256: a7537ebddaa6fd5d304e7649879f3bdb9c4b51a910d5088e926ce47e3128c902
+    rationale: 官方一口TMF原始保證金31800元低於20萬元帳戶40%硬上限80000元，帳戶現金與保證金緩衝可驗證；但實際券商費率、前瞻成交成本與行情時鐘可靠性仍未驗證。
+integrity_blockers:
+  - missing_pre_session_signal_portfolio_and_entry_gate_artifacts_for_first_full_cycle
+  - force_flat_realtime_quote_clock_mismatch_not_remediated
+uncertainties:
+  - 多方與空方前瞻樣本均為0
+  - 沒有LMT未成交、成交延遲、滑價或停損觀察
+  - 永豐TMF實際費率尚未取得
+  - 盤前與進場狀態Automation是否於2026-07-28依新版Context成功執行缺少Repository產物
+agent_decision: insufficient_evidence
+decision_rationale: 零曝險、合併帳務、Risk與異常通知閉環已驗證，但第一個完整週期沒有事前Signal或Paper執行證據，且04:55保護鏈發生未修復時鐘異常；維持experimental_paper、停止新增風險，不提出第一次Live。
+proposed_first_live_constraints:
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  live_capital_twd: 待人類批准
+  rollback_conditions:
+    - 行情時鐘或04:55至05:00強制歸零鏈無法驗證
+    - 任一05:00後部位不為零
+    - 日夜盤損益未合併或保證金超限
+    - 正式與Paper環境隔離失敗
+human_approval:
+  required: true
+  status: not_requested
+tool_verification:
+  deterministic_cli_available: true
+  command: report live-readiness
+  note: 本Assessment只供確定性驗證與建議，不啟用Live、不入金且不修改策略狀態。
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/tmf-night-live-evidence-20260729-v2.yaml
+  sha256: bbe63ed9d4e7c71ead5936402382cb952431831317fb060b456533f1ae6ab35d
+  updates_required: []
+  unresolved_items: 0

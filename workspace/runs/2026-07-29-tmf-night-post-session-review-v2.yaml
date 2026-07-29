@@ -1,0 +1,120 @@
+run_schema_version: 1
+run_id: tmf-night-post-session-review-20260729-v2
+workflow:
+  - workflows/night/post-session.md
+  - workflows/live/readiness.md
+  - workflows/memory/daily-memory-cycle.md
+  - workflows/governance/ai-cost-control.md
+  - workflows/governance/decision-impact-scan.md
+task_id: experimental-paper-tmf-night
+cycle_date: 2026-07-28
+created_at: 2026-07-29T08:40:30+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent_and_Memory Agent
+status: completed_with_new_risk_blocked
+mode: paper
+product: TMF
+route:
+  key: tmf_night_experimental_paper_close_and_review
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+calendar_and_session:
+  local_run_started_at: 2026-07-29T05:12:22+08:00
+  trading_date: 2026-07-28
+  mapping: 凌晨05:10後映射至前一交易日夜盤
+  taifex_calendar_result: 2026-07-28為週二且未列於排定或特別休市日
+  context_cycle_type: first_full_trading_date_but_no_pre_session_signal_artifact
+artifacts:
+  context:
+    path: workspace/context/experimental-paper-tmf-night-1.1.0.yaml
+    sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+  protocol:
+    path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml
+    sha256: 827fbcd5ab2e1d7b24a0f1864ffc6bb4ce2222b79ab7ef707210f01e3b915002
+  full_night_summary:
+    path: workspace/runs/evidence/2026-07-28-tmf-night-force-flat-summary.json
+    sha256: 9b916470a863cabaa43624f36e30c63e29a20f9f40292d02dc7f765a86207032
+  night_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-night-post-session-review-v2.json
+    sha256: bb02a15341684cddf676b5113d483b04317377d5b1e94d6c1a6a552816c3e6dc
+  aggregate_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-day-night-post-session-review-v2-aggregate.json
+    sha256: a7537ebddaa6fd5d304e7649879f3bdb9c4b51a910d5088e926ce47e3128c902
+  risk_monitor:
+    path: workspace/risk/decisions/risk-c7482c783dc9b70c63df.json
+    sha256: 1ad48ec8601bbb5df5cb76e310d3321812f8be0653195eacde586c243556cda1
+  live_assessment:
+    path: workspace/live-readiness/2026-07-28-tmf-day-price-shock-night-reversal-0.1.0-post-session-v2.yaml
+    sha256: d77d8f1e646f84f6992f1cef06fe7833d3fe492796a7ef7490765787717548bc
+  live_readiness:
+    path: workspace/live-readiness/verified/live-ready-339f1ed8cd2accbbc024.json
+    sha256: 93696ed1517349e32f04345db532c41dd402b678557a4c1e5936d0ae3bb27bf8
+  anomaly_receipt:
+    path: workspace/notifications/receipts/alert-a6782be2507cbf14a012.json
+    sha256: f1cfe2a40a8bcae29c9d6ad8067633dc29517e75849d80c9f8deff9088243a24
+  ai_cost_report:
+    path: reports/cost/2026-07-28/ai-cost-ef8efea2c1f72e0c295b.json
+    sha256: 00bd48cf2bbac03b9e22aecf4be048ce851367da4ca78772f4597afebde18675
+execution_replay:
+  paper_settle: not_applicable_no_client_order
+  paper_monitor_stops:
+    inspected_open_positions: 0
+    triggered_count: 0
+  paper_close_session:
+    inspected_open_positions: 0
+    flattened_count: 0
+  paper_snapshot: completed
+  paper_aggregate_snapshots: completed
+  execution_reconcile: not_applicable_no_client_order
+account_results:
+  equity_twd: 200000
+  available_margin_twd: 200000
+  current_total_contracts: 0
+  position_count: 0
+  daily_realized_pnl_twd: 0
+  daily_unrealized_pnl_twd: 0
+  peak_to_trough_drawdown_twd: 0
+  margin_utilization: 0
+risk_monitor:
+  decision: approved
+  risk_state: normal
+  snapshot_state_at_decision: current
+review:
+  day_shock_signal: missing_no_pre_session_artifact
+  prospective_long_samples: 0
+  prospective_short_samples: 0
+  lmt_orders: 0
+  fills: 0
+  unfilled_orders: 0
+  fill_delay_samples: 0
+  slippage_samples: 0
+  protective_stop_samples: 0
+  mandatory_flat_0455: failed_closed_due_quote_clock_mismatch_with_no_exposure
+  zero_exposure_after_0500: passed
+  strategy_rule_changed: false
+  historical_claimed_as_independent_oos: false
+live_evidence:
+  agent_decision: insufficient_evidence
+  report_verified: true
+  context_selection_source: explicit_versioned_context
+  strategy_state_changed: false
+  first_live_recommended: false
+notification:
+  incident: workspace/incidents/tmf-night-force-flat-stale-quote-20260729-0458.yaml
+  outbox: workspace/notifications/outbox/alert-a6782be2507cbf14a012.json
+  receipt: workspace/notifications/receipts/alert-a6782be2507cbf14a012.json
+  anomaly_email_sent: true
+  normal_email_sent: false
+automation:
+  id: ai-quant-lab-tmf-experimental-paper-3
+  management_tool_status: no_handler_registered
+  persisted_status: PAUSED
+security:
+  production_account_accessed: false
+  production_market_data_read_only_accessed: true
+  simulation_accessed: false
+  ca_accessed: false
+  live_order_sent: false
+blockers:
+  - 04:58即時行情來源時鐘不一致尚未修正
+  - 第一個完整週期缺少事前盤前Signal、Portfolio與進場狀態產物
+next_step: 維持停止新增風險及曝險監控PAUSED；修正行情時鐘並於下一個完整夜盤週期重新取得事前Signal與完整Paper營運證據。

@@ -1,0 +1,84 @@
+run_schema_version: 1
+run_id: tmf-night-post-session-review-20260729-final-v2
+created_at: 2026-07-29T08:41:30+08:00
+owner: Review Agent_and_Validation Agent_and_Portfolio Agent_and_Memory Agent
+status: completed_with_new_risk_blocked
+supersedes:
+  path: workspace/runs/2026-07-29-tmf-night-post-session-review-v2.yaml
+  sha256: e7afe1574eea5a8df16cbe8260a67daef12e57e4fbf8faca2814563bf7ada6c0
+task_id: experimental-paper-tmf-night
+cycle_date: 2026-07-28
+mode: paper
+product: TMF
+route:
+  key: tmf_night_experimental_paper_close_and_review
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+results:
+  requested_session: night
+  session_complete: true
+  session_completed_at: 2026-07-29T05:00:00+08:00
+  submitted_orders: 0
+  open_positions: 0
+  aggregate_current_total_contracts: 0
+  aggregate_daily_pnl_twd: 0
+  aggregate_drawdown_twd: 0
+  aggregate_margin_utilization: 0
+  risk_monitor_decision: approved
+  risk_state: normal
+  live_evidence_agent_decision: insufficient_evidence
+  live_readiness_verified: true
+  new_risk_allowed: false
+  production_account_accessed: false
+  simulation_accessed: false
+  ca_accessed: false
+  live_order_sent: false
+review:
+  day_shock_signal: missing_no_pre_session_artifact
+  prospective_long_samples: 0
+  prospective_short_samples: 0
+  lmt_unfilled_samples: 0
+  fill_delay_samples: 0
+  slippage_samples: 0
+  protective_stop_samples: 0
+  mandatory_flat_0455: failed_closed_due_quote_clock_mismatch_with_no_exposure
+  zero_exposure_after_0500: passed
+  strategy_rule_changed: false
+  historical_claimed_as_independent_oos: false
+artifacts:
+  full_run:
+    path: workspace/runs/2026-07-29-tmf-night-post-session-review-v2.yaml
+    sha256: e7afe1574eea5a8df16cbe8260a67daef12e57e4fbf8faca2814563bf7ada6c0
+  aggregate_snapshot:
+    path: workspace/risk/snapshots/paper-tmf-20260728-day-night-post-session-review-v2-aggregate.json
+    sha256: a7537ebddaa6fd5d304e7649879f3bdb9c4b51a910d5088e926ce47e3128c902
+  risk_monitor:
+    path: workspace/risk/decisions/risk-c7482c783dc9b70c63df.json
+    sha256: 1ad48ec8601bbb5df5cb76e310d3321812f8be0653195eacde586c243556cda1
+  live_readiness:
+    path: workspace/live-readiness/verified/live-ready-339f1ed8cd2accbbc024.json
+    sha256: 93696ed1517349e32f04345db532c41dd402b678557a4c1e5936d0ae3bb27bf8
+  memory_index:
+    path: workspace/memory/indexes/2026-07-29/memory-index-e47520dd24efcb6e9a3b.json
+    sha256: 0c455436e889d7fba072bdfd1068dc3c4f2ca5516d470b5cc2c9125c5adf23eb
+    audit_checks_passed: 6
+    audit_checks_total: 6
+  ai_cost_report:
+    path: reports/cost/2026-07-28/ai-cost-ef8efea2c1f72e0c295b.json
+    sha256: 00bd48cf2bbac03b9e22aecf4be048ce851367da4ca78772f4597afebde18675
+  alert_receipt:
+    path: workspace/notifications/receipts/alert-a6782be2507cbf14a012.json
+    sha256: f1cfe2a40a8bcae29c9d6ad8067633dc29517e75849d80c9f8deff9088243a24
+automation:
+  id: ai-quant-lab-tmf-experimental-paper-3
+  persisted_status: PAUSED
+notification:
+  normal_email_sent: false
+  anomaly_email_sent: true
+  report_receipt_recorded: true
+governance:
+  live_evidence_impact_scan:
+    path: workspace/decision-impact-scans/tmf-night-live-evidence-20260729-v2.yaml
+    sha256: bbe63ed9d4e7c71ead5936402382cb952431831317fb060b456533f1ae6ab35d
+  final_impact_scan: pending_after_report_audit
+next_step: 維持曝險監控PAUSED及停止新增風險；先修正行情時鐘，再等待下一個完整夜盤週期取得事前Signal與Paper執行證據。
