@@ -1,0 +1,63 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-premarket-risk-rejection-20260729
+scanned_at: 2026-07-29T08:48:22+08:00
+owner: Governance Review Agent
+trigger: 例行投資決定
+decision_summary: Risk Tool拒絕TMF日盤Price Shock一口多單提案後，完成停止新增風險、零曝險確認、異常通知回執、Run、Handoff與AI Cost同步。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 本決定接受Risk拒絕並維持現金；未變更Context、Config、策略生命週期、Policy、限額、Tool契約、Automation設定或Live權限。缺少持倉期間資格欄位須由平台治理另案修復，不得回填本次不可變Proposal。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-29-portfolio-risk-holding-period-qualification.md
+    effect: 阻塞未來相同Portfolio Proposal通過Risk；不阻塞本次停止與零曝險安全狀態生效
+verification:
+  tests:
+    - Carry Signal為flat、Price Shock Signal為long，agreement_then_cash固定選擇Price Shock
+    - Portfolio決定僅一口TMF202608，LMT 41603、ROD、停損41311，預定損失3,000元
+    - Risk Tool因缺少overnight_position與weekend_position布林欄位拒絕，未建立Authorization
+    - Paper Snapshot驗證零口數、零部位、權益與可用保證金均200,000元
+    - Gmail送達只使用Report CLI驗證Outbox，Report CLI回執已保存
+  audit:
+    artifact: reports/audit/2026-07-29/audit-30225b705ee5.json
+    sha256: 699a1b99ac8967ed645689e365e21ce967b76002a24ca366a93ec0d689b203d2
+    passed: true
+    checks: 1604
+    new_failures: 0
+    legacy_non_blocking_gaps: 4
+  hashes_recalculated:
+    - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    - workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+    - workspace/market-regimes/2026-07-28/regime-tmf-20260728-bull-high.json
+    - workspace/portfolio/alignments/2026-07-28/alignment-485b37b3eef0bfa33a81.json
+    - workspace/portfolio/decisions/2026-07-28/portfolio-034c2d2d63accb8563b3.json
+    - workspace/risk/proposals/proposal-4ebb534df2c035bbf740.json
+    - workspace/risk/decisions/risk-ef200e46313123f5f14e.json
+    - workspace/risk/snapshots/paper-tmf-20260729-premarket.json
+    - workspace/notifications/outbox/alert-c2b80ef30f7f7188426e.json
+    - workspace/notifications/receipts/alert-c2b80ef30f7f7188426e.json
+    - workspace/cost/observations/2026-07-29/tmf-experimental-paper-premarket.yaml
+    - reports/cost/2026-07-29/ai-cost-6d9a48545e463087433a.json
+    - workspace/runs/2026-07-29-tmf-experimental-paper-premarket.yaml
+    - workspace/handoffs/2026-07-29-pre-market-memory-to-market.md
+    - workspace/handoffs/2026-07-29-pre-market-market-strategy-to-portfolio.md
+    - workspace/handoffs/2026-07-29-pre-market-portfolio-risk-to-execution-review.md
+    - workspace/decisions/2026-07-29-tmf-experimental-paper-premarket-risk-rejection.md
+    - reports/daily/2026-07-29/daily-summary-4eede4523141.md
+rescan:
+  completed_at: 2026-07-29T08:48:22+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

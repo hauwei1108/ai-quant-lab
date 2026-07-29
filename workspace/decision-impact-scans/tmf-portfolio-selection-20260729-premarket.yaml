@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: tmf-portfolio-selection-20260729-premarket
+scanned_at: 2026-07-29T08:40:05+08:00
+owner: Portfolio Agent
+trigger: 例行投資決定
+decision_summary: 依固定agreement_then_cash選擇唯一非flat的Price Shock long；提案為TMF202608一口、LMT 41603、ROD、停損41311，計畫損失3000元。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 選擇與委託欄位完全落在Context、Portfolio Policy、正常3000元風險目標、一口上限、LMT／ROD與既有Paper Broker契約內；仍須由Risk Tool與短效Authorization獨立裁決。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+  hashes_recalculated:
+    - workspace/market-regimes/2026-07-28/regime-tmf-20260728-bull-high.json
+    - workspace/signals/2026-07-28/sig-4eefa9be342af2453583.json
+    - workspace/signals/2026-07-28/sig-2b3ded8989d9dc4e1e0d.json
+    - workspace/risk/snapshots/paper-tmf-20260729-premarket.json
+    - workspace/data/market/taifex/margins/tmf-20260729-premarket.json
+    - workspace/data/market/realtime/tmf-contracts-20260729-premarket.json
+rescan:
+  completed_at: 2026-07-29T08:40:05+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

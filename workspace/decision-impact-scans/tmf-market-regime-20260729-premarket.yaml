@@ -1,0 +1,34 @@
+impact_scan_schema_version: 1
+decision_id: tmf-market-regime-20260729-premarket
+scanned_at: 2026-07-29T08:38:00+08:00
+owner: Market Agent
+trigger: 例行投資決定
+decision_summary: 2026-07-28完整TMF日盤符合Bull與High；本決定只提供同日盤前投資流程使用。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: Regime由活動規格與最新完整日盤證據產生；無需修改治理、策略、Tool、Automation、通知、Risk、Broker或Live安全閘門。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+  hashes_recalculated:
+    - workspace/runs/evidence/2026-07-29-tmf-experimental-paper-pre-market-summary.json
+    - workspace/runs/evidence/2026-07-29-tmf-experimental-paper-pre-market-indicators.json
+rescan:
+  completed_at: 2026-07-29T08:38:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

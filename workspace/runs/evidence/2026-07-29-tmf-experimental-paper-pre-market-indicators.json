@@ -1,0 +1,44 @@
+{
+  "schema_version": "1",
+  "tool": "market",
+  "command": "indicators",
+  "run_id": "74c96f511d244bc4b1aea1271db6fc2d",
+  "timestamp": "2026-07-29T08:37:05.218537+08:00",
+  "status": "ok",
+  "data": {
+    "product": "TMF",
+    "session": "day",
+    "series_method": "每個交易日選擇成交量最大契約",
+    "observation_count": 485,
+    "data_start": "2024-07-29",
+    "data_end": "2026-07-28",
+    "latest_contract": "202608",
+    "latest_close": 41603.0,
+    "indicators": {
+      "sma120": 39350.475,
+      "return60": 0.057013643639320044,
+      "volatility20": 0.3958481949190407,
+      "volatility20_p30_252": 0.16713049893989113,
+      "volatility20_p70_252": 0.2965891527197583
+    }
+  },
+  "evidence": [
+    {
+      "type": "dataset",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.jsonl",
+      "sha256": "82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d"
+    },
+    {
+      "type": "dataset",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-27_2026-07-27.jsonl",
+      "sha256": "4211bc1d10a47a197a07293be0ecd97a64e42157e2ebf7b1ec6004d2f1d2ae28"
+    },
+    {
+      "type": "dataset",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-28_2026-07-28.jsonl",
+      "sha256": "b21fecaa840d8fbe0bf44d1dc1f3cd2d647bd77bf56500b00094563348d37bdb"
+    }
+  ],
+  "warnings": [],
+  "error": null
+}

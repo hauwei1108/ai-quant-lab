@@ -1,0 +1,23 @@
+{
+  "as_of": "2026-07-29T08:36:06+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-29T08:36:58.775533+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Portfolio Agent",
+    "product": "TMF",
+    "strategy": "tmf-prior-day-carry-intraday"
+  },
+  "index": {
+    "index_id": "memory-index-4ebd009c22dfe38dc369",
+    "path": "workspace/memory/indexes/2026-07-29/memory-index-4ebd009c22dfe38dc369.json",
+    "sha256": "04956bf4d4b463f9af5e5aaeca1be5f6fee24e39aa41788dd5601c5603a79b36"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf prior day carry intraday experimental paper 前瞻 signal 適配與異常",
+  "recall_id": "memory-recall-4736b5c8299ef1928698",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

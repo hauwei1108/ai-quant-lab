@@ -1,0 +1,38 @@
+alignment_schema_version: 1
+task_id: experimental-paper-tmf-intraday
+as_of: "2026-07-28"
+mode: paper
+purpose: paper_planning
+execution_product: TMF
+market_regimes:
+  - product: TMF
+    artifact: workspace/market-regimes/2026-07-28/regime-tmf-20260728-bull-high.json
+    sha256: 3ee2f0154e76bbd9729067faf94f25848d3288fd23d69f63fdcb6439179558c9
+signals:
+  - signal_product: TMF
+    artifact: workspace/signals/2026-07-28/sig-4eefa9be342af2453583.json
+    sha256: 4d543056c6950d731376006f220aa169531f2aa07a159d41d0b607baf5c7afa3
+  - signal_product: TMF
+    artifact: workspace/signals/2026-07-28/sig-2b3ded8989d9dc4e1e0d.json
+    sha256: e4610c62dad558563b3c51d9334cc687c9dbb0f5979365ab1031b5bfa2f75b62
+allocations:
+  - signal_id: sig-4eefa9be342af2453583
+    disposition: excluded
+    planned_risk_budget_twd: 0
+    capital_weight: 0
+    target_contracts: 0
+    reason_codes:
+      - effective_signal_flat
+  - signal_id: sig-2b3ded8989d9dc4e1e0d
+    disposition: selected
+    planned_risk_budget_twd: 3000
+    capital_weight: 1
+    target_contracts: 1
+    reason_codes:
+      - only_one_nonflat_eligible_signal
+      - agreement_then_cash_policy
+conflict_resolution:
+  detected: false
+  result: no_conflict
+  selected_signal_id: sig-2b3ded8989d9dc4e1e0d
+  rationale: Carry為flat，Price Shock為唯一合格long訊號；依固定agreement_then_cash選擇Price Shock，不使用已實現損益挑選。

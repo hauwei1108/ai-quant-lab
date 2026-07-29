@@ -1,0 +1,43 @@
+impact_scan_schema_version: 1
+decision_id: tmf-experimental-paper-premarket-risk-rejection-20260729
+scanned_at: 2026-07-29T08:45:05+08:00
+owner: Risk Orchestration Agent／Governance Review Agent
+trigger: 例行投資決定
+decision_summary: Risk Tool因Portfolio Proposal缺少隔夜與週末持倉資格欄位而拒絕；停止授權與下單、維持全現金，且不得覆寫或重跑Risk決定。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 封存Portfolio至Risk持倉期間資格契約Tool Gap，禁止本次人工補值或重跑
+  - 封存Risk拒絕Decision、Incident、異常Outbox與去識別送達回執
+  - 確認未建立Authorization、未送委託、零曝險且日盤監控維持PAUSED
+  - 封存Run、Handoff、AI Cost、Daily Report與Audit
+  - 完成固定點重掃並驗證未處理項目為零
+no_update_rationale: 本決定只接受Risk Tool拒絕並降低風險；不變更Context、策略、風險政策、限額、Tool契約、Automation排程或Live權限。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-29-portfolio-risk-holding-period-qualification.md
+verification:
+  tests:
+    - Risk CLI已對不可變Proposal執行一次並拒絕；不得人工修補Proposal或重跑
+  audit:
+    status: pending_final_cycle_audit
+  hashes_recalculated:
+    - workspace/risk/proposals/proposal-4ebb534df2c035bbf740.json
+    - workspace/risk/decisions/risk-ef200e46313123f5f14e.json
+    - workspace/risk/snapshots/paper-tmf-20260729-premarket.json
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 5
+impact_scan_status: in_progress

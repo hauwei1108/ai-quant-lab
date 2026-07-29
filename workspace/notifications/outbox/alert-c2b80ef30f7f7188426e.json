@@ -1,0 +1,62 @@
+{
+  "alert_id": "alert-c2b80ef30f7f7188426e",
+  "category": "risk_rejection",
+  "channel": "email",
+  "contains_recipient_address": false,
+  "created_at": "2026-07-29T08:42:35.201673+08:00",
+  "dedup_key": "tmf-intraday-1.4.0-20260729-risk-holding-period-qualification",
+  "delivery_status": "pending_connector_delivery",
+  "details": [
+    "Carry為flat、Price Shock為唯一合格long，agreement_then_cash Alignment已成功封存且僅選一個策略。",
+    "提案為TMF202608一口、LMT 41603、ROD、保護停損41311，Risk重算計畫損失3,000元及保證金使用率15.9%均通過。",
+    "Portfolio CLI產生的Proposal缺少overnight_position與weekend_position布林欄位；Risk Policy 1.3三項持倉期間資格檢查失敗並不可覆寫地拒絕。",
+    "未建立Execution Authorization、Paper委託或正式委託；Paper Snapshot仍為權益200,000元、零口數、零部位且production_accessed=false。",
+    "日盤曝險監控持久化狀態維持PAUSED；不得修改Proposal或重跑Risk回補本次交易。"
+  ],
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-premarket-risk-qualification-rejection-20260729.yaml",
+      "sha256": "9e86d6c418ce8334fd8e33bf5da6c5a160a52604a42003138d17576dabe140b3",
+      "type": "alert_incident"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\decisions\\risk-ef200e46313123f5f14e.json",
+      "sha256": "5a21ac66622ed11a5cae17b2b1b1d0fa7915df9142ec88dcb8526f8d95490a6a",
+      "type": "risk_decision"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\proposals\\proposal-4ebb534df2c035bbf740.json",
+      "sha256": "b813ea70004565a46c2e8a5f15389681248c7fe7fa464c954c16d4c0a855d349",
+      "type": "risk_proposal"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\tool-gaps\\2026-07-29-portfolio-risk-holding-period-qualification.md",
+      "sha256": "bd32ecefbf601b564d4c60c03a9d93494a14019cb6a1443a16d5d8d62963090c",
+      "type": "tool_gap"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\risk\\snapshots\\paper-tmf-20260729-premarket.json",
+      "sha256": "9ece18b3d05196b9cdd5c32b9b962df0dcc4ab01e1b5a3ddbc92913c745304fd",
+      "type": "broker_paper_snapshot"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\portfolio\\alignments\\2026-07-28\\alignment-485b37b3eef0bfa33a81.json",
+      "sha256": "be126420c9d5c498ab14f68df2bc6e2ec4a78a5bf8ab46419f1559db5518bbbb",
+      "type": "portfolio_alignment"
+    }
+  ],
+  "external_delivery_attempted": false,
+  "occurred_at": "2026-07-29T08:41:09+08:00",
+  "recipient_alias": "fund_manager",
+  "recommended_action": "維持停止新風險；由Governance Review修復Portfolio至Risk的日內持倉期間資格契約並完成測試、Audit及影響掃描，下一個完整交易日再評估。",
+  "requires_connector": true,
+  "schema_version": "1",
+  "severity": "critical",
+  "summary": "TMF日盤Price Shock開倉提案因缺少Policy 1.3持倉期間資格欄位遭Risk Tool拒絕，盤前已停止新增風險。",
+  "task_id": "experimental-paper-tmf-intraday"
+}

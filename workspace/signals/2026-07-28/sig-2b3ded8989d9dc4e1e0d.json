@@ -1,0 +1,175 @@
+{
+  "as_of": "2026-07-28",
+  "created_at": "2026-07-29T08:38:53.178573+08:00",
+  "data_product": "TMF",
+  "effective_signal": "long",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\library\\tmf-prior-day-price-shock-intraday-reversal\\0.1.0.yaml",
+      "sha256": "988405e4ea906fc6af86f4dfb33a27420b9a82872c2415be9a71129bae3b3326",
+      "type": "strategy"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\strategies\\state\\tmf-prior-day-price-shock-intraday-reversal\\0.1.0.json",
+      "sha256": "2e24b9795e1c1c64c92e5547ac81295d8950b2c98a3429a6d7b6923a94de1ea0",
+      "type": "strategy_state"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\configs-price-shock-intraday\\tmf-price-shock-baseline.yaml",
+      "sha256": "b07865ee2ca245ab2230948b14a4d6be16649e4a2cd939053a4161a299dbcfd1",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tmf-daily-1.0.0.yaml",
+      "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tmf-1.0.0.json",
+      "sha256": "54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03",
+      "type": "product_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\calendars\\taifex-2026.json",
+      "sha256": "f0de2037ea514bfe464dc3ff6e4ce970c1e894ecf9db8647e749106e5e742f6e",
+      "type": "official_market_calendar"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2024-07-29_2026-07-24.manifest.json",
+      "sha256": "82186b4b1ef34da2bc29a1c0d0f03700a1c63637b9159d7c7581f0ec9eb40f1d",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-27_2026-07-27.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-27_2026-07-27.manifest.json",
+      "sha256": "4211bc1d10a47a197a07293be0ecd97a64e42157e2ebf7b1ec6004d2f1d2ae28",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-28_2026-07-28.jsonl",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-07-28_2026-07-28.manifest.json",
+      "sha256": "b21fecaa840d8fbe0bf44d1dc1f3cd2d647bd77bf56500b00094563348d37bdb",
+      "type": "market_manifest"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\market-regimes\\2026-07-28\\regime-tmf-20260728-bull-high.json",
+      "sha256": "3ee2f0154e76bbd9729067faf94f25848d3288fd23d69f63fdcb6439179558c9",
+      "type": "market_agent_regime"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "portfolio_decision": false,
+  "portfolio_eligible": true,
+  "purpose": "paper",
+  "raw_signal": "long",
+  "regime_gate": {
+    "market_agent_regime": {
+      "as_of": "2026-07-28",
+      "confidence": 0.95,
+      "counter_evidence_and_risks": [
+        "最新完整日盤由42,705跌至41,603，高低差1,215點；高波動可能使盤中價格快速偏離日頻判斷。",
+        "60日報酬僅高於Bull門檻約0.70個百分點，下一個完整日盤可能改變方向分類。",
+        "本判斷只使用2026-07-28完整日盤，不把2026-07-29未完成日盤或任何未來執行價格納入。"
+      ],
+      "created_at": "2026-07-29T08:38:10+08:00",
+      "data_cutoff": "2026-07-28T13:45:00+08:00",
+      "decision_impact_scan": {
+        "artifact": "workspace/decision-impact-scans/tmf-market-regime-20260729-premarket.yaml",
+        "sha256": "ce0077a0166e8d11affa50167c9ca9955877c453ac2bfc22b71b744ef0639a2e",
+        "unresolved_items": 0,
+        "updates_required": []
+      },
+      "direction": "Bull",
+      "final_decider": "Market Agent",
+      "product": "TMF",
+      "rationale": {
+        "confidence": "最新完整日盤、時區、Session完整性與資料雜湊均可驗證，方向與波動分類沒有門檻衝突。",
+        "direction": "2026-07-28日盤收盤41,603高於SMA120的39,350.48，且60日報酬5.70%達Bull門檻5%；兩項必要條件同時成立。",
+        "volatility": "20日年化波動39.58%高於排除當日的252日70%分位29.66%，符合High。"
+      },
+      "reassessment_conditions": [
+        "取得下一個完整日盤資料",
+        "收盤與SMA120、60日報酬不再同時符合Bull",
+        "20日波動跌回trailing 70%分位以下",
+        "任何來源資料、Session完整性或雜湊不一致"
+      ],
+      "regime_id": "regime-tmf-20260728-bull-high",
+      "regime_spec": {
+        "id": "tmf-daily-two-dimensional",
+        "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tmf-daily-1.0.0.yaml",
+        "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c",
+        "version": "1.0.0"
+      },
+      "schema_version": "1",
+      "session": "day",
+      "tool_evidence": {
+        "indicators": {
+          "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-29-tmf-experimental-paper-pre-market-indicators.json",
+          "run_id": "74c96f511d244bc4b1aea1271db6fc2d",
+          "sha256": "a209fbf178e9f4d32ab5eebe481f820cac2aa03d38f47caa667e77d57fb32fb7"
+        },
+        "summary": {
+          "path": "C:\\repos\\AI Quant Lab\\workspace\\runs\\evidence\\2026-07-29-tmf-experimental-paper-pre-market-summary.json",
+          "run_id": "3d9a41c51ee94c5a97ab01820127b25b",
+          "sha256": "75f7903495adad6fac00a45c0edadcc1bc5083c3a246d80d700b6da280a76eb3"
+        }
+      },
+      "volatility": "High"
+    },
+    "passed": true,
+    "reason": "market_regime_applicable"
+  },
+  "risk_approved": false,
+  "schema_version": "1",
+  "signal_detail": {
+    "absolute_intraday_return": 0.02580494087343399,
+    "action": "open_at_next_day_session_then_force_close",
+    "as_of": "2026-07-28",
+    "atr_reference_count": 20,
+    "calendar_midnight_within_session": false,
+    "decision_reason": "negative_shock_intraday_long_next_session",
+    "effective_session": "next_complete_day_session_open_to_close",
+    "execution_contract_rule": "same_explicit_near_contract_if_still_near_and_expiry_safe",
+    "future_execution_prices_read": false,
+    "intraday_return": -0.02580494087343399,
+    "overnight_position_allowed": false,
+    "post_session_position_allowed": false,
+    "previous_contract_close": 43903.0,
+    "prior_atr": 1308.35,
+    "raw_signal": "long",
+    "reference_ready": true,
+    "regime_applicable_evidence": true,
+    "regime_direction_evidence": "Bull",
+    "regime_volatility_evidence": "High",
+    "shock_boundary": 0.01821004749100527,
+    "shock_reference_count": 126,
+    "shock_triggered": true,
+    "signal_contract_eligible": true,
+    "signal_near_contract": "202608",
+    "target_position_after_next_day_close": 0,
+    "target_position_after_night_close": 0,
+    "target_position_after_session_close": 0,
+    "target_position_during_closed_interval": 0,
+    "target_position_during_next_day_session": 0,
+    "target_position_during_session": 1,
+    "true_range": 2381.0,
+    "true_range_atr_ratio": 1.8198494286696987,
+    "true_range_filter_passed": true,
+    "weekend_or_holiday_position_allowed": false
+  },
+  "signal_id": "sig-2b3ded8989d9dc4e1e0d",
+  "signal_runtime_window": {
+    "as_of": "2026-07-28",
+    "config_end_date": "2026-07-24",
+    "config_start_date": "2024-07-29",
+    "historical_config_unchanged": true,
+    "market_data_cutoff": "2026-07-28",
+    "prospective_extension_requested": true,
+    "prospective_extension_used": true
+  },
+  "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+  "strategy_stage": "experimental_paper",
+  "strategy_version": "0.1.0"
+}
