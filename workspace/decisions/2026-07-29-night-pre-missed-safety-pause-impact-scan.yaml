@@ -1,0 +1,47 @@
+impact_scan_schema_version: 1
+decision_id: night-pre-missed-safety-pause-20260729
+scanned_at: 2026-07-29T14:26:07+08:00
+owner: AI Hedge Fund Manager
+trigger: 緊急降低風險，以及修正既有Automation Prompt未明確強制執行驗證Ledger的傳遞缺口
+decision_summary: 夜盤盤前超過啟動期限且無可驗證執行證據，暫停15:00進場閘門以停止本輪新風險；並同步九個既有關鍵Automation Prompt的驗證要求
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 將既有15:00進場Automation切換為PAUSED並更新updated_at
+  - 於九個既有關鍵Automation Prompt明確要求automation-run start與terminal；可能開倉的15:00進場閘門另強制automation-gate --new-risk
+  - 重新解析全部受影響TOML、重算九個SHA-256並同步Tools Registry與Canary重新累積狀態
+  - 封存時間序列、風險降低決定與交接，執行Prompt契約測試、全量Tool測試、機密掃描、Audit及固定點重掃
+no_update_rationale: >-
+  不變更Context、Policy、策略、模型、推理強度、排程時間、頻率、執行環境、通知、Risk、Broker、Paper或Live權限；Prompt新增內容只重申既有Automation Validation契約。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-28-codex-automation-update-handler-unavailable.md
+verification:
+  tests:
+    - nine_automation_toml_prompt_hash_and_non_authority_fields_passed_2026-07-29
+    - full_tool_suite_263_passed_2026-07-29
+    - secret_scan_passed_2026-07-29
+  audit:
+    command: report audit --cycle 2026-07-29
+    result: passed_1620_checks_0_blocking_failures
+    artifact: reports/audit/2026-07-29/audit-225df0e3d3d4.json
+    sha256: f2181245822eb8566ee72e4cbf1e760a65b14a88d797f42a5484fabef4c418d9
+  hashes_recalculated:
+    - all_nine_automation_prompt_hashes_synced_to_tools_registry
+rescan:
+  completed_at: 2026-07-29T14:45:16+08:00
+  newly_discovered_items:
+    - Codex Automation管理Handler仍不可用，外部排程器是否已重新載入PAUSED設定與14:15實際啟動歷程均無法驗證。
+  unresolved_items: 1
+impact_scan_status: blocked

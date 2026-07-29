@@ -1,0 +1,54 @@
+impact_scan_schema_version: 1
+decision_id: ai-cost-supersession-contract-20260729
+scanned_at: 2026-07-29T14:35:29+08:00
+owner: Platform Agent
+trigger: Audit發現不可變AI Cost拒絕報告缺少安全的更正／取代契約
+decision_summary: 新增受限Report CLI supersession，保留原Report並僅在no_exposure誤分類已被failed_gate修正版嚴格證明時解除其Audit阻斷
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 定義ai-cost-supersede CLI契約與不可變Artifact schema
+  - 實作嚴格雜湊、時間、分類、同一營運內容與零權限驗證，並使Audit只接受有效的單一supersession
+  - 補齊正向、篡改、多重與非允許成本違規的Report測試
+  - 更新CLI文件、Registry、Tool Gap Resolution與本日Audit
+  - 執行全量Tool測試、機密掃描與固定點重掃
+no_update_rationale: 不修改Policy、Context、Workflow投資判斷、策略、風控、資金、Broker、Paper、Live、排程、模型、通知或任何既有不可變證據。
+immutable_artifacts_to_supersede:
+  - reports/cost/2026-07-29/ai-cost-1b3a75784ae2549e4733.json
+tool_gaps:
+  - workspace/tool-gaps/2026-07-29-ai-cost-report-supersession.md
+verification:
+  tests:
+    - report_ai_cost_supersession_44_passed_2026-07-29
+    - full_tool_suite_263_passed_2026-07-29
+    - secret_scan_passed_2026-07-29
+  audit:
+    command: report audit --cycle 2026-07-29
+    result: passed_1620_checks_0_blocking_failures
+    artifact: reports/audit/2026-07-29/audit-225df0e3d3d4.json
+    sha256: f2181245822eb8566ee72e4cbf1e760a65b14a88d797f42a5484fabef4c418d9
+  hashes_recalculated:
+    - path: tools/report/bin/report.py
+      sha256: c08273276d2184dd8d190df0fca16f7630a6739c074c64ab925b1bb7f4c0a1b0
+    - path: tools/report/CLI.md
+      sha256: f1d88247743075e0758bca5a6b3252175e0a12a43cfddcffa8350b2624f12925
+    - path: tools/REGISTRY.yaml
+      sha256: 42830b2e469a05ce872a1e3e48bb5d77d0c1e47371f40d47ba9adef942706c71
+    - path: workspace/tool-gaps/resolutions/2026-07-29-ai-cost-report-supersession.yaml
+      sha256: ae78fd748e9e8d677cd48e545b35a3736776748f7ca52c0af69c157cb18ac05d
+rescan:
+  completed_at: 2026-07-29T14:45:16+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

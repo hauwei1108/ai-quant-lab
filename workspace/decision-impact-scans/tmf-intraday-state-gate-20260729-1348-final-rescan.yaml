@@ -1,0 +1,42 @@
+impact_scan_schema_version: 1
+decision_id: tmf-intraday-state-gate-20260729-1348
+scanned_at: 2026-07-29T13:54:28+08:00
+owner: Market、Risk、Execution Agent 團隊
+trigger: 例行投資決定
+decision_summary: 13:45零曝險狀態閘門維持停止新增風險、封存異常通知與送達回執。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required: []
+no_update_rationale: 未變更任何治理、交易、風控、Context、Policy、Tool或Automation設定；僅依既有Protocol封存Run、Outbox、Receipt、Cost Observation與Handoff。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-29-ai-cost-report-supersession.md
+verification:
+  tests: []
+  audit:
+    command: report audit --cycle 2026-07-29
+    result: failed_blocking_ai_cost_report_integrity
+    artifact: reports/audit/2026-07-29/audit-49978e431311.json
+    sha256: bc7cc78727a4f78f7bed974912d498e0568f84323452b7b272643e3385ffb289
+  hashes_recalculated:
+    - path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+      sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    - path: workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v2.yaml
+      sha256: 854c7137a3438960ca9aa65ce4ae0e500baf5d468d7eecbca3e49139449e45c5
+rescan:
+  completed_at: 2026-07-29T13:54:28+08:00
+  newly_discovered_items:
+    - 不可變AI Cost拒絕報告缺少更正／supersession契約，造成Audit阻斷。
+  unresolved_items: 1
+impact_scan_status: blocked

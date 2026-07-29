@@ -9,6 +9,7 @@ report decisions --status pending
 report tool-gaps --status unresolved|resolved|all
 report agent-performance --from <date> --to <date>
 report ai-cost --observation <observation.yaml>
+report ai-cost-supersede --rejected-report <rejected.json> --corrected-report <corrected.json>
 report validation --validation <validation_id> --cycle <YYYY-MM-DD>
 report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
 report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
@@ -32,6 +33,7 @@ report automation-canary --contract <automation-contract.yaml> --label <日盤�
 - `tool-gaps`：以不可變 Tool Gap 原文的 SHA-256 驗證 `workspace/tool-gaps/resolutions/` 中的 Resolution。原文不會被改寫；只有一筆格式、路徑與雜湊都相符的 `status: resolved` Resolution 才會使有效狀態成為`resolved`；多筆同時相符時為`resolution_ambiguous`，保留在`unresolved`中。舊檔案若已明確標記`resolved_*`，會保留其原狀並不再列入`unresolved`，但不會被冒充成新版雜湊綁定 Resolution。`unresolved`會列出尚未有效結案的缺口，`all`保留完整生命週期；此報表不授予投資、Risk、Execution或Live權限。
 - `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
 - `ai-cost`：驗證活動AI Cost Policy與Model Routing Policy、模型路由、Provider Usage證據、代理用量及營運硬上限，建立不可變JSON Cost Report。Codex未提供可驗證Usage Evidence時，Token、金額及幣別必須為`null`；不得以估算值冒充實際帳單。此命令不取得投資、Risk、Execution或Live權限。
+- `ai-cost-supersede`：只允許將同一營運內容被錯誤分類為`no_exposure`的成本拒絕，經雜湊綁定修正版證實為`failed_gate`後封存為不可變Supersession。原始Report與Observation不會被改寫或刪除；路由、Policy、Proxy Usage、Provider Usage、權限聲明或其他成本違規不同時一律拒絕。Audit只接受唯一、完整且零權限的Supersession鏈。
 - `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。
 - `readiness`：驗證 Readiness 與其 Plan、Enriched Run、Validation 及家族試驗證據雜湊，整理帳戶權益、保證金、PSR／DSR、Portfolio 邊際結果、未通過閘門及下一步；不修改門檻或策略生命週期。
 - `live-readiness`：驗證版本化Paper Context、Protocol、Strategy State、六個Evidence Domain及全部SHA-256，確定性輸出`insufficient_evidence`、`continue_paper`或`recommend_first_live`。支援`strategy`與`portfolio`兩種目標：
@@ -54,4 +56,4 @@ report automation-canary --contract <automation-contract.yaml> --label <日盤�
 
 Audit 從 2026-07-24T17:41:00+08:00 起強制阻斷新 Evidence 缺口。啟用前已存在且無法還原的歷史 Evidence 會明確列為 `legacy_pre_audit_integrity`，不會被標成已通過或靜默刪除；當前事件鏈或 Evidence 失敗仍以非零 Exit Code 停止 Workflow。
 
-Audit另驗證`reports/cost/`內AI Cost Report的Policy Evidence、路由一致性、硬上限、unknown Provider Usage空值及零投資權限標記。
+Audit另驗證`reports/cost/`內AI Cost Report的Policy Evidence、路由一致性、硬上限、unknown Provider Usage空值及零投資權限標記；受限的AI Cost Supersession必須保留原始與修正版完整雜湊鏈，否則仍失敗關閉。

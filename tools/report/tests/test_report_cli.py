@@ -1734,8 +1734,10 @@ class AiCostReportTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.original_root = REPORT.ROOT
         self.original_cost_root = REPORT.AI_COST_REPORT_ROOT
+        self.original_cost_supersession_root = REPORT.AI_COST_SUPERSESSION_ROOT
         REPORT.ROOT = self.root
         REPORT.AI_COST_REPORT_ROOT = self.root / "reports" / "cost"
+        REPORT.AI_COST_SUPERSESSION_ROOT = REPORT.AI_COST_REPORT_ROOT / "supersessions"
 
         rules = self.root / "rules"
         rules.mkdir(parents=True)
@@ -1820,6 +1822,7 @@ class AiCostReportTests(unittest.TestCase):
     def tearDown(self):
         REPORT.ROOT = self.original_root
         REPORT.AI_COST_REPORT_ROOT = self.original_cost_root
+        REPORT.AI_COST_SUPERSESSION_ROOT = self.original_cost_supersession_root
         self.temporary.cleanup()
 
     def write_observation(
@@ -2020,6 +2023,117 @@ class AiCostReportTests(unittest.TestCase):
         checks = []
         REPORT.audit_ai_cost_reports(checks)
         self.assertFalse(checks[0]["passed"])
+
+    def write_no_exposure_failed_gate_pair(self):
+        rejected_observation = self.write_observation()
+        original = REPORT.yaml.safe_load(
+            rejected_observation.read_text(encoding="utf-8")
+        )
+        original["observation_id"] = "cost-observation-noexposure"
+        original["operating_state"] = "no_exposure"
+        original["proxy_usage"]["external_capability_calls"] = 1
+        rejected_observation.write_text(
+            REPORT.yaml.safe_dump(original, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        rejected_payload, rejected_code = REPORT.command_ai_cost(
+            Namespace(observation=str(rejected_observation))
+        )
+        self.assertEqual(rejected_code, 5)
+
+        corrected_observation = self.root / "workspace" / "cost" / "corrected.yaml"
+        corrected = dict(original)
+        corrected["observation_id"] = "cost-observation-noexposure-failed-gate"
+        corrected["operating_state"] = "failed_gate"
+        corrected_observation.write_text(
+            REPORT.yaml.safe_dump(corrected, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        corrected_payload, corrected_code = REPORT.command_ai_cost(
+            Namespace(observation=str(corrected_observation))
+        )
+        self.assertEqual(corrected_code, 0)
+        return (
+            Path(rejected_payload["data"]["artifact"]),
+            Path(corrected_payload["data"]["artifact"]),
+        )
+
+    def test_ai_cost_supersession_preserves_rejected_report_and_unblocks_audit(self):
+        rejected, corrected = self.write_no_exposure_failed_gate_pair()
+        payload, code = REPORT.command_ai_cost_supersede(
+            Namespace(rejected_report=str(rejected), corrected_report=str(corrected))
+        )
+        self.assertEqual(code, 0)
+        self.assertFalse(payload["data"]["idempotent_replay"])
+        self.assertTrue(rejected.is_file())
+        replay, replay_code = REPORT.command_ai_cost_supersede(
+            Namespace(rejected_report=str(rejected), corrected_report=str(corrected))
+        )
+        self.assertEqual(replay_code, 0)
+        self.assertTrue(replay["data"]["idempotent_replay"])
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertTrue(all(check["passed"] for check in checks))
+        original_check = next(
+            check
+            for check in checks
+            if check["rule"] == "ai_cost_report_integrity"
+            and check["path"] == str(rejected)
+        )
+        self.assertEqual(
+            original_check["classification"], "superseded_cost_control_breach"
+        )
+
+    def test_ai_cost_supersession_rejects_non_allowed_cost_breach(self):
+        rejected, corrected = self.write_no_exposure_failed_gate_pair()
+        value = json.loads(rejected.read_text(encoding="utf-8"))
+        value["hard_limit_breaches"] = ["unplanned_retries_exceeded"]
+        rejected.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_ai_cost_supersede(
+                Namespace(rejected_report=str(rejected), corrected_report=str(corrected))
+            )
+        self.assertEqual(raised.exception.error_code, "ai_cost_supersession_pair_invalid")
+
+    def test_ai_cost_supersession_tamper_remains_blocking(self):
+        rejected, corrected = self.write_no_exposure_failed_gate_pair()
+        payload, _ = REPORT.command_ai_cost_supersede(
+            Namespace(rejected_report=str(rejected), corrected_report=str(corrected))
+        )
+        artifact_path = Path(payload["data"]["artifact"])
+        artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+        artifact["evidence"][0]["sha256"] = "0" * 64
+        artifact_path.write_text(
+            json.dumps(artifact, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertTrue(
+            any(
+                check["rule"] == "ai_cost_supersession_integrity"
+                and not check["passed"]
+                for check in checks
+            )
+        )
+
+    def test_ai_cost_supersession_multiple_valid_chains_fail_closed(self):
+        rejected, corrected = self.write_no_exposure_failed_gate_pair()
+        payload, _ = REPORT.command_ai_cost_supersede(
+            Namespace(rejected_report=str(rejected), corrected_report=str(corrected))
+        )
+        artifact_path = Path(payload["data"]["artifact"])
+        duplicate = artifact_path.with_name("duplicate-valid-supersession.json")
+        duplicate.write_bytes(artifact_path.read_bytes())
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        original_check = next(
+            check
+            for check in checks
+            if check["rule"] == "ai_cost_report_integrity"
+            and check["path"] == str(rejected)
+        )
+        self.assertFalse(original_check["passed"])
 
 
 class AutomationValidationReportTests(unittest.TestCase):

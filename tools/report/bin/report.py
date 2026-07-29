@@ -21,7 +21,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.12.0"
+TOOL_VERSION = "1.13.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -40,6 +40,7 @@ RUN_ROOT = ROOT / "workspace" / "runs"
 LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified"
 LIVE_READINESS_SNAPSHOT_ROOT = ROOT / "workspace" / "live-readiness" / "snapshots"
 AI_COST_REPORT_ROOT = ROOT / "reports" / "cost"
+AI_COST_SUPERSESSION_ROOT = AI_COST_REPORT_ROOT / "supersessions"
 AUTOMATION_CONTRACT_ROOT = ROOT / "workspace" / "automation" / "contracts"
 AUTOMATION_RUN_LEDGER_ROOT = ROOT / "workspace" / "automation" / "run-ledger"
 AUTOMATION_READINESS_ROOT = ROOT / "workspace" / "automation" / "readiness"
@@ -1949,11 +1950,202 @@ def audit_notification_receipts(checks: list[dict[str, Any]]) -> None:
             )
 
 
+def ai_cost_zero_authority(report: dict[str, Any]) -> bool:
+    return (
+        report.get("authority_effect") == "none"
+        and report.get("investment_decision") is False
+        and report.get("risk_approval") is False
+        and report.get("execution_authorization") is False
+    )
+
+
+def ai_cost_observation_from_report(
+    report: dict[str, Any], label: str
+) -> tuple[Path, dict[str, Any]]:
+    evidence = report.get("evidence")
+    matches = (
+        [
+            item
+            for item in evidence
+            if isinstance(item, dict) and item.get("type") == "ai_cost_observation"
+        ]
+        if isinstance(evidence, list)
+        else []
+    )
+    if len(matches) != 1:
+        raise CliError(4, "ai_cost_supersession_observation_missing", f"{label}缺少唯一Observation證據")
+    item = matches[0]
+    path = repository_path(str(item.get("path", "")), f"{label} Observation")
+    if digest(path) != item.get("sha256"):
+        raise CliError(4, "ai_cost_supersession_observation_hash_failed", f"{label} Observation雜湊不符")
+    observation = load_yaml(path, f"{label} Observation")
+    if observation.get("ai_cost_observation_schema_version") != 1:
+        raise CliError(4, "ai_cost_supersession_observation_schema_invalid", f"{label} Observation版本無效")
+    return path, observation
+
+
+def parse_ai_cost_report_time(report: dict[str, Any], label: str) -> datetime:
+    try:
+        value = datetime.fromisoformat(str(report.get("created_at", "")).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise CliError(4, "ai_cost_supersession_time_invalid", f"{label}建立時間無效") from exc
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise CliError(4, "ai_cost_supersession_time_invalid", f"{label}建立時間缺少時區")
+    return value
+
+
+def validate_ai_cost_correction_pair(
+    rejected_path: Path, corrected_path: Path
+) -> tuple[dict[str, Any], dict[str, Any], Path, Path]:
+    if rejected_path == corrected_path:
+        raise CliError(2, "ai_cost_supersession_same_report", "原始與修正版Report不得相同")
+    rejected = load_json(rejected_path, "原始AI Cost Report")
+    corrected = load_json(corrected_path, "修正版AI Cost Report")
+    rejected_observation_path, rejected_observation = ai_cost_observation_from_report(
+        rejected, "原始AI Cost Report"
+    )
+    corrected_observation_path, corrected_observation = ai_cost_observation_from_report(
+        corrected, "修正版AI Cost Report"
+    )
+    shared_report_fields = (
+        "cycle",
+        "workflow_id",
+        "automation_id",
+        "route",
+        "expected_route",
+        "provider_usage",
+        "provider_cost_known",
+        "proxy_usage",
+    )
+    shared_observation_fields = (
+        "cycle",
+        "workflow_id",
+        "automation_id",
+        "route",
+        "cost_policy",
+        "model_routing_policy",
+        "provider_usage",
+        "proxy_usage",
+        "authority_effect",
+        "investment_decision",
+        "risk_approval",
+        "execution_authorization",
+    )
+    valid = (
+        rejected.get("ai_cost_report_schema_version") == 1
+        and corrected.get("ai_cost_report_schema_version") == 1
+        and ai_cost_zero_authority(rejected)
+        and ai_cost_zero_authority(corrected)
+        and rejected.get("route_match") is True
+        and corrected.get("route_match") is True
+        and rejected.get("operating_state") == "no_exposure"
+        and corrected.get("operating_state") == "failed_gate"
+        and rejected.get("decision") == "cost_control_breach"
+        and rejected.get("hard_limit_breaches") == ["no_exposure_external_calls_exceeded"]
+        and corrected.get("decision") == "within_operational_budget"
+        and corrected.get("hard_limit_breaches") == []
+        and all(rejected.get(field) == corrected.get(field) for field in shared_report_fields)
+        and rejected_observation.get("operating_state") == "no_exposure"
+        and corrected_observation.get("operating_state") == "failed_gate"
+        and all(
+            rejected_observation.get(field) == corrected_observation.get(field)
+            for field in shared_observation_fields
+        )
+        and rejected.get("observation_id") == rejected_observation.get("observation_id")
+        and corrected.get("observation_id") == corrected_observation.get("observation_id")
+        and corrected_observation.get("observation_id")
+        == f"{rejected_observation.get('observation_id')}-failed-gate"
+        and parse_ai_cost_report_time(corrected, "修正版AI Cost Report")
+        > parse_ai_cost_report_time(rejected, "原始AI Cost Report")
+    )
+    if not valid:
+        raise CliError(
+            4,
+            "ai_cost_supersession_pair_invalid",
+            "僅允許同一營運內容由no_exposure更正為failed_gate的成本Report取代",
+        )
+    return rejected, corrected, rejected_observation_path, corrected_observation_path
+
+
+def validate_ai_cost_supersession(path: Path) -> tuple[Path, Path]:
+    artifact = load_json(path, "AI Cost Supersession")
+    original = artifact.get("original_report")
+    corrected = artifact.get("corrected_report")
+    if not isinstance(original, dict) or not isinstance(corrected, dict):
+        raise CliError(4, "ai_cost_supersession_reference_invalid", "Supersession缺少Report引用")
+    rejected_path = repository_path(str(original.get("path", "")), "Supersession原始Report")
+    corrected_path = repository_path(str(corrected.get("path", "")), "Supersession修正版Report")
+    if (
+        artifact.get("ai_cost_supersession_schema_version") != 1
+        or artifact.get("correction_type") != "no_exposure_to_failed_gate"
+        or not ai_cost_zero_authority(artifact)
+        or original.get("sha256") != digest(rejected_path)
+        or corrected.get("sha256") != digest(corrected_path)
+    ):
+        raise CliError(4, "ai_cost_supersession_integrity_invalid", "Supersession欄位、權限或Report雜湊無效")
+    rejected, corrected_report, rejected_observation_path, corrected_observation_path = (
+        validate_ai_cost_correction_pair(rejected_path, corrected_path)
+    )
+    evidence = artifact.get("evidence")
+    expected_evidence = {
+        str(rejected_path): digest(rejected_path),
+        str(corrected_path): digest(corrected_path),
+        str(rejected_observation_path): digest(rejected_observation_path),
+        str(corrected_observation_path): digest(corrected_observation_path),
+    }
+    actual_evidence = {
+        str(item.get("path")): item.get("sha256")
+        for item in evidence
+        if isinstance(item, dict)
+    } if isinstance(evidence, list) else {}
+    if actual_evidence != expected_evidence:
+        raise CliError(4, "ai_cost_supersession_evidence_invalid", "Supersession證據必須完整且雜湊相符")
+    if (
+        artifact.get("cycle") != rejected.get("cycle")
+        or artifact.get("workflow_id") != rejected.get("workflow_id")
+        or artifact.get("automation_id") != rejected.get("automation_id")
+        or artifact.get("superseded_report_id") != rejected.get("report_id")
+        or artifact.get("corrected_report_id") != corrected_report.get("report_id")
+    ):
+        raise CliError(4, "ai_cost_supersession_identity_invalid", "Supersession身分綁定無效")
+    parse_ai_cost_report_time(artifact, "AI Cost Supersession")
+    return rejected_path, corrected_path
+
+
 def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
     cost_report_root = ROOT / "reports" / "cost"
     if not cost_report_root.is_dir():
         return
+    valid_supersessions: dict[Path, list[Path]] = {}
+    if AI_COST_SUPERSESSION_ROOT.is_dir():
+        for supersession_path in sorted(AI_COST_SUPERSESSION_ROOT.rglob("*.json")):
+            try:
+                original_path, _ = validate_ai_cost_supersession(supersession_path)
+                valid_supersessions.setdefault(original_path.resolve(), []).append(
+                    supersession_path.resolve()
+                )
+                checks.append(
+                    {
+                        "rule": "ai_cost_supersession_integrity",
+                        "path": str(supersession_path),
+                        "passed": True,
+                        "blocking": True,
+                        "message": None,
+                    }
+                )
+            except (CliError, OSError, TypeError, ValueError) as exc:
+                checks.append(
+                    {
+                        "rule": "ai_cost_supersession_integrity",
+                        "path": str(supersession_path),
+                        "passed": False,
+                        "blocking": True,
+                        "message": str(exc),
+                    }
+                )
     for path in sorted(cost_report_root.rglob("*.json")):
+        if AI_COST_SUPERSESSION_ROOT in path.parents:
+            continue
         try:
             report = load_json(path, "AI Cost Report")
             evidence_items = report.get("evidence", [])
@@ -2065,6 +2257,14 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                 and evidence_valid
                 and unavailable_valid
             )
+            superseded_by = valid_supersessions.get(path.resolve(), [])
+            superseded_cost_breach = (
+                not valid
+                and report.get("decision") == "cost_control_breach"
+                and len(superseded_by) == 1
+            )
+            if superseded_cost_breach:
+                valid = True
             checks.append(
                 {
                     "rule": "ai_cost_report_integrity",
@@ -2072,7 +2272,17 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                     "passed": valid,
                     "blocking": True,
                     "superseded_selector_evidence": superseded_selectors,
-                    "message": None if valid else "AI Cost Report完整性或成本治理閘門失敗",
+                    "superseded_by": [str(item) for item in superseded_by],
+                    "classification": (
+                        "superseded_cost_control_breach"
+                        if superseded_cost_breach
+                        else "current_integrity"
+                    ),
+                    "message": (
+                        "原始成本拒絕已由受限failed_gate更正鏈取代"
+                        if superseded_cost_breach
+                        else (None if valid else "AI Cost Report完整性或成本治理閘門失敗")
+                    ),
                 }
             )
         except (CliError, OSError, TypeError, ValueError) as exc:
@@ -2771,6 +2981,82 @@ def command_ai_cost(args: argparse.Namespace):
     ), 0 if not breaches else 5
 
 
+def command_ai_cost_supersede(args: argparse.Namespace):
+    rejected_path = repository_path(args.rejected_report, "原始AI Cost Report")
+    corrected_path = repository_path(args.corrected_report, "修正版AI Cost Report")
+    rejected, corrected, rejected_observation_path, corrected_observation_path = (
+        validate_ai_cost_correction_pair(rejected_path, corrected_path)
+    )
+    cycle = parse_cycle(str(rejected.get("cycle", "")))
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "rejected_report": digest(rejected_path),
+                "corrected_report": digest(corrected_path),
+                "rejected_observation": digest(rejected_observation_path),
+                "corrected_observation": digest(corrected_observation_path),
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    supersession_id = f"ai-cost-supersession-{fingerprint[:20]}"
+    target = AI_COST_SUPERSESSION_ROOT / cycle / f"{supersession_id}.json"
+    if target.exists():
+        original_path, existing_corrected_path = validate_ai_cost_supersession(target)
+        if original_path != rejected_path or existing_corrected_path != corrected_path:
+            raise CliError(7, "ai_cost_supersession_conflict", "相同Supersession ID指向不同Report")
+        return output(
+            "ai-cost-supersede",
+            data={
+                "supersession_id": supersession_id,
+                "artifact": str(target),
+                "sha256": digest(target),
+                "idempotent_replay": True,
+                "authority_effect": "none",
+            },
+        ), 0
+    evidence = [
+        {"type": "rejected_ai_cost_report", "path": str(rejected_path), "sha256": digest(rejected_path)},
+        {"type": "corrected_ai_cost_report", "path": str(corrected_path), "sha256": digest(corrected_path)},
+        {"type": "rejected_ai_cost_observation", "path": str(rejected_observation_path), "sha256": digest(rejected_observation_path)},
+        {"type": "corrected_ai_cost_observation", "path": str(corrected_observation_path), "sha256": digest(corrected_observation_path)},
+    ]
+    artifact = {
+        "ai_cost_supersession_schema_version": 1,
+        "supersession_id": supersession_id,
+        "created_at": now(),
+        "cycle": cycle,
+        "workflow_id": rejected["workflow_id"],
+        "automation_id": rejected.get("automation_id"),
+        "correction_type": "no_exposure_to_failed_gate",
+        "superseded_report_id": rejected["report_id"],
+        "corrected_report_id": corrected["report_id"],
+        "original_report": {"path": str(rejected_path), "sha256": digest(rejected_path)},
+        "corrected_report": {"path": str(corrected_path), "sha256": digest(corrected_path)},
+        "evidence": evidence,
+        "authority_effect": "none",
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+    }
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    validate_ai_cost_supersession(target)
+    return output(
+        "ai-cost-supersede",
+        data={
+            "supersession_id": supersession_id,
+            "artifact": str(target),
+            "sha256": digest(target),
+            "idempotent_replay": False,
+            "authority_effect": "none",
+        },
+        evidence=evidence,
+    ), 0
+
+
 def command_health(_: argparse.Namespace):
     return output(
         "health",
@@ -2785,6 +3071,7 @@ def command_health(_: argparse.Namespace):
                 "tool-gaps",
                 "agent-performance",
                 "ai-cost",
+                "ai-cost-supersede",
                 "validation",
                 "readiness",
                 "live-readiness",
@@ -4092,6 +4379,13 @@ def parser():
     ai_cost = commands.add_parser("ai-cost")
     ai_cost.add_argument("--observation", required=True)
     ai_cost.set_defaults(handler=command_ai_cost, label="ai-cost")
+    ai_cost_supersede = commands.add_parser("ai-cost-supersede")
+    ai_cost_supersede.add_argument("--rejected-report", required=True)
+    ai_cost_supersede.add_argument("--corrected-report", required=True)
+    ai_cost_supersede.set_defaults(
+        handler=command_ai_cost_supersede,
+        label="ai-cost-supersede",
+    )
     validation = commands.add_parser("validation")
     validation.add_argument("--validation", required=True)
     validation.add_argument("--cycle", required=True)
