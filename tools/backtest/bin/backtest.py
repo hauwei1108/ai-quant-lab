@@ -6625,6 +6625,15 @@ def command_coverage(args: argparse.Namespace):
         "Research Candidate",
     )
     profile = research_coverage_profile(candidate)
+    if profile.get("engine_id") in {
+        "tx-day-price-shock-night-reversal",
+        "tx-day-price-shock-cross-session-reversal",
+    }:
+        raise CliError(
+            2,
+            "research_coverage_session_intersection_unsupported",
+            "現行 Regime 覆蓋率預檢只支援日盤訊號至日盤執行；夜盤或跨 Session 策略必須先驗證同一明確契約的訊號與執行資料交集",
+        )
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
     regime_spec, regime_path, regime_hash = load_regime_spec(candidate)
     product_spec, product_spec_path, product_spec_hash = load_product_spec(candidate)

@@ -18,7 +18,7 @@
 6. 將跨 Agent 交接寫入 `workspace/handoffs/`。
 7. 將重大決策寫入 `workspace/decisions/`。
 8. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
-9. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。
+9. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`逐項處理；單一日盤／夜盤 Task Context 只定義工作窗口，絕不代表平台範圍縮減。
 10. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；離線測試、設定、Runtime與投資驗證不得互相冒充。
 11. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
 12. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
@@ -58,6 +58,7 @@
 - 券商 Tool 測試不得送出實盤委託。
 - Tool、Context、Policy或Automation變更完成後，必須重新計算所有受影響雜湊並執行決策影響重掃、相關測試及Audit。
 - Cost Observation失敗不得阻止停損、取消委託、降低部位或Kill Switch；也不得因此擴大投資、Risk、Broker或Live權限。
+- 任何 Coverage、Backtest、Qualification、Automation 或「完整／E2E」結論，都必須先確認訊號與實際執行涉及的每個 required Session。日盤 Regime 或資料不可單獨充當夜盤／跨 Session 證據；缺少交集 Evidence 時建立 Tool Gap 並 fail closed。
 
 ## Session收尾
 

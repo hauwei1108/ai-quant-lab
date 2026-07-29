@@ -1,0 +1,39 @@
+impact_scan_schema_version: 1
+decision_id: no-silent-session-narrowing-gate-20260729
+scanned_at: 2026-07-29T21:42:00+08:00
+analysis_as_of: 2026-07-29T21:42:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者要求防止靜默縮減日夜盤範圍再次發生
+decision_summary: 建立 Session 覆蓋 Gate；日盤或夜盤 Task Context 不得替代已確認的全平台日夜盤 Scope，且資料 Coverage 必須涵蓋訊號至實際執行的 Session 交集。
+risk_or_authority_change: false
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 新增最高優先規則與可執行 Session 覆蓋 Gate Workflow，明定 Scope 與 Task Context 的差別、矩陣、阻止條件及 Tool Gap 處置。
+  - Decision Impact Scan Template 與 Workflow 增加 required Session、Task Session、覆蓋矩陣與 omission check，讓未處理 Session 無法被寫成完整生效。
+  - Architecture Scope Gate 與根目錄 AGENTS.md 加入不可由單一 Context 縮減 Scope 的強制規則。
+  - Research Agent、Research Skill、研究 Pipeline 與自主漏斗改為要求訊號／執行 Session 交集；現行只計日盤 Regime 的 Coverage 不得作為夜盤證據。
+  - 更新 Rules／Workflows 導覽，並以 YAML／Markdown 結構檢查、相關回歸、Audit 與固定點重掃驗證。
+no_update_rationale: 已確認的 Operating Scope 本身已要求日盤、夜盤及跨午夜；本次不改變市場、商品、Paper／Live、資金、Risk、Broker、模型、通知與外部 Automation 設定，而是防止後續工作靜默違背既有範圍。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - 現行 backtest coverage 只量測日盤 Regime 觀察，尚不能證明 day-to-night 或 cross-session 的可執行資料交集；在 Tool 升級前，夜盤／跨 Session Candidate 必須 fail closed，不得以日盤計數通過。
+verification:
+  tests: []
+  audit: pending
+  hashes_recalculated: []
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 8
+impact_scan_status: in_progress

@@ -1,0 +1,75 @@
+run_schema_version: 1
+run_id: no-silent-session-narrowing-gate-offline-verification-20260729
+created_at: 2026-07-29T21:48:00+08:00
+owner: Platform Agent
+mode: offline_test
+status: completed
+production_accessed: false
+simulation_accessed: false
+paper_artifacts_created_outside_temporary_workspace: false
+live_effect: none
+capital_effect: none
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml
+    sha256: 594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7
+  required_sessions: [day, night, cross_midnight]
+  task_context_sessions: [governance]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  rationale: 本次驗證的是日盤日盤策略可繼續使用既有Coverage，以及夜盤／跨Session策略在沒有交集Coverage CLI時被Tool明確拒絕；不以日盤資料替代夜盤資料。
+verification:
+  focused_contract:
+    command: python -m unittest tools.strategy.tests.test_strategy_cli tools.backtest.tests.test_backtest_cli
+    passed: 110
+    failed: 0
+    covered:
+      - 日盤訊號至日盤執行的既有Coverage契約
+      - 夜盤Engine被backtest coverage拒絕
+      - 夜盤Engine被strategy register的Coverage Evidence Gate拒絕
+      - 日盤Regime計數不得被用為夜盤／跨Session資格
+  full_suite:
+    command: python -m unittest tools.market.tests.test_market_cli tools.strategy.tests.test_strategy_cli tools.backtest.tests.test_backtest_cli tools.portfolio.tests.test_portfolio_cli tools.portfolio.tests.test_paper_flow_e2e tools.risk.tests.test_risk_cli tools.broker.tests.test_broker_cli tools.report.tests.test_report_cli tools.memory.tests.test_memory_cli
+    passed: 292
+    failed: 0
+  yaml_validation:
+    command: PyYAML safe_load Session Gate、Context、Template與Tools Registry
+    passed: 4
+    failed: 0
+  secret_boundary:
+    command: rg --hidden --files -g .env -g '!.git/**'
+    env_file_count: 0
+scenario_results:
+  - {scenario_id: day_cash, status: passed}
+  - {scenario_id: day_trade_round_trip, status: passed}
+  - {scenario_id: night_cash, status: passed}
+  - {scenario_id: night_trade_round_trip, status: passed}
+  - {scenario_id: automation_missing_start_retry_once, status: passed}
+  - {scenario_id: automation_late_fail_closed, status: passed}
+  - {scenario_id: automation_dependency_missing, status: passed}
+  - {scenario_id: control_plane_unknown_blocks_new_risk, status: passed}
+  - {scenario_id: gate_missing_or_wrong_cycle, status: passed}
+  - {scenario_id: no_exposure_stale_quote_short_circuit, status: passed}
+  - {scenario_id: exposure_stale_quote_fail_closed, status: passed}
+  - {scenario_id: execution_reconcile_before_retry, status: passed}
+  - {scenario_id: crash_recovery_after_submit, status: passed}
+  - {scenario_id: duplicate_trigger_short_circuit, status: passed}
+  - {scenario_id: forced_flat, status: passed}
+  - {scenario_id: cross_midnight_session_mapping, status: passed}
+  - {scenario_id: holiday_and_roll_fail_closed, status: passed}
+  - {scenario_id: context_and_strategy_identity, status: passed}
+  - {scenario_id: secret_scan, status: passed}
+evidence:
+  - {type: rule, path: rules/session-scope-integrity.md, sha256: ee55df70cd2903fb3e8d2b92de7866ca2b21eda2a3eaaf7f077551ea6d8f88e7}
+  - {type: workflow, path: workflows/governance/session-coverage-gate.md, sha256: ee234708a18d5f8d9e5fbc2c6413b9c6d264596846086af00917d1efefb2c67f}
+  - {type: backtest_tool, path: tools/backtest/bin/backtest.py, sha256: f90cfa1744c0d7303ba180052cd130e97a6c8aa485f89d45fee95d9734f1e552}
+  - {type: strategy_tool, path: tools/strategy/bin/strategy.py, sha256: 4b8ba03636fe6b58425562ed01242c29475960232c6a162f1181f184410eee7f}
+  - {type: backtest_test, path: tools/backtest/tests/test_backtest_cli.py, sha256: 7a3286ed2cc9c9723803c52bb4f4ee175ba70d560d3221696adc29267c3fab81}
+  - {type: strategy_test, path: tools/strategy/tests/test_strategy_cli.py, sha256: bd6e599d420abc2d58663c3801e911238a8202a30dd09b1743d0be009b7240bf}
+  - {type: registry, path: tools/REGISTRY.yaml, sha256: b02a077bce017c32c012f7a6dd9dea84daf5ddb920e2172b11e531224908e69a}
+limitations:
+  - 本次只新增fail-closed保護，尚未提供夜盤或跨Session的真實資料交集Coverage計算；該能力仍須獨立Tool版本與回歸驗證。
+  - 離線結果不代表Scheduler、Paper或Live Runtime已驗證，也不擴大任何交易權限。

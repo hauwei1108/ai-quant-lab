@@ -20,6 +20,7 @@ Paper 與 Live Workflow：
 - `night/pre-session.md`、`night/intraday.md`、`night/post-session.md`：獨立TMF夜盤15:00至次日05:00的盤前決策、狀態驅動監控、04:55強制歸零與收盤檢討。
 - `live/readiness.md`：每個完整Paper週期後依六個證據領域判定；不設固定等待天數或筆數，第一次Live仍須人類批准。
 - `governance/decision-impact-scan.md`：每一次人類或Agent決定、更新與例行投資判斷都必須執行；同步後重掃到未處理項目為零。
+- `governance/session-coverage-gate.md`：已確認日夜盤／跨午夜 Scope 下，強制逐項處理 required Session；單一 Task Context 不得靜默縮減平台範圍。
 - `governance/version-control-sync.md`：每個任務完成前檢查實質變更；驗證後commit並push，確認本機與遠端SHA一致。
 
 每日 Workflow：

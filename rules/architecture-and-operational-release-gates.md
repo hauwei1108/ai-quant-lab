@@ -28,6 +28,17 @@ Broker、Paper、Live、通知、資料、模型與成本治理的新增或重�
 不得把使用者未提到某項解讀為不需要；不得用「較安全」作為省略方向確認的理由。
 緊急停止新風險、取消、停損、降低部位或 Kill Switch 仍可先執行。
 
+## Session 覆蓋完整性 Gate
+
+Operating Scope 的 `sessions.*: required` 是平台能力與驗收範圍；日盤或夜盤的單一 Context
+只能界定那一輪工作，不能把其他 required Session 視為不存在。依
+`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`，每項
+研究、策略資格、Automation 與發佈結論都必須列出 required Session 的覆蓋矩陣。
+
+策略不需要同時交易全部 Session，但它的 `not_applicable` 必須有明確替代路徑，不能讓整個
+平台的 Session 被靜默排除。訊號在日盤、執行在夜盤或跨午夜時，資料與測試必須驗證該完整
+交集；日盤資料不可替代夜盤 Evidence。
+
 ## 營運發佈 Gate
 
 任何可能進入排程、Paper 或 Live 的變更，在啟用前必須：

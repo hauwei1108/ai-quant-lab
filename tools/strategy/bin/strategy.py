@@ -181,6 +181,15 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_research_coverage(candidate: dict[str, Any]) -> None:
+    if candidate.get("engine_id") in {
+        "tx-day-price-shock-night-reversal",
+        "tx-day-price-shock-cross-session-reversal",
+    }:
+        raise CliError(
+            2,
+            "research_coverage_session_intersection_unsupported",
+            "現行 Regime 覆蓋率 Evidence 只支援日盤訊號至日盤執行；夜盤或跨 Session 策略必須先驗證同一明確契約的訊號與執行資料交集",
+        )
     coverage = candidate.get("research_coverage")
     if not isinstance(coverage, dict) or not isinstance(coverage.get("evidence"), dict):
         raise CliError(

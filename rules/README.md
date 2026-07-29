@@ -21,6 +21,8 @@
 15. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
 16. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
 
+`session-scope-integrity.md` 與其 Session 覆蓋 Gate 也屬於每次投資、研究、Qualification、Automation 與完成結論前的必讀規則；已確認 Scope 的 required Session 不得被單一 Task Context 縮減。
+
 任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
 
 衝突時依序採用：

@@ -9,7 +9,7 @@ idea → backtested → experimental_paper → validated_candidate → live_elig
 ## 步驟
 
 1. Memory Agent 以研究選擇前截止時間建立 Index 與 Recall，提供相似假設、拒絕原因、資料重用及 Tool Gap；不得讀取截止時間後結果。
-2. Research Agent 使用 `research-strategy` 提出可否證假設，固定 Regime 規格、適用條件與策略角色後建立 `idea`。
+2. Research Agent 使用 `research-strategy` 提出可否證假設，固定 Regime 規格、適用條件與策略角色後建立 `idea`。建立前必須依`workflows/governance/session-coverage-gate.md`區分平台 required Session 與該策略的訊號、執行、持倉及歸零 Session；單一 Task Context 不得縮減平台範圍。
 3. 使用 `strategy register` 登錄 Candidate 與版本。
 4. Backtest Agent 使用 `backtest-strategy`、固定資料版本與歷史 Regime 標記執行回測，輸出分 Regime 證據。
 5. Validation Agent 使用 `validate-strategy` 與事前 Policy 執行完整性、整體樣本外優勢、Walk Forward、過度擬合、穩定性、成本及 Regime 適用性驗證。

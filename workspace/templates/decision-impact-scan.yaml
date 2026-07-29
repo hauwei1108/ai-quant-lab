@@ -5,6 +5,21 @@ owner: 做出決定的Agent或人類
 trigger: 新決定|更新決定|例行投資決定|緊急降低風險
 decision_summary: 決定摘要
 risk_or_authority_change: true|false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/<scope>.yaml
+    sha256: 已驗證雜湊
+  required_sessions: []
+  task_context:
+    path: workspace/context/<context>.yaml
+    sha256: 已驗證雜湊
+    sessions: []
+  coverage_matrix:
+    day: directly_covered|explicitly_not_applicable_with_route|blocked
+    night: directly_covered|explicitly_not_applicable_with_route|blocked
+    cross_midnight: directly_covered|explicitly_not_applicable_with_route|blocked
+  omission_check: passed|failed
+  evidence: []
 surfaces:
   rules: checked
   mandate_and_policies: checked

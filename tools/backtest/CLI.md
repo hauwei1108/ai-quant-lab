@@ -19,11 +19,14 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 ## 自主研究 Regime 覆蓋率預檢
 
-`coverage` 是正式 Candidate 登錄前的確定性研究 Gate。它只讀取 Candidate 草稿、
-固定 Config、版本化 Regime Spec 與 Market Tool 已驗證資料，計算評估區間中可分類、
-符合事前 `regime_eligibility` 的完整日盤觀察數。
+`coverage` 是正式 Candidate 登錄前的確定性研究 Gate。現行版本只支援**日盤訊號且日盤執行**
+策略：它只讀取 Candidate 草稿、固定日盤 Config、版本化 Regime Spec 與 Market Tool 已驗證
+資料，計算評估區間中可分類、符合事前 `regime_eligibility` 的完整日盤觀察數。
 
 - 只接受未登錄的 Schema v5 `idea` 草稿，且 `research_coverage.minimum_eligible_regime_observations` 必須至少為 12。
+- 夜盤或跨 Session Engine 必須拒絕並回傳 `research_coverage_session_intersection_unsupported`；
+  日盤 Regime 計數不能充當夜盤／跨 Session 執行 Evidence。必須先擴充為同一明確契約、
+  訊號 Session、執行 Session 與必要價格欄位的交集 Coverage CLI，才可登錄該類 Candidate。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

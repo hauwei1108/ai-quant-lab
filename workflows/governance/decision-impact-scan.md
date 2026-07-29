@@ -32,3 +32,13 @@ Market Regime、cash、下單、拒絕、停損、Validation及Live Readiness都
 - 第二次掃描仍有未處理項目。
 
 遇到停止條件，Decision只能維持`pending`、`approved_pending_propagation`或`blocked`；不得開始新風險。
+
+## Session 範圍必掃 Gate
+
+每次掃描必須依`workflows/governance/session-coverage-gate.md`完成 `session_scope_check`：引用已確認的
+Operating Scope、列出 required Session 與本次 Task Context 的 Session，並為每個 required
+Session 建立覆蓋矩陣。Task Context 不得被用來覆寫 Scope。
+
+若矩陣遺漏任何 required Session、以日盤資料充當夜盤／跨 Session 證據，或把
+`not_applicable` 當成移除平台能力，`omission_check` 必須為 `failed`；Scan 保持
+`in_progress` 或 `blocked`，不得聲稱 Decision 已完整生效。

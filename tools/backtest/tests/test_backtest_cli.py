@@ -320,6 +320,15 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             BACKTEST.command_coverage(self.args("invalid.json"))
         self.assertEqual(error.exception.error_code, "research_coverage_minimum_invalid")
 
+    def test_coverage_rejects_night_or_cross_session_engine_until_intersection_exists(self):
+        self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_coverage(self.args("night.json"))
+        self.assertEqual(
+            error.exception.error_code,
+            "research_coverage_session_intersection_unsupported",
+        )
+
     def test_parser_routes_coverage_command(self):
         args = BACKTEST.parser().parse_args(
             [

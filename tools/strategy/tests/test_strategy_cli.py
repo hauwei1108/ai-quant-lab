@@ -392,6 +392,25 @@ class CandidateSchemaTests(unittest.TestCase):
             finally:
                 STRATEGY.ROOT = original_root
 
+    def test_schema_v5_rejects_night_engine_without_session_intersection_coverage(self):
+        value = autonomous_candidate()
+        value.update(
+            {
+                "candidate_schema_version": 5,
+                "engine_id": "tx-day-price-shock-night-reversal",
+                "market": {"product": "TMF"},
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                },
+            }
+        )
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.verify_research_coverage(value)
+        self.assertEqual(
+            error.exception.error_code,
+            "research_coverage_session_intersection_unsupported",
+        )
+
     def test_schema_v4_rejects_reused_history_as_independent_validation(self):
         value = autonomous_candidate()
         value["research_lineage"]["evaluation_use"] = "historical_validation_allowed"

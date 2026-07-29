@@ -135,6 +135,8 @@ tools:
         command: backtest coverage
         before_strategy_register: required
         minimum_eligible_regime_observations: 12
+        current_session_scope: day_signal_to_day_execution_only
+        night_or_cross_session_effect: reject_until_session_intersection_coverage_supported
         insufficient_effect: no_candidate_no_backtest_run
         performance_or_execution_effect: none
         immutable_artifact_root: workspace/research/cycles/
@@ -161,6 +163,8 @@ tools:
       command: coverage
       candidate_schema_version: 5
       minimum_eligible_regime_observations: 12
+      current_session_scope: day_signal_to_day_execution_only
+      night_or_cross_session_effect: reject_until_session_intersection_coverage_supported
       output_root: workspace/research/cycles/
       historical_regime_only: true
       performance_metrics_calculated: false

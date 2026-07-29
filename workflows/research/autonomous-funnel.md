@@ -26,7 +26,7 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 3. 以 `strategy list` 保存當時的 Library Snapshot；建立 1 至 15 個 Idea Brief，每個先計算 Hypothesis Fingerprint並與Library、歷史Cycle及Recall來源去重。
 4. 在執行任何新 Backtest 前，依經濟機制、差異性、可否證性、Investment Mandate 適配性、資料需求與已登錄 Engine 可執行性，事前選最多 2 個候選草稿方向。
    - Idea淘汰與正式選擇都屬決定，必須引用完成的Decision Impact Scan；通常更新需求為空，但不得省略掃描。
-5. 每個候選草稿先使用 Schema v5 固定 `engine_id`、Research Lineage、Trial Governance、Regime、參數空間與 `research_coverage.minimum_eligible_regime_observations`（不得低於12）。以固定 Config 執行 `backtest coverage`，將不可變 Artifact 寫入本輪 `workspace/research/cycles/<cycle-id>/`。
+5. 每個候選草稿先依`workflows/governance/session-coverage-gate.md`固定訊號、執行、持倉與歸零的 Session 覆蓋矩陣。Schema v5 草稿固定 `engine_id`、Research Lineage、Trial Governance、Regime、參數空間與 `research_coverage.minimum_eligible_regime_observations`（不得低於12）。只有日盤訊號、日盤執行的草稿可用現行 `backtest coverage` 計算完整日盤觀察；夜盤或跨 Session 草稿必須先有量測同一明確契約與必要執行價格交集的 Coverage CLI，否則建立 Tool Gap 並停止。不得把日盤 Regime 計數當成夜盤／跨 Session Evidence。
 6. `coverage_insufficient` 時，記錄適用 Regime 觀察數與淘汰原因；不得 `strategy register`、不得 `backtest run`、不得為湊配額調低門檻或改寫 Regime。
 7. 只有 `coverage_sufficient` 的草稿可補入雜湊綁定 Evidence 並以 `strategy register` 登錄為正式 Candidate；Backtest Agent 才可用該 Candidate 的事前固定 Config 執行 `backtest run`。
 8. 若 Agent 已讀取相同家族或 Library 的歷史結果，`evaluation_use` 只能是 `exploratory_only` 或 `prospective_required`；不得聲稱相同歷史資料是獨立 OOS。
@@ -41,6 +41,7 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 - 新策略沒有已登錄 Engine：建立 Tool Gap，不用臨時程式回測。
 - 找不到有足夠差異且可否證的 Idea：正確結果是 0 個正式 Candidate。
 - 預檢適用 Regime 觀察數不足：正確結果是 0 個正式 Candidate；不得以降低12個觀察下限、事後擴張Regime或跳過 Evidence 迴避。
+- 夜盤或跨 Session 草稿只取得日盤 Regime 計數：正確結果是 `blocked` 與 Tool Gap；不得登錄 Candidate、執行完整回測或宣稱覆蓋率達標。
 - Hypothesis Fingerprint 重複：淘汰或明確列為 replication。
 - Candidate 欄位、Trial 數或資料重用揭露不合格：`strategy register` 必須拒絕。
 - 不因 nightly 配額而硬湊 15 個 Idea 或 2 個 Candidate。

@@ -15,6 +15,8 @@
 5. 人類明確決定後建立 Decision，執行第一次 Decision Impact Scan。
 6. 只有 Scope `confirmation_status: confirmed`且待決項目為零，才可開始會固定方向的實作。
 7. Scope 改變時建立新版本與`supersedes`，不得覆寫歷史。
+8. Scope 確認後，每個後續 Task 仍必須依`workflows/governance/session-coverage-gate.md`處理所有 required
+   Session；不得以單一日盤或夜盤 Context 重新縮減已確認範圍。
 
 ## 緊急例外
 

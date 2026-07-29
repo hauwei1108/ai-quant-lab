@@ -41,6 +41,8 @@ research_governance:
   require_registered_engine: true
   require_regime_coverage_precheck_before_register: true
   minimum_eligible_regime_observations: 12
+  current_coverage_session_scope: day_signal_to_day_execution_only
+  night_or_cross_session_coverage_effect: blocked_until_intersection_coverage_cli_exists
   coverage_insufficient_effect: no_candidate_no_backtest_run
   repeated_historical_data_is_independent_oos: false
   validation_allowed_only_when_evaluation_use: historical_validation_allowed

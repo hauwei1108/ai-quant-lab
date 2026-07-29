@@ -1,0 +1,101 @@
+impact_scan_schema_version: 1
+decision_id: no-silent-session-narrowing-gate-20260729
+scanned_at: 2026-07-29T21:51:00+08:00
+analysis_as_of: 2026-07-29T21:51:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者要求防止靜默縮減日夜盤範圍再次發生
+decision_summary: 已確認的日盤、夜盤與跨午夜 Scope 不得被單一 Task Context、日盤資料或現有 CLI 靜默縮減；Coverage 必須驗證訊號至執行的 Session 交集，做不到即由 Tool 明確拒絕。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml
+    sha256: 594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: governance_platform_change
+    sha256: not_applicable
+    sessions: [governance]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - path: workspace/runs/2026-07-29-no-silent-session-narrowing-gate-offline-verification.yaml
+      sha256: 1f126946825ddc3473585cafe46ae2f88a320a456a0c61b087bc07d33499b202
+      rationale: 日盤契約維持可用；夜盤與跨午夜在沒有交集Coverage CLI時被明確拒絕，而不是被日盤資料取代。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_completed:
+  - 新增 rules/session-scope-integrity.md 與 workflows/governance/session-coverage-gate.md；規範Scope、Task Context、覆蓋矩陣、交集證據、Tool Gap與fail-closed。
+  - 根目錄 AGENTS.md、Rules導覽、Decision Change Control、Architecture Scope Gate、Decision Impact Workflow與導覽均同步，避免規則只存在於單一研究SOP。
+  - Decision Impact Scan Template新增session_scope_check與omission_check，讓未列出required Session的Decision不能被寫成完整生效。
+  - Research Agent、Research Skill、Strategy Pipeline與Autonomous Funnel已改為先列出訊號／執行／持倉／歸零Session；日盤觀察只能支持日盤訊號且日盤執行。
+  - Backtest與Strategy CLI契約、Registry與Research Context已標示現行Coverage只支援day_signal_to_day_execution_only。
+  - Backtest coverage與Strategy Coverage Evidence Gate已對夜盤與跨Session Engine明確拒絕research_coverage_session_intersection_unsupported；新增兩項回歸測試。
+  - 已建立夜盤與跨Session資料交集Coverage CLI的版本化Tool Gap；它不會放寬或偽造夜盤資格。
+no_update_rationale: Operating Scope、活動Paper Context、Mandate、風險／資金、Broker、Live權限、模型路由、排程時刻與外部Automation皆未被改變；本次只強化既有日夜盤Scope的完整性與候選研究的fail-closed行為。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-29-research-session-intersection-coverage.md
+    status: open
+    disposition: 現行CLI已拒絕夜盤與跨Session Candidate，故缺口不會被日盤Coverage靜默繞過；真正交集Coverage CLI另案建立。
+verification:
+  tests:
+    focused_command: python -m unittest tools.strategy.tests.test_strategy_cli tools.backtest.tests.test_backtest_cli
+    focused_passed: 110
+    full_command: python -m unittest tools.market.tests.test_market_cli tools.strategy.tests.test_strategy_cli tools.backtest.tests.test_backtest_cli tools.portfolio.tests.test_portfolio_cli tools.portfolio.tests.test_paper_flow_e2e tools.risk.tests.test_risk_cli tools.broker.tests.test_broker_cli tools.report.tests.test_report_cli tools.memory.tests.test_memory_cli
+  full_passed: 292
+  full_failed: 0
+  engine_fingerprints:
+    tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
+    tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
+    tx-day-price-shock-night-reversal: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+    tx-day-price-shock-cross-session-reversal: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
+    conclusion: Coverage Gate不屬於既有Engine行為面，四個已登錄Engine指紋均維持不變。
+  yaml_validation:
+    passed: 4
+  secret_boundary:
+    env_file_count: 0
+  operational_preflight:
+    command: report operational-preflight --manifest workspace/release-preflight/manifests/2026-07-29-no-silent-session-narrowing-gate.yaml --target offline_release
+    decision: offline_release_ready
+    artifact: workspace/release-preflight/results/operational-preflight-a97555047e860b05ef17.json
+    sha256: e505ab53beff8a800313a2541e18be1609bc620ea278b78f40f3510c94c010a8
+    offline_verified: true
+    runtime_verified: false
+    new_risk_permitted: false
+  audit:
+    command: report audit --cycle 2026-07-29
+    checked_at: 2026-07-29T21:51:31+08:00
+    status: blocked_by_preexisting_repository_integrity_and_ai_cost_failures
+    artifact: reports/audit/2026-07-29/audit-55b5a29c54cf.json
+    sha256: 407469d46e36bcc2e1ba92b1aeb06caab87333277875e4b71bdba2e792211c40
+    new_blocking_failures_from_this_change: 0
+    known_repository_blockers:
+      - workspace/release-preflight/results/operational-preflight-adf0c9cdf7761d208f50.json 的歷史Evidence雜湊已失配；不回寫舊Artifact。
+      - reports/cost/2026-07-29/ai-cost-fe1fae137405927072d3.json 的既有AI Cost治理違規。
+  hashes_recalculated:
+    - AGENTS.md
+    - rules/session-scope-integrity.md
+    - workflows/governance/session-coverage-gate.md
+    - rules、Workflow、Agent、Skill、Context、Template、Registry與Backtest／Strategy CLI受影響檔案
+    - workspace/runs/2026-07-29-no-silent-session-narrowing-gate-offline-verification.yaml
+    - workspace/release-preflight/manifests/2026-07-29-no-silent-session-narrowing-gate.yaml
+rescan:
+  completed_at: 2026-07-29T21:51:00+08:00
+  newly_discovered_items:
+    - 只靠文字規則仍可能被直接CLI呼叫繞過，因此新增Backtest與Strategy的雙層拒絕測試。
+    - 真實夜盤／跨Session資料交集Coverage尚未實作，已明確記錄Tool Gap；在此之前正確狀態是blocked，不是日盤覆蓋率足夠。
+  unresolved_items: 0
+impact_scan_status: completed

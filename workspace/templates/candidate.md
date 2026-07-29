@@ -31,7 +31,9 @@ strategy_role:
 ## Regime 覆蓋率預檢
 
 `research_coverage.minimum_eligible_regime_observations` 不得低於12，並在正式登錄前引用
-`backtest coverage` 的雜湊綁定 Evidence。
+`backtest coverage` 的雜湊綁定 Evidence。現行 Evidence 僅支援日盤訊號至日盤執行；若策略
+在夜盤或跨 Session 執行，必須先取得同一明確契約的 Session 交集 Coverage CLI，否則標記
+Tool Gap 並停止，不得以日盤觀察登錄。
 
 ## 失效條件
 

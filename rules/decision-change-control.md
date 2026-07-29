@@ -13,6 +13,11 @@
 完成版本化 Scope 與基金經理人確認。Agent不得因使用者沒有主動提到夜盤、故障恢復、
 費率或其他項目就自行排除，也不得在實作後才補問。
 
+已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`建立
+Session 覆蓋矩陣。Task Context 的 `sessions` 僅描述當次工作窗口；不得將單一日盤或夜盤
+Context、可用資料或既有 CLI 解讀為平台範圍縮減。任何 Coverage、Qualification、Automation
+或「完整」結論遺漏 required Session 時，必須 fail closed 並建立 Tool Gap。
+
 投資營運相關實作在發佈前必須通過`report operational-preflight`。單元測試通過、
 設定為ACTIVE或本機可執行都不能替代真實Runtime Ledger與Canary。
 
