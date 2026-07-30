@@ -23,10 +23,16 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.21.0"
+TOOL_VERSION = "1.21.1"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
+AI_COST_MUTABLE_FIX_EVIDENCE_TYPES = {
+    "report_cli_contract",
+    "report_implementation",
+    "report_regression_tests",
+    "exact_contract_e2e",
+}
 ALERT_SOURCE_ARCHIVE_ENFORCED_AT = "2026-07-29T20:35:00+08:00"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -767,6 +773,15 @@ def validate_automation_control_plane_confirmation(
     current_config = None
     definition_hash = snapshot.get("definition_sha256")
     registry_entry = None
+    historical_registry_check = next(
+        (
+            item
+            for item in artifact.get("checks", [])
+            if isinstance(item, dict)
+            and item.get("rule") == "registry_definition_sha256"
+        ),
+        None,
+    )
     if require_current_match:
         _, current_config, current_definition_hash, _, registry_entry = (
             load_automation_config(str(automation_id))
@@ -775,8 +790,23 @@ def validate_automation_control_plane_confirmation(
             current_config.get("status") == artifact.get("expected_status")
             and current_definition_hash == definition_hash
         )
+        registry_identity_valid = (
+            isinstance(registry_entry, dict)
+            and registry_entry.get("automation_definition_sha256")
+            == definition_hash
+        )
     else:
-        _, registry_entry = automation_registry_entry(str(automation_id))
+        # 歷史確認只驗證建立當時封存的設定與 Registry 檢查，不要求舊版
+        # definition 繼續等於目前 Registry。否則每次合法更新 Automation
+        # 都會讓先前不可變確認失效，Audit 也就無法保留版本歷史。
+        registry_identity_valid = (
+            isinstance(artifact.get("registry_key"), str)
+            and bool(artifact.get("registry_key"))
+            and isinstance(historical_registry_check, dict)
+            and historical_registry_check.get("passed") is True
+            and historical_registry_check.get("actual") == definition_hash
+            and historical_registry_check.get("limit") == definition_hash
+        )
     created_at = parse_aware_timestamp(
         str(artifact.get("created_at", "")),
         "Automation控制面確認時間",
@@ -794,8 +824,7 @@ def validate_automation_control_plane_confirmation(
         and config_reference.get("sha256") == digest(snapshot_path)
         and config_reference.get("definition_sha256") == definition_hash
         and snapshot.get("definition_sha256") == definition_hash
-        and isinstance(registry_entry, dict)
-        and registry_entry.get("automation_definition_sha256") == definition_hash
+        and registry_identity_valid
         and current_matches
         and artifact.get("paper_transition_verified") is True
         and artifact.get("scheduler_execution_verified") is False
@@ -3639,6 +3668,8 @@ def validate_ai_cost_supersession(path: Path) -> tuple[Path, Path]:
 def validate_ai_cost_remediation_manifest(
     manifest_path: Path,
     breach_path: Path,
+    *,
+    require_current_fix_evidence: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     manifest = load_yaml(manifest_path, "AI Cost Remediation Manifest")
     breach_reference = manifest.get("breach_report")
@@ -3720,13 +3751,26 @@ def validate_ai_cost_remediation_manifest(
                 str(reference.get("path", "")),
                 "AI Cost根因修復證據",
             )
-            if reference.get("sha256") != digest(source):
+            evidence_type = str(reference.get("type") or "root_cause_fix")
+            declared_sha256 = reference.get("sha256")
+            mutable_historical_source = (
+                not require_current_fix_evidence
+                and evidence_type in AI_COST_MUTABLE_FIX_EVIDENCE_TYPES
+            )
+            if (
+                not isinstance(declared_sha256, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", declared_sha256)
+                or (
+                    not mutable_historical_source
+                    and declared_sha256 != digest(source)
+                )
+            ):
                 raise CliError(4, "ai_cost_remediation_evidence_hash_failed", "根因修復證據SHA-256不符")
             evidence_references.append(
                 {
-                    "type": str(reference.get("type") or "root_cause_fix"),
+                    "type": evidence_type,
                     "path": relative_repository_path(source),
-                    "sha256": digest(source),
+                    "sha256": declared_sha256,
                 }
             )
     for reference in verification_evidence:
@@ -3771,7 +3815,11 @@ def validate_ai_cost_remediation_manifest(
     return manifest, list(unique_evidence.values())
 
 
-def validate_ai_cost_remediation(path: Path) -> tuple[Path, Path]:
+def validate_ai_cost_remediation(
+    path: Path,
+    *,
+    require_current_fix_evidence: bool = True,
+) -> tuple[Path, Path]:
     artifact = load_json(path, "AI Cost Remediation")
     breach_reference = artifact.get("breach_report")
     manifest_reference = artifact.get("remediation_manifest")
@@ -3792,6 +3840,7 @@ def validate_ai_cost_remediation(path: Path) -> tuple[Path, Path]:
     manifest, manifest_evidence = validate_ai_cost_remediation_manifest(
         manifest_path,
         breach_path,
+        require_current_fix_evidence=require_current_fix_evidence,
     )
     fingerprint = hashlib.sha256(
         f"{digest(breach_path)}|{digest(manifest_path)}".encode("utf-8")
@@ -3876,7 +3925,10 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
     if AI_COST_REMEDIATION_ROOT.is_dir():
         for remediation_path in sorted(AI_COST_REMEDIATION_ROOT.rglob("*.json")):
             try:
-                breach_path, _ = validate_ai_cost_remediation(remediation_path)
+                breach_path, _ = validate_ai_cost_remediation(
+                    remediation_path,
+                    require_current_fix_evidence=False,
+                )
                 valid_remediations.setdefault(breach_path.resolve(), []).append(
                     remediation_path.resolve()
                 )

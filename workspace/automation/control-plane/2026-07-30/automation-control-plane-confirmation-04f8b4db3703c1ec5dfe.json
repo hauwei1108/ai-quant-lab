@@ -1,0 +1,47 @@
+{
+  "authority_effect": "none",
+  "automation_control_plane_confirmation_schema_version": 1,
+  "automation_id": "tmf-carry",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "succeeded",
+      "passed": true,
+      "rule": "official_update_succeeded"
+    },
+    {
+      "actual": "ACTIVE",
+      "limit": "ACTIVE",
+      "passed": true,
+      "rule": "exact_status_reread"
+    },
+    {
+      "actual": "cccd856489cba343e846453ed4a1e715adfb207047ab5778bfd7843bcd50905b",
+      "limit": "cccd856489cba343e846453ed4a1e715adfb207047ab5778bfd7843bcd50905b",
+      "passed": true,
+      "rule": "registry_definition_sha256"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "cccd856489cba343e846453ed4a1e715adfb207047ab5778bfd7843bcd50905b",
+    "model": "gpt-5.6-sol",
+    "path": "workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-04f8b4db3703c1ec5dfe.json",
+    "prompt_sha256": "31b0344dcc0bcad2e4165e1abe0ed47ba64e5bbf611e4a1bec9d754832ea6e2d",
+    "reasoning_effort": "xhigh",
+    "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE=45,50",
+    "sha256": "b964eb6fb8aa8e6b9d08ea6df6d7edc565425789c9334f0bd92361fab3dc8d81",
+    "status": "ACTIVE"
+  },
+  "confirmation_id": "automation-control-plane-confirmation-04f8b4db3703c1ec5dfe",
+  "created_at": "2026-07-30T18:47:55.018049+08:00",
+  "expected_status": "ACTIVE",
+  "live_acceptable": false,
+  "new_risk_permitted": false,
+  "official_tool": "codex_app.automation_update",
+  "official_update_result": "succeeded",
+  "paper_transition_verified": true,
+  "registry_key": "tmf_experimental_paper_post_market",
+  "requested_at": "2026-07-30T18:44:00+08:00",
+  "runtime_scope": "paper_control_plane_transition_only",
+  "scheduler_execution_verified": false
+}

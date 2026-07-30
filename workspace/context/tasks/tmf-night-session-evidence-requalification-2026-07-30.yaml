@@ -1,0 +1,56 @@
+task_id: tmf-night-session-evidence-requalification-2026-07-30
+requested_at: 2026-07-30T18:20:00+08:00
+requested_by: AI Hedge Fund Manager
+mode: experimental_paper_planning
+status: active
+test_only: true
+paper_trading_approved: false
+experimental_paper_activation_approved: true
+live_trading_approved: false
+real_capital: false
+products: [TMF]
+sessions: [day, night]
+strategy:
+  id: tmf-day-price-shock-night-reversal
+  version: 0.1.0
+  required_current_stage: experimental_paper
+  end_of_session_flat_required: true
+  mandatory_flat_time: "05:00"
+  cross_session_position_allowed: false
+  weekend_position_allowed: false
+requalification_reason:
+  prior_engine_version: 1.20.1
+  current_engine_version: 1.21.0
+  prior_engine_fingerprint: 9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3
+  current_engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
+  change: 夜盤盤前以永豐唯讀完整日盤K棒作營運訊號證據，FinMind保留歷史研究及延遲對帳
+  required_proof:
+    - 原五組歷史Config的投資行為完全重現
+    - 永豐明確近月與次近月各300根一分鐘K棒完整且時間唯一可驗證
+    - 營運證據不得進入研究Backtest
+    - FinMind不一致時停止後續新增風險並告警
+operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.3.0.yaml
+  sha256: e73dba5d83c2a44dab73fe4d738ee63a9d44dd5954f473af40ab753bfe1c5839
+investment_mandate:
+  id: taiwan-futures-agent-autonomy-mandate
+  version: 2.0.1
+  path: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+risk_policy:
+  id: taiwan-futures-mandate-risk
+  version: 1.3.0
+  path: rules/risk-policy-1.3.0.yaml
+  sha256: 47425c8f90cb5ba03264cc1d6860bd06d7183cde23f8790dbe26b353a46e6c37
+permissions:
+  allowed_actions:
+    - 使用Market CLI以永豐正式行情唯讀登入取得完整日盤證據
+    - 使用Backtest CLI重跑既有五組凍結歷史情境
+    - 建立相容性證據、新版Experimental Paper Qualification、Protocol與Context
+    - 由Strategy CLI更新Experimental Paper資格
+    - 更新Paper Automation及執行離線Operational Preflight
+  prohibited_actions:
+    - 查詢正式券商帳務或送出正式、Simulation或Paper委託
+    - 將永豐營運Session Evidence混入歷史研究或績效回測
+    - 覆寫舊版Snapshot、Qualification、Protocol、Context或Backtest Artifact
+    - 啟用Live、投入真實資金、放寬風險上限或持倉跨過05:00

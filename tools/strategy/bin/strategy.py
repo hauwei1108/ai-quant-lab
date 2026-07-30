@@ -608,6 +608,13 @@ def command_evaluate(args: argparse.Namespace):
     ):
         raise CliError(5, "strategy_not_evaluable", "策略尚未取得營運訊號資格")
     purpose = args.purpose
+    session_evidence = getattr(args, "session_evidence", None)
+    if session_evidence and purpose == "research":
+        raise CliError(
+            5,
+            "operational_session_evidence_research_forbidden",
+            "營運 Session Evidence 不得用於研究用途",
+        )
     if purpose in ("paper", "live") and not args.market_regime:
         raise CliError(2, "market_regime_required", "Paper／Live Signal 必須提供 Market Agent Regime Artifact")
     if purpose == "paper" and (
@@ -647,6 +654,8 @@ def command_evaluate(args: argparse.Namespace):
     ]
     if purpose in ("paper", "live"):
         command.append("--allow-prospective-as-of")
+    if session_evidence:
+        command.extend(["--session-evidence", session_evidence])
     completed = subprocess.run(
         command,
         cwd=str(ROOT),
@@ -678,6 +687,8 @@ def command_evaluate(args: argparse.Namespace):
         or signal_window.get("market_data_cutoff") != parsed_as_of
         or signal_window.get("prospective_extension_requested")
         is not operational_purpose
+        or bool(signal_window.get("operational_session_evidence_used", False))
+        is not bool(session_evidence)
         or (
             purpose == "research"
             and signal_window.get("prospective_extension_used") is not False
@@ -1573,6 +1584,7 @@ def parser() -> argparse.ArgumentParser:
         default="research",
     )
     evaluate.add_argument("--market-regime")
+    evaluate.add_argument("--session-evidence")
     evaluate.add_argument("--dry-run", action="store_true")
     evaluate.set_defaults(handler=command_evaluate, label="evaluate")
     transition = commands.add_parser("transition")

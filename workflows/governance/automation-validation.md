@@ -7,7 +7,7 @@
 本 Workflow 只建立驗證 Artifact，不呼叫券商、不變更排程，也不授予 Paper 或
 Live 交易權限。
 
-活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml`。
+活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.3.0.yaml`。
 
 ## 每個關鍵排程的固定程序
 
@@ -56,6 +56,8 @@ Live 交易權限。
 
 ## 重試安全
 
+- 夜盤盤前的永豐完整日盤證據可在同一Transaction內由Market CLI最多重試三次；
+  只處理可能恢復的資料缺漏，不建立第二個Start Ledger、不延長原排程截止，也不重跑投資決策。
 - Watchdog只重試「尚無Start Ledger」的整個Agent Workflow一次；已有Start時不得
   猜測原Run已死亡並並行重跑。
 - `client_order_id`、Execution Request或Broker結果逾時時，禁止由Watchdog重送委託；

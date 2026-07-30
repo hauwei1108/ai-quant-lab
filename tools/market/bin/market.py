@@ -13,6 +13,7 @@ import os
 import re
 import statistics
 import sys
+import time as time_module
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -416,6 +417,70 @@ def realtime_output_path(value: str) -> Path:
     return path
 
 
+def governed_market_json_output_path(
+    value: str,
+    *,
+    root: Path,
+    error_prefix: str,
+) -> Path:
+    path = Path(value)
+    if not path.is_absolute():
+        path = REPOSITORY_ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError as exc:
+        raise CliError(
+            4,
+            f"{error_prefix}_output_not_allowed",
+            "Market Artifact必須保存於指定治理目錄",
+        ) from exc
+    if path.suffix.lower() != ".json":
+        raise CliError(
+            2,
+            f"{error_prefix}_output_format_invalid",
+            "Market Artifact輸出必須是JSON",
+        )
+    if path.exists():
+        raise CliError(
+            7,
+            f"{error_prefix}_output_exists",
+            "Market Artifact不可覆寫",
+        )
+    return path
+
+
+def session_evidence_root() -> Path:
+    return DATA_ROOT / "session-evidence"
+
+
+def reconciliation_root() -> Path:
+    return DATA_ROOT / "reconciliations"
+
+
+def require_read_only_shioaji_context(
+    context_path_value: str,
+) -> tuple[dict[str, Any], Path, str]:
+    context, context_path, context_hash = load_context(context_path_value)
+    permission = context.get("realtime_market_data")
+    permission = permission if isinstance(permission, dict) else {}
+    if (
+        context.get("status") != "active"
+        or permission.get("source") != "sinopac_shioaji"
+        or permission.get("environment") != "production_market_data"
+        or permission.get("read_only_login_approved") is not True
+        or permission.get("account_queries") is not False
+        or permission.get("trading") is not False
+        or permission.get("subscribe_trade", False) is not False
+    ):
+        raise CliError(
+            5,
+            "realtime_market_context_not_approved",
+            "Context未批准永豐正式行情唯讀登入",
+        )
+    return context, context_path, context_hash
+
+
 def product_root(product: str) -> Path:
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
@@ -592,6 +657,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "data_root_exists": DATA_ROOT.exists(),
             "capabilities": {
                 "data_sync": True,
+                "data_reconcile": True,
                 "data_status": True,
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
@@ -599,6 +665,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "curve_history": True,
                 "contract_calendar": sorted(PRODUCT_SPEC_PATHS),
                 "realtime_quote": shioaji_secrets_available,
+                "complete_day_session_evidence": shioaji_secrets_available,
                 "official_margin": ["TMF"],
                 "news": False,
                 "market_regime": False,
@@ -623,8 +690,12 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     run_id = uuid.uuid4().hex
     target_root = product_root(product)
-    data_path = target_root / f"{start_date.isoformat()}_{end_date.isoformat()}.jsonl"
-    manifest_path = target_root / f"{start_date.isoformat()}_{end_date.isoformat()}.manifest.json"
+    snapshot_name = (
+        f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+    )
+    data_path = target_root / f"{snapshot_name}.jsonl"
+    manifest_path = target_root / f"{snapshot_name}.manifest.json"
+    index_path = target_root / "latest-index.json"
 
     if args.dry_run:
         envelope = make_envelope(
@@ -649,10 +720,16 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
 
     rows = request_finmind_futures_daily(token, product, start_date, end_date)
+    if not rows:
+        raise CliError(
+            4,
+            "finmind_data_unavailable",
+            "FinMind未回傳指定範圍資料，不建立空白Snapshot",
+        )
     raw = canonical_rows(rows)
     digest = hashlib.sha256(raw).hexdigest()
     target_root.mkdir(parents=True, exist_ok=True)
-    temporary_path = data_path.with_suffix(".jsonl.tmp")
+    temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
     temporary_path.write_bytes(raw)
     temporary_path.replace(data_path)
 
@@ -660,7 +737,8 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     sessions = sorted({str(row.get("trading_session")) for row in rows})
     contracts = sorted({str(row.get("contract_date")) for row in rows})
     manifest = {
-        "schema_version": "1",
+        "schema_version": "2",
+        "snapshot_id": run_id,
         "run_id": run_id,
         "source": "finmind",
         "api_endpoint": FINMIND_API,
@@ -676,15 +754,77 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "contracts": contracts,
         "data_path": str(data_path),
         "sha256": digest,
+        "immutable": True,
     }
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    manifest_bytes = (
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8")
+    manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+    manifest_temporary_path.write_bytes(manifest_bytes)
+    manifest_temporary_path.replace(manifest_path)
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+
+    index: dict[str, Any] = {
+        "schema_version": "1",
+        "source": "finmind",
+        "dataset": "TaiwanFuturesDaily",
+        "product": product,
+        "updated_at": now_iso(),
+        "snapshots": [],
+    }
+    if index_path.is_file():
+        try:
+            existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(
+                4,
+                "snapshot_index_invalid",
+                "FinMind Snapshot Index格式無效",
+            ) from exc
+        if (
+            not isinstance(existing_index, dict)
+            or existing_index.get("product") != product
+            or not isinstance(existing_index.get("snapshots"), list)
+        ):
+            raise CliError(
+                4,
+                "snapshot_index_invalid",
+                "FinMind Snapshot Index識別不一致",
+            )
+        index["snapshots"] = list(existing_index["snapshots"])
+    index["snapshots"].append(
+        {
+            "snapshot_id": run_id,
+            "requested_start": start_date.isoformat(),
+            "requested_end": end_date.isoformat(),
+            "fetched_at": manifest["fetched_at"],
+            "manifest_path": str(manifest_path),
+            "manifest_sha256": manifest_hash,
+            "data_path": str(data_path),
+            "data_sha256": digest,
+        }
     )
+    index_bytes = (
+        json.dumps(index, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8")
+    index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+    index_temporary_path.write_bytes(index_bytes)
+    index_temporary_path.replace(index_path)
+    index_hash = hashlib.sha256(index_bytes).hexdigest()
     evidence.extend(
         [
             {"type": "dataset", "path": str(data_path), "sha256": digest},
-            {"type": "manifest", "path": str(manifest_path)},
+            {
+                "type": "manifest",
+                "path": str(manifest_path),
+                "sha256": manifest_hash,
+            },
+            {
+                "type": "snapshot_index",
+                "path": str(index_path),
+                "sha256": index_hash,
+                "mutable_selector_only": True,
+            },
         ]
     )
     envelope = make_envelope(
@@ -701,6 +841,10 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "contracts": contracts,
             "artifact": str(data_path),
             "manifest": str(manifest_path),
+            "manifest_sha256": manifest_hash,
+            "snapshot_index": str(index_path),
+            "snapshot_index_sha256": index_hash,
+            "immutable_snapshot": True,
             "sha256": digest,
         },
         evidence=evidence,
@@ -710,6 +854,31 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def load_manifests(product: str) -> list[dict[str, Any]]:
     root = product_root(product)
+    indexed_order: dict[str, int] = {}
+    index_path = root / "latest-index.json"
+    if index_path.is_file():
+        try:
+            index_value = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(
+                4,
+                "snapshot_index_invalid",
+                "FinMind Snapshot Index格式無效",
+            ) from exc
+        snapshots = (
+            index_value.get("snapshots")
+            if isinstance(index_value, dict)
+            else None
+        )
+        if not isinstance(snapshots, list):
+            raise CliError(
+                4,
+                "snapshot_index_invalid",
+                "FinMind Snapshot Index缺少Snapshot順序",
+            )
+        for index, item in enumerate(snapshots):
+            if isinstance(item, dict) and item.get("manifest_path"):
+                indexed_order[str(Path(str(item["manifest_path"])).resolve())] = index
     manifests: list[dict[str, Any]] = []
     for path in sorted(root.glob("*.manifest.json")):
         try:
@@ -718,7 +887,18 @@ def load_manifests(product: str) -> list[dict[str, Any]]:
             continue
         if isinstance(value, dict):
             value["_manifest_path"] = str(path)
+            value["_snapshot_order"] = indexed_order.get(
+                str(path.resolve())
+            )
             manifests.append(value)
+    manifests.sort(
+        key=lambda item: (
+            0 if item.get("_snapshot_order") is None else 1,
+            int(item.get("_snapshot_order") or 0),
+            str(item.get("fetched_at", "")),
+            str(item.get("_manifest_path", "")),
+        )
+    )
     if not manifests:
         raise CliError(4, "data_unavailable", f"找不到 {product.upper()} 的本地資料")
     return manifests
@@ -762,6 +942,15 @@ def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
     deduplicated: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     evidence: list[dict[str, Any]] = []
     for manifest in manifests:
+        manifest_path = Path(str(manifest["_manifest_path"]))
+        manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        evidence.append(
+            {
+                "type": "manifest",
+                "path": str(manifest_path),
+                "sha256": manifest_hash,
+            }
+        )
         data_path = Path(str(manifest["data_path"]))
         if not data_path.is_file():
             continue
@@ -957,6 +1146,31 @@ def command_summary(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     product = args.product.upper()
     rows, data_evidence = load_rows(product)
     evidence.extend(data_evidence)
+    session_evidence_used = False
+    session_evidence_value = getattr(args, "session_evidence", None)
+    if session_evidence_value:
+        session_artifact, session_path, session_hash = load_session_evidence_artifact(
+            session_evidence_value,
+            product=product,
+        )
+        session_date = str(session_artifact["data"]["date"])
+        rows = [
+            row
+            for row in rows
+            if not (
+                str(row.get("date")) == session_date
+                and row.get("trading_session") == "position"
+            )
+        ]
+        rows.append(session_evidence_near_row(session_artifact))
+        evidence.append(
+            {
+                "type": "operational_session_evidence",
+                "path": str(session_path),
+                "sha256": session_hash,
+            }
+        )
+        session_evidence_used = True
     session = SESSION_MAP[args.session]
     if session != "all":
         rows = [row for row in rows if row.get("trading_session") == session]
@@ -1040,6 +1254,7 @@ def command_summary(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "front_contract": front_contract,
             "front_contract_selection": "指定日期各契約成交量最大者",
             "sessions": session_rows,
+            "operational_session_evidence_used": session_evidence_used,
         },
         evidence=evidence,
     )
@@ -1199,6 +1414,31 @@ def command_indicators(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         )
     rows, data_evidence = load_rows(product)
     evidence.extend(data_evidence)
+    session_evidence_used = False
+    session_evidence_value = getattr(args, "session_evidence", None)
+    if session_evidence_value:
+        session_artifact, session_path, session_hash = load_session_evidence_artifact(
+            session_evidence_value,
+            product=product,
+        )
+        session_date = str(session_artifact["data"]["date"])
+        rows = [
+            row
+            for row in rows
+            if not (
+                str(row.get("date")) == session_date
+                and row.get("trading_session") == "position"
+            )
+        ]
+        rows.append(session_evidence_near_row(session_artifact))
+        evidence.append(
+            {
+                "type": "operational_session_evidence",
+                "path": str(session_path),
+                "sha256": session_hash,
+            }
+        )
+        session_evidence_used = True
     series = build_front_series(rows, args.session)
     if not series:
         raise CliError(4, "data_unavailable", "沒有足夠資料建立指標序列")
@@ -1215,6 +1455,7 @@ def command_indicators(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "latest_contract": series[-1]["contract_date"],
             "latest_close": series[-1]["close"],
             "indicators": values,
+            "operational_session_evidence_used": session_evidence_used,
         },
         evidence=evidence,
         warnings=warnings,
@@ -1503,27 +1744,623 @@ def command_contract_calendar(args: argparse.Namespace) -> tuple[dict[str, Any],
     return envelope, 0
 
 
+def historical_bar_time_candidates(value: Any) -> dict[str, datetime]:
+    epoch = snapshot_epoch_seconds(value)
+    if epoch is None:
+        return {"iso_or_datetime": normalize_snapshot_time(value)}
+    seconds, _ = epoch
+    return {
+        "unix_epoch": datetime.fromtimestamp(seconds, tz=TAIPEI),
+        "taipei_wall_clock_epoch_repaired": datetime.fromtimestamp(
+            seconds,
+            tz=UTC,
+        ).replace(tzinfo=TAIPEI),
+    }
+
+
+def kbars_dict(value: Any) -> dict[str, list[Any]]:
+    try:
+        raw = value.dict() if hasattr(value, "dict") else dict(value)
+    except Exception as exc:
+        raise CliError(4, "session_kbars_invalid", "Shioaji K棒輸出格式無效") from exc
+    if not isinstance(raw, dict):
+        raise CliError(4, "session_kbars_invalid", "Shioaji K棒輸出必須是物件")
+    result: dict[str, list[Any]] = {}
+    for field in ("ts", "Open", "High", "Low", "Close", "Volume", "Amount"):
+        values = raw.get(field)
+        if values is None and field == "ts":
+            values = raw.get("datetime")
+        try:
+            result[field] = list(values)
+        except Exception as exc:
+            raise CliError(
+                4,
+                "session_kbars_invalid",
+                f"Shioaji K棒缺少{field}",
+            ) from exc
+    lengths = {len(values) for values in result.values()}
+    if len(lengths) != 1:
+        raise CliError(4, "session_kbars_invalid", "Shioaji K棒欄位長度不一致")
+    return result
+
+
+def aggregate_complete_day_kbars(
+    value: Any,
+    *,
+    trading_date: date,
+) -> dict[str, Any]:
+    raw = kbars_dict(value)
+    candidate_rows: dict[str, dict[datetime, dict[str, Any]]] = defaultdict(dict)
+    duplicate_modes: set[str] = set()
+    for index, source_timestamp in enumerate(raw["ts"]):
+        numeric_values = {
+            field.lower(): numeric(raw[field][index])
+            for field in ("Open", "High", "Low", "Close", "Volume", "Amount")
+        }
+        if any(
+            numeric_values[field] is None or numeric_values[field] <= 0
+            for field in ("open", "high", "low", "close")
+        ) or numeric_values["volume"] is None or numeric_values["volume"] < 0:
+            raise CliError(4, "session_bar_value_invalid", "完整日盤K棒含有無效OHLCV")
+        for normalization, observed_at in historical_bar_time_candidates(
+            source_timestamp
+        ).items():
+            if not (
+                observed_at.date() == trading_date
+                and time(8, 46) <= observed_at.time() <= time(13, 45)
+            ):
+                continue
+            if observed_at in candidate_rows[normalization]:
+                duplicate_modes.add(normalization)
+                continue
+            candidate_rows[normalization][observed_at] = {
+                "timestamp": observed_at.isoformat(),
+                "open": numeric_values["open"],
+                "high": numeric_values["high"],
+                "low": numeric_values["low"],
+                "close": numeric_values["close"],
+                "volume": numeric_values["volume"],
+                "amount": numeric_values["amount"],
+                "source_timestamp_raw": str(source_timestamp),
+                "timestamp_normalization": normalization,
+            }
+
+    expected = [
+        datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI)
+        + timedelta(minutes=index)
+        for index in range(300)
+    ]
+    expected_set = set(expected)
+    valid_modes = [
+        mode
+        for mode, rows in candidate_rows.items()
+        if mode not in duplicate_modes and set(rows) == expected_set
+    ]
+    if len(valid_modes) != 1:
+        coverage = {
+            mode: {
+                "bar_count": len(rows),
+                "missing_count": len(expected_set - set(rows)),
+                "unexpected_count": len(set(rows) - expected_set),
+                "duplicate": mode in duplicate_modes,
+            }
+            for mode, rows in candidate_rows.items()
+        }
+        raise CliError(
+            4,
+            "day_session_timestamp_mapping_invalid",
+            "無法唯一驗證Shioaji日盤K棒時間正規化",
+            {"candidate_coverage": coverage},
+        )
+    normalization = valid_modes[0]
+    selected = candidate_rows[normalization]
+    missing = [item.isoformat() for item in expected if item not in selected]
+    unexpected = [
+        item.isoformat()
+        for item in selected
+        if item not in expected_set
+    ]
+    if missing or unexpected or len(selected) != 300:
+        raise CliError(
+            4,
+            "day_session_incomplete",
+            "Shioaji當日日盤一分鐘K棒不完整",
+            {
+                "expected_bar_count": 300,
+                "actual_bar_count": len(selected),
+                "missing_count": len(missing),
+                "missing_first": missing[:5],
+                "unexpected_count": len(unexpected),
+            },
+        )
+    bars = [selected[item] for item in expected]
+    bars_hash = hashlib.sha256(
+        json.dumps(
+            bars,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    return {
+        "bar_count": len(bars),
+        "first_bar_at": bars[0]["timestamp"],
+        "last_bar_at": bars[-1]["timestamp"],
+        "open": bars[0]["open"],
+        "high": max(float(item["high"]) for item in bars),
+        "low": min(float(item["low"]) for item in bars),
+        "close": bars[-1]["close"],
+        "volume": sum(float(item["volume"]) for item in bars),
+        "amount": sum(
+            float(item["amount"])
+            for item in bars
+            if item["amount"] is not None
+        ),
+        "timestamp_normalizations": [normalization],
+        "bars_sha256": bars_hash,
+        "bars": bars,
+    }
+
+
+def fetch_complete_day_session(
+    api: Any,
+    *,
+    product: str,
+    contract_code: str,
+    trading_date: date,
+) -> tuple[Any, dict[str, Any]]:
+    contract = resolve_futures_contract(api, product, contract_code)
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        kbars = api.kbars(
+            contract,
+            start=trading_date.isoformat(),
+            end=trading_date.isoformat(),
+            timeout=30000,
+        )
+    aggregate = aggregate_complete_day_kbars(
+        kbars,
+        trading_date=trading_date,
+    )
+    delivery_month = str(object_value(contract, "delivery_month") or "")
+    if not re.fullmatch(r"\d{6}", delivery_month):
+        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    return contract, {
+        "code": contract_code,
+        "delivery_month": delivery_month,
+        "canonical_contract": (
+            f"TXF{delivery_month}"
+            if product == "TX"
+            else f"TMF{delivery_month}"
+        ),
+        "delivery_date": str(object_value(contract, "delivery_date") or ""),
+        **aggregate,
+    }
+
+
+def command_session_evidence(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not args.context:
+        raise CliError(2, "context_required", "Session Evidence必須提供活動任務Context")
+    _, context_path, context_hash = require_read_only_shioaji_context(args.context)
+    output_path = governed_market_json_output_path(
+        args.output,
+        root=session_evidence_root(),
+        error_prefix="session_evidence",
+    )
+    product = args.product.upper()
+    trading_date = parse_date(args.date, "交易日期")
+    now_value = current_time()
+    if trading_date != now_value.date():
+        raise CliError(
+            2,
+            "session_evidence_date_not_current",
+            "營運Session Evidence只接受當前台北交易日",
+        )
+    completed_at = session_completed_at(trading_date.isoformat(), "day")
+    if now_value < completed_at:
+        raise CliError(4, "day_session_not_closed", "日盤尚未完整收盤")
+    near_code = args.near_contract.upper()
+    next_code = args.next_contract.upper()
+    if near_code == next_code:
+        raise CliError(2, "contract_pair_invalid", "近月與次近月契約不可相同")
+    if args.max_attempts < 1 or args.max_attempts > 3:
+        raise CliError(2, "max_attempts_invalid", "資料相依性重試次數必須介於1至3")
+    if args.retry_interval_seconds < 0 or args.retry_interval_seconds > 10:
+        raise CliError(2, "retry_interval_invalid", "資料重試間隔必須介於0至10秒")
+
+    attempts: list[dict[str, Any]] = []
+    contract_rows: list[dict[str, Any]] | None = None
+    sdk_version = "unknown"
+    last_error: CliError | None = None
+    with realtime_market_session() as (api, sdk_version):
+        for attempt in range(1, args.max_attempts + 1):
+            attempted_at = now_iso()
+            try:
+                _, near = fetch_complete_day_session(
+                    api,
+                    product=product,
+                    contract_code=near_code,
+                    trading_date=trading_date,
+                )
+                _, next_contract = fetch_complete_day_session(
+                    api,
+                    product=product,
+                    contract_code=next_code,
+                    trading_date=trading_date,
+                )
+                near_index = contract_month_index(near["delivery_month"])
+                next_index = contract_month_index(next_contract["delivery_month"])
+                if (
+                    near_index is None
+                    or next_index is None
+                    or next_index - near_index != 1
+                ):
+                    raise CliError(
+                        4,
+                        "contract_pair_not_adjacent",
+                        "Session Evidence近月與次近月不是相鄰月份",
+                    )
+                contract_rows = [near, next_contract]
+                attempts.append(
+                    {
+                        "attempt": attempt,
+                        "attempted_at": attempted_at,
+                        "result": "complete",
+                    }
+                )
+                break
+            except CliError as exc:
+                last_error = exc
+                retryable = exc.error_code in {
+                    "day_session_incomplete",
+                    "day_session_timestamp_mapping_invalid",
+                    "market_data_service_error",
+                    "session_kbars_invalid",
+                }
+                attempts.append(
+                    {
+                        "attempt": attempt,
+                        "attempted_at": attempted_at,
+                        "result": (
+                            "retryable_failure"
+                            if retryable
+                            else "non_retryable_failure"
+                        ),
+                        "error_code": exc.error_code,
+                    }
+                )
+                if not retryable:
+                    raise
+                if attempt < args.max_attempts and args.retry_interval_seconds:
+                    time_module.sleep(args.retry_interval_seconds)
+    if contract_rows is None:
+        raise CliError(
+            last_error.exit_code if last_error is not None else 4,
+            "day_session_evidence_unavailable",
+            "有界資料相依性重試後仍無完整日盤證據",
+            {
+                "attempts": attempts,
+                "last_error_code": (
+                    last_error.error_code if last_error is not None else "unknown"
+                ),
+            },
+        )
+
+    pair_material = [
+        {
+            key: item[key]
+            for key in (
+                "code",
+                "delivery_month",
+                "canonical_contract",
+                "bar_count",
+                "first_bar_at",
+                "last_bar_at",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "bars_sha256",
+            )
+        }
+        for item in contract_rows
+    ]
+    session_hash = hashlib.sha256(
+        json.dumps(
+            pair_material,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    envelope = make_envelope(
+        "session-evidence",
+        data={
+            "source": "sinopac_shioaji",
+            "source_environment": "production_market_data",
+            "sdk_version": sdk_version,
+            "product": product,
+            "date": trading_date.isoformat(),
+            "session": "day",
+            "session_start": f"{trading_date.isoformat()}T08:45:00+08:00",
+            "session_end": completed_at.isoformat(),
+            "session_complete": True,
+            "timezone": "Asia/Taipei",
+            "contract_pair_role": ["near", "next"],
+            "contracts": contract_rows,
+            "session_sha256": session_hash,
+            "attempts": attempts,
+            "maximum_attempts": args.max_attempts,
+            "artifact": str(output_path),
+            "read_only": True,
+            "account_queries": False,
+            "subscribe_trade": False,
+            "order_effect": "none",
+            "portfolio_decision": False,
+            "risk_approval": False,
+        },
+        evidence=[
+            {
+                "type": "task_context",
+                "path": str(context_path),
+                "sha256": context_hash,
+            }
+        ],
+    )
+    return envelope, 0
+
+
+def load_session_evidence_artifact(
+    path_value: str,
+    *,
+    product: str,
+    trading_date: str | None = None,
+) -> tuple[dict[str, Any], Path, str]:
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = REPOSITORY_ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(session_evidence_root().resolve())
+    except ValueError as exc:
+        raise CliError(
+            4,
+            "session_evidence_path_not_allowed",
+            "Session Evidence必須位於受治理目錄",
+        ) from exc
+    if not path.is_file():
+        raise CliError(2, "session_evidence_not_found", "Session Evidence不存在")
+    try:
+        envelope = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "session_evidence_invalid", "Session Evidence格式無效") from exc
+    data = envelope.get("data") if isinstance(envelope, dict) else None
+    contracts = data.get("contracts") if isinstance(data, dict) else None
+    if (
+        envelope.get("tool") != "market"
+        or envelope.get("command") != "session-evidence"
+        or envelope.get("status") != "ok"
+        or not isinstance(data, dict)
+        or data.get("source") != "sinopac_shioaji"
+        or data.get("source_environment") != "production_market_data"
+        or data.get("product") != product.upper()
+        or data.get("session") != "day"
+        or data.get("session_complete") is not True
+        or data.get("read_only") is not True
+        or data.get("account_queries") is not False
+        or data.get("subscribe_trade") is not False
+        or data.get("order_effect") != "none"
+        or not isinstance(contracts, list)
+        or len(contracts) != 2
+    ):
+        raise CliError(4, "session_evidence_invalid", "Session Evidence契約不完整")
+    if trading_date is not None and data.get("date") != trading_date:
+        raise CliError(4, "session_evidence_date_mismatch", "Session Evidence交易日不一致")
+    pair_material: list[dict[str, Any]] = []
+    month_indices: list[int] = []
+    for item in contracts:
+        if not isinstance(item, dict):
+            raise CliError(4, "session_evidence_invalid", "Session Evidence契約資料無效")
+        bars = item.get("bars")
+        if (
+            not isinstance(bars, list)
+            or len(bars) != 300
+            or item.get("bar_count") != 300
+            or item.get("first_bar_at")
+            != f"{data['date']}T08:46:00+08:00"
+            or item.get("last_bar_at")
+            != f"{data['date']}T13:45:00+08:00"
+        ):
+            raise CliError(4, "session_evidence_incomplete", "Session Evidence日盤K棒不完整")
+        bars_hash = hashlib.sha256(
+            json.dumps(
+                bars,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        if bars_hash != item.get("bars_sha256"):
+            raise CliError(4, "session_evidence_hash_mismatch", "Session Evidence K棒雜湊不一致")
+        month_index = contract_month_index(str(item.get("delivery_month", "")))
+        if month_index is None:
+            raise CliError(4, "session_evidence_contract_invalid", "Session Evidence交割月份無效")
+        month_indices.append(month_index)
+        pair_material.append(
+            {
+                key: item[key]
+                for key in (
+                    "code",
+                    "delivery_month",
+                    "canonical_contract",
+                    "bar_count",
+                    "first_bar_at",
+                    "last_bar_at",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                    "volume",
+                    "bars_sha256",
+                )
+            }
+        )
+    if month_indices[1] - month_indices[0] != 1:
+        raise CliError(4, "session_evidence_contract_pair_invalid", "Session Evidence契約月份不相鄰")
+    session_hash = hashlib.sha256(
+        json.dumps(
+            pair_material,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    if session_hash != data.get("session_sha256"):
+        raise CliError(4, "session_evidence_hash_mismatch", "Session Evidence整體雜湊不一致")
+    return envelope, path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def session_evidence_near_row(envelope: dict[str, Any]) -> dict[str, Any]:
+    data = envelope["data"]
+    near = data["contracts"][0]
+    return {
+        "date": data["date"],
+        "futures_id": data["product"],
+        "contract_date": near["delivery_month"],
+        "open": near["open"],
+        "max": near["high"],
+        "min": near["low"],
+        "close": near["close"],
+        "volume": near["volume"],
+        "settlement_price": None,
+        "open_interest": None,
+        "trading_session": "position",
+        "operational_session_evidence": True,
+        "source_contract_code": near["code"],
+    }
+
+
+def command_data_reconcile(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.source != "finmind":
+        raise CliError(3, "capability_unavailable", "延遲對帳目前只支援FinMind")
+    output_path = governed_market_json_output_path(
+        args.output,
+        root=reconciliation_root(),
+        error_prefix="data_reconcile",
+    )
+    product = args.product.upper()
+    trading_date = parse_date(args.date, "交易日期").isoformat()
+    primary, primary_path, primary_hash = load_session_evidence_artifact(
+        args.primary,
+        product=product,
+        trading_date=trading_date,
+    )
+    rows, market_evidence = load_rows(product)
+    secondary_rows = {
+        str(row.get("contract_date")): row
+        for row in rows
+        if str(row.get("date")) == trading_date
+        and row.get("trading_session") == "position"
+    }
+    comparisons: list[dict[str, Any]] = []
+    missing_contracts: list[str] = []
+    for contract in primary["data"]["contracts"]:
+        delivery_month = str(contract["delivery_month"])
+        secondary = secondary_rows.get(delivery_month)
+        if secondary is None:
+            missing_contracts.append(delivery_month)
+            continue
+        fields = {
+            "open": ("open", "open"),
+            "high": ("high", "max"),
+            "low": ("low", "min"),
+            "close": ("close", "close"),
+            "volume": ("volume", "volume"),
+        }
+        field_results = []
+        for label, (primary_field, secondary_field) in fields.items():
+            primary_value = numeric(contract.get(primary_field))
+            secondary_value = numeric(secondary.get(secondary_field))
+            tolerance = 0.0
+            difference = (
+                abs(float(primary_value) - float(secondary_value))
+                if primary_value is not None and secondary_value is not None
+                else None
+            )
+            field_results.append(
+                {
+                    "field": label,
+                    "primary": primary_value,
+                    "secondary": secondary_value,
+                    "absolute_difference": difference,
+                    "tolerance": tolerance,
+                    "matched": difference is not None and difference <= tolerance,
+                }
+            )
+        comparisons.append(
+            {
+                "delivery_month": delivery_month,
+                "primary_contract_code": contract["code"],
+                "fields": field_results,
+                "matched": all(item["matched"] for item in field_results),
+            }
+        )
+    if missing_contracts:
+        raise CliError(
+            4,
+            "reconciliation_secondary_unavailable",
+            "FinMind延遲對帳資料尚未完整",
+            {"missing_contracts": missing_contracts},
+        )
+    matched = bool(comparisons) and all(item["matched"] for item in comparisons)
+    status = "matched" if matched else "mismatch"
+    envelope = make_envelope(
+        "data reconcile",
+        status="ok" if matched else "mismatch",
+        data={
+            "product": product,
+            "date": trading_date,
+            "session": "day",
+            "primary_source": "sinopac_shioaji",
+            "secondary_source": "finmind",
+            "source_consistency": status,
+            "comparisons": comparisons,
+            "future_new_risk_effect": (
+                "none_from_this_check"
+                if matched
+                else "stop_future_new_risk_and_alert"
+            ),
+            "completed_transaction_rewrite": False,
+            "artifact": str(output_path),
+            "portfolio_decision": False,
+            "risk_approval": False,
+            "order_effect": "none",
+        },
+        evidence=[
+            {
+                "type": "primary_session_evidence",
+                "path": str(primary_path),
+                "sha256": primary_hash,
+            },
+            *market_evidence,
+        ],
+        warnings=(
+            []
+            if matched
+            else ["Shioaji與FinMind日盤OHLCV不一致；後續新增風險必須停止並告警"]
+        ),
+    )
+    return envelope, 0 if matched else 4
+
+
 def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if not args.context:
         raise CliError(2, "context_required", "即時行情必須提供活動任務Context")
-    context, context_path, context_hash = load_context(args.context)
-    realtime_permission = context.get("realtime_market_data")
-    realtime_permission = (
-        realtime_permission if isinstance(realtime_permission, dict) else {}
+    context, context_path, context_hash = require_read_only_shioaji_context(
+        args.context
     )
-    if (
-        context.get("status") != "active"
-        or realtime_permission.get("source") != "sinopac_shioaji"
-        or realtime_permission.get("environment") != "production_market_data"
-        or realtime_permission.get("read_only_login_approved") is not True
-        or realtime_permission.get("account_queries") is not False
-        or realtime_permission.get("trading") is not False
-    ):
-        raise CliError(
-            5,
-            "realtime_market_context_not_approved",
-            "Context未批准永豐正式行情唯讀登入",
-        )
+    realtime_permission = context["realtime_market_data"]
     evidence = [
         {
             "type": "task_context",
@@ -1623,24 +2460,7 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 def command_contracts(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if not args.context:
         raise CliError(2, "context_required", "即時契約清單必須提供活動任務Context")
-    context, context_path, context_hash = load_context(args.context)
-    realtime_permission = context.get("realtime_market_data")
-    realtime_permission = (
-        realtime_permission if isinstance(realtime_permission, dict) else {}
-    )
-    if (
-        context.get("status") != "active"
-        or realtime_permission.get("source") != "sinopac_shioaji"
-        or realtime_permission.get("environment") != "production_market_data"
-        or realtime_permission.get("read_only_login_approved") is not True
-        or realtime_permission.get("account_queries") is not False
-        or realtime_permission.get("trading") is not False
-    ):
-        raise CliError(
-            5,
-            "realtime_market_context_not_approved",
-            "Context未批准永豐正式行情唯讀登入",
-        )
+    _, context_path, context_hash = require_read_only_shioaji_context(args.context)
     product = args.product.upper()
     output_path = realtime_output_path(args.output)
     with realtime_market_session() as (api, sdk_version):
@@ -1776,9 +2596,22 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(status)
     status.set_defaults(handler=command_data_status, command_label="data status")
 
+    reconcile = data_commands.add_parser(
+        "reconcile",
+        help="對帳Shioaji日盤Session Evidence與FinMind延遲資料",
+    )
+    reconcile.add_argument("--source", default="finmind")
+    reconcile.add_argument("--product", choices=("TX", "TMF"), required=True)
+    reconcile.add_argument("--date", required=True)
+    reconcile.add_argument("--primary", required=True, help="Shioaji Session Evidence路徑")
+    reconcile.add_argument("--format", choices=("json", "text"), default="json")
+    reconcile.add_argument("--output", required=True, help="不可變對帳Artifact路徑")
+    reconcile.set_defaults(handler=command_data_reconcile, command_label="data reconcile")
+
     summary = commands.add_parser("summary", help="輸出最新市場摘要")
     summary.add_argument("--product", required=True)
     summary.add_argument("--session", choices=("day", "night", "all"), default="all")
+    summary.add_argument("--session-evidence", help="已驗證Shioaji完整日盤Session Evidence")
     add_common_options(summary)
     summary.set_defaults(handler=command_summary, command_label="summary")
 
@@ -1786,6 +2619,7 @@ def build_parser() -> argparse.ArgumentParser:
     indicators.add_argument("--product", required=True)
     indicators.add_argument("--session", choices=("day", "night", "all"), default="day")
     indicators.add_argument("--indicators", required=True, help="逗號分隔的指標名稱")
+    indicators.add_argument("--session-evidence", help="已驗證Shioaji完整日盤Session Evidence")
     add_common_options(indicators)
     indicators.set_defaults(handler=command_indicators, command_label="indicators")
 
@@ -1839,6 +2673,24 @@ def build_parser() -> argparse.ArgumentParser:
     contracts.add_argument("--output", required=True, help="不可變契約清單Artifact路徑")
     contracts.set_defaults(handler=command_contracts, command_label="contracts")
 
+    session_evidence = commands.add_parser(
+        "session-evidence",
+        help="取得明確相鄰契約的完整日盤一分鐘K棒證據",
+    )
+    session_evidence.add_argument("--product", choices=("TX", "TMF"), required=True)
+    session_evidence.add_argument("--near-contract", required=True)
+    session_evidence.add_argument("--next-contract", required=True)
+    session_evidence.add_argument("--date", required=True)
+    session_evidence.add_argument("--max-attempts", type=int, default=3)
+    session_evidence.add_argument("--retry-interval-seconds", type=int, default=5)
+    session_evidence.add_argument("--context", required=True, help="活動任務Context路徑")
+    session_evidence.add_argument("--format", choices=("json", "text"), default="json")
+    session_evidence.add_argument("--output", required=True, help="不可變Session Evidence路徑")
+    session_evidence.set_defaults(
+        handler=command_session_evidence,
+        command_label="session-evidence",
+    )
+
     margin = commands.add_parser("margin", help="取得期交所TMF最新保證金")
     margin.add_argument("--product", choices=("TMF",), required=True)
     margin.add_argument("--context", required=True, help="活動任務Context路徑")
@@ -1856,6 +2708,7 @@ def build_parser() -> argparse.ArgumentParser:
         data,
         sync,
         status,
+        reconcile,
         summary,
         indicators,
         curve,
@@ -1863,6 +2716,7 @@ def build_parser() -> argparse.ArgumentParser:
         contract_calendar,
         quote,
         contracts,
+        session_evidence,
         margin,
         news,
     ):

@@ -9,6 +9,9 @@ description: 讓 Market Agent 依任務範圍、版本化 Regime 規格與 marke
 2. 若本次 Workflow 提供 Memory Recall，先驗證截止時間與來源；它只供歷史比較，不得取代當日 Evidence 或 Regime 門檻。
 3. 讀取任務指定的 `rules/market-regime/` 版本，不得在當日判斷中臨時改門檻。
 4. 使用 `tools/market/CLI.md` 列出的唯讀命令確認資料時間、行情與指標。
+   夜盤盤前若Context要求營運Session Evidence，必須使用永豐唯讀明確近次月各300根
+   完整日盤一分鐘K棒；FinMind只作歷史資料與延遲對帳。資料相依性重試耗盡、時間映射
+   不唯一或來源對帳不一致時輸出`uncertain`並停止新增風險。
 5. 區分日盤、夜盤、契約月份與資料截止時間。夜盤交易日以15:00開始日為準；凌晨00:00至05:00映射回前一交易日，當期夜盤只有在次日05:00後才可視為完整。
 6. 分別判斷方向與波動，列出支持證據、反例及各自信心；資訊衝突時降低信心或輸出 `uncertain`。
 7. 使用 `workspace/templates/handoff.md` 交給 Portfolio Agent。
@@ -16,4 +19,5 @@ description: 讓 Market Agent 依任務範圍、版本化 Regime 規格與 marke
 輸出必須包含方向 Regime、波動 Regime、整體信心、資料截止時間、規格版本、主要證據、反例與重新評估條件。
 
 資料過期、CLI 缺失或結果無法重現時停止，不得以主觀市場評論取代。
-夜盤盤前判斷使用已完成日盤作訊號，不得讀取尚未完成的當期夜盤結果或未來執行價格。
+夜盤盤前判斷使用已完成日盤作訊號，不得讀取尚未完成的當期夜盤結果或未來執行價格；
+營運Session Evidence不得進入Research或歷史Backtest。

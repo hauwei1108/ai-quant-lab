@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from argparse import Namespace
 from pathlib import Path
+from unittest.mock import patch
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "report.py"
@@ -492,6 +493,93 @@ class OperationalReportTests(unittest.TestCase):
             REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
             self.root / "workspace" / "automation" / "control-plane",
         )
+
+    def test_historical_control_plane_confirmation_survives_legitimate_definition_update(self):
+        automation_id = "paper-night-monitor"
+        historical_definition = "1" * 64
+        current_definition = "2" * 64
+        snapshot = {
+            "automation_config_snapshot_schema_version": 1,
+            "automation_id": automation_id,
+            "status": "PAUSED",
+            "definition_sha256": historical_definition,
+        }
+        snapshot_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "config-snapshots"
+            / "historical.json"
+        )
+        snapshot_path.parent.mkdir(parents=True)
+        snapshot_path.write_text(json.dumps(snapshot), encoding="utf-8")
+        confirmation = {
+            "automation_control_plane_confirmation_schema_version": 1,
+            "created_at": "2026-07-30T10:25:46+08:00",
+            "automation_id": automation_id,
+            "registry_key": "tmf_night_experimental_paper_exposure_monitor",
+            "expected_status": "PAUSED",
+            "official_tool": "codex_app.automation_update",
+            "official_update_result": "succeeded",
+            "configuration": {
+                "path": str(snapshot_path.relative_to(self.root)),
+                "sha256": REPORT.digest(snapshot_path),
+                "definition_sha256": historical_definition,
+            },
+            "checks": [
+                {
+                    "rule": "registry_definition_sha256",
+                    "passed": True,
+                    "actual": historical_definition,
+                    "limit": historical_definition,
+                }
+            ],
+            "paper_transition_verified": True,
+            "scheduler_execution_verified": False,
+            "live_acceptable": False,
+            "new_risk_permitted": False,
+            "capital_effect": "none",
+            "authority_effect": "none",
+        }
+        confirmation_path = (
+            REPORT.AUTOMATION_CONTROL_PLANE_ROOT
+            / "2026-07-30"
+            / "historical.json"
+        )
+        confirmation_path.parent.mkdir(parents=True)
+        confirmation_path.write_text(
+            json.dumps(confirmation),
+            encoding="utf-8",
+        )
+        current_registry = {
+            "automation_definition_sha256": current_definition,
+        }
+        with patch.object(
+            REPORT,
+            "load_automation_config",
+            return_value=(
+                Path("current.toml"),
+                {"status": "PAUSED"},
+                current_definition,
+                "tmf_night_experimental_paper_exposure_monitor",
+                current_registry,
+            ),
+        ):
+            artifact, path, sha256 = (
+                REPORT.validate_automation_control_plane_confirmation(
+                    str(confirmation_path),
+                    require_current_match=False,
+                )
+            )
+            with self.assertRaises(REPORT.CliError):
+                REPORT.validate_automation_control_plane_confirmation(
+                    str(confirmation_path),
+                    require_current_match=True,
+                )
+
+        self.assertEqual(artifact["automation_id"], automation_id)
+        self.assertEqual(path, confirmation_path)
+        self.assertEqual(sha256, REPORT.digest(confirmation_path))
 
     def test_daily_and_decisions_are_idempotent_and_filtered(self):
         cycle = "2026-07-24"
@@ -2440,7 +2528,7 @@ class AiCostReportTests(unittest.TestCase):
                             "status": "fixed",
                             "fix_evidence": [
                                 {
-                                    "type": "root_cause_fix",
+                                    "type": "report_implementation",
                                     "path": str(fix.relative_to(self.root)),
                                     "sha256": REPORT.digest(fix),
                                 }
@@ -2489,6 +2577,12 @@ class AiCostReportTests(unittest.TestCase):
         )
         self.assertEqual(replay_code, 0)
         self.assertTrue(replay["data"]["idempotent_replay"])
+
+        fix.write_text("後續合法版本更新\n", encoding="utf-8")
+        with self.assertRaises(REPORT.CliError):
+            REPORT.validate_ai_cost_remediation(
+                Path(remediated["data"]["artifact"])
+            )
 
         checks = []
         REPORT.audit_ai_cost_reports(checks)

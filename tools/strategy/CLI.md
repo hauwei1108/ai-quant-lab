@@ -8,7 +8,7 @@ strategy register --file <candidate.yaml>
 strategy list [--status <stage>]
 strategy show --id <strategy_id> --version <version>
 strategy evidence --id <strategy_id> --version <version>
-strategy evaluate --id <strategy_id> --version <version> --data <product> --config <file> --as-of <date> [--purpose research|paper|live] [--market-regime <artifact>] [--dry-run]
+strategy evaluate --id <strategy_id> --version <version> --data <product> --config <file> --as-of <date> [--purpose research|paper|live] [--market-regime <artifact>] [--session-evidence <artifact>] [--dry-run]
 strategy transition --id <strategy_id> --version <version> --to backtested --evidence <run_id>
 strategy activate-experimental --id <strategy_id> --version <version> --qualification <qualification.yaml> [--dry-run]
 strategy deactivate-experimental --id <strategy_id> --version <version> --to suspended|retired --reason <Agent理由> [--dry-run]
@@ -49,5 +49,7 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - Agent可用`deactivate-experimental`自主暫停或退役策略；理由寫入歷史，不能覆寫既有Qualification。
 - Validation Agent與Portfolio Agent只有在`report live-readiness`輸出已驗證、六領域Evidence全數綁定SHA-256且決策為`recommend_first_live`時，才可用`recommend-live`把策略標為`live_eligible`。這只建立首次Live建議，不會入金、開啟Live Context或送出券商委託；第一次Live仍須人類明確批准。
 - Signal Artifact 保存於 `workspace/signals/<as-of>/<signal_id>.json`，相同證據與規則冪等，不同內容不得覆寫。
+- `--session-evidence`只允許Paper／Live營運訊號；Research會拒絕。現行只批准
+  `tx-day-price-shock-night-reversal`使用受治理的Shioaji完整日盤證據。
 - `evaluate` 透過 Backtest Signal CLI 執行凍結狀態機；Strategy Tool 本身不重寫策略數學。
 - `evaluate --purpose research`維持凍結Config期間硬閘門；`paper`／`live`在既有生命週期、Portfolio資格及同日Market Regime閘門通過後，會向Backtest Signal Runtime明確請求前瞻`as-of`延伸。延伸只讀取Config `end_date`之後、截至`as-of`的新完整市場資料，不修改Config、參數或歷史證據；Signal Artifact會保存日期契約與市場資料截止日。

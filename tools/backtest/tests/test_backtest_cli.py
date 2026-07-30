@@ -1,10 +1,11 @@
 import importlib.util
+import hashlib
 import json
 import math
 import tempfile
 import unittest
 from argparse import Namespace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -14,6 +15,114 @@ MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "backtest.py"
 SPEC = importlib.util.spec_from_file_location("backtest_cli_under_test", MODULE_PATH)
 BACKTEST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BACKTEST)
+
+
+def operational_session_envelope(
+    trading_date: date,
+) -> dict:
+    contracts = []
+    start = datetime.combine(
+        trading_date,
+        datetime.min.time(),
+        tzinfo=BACKTEST.TAIPEI,
+    ).replace(hour=8, minute=46)
+    for code, delivery_month, offset in (
+        ("TMFH6", "202608", 0),
+        ("TMFI6", "202609", 10),
+    ):
+        bars = []
+        for index in range(300):
+            open_value = 22000.0 + offset + index / 100
+            bars.append(
+                {
+                    "timestamp": (start + timedelta(minutes=index)).isoformat(),
+                    "open": open_value,
+                    "high": open_value + 2,
+                    "low": open_value - 2,
+                    "close": open_value + 1,
+                    "volume": float(10 + index),
+                    "amount": float(1000 + index),
+                    "source_timestamp_raw": str(index),
+                    "timestamp_normalization": "taipei_wall_clock_epoch_repaired",
+                }
+            )
+        bars_hash = hashlib.sha256(
+            json.dumps(
+                bars,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        contracts.append(
+            {
+                "code": code,
+                "delivery_month": delivery_month,
+                "canonical_contract": f"TMF{delivery_month}",
+                "delivery_date": "",
+                "bar_count": 300,
+                "first_bar_at": bars[0]["timestamp"],
+                "last_bar_at": bars[-1]["timestamp"],
+                "open": bars[0]["open"],
+                "high": max(item["high"] for item in bars),
+                "low": min(item["low"] for item in bars),
+                "close": bars[-1]["close"],
+                "volume": sum(item["volume"] for item in bars),
+                "amount": sum(item["amount"] for item in bars),
+                "timestamp_normalizations": [
+                    "taipei_wall_clock_epoch_repaired"
+                ],
+                "bars_sha256": bars_hash,
+                "bars": bars,
+            }
+        )
+    pair_material = [
+        {
+            key: item[key]
+            for key in (
+                "code",
+                "delivery_month",
+                "canonical_contract",
+                "bar_count",
+                "first_bar_at",
+                "last_bar_at",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "bars_sha256",
+            )
+        }
+        for item in contracts
+    ]
+    session_hash = hashlib.sha256(
+        json.dumps(
+            pair_material,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    return {
+        "tool": "market",
+        "command": "session-evidence",
+        "status": "ok",
+        "data": {
+            "source": "sinopac_shioaji",
+            "source_environment": "production_market_data",
+            "product": "TMF",
+            "date": trading_date.isoformat(),
+            "session": "day",
+            "session_complete": True,
+            "contracts": contracts,
+            "session_sha256": session_hash,
+            "read_only": True,
+            "account_queries": False,
+            "subscribe_trade": False,
+            "order_effect": "none",
+        },
+    }
 
 
 class ProspectiveSignalWindowTests(unittest.TestCase):
@@ -3379,6 +3488,76 @@ class PortfolioCompareTests(unittest.TestCase):
         self.assertEqual(second_exit, 0)
         self.assertEqual(first["data"]["artifact"], second["data"]["artifact"])
         self.assertEqual(first["data"]["sha256"], second["data"]["sha256"])
+
+
+class OperationalSessionEvidenceTests(unittest.TestCase):
+    def test_validated_operational_session_builds_eligible_day_observation(self):
+        trading_date = date(2026, 7, 30)
+        envelope = operational_session_envelope(trading_date)
+        rows = BACKTEST.append_operational_day_session([], envelope)
+
+        curve = BACKTEST.term_structure_series(rows, "day")
+
+        self.assertEqual(len(curve), 1)
+        self.assertTrue(curve[0]["complete"])
+        self.assertTrue(curve[0]["operational_contract_identity_verified"])
+        self.assertIsNone(curve[0]["near_open_interest"])
+        curve[0]["verified_last_trading_day"] = "2026-08-19"
+        curve[0]["trading_days_to_last_trading_day"] = 10
+        previous = {
+            **curve[0],
+            "date": "2026-07-29",
+            "operational_contract_identity_verified": False,
+            "near_open_interest": 1000,
+            "open_by_contract": {"202608": 21900.0},
+            "high_by_contract": {"202608": 22000.0},
+            "low_by_contract": {"202608": 21800.0},
+            "close_by_contract": {"202608": 21950.0},
+        }
+        previous["verified_last_trading_day"] = "2026-08-19"
+        previous["trading_days_to_last_trading_day"] = 11
+        records = BACKTEST.build_price_shock_observations(
+            [previous, curve[0]],
+            reference_observations=10,
+            minimum_reference_observations=2,
+            shock_percentile=0.9,
+            atr_lookback=2,
+            minimum_expiry_days=2,
+        )
+        self.assertTrue(records[-1]["signal_contract_eligible"])
+        self.assertTrue(records[-1]["ohlc_complete"])
+
+    def test_operational_session_loader_rejects_missing_minute(self):
+        trading_date = date(2026, 7, 30)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            evidence_root = root / "workspace" / "data" / "market" / "session-evidence"
+            evidence_root.mkdir(parents=True)
+            path = evidence_root / "invalid.json"
+            envelope = operational_session_envelope(trading_date)
+            envelope["data"]["contracts"][0]["bars"].pop()
+            path.write_text(
+                json.dumps(envelope, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.ROOT
+            original_evidence_root = BACKTEST.SESSION_EVIDENCE_ROOT
+            BACKTEST.ROOT = root
+            BACKTEST.SESSION_EVIDENCE_ROOT = evidence_root
+            try:
+                with self.assertRaises(BACKTEST.CliError) as raised:
+                    BACKTEST.load_operational_session_evidence(
+                        str(path),
+                        product="TMF",
+                        as_of=trading_date,
+                    )
+            finally:
+                BACKTEST.ROOT = original_root
+                BACKTEST.SESSION_EVIDENCE_ROOT = original_evidence_root
+        self.assertEqual(
+            raised.exception.error_code,
+            "operational_session_evidence_incomplete",
+        )
 
 
 if __name__ == "__main__":

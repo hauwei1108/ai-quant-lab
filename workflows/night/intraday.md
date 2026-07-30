@@ -2,9 +2,9 @@
 
 ## 固定綁定
 
-- Context：`workspace/context/experimental-paper-tmf-night-1.1.0.yaml`
-- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml`
-- Engine Fingerprint：`9b6f2bff6bb923c7b56d0b21eb7b58853ae17e0bccd0e28374831ce346f756d3`
+- Context：`workspace/context/experimental-paper-tmf-night-1.2.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v3.yaml`
+- Engine Fingerprint：`acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0`
 - 任一綁定、Qualification或Signal的05:00後零部位目標不一致時，禁止新增風險。
 
 ## 15:00 Entry State Gate
@@ -13,7 +13,7 @@
    `report automation-watchdog`；只有`run_primary`或15:03唯一一次
    `retry_authorized`才建立`night-entry-state-gate`
    啟動Ledger，並驗證14:15盤前Run、其terminal Ledger、Regime、Signal、Portfolio
-   決策、夜盤Context、Protocol及Engine Fingerprint。前置Ledger不存在、逾時或非
+   決策、永豐完整日盤Session Evidence、夜盤Context、Protocol及Engine Fingerprint。前置Ledger不存在、逾時或非
    `completed`時，強制記錄`blocked_missing_dependency`與cash。
 2. 以Market CLI取得15:00後明確TMF契約的新鮮唯讀Quote；Quote必須在夜盤時段且不超過15秒。
 3. 以日盤Context最新收盤零部位Snapshot與夜盤Context當前Snapshot執行`broker paper-aggregate-snapshots`。日盤未歸零、交易日不一致或共用帳戶總口數不符即停止。

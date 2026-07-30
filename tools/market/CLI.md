@@ -8,12 +8,14 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 market health
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data status --product TX|TMF
-market summary --product TX|TMF --session day|night|all
-market indicators --product TX|TMF --indicators <list>
+market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
+market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
+market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
 market curve --product TX|TMF --session day|night [--date <date>]
 market curve-history --product TX|TMF --session day|night --start <date> --end <date>
 market contract-calendar --product TX|TMF --contract <YYYYMM> [--as-of <date>]
 market contracts --product TX|TMF --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
+market session-evidence --product TX|TMF --near-contract <明確代碼> --next-contract <明確代碼> --date <date> [--max-attempts 1-3] [--retry-interval-seconds 0-10] --context <task-context.yaml> --output <workspace/data/market/session-evidence/*.json>
 market quote --product TX|TMF --contract <明確券商契約代碼> --max-age-seconds <1-300> --context <task-context.yaml> --output <workspace/data/market/realtime/*.json>
 market margin --product TMF --context <task-context.yaml> --output <workspace/data/market/taifex/margins/*.json>
 market news --market taiwan-futures
@@ -27,7 +29,9 @@ market news --market taiwan-futures
 
 `workspace/data/market/finmind/TaiwanFuturesDaily/<product>/`
 
-每次同步產生不可變 JSONL 分區、Manifest 與 SHA-256。摘要與指標會驗證雜湊後才讀取。
+每次同步產生帶有唯一Snapshot ID的不可變 JSONL 分區、Manifest 與 SHA-256；相同日期
+範圍再次同步也不得覆寫舊檔。`latest-index.json`只作可變選取器，不得充當歷史決策證據；
+使用資料的CLI會記錄實際選中Manifest與Dataset雜湊，且較新的Snapshot覆蓋同鍵舊資料列。
 
 已支援指標：
 
@@ -75,6 +79,21 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
 - 資料超過`--max-age-seconds`、時間晚於本機超過5秒、契約不符或價格無效時，以非零Exit Code保留異常Artifact並阻斷後續標價。
 - 輸出只能位於`workspace/data/market/realtime/`且不可覆寫。即時行情不代表Market Regime、Signal、Portfolio Decision或Risk Approval。
 
+## 完整日盤營運證據與延遲對帳
+
+- `session-evidence`只在活動Context批准永豐正式行情唯讀登入時使用。它要求Agent先用
+  `contracts`選定明確相鄰近月與次近月，不替Agent選約。
+- 每個契約必須唯一驗證恰好300根連續一分鐘K棒，第一根08:46、最後一根13:45；
+  任一缺根、重複、時間映射不唯一、OHLCV無效、月份不相鄰或雜湊失敗即fail-closed。
+- `--max-attempts`最多3次，只重試可能恢復的資料依賴錯誤；契約、Context或權限錯誤不重試。
+  這不等於Automation缺Start Ledger的排程重試。
+- Artifact只能寫入`workspace/data/market/session-evidence/`且不可覆寫，固定揭露
+  `read_only: true`、`account_queries: false`、`subscribe_trade: false`及`order_effect: none`。
+- `summary`與`indicators`可用`--session-evidence`把同日完整日盤覆蓋在FinMind歷史序列末端；
+  原始FinMind Snapshot不會被改寫。
+- `data reconcile`在FinMind延遲資料可用後比對同日近次月OHLCV，輸出不可變對帳Artifact。
+  不一致時Exit Code為4、停止後續新增風險並告警；不回寫已完成交易。
+
 `market margin`直接讀取臺灣期貨交易所「股價指數類」保證金一覽表，保存TMF結算、維持、原始保證金、官方更新日及來源網址。它不包含永豐可能加收的帳戶別保證金；Paper／Live必須採官方、券商及人類確認值中的較高者。
 
 ## TX／TMF 契約日曆
@@ -96,9 +115,12 @@ TMF Product Spec 固定每點新臺幣10元、日盤08:45–13:45、夜盤15:00�
 - `0`：成功。
 - `2`：輸入、日期或期間無效。
 - `3`：能力或秘密不可用。
-- `4`：資料缺漏、雜湊不符或指定日期沒有資料。
+- `4`：資料缺漏、來源不一致、雜湊不符或指定日期沒有資料。
+- `7`：不可變Artifact已存在，拒絕覆寫。
 - `6`：外部服務或未預期錯誤。
 
-`curve`、`curve-history`、`summary`、`indicators`、`status`、`contracts`、`quote`與`health`都是唯讀命令；`contracts`與`quote`會保存不可變即時證據，`data sync`會建立不可變資料分區與Manifest。
+`curve`、`curve-history`、`summary`、`indicators`、`status`、`contracts`、`quote`、
+`session-evidence`、`data reconcile`與`health`都沒有委託效果；會保存證據的命令只能建立
+不可變Artifact。`data sync`會新增不可變資料Snapshot與Manifest。
 
 `market news` 在新聞來源 Tool 尚未建立前回傳能力不可用，不得自行網搜後假裝是 CLI 結果。

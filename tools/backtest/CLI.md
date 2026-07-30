@@ -9,7 +9,7 @@ backtest health
 backtest fingerprint --engine <engine_id>
 backtest coverage --candidate <未登錄_schema_v5_candidate.yaml> --data <product> --config <file> --output <workspace/research/cycles/.../coverage.json>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
-backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of]
+backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
@@ -63,11 +63,17 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
+`--session-evidence`目前只允許`tx-day-price-shock-night-reversal`搭配
+`--allow-prospective-as-of`使用。Artifact必須位於受治理目錄，來源為永豐正式行情唯讀登入，
+近月與次近月月份相鄰，各有恰好300根08:46至13:45連續一分鐘K棒，且每層雜湊與OHLCV
+彙總一致。這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
+績效回測。輸出會明示`operational_session_evidence_used`並綁定Artifact SHA-256。
+
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 
 共同契約：
 
-- 讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily` Artifact。
+- 歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot。
 - 只使用日盤 `position` 與單一期貨契約，排除價差契約。
 - 每日選擇成交量最大的單一期貨契約。
 - 當日收盤形成訊號，套用至下一期收盤報酬。

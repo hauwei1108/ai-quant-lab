@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.20.1"
+ENGINE_VERSION = "1.21.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -43,6 +43,7 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
+SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
 READINESS_ROOT = ROOT / "workspace" / "validation" / "readiness"
@@ -155,9 +156,10 @@ ENGINE_FINGERPRINT_SPECS = {
         ],
     },
     "tx-day-price-shock-night-reversal": {
-        "behavior_version": "1.0.0",
+        "behavior_version": "1.1.0",
         "contract": {
             "signal": "complete_day_session_price_shock_trailing_only",
+            "operational_market_evidence": "validated_read_only_shioaji_complete_day_session",
             "position": "same_explicit_near_contract_same_trading_date_night",
             "pnl": "night_session_open_to_close",
             "cost": "two_outright_sides_per_active_night",
@@ -175,6 +177,8 @@ ENGINE_FINGERPRINT_SPECS = {
             "validate_product_alignment",
             "parse_day",
             "load_market",
+            "load_operational_session_evidence",
+            "append_operational_day_session",
             "front_series",
             "term_structure_series",
             "apply_contract_expiry_calendar",
@@ -198,6 +202,8 @@ ENGINE_FINGERPRINT_SPECS = {
             "TermStructureCarryTests.test_price_shock_forbidden_and_uncertain_regime_has_zero_exposure",
             "TermStructureCarryTests.test_price_shock_contract_change_and_expiry_unsafe_stay_cash",
             "TermStructureCarryTests.test_price_shock_missing_execution_open_is_integrity_failure",
+            "OperationalSessionEvidenceTests.test_validated_operational_session_builds_eligible_day_observation",
+            "OperationalSessionEvidenceTests.test_operational_session_loader_rejects_missing_minute",
         ],
     },
     "tx-day-price-shock-cross-session-reversal": {
@@ -756,11 +762,36 @@ def load_market(product: str, start: date, end: date):
     root = MARKET_ROOT / product.upper()
     if not root.is_dir():
         raise CliError(4, "market_data_missing", "找不到 Market Tool 資料")
-    rows = []
-    evidence = []
-    seen = set()
-    for manifest_path in sorted(root.glob("*.manifest.json")):
+    snapshot_order: dict[str, int] = {}
+    index_path = root / "latest-index.json"
+    if index_path.is_file():
+        try:
+            index_value = json.loads(index_path.read_text(encoding="utf-8"))
+            snapshots = index_value.get("snapshots")
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot Index 無效") from exc
+        if not isinstance(snapshots, list):
+            raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot Index 缺少順序")
+        for index, item in enumerate(snapshots):
+            if isinstance(item, dict) and item.get("manifest_path"):
+                snapshot_order[
+                    str(Path(str(item["manifest_path"])).resolve())
+                ] = index
+    manifests: list[tuple[Path, dict[str, Any]]] = []
+    for manifest_path in root.glob("*.manifest.json"):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifests.append((manifest_path, manifest))
+    manifests.sort(
+        key=lambda item: (
+            0 if str(item[0].resolve()) not in snapshot_order else 1,
+            snapshot_order.get(str(item[0].resolve()), 0),
+            str(item[1].get("fetched_at", "")),
+            str(item[0]),
+        )
+    )
+    rows_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    evidence = []
+    for manifest_path, manifest in manifests:
         data_path = Path(manifest.get("data_path", ""))
         expected = manifest.get("sha256")
         if not data_path.is_file() or file_hash(data_path) != expected:
@@ -769,6 +800,7 @@ def load_market(product: str, start: date, end: date):
             {
                 "type": "market_manifest",
                 "path": str(manifest_path),
+                "manifest_sha256": file_hash(manifest_path),
                 "data_path": str(data_path),
                 "sha256": expected,
             }
@@ -777,14 +809,158 @@ def load_market(product: str, start: date, end: date):
             row = json.loads(line)
             row_day = parse_day(row.get("date"), "資料日期")
             key = (
-                row.get("date"),
-                row.get("contract_date"),
-                row.get("trading_session"),
+                str(row.get("date")),
+                str(row.get("contract_date")),
+                str(row.get("trading_session")),
             )
-            if start <= row_day <= end and key not in seen:
-                seen.add(key)
-                rows.append(row)
-    return rows, evidence
+            if start <= row_day <= end:
+                rows_by_key[key] = row
+    return list(rows_by_key.values()), evidence
+
+
+def load_operational_session_evidence(
+    path_value: str,
+    *,
+    product: str,
+    as_of: date,
+) -> tuple[dict[str, Any], Path, str]:
+    path = Path(path_value)
+    if not path.is_absolute():
+        path = ROOT / path
+    path = path.resolve()
+    try:
+        path.relative_to(SESSION_EVIDENCE_ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(
+            4,
+            "operational_session_evidence_path_invalid",
+            "營運 Session Evidence 必須位於受治理目錄",
+        ) from exc
+    if not path.is_file():
+        raise CliError(4, "operational_session_evidence_missing", "找不到營運 Session Evidence")
+    try:
+        envelope = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "operational_session_evidence_invalid", "營運 Session Evidence 格式無效") from exc
+    data = envelope.get("data") if isinstance(envelope, dict) else None
+    contracts = data.get("contracts") if isinstance(data, dict) else None
+    if (
+        envelope.get("tool") != "market"
+        or envelope.get("command") != "session-evidence"
+        or envelope.get("status") != "ok"
+        or not isinstance(data, dict)
+        or data.get("source") != "sinopac_shioaji"
+        or data.get("source_environment") != "production_market_data"
+        or data.get("product") != product.upper()
+        or data.get("date") != as_of.isoformat()
+        or data.get("session") != "day"
+        or data.get("session_complete") is not True
+        or data.get("read_only") is not True
+        or data.get("account_queries") is not False
+        or data.get("subscribe_trade") is not False
+        or data.get("order_effect") != "none"
+        or not isinstance(contracts, list)
+        or len(contracts) != 2
+    ):
+        raise CliError(4, "operational_session_evidence_invalid", "營運 Session Evidence 契約不完整")
+    pair_material: list[dict[str, Any]] = []
+    month_indices: list[int] = []
+    expected_start = datetime.combine(as_of, datetime.min.time(), tzinfo=TAIPEI).replace(
+        hour=8,
+        minute=46,
+    )
+    for contract in contracts:
+        if not isinstance(contract, dict):
+            raise CliError(4, "operational_session_evidence_invalid", "營運契約證據無效")
+        bars = contract.get("bars")
+        if not isinstance(bars, list) or len(bars) != 300 or contract.get("bar_count") != 300:
+            raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒不完整")
+        for index, bar in enumerate(bars):
+            expected_timestamp = (expected_start + timedelta(minutes=index)).isoformat()
+            if not isinstance(bar, dict) or bar.get("timestamp") != expected_timestamp:
+                raise CliError(4, "operational_session_evidence_incomplete", "營運日盤 K 棒時間不連續")
+        bars_hash = hashlib.sha256(
+            json.dumps(bars, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        if bars_hash != contract.get("bars_sha256"):
+            raise CliError(4, "operational_session_evidence_hash_mismatch", "營運日盤 K 棒雜湊不一致")
+        aggregates = {
+            "open": bars[0].get("open"),
+            "high": max(float(item["high"]) for item in bars),
+            "low": min(float(item["low"]) for item in bars),
+            "close": bars[-1].get("close"),
+            "volume": sum(float(item["volume"]) for item in bars),
+        }
+        if any(
+            not math.isclose(float(contract.get(field, -1)), float(value), abs_tol=1e-12)
+            for field, value in aggregates.items()
+        ):
+            raise CliError(4, "operational_session_evidence_aggregate_mismatch", "營運日盤彙總與 K 棒不一致")
+        month_index = contract_month_index(str(contract.get("delivery_month", "")))
+        if month_index is None:
+            raise CliError(4, "operational_session_contract_invalid", "營運契約月份無效")
+        month_indices.append(month_index)
+        pair_material.append(
+            {
+                key: contract[key]
+                for key in (
+                    "code",
+                    "delivery_month",
+                    "canonical_contract",
+                    "bar_count",
+                    "first_bar_at",
+                    "last_bar_at",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                    "volume",
+                    "bars_sha256",
+                )
+            }
+        )
+    if month_indices[1] - month_indices[0] != 1:
+        raise CliError(4, "operational_session_contract_pair_invalid", "營運契約月份不相鄰")
+    session_hash = hashlib.sha256(
+        json.dumps(pair_material, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    if session_hash != data.get("session_sha256"):
+        raise CliError(4, "operational_session_evidence_hash_mismatch", "營運 Session Evidence 整體雜湊不一致")
+    return envelope, path, file_hash(path)
+
+
+def append_operational_day_session(
+    rows: list[dict[str, Any]],
+    envelope: dict[str, Any],
+) -> list[dict[str, Any]]:
+    data = envelope["data"]
+    trading_date = str(data["date"])
+    filtered = [
+        row
+        for row in rows
+        if not (
+            str(row.get("date")) == trading_date
+            and row.get("trading_session") == "position"
+        )
+    ]
+    for contract in data["contracts"]:
+        filtered.append(
+            {
+                "date": trading_date,
+                "futures_id": data["product"],
+                "contract_date": contract["delivery_month"],
+                "open": contract["open"],
+                "max": contract["high"],
+                "min": contract["low"],
+                "close": contract["close"],
+                "volume": contract["volume"],
+                "settlement_price": None,
+                "open_interest": None,
+                "trading_session": "position",
+                "operational_session_evidence": True,
+            }
+        )
+    return filtered
 
 
 def front_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any]]:
@@ -1080,6 +1256,9 @@ def term_structure_series(
                     "close": close,
                     "volume": volume,
                     "open_interest": positive_float(row.get("open_interest")),
+                    "operational_contract_identity_verified": (
+                        row.get("operational_session_evidence") is True
+                    ),
                 }
             )
         eligible.sort(key=lambda item: (item["month_index"], item["contract"]))
@@ -1098,6 +1277,7 @@ def term_structure_series(
             "next_open_interest": None,
             "volume_ratio": None,
             "monthly_slope": None,
+            "operational_contract_identity_verified": False,
             "settlement_by_contract": settlement_by_contract,
             "open_by_contract": open_by_contract,
             "high_by_contract": high_by_contract,
@@ -1121,18 +1301,25 @@ def term_structure_series(
                 "near_open_interest": near["open_interest"],
                 "next_open_interest": next_contract["open_interest"],
                 "volume_ratio": next_contract["volume"] / near["volume"],
+                "operational_contract_identity_verified": bool(
+                    near["operational_contract_identity_verified"]
+                    and next_contract["operational_contract_identity_verified"]
+                ),
             }
         )
         month_gap = int(next_contract["month_index"] - near["month_index"])
         if month_gap != 1:
             observation["incomplete_reason"] = "non_adjacent_contract_months"
-        elif near["settlement"] is None or next_contract["settlement"] is None:
+        elif (
+            near["settlement"] is None or next_contract["settlement"] is None
+        ) and not observation["operational_contract_identity_verified"]:
             observation["incomplete_reason"] = "settlement_price_missing"
         else:
             observation["complete"] = True
-            observation["monthly_slope"] = (
-                next_contract["settlement"] / near["settlement"] - 1
-            )
+            if near["settlement"] is not None and next_contract["settlement"] is not None:
+                observation["monthly_slope"] = (
+                    next_contract["settlement"] / near["settlement"] - 1
+                )
         series.append(observation)
     return series
 
@@ -4372,7 +4559,10 @@ def build_price_shock_observations(
         signal_contract_eligible = bool(
             contract
             and observation.get("complete")
-            and observation.get("near_open_interest") is not None
+            and (
+                observation.get("near_open_interest") is not None
+                or observation.get("operational_contract_identity_verified") is True
+            )
             and price_shock_expiry_safe(observation, minimum_expiry_days)
         )
         shock_reference = shock_references[-reference_observations:]
@@ -6787,6 +6977,32 @@ def command_signal(args: argparse.Namespace):
     if as_of < start or (prospective_extension_used and not allow_prospective):
         raise CliError(2, "signal_date_outside_config", "Signal as-of 不在固定 Config 期間內")
     rows, data_evidence = load_market(args.data, start, as_of)
+    operational_session_evidence = getattr(args, "session_evidence", None)
+    operational_evidence_item: dict[str, Any] | None = None
+    if operational_session_evidence:
+        if engine_id != "tx-day-price-shock-night-reversal":
+            raise CliError(
+                5,
+                "operational_session_evidence_engine_forbidden",
+                "營運 Session Evidence 僅批准用於同日夜盤價格衝擊策略",
+            )
+        if not allow_prospective:
+            raise CliError(
+                5,
+                "operational_session_evidence_research_forbidden",
+                "營運 Session Evidence 不得用於歷史研究或回測",
+            )
+        session_envelope, session_path, session_hash = load_operational_session_evidence(
+            operational_session_evidence,
+            product=args.data,
+            as_of=as_of,
+        )
+        rows = append_operational_day_session(rows, session_envelope)
+        operational_evidence_item = {
+            "type": "operational_session_evidence",
+            "path": str(session_path),
+            "sha256": session_hash,
+        }
     price_series = front_series(rows, config.get("session", "day"))
     curve_series = term_structure_series(rows, config.get("session", "day"))
     if product_spec is None:
@@ -6856,6 +7072,11 @@ def command_signal(args: argparse.Namespace):
             "sha256": calendar_hash,
         },
         *data_evidence,
+        *(
+            [operational_evidence_item]
+            if operational_evidence_item is not None
+            else []
+        ),
     ]
     return output(
         "signal",
@@ -6874,6 +7095,9 @@ def command_signal(args: argparse.Namespace):
                 "prospective_extension_used": prospective_extension_used,
                 "historical_config_unchanged": True,
                 "market_data_cutoff": as_of.isoformat(),
+                "operational_session_evidence_used": (
+                    operational_evidence_item is not None
+                ),
             },
             "portfolio_decision": False,
             "risk_approved": False,
@@ -9215,6 +9439,7 @@ def parser():
     signal.add_argument("--config", required=True)
     signal.add_argument("--as-of", required=True)
     signal.add_argument("--allow-prospective-as-of", action="store_true")
+    signal.add_argument("--session-evidence")
     signal.set_defaults(handler=command_signal, label="signal")
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)

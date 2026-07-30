@@ -1,0 +1,253 @@
+context_schema_version: 3
+context_id: experimental-paper-tmf-night
+version: 1.2.0
+task_id: experimental-paper-tmf-night
+requested_at: 2026-07-27T22:15:00+08:00
+updated_at: 2026-07-30T18:38:00+08:00
+requested_by: AI Hedge Fund Manager
+market: 台灣期貨
+mode: paper
+status: active
+test_only: false
+paper_trading_approved: true
+experimental_paper: true
+live_trading_approved: false
+real_capital: false
+supersedes:
+  path: workspace/context/experimental-paper-tmf-night-1.1.0.yaml
+  sha256: a8d757eb7c44518305007fb294b1dc533fd6275c494369734130744beafc43fd
+  reason: 夜盤盤前改用永豐唯讀完整日盤Session Evidence並加入FinMind延遲對帳
+  forward_observations_preserved: true
+operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.3.0.yaml
+  sha256: e73dba5d83c2a44dab73fe4d738ee63a9d44dd5954f473af40ab753bfe1c5839
+operational_effective_cycle:
+  first_full_trading_date: 2026-07-31
+  partial_session_new_risk: forbidden
+  transition_session: 2026-07-30_night
+  transition_session_handling: 不補做已開始且已安全現金終止的夜盤；新版自2026-07-31 14:15首個完整盤前週期生效
+  forward_paper_origin_reset: false
+execution_authorization_ttl_minutes: 5
+products: [TMF]
+sessions: [night]
+session_definition:
+  trading_date_basis: night_session_start_date
+  signal_cutoff: "13:45"
+  pre_session_start: "14:15"
+  execution_start: "15:00"
+  mandatory_flat_precheck: "04:45"
+  mandatory_flat_primary: "04:50"
+  mandatory_flat_safety: "04:55"
+  session_close: "05:00"
+  close_on_next_calendar_day: true
+  post_session_position_allowed: false
+  weekend_position_allowed: false
+realtime_market_data:
+  source: sinopac_shioaji
+  environment: production_market_data
+  read_only_login_approved: true
+  account_queries: false
+  trading: false
+  subscribe_trade: false
+  explicit_contract_required: true
+  maximum_quote_age_seconds: 15
+day_session_evidence:
+  primary_source: sinopac_shioaji
+  purpose: prospective_night_signal_only
+  source_environment: production_market_data
+  read_only: true
+  account_queries: false
+  order_effect: none
+  explicit_adjacent_contract_pair_required: true
+  interval: 1_minute
+  expected_bar_count_per_contract: 300
+  first_bar_at: "08:46"
+  last_bar_at: "13:45"
+  maximum_dependency_attempts: 3
+  retry_interval_seconds_maximum: 10
+  research_and_historical_backtest_use: forbidden
+historical_market_data:
+  source: finmind
+  immutable_snapshot_required: true
+  roles:
+    - historical_research
+    - backtest
+    - delayed_operational_reconciliation
+  same_day_pre_session_dependency: false
+market_data_reconciliation:
+  primary: sinopac_shioaji_complete_day_session
+  secondary: finmind_delayed_daily
+  compare_fields: [open, high, low, close, volume]
+  mismatch_effect: stop_future_new_risk_and_alert
+  completed_transaction_rewrite: false
+paper_account:
+  currency: TWD
+  initial_equity: 200000
+  source: investment_mandate
+  account_scope: shared_day_and_night_paper
+  aggregate_task_ids:
+    - experimental-paper-tmf-intraday
+    - experimental-paper-tmf-night
+  day_context_must_be_flat_before_night_new_risk: true
+  aggregate_snapshot_required_for_risk: true
+strategy:
+  id: tmf-day-price-shock-night-reversal
+  version: 0.1.0
+  engine_id: tx-day-price-shock-night-reversal
+  engine_version: 1.21.0
+  engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
+  required_stage: experimental_paper
+  portfolio_eligible_required: true
+  end_of_session_flat_required: true
+  mandatory_flat_time: "05:00"
+  post_session_position_allowed: false
+  weekend_position_allowed: false
+  signal_zero_targets_required:
+    - target_position_after_night_close
+    - target_position_during_closed_interval
+    - target_position_during_next_day_session
+    - target_position_after_next_day_close
+  library:
+    path: strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml
+    sha256: 7e072d3c35fbe3cb25c7425c5a8a3fd30866745909a854d2cf3ab19cffb4cf83
+  state:
+    path: strategies/state/tmf-day-price-shock-night-reversal/0.1.0.json
+    sha256: 0a8dc8faef6568c7507f42c90047a2f972c9e03e032616ab3ddf9824c2725e54
+  config:
+    path: workspace/validation/configs-night-session/tmf-night-price-shock-baseline.yaml
+    sha256: d5a657d915a141d22cccf01fdb78d451c57fe64a467402e735dd4d92d96d7bd2
+  qualification:
+    path: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.21.0.yaml
+    sha256: 8ddd05dacdb33ee93612fe8e8f06b69636c55087b2082b0024c73ac659456cf7
+portfolio_policy:
+  id: tmf-night-single-qualified-signal-else-cash
+  version: 1.0.0
+  daily_selection:
+    eligible_nonflat_signal: select_one_contract_or_less_within_risk
+    flat_signal: cash
+    missing_stale_conflicting_or_unverifiable_evidence: cash_and_alert
+    day_context_not_flat: cash_and_alert
+    ex_post_pnl_selection: forbidden
+  selected_strategy_count_maximum: 1
+  account_contract_count_maximum: 1
+  exact_signal_and_execution_contract_required: true
+portfolio_constraints:
+  maximum_total_planned_risk_twd: 4000
+  maximum_total_contracts: 1
+investment_mandate:
+  id: taiwan-futures-agent-autonomy-mandate
+  version: 2.0.1
+  path: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+risk_policy:
+  id: taiwan-futures-mandate-risk
+  version: 1.3.0
+  path: rules/risk-policy-1.3.0.yaml
+  sha256: 47425c8f90cb5ba03264cc1d6860bd06d7183cde23f8790dbe26b353a46e6c37
+execution_profile:
+  id: tmf-night-direct
+  version: 1.0.0
+  path: rules/execution-profiles/tmf-night-direct-1.0.0.yaml
+  sha256: de51539bb145e467fe737ea18ed9ef044939c6235c15f022822847919d0351d9
+experimental_paper_qualification:
+  id: exp-tmf-day-price-shock-night-reversal-0.1.0-engine-1.21.0-20260730
+  path: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.21.0.yaml
+  sha256: 8ddd05dacdb33ee93612fe8e8f06b69636c55087b2082b0024c73ac659456cf7
+compatibility_reproduction:
+  id: tmf-night-price-shock-engine-1.21.0-reproduction-20260730
+  path: workspace/validation/compatibility/tmf-night-price-shock-engine-1.21.0-reproduction-2026-07-30.yaml
+  sha256: 0c4e1e3a11332c24b1916349edef8460dd2f43152c62f955bd61d3b22e054e55
+  decision: behavior_compatible_operational_evidence_extension
+  forward_paper_origin_reset: false
+paper_broker_policy:
+  id: taiwan-futures-paper-broker-tmf
+  version: 1.2.0
+  path: rules/paper-broker-policy-tmf-1.2.0.yaml
+  sha256: a09e17818496e5d22a5ee98bcf621dbfa033a70355ad34f87df4d713f40961f2
+model_routing_policy:
+  id: ai-investment-team-model-routing
+  version: 1.3.0
+  path: rules/model-routing-policy-1.3.0.yaml
+  sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548
+ai_cost_policy:
+  id: ai-investment-team-cost-aware-governance
+  version: 1.1.0
+  path: rules/ai-cost-policy-1.1.0.yaml
+  sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f
+operating_protocol:
+  id: tmf-night-price-shock-experimental-paper
+  version: 1.2.0
+  path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v3.yaml
+  sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+risk:
+  max_contracts_per_order: 1
+  max_total_contracts: 1
+  max_planned_loss_per_trade: 4000
+  daily_new_risk_stop: 10000
+  max_daily_loss: 15000
+  daily_major_anomaly_loss: 20000
+  drawdown_warning: 20000
+  drawdown_de_risk: 30000
+  max_peak_to_trough_drawdown: 40000
+  max_margin_utilization: 0.40
+  point_value_twd: 10
+  round_trip_cost_buffer_twd: 80
+  max_snapshot_age_minutes: 15
+execution:
+  opening_price_type: LMT
+  opening_time_in_force: ROD
+  protective_stop_required: true
+  same_session_close_required: true
+  mandatory_close_command: paper-close-session
+  mandatory_close_window: "04:50-05:00"
+  partial_fill_model: fail_closed
+  actual_broker_order: forbidden
+monitoring:
+  entry_state_gate_once_at: "15:00"
+  continuous_monitor_when:
+    - open_paper_order
+    - nonzero_paper_position
+  continuous_monitor_interval_minutes: 5
+  no_exposure_continuous_polling: forbidden
+  force_flat_precheck_at: "04:45"
+  force_flat_primary_at: "04:50"
+  force_flat_safety_at: "04:55"
+  zero_exposure_verification_at: "05:00"
+  post_close_review_at: "05:10"
+notifications:
+  preferred_channel: email
+  provider: Gmail OAuth Connector
+  provider_approved: true
+  connection_status: connected_and_verified
+  external_delivery_enabled: true
+  recipient_alias: fund_manager
+  store_recipient_address: false
+  normal_activity_email: false
+  delivery_gate: report_alert_outbox_required
+  receipt_gate: report_alert_receipt_required
+permissions:
+  allowed_actions:
+    - 使用Market CLI取得永豐唯讀完整日盤證據、Regime及夜盤明確契約Quote
+    - 使用Strategy CLI依凍結規則產生同交易日夜盤Signal
+    - 由Portfolio Agent選擇現金或最多一口TMF Paper委託
+    - 使用Risk CLI評估、監控並發行短效Execution Authorization
+    - 使用Broker CLI操作本地Paper委託、停損、強制歸零及對帳
+    - 以FinMind不可變Snapshot作歷史研究與延遲資料對帳
+    - 使用Report、Memory及已批准Gmail App處理報告與異常
+  prohibited_actions:
+    - 登入正式券商交易帳務或送出正式委託
+    - 使用永豐Simulation委託取代Paper
+    - 啟用CA、建立Live Authorization或使用真實資金
+    - 將營運Session Evidence混入Research或歷史Backtest
+    - 在日盤Task尚未歸零或資料來源不一致時建立夜盤新風險
+    - 持倉跨過05:00、跨至下一Session或跨週末
+    - 覆寫Risk拒絕、Evidence、Authorization或Broker Event
+stop_conditions:
+  - Engine Fingerprint、Qualification、Protocol、Context或Automation雜湊不一致
+  - 永豐完整日盤Session Evidence缺根、時間不連續、契約不相鄰或雜湊失敗
+  - Shioaji與FinMind延遲對帳不一致且尚未解除
+  - Signal未明示05:00後、閉市區間與下一日盤目標部位均為零
+  - 日盤Task未歸零、共用帳戶總口數超過一口或當日合併損失達Risk門檻
+  - 即時行情過期、時段或交易日映射錯誤、契約不符或本機時鐘異常
+  - Risk Tool拒絕、Snapshot過期或部位未於05:00前歸零
+  - 事件鏈損壞、Paper與正式環境隔離無法證明或發生重大異常

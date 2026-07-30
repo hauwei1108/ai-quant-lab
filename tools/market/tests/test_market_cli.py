@@ -43,6 +43,49 @@ SAMPLE_ROWS = [
 ]
 
 
+def complete_day_kbars(
+    trading_date: date,
+    *,
+    close_offset: float = 0.0,
+) -> dict[str, list[float | int]]:
+    timestamps = []
+    opens = []
+    highs = []
+    lows = []
+    closes = []
+    volumes = []
+    amounts = []
+    start = datetime.combine(
+        trading_date,
+        datetime.min.time(),
+        tzinfo=market_cli.TAIPEI,
+    ).replace(hour=8, minute=46)
+    for index in range(300):
+        observed_at = start + timedelta(minutes=index)
+        timestamps.append(
+            int(
+                observed_at.replace(tzinfo=market_cli.UTC).timestamp()
+                * 1_000_000_000
+            )
+        )
+        open_value = 22000.0 + close_offset + index / 100
+        opens.append(open_value)
+        highs.append(open_value + 2)
+        lows.append(open_value - 2)
+        closes.append(open_value + 1)
+        volumes.append(10 + index)
+        amounts.append(1000 + index)
+    return {
+        "ts": timestamps,
+        "Open": opens,
+        "High": highs,
+        "Low": lows,
+        "Close": closes,
+        "Volume": volumes,
+        "Amount": amounts,
+    }
+
+
 class MarketCliTest(unittest.TestCase):
     def test_invalid_input_returns_json_and_exit_two(self) -> None:
         result = subprocess.run(
@@ -914,6 +957,270 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["source_updated_date"], "2026-07-06")
         self.assertFalse(envelope["data"]["strategy_decision"])
         self.assertFalse(envelope["data"]["account_specific_broker_add_on_included"])
+
+    def test_complete_day_kbars_uniquely_repairs_taipei_wall_clock_epoch(self) -> None:
+        trading_date = date(2026, 7, 30)
+
+        aggregate = market_cli.aggregate_complete_day_kbars(
+            complete_day_kbars(trading_date),
+            trading_date=trading_date,
+        )
+
+        self.assertEqual(aggregate["bar_count"], 300)
+        self.assertEqual(
+            aggregate["first_bar_at"],
+            "2026-07-30T08:46:00+08:00",
+        )
+        self.assertEqual(
+            aggregate["last_bar_at"],
+            "2026-07-30T13:45:00+08:00",
+        )
+        self.assertEqual(
+            aggregate["timestamp_normalizations"],
+            ["taipei_wall_clock_epoch_repaired"],
+        )
+        self.assertRegex(aggregate["bars_sha256"], r"^[a-f0-9]{64}$")
+
+        incomplete = complete_day_kbars(trading_date)
+        for values in incomplete.values():
+            values.pop()
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.aggregate_complete_day_kbars(
+                incomplete,
+                trading_date=trading_date,
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "day_session_timestamp_mapping_invalid",
+        )
+
+    def test_finmind_sync_preserves_same_range_snapshots_and_latest_wins(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            first_rows = [{**SAMPLE_ROWS[0], "close": 22001}]
+            second_rows = [{**SAMPLE_ROWS[0], "close": 22999}]
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="futures-daily",
+                product="TX",
+                start="2026-06-01",
+                end="2026-06-01",
+                dry_run=False,
+            )
+            original_repository = market_cli.REPOSITORY_ROOT
+            original_data_root = market_cli.DATA_ROOT
+            market_cli.REPOSITORY_ROOT = root
+            market_cli.DATA_ROOT = data_root
+            try:
+                with patch.dict(
+                    os.environ,
+                    {"FINMIND_TOKEN": "test-only"},
+                    clear=False,
+                ), patch.object(
+                    market_cli,
+                    "request_finmind_futures_daily",
+                    side_effect=[first_rows, second_rows],
+                ):
+                    first, _ = market_cli.command_data_sync(args)
+                    second, _ = market_cli.command_data_sync(args)
+                loaded_rows, evidence = market_cli.load_rows("TX")
+            finally:
+                market_cli.REPOSITORY_ROOT = original_repository
+                market_cli.DATA_ROOT = original_data_root
+
+        self.assertNotEqual(first["data"]["artifact"], second["data"]["artifact"])
+        self.assertNotEqual(first["data"]["manifest"], second["data"]["manifest"])
+        self.assertEqual(loaded_rows[0]["close"], 22999)
+        self.assertEqual(
+            len([item for item in evidence if item["type"] == "manifest"]),
+            2,
+        )
+        self.assertEqual(
+            len([item for item in evidence if item["type"] == "dataset"]),
+            2,
+        )
+
+    def test_session_evidence_retries_only_bounded_data_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            context = root / "workspace" / "context.yaml"
+            context.parent.mkdir(parents=True)
+            context.write_text(
+                "\n".join(
+                    [
+                        "status: active",
+                        "realtime_market_data:",
+                        "  source: sinopac_shioaji",
+                        "  environment: production_market_data",
+                        "  read_only_login_approved: true",
+                        "  account_queries: false",
+                        "  trading: false",
+                        "  subscribe_trade: false",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            near = SimpleNamespace(
+                code="TMFH6",
+                delivery_month="202608",
+                delivery_date="2026/08/19",
+            )
+            next_contract = SimpleNamespace(
+                code="TMFI6",
+                delivery_month="202609",
+                delivery_date="2026/09/16",
+            )
+            group = SimpleNamespace(TMFH6=near, TMFI6=next_contract)
+            kbars_calls = [
+                {key: values[:-1] for key, values in complete_day_kbars(date(2026, 7, 30)).items()},
+                complete_day_kbars(date(2026, 7, 30)),
+                complete_day_kbars(date(2026, 7, 30), close_offset=10),
+            ]
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(TMF=group)
+                ),
+                kbars=lambda *args, **kwargs: kbars_calls.pop(0),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            originals = (market_cli.REPOSITORY_ROOT, market_cli.DATA_ROOT)
+            market_cli.REPOSITORY_ROOT = root
+            market_cli.DATA_ROOT = data_root
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ), patch.object(
+                    market_cli,
+                    "current_time",
+                    return_value=datetime(
+                        2026,
+                        7,
+                        30,
+                        14,
+                        15,
+                        tzinfo=market_cli.TAIPEI,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_session_evidence(
+                        SimpleNamespace(
+                            context=str(context),
+                            product="TMF",
+                            date="2026-07-30",
+                            near_contract="TMFH6",
+                            next_contract="TMFI6",
+                            max_attempts=3,
+                            retry_interval_seconds=0,
+                            output=str(
+                                data_root
+                                / "session-evidence"
+                                / "test.json"
+                            ),
+                        )
+                    )
+            finally:
+                (
+                    market_cli.REPOSITORY_ROOT,
+                    market_cli.DATA_ROOT,
+                ) = originals
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["attempts"][0]["result"], "retryable_failure")
+        self.assertEqual(envelope["data"]["attempts"][1]["result"], "complete")
+        self.assertEqual(envelope["data"]["maximum_attempts"], 3)
+        self.assertTrue(envelope["data"]["read_only"])
+        self.assertEqual(envelope["data"]["order_effect"], "none")
+
+    def test_reconciliation_mismatch_stops_future_new_risk(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            primary_path = (
+                data_root / "session-evidence" / "primary.json"
+            )
+            primary = {
+                "data": {
+                    "contracts": [
+                        {
+                            "code": "TMFH6",
+                            "delivery_month": "202608",
+                            "open": 22000,
+                            "high": 22100,
+                            "low": 21900,
+                            "close": 22050,
+                            "volume": 1000,
+                        },
+                        {
+                            "code": "TMFI6",
+                            "delivery_month": "202609",
+                            "open": 22100,
+                            "high": 22200,
+                            "low": 22000,
+                            "close": 22150,
+                            "volume": 100,
+                        },
+                    ]
+                }
+            }
+            secondary_rows = [
+                {
+                    "date": "2026-07-30",
+                    "contract_date": delivery_month,
+                    "trading_session": "position",
+                    "open": values[0],
+                    "max": values[1],
+                    "min": values[2],
+                    "close": values[3],
+                    "volume": values[4],
+                }
+                for delivery_month, values in (
+                    ("202608", (22000, 22100, 21900, 22051, 1000)),
+                    ("202609", (22100, 22200, 22000, 22150, 100)),
+                )
+            ]
+            original_data_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = data_root
+            try:
+                with patch.object(
+                    market_cli,
+                    "load_session_evidence_artifact",
+                    return_value=(primary, primary_path, "a" * 64),
+                ), patch.object(
+                    market_cli,
+                    "load_rows",
+                    return_value=(secondary_rows, []),
+                ):
+                    envelope, exit_code = market_cli.command_data_reconcile(
+                        SimpleNamespace(
+                            source="finmind",
+                            product="TMF",
+                            date="2026-07-30",
+                            primary=str(primary_path),
+                            output=str(
+                                data_root
+                                / "reconciliations"
+                                / "mismatch.json"
+                            ),
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_data_root
+
+        self.assertEqual(exit_code, 4)
+        self.assertEqual(envelope["status"], "mismatch")
+        self.assertEqual(
+            envelope["data"]["future_new_risk_effect"],
+            "stop_future_new_risk_and_alert",
+        )
 
 
 if __name__ == "__main__":
