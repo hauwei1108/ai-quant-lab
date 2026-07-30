@@ -1,0 +1,41 @@
+{
+  "asynchronous_governance_may_not_rewrite_transaction_terminal": true,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+  "automation_run_ledger_schema_version": 2,
+  "capital_effect": "none",
+  "complete": true,
+  "contract": {
+    "contract_id": "tmf-experimental-paper-automation-validation",
+    "path": "workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml",
+    "sha256": "86eb2b6960fd8cdb373a07889c7c7cca171209997a11cb14ba3e0ced216a74b9",
+    "version": "1.2.0"
+  },
+  "control_plane_record": null,
+  "control_plane_status": "not_applicable",
+  "control_plane_verified_after_new_risk": true,
+  "cycle": "2026-07-30",
+  "gate_record": null,
+  "governance_state": "async_pending",
+  "new_risk_attempted": false,
+  "new_risk_permitted": true,
+  "observed_at": "2026-07-30T15:04:42.745852+08:00",
+  "outcome": "blocked_missing_dependency",
+  "phase": "terminal",
+  "record_id": "automation-terminal-6c2b0c27900f8e689b3f",
+  "run_artifact": {
+    "path": "workspace/runs/2026-07-30-tmf-night-entry-state-gate-safe-cash.yaml",
+    "sha256": "bc0092661fc61aceef00a83b3e1adb1f1ea6278234a5dee45c3d098e62b02463"
+  },
+  "schedule_id": "night-entry-state-gate",
+  "session": "night",
+  "start_record": {
+    "path": "workspace/automation/run-ledger/2026-07-30/night-entry-state-gate/20260730T150000+0800-start.json",
+    "record_id": "automation-start-2654058e99250c4c5cb4",
+    "sha256": "8e5713dc24b6d242b627e8ee923ff6f04448e40cc150f58ceada947c934e1ff2"
+  },
+  "terminal_deadline_seconds": 1800,
+  "terminal_delay_seconds": 282.745852,
+  "transaction_state": "safe_cash",
+  "transaction_terminal_complete": true,
+  "within_terminal_deadline": true
+}
