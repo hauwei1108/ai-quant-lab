@@ -1,0 +1,71 @@
+impact_scan_schema_version: 1
+decision_id: night-pre-session-market-evidence-remediation-20260730
+scanned_at: 2026-07-30T19:08:00+08:00
+analysis_as_of: 2026-07-30T19:08:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 實質修復Commit完成並確認本機、origin/main及遠端refs/heads/main一致後重掃
+decision_summary: 夜盤盤前行情證據、不可變FinMind Snapshot、延遲對帳、Automation與治理修復已同步至遠端。
+risk_or_authority_change: false
+prior_fixed_point_scan:
+  path: workspace/decision-impact-scans/night-pre-session-market-evidence-remediation-20260730-final.yaml
+  sha256: 44e8461cd88f53fe1d3f4a49ed65db50defbc76277f4bbc10b3a82fc79404fce
+repository_sync:
+  implementation_commit: 9ba1f7556fb690345a05d3dea2ce783ec51587e9
+  local_head: 9ba1f7556fb690345a05d3dea2ce783ec51587e9
+  local_origin_main: 9ba1f7556fb690345a05d3dea2ce783ec51587e9
+  remote_refs_heads_main: 9ba1f7556fb690345a05d3dea2ce783ec51587e9
+  local_remote_match: true
+  task_owned_files_in_implementation_commit: 68
+  unrelated_untracked_artifacts_committed: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: synchronized
+    night: synchronized
+    cross_midnight: synchronized
+  omission_check: passed
+surfaces:
+  rules: synchronized
+  mandate_and_policies: no_limit_change
+  contexts_and_selectors: synchronized
+  agents: no_authority_change
+  skills: synchronized
+  workflows: synchronized
+  strategies_and_lifecycle: experimental_paper_requalified_live_false
+  cli_tools_and_registry: synchronized
+  templates_artifacts_and_reports: synchronized
+  automations_hashes_and_schedules: official_control_plane_confirmed
+  tests_audit_notifications_and_live_gates: synchronized
+release_state:
+  offline_release: ready
+  automation_configuration: verified
+  scheduler_execution: unverified
+  paper_runtime: runtime_canary_pending
+  required_complete_cycles: 3
+  first_full_effective_cycle: 2026-07-31
+  current_incomplete_night_backfilled: false
+  new_risk_permitted_by_this_scan: false
+  live_effect: none
+verification:
+  full_tool_suite: 310_passed
+  latest_repository_audit_before_sync:
+    path: reports/audit/2026-07-30/audit-3346dcd9a3a5.json
+    sha256: 761d9683f3c97ba11c01c0f3757c4501741997a80fecb14965b39cd257533cbc
+    checks: 2058
+    blocking_failures: 0
+  offline_preflight:
+    path: workspace/release-preflight/results/operational-preflight-5ae1fb45c4608fd40f7e.json
+    sha256: 06f11563a7208ac6f4ee6dce3c215dfa17fc8026e45d4bfea431ad12ef6ec5e3
+    decision: offline_release_ready
+  paper_runtime_preflight:
+    path: workspace/release-preflight/results/operational-preflight-2ea410d91999a7ad8910.json
+    sha256: 936475285aa81bdb78cf1a58ae7f59cde9b0d0379961ee85d1e09294ec54af3f
+    decision: runtime_canary_pending
+newly_discovered_items: []
+updates_required: []
+rescan:
+  completed_at: 2026-07-30T19:08:00+08:00
+  newly_discovered_unhandled_items: []
+  unresolved_items: 0
+impact_scan_status: completed
+unresolved_items: 0
