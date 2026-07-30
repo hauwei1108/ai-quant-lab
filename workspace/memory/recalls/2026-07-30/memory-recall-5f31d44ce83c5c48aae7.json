@@ -1,0 +1,23 @@
+{
+  "as_of": "2026-07-30T14:15:00+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-30T14:20:30.645981+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Portfolio Agent",
+    "product": "TMF",
+    "strategy": "tmf-day-price-shock-night-reversal"
+  },
+  "index": {
+    "index_id": "memory-index-469d5e3189d4e99c2f3a",
+    "path": "workspace/memory/indexes/2026-07-30/memory-index-469d5e3189d4e99c2f3a.json",
+    "sha256": "98de65729beb78d4e68ce3b0cc675bb0623e75edd04ab63557a4b85a069e5b3f"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "tmf夜盤 experimental paper 盤前 歷史異常 日盤歸零 跨session 05:00 現金",
+  "recall_id": "memory-recall-5f31d44ce83c5c48aae7",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

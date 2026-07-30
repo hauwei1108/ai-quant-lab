@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "regime_id": "regime-tmf-20260730-uncertain-uncertain-night-pre-session",
+  "created_at": "2026-07-30T14:22:02+08:00",
+  "as_of": "2026-07-30",
+  "product": "TMF",
+  "session": "day",
+  "direction": "uncertain",
+  "volatility": "uncertain",
+  "confidence": 0.0,
+  "final_decider": "Market Agent",
+  "data_cutoff": "2026-07-30T14:20:50+08:00",
+  "regime_spec": {
+    "path": "rules/market-regime/tmf-daily-1.0.0.yaml",
+    "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c"
+  },
+  "tool_evidence": {
+    "current_sync_manifest": {
+      "path": "workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2026-07-30_2026-07-30.manifest.json"
+    },
+    "current_sync_dataset": {
+      "path": "workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2026-07-30_2026-07-30.jsonl",
+      "sha256": "3b2e18c941881342757a01969fda85ad758029cf9d9f8bb70066cf3dd073bfbf"
+    },
+    "latest_complete_day_summary": {
+      "date": "2026-07-29",
+      "session_completed_at": "2026-07-29T13:45:00+08:00"
+    },
+    "latest_day_indicators": {
+      "data_end": "2026-07-29"
+    }
+  },
+  "rationale": {
+    "direction": "2026-07-30同步分區只有after_market；Market Summary最新完整position日盤仍為2026-07-29，不能用前一交易日日盤替代本交易日13:45證據。",
+    "volatility": "同一資料缺口使本交易日波動分類不可驗證，依Regime規格與夜盤Workflow輸出uncertain。"
+  },
+  "risks": [
+    "資料截止日與本夜盤交易日不一致；不得建立新風險。",
+    "未完成夜盤不得充當已完成Session Evidence。"
+  ],
+  "reassessment_conditions": [
+    "2026-07-30完整TMF position日盤由Market CLI可驗證",
+    "下一個正式盤前週期"
+  ]
+}

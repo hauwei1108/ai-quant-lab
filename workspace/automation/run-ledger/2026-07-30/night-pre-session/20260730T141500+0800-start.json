@@ -1,0 +1,22 @@
+{
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+  "automation_run_ledger_schema_version": 1,
+  "capital_effect": "none",
+  "contract": {
+    "contract_id": "tmf-experimental-paper-automation-validation",
+    "path": "workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml",
+    "sha256": "86eb2b6960fd8cdb373a07889c7c7cca171209997a11cb14ba3e0ced216a74b9",
+    "version": "1.2.0"
+  },
+  "cycle": "2026-07-30",
+  "new_risk_permitted": false,
+  "observed_at": "2026-07-30T14:19:26.219820+08:00",
+  "phase": "start",
+  "record_id": "automation-start-831b4e0bfcd7aa34766f",
+  "schedule_id": "night-pre-session",
+  "scheduled_at": "2026-07-30T14:15:00+08:00",
+  "session": "night",
+  "start_deadline_seconds": 600,
+  "start_delay_seconds": 266.21982,
+  "within_start_deadline": true
+}
