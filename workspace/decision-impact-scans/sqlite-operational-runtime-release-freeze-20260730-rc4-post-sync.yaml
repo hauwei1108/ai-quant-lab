@@ -1,0 +1,77 @@
+impact_scan_schema_version: 1
+decision_id: sqlite-operational-runtime-rc4-canary-activation-20260730
+scanned_at: 2026-07-30T23:35:40+08:00
+owner: Governance Agent
+trigger: RC4 Canary 實作提交推送後固定點重掃
+decision:
+  path: workspace/decisions/2026-07-30-sqlite-operational-runtime-rc4-canary-activation.md
+version_control_evidence:
+  repository: hauwei1108/ai-quant-lab
+  branch: main
+  commit: eba86415a1be1549226347fae8644e2ba2c7de88
+  local_head: eba86415a1be1549226347fae8644e2ba2c7de88
+  upstream_sha: eba86415a1be1549226347fae8644e2ba2c7de88
+  remote_sha: eba86415a1be1549226347fae8644e2ba2c7de88
+  all_equal: true
+release:
+  release_id: tmf-paper-rc-20260730-4
+  lifecycle_state: canary
+  frozen_manifest:
+    path: workspace/releases/tmf-paper-rc-20260730-4.yaml
+    sha256: 7a9bad6ab1c4bcfd66cefb632a67f81a9297767b09140da4bf7ea5b2780633e5
+  release_fingerprint: 597b2b6d0f30a6151cbd6b95af61117f0e26c4a9738cefef434ce99320a87227
+  drift_check: passed
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage:
+    day: preserved
+    night: preserved
+    cross_midnight: preserved
+  omission_check: passed
+automation_state:
+  new_risk_entries:
+    ai-quant-lab: ACTIVE
+    ai-quant-lab-tmf-experimental-paper-4: ACTIVE
+    ai-quant-lab-tmf-experimental-paper-5: ACTIVE
+  future_cycles_only: true
+  backfill: forbidden
+  live: closed
+watchdog:
+  task_name: AI Quant Lab Ops Watchdog
+  observed_at: 2026-07-30T23:35:40+08:00
+  enabled: true
+  state: Ready
+  last_run_at: 2026-07-30T23:35:35+08:00
+  last_task_result: 0
+  next_run_at: 2026-07-30T23:36:36+08:00
+verification:
+  tool_tests:
+    passed: 326
+    failed: 0
+  replay:
+    passed: 30
+    failed: 0
+  audit:
+    path: reports/audit/2026-07-30/audit-a26ddbdb475c.json
+    sha256: 9a7429e664c4f3e7c84e07a559e1ef0efafe1a23e1d15cddfafcda14d0240bd3
+    checks: 2285
+    blocking_failures: 0
+  database_integrity: passed
+  event_chain: passed
+  structured_artifacts: passed
+  secret_scan: passed
+decision_fixed_point:
+  reached: true
+  implementation_phases_completed: [1, 2, 3, 4]
+  phase_5_state: canary_active_runtime_evidence_pending
+  remaining_decision_updates: []
+runtime_evidence_pending:
+  same_frozen_release_required: true
+  required_complete_market_cycles: 3
+  current_count: 0
+  first_eligible_cycle: 2026-07-31
+  operational_ready_effect: paper_only
+  live_authority_effect: none
+newly_discovered_items: []
+unresolved_items: 0
+impact_scan_status: completed
