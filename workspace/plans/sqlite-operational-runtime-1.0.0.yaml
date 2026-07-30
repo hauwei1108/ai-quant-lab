@@ -19,7 +19,7 @@ principles:
 phases:
   - phase: 0
     name: Scope與安全凍結
-    status: completed_pending_version_control_sync
+    status: completed
     deliverables:
       - Operating Scope 1.5.0
       - 重大Decision與初始影響掃描

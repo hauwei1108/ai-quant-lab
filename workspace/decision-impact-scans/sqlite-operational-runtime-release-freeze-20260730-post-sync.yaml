@@ -1,0 +1,35 @@
+impact_scan_schema_version: 1
+decision_id: sqlite-operational-runtime-and-release-freeze-20260730
+scanned_at: 2026-07-30T21:31:00+08:00
+owner: Governance Agent
+trigger: Phase 0首次提交推送後依決策變更控制執行重掃
+decision:
+  path: workspace/decisions/2026-07-30-sqlite-operational-runtime-and-release-freeze.md
+version_control_evidence:
+  branch: main
+  local_sha: 276af50ae8ca4cec360f814722899818bdb14959
+  origin_main_sha: 276af50ae8ca4cec360f814722899818bdb14959
+  first_sync_match: true
+phase0:
+  status: completed
+  paper_new_risk_entries_paused: true
+  safety_routes_preserved: true
+  required_sessions_preserved: [day, night, cross_midnight]
+  yaml_and_toml_parse: passed
+  tests_passed: 312
+  audit_checks: 2213
+  audit_blocking_failures: 0
+  staged_secret_scan: passed
+decision_fixed_point:
+  reached: false
+  reason: Phase 1至Phase 5尚未實作；本重掃只完成Phase 0
+remaining_updates:
+  - Rules與Skills
+  - ops CLI與SQLite Runtime
+  - Scenario專屬可執行Preflight與虛擬時間Replay
+  - 無交易權Windows watchdog
+  - Frozen RC與Automation整合
+  - 同一Frozen RC三個完整Canary交易日
+newly_discovered_items: []
+unresolved_items: 6
+impact_scan_status: in_progress

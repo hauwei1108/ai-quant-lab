@@ -77,3 +77,7 @@ Paper可恢復或Canary已開始。
 Phase 0重掃：
 
 `workspace/decision-impact-scans/sqlite-operational-runtime-release-freeze-20260730-phase0.yaml`
+
+Phase 0推送後重掃：
+
+`workspace/decision-impact-scans/sqlite-operational-runtime-release-freeze-20260730-post-sync.yaml`

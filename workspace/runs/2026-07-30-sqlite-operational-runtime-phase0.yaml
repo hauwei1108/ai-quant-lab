@@ -3,7 +3,7 @@ run_id: sqlite-operational-runtime-phase0-20260730
 started_at: 2026-07-30T21:19:29+08:00
 completed_at: 2026-07-30T21:25:00+08:00
 owner: Governance Agent
-status: completed_pending_version_control_sync
+status: completed
 mode: platform_governance
 objective: 完成SQLite營運Runtime計畫的範圍確認與Paper新增風險凍結
 human_decisions:
@@ -83,6 +83,12 @@ verification:
     artifact:
       path: reports/audit/2026-07-30/audit-f471a6065848.json
       sha256: 841a2fa092b72fa1f948a17b161ac3c4de8e00c5f65ebc982a81af4f0672e3d1
+version_control:
+  branch: main
+  first_sync:
+    local_sha: 276af50ae8ca4cec360f814722899818bdb14959
+    origin_main_sha: 276af50ae8ca4cec360f814722899818bdb14959
+    matched: true
 remaining_phases: [1, 2, 3, 4, 5]
 paper_canary_started: false
 live_authority_changed: false

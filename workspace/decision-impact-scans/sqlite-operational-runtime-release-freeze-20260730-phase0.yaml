@@ -45,5 +45,5 @@ unresolved:
 rescan:
   newly_discovered_items_count: 2
   unresolved_items: 6
-  status: pending_version_control_sync
+  status: superseded_by_post_sync_rescan
 impact_scan_status: in_progress
