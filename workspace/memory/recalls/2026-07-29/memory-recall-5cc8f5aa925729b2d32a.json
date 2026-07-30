@@ -1,0 +1,21 @@
+{
+  "as_of": "2026-07-29T20:34:25+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-29T20:34:50.035261+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-b0b42be822b0f4ca401f",
+    "path": "workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json",
+    "sha256": "41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "自主策略研究漏斗、research cycle、candidate、hypothesis fingerprint、trial governance、資料重用與淘汰原因",
+  "recall_id": "memory-recall-5cc8f5aa925729b2d32a",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

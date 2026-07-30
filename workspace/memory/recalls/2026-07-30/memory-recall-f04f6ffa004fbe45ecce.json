@@ -1,0 +1,23 @@
+{
+  "as_of": "2026-07-30T20:34:27.119000+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-30T20:35:59.807189+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent",
+    "product": "TMF",
+    "source_type": "ToolGap"
+  },
+  "index": {
+    "index_id": "memory-index-3da9769488e3b603865d",
+    "path": "workspace/memory/indexes/2026-07-30/memory-index-3da9769488e3b603865d.json",
+    "sha256": "c12ab31fdb7fdef12e2b61d51870adcbbf89a617e5df52596e125ce87b1e1ea9"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "研究 coverage schema v5 session tool gap engine",
+  "recall_id": "memory-recall-f04f6ffa004fbe45ecce",
+  "result_count": 0,
+  "results": [],
+  "risk_approval": false
+}

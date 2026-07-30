@@ -1,0 +1,141 @@
+research_batch_schema_version: 2
+cycle_id: research-20260729-nightly
+created_at: 2026-07-29T20:39:18+08:00
+owner: Research Agent
+status: completed_research_pending_repository_sync
+market: 台灣期貨
+product: TMF
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+  mandate:
+    path: workspace/context/investment-mandate-2.0.0.yaml
+    sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+  active_mandate_observed:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  note: 本次明確Context釘選Mandate 2.0.0；不借用全域2.0.1的Email、Paper或其他權限。
+knowledge_cutoff: 2026-07-29T20:34:25+08:00
+policies:
+  model_routing:
+    path: rules/model-routing-policy-1.3.0.yaml
+    sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548
+    route: autonomous_nightly_research
+    model: gpt-5.6-sol
+    reasoning_effort: high
+  ai_cost:
+    path: rules/ai-cost-policy-1.1.0.yaml
+    sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f
+  validation:
+    path: rules/validation-policy-2.1.0.yaml
+    sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+memory:
+  index: {path: workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json, sha256: 41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01, source_count: 755}
+  audit: {run_id: 3ba914512d7847dd93418fa7ccc614b1, checks_passed: 6, checks_total: 6}
+  recall_artifacts: 14
+  zero_result_recalls: 7
+  meaningful_recalls: 7
+library_snapshot:
+  path: workspace/research/cycles/research-20260729-nightly/library-snapshot.json
+  strategy_list_run_id: 51dba002b4964840b186374cce6e198a
+  registered_versions: 20
+market_evidence:
+  data_status_run_id: b073b92e29c84fe2bc8cb5fe659e3f83
+  day_summary_run_id: 754d51ae14df48e498cf9ec1a18f47c2
+  indicators_run_id: 90dc2e35e0084b358bfd4ddf7cce302e
+  curve_history_run_id: 4136fb6d000144ba8b88b994a3f19d3e
+  data_end: 2026-07-29
+  observation_count: 486
+  complete_curve_days: 486
+  coverage_ratio: 1.0
+engine_registry:
+  health_run_id: 1d9436646397459aabb56ae4a784cfc0
+  engine_version: 1.20.1
+  selected_engine_id: tx-day-price-shock-night-reversal
+  selected_engine_registered: true
+ideas:
+  artifact: workspace/research/cycles/research-20260729-nightly/idea-briefs.yaml
+  considered: 1
+  selected: 1
+  discarded: 0
+  fingerprint: 5eb540c0758e1becdaf725bbf8523cf2f0c629f0316c002780449a2183e5c2b4
+formal_selection:
+  - idea_id: tmf-sideway-high-day-price-shock-night-reversal
+    rank: 1
+    strategy_id: tmf-sideway-high-day-price-shock-night-reversal
+    version: 0.1.0
+    engine_id: tx-day-price-shock-night-reversal
+    selected_at: 2026-07-29T20:39:18+08:00
+    result_seen_before_selection: false
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+selection_summary:
+  ideas_considered: 1
+  selected_count: 1
+  result_seen_before_selection: false
+  quota_filling_used: false
+decision_impact_scan:
+  artifact: workspace/decision-impact-scans/research-20260729-nightly-selection.yaml
+  updates_required: []
+  unresolved_items: 0
+data_reuse:
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  historical_validation_allowed: false
+  independent_oos_claim: forbidden
+  historical_data_through: 2026-07-29
+  prospective_unseen_start: 2026-07-30
+results:
+  completed_at: 2026-07-29T20:43:00+08:00
+  strategy_id: tmf-sideway-high-day-price-shock-night-reversal
+  version: 0.1.0
+  lifecycle_stage: backtested
+  judgment: exploratory_insufficient_regime_activity
+  baseline_run: bt-1d16ad4f9dbddc8fd184
+  baseline_run_sha256: 24fc0efc3df576e5209f67f9fa30268bec8169d4773a08b4fab0aa3eb7013e0b
+  applicable_regime_observations: 1
+  total_return_price_normalized: 0.0
+  sharpe_zero_rate: null
+  max_drawdown: 0.0
+  round_trips: 0
+  long_round_trips: 0
+  short_round_trips: 0
+  short_circuit:
+    applied: true
+    reason: 基準只有1個適用Regime觀察與0筆交易，失敗事前最低活動Gate；停止cost8及三個參數變體。
+  backtest_validate_called: false
+  historical_validation_effect: none
+  paper_or_live_effect: none
+outputs:
+  formal_candidates:
+    - workspace/candidates/tmf-sideway-high-day-price-shock-night-reversal-0.1.0.yaml
+  configs:
+    - workspace/research/cycles/research-20260729-nightly/tmf-sideway-high-night-shock-baseline.yaml
+    - workspace/research/cycles/research-20260729-nightly/tmf-sideway-high-night-shock-cost8.yaml
+    - workspace/research/cycles/research-20260729-nightly/tmf-sideway-high-night-shock-shock90.yaml
+    - workspace/research/cycles/research-20260729-nightly/tmf-sideway-high-night-shock-reference63.yaml
+    - workspace/research/cycles/research-20260729-nightly/tmf-sideway-high-night-shock-range125.yaml
+  backtest_runs:
+    - workspace/backtests/runs/bt-1d16ad4f9dbddc8fd184.json
+  validation_results:
+    - workspace/observations/tmf-sideway-high-day-price-shock-night-reversal-0.1.0-exploratory.yaml
+  tool_gaps: []
+  handoffs:
+    - workspace/handoffs/2026-07-29-nightly-research-to-backtest-sideway-high-night-shock.md
+    - workspace/handoffs/2026-07-29-nightly-backtest-to-validation-sideway-high-night-shock.md
+    - workspace/handoffs/2026-07-29-nightly-validation-to-research-sideway-high-night-shock.md
+  report: reports/research/cycles/2026-07-29-nightly-autonomous-funnel.md
+  run: workspace/runs/2026-07-29-nightly-autonomous-research.yaml
+  ai_cost_observation: workspace/cost/observations/2026-07-29/ai-quant-lab-2-nightly-research-final.yaml
+repository_sync:
+  status: pending_commit
+  reason: 工作樹包含本輪開始前即存在且由並行盤後流程持續更新的Tool、Workflow、Automation、Paper與通知產物；依版本控制規則不得混入、丟棄或替他人提交。
+  unrelated_blocking_tool_gap: workspace/tool-gaps/2026-07-29-report-audit-test-fixture-automation-root-isolation.md
+prohibited_actions_confirmed:
+  - 未呼叫Portfolio、Risk或Broker
+  - 未建立委託、Paper、Simulation或Live行為
+  - 未修改Policy、Context、Tool、Strategy State或Automation
+  - 未依任何新Backtest結果改寫假設、角色、Regime、參數、排名或資料重用揭露

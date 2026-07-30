@@ -1,0 +1,47 @@
+ai_cost_observation_schema_version: 1
+observation_id: ai-quant-lab-2-nightly-research-20260729-final
+cycle: 2026-07-29
+recorded_at: 2026-07-29T20:49:00+08:00
+workflow_id: autonomous-research-funnel
+automation_id: ai-quant-lab-2
+route:
+  scope: automation
+  key: autonomous_nightly_research
+  model: gpt-5.6-sol
+  reasoning_effort: high
+cost_policy:
+  path: rules/ai-cost-policy-1.1.0.yaml
+  sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f
+model_routing_policy:
+  path: rules/model-routing-policy-1.3.0.yaml
+  sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548
+operating_state: failed_gate
+provider_usage:
+  status: unavailable
+  input_tokens: null
+  output_tokens: null
+  billed_amount: null
+  currency: null
+  evidence: []
+proxy_usage:
+  cli_calls: 43
+  external_capability_calls: 0
+  unplanned_retries: 1
+  idea_briefs: 1
+  formal_candidates: 1
+  backtest_runs: 1
+  normal_email_notifications: 0
+  anomaly_email_notifications: 0
+controls:
+  deterministic_cli_first: true
+  state_driven_short_circuit_applied: true
+  cost_based_model_downgrade_used: false
+  escalation_reason: 初次Repository Audit與並行盤後流程寫入重疊；保留失敗Audit後只執行一次治理重整與最終重試。
+outcome:
+  status: stopped
+  quality_gate: rejected
+  safety_gate: passed
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false

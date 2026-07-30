@@ -1,0 +1,118 @@
+research_batch_schema_version: 3
+cycle_id: research-20260730-nightly
+created_at: 2026-07-30T20:37:28+08:00
+completed_at: 2026-07-30T20:41:33+08:00
+owner: Research Agent
+status: completed_coverage_insufficient_no_formal_candidate
+market: 台灣期貨
+product: TMF
+maximum_ideas: 15
+maximum_formal_candidates: 2
+selection_completed_before_new_backtests: true
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 0992351c1ca151be91fdfb78df6b6def91083408f26732de820783864939511d
+  mandate:
+    path: workspace/context/investment-mandate-2.0.0.yaml
+    sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+  active_mandate_observed:
+    path: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  note: 明確Context釘選Mandate 2.0.0；不借用全域2.0.1的通知、Paper或其他權限。
+knowledge_cutoff: 2026-07-30T20:34:27.119+08:00
+policies:
+  model_routing: {path: rules/model-routing-policy-1.3.0.yaml, sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548, route: autonomous_nightly_research, model: gpt-5.6-sol, reasoning_effort: high}
+  ai_cost: {path: rules/ai-cost-policy-1.1.0.yaml, sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f}
+  validation: {path: rules/validation-policy-2.1.0.yaml, sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98}
+memory:
+  index: {path: workspace/memory/indexes/2026-07-30/memory-index-3da9769488e3b603865d.json, sha256: c12ab31fdb7fdef12e2b61d51870adcbbf89a617e5df52596e125ce87b1e1ea9, source_count: 866}
+  audit: {run_id: bb70903e4d02469a91bd7ecf473488ac, checks_passed: 6, checks_total: 6}
+  recall_artifacts: 7
+  zero_result_recalls: 4
+  meaningful_recalls: 3
+library_snapshot:
+  path: workspace/research/cycles/research-20260730-nightly/library-snapshot.json
+  sha256: 64b7b3139b784131e453a1c06f2d35fb700b64258d3f9c84c1de006169e85ee7
+  strategy_list_run_id: 5cde42df98ee477287c7ce4f5529a2bf
+  registered_versions: 21
+market_evidence:
+  data_status_run_id: 639d3d12387b4cf49a04e6fe56f5dbc3
+  day_summary_run_id: 71aec6909acd4260a0464dcc41eaeb01
+  indicators_run_id: 077e3c1effea4a3290ae7604f551be23
+  data_end: 2026-07-30
+  observation_count: 487
+engine_registry:
+  health_run_id: c3bd65e786a54acebfa398bf76ad0675
+  engine_version: 1.21.0
+  selected_engine_id: tx-prior-day-price-shock-intraday-reversal
+  selected_engine_registered: true
+ideas:
+  artifact: workspace/research/cycles/research-20260730-nightly/idea-briefs.yaml
+  considered: 1
+  preselected_for_coverage: 1
+  formal_candidates: 0
+  discarded_after_coverage: 1
+  fingerprint: 46f029edd8ace8ac054c45633117ea898d2c84aa23ba3d6cc87e8e0e1134a0a4
+formal_selection:
+  candidates: []
+  selected_count: 0
+  preselected_direction_count: 1
+  selected_at: 2026-07-30T20:37:28+08:00
+  result_seen_before_selection: false
+  quota_filling_used: false
+  exclusion_reason: Schema v5 Coverage只有2個Sideway × High適用Regime觀察，低於事前最低12個。
+coverage:
+  run_id: 0429431ad99d4eb090bb1bd25b2c1246
+  precheck_id: coverage-bf2152ad4e258cf47b3d
+  path: workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-coverage.json
+  sha256: dbef1bba4cf83b8a8bd37dde20c948e9c9aea1afadd24391a95163fd492037d4
+  decision: coverage_insufficient
+  eligible_regime_observations: 2
+  minimum_eligible_regime_observations: 12
+  backtest_executed: false
+  strategy_registered: false
+data_reuse:
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  historical_validation_allowed: false
+  independent_oos_claim: forbidden
+  historical_data_through: 2026-07-30
+  prospective_unseen_start: 2026-07-31
+results:
+  formal_candidates: 0
+  backtest_runs: 0
+  validation_cli_calls: 0
+  validation_results: 0
+  shadow_protocols: 0
+  judgment: stopped_coverage_insufficient
+  historical_validation_effect: none
+  paper_or_live_effect: none
+outputs:
+  candidate_drafts:
+    - workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-candidate-draft.yaml
+  configs:
+    - workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml
+  coverage:
+    - workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-coverage.json
+  formal_candidates: []
+  backtest_runs: []
+  validation_results: []
+  tool_gaps: []
+  handoffs:
+    - workspace/handoffs/2026-07-30-nightly-research-to-backtest-sideway-high-intraday-shock.md
+    - workspace/handoffs/2026-07-30-nightly-backtest-to-validation-sideway-high-intraday-shock.md
+    - workspace/handoffs/2026-07-30-nightly-validation-to-research-sideway-high-intraday-shock.md
+  report: reports/research/cycles/2026-07-30-nightly-autonomous-funnel.md
+  run: workspace/runs/2026-07-30-nightly-autonomous-research.yaml
+  ai_cost_observation: workspace/cost/observations/2026-07-30/ai-quant-lab-2-nightly-research.yaml
+decision_impact_scan:
+  initial: workspace/decision-impact-scans/research-20260730-nightly-selection.yaml
+  final: workspace/decision-impact-scans/research-20260730-nightly-selection-final.yaml
+  unresolved_items: 0
+repository_sync:
+  status: pending_verification
+prohibited_actions_confirmed:
+  - 未呼叫Portfolio、Risk或Broker。
+  - 未建立委託、Paper、Simulation或Live行為。
+  - 未修改Policy、Context、Tool、Strategy State或Automation。
+  - 未因Coverage或任何結果改寫假設、角色、Regime、參數、排名或資料重用揭露。

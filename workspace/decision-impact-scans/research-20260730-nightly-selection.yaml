@@ -1,0 +1,95 @@
+decision_impact_scan_schema_version: 1
+scan_id: research-20260730-nightly-selection
+decision_id: research-20260730-nightly-idea-and-preselection
+trigger: Research Agent建立Idea並在任何新Backtest前事前選擇Schema v5 Coverage方向
+created_at: 2026-07-30T20:37:28+08:00
+owner: Governance Review Agent
+status: completed
+authority_change: false
+risk_increase: false
+decision:
+  ideas_considered: 1
+  preselected_directions: 1
+  maximum_formal_candidates: 2
+  formal_candidate_registration_pending_coverage: true
+  evaluation_use: prospective_required
+  historical_validation_allowed: false
+scope:
+  context:
+    path: workspace/context/autonomous-research-operations.yaml
+    sha256: 0992351c1ca151be91fdfb78df6b6def91083408f26732de820783864939511d
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.4.0.yaml
+    sha256: 6fe74a94c0f5e54cfb277b1c1a4cd84ddf5db38505d664764a0ac5c085d283bb
+    required_sessions: [day, night, cross_midnight]
+  task_window: autonomous_research
+session_scope_check:
+  matrix:
+    - required_session: day
+      conclusion: directly_covered
+      signal: 前一完整日盤
+      execution: 次一完整日盤open-to-close
+      holding: 日盤內
+      flat: "13:45"
+      evidence:
+        - workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-candidate-draft.yaml
+        - workflows/governance/session-coverage-gate.md
+    - required_session: night
+      conclusion: explicitly_not_applicable_with_route
+      reason: 本策略版本日盤收盤歸零，不在夜盤建立或持有部位；平台夜盤能力仍由既有tmf-day-price-shock-night-reversal策略及夜盤Workflow承擔。
+      route:
+        - strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml
+        - workflows/night/intraday.md
+    - required_session: cross_midnight
+      conclusion: explicitly_not_applicable_with_route
+      reason: 本策略禁止日盤收盤後曝險；平台跨午夜能力仍由既有夜盤策略與05:00歸零Workflow承擔。
+      route:
+        - strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml
+        - workflows/night/post-session.md
+  same_contract_intersection: 日盤訊號與次日日盤執行必須使用訊號日同一明確near契約；換月或到期不安全維持現金。
+  omission_check: passed
+scanned_areas:
+  rules_and_policies:
+    result: no_update
+    reason: 使用既有Context、Model Routing、AI Cost、Validation、Session與Strategy Lifecycle規則。
+  context_and_selectors:
+    result: no_update
+    reason: 明確Context保持active，未切換活動Selector或擴張權限。
+  agents_and_skills:
+    result: no_update
+    reason: Research、Backtest、Validation與Review角色隔離不變。
+  workflows:
+    result: no_update
+    reason: 依既有autonomous-funnel、daily-memory-cycle、session-coverage-gate與ai-cost-control工作。
+  strategies_and_lifecycle:
+    result: research_artifact_only
+    reason: 只建立未登錄Schema v5草稿；Coverage不足時不註冊、不回測、不改生命週期。
+  tool_contracts_and_registry:
+    result: no_update
+    reason: 只使用已登錄CLI；不修改Engine或Tool。
+  templates_and_artifacts:
+    result: create_cycle_artifacts
+    paths:
+      - workspace/research/cycles/research-20260730-nightly/
+      - workspace/handoffs/
+      - workspace/runs/
+      - reports/research/cycles/
+  automations_and_schedules:
+    result: no_update
+    reason: 不修改Automation、排程、狀態或Prompt。
+  tests_audit_notifications_live:
+    result: no_update
+    reason: 本決定沒有通知、Paper、Simulation、Live、Portfolio、Risk、Broker或委託效果。
+first_scan:
+  updates_required: []
+  unresolved_items: 0
+second_scan:
+  completed_at: 2026-07-30T20:37:28+08:00
+  updates_required: []
+  unresolved_items: 0
+fixed_point_reached: true
+unresolved_items: 0
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false

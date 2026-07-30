@@ -1,0 +1,127 @@
+{
+  "as_of": "2026-07-29T20:34:25+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-29T20:35:39.641648+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-b0b42be822b0f4ca401f",
+    "path": "workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json",
+    "sha256": "41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "directional-carry",
+  "recall_id": "memory-recall-bfa7e6af76093a05a983",
+  "result_count": 9,
+  "results": [
+    {
+      "knowledge_time": "2026-07-25T08:10:29+08:00",
+      "match_score": 8,
+      "metadata": {
+        "status": "resolved"
+      },
+      "path": "workspace/tool-gaps/2026-07-25-backtest-directional-carry-regime-specialist-role.md",
+      "sha256": "a9e92876133b8daabdba12e715b4ab3f41000dfc2ce31b56f18d6386db408495",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-25T08:10:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TX",
+        "strategy_id": "tx-directional-carry"
+      },
+      "path": "workspace/research/cycles/research-20260725-tx-dcarry-regime-v2/autonomous-research-batch.yaml",
+      "sha256": "f03beee0043783a25291c409c7e9f1df84382c3f7296f72b88b32619ab63909c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-24T18:47:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "resolved",
+        "task_id": "research-tx-directional-carry-2026-07-24"
+      },
+      "path": "workspace/tool-gaps/2026-07-24-backtest-directional-carry.md",
+      "sha256": "1b05964b5d696b1f585ce9bf0b29788699736bbe447355b1bbf0d6f124d76fe9",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-24T18:45:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "from_agent": "Review Agent",
+        "handoff_id": "review-to-research-tx-directional-carry",
+        "status": "accepted",
+        "task_id": "research-tx-directional-carry-2026-07-24",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-24-review-to-research-directional-carry.md",
+      "sha256": "444f09b8fde34aa9e5502ddbad4e5836d760355f2076022d54da94ae19c49ead",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-25T23:59:59.999999+08:00",
+      "match_score": 6,
+      "metadata": {},
+      "path": "workspace/handoffs/2026-07-25-tmf-research-to-backtest.md",
+      "sha256": "88271d0747f0dfec0bfec982485d2c26d30ed50ef568d9e22dd235380efa7efa",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-25T02:01:00+08:00",
+      "match_score": 5,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TMF",
+        "strategy_id": "tmf-directional-carry"
+      },
+      "path": "workspace/research/cycles/research-20260725-tmf-account-fit/autonomous-research-batch.yaml",
+      "sha256": "a28681dba66b8842741f6bce6a348db49fa7780e08a58d4eb787654cc999a388",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-24T18:47:00+08:00",
+      "match_score": 5,
+      "metadata": {
+        "report_id": "research-tx-directional-carry-0.1.0",
+        "source_agent": "Research Agent",
+        "status": "idea"
+      },
+      "path": "reports/research/2026-07-24-tx-directional-carry-0.1.0-idea.md",
+      "sha256": "5a35bf84d21fc30ce97047ee7527501e67a41b5e9a38cb83fa4d41a3c9be20ac",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 3,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:34:00+08:00",
+      "match_score": 3,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TX"
+      },
+      "path": "workspace/research/cycles/research-20260724-nightly/autonomous-research-batch.yaml",
+      "sha256": "ba74c1f6bc94ef43d843cdaf891e43e6d9166768e83062c450bb15bf6b5e8784",
+      "source_type": "research"
+    }
+  ],
+  "risk_approval": false
+}

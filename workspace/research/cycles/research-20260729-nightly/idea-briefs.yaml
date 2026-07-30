@@ -1,0 +1,138 @@
+idea_brief_schema_version: 1
+cycle_id: research-20260729-nightly
+created_at: 2026-07-29T20:39:18+08:00
+owner: Research Agent
+status: formal_selection_completed_before_backtest
+knowledge_cutoff: 2026-07-29T20:34:25+08:00
+context:
+  path: workspace/context/autonomous-research-operations.yaml
+  sha256: 6d441497b93fe24b92965209aad2484a7929d8afa75f07b1664f4496d4568ebd
+memory:
+  index:
+    path: workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json
+    sha256: 41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01
+    source_count: 755
+  audit_run_id: 3ba914512d7847dd93418fa7ccc614b1
+  recalls:
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-5cc8f5aa925729b2d32a.json, sha256: 5c2e6a095d968723079edaec3f2aea851dd5b3e0cbcb29982f45e6290d171ffc, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-a337611434132e9c75ec.json, sha256: b58a6878240b4c55a9fc459f7fcb35e52a7251c70cac558c8b9df715621c1d0e, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-8c8cb45f61fbad9cec7d.json, sha256: 4eefe54135a981466f0933db565b2ed8e8810d416e7d7132b59900b13de655a3, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-8cc22f11ee496e7dad40.json, sha256: 42ca4fbe95e5587b004b8429afa0ec573fd1c80f530c08d8fccd49fce25e124f, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-efae85e19a253a6ec2c2.json, sha256: c1f169f493d892e9355088c17572f0cde087d802cdd03c7591a385b2e58b5717, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-fd93be127b3f32f754aa.json, sha256: a6c59ac6071562bb015ba4404a72b7ed1c084951de15942aef40faccaa60211d, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-8fc03c9ebee0d92754df.json, sha256: 503c610bd93f21352a63a3aa4a8c1fa06cfdec9443b81b7ea4f6659d9f4eccfb, result_count: 0}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-998002bfff27cf54bf36.json, sha256: fcb42280ac517ba9a6d1fa6f9a659a3a4c169218370272fbb1fafc9a91fa1d77, result_count: 11}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-e0a8526ec43e0f823c46.json, sha256: 5f94fc3f4be466d9de3afae7d8726cb4175d039905f546276ceba7ad2d348de4, result_count: 20}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-979451cc776c977c80f1.json, sha256: 172af321d431656e822f01eb36c1b1be14c922cebb4fb353814d3dd567218d70, result_count: 20}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-bfa7e6af76093a05a983.json, sha256: 36368ff3e483371c2b8f07d3adb2b584fe176eefa1ba2f776395bdfa85e78401, result_count: 9}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-9350dfd94e105713ac4a.json, sha256: 21d8286a3775bcc0f5be5a0af0515fb848513e8329cabe58282ea47cd6a05830, result_count: 20}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-6195444496a933a25a28.json, sha256: aad9265cc5889a48e0c27586248687e30a16bfdde8e7522be8672a78d692f2c3, result_count: 20}
+    - {path: workspace/memory/recalls/2026-07-29/memory-recall-589353a98f86b74ba7ad.json, sha256: fdf6202040cbaf094c6f5a9b90bc672f11da3ba8037a5e1f831e882a121142b0, result_count: 20}
+  interpretation:
+    confirmed_facts:
+      - Library已有Bull × Normal/High價格衝擊夜盤反轉，但沒有Sideway × High版本。
+      - 同商品價格衝擊家族與完整歷史均已被查看，新版本不得宣稱獨立OOS。
+      - Backtest 1.20.1已登錄tx-day-price-shock-night-reversal Engine。
+    historical_inferences:
+      - 區間高波動中的日盤衝擊可能較趨勢環境更偏向流動性失衡，但只能以前瞻新資料確認。
+    applicability: 只供去重、Trial、資料重用與候選選擇，不授予策略資格。
+    authority_effect: none
+library_snapshot:
+  path: workspace/research/cycles/research-20260729-nightly/library-snapshot.json
+  sha256: 5e881cda31ddf3323be3a45df7977df734fedf1d4c9b128c9bad34767b12efe7
+  strategy_list_run_id: 51dba002b4964840b186374cce6e198a
+  registered_versions: 20
+market_evidence:
+  product: TMF
+  data_status_run_id: b073b92e29c84fe2bc8cb5fe659e3f83
+  day_summary_run_id: 754d51ae14df48e498cf9ec1a18f47c2
+  indicators_run_id: 90dc2e35e0084b358bfd4ddf7cce302e
+  curve_history_run_id: 4136fb6d000144ba8b88b994a3f19d3e
+  data_start: 2024-07-29
+  data_end: 2026-07-29
+  observation_count: 486
+  regime_interpretation:
+    direction: Sideway
+    direction_basis: 最新close高於SMA120但60日報酬為負，不符合Bull或Bear雙條件，依規格回落Sideway。
+    volatility: High
+    volatility_basis: volatility20 0.3877高於不含當日的252日70%分位0.2984。
+  current_day_use: 只支持研究題目與資料可用性；因本Idea在看過2026-07-29後形成，該日不得算前瞻未見資料。
+engine_registry:
+  health_run_id: 1d9436646397459aabb56ae4a784cfc0
+  engine_version: 1.20.1
+  required_engine_id: tx-day-price-shock-night-reversal
+  registered: true
+ideas:
+  - rank: 1
+    idea_id: tmf-sideway-high-day-price-shock-night-reversal
+    proposed_version: 0.1.0
+    hypothesis_fingerprint: 5eb540c0758e1becdaf725bbf8523cf2f0c629f0316c002780449a2183e5c2b4
+    canonical_hypothesis: 在 Sideway × High Regime，TMF 完整日盤明確 near 契約若出現只用訊號日前資料估計的極端絕對日內報酬與真實波幅，該衝擊較可能來自區間市場中的強制平倉與短期流動性失衡；同一交易日夜盤採反向 open-to-close 並於次日 05:00 歸零，扣除保守成本後應具雙向正向探索優勢。
+    research_lineage:
+      family_id: index-day-price-shock-night-reversal
+      family_trial_number: 2
+      parent_strategy: tmf-day-price-shock-night-reversal:0.1.0
+      prior_result_access: full_library_seen
+      related_historical_results_seen: true
+    trial_governance:
+      evaluation_use: prospective_required
+      historical_validation_allowed: false
+      independent_oos_claim: forbidden
+      hypothesis_selected_before_new_backtest: true
+      backtest_seen_this_cycle_before_selection: false
+      historical_data_reuse:
+        start: 2024-07-29
+        end: 2026-07-29
+        role: exploratory_only
+      prospective_unseen_start: 2026-07-30
+    strategy_role: regime_specialist
+    economic_mechanism: Sideway × High不具方向性趨勢確認時，極端日盤價格衝擊較可能由被迫平倉、停損與短期流動性需求驅動，夜盤存在部分回復；若延續而非回復，反向策略會被否證。
+    novelty_vs_library: 使用既有夜盤價格衝擊Engine，但把事前適用Regime改為既有版本明確禁止的Sideway × High；Fingerprint與語意搜尋皆未見重複。
+    product: TMF
+    session: 完整日盤形成訊號，同一交易日夜盤15:00進場至次日05:00歸零
+    regime_spec: tmf-daily-two-dimensional:1.0.0
+    regime_eligibility:
+      applicable: [{direction: Sideway, volatility: [High], allowed_positions: [long, short]}]
+      prohibited: {direction: [Bull, Bear, uncertain], volatility: [Low, Normal, uncertain]}
+      cash_fallback: true
+      minimum_confidence: 0.70
+    finite_parameter_space:
+      reference_observations: [63, 126]
+      shock_percentile: [0.85, 0.90]
+      atr_lookback: [14, 20]
+      minimum_true_range_atr_ratio: [1.0, 1.25]
+      minimum_trading_days_to_expiry: [1, 2, 3]
+      cost_points_per_side: {baseline: 4, realistic: 8, extreme_informational: 12}
+    falsification:
+      - 基準探索總報酬不為正、Sharpe低於0.30或最大回撤低於-20%。
+      - 完整往返少於8筆，或long與short任一方向少於2筆。
+      - 現實成本8點單邊下總報酬不為正。
+      - 基準加三個事前單因子版本少於三個為正。
+      - 禁止／uncertain Regime、到期不安全、05:00後或週末曝險不為零。
+    engine_id: tx-day-price-shock-night-reversal
+    engine_status: registered
+    disposition: selected_for_formal_candidate
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: tmf-sideway-high-day-price-shock-night-reversal
+    rank: 1
+    strategy_id: tmf-sideway-high-day-price-shock-night-reversal
+    version: 0.1.0
+    engine_id: tx-day-price-shock-night-reversal
+    selected_at: 2026-07-29T20:39:18+08:00
+    selection_basis: 機制可否證、填補Library未覆蓋的Sideway × High夜盤子集、資料完整、Engine已登錄、05:00歸零且一口TMF符合20萬元研究適配；選擇完成於任何本輪新Backtest前。
+    result_seen_before_selection: false
+    prior_result_access: full_library_seen
+    evaluation_use: prospective_required
+selection_summary:
+  ideas_considered: 1
+  selected_count: 1
+  selection_completed_at: 2026-07-29T20:39:18+08:00
+  result_seen_before_selection: false
+  quota_filling_used: false
+decision_impact_scan:
+  path: workspace/decision-impact-scans/research-20260729-nightly-selection.yaml
+  sha256: 953cf0b55e27bbcc63a5c9ff894f44e046847d14af4958e48a2663a6560dcf4b
+  status: completed
+  unresolved_items: 0
+paper_or_live_effect: none

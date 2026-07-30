@@ -1,0 +1,287 @@
+{
+  "as_of": "2026-07-29T20:34:25+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-29T20:35:37.413150+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-b0b42be822b0f4ca401f",
+    "path": "workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json",
+    "sha256": "41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "price-shock",
+  "recall_id": "memory-recall-979451cc776c977c80f1",
+  "result_count": 20,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 20,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 20,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-price-shock-intraday/autonomous-research-batch.yaml",
+      "sha256": "08cebf8ac4c7b4277fec947d9dbaf839c4950af87a33018a21552678e7189b1c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 12,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "run_id": "research-20260727-tmf-price-shock-intraday",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "task_id": "research-20260727-price-shock-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-price-shock-research.yaml",
+      "sha256": "95ecd453ae8c728f5cd394014e7d200ebb214149c6d0621f5d1f456ae1a38bca",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:36:00+08:00",
+      "match_score": 11,
+      "metadata": {
+        "decision": {
+          "formal_historical_validation_effect": "none",
+          "rationale": [
+            "基準、現實成本、雙向活動、結構穩定與完整性門檻全部通過",
+            "20萬元帳戶壓力測試通過全部絕對與分層風險上限",
+            "相同歷史已被查看，因此只允許Paper取得前瞻證據"
+          ],
+          "result": "pass_to_experimental_paper_qualification"
+        },
+        "status": "exploratory_passed_for_experimental_paper_gate_assessment",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/observations/tmf-prior-day-price-shock-intraday-reversal-0.1.0-exploratory.yaml",
+      "sha256": "837ee11fcdead96db5a2fd3ea033838ee567a3db393e7659262889bf4bd31881",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:15:51+08:00",
+      "match_score": 9,
+      "metadata": {
+        "decision_id": "price-shock-intraday-reversal-engine-development-approved-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-price-shock-engine-development-approved.md",
+      "sha256": "0679b0a20166b0f06792c678d9323662625cf17a68443767409ce47cabe71367",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 8,
+      "metadata": {
+        "direction": "Bull",
+        "product": "TMF",
+        "session": "前一完整日盤形成訊號，次一完整日盤open-to-close執行",
+        "status": "completed_no_formal_candidate",
+        "volatility": [
+          "Normal",
+          "High"
+        ]
+      },
+      "path": "workspace/research/cycles/research-20260728-nightly/idea-briefs.yaml",
+      "sha256": "ad60890f8693b1d08fb86e9c8d6140f45177f60a1974254f98b662e98601868d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 8,
+      "metadata": {
+        "decision_id": "tmf-price-shock-intraday-reversal-research-selection-20260727",
+        "status": "approved"
+      },
+      "path": "workspace/decisions/2026-07-27-price-shock-research-selection.md",
+      "sha256": "cd10a28d89b1a2bee07a6dfef22609b4cb186aabe8da787120f8a0a65068371c",
+      "source_type": "decision"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:25:30+08:00",
+      "match_score": 7,
+      "metadata": {
+        "status": "identified_not_approved_for_platform_work",
+        "task_id": "research-tmf-cross-session-reversal-2026-07-27"
+      },
+      "path": "workspace/tool-gaps/2026-07-27-tmf-day-price-shock-cross-session-reversal-engine.md",
+      "sha256": "cb6f2ee896d1492cd952b990ef7bcf6a681949f267a98998cebccc16bf81a177",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 7,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-price-shock-nightly-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-nightly-research-to-backtest-price-shock.md",
+      "sha256": "112802430372c49b9c7545c5870bfb8ec7afdc6243d8e84ad4ddcc4b3b32e929",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 7,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-price-shock-intraday-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-price-shock-intraday.md",
+      "sha256": "bd680ff8ce020fed9ebc9d8edb7b560ae82edc65b136f037bfe3df5827dc4c57",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 6,
+      "metadata": {
+        "status": "open_not_approved_for_platform_work",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/tool-gaps/2026-07-28-tmf-price-shock-cross-contract-nonconfirmation-engine.md",
+      "sha256": "8a48505f2ec406d6d104413f490f1908ddb3f00506bedc4dae90146b116db426",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 6,
+      "metadata": {},
+      "path": "workspace/handoffs/2026-07-27-night-session-validation-to-paper-operations.md",
+      "sha256": "801c40ee0a713657b725b83b46c92bf0e91e246a7157e4735abf870a33665b5f",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:23:26+08:00",
+      "match_score": 6,
+      "metadata": {
+        "from_agent": "Platform Tool Agent",
+        "handoff_id": "platform-to-research-price-shock-engine-20260727",
+        "status": "ready_for_governed_research",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-platform-to-research-price-shock-engine.md",
+      "sha256": "33f4da48e695d77545017dba79a8701d442d41916a205b433d7ed32a0fda65f9",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 5,
+      "metadata": {
+        "run_id": "platform-tmf-cross-session-engine-20260727",
+        "status": "completed"
+      },
+      "path": "workspace/runs/2026-07-27-platform-tmf-cross-session-engine.yaml",
+      "sha256": "7f85f8e19d0c1532304d70a0f1b5e9a7eb5cbf5695fb550f7c7b421c5da8bff6",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:45:00+08:00",
+      "match_score": 5,
+      "metadata": {
+        "run_id": "60275607bf82464085459bf6e4e0fa7e",
+        "strategy_id": "tmf-day-price-shock-cross-session-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-cross-session-candidate/selection.yaml",
+      "sha256": "542bc6b74fb609cb4d32d5afce8c2a8dd7080a2f2ce468d8a252a94433b47dea",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:25:30+08:00",
+      "match_score": 5,
+      "metadata": {
+        "direction": "Bull",
+        "status": "in_progress",
+        "volatility": [
+          "Normal",
+          "High"
+        ]
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-cross-session-reversal/idea-briefs.yaml",
+      "sha256": "1ac9826df3018c6dea7c068e82890563694f9ba061927f47a2cdcf9738ba05a4",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:25:30+08:00",
+      "match_score": 5,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "product": "TMF",
+        "run_id": "448ac62abaca463faac548779e5a9fd8",
+        "session": "1500_to_0500_force_flat",
+        "status": "completed_with_tool_gap_no_formal_candidate"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-cross-session-reversal/autonomous-research-batch.yaml",
+      "sha256": "1440417577b40f797968a6bfd1c3aef7790d767935fd60bdbd1d8d13d3ff5af5",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:25:30+08:00",
+      "match_score": 5,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-tmf-cross-session-reversal-20260727",
+        "status": "blocked_by_tool_gap",
+        "task_id": "research-tmf-cross-session-reversal-2026-07-27",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-tmf-cross-session-reversal.md",
+      "sha256": "1bab6f7bd78874af37c744431517a17e4e1e698ee7c8202f42355c985bcbcac6",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:40:51+08:00",
+      "match_score": 5,
+      "metadata": {
+        "from_agent": "Validation Agent",
+        "handoff_id": "validation-to-research-price-shock-nightly-20260727",
+        "status": "exploratory_rejected_no_aggregate_edge",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent and Review Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-nightly-validation-to-research-price-shock.md",
+      "sha256": "40e54d73e14ee84ebc5f5e43b4ebb73945e9056d2a53f4771b87f8ec42717441",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:46:11+08:00",
+      "match_score": 5,
+      "metadata": {
+        "from_agent": "Validation Agent and Research Agent",
+        "handoff_id": "validation-to-manager-second-strategy-engine-blocker-20260727",
+        "status": "platform_development_decision_required",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "AI Hedge Fund Manager"
+      },
+      "path": "workspace/handoffs/2026-07-27-validation-to-manager-second-strategy-engine-blocker.md",
+      "sha256": "4f68ea8b4e51add85343bb4f93c2f1375a30067a648a2260c0405452d8a1c237",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}

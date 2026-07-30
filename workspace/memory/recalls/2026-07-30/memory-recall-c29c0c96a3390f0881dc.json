@@ -1,0 +1,430 @@
+{
+  "as_of": "2026-07-30T20:34:27.119000+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-30T20:36:12.069446+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "product": "TMF"
+  },
+  "index": {
+    "index_id": "memory-index-3da9769488e3b603865d",
+    "path": "workspace/memory/indexes/2026-07-30/memory-index-3da9769488e3b603865d.json",
+    "sha256": "c12ab31fdb7fdef12e2b61d51870adcbbf89a617e5df52596e125ce87b1e1ea9"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "price shock intraday reversal",
+  "recall_id": "memory-recall-c29c0c96a3390f0881dc",
+  "result_count": 30,
+  "results": [
+    {
+      "knowledge_time": "2026-07-27T13:52:27.161148+08:00",
+      "match_score": 1000,
+      "metadata": {
+        "decision": "qualified_for_portfolio_agent_review",
+        "product": "TMF"
+      },
+      "path": "workspace/validation/portfolio-comparisons/portfolio-comparison-b9db1c70e9986f992a17.json",
+      "sha256": "f6251cb3db2cddc1f5b6d69ed973851481decb73b60758bd0c03536a947e70d2",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-29T19:30:45+08:00",
+      "match_score": 180,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-49a6bbf9b2aa105d860c.json",
+      "sha256": "1fb867d4ee259a0e6153b0bceb508d076e66e9520c9ea673db285ea67e5fbd25",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T18:57:42+08:00",
+      "match_score": 180,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-14c88e9af22897689821.json",
+      "sha256": "91ce963319943ed496256a2fb319cea3e0c0086ef1a3a3d72ed92a31b634e822",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-30T19:22:30+08:00",
+      "match_score": 179,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-000d8bdf8c8341c721dd.json",
+      "sha256": "0005e29ecac08fc799f4b9acf019d647c1ffab07398a0fe5cc4588187d30a42c",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-29T19:30:45+08:00",
+      "match_score": 146,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-aba7bff30a8070ce1ad9.json",
+      "sha256": "9e99cf8955ff455068c4ecf1d68deecff3a95d3767300ec216a5f470f7a3024a",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-30T19:22:30+08:00",
+      "match_score": 145,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-a68129f202493151dc8d.json",
+      "sha256": "026172983e765ea5dd5353a13bb47843d064df88eef340a75b519c5e0584329e",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T18:57:42+08:00",
+      "match_score": 145,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-726f8c367ed4be0de6ab.json",
+      "sha256": "840770726de38b73ed81a3c0ca6fc73bc712652ecbaf31c51936a2c1e011226e",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:35:27.358436+08:00",
+      "match_score": 104,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "direction": "short",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/risk/stress/tmf-prior-day-price-shock-intraday-reversal-0.1.0-200k-mandate-2.0.1-stop-aware.json",
+      "sha256": "519403cf8235110021122ae5aa9bba09e5a3eb498df43c32ff430d07926fb098",
+      "source_type": "risk"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 65,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 65,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-price-shock-intraday/autonomous-research-batch.yaml",
+      "sha256": "08cebf8ac4c7b4277fec947d9dbaf839c4950af87a33018a21552678e7189b1c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-30T08:15:00+08:00",
+      "match_score": 59,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-71fdf96fa908ec223fec.json",
+      "sha256": "ea96ba03d8d7835f6a559932c7a979c364ed418ab9a93d30de075be5e84cad9e",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-29T08:38:28+08:00",
+      "match_score": 59,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-339f1ed8cd2accbbc024.json",
+      "sha256": "93696ed1517349e32f04345db532c41dd402b678557a4c1e5936d0ae3bb27bf8",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T07:00:36+08:00",
+      "match_score": 59,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-50d9ccddb0660e5edc54.json",
+      "sha256": "646b3fdf1a1901725b8797bf4e80da17ddafc505e70fdebefb0f2faddc2f1c26",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T07:00:36+08:00",
+      "match_score": 59,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-day-price-shock-night-reversal",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-3a6ee2109247f0a11501.json",
+      "sha256": "48a386cdde82c0853a9339deefeba8b4127d151e70acf9df210ca4e25eb81d8e",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-29T19:30:45+08:00",
+      "match_score": 53,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-edd6e43afb5b5d94387f.json",
+      "sha256": "f818a2f03457d2db66f8c6cb7f8d790cbc5401cf8d6f76d8d528097baf17527b",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-30T19:22:30+08:00",
+      "match_score": 52,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-abdfb37f8f91d76117c7.json",
+      "sha256": "e3e7c731ce5372f30dae336a01c96b6fdeb2e0d8b6210db3d6ab959bd986e0a9",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T18:57:42+08:00",
+      "match_score": 52,
+      "metadata": {
+        "decision": "insufficient_evidence",
+        "mode": "paper",
+        "status": "active",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/live-readiness/verified/live-ready-458d24746fc0076eaba3.json",
+      "sha256": "224d56e9b1cf52c3cd7668a1ffac773fde0f5e440332c0bdb0cf7060ff3bcb68",
+      "source_type": "live_readiness"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:35:43.318465+08:00",
+      "match_score": 51,
+      "metadata": {
+        "run_id": "281cbfb8c579422aa97bac3c54ab3d21",
+        "status": "ok",
+        "strategy_id": "tmf-bull-low-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260728-nightly/library-snapshot.json",
+      "sha256": "2fb2c578050664cb71f0874b08b9b4a26d19326d2b337d131db49530974daa85",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:36:00+08:00",
+      "match_score": 39,
+      "metadata": {
+        "decision": {
+          "formal_historical_validation_effect": "none",
+          "rationale": [
+            "基準、現實成本、雙向活動、結構穩定與完整性門檻全部通過",
+            "20萬元帳戶壓力測試通過全部絕對與分層風險上限",
+            "相同歷史已被查看，因此只允許Paper取得前瞻證據"
+          ],
+          "result": "pass_to_experimental_paper_qualification"
+        },
+        "status": "exploratory_passed_for_experimental_paper_gate_assessment",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/observations/tmf-prior-day-price-shock-intraday-reversal-0.1.0-exploratory.yaml",
+      "sha256": "837ee11fcdead96db5a2fd3ea033838ee567a3db393e7659262889bf4bd31881",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:42:00+08:00",
+      "match_score": 37,
+      "metadata": {
+        "product": "TMF",
+        "run_id": "bt-84e2aa0f4401cc9d78ab",
+        "status": "frozen_before_comparison",
+        "strategy_id": "tmf-prior-day-carry-intraday",
+        "strategy_version": "0.1.0"
+      },
+      "path": "workspace/validation/plans/tmf-carry-price-shock-portfolio-comparison-1.0.0.yaml",
+      "sha256": "f08150c428d9c3b9b3fa132a2994fff898e1fb82f3323961a9bb168f59d537ff",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 35,
+      "metadata": {
+        "decision": "account_limits_passed",
+        "run_id": "research-20260727-tmf-price-shock-intraday",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "task_id": "research-20260727-price-shock-intraday"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-price-shock-research.yaml",
+      "sha256": "95ecd453ae8c728f5cd394014e7d200ebb214149c6d0621f5d1f456ae1a38bca",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T14:00:00+08:00",
+      "match_score": 35,
+      "metadata": {
+        "decision": {
+          "impact_scan_status_required_before_new_risk": "completed",
+          "path": "workspace/decisions/2026-07-27-tmf-multi-strategy-experimental-paper-operations.md",
+          "status_required_before_new_risk": "approved",
+          "unresolved_items_required_before_new_risk": 0
+        },
+        "status": "active"
+      },
+      "path": "workspace/observations/protocols/tmf-multi-strategy-intraday-experimental-paper-v1.yaml",
+      "sha256": "f252d2b57295bf4d695cf4cb678e232348d43e07bd88b6c48f5bfcc82a1c26f0",
+      "source_type": "observation"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:37:00+08:00",
+      "match_score": 33,
+      "metadata": {
+        "decision": "eligible_for_experimental_paper",
+        "run_id": "d899c7578ecd4be39a276854ed41562c",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0",
+        "task_id": "tmf-price-shock-experimental-paper-planning-2026-07-27"
+      },
+      "path": "workspace/validation/experimental-paper/tmf-prior-day-price-shock-intraday-reversal-0.1.0.yaml",
+      "sha256": "44ce41b354d5e8bc0ef40489c9823a0b8a1c6f27c3f8b8f9d8d0958ec6a8280b",
+      "source_type": "validation"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 32,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-c8875adc3633",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-c8875adc3633.md",
+      "sha256": "f7fb499a1fb991b6647a3a5621105af34541a4ad4ad0dfd02bc76875841d5c64",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 32,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-2f44f105d8d2",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-2f44f105d8d2.md",
+      "sha256": "feb0bd8a27cc642fb50c3fe135bc625253fc1b5694aca1e8ff967eb5bf09afae",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-29T08:38:53.178573+08:00",
+      "match_score": 31,
+      "metadata": {
+        "direction": "Bull",
+        "product": "TMF",
+        "run_id": "74c96f511d244bc4b1aea1271db6fc2d",
+        "session": "day",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal",
+        "strategy_version": "0.1.0",
+        "volatility": "High"
+      },
+      "path": "workspace/signals/2026-07-28/sig-2b3ded8989d9dc4e1e0d.json",
+      "sha256": "e4610c62dad558563b3c51d9334cc687c9dbb0f5979365ab1031b5bfa2f75b62",
+      "source_type": "strategy_signal"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 31,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-e53fd0a6212c",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-e53fd0a6212c.md",
+      "sha256": "ff3cc97ce5b96f19c9c6c72d9abcd422bfb0c384425d71129cd6ee1a86185aa7",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 31,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-5e9bfd7e49b9",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-5e9bfd7e49b9.md",
+      "sha256": "dba8324f5061543118db21679ca9729551b630d6e2c10db0ae80eea3dd0c4f4d",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 31,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-422e2165c8d0",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-422e2165c8d0.md",
+      "sha256": "a89f6d74ca7f6eb4cdb3baf0c309472f6504c7e96a24226f3f575607e093508e",
+      "source_type": "report"
+    },
+    {
+      "knowledge_time": "2026-07-27T00:00:00+08:00",
+      "match_score": 31,
+      "metadata": {
+        "report_id": "daily-summary-2026-07-27-3339f390752a",
+        "source_agent": "Report Tool",
+        "status": "completed"
+      },
+      "path": "reports/daily/2026-07-27/daily-summary-3339f390752a.md",
+      "sha256": "1916bbb8c35bdb5edd79b3d1d4fb506e999b757a95b57ecc668e892c631993f9",
+      "source_type": "report"
+    }
+  ],
+  "risk_approval": false
+}

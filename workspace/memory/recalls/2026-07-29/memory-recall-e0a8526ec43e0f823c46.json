@@ -1,0 +1,294 @@
+{
+  "as_of": "2026-07-29T20:34:25+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-29T20:35:35.749721+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "agent": "Research Agent"
+  },
+  "index": {
+    "index_id": "memory-index-b0b42be822b0f4ca401f",
+    "path": "workspace/memory/indexes/2026-07-29/memory-index-b0b42be822b0f4ca401f.json",
+    "sha256": "41fb00d971e9f8d8eb963cf1bf042e20d3fe332f8a7eb99e500f510191893b01"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "autonomous",
+  "recall_id": "memory-recall-e0a8526ec43e0f823c46",
+  "result_count": 20,
+  "results": [
+    {
+      "knowledge_time": "2026-07-24T20:35:00+08:00",
+      "match_score": 9,
+      "metadata": {
+        "from_agent": "Validation Agent",
+        "handoff_id": "autonomous-validation-to-research-20260724",
+        "status": "stopped",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-24-autonomous-validation-to-research.md",
+      "sha256": "0e6965b4e8135a0dae675e2ebc0998413ba2027c603aa031d8c7cf10e5d97e53",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:35:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "from_agent": "Backtest Agent",
+        "handoff_id": "autonomous-backtest-to-validation-20260724",
+        "status": "no_evidence",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Validation Agent"
+      },
+      "path": "workspace/handoffs/2026-07-24-autonomous-backtest-to-validation.md",
+      "sha256": "d645d421a1da4d17a512d9a15fa2590849366678a90f3495776f81562b2a8f75",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-24T20:34:00+08:00",
+      "match_score": 7,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "autonomous-research-to-backtest-20260724",
+        "status": "stopped",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-24-autonomous-research-to-backtest.md",
+      "sha256": "c5e7c93b2b001ac119f13613cf4bfb6ac5794f0a314794ad79b5c68e11212ae9",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 6,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "98c3b4995b9f4a43b78a7fd1d317f7bd",
+        "status": "completed_with_tool_gap_no_formal_candidate"
+      },
+      "path": "workspace/research/cycles/research-20260728-nightly/autonomous-research-batch.yaml",
+      "sha256": "8172d48ae3fad3f3752d0635da9828c314b5e22961f2e47db4cf2fabf7954c27",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 5,
+      "metadata": {
+        "run_id": "research-20260727-tmf-multi-strategy",
+        "status": "completed_no_candidate_qualified",
+        "strategy_id": "tmf-high-volatility-breakout",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-multi-strategy-research.yaml",
+      "sha256": "680a009431d9fbe2e05cdc43d7e048db46860ecc79b4b5a39a20a4b81bcb1b7d",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T23:59:59.999999+08:00",
+      "match_score": 5,
+      "metadata": {
+        "run_id": "research-20260727-tmf-bull-low-carry",
+        "status": "completed_candidate_rejected",
+        "strategy_id": "tmf-bull-low-prior-day-carry-intraday",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/runs/2026-07-27-tmf-bull-low-carry-research.yaml",
+      "sha256": "606c5b26e29606d32a24728456fb2ccee2216d3d26b6495d282782287d7e1476",
+      "source_type": "workflow_run"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 5,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-price-shock-intraday-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-price-shock-intraday.md",
+      "sha256": "bd680ff8ce020fed9ebc9d8edb7b560ae82edc65b136f037bfe3df5827dc4c57",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:06:35+08:00",
+      "match_score": 5,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-tmf-multi-strategy-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-tmf-multi-strategy.md",
+      "sha256": "f7f23b0951de94e6ba783404f72010154dfdb3e0d739434f871bcc0c08e0d262",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 4,
+      "metadata": {
+        "status": "open_not_approved_for_platform_work",
+        "task_id": "autonomous-strategy-research"
+      },
+      "path": "workspace/tool-gaps/2026-07-28-tmf-price-shock-cross-contract-nonconfirmation-engine.md",
+      "sha256": "8a48505f2ec406d6d104413f490f1908ddb3f00506bedc4dae90146b116db426",
+      "source_type": "tool_gap"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Validation Agent",
+        "handoff_id": "nightly-validation-to-research-cross-contract-nonconfirmation-20260728",
+        "status": "not_evaluated_ineligible_for_historical_validation",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent and Review Agent"
+      },
+      "path": "workspace/handoffs/2026-07-28-nightly-validation-to-research-cross-contract-nonconfirmation.md",
+      "sha256": "f103c38a77b3b249d181ab49670ccef7fc0a32143c32950302b2cfdc581041d5",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "nightly-research-to-backtest-cross-contract-nonconfirmation-20260728",
+        "status": "stopped_no_formal_candidate",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-28-nightly-research-to-backtest-cross-contract-nonconfirmation.md",
+      "sha256": "5c1b32ad679d82e70af32e596ecc0d44635673f00cfb757af07d527176f56763",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Backtest Agent",
+        "handoff_id": "nightly-backtest-to-validation-cross-contract-nonconfirmation-20260728",
+        "status": "no_run_missing_registered_engine",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Validation Agent"
+      },
+      "path": "workspace/handoffs/2026-07-28-nightly-backtest-to-validation-cross-contract-nonconfirmation.md",
+      "sha256": "52972e2105e5d44c20699df4d47b09ec7cfb06cd67c2f183361e5b34332d8e86",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:40:51+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Validation Agent",
+        "handoff_id": "validation-to-research-price-shock-nightly-20260727",
+        "status": "exploratory_rejected_no_aggregate_edge",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent and Review Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-nightly-validation-to-research-price-shock.md",
+      "sha256": "40e54d73e14ee84ebc5f5e43b4ebb73945e9056d2a53f4771b87f8ec42717441",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 4,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-price-shock-nightly-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-nightly-research-to-backtest-price-shock.md",
+      "sha256": "112802430372c49b9c7545c5870bfb8ec7afdc6243d8e84ad4ddcc4b3b32e929",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:28:36+08:00",
+      "match_score": 4,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_experimental_paper_qualified_not_scheduled",
+        "strategy_id": "tmf-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-price-shock-intraday/autonomous-research-batch.yaml",
+      "sha256": "08cebf8ac4c7b4277fec947d9dbaf839c4950af87a33018a21552678e7189b1c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T13:23:26+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Platform Tool Agent",
+        "handoff_id": "platform-to-research-price-shock-engine-20260727",
+        "status": "ready_for_governed_research",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Research Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-platform-to-research-price-shock-engine.md",
+      "sha256": "33f4da48e695d77545017dba79a8701d442d41916a205b433d7ed32a0fda65f9",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:46:11+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Validation Agent and Research Agent",
+        "handoff_id": "validation-to-manager-second-strategy-engine-blocker-20260727",
+        "status": "platform_development_decision_required",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "AI Hedge Fund Manager"
+      },
+      "path": "workspace/handoffs/2026-07-27-validation-to-manager-second-strategy-engine-blocker.md",
+      "sha256": "4f68ea8b4e51add85343bb4f93c2f1375a30067a648a2260c0405452d8a1c237",
+      "source_type": "handoff"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 4,
+      "metadata": {
+        "product": "TMF",
+        "status": "completed_candidate_rejected",
+        "strategy_id": "tmf-bull-low-prior-day-carry-intraday"
+      },
+      "path": "workspace/research/cycles/research-20260727-tmf-bull-low-carry/autonomous-research-batch.yaml",
+      "sha256": "7786c7fd49a1c59388ceba01f4d03cee5cc122d0ca3d143075b5c38fcab3a71d",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T12:44:19+08:00",
+      "match_score": 4,
+      "metadata": {
+        "from_agent": "Research Agent",
+        "handoff_id": "research-to-backtest-tmf-bull-low-carry-20260727",
+        "status": "ready_for_registration_and_exploratory_backtest",
+        "task_id": "autonomous-strategy-research",
+        "to_agent": "Backtest Agent"
+      },
+      "path": "workspace/handoffs/2026-07-27-research-to-backtest-tmf-bull-low-carry.md",
+      "sha256": "c431938a8ab0d6ce61f02631c033f923656b45b3795454b0fc7d13701a828cfe",
+      "source_type": "handoff"
+    }
+  ],
+  "risk_approval": false
+}

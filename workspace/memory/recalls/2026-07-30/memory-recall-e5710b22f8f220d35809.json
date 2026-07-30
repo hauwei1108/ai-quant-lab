@@ -1,0 +1,98 @@
+{
+  "as_of": "2026-07-30T20:34:27.119000+08:00",
+  "authority_effect": "none",
+  "created_at": "2026-07-30T20:36:11.502020+08:00",
+  "execution_authorization": false,
+  "filters": {
+    "product": "TMF",
+    "source_type": "research"
+  },
+  "index": {
+    "index_id": "memory-index-3da9769488e3b603865d",
+    "path": "workspace/memory/indexes/2026-07-30/memory-index-3da9769488e3b603865d.json",
+    "sha256": "c12ab31fdb7fdef12e2b61d51870adcbbf89a617e5df52596e125ce87b1e1ea9"
+  },
+  "investment_decision": false,
+  "memory_recall_schema_version": 1,
+  "query": "nightly autonomous research",
+  "recall_id": "memory-recall-e5710b22f8f220d35809",
+  "result_count": 5,
+  "results": [
+    {
+      "knowledge_time": "2026-07-29T20:39:18+08:00",
+      "match_score": 55,
+      "metadata": {
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3ba914512d7847dd93418fa7ccc614b1",
+        "status": "completed_research_pending_repository_sync",
+        "strategy_id": "tmf-sideway-high-day-price-shock-night-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260729-nightly/autonomous-research-batch.yaml",
+      "sha256": "b4f32aa97117dba281b58902729d3e0b96e65aa3ae36159a922bc3cacafef99c",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-27T20:37:40+08:00",
+      "match_score": 36,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "3644f93c842041008ee098b1c4523de7",
+        "status": "completed_candidate_falsified_in_exploratory_history",
+        "strategy_id": "tmf-bull-low-prior-day-price-shock-intraday-reversal"
+      },
+      "path": "workspace/research/cycles/research-20260727-nightly/autonomous-research-batch.yaml",
+      "sha256": "ceb820c0041f13d310770e2b1356fc845078f34e7aa3e6db4990fcbc892f8900",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 35,
+      "metadata": {
+        "decision": "within_operational_budget",
+        "market": "台灣期貨",
+        "product": "TMF",
+        "run_id": "98c3b4995b9f4a43b78a7fd1d317f7bd",
+        "status": "completed_with_tool_gap_no_formal_candidate"
+      },
+      "path": "workspace/research/cycles/research-20260728-nightly/autonomous-research-batch.yaml",
+      "sha256": "8172d48ae3fad3f3752d0635da9828c314b5e22961f2e47db4cf2fabf7954c27",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-29T20:39:18+08:00",
+      "match_score": 17,
+      "metadata": {
+        "direction": "Sideway",
+        "product": "TMF",
+        "session": "完整日盤形成訊號，同一交易日夜盤15:00進場至次日05:00歸零",
+        "status": "formal_selection_completed_before_backtest",
+        "strategy_id": "tmf-sideway-high-day-price-shock-night-reversal",
+        "volatility": "High"
+      },
+      "path": "workspace/research/cycles/research-20260729-nightly/idea-briefs.yaml",
+      "sha256": "5ff696826a3bff63e8c291329d191df215e31e22b5c67e4c2a1f55d1556f0afa",
+      "source_type": "research"
+    },
+    {
+      "knowledge_time": "2026-07-28T20:39:38+08:00",
+      "match_score": 17,
+      "metadata": {
+        "direction": "Bull",
+        "product": "TMF",
+        "session": "前一完整日盤形成訊號，次一完整日盤open-to-close執行",
+        "status": "completed_no_formal_candidate",
+        "volatility": [
+          "Normal",
+          "High"
+        ]
+      },
+      "path": "workspace/research/cycles/research-20260728-nightly/idea-briefs.yaml",
+      "sha256": "ad60890f8693b1d08fb86e9c8d6140f45177f60a1974254f98b662e98601868d",
+      "source_type": "research"
+    }
+  ],
+  "risk_approval": false
+}
