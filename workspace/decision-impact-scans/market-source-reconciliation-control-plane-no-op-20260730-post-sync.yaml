@@ -1,0 +1,40 @@
+impact_scan_schema_version: 1
+decision_id: market-source-reconciliation-and-control-plane-no-op-repair-20260730
+scanned_at: 2026-07-30T20:29:05.8503419+08:00
+owner: Governance Agent
+trigger: 版本控制同步後重掃
+decision:
+  path: workspace/decisions/2026-07-30-market-source-reconciliation-and-control-plane-no-op-repair.md
+  sha256: ca304f87b3acd0905d9472b08bc5ac9705fca3c914f4b30741b2a77ca25ad3ad
+prior_final_scan:
+  path: workspace/decision-impact-scans/market-source-reconciliation-control-plane-no-op-20260730-final.yaml
+  sha256: 99d34c4bfc8585685dc8651cf2652a3523f2e9ffe0c775ed995a682fcd9f682b
+version_control_sync:
+  commit: 6b1529ad36a73ad14523de4d90f3c3f970fabde8
+  branch: main
+  local_sha: 6b1529ad36a73ad14523de4d90f3c3f970fabde8
+  origin_tracking_sha: 6b1529ad36a73ad14523de4d90f3c3f970fabde8
+  remote_main_sha: 6b1529ad36a73ad14523de4d90f3c3f970fabde8
+  synchronized: true
+propagation_rescan:
+  rules_and_selectors: synchronized
+  contexts_and_protocols: synchronized
+  workflows_day_night_and_cross_midnight: synchronized
+  cli_tools_tests_and_registry: synchronized
+  automation_configuration_hashes: synchronized
+  immutable_incident_and_preflight_chain: synchronized
+  active_old_binding_scan: clean
+  schedule_model_notification_and_authority_drift: none
+verification:
+  complete_tool_suite: 312_passed
+  yaml_parse: 751_passed
+  affected_automation_toml_parse: 8_passed
+  audit:
+    path: reports/audit/2026-07-30/audit-87243718f0cf.json
+    sha256: 1af13cf88fffbb64265b19ae10d8b9fc2df8237a954f99b8a662be9d33b13836
+    check_count: 2188
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 9
+newly_discovered_items: []
+unresolved_items: 0
+impact_scan_status: completed
