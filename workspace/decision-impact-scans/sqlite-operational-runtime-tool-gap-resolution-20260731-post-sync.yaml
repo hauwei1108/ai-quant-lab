@@ -1,0 +1,35 @@
+impact_scan_schema_version: 1
+decision_id: sqlite-operational-runtime-rc4-canary-activation-20260730
+scanned_at: 2026-07-31T06:17:28+08:00
+owner: Governance Agent
+trigger: SQLite 營運控制面 Tool Gap Resolution 提交推送後固定點重掃
+version_control_evidence:
+  repository: hauwei1108/ai-quant-lab
+  branch: main
+  commit: e0a1465fabfa7956dce37d2b3c669f8f79dcb556
+  local_head: e0a1465fabfa7956dce37d2b3c669f8f79dcb556
+  upstream_sha: e0a1465fabfa7956dce37d2b3c669f8f79dcb556
+  remote_sha: e0a1465fabfa7956dce37d2b3c669f8f79dcb556
+  all_equal: true
+resolution:
+  path: workspace/tool-gaps/resolutions/2026-07-31-sqlite-operational-runtime.yaml
+  effective_status: resolved
+  present_in_unresolved_inventory: false
+release:
+  release_id: tmf-paper-rc-20260730-4
+  state: canary
+  verify: passed
+  manifest_match: true
+  fingerprint_match: true
+  drift: []
+runtime_evidence_pending:
+  complete_cycles: 0
+  required_cycles: 3
+  first_schedule: 2026-07-31T08:15:00+08:00
+  first_cycle_completion_not_before: 2026-08-01T05:50:00+08:00
+  live: false
+decision_fixed_point:
+  reached: true
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
