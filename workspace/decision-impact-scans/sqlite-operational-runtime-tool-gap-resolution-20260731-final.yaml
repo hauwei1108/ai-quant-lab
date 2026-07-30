@@ -1,0 +1,106 @@
+impact_scan_schema_version: 1
+decision_id: sqlite-operational-runtime-rc4-canary-activation-20260730
+scanned_at: 2026-07-31T06:15:29+08:00
+owner: Governance Agent
+trigger: SQLite 營運控制面 Tool Gap Resolution 完成後固定點重掃
+decision_summary: 技術實作缺口已結清；RC4 仍只處於 Canary，三個真實完整週期驗收維持 0/3
+risk_or_authority_change: false
+resolution:
+  path: workspace/tool-gaps/resolutions/2026-07-31-sqlite-operational-runtime.yaml
+  sha256: 6e559c1e6e2f724c64f1a355005c0329bee0ea5bc7422bf9d8421944551a320c
+  original_gap_effective_status: resolved
+  valid_resolution_count: 1
+  original_gap_overwritten: false
+release:
+  release_id: tmf-paper-rc-20260730-4
+  state: canary
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260730-4.yaml
+    sha256: 7a9bad6ab1c4bcfd66cefb632a67f81a9297767b09140da4bf7ea5b2780633e5
+  fingerprint_match: true
+  manifest_match: true
+  drift: []
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage:
+    day: preserved
+    night: preserved
+    cross_midnight: preserved
+  omission_check: passed
+operating_scope_state_semantics:
+  scope_path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  scope_role: 凍結基金經理人已核准的市場、Session、權限與建置期邊界
+  build_status_fields: confirmation_time_snapshot
+  current_release_state_sources:
+    - workspace/decisions/2026-07-30-sqlite-operational-runtime-rc4-canary-activation.md
+    - tools/REGISTRY.yaml
+    - ops release verify
+  frozen_scope_modified: false
+remaining_unresolved_tool_gaps:
+  count: 7
+  current_rc4_canary_blockers: 0
+  classifications:
+    blocking_live: 3
+    future_unbound_strategy_or_research: 3
+    shadow_only: 1
+  authority_effect: none
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_risk_or_live_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_authority_change
+  skills: checked_no_change
+  workflows: checked_resolution_only
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_effective_status_resolved
+  templates_artifacts_and_reports: checked_append_only_resolution
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: checked_live_closed
+verification:
+  tool_tests:
+    passed: 326
+    failed: 0
+  report_tool_gaps:
+    sqlite_operational_runtime_effective_status: resolved
+    valid_resolution_count: 1
+  database:
+    integrity_check: ok
+    foreign_key_failures: 0
+    event_chain_passed: true
+    event_count: 13
+    cycles: 0
+    schedule_runs: 0
+    alerts: 0
+  watchdog:
+    status: ok
+    cycles_scanned: 0
+    new_alerts: 0
+    agent_started: false
+    risk_access: false
+    broker_access: false
+    secret_access: false
+    new_risk: false
+  audit:
+    path: reports/audit/2026-07-31/audit-2a23921b7a38.json
+    sha256: 43f83c5daf74c00a0b03ea2792d6e15d66166589c83060f8025247f540da02d7
+    checks: 2268
+    blocking_failures: 0
+    nonblocking_legacy_gaps: 9
+  yaml_parse: passed
+  secret_scan: passed
+runtime_evidence_pending:
+  same_frozen_release_required: true
+  required_complete_market_cycles: 3
+  current_count: 0
+  first_schedule: 2026-07-31T08:15:00+08:00
+  first_cycle_completion_not_before: 2026-08-01T05:50:00+08:00
+  backfill: forbidden
+  operational_ready: false
+  live: false
+updates_required: []
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+rescan:
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
