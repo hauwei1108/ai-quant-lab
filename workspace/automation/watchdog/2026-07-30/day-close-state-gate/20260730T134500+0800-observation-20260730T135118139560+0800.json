@@ -1,0 +1,44 @@
+{
+  "action": "skip_completed",
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-2",
+  "automation_watchdog_schema_version": 1,
+  "capital_effect": "none",
+  "contract": {
+    "contract_id": "tmf-experimental-paper-automation-validation",
+    "path": "workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml",
+    "sha256": "86eb2b6960fd8cdb373a07889c7c7cca171209997a11cb14ba3e0ced216a74b9",
+    "version": "1.2.0"
+  },
+  "created_at": "2026-07-30T13:51:18.139560+08:00",
+  "cycle": "2026-07-30",
+  "delay_seconds": 378.13956,
+  "existing_start_records": [
+    {
+      "path": "workspace/automation/run-ledger/2026-07-30/day-close-state-gate/20260730T134500+0800-start.json",
+      "record_id": "automation-start-57d56dd418249d6cf582",
+      "sha256": "1a3f11e0083c853db4e39d69bcacdf9ee6dd7debe4d61598105990779fd6568f"
+    }
+  ],
+  "existing_terminal_records": [
+    {
+      "path": "workspace/automation/run-ledger/2026-07-30/day-close-state-gate/20260730T134500+0800-terminal.json",
+      "record_id": "automation-terminal-dab1009a27598aa1b5c9",
+      "sha256": "b59733a44e93762bad357d5230ab369b34ca1a9d33880aa55f7b41e5bee91001"
+    }
+  ],
+  "new_risk_permitted": false,
+  "observed_at": "2026-07-30T13:51:18.139560+08:00",
+  "reason": "本週期已有完整 Terminal Ledger",
+  "record_id": "automation-watchdog-06430fde1ad263ffed72",
+  "retry_policy": {
+    "enabled": true,
+    "max_attempts": 1,
+    "retry_after_seconds": 180,
+    "retry_trigger_time": "13:48"
+  },
+  "schedule_id": "day-close-state-gate",
+  "scheduled_at": "2026-07-30T13:45:00+08:00",
+  "start_deadline_seconds": 300,
+  "terminal_deadline_seconds": 900,
+  "workflow_start_permitted": false
+}
