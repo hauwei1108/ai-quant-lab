@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-transaction_terminal_async_governance-eb6e01b34228-20260730T224715223252+0800-0c3070bb",
+  "scenario_id": "transaction_terminal_async_governance",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/transaction_terminal_async_governance.yaml",
+    "sha256": "eb6e01b342289edb801bb1937836b74423fcd3f015be5b3df1b4cb5e445cd149"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-7",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-7\\automation.toml",
+      "config_sha256": "1ce9fe056669e4e2c87fce4192430670e922eb1e8bf9c0b8349f30a1469a1ee7"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "transaction_terminal_immutable",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_transaction_terminal_is_immutable_when_async_governance_fails"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_transaction_terminal_is_immutable_when_async_governance_fails",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.652s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T22:47:15.223252+08:00"
+}

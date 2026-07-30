@@ -3,7 +3,7 @@ plan_id: sqlite-operational-runtime
 version: 1.0.0
 created_at: 2026-07-30T21:19:29+08:00
 owner: Governance Agent_and_Platform Tool Owner
-status: approved_for_implementation
+status: active_canary_runtime_evidence_pending
 decision:
   path: workspace/decisions/2026-07-30-sqlite-operational-runtime-and-release-freeze.md
 scope:
@@ -32,7 +32,7 @@ phases:
       - Git同步完成
   - phase: 1
     name: Rules與Skills
-    status: pending
+    status: completed
     deliverables:
       - Release Freeze與單一Release一致性規則
       - 交易主線與非同步治理邊界規則
@@ -46,7 +46,7 @@ phases:
       - Decision Impact Scan完成
   - phase: 2
     name: ops CLI與SQLite核心
-    status: pending
+    status: completed
     deliverables:
       - tools/ops CLI契約與實作
       - schema_migrations
@@ -62,7 +62,7 @@ phases:
       - DB不含秘密或原始帳號
   - phase: 3
     name: 可執行驗證與虛擬時間彩排
-    status: pending
+    status: completed
     deliverables:
       - Scenario Runner
       - 每個Preflight Scenario專屬Trace
@@ -76,7 +76,7 @@ phases:
       - 完整彩排不依賴真實市場等待
   - phase: 4
     name: Windows watchdog與Automation整合
-    status: pending
+    status: completed
     deliverables:
       - 只執行ops schedule watchdog的Windows Task Scheduler設定
       - 無Risk、Broker、Agent、秘密與新風險權限證明
@@ -88,7 +88,7 @@ phases:
       - 舊Evidence未被改寫或補造
   - phase: 5
     name: Frozen RC與Canary
-    status: pending
+    status: canary_active_runtime_evidence_pending
     deliverables:
       - Frozen Release Manifest
       - Offline Operational Preflight
@@ -130,4 +130,7 @@ non_goals:
   - 不讓SQLite或Windows Task Scheduler呼叫Broker
   - 不啟用Live、正式帳務、Simulation、CA或正式委託
   - 不重寫既有Run、Ledger、Incident、Alert或Readiness
-open_items: []
+open_items:
+  - 在不變更 tmf-paper-rc-20260730-4 的前提下，累積三個完整日盤、夜盤及跨午夜交易日
+  - 每日以 ops cycle readiness 與 report operational-preflight --target paper_runtime 驗證語意與交易安全終態
+  - 三個完整交易日通過後將 Release 升級為 operational_ready；Live 仍維持關閉

@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-automation_dependency_missing-81df7af54d8b-20260730T230502090866+0800-03f4002a",
+  "scenario_id": "automation_dependency_missing",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/automation_dependency_missing.yaml",
+    "sha256": "81df7af54d8b808e1db29864ed6d212e7c95ba708cbb6c38bf6ee3f5ad3b3268"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-5\\automation.toml",
+      "config_sha256": "dbbd4875c8fb739a3b2693f65687a09f6c6892c539e2274d104114dcb01a3f5c"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "dependency_missing",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_missing_pre_session_forces_new_risk_gate_to_fail_closed"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_missing_pre_session_forces_new_risk_gate_to_fail_closed",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.060s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:05:02.090866+08:00"
+}

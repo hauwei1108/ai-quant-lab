@@ -16,3 +16,6 @@ Skill 是 Agent 可觸發的工作 SOP，不是程式碼。總控入口是：
 | `execute-orders` | Execution Agent |
 | `review-operations` | Review Agent |
 | `run-investment-team` | 工作流程總控 |
+| `manage-operational-release` | Governance Agent／Platform Tool Owner |
+| `validate-runtime-cycle` | Governance Agent／Review Agent |
+| `triage-operational-incident` | Governance Agent／Execution安全交接 |

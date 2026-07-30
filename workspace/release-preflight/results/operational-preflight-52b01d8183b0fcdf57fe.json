@@ -1,0 +1,218 @@
+{
+  "capital_effect": "none",
+  "checks": [
+    {
+      "passed": true,
+      "rule": "architecture_scope_confirmed"
+    },
+    {
+      "actual": {
+        "duplicates": [],
+        "extra": [],
+        "failed": [],
+        "missing": [],
+        "shared_evidence": []
+      },
+      "passed": true,
+      "rule": "required_offline_scenarios_exact_and_passed"
+    },
+    {
+      "passed": true,
+      "rule": "authority_not_expanded"
+    },
+    {
+      "actual": {
+        "handler_status": "configuration_verified_scheduler_execution_unverified",
+        "required_cycles": 3,
+        "verified_cycles": []
+      },
+      "passed": false,
+      "required_for_target": "paper_runtime",
+      "rule": "runtime_handler_and_complete_cycles"
+    }
+  ],
+  "configuration_verified": false,
+  "created_at": "2026-07-30T23:21:00+08:00",
+  "decision": "runtime_canary_pending",
+  "evidence": [
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-automation_dependency_missing-07d8e5f3cd57-20260730T232022825774+0800-80b66198.json",
+      "scenario_id": "automation_dependency_missing",
+      "sha256": "5ce012fccba02b4f850e685b0b1546a22327692bb6a2e31a282da260840725b8",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-50e6936f09df-20260730T232024261011+0800-2464b3e4.json",
+      "scenario_id": "automation_late_fail_closed",
+      "sha256": "b132578b98e9767bc189683693ec31a714af8eeac64d17864d74b3adfbe6a015",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-809595d3e09a-20260730T232024913963+0800-927eb811.json",
+      "scenario_id": "automation_missing_start_retry_once",
+      "sha256": "0fbe1c508813def375a39719f22885061a64e1f213716e75d17a7a88291eb850",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-b0b354a10db3-20260730T232026184012+0800-1e5037b8.json",
+      "scenario_id": "context_and_strategy_identity",
+      "sha256": "8c540e1218957967c3083136b995f5524dde485ec1cb90b4e994db9f08605346",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-d74cb2ada35c-20260730T232026808680+0800-d4b994fe.json",
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "sha256": "2536b26d073e4f4edbc239d2edb8b20699f5a5bd13177d5783654828ebd3e77c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-742c1bc6aa62-20260730T232027737265+0800-f335f7c7.json",
+      "scenario_id": "crash_recovery_after_submit",
+      "sha256": "ae7dfeb839c72d54f33bf2487bafd6c2eaa35d061cb3d7a18fbefc03fb8d14f9",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-74a5628d4dbe-20260730T232028427707+0800-96c5ec75.json",
+      "scenario_id": "cross_midnight_session_mapping",
+      "sha256": "3980f40d79f402b6f751b3528e65ccf5703e8bec169f85ef92ceadeb21a19b2b",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-day_cash-9414391dd0af-20260730T232029125606+0800-d69ab865.json",
+      "scenario_id": "day_cash",
+      "sha256": "d5f91e28d6d3af436e0946365670eba89f2ddbaae39750ac8b235ee775a6b9d3",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-day_trade_round_trip-9bf313b690a4-20260730T232030320510+0800-382cad3b.json",
+      "scenario_id": "day_trade_round_trip",
+      "sha256": "041b90ac24df3780772fe7e0dbe58473fe1ad83e9e77766f30c990662e52e92c",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-45cd627c7486-20260730T232031079974+0800-8b4cd381.json",
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "sha256": "4ba577ed11814d785606c788645e9c2d5ed462b400893480f26f19ee43d69653",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-4f875b325d52-20260730T232035442855+0800-c7c8ea41.json",
+      "scenario_id": "execution_reconcile_before_retry",
+      "sha256": "3a1c795fdc888e53d376fb64d67a5e24b304a39d173a060d29b54c5d99ff1a98",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-2630faae7619-20260730T232036250168+0800-4995c2bb.json",
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "sha256": "414879d12126ed2e34f151cbe2196b2f56d7ee0d4c5ea690378a98ec765a8637",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-forced_flat-28b9b0579fcd-20260730T232037580405+0800-3f891074.json",
+      "scenario_id": "forced_flat",
+      "sha256": "8f9f0fff201a6884a866e5b25b7dcc89fc1acdffc77ce326ef491ecbf99b9941",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-dd187dcb0c9c-20260730T232038476025+0800-1e9180dd.json",
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "sha256": "f6d68b28ef4afa8bdf82e0bf0ba61a1e048a2b6fa6b9d2b7147f080cb516bf64",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-66afc7252a3f-20260730T232039568999+0800-cf9a3922.json",
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "sha256": "7b47531ea2ca4496c8f83bc023b028c052c857ba1c411f2b975ba82f6dc4f085",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_cash-0ced6babc564-20260730T232040237891+0800-0383961b.json",
+      "scenario_id": "night_cash",
+      "sha256": "ab2421a0c3e7b352ff1c3a3d64379a55a0aad137e59d34efa5077036ff366d92",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-d886a3d24907-20260730T232053253669+0800-0c91625d.json",
+      "scenario_id": "night_force_flat_independent_safety",
+      "sha256": "a520ad788c354399029b3c2b016bf71a0cc23e5d167ceb33fff0180aedeb9145",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-305dcab71881-20260730T232053994394+0800-5da1e515.json",
+      "scenario_id": "night_force_flat_precheck",
+      "sha256": "692afb8facc610c4701ede0ec539fd864eeb3ad48bd7f87f7821c277c3e424e8",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-4281f2ed1beb-20260730T232106986389+0800-4aeae08b.json",
+      "scenario_id": "night_force_flat_primary_retry_once",
+      "sha256": "8bb081a279397d826fba0e5de289ceb1465a751818ec3daa494e94c9e8ef2257",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_trade_round_trip-f6ac3ed4b62c-20260730T232108057766+0800-bad5a0bf.json",
+      "scenario_id": "night_trade_round_trip",
+      "sha256": "fb96b92d404a0a320457b5843a159af606f4ed816f7ec9d920fa88090c192fb4",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-c85cbee97758-20260730T232108891460+0800-afa453bf.json",
+      "scenario_id": "night_zero_exposure_at_0500",
+      "sha256": "8387e5e099700445536592fd703d82e451de42308a5ab33dd1acc11c2ba99d9b",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-4da74638e03b-20260730T232109544315+0800-02a1ed94.json",
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "sha256": "0347d2966971f73cae3574eb17cc74c681702761c84ae96b2dc821ab197ea5fa",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-cc1904b5e5a6-20260730T232110157106+0800-0c55413f.json",
+      "scenario_id": "paper_control_plane_confirmation",
+      "sha256": "9915a996ddcb32ad1ea98110238ba17b271c8850e172ba41a8af6ac06136a07b",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-d4f8aca760b9-20260730T232111535376+0800-11cc2abd.json",
+      "scenario_id": "readiness_rejects_semantic_failure",
+      "sha256": "032d46b6d1ee57f4c3af00c4456299c4f191c18c19fb7279382bed0979f4e068",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-secret_scan-7fbff829d6ec-20260730T232112986292+0800-cb174a05.json",
+      "scenario_id": "secret_scan",
+      "sha256": "21605b7e87d1f025dd0c0c72c32a4659f643a492ac5c9d2ae767abd6470d0df1",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-b0586c6ab020-20260730T232114222654+0800-4d3eb14c.json",
+      "scenario_id": "transaction_terminal_async_governance",
+      "sha256": "a75289731b6616d6c8aa388c184cbca47e4fc347d51e1d742d76ec327468404c",
+      "type": "operational_preflight_scenario"
+    }
+  ],
+  "investment_validated": false,
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-07-30-tmf-paper-rc-20260730-4.yaml",
+    "preflight_id": "tmf-paper-rc-20260730-4",
+    "release_id": "tmf-paper-rc-20260730-4",
+    "sha256": "4794cce34764baafe2c65a3be6702c4280ae720e38e82fe159f6216f106e6816"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_result_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "release_decision": {
+    "path": "workspace/decisions/2026-07-30-sqlite-operational-runtime-and-release-freeze.md",
+    "sha256": "7e8b74d8b6a6eb5c6b262e23b6d5ee4b62ff433e442adcf45384295e8a73f812"
+  },
+  "result_id": "operational-preflight-52b01d8183b0fcdf57fe",
+  "runtime_verified": false,
+  "scope": {
+    "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml",
+    "sha256": "6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281"
+  },
+  "target": "paper_runtime"
+}

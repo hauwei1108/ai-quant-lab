@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-duplicate-trigger-atomic-claim-43c308955a2e-20260730T224629024598+0800-0fbe7c26",
+  "scenario_id": "duplicate-trigger-atomic-claim",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/duplicate-trigger-atomic-claim.yaml",
+    "sha256": "43c308955a2efcee9ba21c223468df4b5bf4b0f24a366f848acff5aba3f6b72d"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "895bb47a3eda0788040d9e98bc26ff2ec3ebd9e42361aaf1965e9d19534b945f"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "concurrent_claim",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_claim_is_atomic_and_duplicate_is_rejected"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_claim_is_atomic_and_duplicate_is_rejected",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.194s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T22:46:29.024598+08:00"
+}

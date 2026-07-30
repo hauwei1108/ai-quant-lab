@@ -1,0 +1,4 @@
+interface:
+  display_name: "管理營運 Release"
+  short_description: "建立、凍結、驗證並推進可稽核的營運 Release"
+  default_prompt: "使用 $manage-operational-release 建立並驗證一個不擴張交易權限的 Frozen Release。"

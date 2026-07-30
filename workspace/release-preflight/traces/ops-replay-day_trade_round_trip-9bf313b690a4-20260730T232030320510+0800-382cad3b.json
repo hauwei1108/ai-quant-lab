@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-day_trade_round_trip-9bf313b690a4-20260730T232030320510+0800-382cad3b",
+  "scenario_id": "day_trade_round_trip",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/day_trade_round_trip.yaml",
+    "sha256": "9bf313b690a43ff3a5c6a01a5bbaeee0de6dd41d0956140cc96dfee02bfbc9ad"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "b336c9871aefcf705d4fd3cd98ed12259387855a34af1aae2679dbfc9568165a"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "day_trade_e2e",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_day_paper_flow_portfolio_to_risk_to_broker_to_flatten"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_day_paper_flow_portfolio_to_risk_to_broker_to_flatten",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.466s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:20:30.320510+08:00"
+}

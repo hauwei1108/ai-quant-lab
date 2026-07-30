@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_cash-ad4d5a588c87-20260730T230520031834+0800-de9a19e5",
+  "scenario_id": "night_cash",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/night_cash.yaml",
+    "sha256": "ad4d5a588c87688c43353755c0ba43d6631c6028f78424fd5f833e3056213816"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-4\\automation.toml",
+      "config_sha256": "2e93aa0211af3639dd07c3186f6bc7edbb6ecf1a4396cb7b12d8e7591076cbd9"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "night_cash_e2e",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.212s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:05:20.031834+08:00"
+}

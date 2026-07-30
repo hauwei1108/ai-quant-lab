@@ -23,6 +23,9 @@ shioaji.log
 workspace/data/**
 workspace/state/**
 workspace/logs/**
+workspace/runtime/*.sqlite3
+workspace/runtime/*.sqlite3-wal
+workspace/runtime/*.sqlite3-shm
 reports/**
 !workspace/data/.gitkeep
 !workspace/state/.gitkeep

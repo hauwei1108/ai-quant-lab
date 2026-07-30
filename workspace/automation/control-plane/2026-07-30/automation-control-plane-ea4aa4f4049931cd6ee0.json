@@ -1,0 +1,42 @@
+{
+  "automation_control_plane_observation_schema_version": 1,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "tmf_night_experimental_paper_entry_state_gate",
+      "passed": true,
+      "rule": "registry_entry_present"
+    },
+    {
+      "actual": "dbbd4875c8fb739a3b2693f65687a09f6c6892c539e2274d104114dcb01a3f5c",
+      "limit": "7086f596c7dc16ac4c7d092356846963934caf02d81d764827202f22efda7095",
+      "passed": false,
+      "rule": "configuration_sha256_matches_registry"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "PAUSED",
+      "passed": true,
+      "rule": "configured_status_matches_registry"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "54933d4a5e8968cf5bd4c435796575b46e21442824eebd4ef32c068ded086cfd",
+    "model": "gpt-5.6-terra",
+    "prompt_sha256": "1029714980e44a45d0ea6b92c9078b0ebc8e83fb46e930efa3a92ea08110f118",
+    "reasoning_effort": "high",
+    "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=15;BYMINUTE=0,3",
+    "sha256": "dbbd4875c8fb739a3b2693f65687a09f6c6892c539e2274d104114dcb01a3f5c",
+    "status": "PAUSED"
+  },
+  "configuration_verified": false,
+  "new_risk_permitted": false,
+  "observation_id": "automation-control-plane-ea4aa4f4049931cd6ee0",
+  "observed_at": "2026-07-30T23:02:39.084944+08:00",
+  "registry_key": "tmf_night_experimental_paper_entry_state_gate",
+  "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
+  "runtime_status": "not_queried",
+  "runtime_verified": false,
+  "state_transition_required": null
+}

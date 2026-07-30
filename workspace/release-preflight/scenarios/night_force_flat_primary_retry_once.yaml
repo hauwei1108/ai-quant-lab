@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_force_flat_primary_retry_once
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-6
+    config_sha256: daf835d949b119847dd9a76f3f1ddd2ef192210e19f14ea7f3015ef314bcfdd8
+    required_prompt_fragment: ops schedule claim
+steps:
+  - id: layered_force_flat_contract
+    type: unittest
+    args: [tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

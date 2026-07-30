@@ -1087,9 +1087,16 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         and scope_sessions.get("night") == "required"
     )
     scenarios = manifest.get("offline_scenarios")
+    scenario_evidence_mode = manifest.get(
+        "scenario_evidence_mode",
+        "legacy_reference",
+    )
+    dedicated_runtime_trace = scenario_evidence_mode == "dedicated_runtime_trace"
     scenario_map: dict[str, dict] = {}
     scenario_evidence: list[dict] = []
     duplicate_scenarios: set[str] = set()
+    used_scenario_paths: set[Path] = set()
+    shared_scenario_evidence: set[str] = set()
     if isinstance(scenarios, list):
         for item in scenarios:
             if not isinstance(item, dict) or not isinstance(item.get("scenario_id"), str):
@@ -1108,6 +1115,17 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
                 item.get("evidence"),
                 f"離線情境 {scenario_id}",
             )
+            if dedicated_runtime_trace:
+                trace = load_json(path, f"離線情境 Trace {scenario_id}")
+                if path in used_scenario_paths:
+                    shared_scenario_evidence.add(relative_repository_path(path))
+                used_scenario_paths.add(path)
+                if (
+                    trace.get("runtime_replay_trace_schema_version") != 1
+                    or trace.get("scenario_id") != scenario_id
+                    or trace.get("decision") != "passed"
+                ):
+                    scenario_failures.append(scenario_id)
             scenario_evidence.append(
                 {
                     "type": "operational_preflight_scenario",
@@ -1134,6 +1152,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         not missing_scenarios
         and not extra_scenarios
         and not duplicate_scenarios
+        and not shared_scenario_evidence
         and not scenario_failures
     )
     offline_complete = scope_valid and scenarios_complete and authority_unchanged
@@ -1201,6 +1220,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
                 "missing": missing_scenarios,
                 "extra": extra_scenarios,
                 "duplicates": sorted(duplicate_scenarios),
+                "shared_evidence": sorted(shared_scenario_evidence),
                 "failed": sorted(set(scenario_failures)),
             },
         },
@@ -4364,7 +4384,11 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
                         "configuration_verified_state_transition_not_required",
                     }
                     and (
-                        observation.get("state_transition_required") is False
+                        (
+                            observation.get("state_transition_required") is False
+                            if observation.get("configuration_verified") is True
+                            else observation.get("state_transition_required") is None
+                        )
                         if observation.get("runtime_status")
                         == "configuration_verified_state_transition_not_required"
                         else observation.get("state_transition_required") is None

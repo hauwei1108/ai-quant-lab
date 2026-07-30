@@ -2,6 +2,7 @@ operational_preflight_schema_version: 1
 preflight_id: 唯一ID
 created_at: 含時區時間
 release_id: 發佈ID
+scenario_evidence_mode: dedicated_runtime_trace
 scope:
   path: workspace/governance/operating-scope/<scope>.yaml
   sha256: SHA256

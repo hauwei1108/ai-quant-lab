@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-no_exposure_stale_quote_short_circuit-da87949867e1-20260730T230553221866+0800-382ea74d",
+  "scenario_id": "no_exposure_stale_quote_short_circuit",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/no_exposure_stale_quote_short_circuit.yaml",
+    "sha256": "da87949867e143fd2cf06821019461771455649b71ae3a64a082aa0c033849a6"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper\\automation.toml",
+      "config_sha256": "e90406e2c4d5a44b4fe10958af3bfc08c345dc2cb1359de99cc06b4700d5171f"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "zero_exposure_short_circuit",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.014s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:05:53.221866+08:00"
+}

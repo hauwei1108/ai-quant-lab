@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: automation_late_fail_closed
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-6
+    config_sha256: daf835d949b119847dd9a76f3f1ddd2ef192210e19f14ea7f3015ef314bcfdd8
+    required_prompt_fragment: ops schedule claim
+steps:
+  - id: late_rejected
+    type: unittest
+    args: [tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_late_night_force_flat_cannot_be_counted_as_complete_cycle]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

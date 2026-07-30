@@ -1,0 +1,53 @@
+incident_schema_version: 1
+incident_id: operational-release-activation-interface-defects-20260730
+occurred_at: 2026-07-30T22:56:44+08:00
+resolved_at: 2026-07-30T23:23:19+08:00
+owner: Platform Tool Owner
+severity: major_anomaly
+status: resolved_before_new_risk_resume
+scope: SQLite 營運控制面 Frozen Release 啟用閘門與 Audit
+impact:
+  live_effect: none
+  broker_effect: none
+  paper_orders_created: 0
+  new_risk_automations_resumed_during_incident: false
+  canary_cycles_counted: 0
+symptoms:
+  - RC1 與 RC2 的 Canary 啟用閘門無法接受正式 Report Preflight 產物。
+  - RC3 通過啟用後，正式 Audit 拒絕保留一份合法但未通過的 no-op 控制面 Observation。
+root_causes:
+  - ops 對 Report Preflight 的 release identity 與 decision 欄位形狀只測了簡化 Fixture，沒有使用真實正式產物。
+  - release_decision 文件引用物件存在時，ops 錯誤遮蔽頂層 decision。
+  - Audit 規則要求所有 no-op Observation 都必須有 state_transition_required=false，未區分「設定驗證通過」與「設定驗證失敗」的負面證據。
+containment:
+  - 新風險入口全程維持 PAUSED。
+  - RC1、RC2、RC3 均保留不可變歷史並在修正前退役。
+  - Windows Watchdog 在 RC3 退役後立即停用，RC4 啟用後才重新註冊。
+corrective_actions:
+  - 新增正式 Report Preflight 結構的 Canary 啟用回歸測試。
+  - decision 解析只有在巢狀物件真的含 decision 時才採用，否則讀取頂層 decision。
+  - Audit 接受 configuration_verified=false 且 state_transition_required=null 的合法負面 Observation，但仍禁止把它當成通過證據。
+  - 將完整測試與正式 Audit 移到 Frozen RC 建立之前。
+verification:
+  tool_tests:
+    total: 326
+    passed: 326
+    failed: 0
+  repository_audit:
+    checks: 2278
+    failures: 0
+    legacy_nonblocking_gaps: 9
+    artifact:
+      path: reports/audit/2026-07-30/audit-b63d7a22c279.json
+      sha256: 44f20ee2c9d303be15fbe479c88080d266e7af3cea8aba6b01f9bece7e84abb4
+  rc4:
+    release_id: tmf-paper-rc-20260730-4
+    state: canary
+    binding_count: 90
+    manifest:
+      path: workspace/releases/tmf-paper-rc-20260730-4.yaml
+      sha256: 7a9bad6ab1c4bcfd66cefb632a67f81a9297767b09140da4bf7ea5b2780633e5
+lessons:
+  - Frozen Release 前必須用正式跨 Tool 產物執行 Contract Test，不能只使用自行組裝的簡化 Fixture。
+  - 失敗證據必須可被 Audit 合法保存；可稽核不等於驗證通過。
+  - 每次任何 Frozen Binding 內容變動都必須退役原 RC 並建立新 RC，禁止原地修改。

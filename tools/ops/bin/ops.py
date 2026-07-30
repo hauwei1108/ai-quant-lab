@@ -1,0 +1,2533 @@
+#!/usr/bin/env python3
+"""AI Quant Lab SQLite營運控制面。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any, Iterator
+from zoneinfo import ZoneInfo
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
+MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
+DEFAULT_EVIDENCE_ROOT = ROOT / "workspace" / "runtime" / "evidence"
+AUTOMATION_ROOT = Path.home() / ".codex" / "automations"
+TAIPEI = ZoneInfo("Asia/Taipei")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+REQUIRED_SESSIONS = ["day", "night", "cross_midnight"]
+LATEST_SCHEMA_VERSION = 1
+
+
+class CliError(Exception):
+    def __init__(self, code: int, error_code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.error_code = error_code
+        self.message = message
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise CliError(2, "invalid_arguments", message)
+
+
+class ClosingConnection(sqlite3.Connection):
+    def __enter__(self) -> "ClosingConnection":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        try:
+            return bool(super().__exit__(exc_type, exc_value, traceback))
+        finally:
+            self.close()
+
+
+def now() -> str:
+    return datetime.now(TAIPEI).isoformat()
+
+
+def parse_time(value: str | None, label: str = "時間") -> datetime:
+    if value is None:
+        return datetime.now(TAIPEI)
+    try:
+        result = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise CliError(2, "invalid_timestamp", f"{label}必須是ISO-8601") from exc
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise CliError(2, "timezone_required", f"{label}必須包含時區")
+    return result.astimezone(TAIPEI)
+
+
+def parse_date(value: str, label: str = "交易日") -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise CliError(2, "invalid_date", f"{label}必須是YYYY-MM-DD") from exc
+
+
+def validate_identifier(value: str, label: str) -> str:
+    if not IDENTIFIER_RE.fullmatch(value):
+        raise CliError(2, "invalid_identifier", f"{label}格式無效")
+    return value
+
+
+def canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def digest_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def digest(path: Path) -> str:
+    return digest_bytes(path.read_bytes())
+
+
+def relative_repo_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError as exc:
+        raise CliError(2, "path_outside_repository", "Artifact必須位於Repository內") from exc
+
+
+def repository_path(value: str, label: str, *, must_exist: bool = True) -> Path:
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(ROOT.resolve())
+    except ValueError as exc:
+        raise CliError(2, "path_outside_repository", f"{label}必須位於Repository內") from exc
+    if must_exist and not resolved.is_file():
+        raise CliError(2, "file_not_found", f"{label}不存在")
+    return resolved
+
+
+def load_document(path: Path, label: str) -> Any:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        if path.suffix.lower() == ".json":
+            return json.loads(text)
+        return yaml.safe_load(text)
+    except (OSError, json.JSONDecodeError, yaml.YAMLError) as exc:
+        raise CliError(4, "document_invalid", f"{label}無法解析") from exc
+
+
+def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
+    encoded = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        if path.read_bytes() != encoded:
+            raise CliError(4, "immutable_artifact_conflict", f"不可變Artifact衝突：{path}")
+        return path, digest_bytes(encoded), True
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    temp.write_bytes(encoded)
+    os.replace(temp, path)
+    return path, digest_bytes(encoded), False
+
+
+def db_path(args: argparse.Namespace) -> Path:
+    value = getattr(args, "db", None)
+    return Path(value).resolve() if value else DEFAULT_DB
+
+
+def connect(path: Path, *, require_exists: bool = True) -> sqlite3.Connection:
+    if require_exists and not path.is_file():
+        raise CliError(3, "database_not_initialized", "SQLite Runtime尚未初始化")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        connection = sqlite3.connect(path, timeout=5.0, factory=ClosingConnection)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA journal_mode = WAL")
+        return connection
+    except sqlite3.Error as exc:
+        raise CliError(6, "database_open_failed", "SQLite Runtime無法開啟") from exc
+
+
+@contextmanager
+def immediate(connection: sqlite3.Connection) -> Iterator[None]:
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        yield
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def ensure_migration_table(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.commit()
+
+
+def migration_files() -> list[tuple[int, Path, str]]:
+    result: list[tuple[int, Path, str]] = []
+    for path in sorted(MIGRATIONS_ROOT.glob("*.sql")):
+        match = re.match(r"^(\d+)_", path.name)
+        if not match:
+            continue
+        result.append((int(match.group(1)), path, digest(path)))
+    if not result:
+        raise CliError(3, "migrations_missing", "找不到SQLite Migration")
+    return result
+
+
+def apply_migrations(connection: sqlite3.Connection) -> list[int]:
+    ensure_migration_table(connection)
+    applied: list[int] = []
+    for version, path, checksum in migration_files():
+        existing = connection.execute(
+            "SELECT sha256 FROM schema_migrations WHERE version = ?", (version,)
+        ).fetchone()
+        if existing:
+            if existing["sha256"] != checksum:
+                raise CliError(4, "migration_hash_mismatch", f"Migration {version}雜湊漂移")
+            continue
+        try:
+            connection.executescript(path.read_text(encoding="utf-8-sig"))
+            connection.execute(
+                "INSERT INTO schema_migrations(version,name,sha256,applied_at) VALUES(?,?,?,?)",
+                (version, path.name, checksum, now()),
+            )
+            connection.commit()
+            applied.append(version)
+        except sqlite3.Error as exc:
+            connection.rollback()
+            raise CliError(6, "migration_failed", f"Migration {version}失敗") from exc
+    return applied
+
+
+def verify_schema(connection: sqlite3.Connection) -> dict[str, Any]:
+    ensure_migration_table(connection)
+    expected = migration_files()
+    rows = {
+        row["version"]: row
+        for row in connection.execute(
+            "SELECT version,name,sha256,applied_at FROM schema_migrations"
+        ).fetchall()
+    }
+    checks = []
+    for version, path, checksum in expected:
+        row = rows.get(version)
+        checks.append(
+            {
+                "version": version,
+                "name": path.name,
+                "passed": bool(row and row["sha256"] == checksum),
+            }
+        )
+    return {
+        "latest_expected_version": max(item[0] for item in expected),
+        "applied_versions": sorted(rows),
+        "checks": checks,
+        "passed": all(item["passed"] for item in checks),
+    }
+
+
+def row_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    return dict(row) if row is not None else None
+
+
+def event_hash_for(
+    event_id: str,
+    event_type: str,
+    release_id: str | None,
+    cycle_id: str | None,
+    schedule_id: str | None,
+    payload_json: str,
+    previous_event_hash: str | None,
+    created_at: str,
+) -> str:
+    return digest_bytes(
+        canonical(
+            {
+                "event_id": event_id,
+                "event_type": event_type,
+                "release_id": release_id,
+                "cycle_id": cycle_id,
+                "schedule_id": schedule_id,
+                "payload_json": payload_json,
+                "previous_event_hash": previous_event_hash,
+                "created_at": created_at,
+            }
+        ).encode("utf-8")
+    )
+
+
+def record_event(
+    connection: sqlite3.Connection,
+    *,
+    event_type: str,
+    payload: dict[str, Any],
+    release_id: str | None = None,
+    cycle_id: str | None = None,
+    schedule_id: str | None = None,
+    created_at: str | None = None,
+) -> dict[str, Any]:
+    timestamp = created_at or now()
+    event_id = f"ops-event-{uuid.uuid4().hex}"
+    payload_json = canonical(payload)
+    previous = connection.execute(
+        "SELECT event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1"
+    ).fetchone()
+    previous_hash = previous["event_hash"] if previous else None
+    event_hash = event_hash_for(
+        event_id,
+        event_type,
+        release_id,
+        cycle_id,
+        schedule_id,
+        payload_json,
+        previous_hash,
+        timestamp,
+    )
+    cursor = connection.execute(
+        """
+        INSERT INTO runtime_events(
+            event_id,event_type,release_id,cycle_id,schedule_id,payload_json,
+            previous_event_hash,event_hash,created_at
+        ) VALUES(?,?,?,?,?,?,?,?,?)
+        """,
+        (
+            event_id,
+            event_type,
+            release_id,
+            cycle_id,
+            schedule_id,
+            payload_json,
+            previous_hash,
+            event_hash,
+            timestamp,
+        ),
+    )
+    event = {
+        "runtime_event_schema_version": 1,
+        "event_sequence": cursor.lastrowid,
+        "event_id": event_id,
+        "event_type": event_type,
+        "release_id": release_id,
+        "cycle_id": cycle_id,
+        "schedule_id": schedule_id,
+        "payload": payload,
+        "previous_event_hash": previous_hash,
+        "event_hash": event_hash,
+        "created_at": timestamp,
+    }
+    outbox_id = f"ops-outbox-{event_hash[:20]}"
+    connection.execute(
+        """
+        INSERT INTO artifact_outbox(
+            outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,created_at
+        ) VALUES(?,?,?,?,?,'pending',?)
+        """,
+        (
+            outbox_id,
+            f"runtime_event:{event_id}",
+            event_id,
+            "runtime_event",
+            canonical(event),
+            timestamp,
+        ),
+    )
+    return event
+
+
+def verify_event_chain(connection: sqlite3.Connection) -> dict[str, Any]:
+    previous: str | None = None
+    count = 0
+    for row in connection.execute(
+        "SELECT * FROM runtime_events ORDER BY event_sequence"
+    ).fetchall():
+        expected = event_hash_for(
+            row["event_id"],
+            row["event_type"],
+            row["release_id"],
+            row["cycle_id"],
+            row["schedule_id"],
+            row["payload_json"],
+            row["previous_event_hash"],
+            row["created_at"],
+        )
+        if row["previous_event_hash"] != previous or row["event_hash"] != expected:
+            return {
+                "passed": False,
+                "event_count": count + 1,
+                "failed_event_id": row["event_id"],
+            }
+        previous = row["event_hash"]
+        count += 1
+    return {"passed": True, "event_count": count, "last_event_hash": previous}
+
+
+def get_release(connection: sqlite3.Connection, release_id: str) -> sqlite3.Row:
+    row = connection.execute(
+        "SELECT * FROM releases WHERE release_id = ?", (release_id,)
+    ).fetchone()
+    if not row:
+        raise CliError(2, "release_not_found", "找不到Release")
+    return row
+
+
+def get_cycle(connection: sqlite3.Connection, cycle_id: str) -> sqlite3.Row:
+    row = connection.execute(
+        "SELECT * FROM cycles WHERE cycle_id = ?", (cycle_id,)
+    ).fetchone()
+    if not row:
+        raise CliError(2, "cycle_not_found", "找不到Cycle")
+    return row
+
+
+def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[str, Any]]:
+    get_release(connection, release_id)
+    drift: list[dict[str, Any]] = []
+    rows = connection.execute(
+        "SELECT * FROM release_bindings WHERE release_id = ? ORDER BY binding_name",
+        (release_id,),
+    ).fetchall()
+    for row in rows:
+        try:
+            path = repository_path(row["path"], f"Binding {row['binding_name']}")
+            actual = digest(path)
+            status = "matched" if actual == row["sha256"] else "hash_mismatch"
+        except CliError:
+            actual = None
+            status = "missing"
+        if status != "matched":
+            drift.append(
+                {
+                    "binding_name": row["binding_name"],
+                    "path": row["path"],
+                    "expected_sha256": row["sha256"],
+                    "actual_sha256": actual,
+                    "status": status,
+                }
+            )
+    return drift
+
+
+def release_snapshot(connection: sqlite3.Connection, release_id: str) -> dict[str, Any]:
+    release = row_dict(get_release(connection, release_id))
+    bindings = [
+        dict(row)
+        for row in connection.execute(
+            "SELECT * FROM release_bindings WHERE release_id = ? ORDER BY binding_name",
+            (release_id,),
+        ).fetchall()
+    ]
+    return {"release": release, "bindings": bindings}
+
+
+def schedule_snapshot(
+    connection: sqlite3.Connection,
+    cycle_id: str,
+    schedule_id: str,
+    attempt: int,
+) -> dict[str, Any]:
+    row = connection.execute(
+        """
+        SELECT * FROM schedule_runs
+        WHERE cycle_id=? AND schedule_id=? AND attempt=?
+        """,
+        (cycle_id, schedule_id, attempt),
+    ).fetchone()
+    if not row:
+        raise CliError(2, "schedule_run_not_found", "找不到Schedule Run")
+    return dict(row)
+
+
+def command_health(args: argparse.Namespace) -> dict[str, Any]:
+    path = db_path(args)
+    data: dict[str, Any] = {
+        "database": str(path),
+        "database_exists": path.is_file(),
+        "python_version": sys.version.split()[0],
+        "sqlite_version": sqlite3.sqlite_version,
+        "timezone": "Asia/Taipei",
+        "secret_environment_variables_read": [],
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+    if path.is_file():
+        with connect(path) as connection:
+            schema = verify_schema(connection)
+            chain = verify_event_chain(connection) if schema["passed"] else {"passed": False}
+        data["schema"] = schema
+        data["event_chain"] = chain
+        data["healthy"] = schema["passed"] and chain["passed"]
+    else:
+        data["healthy"] = False
+    return data
+
+
+def command_db_init(args: argparse.Namespace) -> dict[str, Any]:
+    path = db_path(args)
+    existed = path.is_file()
+    with connect(path, require_exists=False) as connection:
+        applied = apply_migrations(connection)
+        schema = verify_schema(connection)
+    return {
+        "database": str(path),
+        "created": not existed,
+        "applied_migrations": applied,
+        "schema": schema,
+    }
+
+
+def command_db_status(args: argparse.Namespace) -> dict[str, Any]:
+    path = db_path(args)
+    with connect(path) as connection:
+        schema = verify_schema(connection)
+        counts = {}
+        for table in [
+            "releases",
+            "cycles",
+            "schedule_runs",
+            "runtime_events",
+            "dependency_observations",
+            "artifact_outbox",
+            "alerts",
+        ]:
+            counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    return {"database": str(path), "schema": schema, "counts": counts}
+
+
+def command_db_migrate(args: argparse.Namespace) -> dict[str, Any]:
+    path = db_path(args)
+    with connect(path, require_exists=False) as connection:
+        applied = apply_migrations(connection)
+        schema = verify_schema(connection)
+    return {"database": str(path), "applied_migrations": applied, "schema": schema}
+
+
+def command_db_verify(args: argparse.Namespace) -> dict[str, Any]:
+    path = db_path(args)
+    with connect(path) as connection:
+        schema = verify_schema(connection)
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        foreign_key_failures = [
+            list(row) for row in connection.execute("PRAGMA foreign_key_check").fetchall()
+        ]
+        chain = verify_event_chain(connection)
+        journal_mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+        foreign_keys = connection.execute("PRAGMA foreign_keys").fetchone()[0]
+    passed = (
+        schema["passed"]
+        and integrity == "ok"
+        and not foreign_key_failures
+        and chain["passed"]
+        and journal_mode.lower() == "wal"
+        and foreign_keys == 1
+    )
+    if not passed:
+        raise CliError(4, "database_verification_failed", "SQLite Runtime驗證失敗")
+    return {
+        "database": str(path),
+        "passed": True,
+        "schema": schema,
+        "integrity_check": integrity,
+        "foreign_key_failures": foreign_key_failures,
+        "event_chain": chain,
+        "journal_mode": journal_mode,
+        "foreign_keys": bool(foreign_keys),
+    }
+
+
+def validate_release_manifest(path: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    manifest = load_document(path, "Release Manifest")
+    if not isinstance(manifest, dict) or manifest.get(
+        "operational_release_manifest_schema_version"
+    ) != 1:
+        raise CliError(4, "release_manifest_invalid", "Release Manifest版本無效")
+    release_id = manifest.get("release_id")
+    version = manifest.get("version")
+    bindings = manifest.get("bindings")
+    if not isinstance(release_id, str) or not isinstance(version, str):
+        raise CliError(4, "release_manifest_invalid", "Release ID或版本缺失")
+    validate_identifier(release_id, "Release ID")
+    if not isinstance(bindings, list) or not bindings:
+        raise CliError(4, "release_manifest_invalid", "Release Binding不得為空")
+    normalized: list[dict[str, str]] = []
+    names: set[str] = set()
+    for item in bindings:
+        if not isinstance(item, dict):
+            raise CliError(4, "release_binding_invalid", "Release Binding格式無效")
+        name, rel_path, expected = item.get("name"), item.get("path"), item.get("sha256")
+        if (
+            not isinstance(name, str)
+            or not isinstance(rel_path, str)
+            or not isinstance(expected, str)
+            or not SHA256_RE.fullmatch(expected)
+        ):
+            raise CliError(4, "release_binding_invalid", "Release Binding欄位無效")
+        validate_identifier(name, "Binding名稱")
+        if name in names:
+            raise CliError(4, "release_binding_duplicate", "Release Binding名稱重複")
+        names.add(name)
+        resolved = repository_path(rel_path, f"Binding {name}")
+        actual = digest(resolved)
+        if actual != expected:
+            raise CliError(4, "release_binding_hash_mismatch", f"Binding {name}雜湊不符")
+        normalized.append(
+            {"binding_name": name, "path": relative_repo_path(resolved), "sha256": expected}
+        )
+    return manifest, sorted(normalized, key=lambda item: item["binding_name"])
+
+
+def command_release_create(args: argparse.Namespace) -> dict[str, Any]:
+    manifest_path = repository_path(args.manifest, "Release Manifest")
+    manifest, bindings = validate_release_manifest(manifest_path)
+    release_id = manifest["release_id"]
+    timestamp = now()
+    manifest_hash = digest(manifest_path)
+    fingerprint = digest_bytes(canonical(bindings).encode("utf-8"))
+    path = db_path(args)
+    with connect(path) as connection, immediate(connection):
+        existing = connection.execute(
+            "SELECT * FROM releases WHERE release_id=?", (release_id,)
+        ).fetchone()
+        if existing:
+            if (
+                existing["manifest_sha256"] == manifest_hash
+                and existing["fingerprint"] == fingerprint
+            ):
+                return {
+                    "release_id": release_id,
+                    "state": existing["state"],
+                    "idempotent_replay": True,
+                    "fingerprint": fingerprint,
+                }
+            raise CliError(5, "release_conflict", "相同Release ID已有不同內容")
+        connection.execute(
+            """
+            INSERT INTO releases(
+                release_id,version,state,manifest_path,manifest_sha256,fingerprint,
+                created_at,updated_at
+            ) VALUES(?,?,'draft',?,?,?,?,?)
+            """,
+            (
+                release_id,
+                str(manifest["version"]),
+                relative_repo_path(manifest_path),
+                manifest_hash,
+                fingerprint,
+                timestamp,
+                timestamp,
+            ),
+        )
+        connection.executemany(
+            """
+            INSERT INTO release_bindings(release_id,binding_name,path,sha256)
+            VALUES(?,?,?,?)
+            """,
+            [
+                (release_id, item["binding_name"], item["path"], item["sha256"])
+                for item in bindings
+            ],
+        )
+        snapshot = release_snapshot(connection, release_id)
+        event = record_event(
+            connection,
+            event_type="release.created",
+            release_id=release_id,
+            payload={"snapshot": snapshot},
+            created_at=timestamp,
+        )
+    return {
+        "release_id": release_id,
+        "state": "draft",
+        "fingerprint": fingerprint,
+        "binding_count": len(bindings),
+        "event_id": event["event_id"],
+        "idempotent_replay": False,
+    }
+
+
+def command_release_diff(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    with connect(db_path(args)) as connection:
+        release = get_release(connection, release_id)
+        drift = release_drift(connection, release_id)
+    return {
+        "release_id": release_id,
+        "state": release["state"],
+        "drift": drift,
+        "passed": not drift,
+    }
+
+
+def update_release_state(
+    connection: sqlite3.Connection,
+    release_id: str,
+    *,
+    from_states: set[str],
+    to_state: str,
+    event_type: str,
+    extra_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    release = get_release(connection, release_id)
+    if release["state"] == to_state:
+        return {"idempotent_replay": True, "state": to_state}
+    if release["state"] not in from_states:
+        raise CliError(5, "release_state_transition_rejected", "Release狀態轉移不允許")
+    timestamp = now()
+    connection.execute(
+        "UPDATE releases SET state=?,updated_at=? WHERE release_id=?",
+        (to_state, timestamp, release_id),
+    )
+    payload = {"snapshot": release_snapshot(connection, release_id)}
+    if extra_payload:
+        payload.update(extra_payload)
+    event = record_event(
+        connection,
+        event_type=event_type,
+        release_id=release_id,
+        payload=payload,
+        created_at=timestamp,
+    )
+    return {"idempotent_replay": False, "state": to_state, "event_id": event["event_id"]}
+
+
+def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    with connect(db_path(args)) as connection, immediate(connection):
+        drift = release_drift(connection, release_id)
+        if drift:
+            raise CliError(4, "release_binding_drift", "Release Binding漂移，禁止凍結")
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"draft"},
+            to_state="frozen",
+            event_type="release.frozen",
+        )
+    return {"release_id": release_id, **result}
+
+
+def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    with connect(db_path(args)) as connection:
+        release = get_release(connection, release_id)
+        drift = release_drift(connection, release_id)
+        manifest = repository_path(release["manifest_path"], "Release Manifest")
+        manifest_match = digest(manifest) == release["manifest_sha256"]
+        fingerprint = digest_bytes(
+            canonical(
+                [
+                    {
+                        "binding_name": row["binding_name"],
+                        "path": row["path"],
+                        "sha256": row["sha256"],
+                    }
+                    for row in connection.execute(
+                        "SELECT * FROM release_bindings WHERE release_id=? ORDER BY binding_name",
+                        (release_id,),
+                    ).fetchall()
+                ]
+            ).encode("utf-8")
+        )
+        fingerprint_match = fingerprint == release["fingerprint"]
+    passed = not drift and manifest_match and fingerprint_match
+    if not passed:
+        raise CliError(4, "release_verification_failed", "Release驗證失敗")
+    return {
+        "release_id": release_id,
+        "state": release["state"],
+        "passed": True,
+        "manifest_match": manifest_match,
+        "fingerprint_match": fingerprint_match,
+        "drift": [],
+    }
+
+
+def configuration_evidence(path_value: str) -> dict[str, str]:
+    path = repository_path(path_value, "Configuration Evidence")
+    document = load_document(path, "Configuration Evidence")
+    if not isinstance(document, dict):
+        raise CliError(4, "configuration_evidence_invalid", "設定證據格式無效")
+    passed = (
+        document.get("configuration_verified") is True
+        or document.get("paper_transition_verified") is True
+        or document.get("status") in {"passed", "verified"}
+    )
+    if not passed:
+        raise CliError(4, "configuration_evidence_invalid", "設定證據未通過")
+    return {"path": relative_repo_path(path), "sha256": digest(path)}
+
+
+def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    preflight_path = repository_path(args.preflight, "Operational Preflight")
+    preflight = load_document(preflight_path, "Operational Preflight")
+    if not isinstance(preflight, dict):
+        raise CliError(4, "preflight_invalid", "Operational Preflight格式無效")
+    if isinstance(preflight.get("release"), dict):
+        release_identity = preflight["release"].get("release_id")
+    elif isinstance(preflight.get("manifest"), dict):
+        release_identity = preflight["manifest"].get("release_id")
+    else:
+        release_identity = preflight.get("release_id")
+    release_decision = preflight.get("release_decision")
+    decision = (
+        release_decision.get("decision")
+        if isinstance(release_decision, dict)
+        and release_decision.get("decision") is not None
+        else preflight.get("decision")
+    )
+    report_result_valid = (
+        preflight.get("operational_preflight_result_schema_version") == 1
+        and preflight.get("target") == "offline_release"
+        and preflight.get("offline_verified") is True
+    )
+    if (
+        release_identity != release_id
+        or decision != "offline_release_ready"
+        or (
+            "operational_preflight_result_schema_version" in preflight
+            and not report_result_valid
+        )
+    ):
+        raise CliError(5, "preflight_not_ready", "Release尚未通過離線Preflight")
+    evidences = [configuration_evidence(value) for value in args.configuration_evidence]
+    with connect(db_path(args)) as connection, immediate(connection):
+        if release_drift(connection, release_id):
+            raise CliError(4, "release_binding_drift", "Release Binding漂移")
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"frozen"},
+            to_state="canary",
+            event_type="release.canary_activated",
+            extra_payload={
+                "preflight": {
+                    "path": relative_repo_path(preflight_path),
+                    "sha256": digest(preflight_path),
+                },
+                "configuration_evidence": evidences,
+            },
+        )
+    return {"release_id": release_id, **result, "live_effect": "none"}
+
+
+def command_release_retire(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    with connect(db_path(args)) as connection, immediate(connection):
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"draft", "frozen", "canary", "operational_ready"},
+            to_state="retired",
+            event_type="release.retired",
+        )
+    return {"release_id": release_id, **result}
+
+
+def command_cycle_open(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    trading_date = parse_date(args.trading_date)
+    cycle_id = f"{release_id}:{trading_date.isoformat()}"
+    runtime_mode = "rehearsal" if args.rehearsal else "canary"
+    timestamp = parse_time(args.at).isoformat()
+    with connect(db_path(args)) as connection, immediate(connection):
+        release = get_release(connection, release_id)
+        allowed = {"frozen", "canary", "operational_ready"} if args.rehearsal else {
+            "canary",
+            "operational_ready",
+        }
+        if release["state"] not in allowed:
+            raise CliError(5, "release_not_cycle_eligible", "Release狀態不可開啟此Cycle")
+        if release_drift(connection, release_id):
+            raise CliError(4, "release_binding_drift", "Release Binding漂移")
+        existing = connection.execute(
+            "SELECT * FROM cycles WHERE cycle_id=?", (cycle_id,)
+        ).fetchone()
+        if existing:
+            if existing["runtime_mode"] == runtime_mode:
+                return {
+                    "cycle_id": cycle_id,
+                    "release_id": release_id,
+                    "state": existing["state"],
+                    "runtime_mode": runtime_mode,
+                    "idempotent_replay": True,
+                }
+            raise CliError(5, "cycle_conflict", "相同Cycle已有不同Runtime Mode")
+        connection.execute(
+            """
+            INSERT INTO cycles(
+                cycle_id,release_id,trading_date,state,runtime_mode,
+                required_sessions_json,canary_eligible,created_at,updated_at
+            ) VALUES(?,?,?,'running',?,?,0,?,?)
+            """,
+            (
+                cycle_id,
+                release_id,
+                trading_date.isoformat(),
+                runtime_mode,
+                canonical(REQUIRED_SESSIONS),
+                timestamp,
+                timestamp,
+            ),
+        )
+        snapshot = row_dict(get_cycle(connection, cycle_id))
+        event = record_event(
+            connection,
+            event_type="cycle.opened",
+            release_id=release_id,
+            cycle_id=cycle_id,
+            payload={"snapshot": {"cycle": snapshot}},
+            created_at=timestamp,
+        )
+    return {
+        "cycle_id": cycle_id,
+        "release_id": release_id,
+        "state": "running",
+        "runtime_mode": runtime_mode,
+        "required_sessions": REQUIRED_SESSIONS,
+        "event_id": event["event_id"],
+        "idempotent_replay": False,
+    }
+
+
+def command_cycle_status(args: argparse.Namespace) -> dict[str, Any]:
+    cycle_id = args.cycle_id
+    with connect(db_path(args)) as connection:
+        cycle = get_cycle(connection, cycle_id)
+        schedules = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM schedule_runs WHERE cycle_id=? ORDER BY schedule_id,attempt",
+                (cycle_id,),
+            ).fetchall()
+        ]
+        dependencies = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM dependency_observations WHERE cycle_id=? ORDER BY schedule_id,dependency_id",
+                (cycle_id,),
+            ).fetchall()
+        ]
+        alerts = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM alerts WHERE cycle_id=? ORDER BY created_at", (cycle_id,)
+            ).fetchall()
+        ]
+    return {
+        "cycle": dict(cycle),
+        "schedules": schedules,
+        "dependencies": dependencies,
+        "alerts": alerts,
+    }
+
+
+def load_contract(path_value: str) -> tuple[Path, dict[str, Any], dict[str, dict[str, Any]]]:
+    path = repository_path(path_value, "Automation Contract")
+    contract = load_document(path, "Automation Contract")
+    if not isinstance(contract, dict) or not isinstance(contract.get("schedules"), list):
+        raise CliError(4, "automation_contract_invalid", "Automation Contract格式無效")
+    schedule_map: dict[str, dict[str, Any]] = {}
+    for item in contract["schedules"]:
+        if not isinstance(item, dict) or not isinstance(item.get("schedule_id"), str):
+            raise CliError(4, "automation_contract_invalid", "Schedule定義無效")
+        schedule_map[item["schedule_id"]] = item
+    return path, contract, schedule_map
+
+
+def latest_schedule_run(
+    connection: sqlite3.Connection, cycle_id: str, schedule_id: str
+) -> sqlite3.Row | None:
+    return connection.execute(
+        """
+        SELECT * FROM schedule_runs
+        WHERE cycle_id=? AND schedule_id=?
+        ORDER BY attempt DESC LIMIT 1
+        """,
+        (cycle_id, schedule_id),
+    ).fetchone()
+
+
+def readiness_result(
+    connection: sqlite3.Connection,
+    cycle_id: str,
+    contract_path_value: str,
+    required: list[str],
+    *,
+    record: bool,
+) -> dict[str, Any]:
+    cycle = get_cycle(connection, cycle_id)
+    contract_path, contract, schedule_map = load_contract(contract_path_value)
+    if not required:
+        raise CliError(2, "required_schedules_missing", "至少需要一個required Schedule")
+    unknown = sorted(set(required) - set(schedule_map))
+    if unknown:
+        raise CliError(2, "schedule_unknown", f"未知Schedule：{','.join(unknown)}")
+    drift = release_drift(connection, cycle["release_id"])
+    checks: list[dict[str, Any]] = [
+        {"rule": "single_release_no_drift", "passed": not drift, "details": drift}
+    ]
+    sessions: set[str] = set()
+    cross_midnight = False
+    for schedule_id in required:
+        definition = schedule_map[schedule_id]
+        sessions.add(str(definition.get("session")))
+        if definition.get("cycle_day_offset") == 1:
+            cross_midnight = True
+        row = latest_schedule_run(connection, cycle_id, schedule_id)
+        checks.append(
+            {
+                "schedule_id": schedule_id,
+                "rule": "terminal_exists",
+                "passed": bool(row and row["state"] == "terminal"),
+            }
+        )
+        if not row:
+            continue
+        success = definition.get("readiness_success_outcomes") or []
+        states = definition.get("readiness_transaction_states") or {}
+        semantic = (
+            row["state"] == "terminal"
+            and row["late"] == 0
+            and row["release_id"] == cycle["release_id"]
+            and row["outcome"] in success
+            and row["transaction_state"] in (states.get(row["outcome"]) or [])
+        )
+        checks.extend(
+            [
+                {
+                    "schedule_id": schedule_id,
+                    "rule": "same_release",
+                    "passed": row["release_id"] == cycle["release_id"],
+                },
+                {
+                    "schedule_id": schedule_id,
+                    "rule": "not_late",
+                    "passed": row["late"] == 0,
+                },
+                {
+                    "schedule_id": schedule_id,
+                    "rule": "terminal_semantically_successful",
+                    "passed": semantic,
+                    "outcome": row["outcome"],
+                    "transaction_state": row["transaction_state"],
+                },
+            ]
+        )
+        for prerequisite in definition.get("new_risk_prerequisites") or []:
+            prerequisite_row = latest_schedule_run(connection, cycle_id, prerequisite)
+            prerequisite_def = schedule_map.get(prerequisite, {})
+            prerequisite_success = prerequisite_def.get("readiness_success_outcomes") or []
+            checks.append(
+                {
+                    "schedule_id": schedule_id,
+                    "rule": f"prerequisite:{prerequisite}",
+                    "passed": bool(
+                        prerequisite_row
+                        and prerequisite_row["state"] == "terminal"
+                        and prerequisite_row["outcome"] in prerequisite_success
+                    ),
+                }
+            )
+    required_sessions = json.loads(cycle["required_sessions_json"])
+    coverage = {
+        "day": "day" in sessions,
+        "night": "night" in sessions,
+        "cross_midnight": cross_midnight,
+    }
+    for session in required_sessions:
+        checks.append(
+            {
+                "rule": f"required_session:{session}",
+                "passed": bool(coverage.get(session)),
+            }
+        )
+    passed = all(item["passed"] for item in checks)
+    result = {
+        "cycle_id": cycle_id,
+        "release_id": cycle["release_id"],
+        "contract": {
+            "path": relative_repo_path(contract_path),
+            "sha256": digest(contract_path),
+            "version": contract.get("version"),
+        },
+        "required": required,
+        "coverage": coverage,
+        "checks": checks,
+        "decision": "operational_ready" if passed else "operational_not_ready",
+        "canary_eligible": bool(passed and cycle["runtime_mode"] == "canary"),
+        "live_effect": "none",
+    }
+    if record:
+        record_event(
+            connection,
+            event_type="cycle.readiness",
+            release_id=cycle["release_id"],
+            cycle_id=cycle_id,
+            payload={"result": result},
+        )
+    return result
+
+
+def command_cycle_readiness(args: argparse.Namespace) -> dict[str, Any]:
+    with connect(db_path(args)) as connection, immediate(connection):
+        result = readiness_result(
+            connection, args.cycle_id, args.contract, args.required, record=True
+        )
+    if result["decision"] != "operational_ready":
+        raise CliError(5, "cycle_not_ready", canonical(result))
+    return result
+
+
+def latest_readiness_passed(connection: sqlite3.Connection, cycle_id: str) -> bool:
+    rows = connection.execute(
+        """
+        SELECT payload_json FROM runtime_events
+        WHERE cycle_id=? AND event_type='cycle.readiness'
+        ORDER BY event_sequence DESC LIMIT 1
+        """,
+        (cycle_id,),
+    ).fetchone()
+    if not rows:
+        return False
+    payload = json.loads(rows["payload_json"])
+    return payload.get("result", {}).get("decision") == "operational_ready"
+
+
+def trading_dates_consecutive(values: list[str]) -> bool:
+    if len(values) < 3:
+        return False
+    calendar_path = ROOT / "rules" / "calendars" / "taifex-2026.json"
+    calendar = load_document(calendar_path, "TAIFEX交易日曆")
+    scheduled = set(calendar.get("scheduled_non_trading_dates", []))
+    extraordinary = {
+        item["date"]
+        for item in calendar.get("extraordinary_non_trading_dates", [])
+        if isinstance(item, dict) and isinstance(item.get("date"), str)
+    }
+    non_trading = scheduled | extraordinary
+
+    def next_trading(day: date) -> date:
+        candidate = day + timedelta(days=1)
+        while candidate.weekday() >= 5 or candidate.isoformat() in non_trading:
+            candidate += timedelta(days=1)
+        return candidate
+
+    parsed = [date.fromisoformat(value) for value in values[-3:]]
+    return next_trading(parsed[0]) == parsed[1] and next_trading(parsed[1]) == parsed[2]
+
+
+def maybe_promote_release(connection: sqlite3.Connection, release_id: str) -> bool:
+    release = get_release(connection, release_id)
+    if release["state"] != "canary":
+        return False
+    dates = [
+        row["trading_date"]
+        for row in connection.execute(
+            """
+            SELECT trading_date FROM cycles
+            WHERE release_id=? AND state='completed' AND canary_eligible=1
+            ORDER BY trading_date
+            """,
+            (release_id,),
+        ).fetchall()
+    ]
+    if len(dates) < 3 or not trading_dates_consecutive(dates[-3:]):
+        return False
+    timestamp = now()
+    connection.execute(
+        "UPDATE releases SET state='operational_ready',updated_at=? WHERE release_id=?",
+        (timestamp, release_id),
+    )
+    record_event(
+        connection,
+        event_type="release.operational_ready",
+        release_id=release_id,
+        payload={
+            "snapshot": release_snapshot(connection, release_id),
+            "qualifying_trading_dates": dates[-3:],
+            "live_effect": "none",
+        },
+        created_at=timestamp,
+    )
+    return True
+
+
+def command_cycle_finalize(args: argparse.Namespace) -> dict[str, Any]:
+    target = args.state
+    cycle_id = args.cycle_id
+    allowed = {
+        "running": {"transaction_safe", "failed_closed"},
+        "transaction_safe": {"governance_pending", "failed_closed"},
+        "governance_pending": {"completed", "failed_closed"},
+        "completed": set(),
+        "failed_closed": set(),
+    }
+    with connect(db_path(args)) as connection, immediate(connection):
+        cycle = get_cycle(connection, cycle_id)
+        if cycle["state"] == target:
+            return {
+                "cycle_id": cycle_id,
+                "state": target,
+                "idempotent_replay": True,
+                "release_promoted": False,
+            }
+        if target not in allowed.get(cycle["state"], set()):
+            raise CliError(5, "cycle_state_transition_rejected", "Cycle狀態轉移不允許")
+        if target == "completed" and not latest_readiness_passed(connection, cycle_id):
+            raise CliError(5, "cycle_readiness_missing", "Cycle缺少通過的Readiness")
+        timestamp = parse_time(args.at).isoformat()
+        canary_eligible = (
+            1
+            if target == "completed"
+            and cycle["runtime_mode"] == "canary"
+            and latest_readiness_passed(connection, cycle_id)
+            else 0
+        )
+        failure_reason = args.reason if target == "failed_closed" else None
+        connection.execute(
+            """
+            UPDATE cycles
+            SET state=?,canary_eligible=?,failure_reason=?,updated_at=?
+            WHERE cycle_id=?
+            """,
+            (target, canary_eligible, failure_reason, timestamp, cycle_id),
+        )
+        snapshot = row_dict(get_cycle(connection, cycle_id))
+        event = record_event(
+            connection,
+            event_type=f"cycle.{target}",
+            release_id=cycle["release_id"],
+            cycle_id=cycle_id,
+            payload={"snapshot": {"cycle": snapshot}},
+            created_at=timestamp,
+        )
+        promoted = maybe_promote_release(connection, cycle["release_id"])
+    return {
+        "cycle_id": cycle_id,
+        "state": target,
+        "canary_eligible": bool(canary_eligible),
+        "event_id": event["event_id"],
+        "release_promoted": promoted,
+        "idempotent_replay": False,
+    }
+
+
+def token_hash(token: str) -> str:
+    return digest_bytes(token.encode("utf-8"))
+
+
+def command_schedule_claim(args: argparse.Namespace) -> dict[str, Any]:
+    cycle_id = args.cycle_id
+    schedule_id = validate_identifier(args.schedule_id, "Schedule ID")
+    claimant = validate_identifier(args.claimant, "Claimant")
+    if args.attempt < 1 or args.lease_seconds < 15 or args.lease_seconds > 3600:
+        raise CliError(2, "claim_arguments_invalid", "Attempt或Lease範圍無效")
+    at = parse_time(args.at)
+    scheduled_at = parse_time(args.scheduled_at, "預定時間")
+    claim_token = uuid.uuid4().hex
+    lease_until = at + timedelta(seconds=args.lease_seconds)
+    with connect(db_path(args)) as connection, immediate(connection):
+        cycle = get_cycle(connection, cycle_id)
+        if cycle["state"] != "running":
+            raise CliError(5, "cycle_not_running", "Cycle不是running")
+        existing = connection.execute(
+            """
+            SELECT * FROM schedule_runs
+            WHERE release_id=? AND cycle_id=? AND schedule_id=? AND attempt=?
+            """,
+            (cycle["release_id"], cycle_id, schedule_id, args.attempt),
+        ).fetchone()
+        if existing:
+            raise CliError(5, "schedule_claim_conflict", "Schedule Attempt已被Claim")
+        if args.attempt > 1:
+            previous = connection.execute(
+                """
+                SELECT * FROM schedule_runs
+                WHERE cycle_id=? AND schedule_id=? AND attempt=?
+                """,
+                (cycle_id, schedule_id, args.attempt - 1),
+            ).fetchone()
+            if not previous or previous["state"] != "expired":
+                raise CliError(5, "retry_not_authorized", "上一Attempt尚未過期")
+        schedule_run_id = (
+            "ops-schedule-"
+            + digest_bytes(
+                f"{cycle['release_id']}|{cycle_id}|{schedule_id}|{args.attempt}".encode()
+            )[:20]
+        )
+        timestamp = at.isoformat()
+        connection.execute(
+            """
+            INSERT INTO schedule_runs(
+                schedule_run_id,release_id,cycle_id,schedule_id,attempt,scheduled_at,
+                state,claimant,claim_token_hash,claimed_at,lease_until,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,'claimed',?,?,?,?,?,?)
+            """,
+            (
+                schedule_run_id,
+                cycle["release_id"],
+                cycle_id,
+                schedule_id,
+                args.attempt,
+                scheduled_at.isoformat(),
+                claimant,
+                token_hash(claim_token),
+                timestamp,
+                lease_until.isoformat(),
+                timestamp,
+                timestamp,
+            ),
+        )
+        snapshot = schedule_snapshot(connection, cycle_id, schedule_id, args.attempt)
+        event = record_event(
+            connection,
+            event_type="schedule.claimed",
+            release_id=cycle["release_id"],
+            cycle_id=cycle_id,
+            schedule_id=schedule_id,
+            payload={"snapshot": {"schedule": snapshot}},
+            created_at=timestamp,
+        )
+    return {
+        "schedule_run_id": schedule_run_id,
+        "release_id": cycle["release_id"],
+        "cycle_id": cycle_id,
+        "schedule_id": schedule_id,
+        "attempt": args.attempt,
+        "state": "claimed",
+        "claim_token": claim_token,
+        "lease_until": lease_until.isoformat(),
+        "event_id": event["event_id"],
+    }
+
+
+def authenticated_schedule(
+    connection: sqlite3.Connection,
+    cycle_id: str,
+    schedule_id: str,
+    attempt: int,
+    claim_token: str,
+) -> sqlite3.Row:
+    row = connection.execute(
+        """
+        SELECT * FROM schedule_runs
+        WHERE cycle_id=? AND schedule_id=? AND attempt=?
+        """,
+        (cycle_id, schedule_id, attempt),
+    ).fetchone()
+    if not row:
+        raise CliError(2, "schedule_run_not_found", "找不到Schedule Run")
+    if row["claim_token_hash"] != token_hash(claim_token):
+        raise CliError(5, "claim_token_invalid", "Claim Token不符")
+    return row
+
+
+def command_schedule_heartbeat(args: argparse.Namespace) -> dict[str, Any]:
+    at = parse_time(args.at)
+    if args.lease_seconds < 15 or args.lease_seconds > 3600:
+        raise CliError(2, "lease_invalid", "Lease範圍無效")
+    expired_data: dict[str, Any] | None = None
+    with connect(db_path(args)) as connection, immediate(connection):
+        row = authenticated_schedule(
+            connection,
+            args.cycle_id,
+            args.schedule_id,
+            args.attempt,
+            args.claim_token,
+        )
+        if row["state"] not in {"claimed", "running"}:
+            raise CliError(5, "schedule_not_active", "Schedule不接受Heartbeat")
+        if at < parse_time(row["claimed_at"]):
+            raise CliError(2, "heartbeat_time_invalid", "Heartbeat不得早於Claim")
+        if parse_time(row["lease_until"]) < at:
+            connection.execute(
+                "UPDATE schedule_runs SET state='expired',updated_at=? WHERE schedule_run_id=?",
+                (at.isoformat(), row["schedule_run_id"]),
+            )
+            snapshot = schedule_snapshot(
+                connection, args.cycle_id, args.schedule_id, args.attempt
+            )
+            record_event(
+                connection,
+                event_type="schedule.expired",
+                release_id=row["release_id"],
+                cycle_id=args.cycle_id,
+                schedule_id=args.schedule_id,
+                payload={"snapshot": {"schedule": snapshot}},
+                created_at=at.isoformat(),
+            )
+            expired_data = {
+                "cycle_id": args.cycle_id,
+                "schedule_id": args.schedule_id,
+                "attempt": args.attempt,
+                "state": "expired",
+            }
+        else:
+            lease_until = at + timedelta(seconds=args.lease_seconds)
+            connection.execute(
+                """
+                UPDATE schedule_runs
+                SET state='running',last_heartbeat_at=?,lease_until=?,updated_at=?
+                WHERE schedule_run_id=?
+                """,
+                (
+                    at.isoformat(),
+                    lease_until.isoformat(),
+                    at.isoformat(),
+                    row["schedule_run_id"],
+                ),
+            )
+            snapshot = schedule_snapshot(
+                connection, args.cycle_id, args.schedule_id, args.attempt
+            )
+            event = record_event(
+                connection,
+                event_type="schedule.heartbeat",
+                release_id=row["release_id"],
+                cycle_id=args.cycle_id,
+                schedule_id=args.schedule_id,
+                payload={"snapshot": {"schedule": snapshot}},
+                created_at=at.isoformat(),
+            )
+    if expired_data is not None:
+        raise CliError(5, "lease_expired", canonical(expired_data))
+    return {
+        "cycle_id": args.cycle_id,
+        "schedule_id": args.schedule_id,
+        "attempt": args.attempt,
+        "state": "running",
+        "lease_until": lease_until.isoformat(),
+        "event_id": event["event_id"],
+    }
+
+
+def command_schedule_terminal(args: argparse.Namespace) -> dict[str, Any]:
+    at = parse_time(args.at)
+    artifact_path = None
+    artifact_hash = None
+    if args.artifact:
+        artifact = repository_path(args.artifact, "Run Artifact")
+        artifact_path = relative_repo_path(artifact)
+        artifact_hash = digest(artifact)
+    with connect(db_path(args)) as connection, immediate(connection):
+        row = authenticated_schedule(
+            connection,
+            args.cycle_id,
+            args.schedule_id,
+            args.attempt,
+            args.claim_token,
+        )
+        if row["state"] == "terminal":
+            same = (
+                row["outcome"] == args.outcome
+                and row["transaction_state"] == args.transaction_state
+                and row["governance_state"] == args.governance_state
+                and row["artifact_sha256"] == artifact_hash
+            )
+            if same:
+                return {
+                    "cycle_id": args.cycle_id,
+                    "schedule_id": args.schedule_id,
+                    "attempt": args.attempt,
+                    "state": "terminal",
+                    "idempotent_replay": True,
+                }
+            raise CliError(5, "terminal_conflict", "Terminal已存在且內容不同")
+        if row["state"] not in {"claimed", "running"}:
+            raise CliError(5, "schedule_not_active", "Schedule無法寫入Terminal")
+        if at < parse_time(row["claimed_at"]):
+            raise CliError(2, "terminal_time_invalid", "Terminal不得早於Claim")
+        late = int(parse_time(row["lease_until"]) < at)
+        connection.execute(
+            """
+            UPDATE schedule_runs
+            SET state='terminal',terminal_at=?,late=?,outcome=?,transaction_state=?,
+                governance_state=?,artifact_path=?,artifact_sha256=?,updated_at=?
+            WHERE schedule_run_id=?
+            """,
+            (
+                at.isoformat(),
+                late,
+                args.outcome,
+                args.transaction_state,
+                args.governance_state,
+                artifact_path,
+                artifact_hash,
+                at.isoformat(),
+                row["schedule_run_id"],
+            ),
+        )
+        snapshot = schedule_snapshot(
+            connection, args.cycle_id, args.schedule_id, args.attempt
+        )
+        event = record_event(
+            connection,
+            event_type="schedule.terminal",
+            release_id=row["release_id"],
+            cycle_id=args.cycle_id,
+            schedule_id=args.schedule_id,
+            payload={"snapshot": {"schedule": snapshot}},
+            created_at=at.isoformat(),
+        )
+    data = {
+        "cycle_id": args.cycle_id,
+        "schedule_id": args.schedule_id,
+        "attempt": args.attempt,
+        "state": "terminal",
+        "late": bool(late),
+        "event_id": event["event_id"],
+        "idempotent_replay": False,
+    }
+    if late:
+        raise CliError(5, "terminal_after_lease", canonical(data))
+    return data
+
+
+def create_alert(
+    connection: sqlite3.Connection,
+    *,
+    release_id: str,
+    cycle_id: str,
+    schedule_id: str | None,
+    severity: str,
+    code: str,
+    payload: dict[str, Any],
+    created_at: str,
+) -> tuple[dict[str, Any], bool]:
+    existing = connection.execute(
+        """
+        SELECT * FROM alerts
+        WHERE release_id=? AND cycle_id=? AND schedule_id IS ? AND code=?
+        """,
+        (release_id, cycle_id, schedule_id, code),
+    ).fetchone()
+    if existing:
+        return dict(existing), False
+    identity = digest_bytes(
+        f"{release_id}|{cycle_id}|{schedule_id}|{code}".encode("utf-8")
+    )[:20]
+    alert_id = f"ops-alert-{identity}"
+    connection.execute(
+        """
+        INSERT INTO alerts(
+            alert_id,release_id,cycle_id,schedule_id,severity,code,status,payload_json,created_at
+        ) VALUES(?,?,?,?,?,?,'open',?,?)
+        """,
+        (
+            alert_id,
+            release_id,
+            cycle_id,
+            schedule_id,
+            severity,
+            code,
+            canonical(payload),
+            created_at,
+        ),
+    )
+    snapshot = dict(
+        connection.execute("SELECT * FROM alerts WHERE alert_id=?", (alert_id,)).fetchone()
+    )
+    record_event(
+        connection,
+        event_type="alert.created",
+        release_id=release_id,
+        cycle_id=cycle_id,
+        schedule_id=schedule_id,
+        payload={"snapshot": {"alert": snapshot}},
+        created_at=created_at,
+    )
+    return snapshot, True
+
+
+def scheduled_datetime(trading_date: str, definition: dict[str, Any]) -> datetime | None:
+    scheduled = definition.get("scheduled_time")
+    if not isinstance(scheduled, str):
+        return None
+    try:
+        hour, minute = [int(part) for part in scheduled.split(":", 1)]
+    except (ValueError, TypeError) as exc:
+        raise CliError(4, "automation_contract_invalid", "scheduled_time格式無效") from exc
+    day = date.fromisoformat(trading_date) + timedelta(
+        days=int(definition.get("cycle_day_offset") or 0)
+    )
+    return datetime.combine(day, time(hour, minute), tzinfo=TAIPEI)
+
+
+def command_schedule_watchdog(args: argparse.Namespace) -> dict[str, Any]:
+    at = parse_time(args.at)
+    _, _, schedule_map = load_contract(args.contract)
+    observations: list[dict[str, Any]] = []
+    new_alerts: list[str] = []
+    with connect(db_path(args)) as connection, immediate(connection):
+        query = "SELECT * FROM cycles WHERE state IN ('running','transaction_safe','governance_pending')"
+        params: list[Any] = []
+        if args.cycle_id:
+            query += " AND cycle_id=?"
+            params.append(args.cycle_id)
+        if args.release_id:
+            query += " AND release_id=?"
+            params.append(args.release_id)
+        cycles = connection.execute(query, params).fetchall()
+        for cycle in cycles:
+            for schedule_id, definition in schedule_map.items():
+                expected = scheduled_datetime(cycle["trading_date"], definition)
+                if expected is None or at < expected:
+                    continue
+                latest = latest_schedule_run(connection, cycle["cycle_id"], schedule_id)
+                start_deadline = expected + timedelta(
+                    seconds=int(definition.get("start_deadline_seconds") or 0)
+                )
+                terminal_deadline = expected + timedelta(
+                    seconds=int(definition.get("terminal_deadline_seconds") or 0)
+                )
+                if latest is None and at > start_deadline:
+                    code = "missing_start"
+                    _, created = create_alert(
+                        connection,
+                        release_id=cycle["release_id"],
+                        cycle_id=cycle["cycle_id"],
+                        schedule_id=schedule_id,
+                        severity="critical",
+                        code=code,
+                        payload={
+                            "expected_at": expected.isoformat(),
+                            "observed_at": at.isoformat(),
+                            "action": "stop_new_risk_and_alert",
+                        },
+                        created_at=at.isoformat(),
+                    )
+                    observations.append(
+                        {"cycle_id": cycle["cycle_id"], "schedule_id": schedule_id, "code": code}
+                    )
+                    if created:
+                        new_alerts.append(f"{cycle['cycle_id']}:{schedule_id}:{code}")
+                    continue
+                if latest and latest["state"] in {"claimed", "running"}:
+                    if parse_time(latest["lease_until"]) < at:
+                        connection.execute(
+                            """
+                            UPDATE schedule_runs SET state='expired',updated_at=?
+                            WHERE schedule_run_id=?
+                            """,
+                            (at.isoformat(), latest["schedule_run_id"]),
+                        )
+                        snapshot = schedule_snapshot(
+                            connection,
+                            cycle["cycle_id"],
+                            schedule_id,
+                            latest["attempt"],
+                        )
+                        record_event(
+                            connection,
+                            event_type="schedule.expired",
+                            release_id=cycle["release_id"],
+                            cycle_id=cycle["cycle_id"],
+                            schedule_id=schedule_id,
+                            payload={"snapshot": {"schedule": snapshot}},
+                            created_at=at.isoformat(),
+                        )
+                        code = "lease_expired"
+                        _, created = create_alert(
+                            connection,
+                            release_id=cycle["release_id"],
+                            cycle_id=cycle["cycle_id"],
+                            schedule_id=schedule_id,
+                            severity="critical",
+                            code=code,
+                            payload={
+                                "lease_until": latest["lease_until"],
+                                "observed_at": at.isoformat(),
+                                "action": "stop_new_risk_and_alert",
+                            },
+                            created_at=at.isoformat(),
+                        )
+                        observations.append(
+                            {
+                                "cycle_id": cycle["cycle_id"],
+                                "schedule_id": schedule_id,
+                                "code": code,
+                            }
+                        )
+                        if created:
+                            new_alerts.append(f"{cycle['cycle_id']}:{schedule_id}:{code}")
+                if latest and latest["state"] != "terminal" and at > terminal_deadline:
+                    code = "missing_terminal"
+                    _, created = create_alert(
+                        connection,
+                        release_id=cycle["release_id"],
+                        cycle_id=cycle["cycle_id"],
+                        schedule_id=schedule_id,
+                        severity="critical",
+                        code=code,
+                        payload={
+                            "terminal_deadline": terminal_deadline.isoformat(),
+                            "observed_at": at.isoformat(),
+                            "action": "stop_new_risk_and_alert",
+                        },
+                        created_at=at.isoformat(),
+                    )
+                    observations.append(
+                        {"cycle_id": cycle["cycle_id"], "schedule_id": schedule_id, "code": code}
+                    )
+                    if created:
+                        new_alerts.append(f"{cycle['cycle_id']}:{schedule_id}:{code}")
+    return {
+        "observed_at": at.isoformat(),
+        "cycles_scanned": len(cycles),
+        "observations": observations,
+        "new_alerts": new_alerts,
+        "investment_agent_started": False,
+        "risk_access": False,
+        "broker_access": False,
+        "secret_access": False,
+        "new_risk": False,
+    }
+
+
+def command_dependency_observe(args: argparse.Namespace) -> dict[str, Any]:
+    at = parse_time(args.at)
+    evidence_path = None
+    evidence_hash = None
+    if args.evidence:
+        evidence = repository_path(args.evidence, "Dependency Evidence")
+        evidence_path = relative_repo_path(evidence)
+        evidence_hash = digest(evidence)
+    with connect(db_path(args)) as connection, immediate(connection):
+        cycle = get_cycle(connection, args.cycle_id)
+        existing = connection.execute(
+            """
+            SELECT * FROM dependency_observations
+            WHERE cycle_id=? AND schedule_id=? AND dependency_id=?
+            """,
+            (args.cycle_id, args.schedule_id, args.dependency_id),
+        ).fetchone()
+        if existing:
+            same = (
+                existing["status"] == args.status
+                and existing["evidence_sha256"] == evidence_hash
+            )
+            if same:
+                return {**dict(existing), "idempotent_replay": True}
+            raise CliError(5, "dependency_observation_conflict", "Dependency觀測不可覆寫")
+        identity = digest_bytes(
+            f"{args.cycle_id}|{args.schedule_id}|{args.dependency_id}".encode()
+        )[:20]
+        observation_id = f"ops-dependency-{identity}"
+        connection.execute(
+            """
+            INSERT INTO dependency_observations(
+                observation_id,release_id,cycle_id,schedule_id,dependency_id,status,
+                evidence_path,evidence_sha256,observed_at
+            ) VALUES(?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                observation_id,
+                cycle["release_id"],
+                args.cycle_id,
+                args.schedule_id,
+                args.dependency_id,
+                args.status,
+                evidence_path,
+                evidence_hash,
+                at.isoformat(),
+            ),
+        )
+        snapshot = dict(
+            connection.execute(
+                "SELECT * FROM dependency_observations WHERE observation_id=?",
+                (observation_id,),
+            ).fetchone()
+        )
+        event = record_event(
+            connection,
+            event_type="dependency.observed",
+            release_id=cycle["release_id"],
+            cycle_id=args.cycle_id,
+            schedule_id=args.schedule_id,
+            payload={"snapshot": {"dependency": snapshot}},
+            created_at=at.isoformat(),
+        )
+    return {**snapshot, "event_id": event["event_id"], "idempotent_replay": False}
+
+
+def command_dependency_status(args: argparse.Namespace) -> dict[str, Any]:
+    with connect(db_path(args)) as connection:
+        get_cycle(connection, args.cycle_id)
+        query = "SELECT * FROM dependency_observations WHERE cycle_id=?"
+        params: list[Any] = [args.cycle_id]
+        if args.schedule_id:
+            query += " AND schedule_id=?"
+            params.append(args.schedule_id)
+        query += " ORDER BY schedule_id,dependency_id"
+        rows = [dict(row) for row in connection.execute(query, params).fetchall()]
+    return {
+        "cycle_id": args.cycle_id,
+        "schedule_id": args.schedule_id,
+        "observations": rows,
+        "all_passed": bool(rows) and all(row["status"] == "passed" for row in rows),
+    }
+
+
+def command_evidence_export(args: argparse.Namespace) -> dict[str, Any]:
+    output_root = Path(args.output_root).resolve() if args.output_root else DEFAULT_EVIDENCE_ROOT
+    exported: list[dict[str, str]] = []
+    with connect(db_path(args)) as connection:
+        rows = connection.execute(
+            "SELECT * FROM artifact_outbox WHERE status='pending' ORDER BY created_at,outbox_id"
+        ).fetchall()
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            created = parse_time(row["created_at"])
+            target = (
+                output_root
+                / created.date().isoformat()
+                / f"{payload['event_sequence']:08d}-{payload['event_id']}.json"
+            )
+            path, checksum, _ = write_json_immutable(target, payload)
+            with immediate(connection):
+                connection.execute(
+                    """
+                    UPDATE artifact_outbox
+                    SET status='exported',artifact_path=?,artifact_sha256=?,exported_at=?
+                    WHERE outbox_id=?
+                    """,
+                    (str(path), checksum, now(), row["outbox_id"]),
+                )
+            exported.append({"path": str(path), "sha256": checksum})
+    return {
+        "output_root": str(output_root),
+        "exported_count": len(exported),
+        "artifacts": exported,
+    }
+
+
+def evidence_events(root: Path) -> list[tuple[dict[str, Any], Path, str]]:
+    events: list[tuple[dict[str, Any], Path, str]] = []
+    for path in sorted(root.rglob("*.json")):
+        document = load_document(path, "Runtime Event Evidence")
+        if not isinstance(document, dict) or document.get("runtime_event_schema_version") != 1:
+            raise CliError(4, "runtime_event_evidence_invalid", f"Event Evidence無效：{path}")
+        events.append((document, path, digest(path)))
+    events.sort(key=lambda item: int(item[0]["event_sequence"]))
+    return events
+
+
+def verify_evidence_events(root: Path) -> dict[str, Any]:
+    events = evidence_events(root)
+    previous: str | None = None
+    expected_sequence = 1
+    for event, path, _ in events:
+        if event["event_sequence"] != expected_sequence:
+            raise CliError(4, "runtime_event_sequence_gap", f"Event序號不連續：{path}")
+        payload_json = canonical(event["payload"])
+        expected_hash = event_hash_for(
+            event["event_id"],
+            event["event_type"],
+            event.get("release_id"),
+            event.get("cycle_id"),
+            event.get("schedule_id"),
+            payload_json,
+            event.get("previous_event_hash"),
+            event["created_at"],
+        )
+        if event.get("previous_event_hash") != previous or event.get("event_hash") != expected_hash:
+            raise CliError(4, "runtime_event_chain_invalid", f"Event Chain失敗：{path}")
+        previous = event["event_hash"]
+        expected_sequence += 1
+    return {
+        "passed": True,
+        "event_count": len(events),
+        "last_event_hash": previous,
+        "events": events,
+    }
+
+
+def command_evidence_verify(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path(args.evidence_root).resolve()
+    if not root.is_dir():
+        raise CliError(2, "evidence_root_not_found", "Evidence Root不存在")
+    result = verify_evidence_events(root)
+    return {
+        "evidence_root": str(root),
+        "passed": True,
+        "event_count": result["event_count"],
+        "last_event_hash": result["last_event_hash"],
+    }
+
+
+def upsert_snapshot(connection: sqlite3.Connection, snapshot: dict[str, Any]) -> None:
+    release = snapshot.get("release")
+    if isinstance(release, dict):
+        connection.execute(
+            """
+            INSERT INTO releases(
+                release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at
+            ) VALUES(:release_id,:version,:state,:manifest_path,:manifest_sha256,:fingerprint,:created_at,:updated_at)
+            ON CONFLICT(release_id) DO UPDATE SET
+                state=excluded.state,updated_at=excluded.updated_at
+            """,
+            release,
+        )
+    for binding in snapshot.get("bindings") or []:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO release_bindings(release_id,binding_name,path,sha256)
+            VALUES(:release_id,:binding_name,:path,:sha256)
+            """,
+            binding,
+        )
+    cycle = snapshot.get("cycle")
+    if isinstance(cycle, dict):
+        connection.execute(
+            """
+            INSERT INTO cycles(
+                cycle_id,release_id,trading_date,state,runtime_mode,required_sessions_json,
+                canary_eligible,failure_reason,created_at,updated_at
+            ) VALUES(
+                :cycle_id,:release_id,:trading_date,:state,:runtime_mode,:required_sessions_json,
+                :canary_eligible,:failure_reason,:created_at,:updated_at
+            )
+            ON CONFLICT(cycle_id) DO UPDATE SET
+                state=excluded.state,canary_eligible=excluded.canary_eligible,
+                failure_reason=excluded.failure_reason,updated_at=excluded.updated_at
+            """,
+            cycle,
+        )
+    schedule = snapshot.get("schedule")
+    if isinstance(schedule, dict):
+        columns = ",".join(schedule)
+        placeholders = ",".join(f":{key}" for key in schedule)
+        updates = ",".join(
+            f"{key}=excluded.{key}"
+            for key in schedule
+            if key not in {"schedule_run_id", "release_id", "cycle_id", "schedule_id", "attempt"}
+        )
+        connection.execute(
+            f"""
+            INSERT INTO schedule_runs({columns}) VALUES({placeholders})
+            ON CONFLICT(schedule_run_id) DO UPDATE SET {updates}
+            """,
+            schedule,
+        )
+    dependency = snapshot.get("dependency")
+    if isinstance(dependency, dict):
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO dependency_observations(
+                observation_id,release_id,cycle_id,schedule_id,dependency_id,status,
+                evidence_path,evidence_sha256,observed_at
+            ) VALUES(
+                :observation_id,:release_id,:cycle_id,:schedule_id,:dependency_id,:status,
+                :evidence_path,:evidence_sha256,:observed_at
+            )
+            """,
+            dependency,
+        )
+    alert = snapshot.get("alert")
+    if isinstance(alert, dict):
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO alerts(
+                alert_id,release_id,cycle_id,schedule_id,severity,code,status,payload_json,created_at
+            ) VALUES(
+                :alert_id,:release_id,:cycle_id,:schedule_id,:severity,:code,:status,:payload_json,:created_at
+            )
+            """,
+            alert,
+        )
+
+
+def command_evidence_rebuild(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path(args.evidence_root).resolve()
+    target = Path(args.target_db).resolve()
+    if target.exists():
+        raise CliError(5, "target_database_exists", "重建目標資料庫已存在")
+    verified = verify_evidence_events(root)
+    with connect(target, require_exists=False) as connection:
+        apply_migrations(connection)
+        with immediate(connection):
+            for event, path, checksum in verified["events"]:
+                payload_json = canonical(event["payload"])
+                connection.execute(
+                    """
+                    INSERT INTO runtime_events(
+                        event_sequence,event_id,event_type,release_id,cycle_id,schedule_id,
+                        payload_json,previous_event_hash,event_hash,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        event["event_sequence"],
+                        event["event_id"],
+                        event["event_type"],
+                        event.get("release_id"),
+                        event.get("cycle_id"),
+                        event.get("schedule_id"),
+                        payload_json,
+                        event.get("previous_event_hash"),
+                        event["event_hash"],
+                        event["created_at"],
+                    ),
+                )
+                upsert_snapshot(connection, event.get("payload", {}).get("snapshot", {}))
+                connection.execute(
+                    """
+                    INSERT INTO artifact_outbox(
+                        outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,
+                        artifact_path,artifact_sha256,created_at,exported_at
+                    ) VALUES(?,?,?,?,?,'exported',?,?,?,?)
+                    """,
+                    (
+                        f"ops-outbox-{event['event_hash'][:20]}",
+                        f"runtime_event:{event['event_id']}",
+                        event["event_id"],
+                        "runtime_event",
+                        canonical(event),
+                        str(path),
+                        checksum,
+                        event["created_at"],
+                        now(),
+                    ),
+                )
+        chain = verify_event_chain(connection)
+    if not chain["passed"]:
+        raise CliError(4, "rebuild_verification_failed", "重建後Event Chain失敗")
+    return {
+        "target_database": str(target),
+        "event_count": verified["event_count"],
+        "passed": True,
+        "source_database_modified": False,
+    }
+
+
+def nested_value(document: dict[str, Any], dotted: str) -> Any:
+    value: Any = document
+    for part in dotted.split("."):
+        if not isinstance(value, dict) or part not in value:
+            raise CliError(4, "replay_reference_invalid", f"Replay引用不存在：{dotted}")
+        value = value[part]
+    return value
+
+
+def resolve_replay_arg(value: str, results: dict[str, dict[str, Any]]) -> str:
+    if not value.startswith("$step:"):
+        return value.replace("{repo}", str(ROOT))
+    _, step_id, dotted = value.split(":", 2)
+    if step_id not in results:
+        raise CliError(4, "replay_reference_invalid", f"Replay Step不存在：{step_id}")
+    resolved = nested_value(results[step_id], dotted)
+    if not isinstance(resolved, (str, int, float)):
+        raise CliError(4, "replay_reference_invalid", "Replay引用不是純量")
+    return str(resolved)
+
+
+def validate_prompt_bindings(bindings: Any) -> list[dict[str, str]]:
+    if not isinstance(bindings, list) or not bindings:
+        raise CliError(4, "prompt_bindings_missing", "Replay缺少Automation Prompt Binding")
+    verified: list[dict[str, str]] = []
+    for item in bindings:
+        if not isinstance(item, dict):
+            raise CliError(4, "prompt_binding_invalid", "Prompt Binding格式無效")
+        automation_id = item.get("automation_id")
+        expected_config = item.get("config_sha256")
+        required_fragment = item.get("required_prompt_fragment")
+        if (
+            not isinstance(automation_id, str)
+            or not isinstance(expected_config, str)
+            or not SHA256_RE.fullmatch(expected_config)
+            or not isinstance(required_fragment, str)
+        ):
+            raise CliError(4, "prompt_binding_invalid", "Prompt Binding欄位無效")
+        config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
+        if not config_path.is_file() or digest(config_path) != expected_config:
+            raise CliError(4, "automation_config_drift", f"Automation設定漂移：{automation_id}")
+        import tomllib
+
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        if required_fragment not in str(config.get("prompt", "")):
+            raise CliError(4, "automation_prompt_contract_missing", f"Prompt缺少ops契約：{automation_id}")
+        verified.append(
+            {
+                "automation_id": automation_id,
+                "config_path": str(config_path),
+                "config_sha256": expected_config,
+            }
+        )
+    return verified
+
+
+def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
+    scenario_path = repository_path(args.scenario, "Replay Scenario")
+    scenario = load_document(scenario_path, "Replay Scenario")
+    if not isinstance(scenario, dict) or scenario.get("runtime_replay_scenario_schema_version") != 1:
+        raise CliError(4, "replay_scenario_invalid", "Replay Scenario版本無效")
+    scenario_id = validate_identifier(str(scenario.get("scenario_id")), "Scenario ID")
+    prompt_bindings = validate_prompt_bindings(scenario.get("automation_prompt_bindings"))
+    steps = scenario.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise CliError(4, "replay_steps_missing", "Replay Steps不得為空")
+    trace_steps: list[dict[str, Any]] = []
+    results: dict[str, dict[str, Any]] = {}
+    with tempfile.TemporaryDirectory(prefix=f"ai-quant-lab-{scenario_id}-") as temporary:
+        replay_db = Path(temporary) / "runtime.sqlite3"
+        for index, step in enumerate(steps, start=1):
+            if not isinstance(step, dict):
+                raise CliError(4, "replay_step_invalid", "Replay Step格式無效")
+            step_id = validate_identifier(str(step.get("id")), "Replay Step ID")
+            step_type = step.get("type", "ops")
+            argv = step.get("args")
+            expected_exit = step.get("expected_exit", 0)
+            if not isinstance(argv, list) or not all(isinstance(item, str) for item in argv):
+                raise CliError(4, "replay_step_invalid", f"Replay Step {step_id} args無效")
+            resolved = [resolve_replay_arg(item, results) for item in argv]
+            if step_type == "ops":
+                command = [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--db",
+                    str(replay_db),
+                    "--format",
+                    "json",
+                    *resolved,
+                ]
+            elif step_type == "unittest":
+                if (
+                    len(resolved) != 1
+                    or not re.fullmatch(r"tools\.[A-Za-z0-9_.]+", resolved[0])
+                    or ".." in resolved[0]
+                ):
+                    raise CliError(
+                        4,
+                        "replay_unittest_target_invalid",
+                        "Replay只允許一個tools命名空間內的精確unittest",
+                    )
+                command = [sys.executable, "-m", "unittest", resolved[0]]
+            else:
+                raise CliError(4, "replay_step_type_invalid", "Replay Step type無效")
+            completed = subprocess.run(
+                command,
+                cwd=ROOT,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                check=False,
+            )
+            stdout = completed.stdout.strip()
+            if step_type == "ops":
+                try:
+                    payload = json.loads(stdout) if stdout else {}
+                except json.JSONDecodeError as exc:
+                    raise CliError(
+                        4, "replay_output_invalid", f"Replay Step {step_id}輸出非JSON"
+                    ) from exc
+            else:
+                payload = {
+                    "status": "passed" if completed.returncode == 0 else "failed",
+                    "test": resolved[0],
+                    "stdout": stdout or None,
+                }
+            results[step_id] = payload
+            passed = completed.returncode == expected_exit
+            for assertion in step.get("assert") or []:
+                if not isinstance(assertion, dict):
+                    raise CliError(4, "replay_assertion_invalid", "Replay Assertion格式無效")
+                actual = nested_value(payload, assertion["path"])
+                if actual != assertion.get("equals"):
+                    passed = False
+            trace_steps.append(
+                {
+                    "sequence": index,
+                    "step_id": step_id,
+                    "type": step_type,
+                    "argv": resolved,
+                    "expected_exit": expected_exit,
+                    "actual_exit": completed.returncode,
+                    "passed": passed,
+                    "output": payload,
+                    "stderr": completed.stderr.strip() or None,
+                }
+            )
+            if not passed:
+                break
+    passed = len(trace_steps) == len(steps) and all(item["passed"] for item in trace_steps)
+    created_at = now()
+    execution_suffix = (
+        datetime.fromisoformat(created_at).strftime("%Y%m%dT%H%M%S%f%z")
+        + "-"
+        + uuid.uuid4().hex[:8]
+    )
+    trace = {
+        "runtime_replay_trace_schema_version": 1,
+        "trace_id": (
+            f"ops-replay-{scenario_id}-{digest(scenario_path)[:12]}-"
+            f"{execution_suffix}"
+        ),
+        "scenario_id": scenario_id,
+        "scenario": {
+            "path": relative_repo_path(scenario_path),
+            "sha256": digest(scenario_path),
+        },
+        "automation_prompt_bindings": prompt_bindings,
+        "virtual_time_only": True,
+        "production_broker_access": False,
+        "live_effect": "none",
+        "steps": trace_steps,
+        "decision": "passed" if passed else "failed",
+        "created_at": created_at,
+    }
+    if args.trace_output:
+        target = repository_path(args.trace_output, "Trace Output", must_exist=False)
+    else:
+        target = (
+            ROOT
+            / "workspace"
+            / "release-preflight"
+            / "traces"
+            / f"{trace['trace_id']}.json"
+        )
+    path, checksum, replayed = write_json_immutable(target, trace)
+    data = {
+        "scenario_id": scenario_id,
+        "decision": trace["decision"],
+        "trace": {"path": relative_repo_path(path), "sha256": checksum},
+        "idempotent_replay": replayed,
+    }
+    if not passed:
+        raise CliError(5, "replay_failed", canonical(data))
+    return data
+
+
+def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
+    manifest_path = repository_path(args.manifest, "Ops Preflight Manifest")
+    manifest = load_document(manifest_path, "Ops Preflight Manifest")
+    if not isinstance(manifest, dict) or manifest.get("ops_preflight_manifest_schema_version") != 1:
+        raise CliError(4, "ops_preflight_manifest_invalid", "Ops Preflight Manifest版本無效")
+    release_id = manifest.get("release_id")
+    scenarios = manifest.get("scenarios")
+    if not isinstance(release_id, str) or not isinstance(scenarios, list) or not scenarios:
+        raise CliError(4, "ops_preflight_manifest_invalid", "Ops Preflight欄位無效")
+    seen: set[str] = set()
+    used_trace_paths: set[Path] = set()
+    checks: list[dict[str, Any]] = []
+    for item in scenarios:
+        if not isinstance(item, dict):
+            raise CliError(4, "ops_preflight_scenario_invalid", "Scenario引用無效")
+        scenario_id = item.get("scenario_id")
+        trace_path = repository_path(str(item.get("trace_path")), "Scenario Trace")
+        expected = item.get("trace_sha256")
+        trace = load_document(trace_path, "Scenario Trace")
+        passed = (
+            isinstance(scenario_id, str)
+            and scenario_id not in seen
+            and trace_path not in used_trace_paths
+            and isinstance(expected, str)
+            and digest(trace_path) == expected
+            and isinstance(trace, dict)
+            and trace.get("runtime_replay_trace_schema_version") == 1
+            and trace.get("scenario_id") == scenario_id
+            and trace.get("decision") == "passed"
+        )
+        seen.add(str(scenario_id))
+        used_trace_paths.add(trace_path)
+        checks.append(
+            {
+                "scenario_id": scenario_id,
+                "trace_path": relative_repo_path(trace_path),
+                "passed": passed,
+            }
+        )
+    required = set(manifest.get("required_scenarios") or [])
+    complete = (
+        required == seen
+        and len(used_trace_paths) == len(checks)
+        and all(item["passed"] for item in checks)
+    )
+    result = {
+        "ops_preflight_result_schema_version": 1,
+        "result_id": f"ops-preflight-{release_id}-{digest(manifest_path)[:12]}",
+        "release_id": release_id,
+        "manifest": {
+            "path": relative_repo_path(manifest_path),
+            "sha256": digest(manifest_path),
+        },
+        "checks": checks,
+        "required_scenarios": sorted(required),
+        "decision": "offline_verified" if complete else "blocked",
+        "runtime_verified": False,
+        "investment_validated": False,
+        "live_effect": "none",
+        "created_at": now(),
+    }
+    target = (
+        ROOT
+        / "workspace"
+        / "release-preflight"
+        / "ops-results"
+        / f"{result['result_id']}.json"
+    )
+    path, checksum, replayed = write_json_immutable(target, result)
+    data = {
+        "release_id": release_id,
+        "decision": result["decision"],
+        "artifact": relative_repo_path(path),
+        "sha256": checksum,
+        "idempotent_replay": replayed,
+    }
+    if not complete:
+        raise CliError(5, "ops_preflight_blocked", canonical(data))
+    return data
+
+
+def add_common_time(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
+
+
+def build_parser() -> Parser:
+    parser = Parser(prog="ops")
+    parser.add_argument("--db")
+    parser.add_argument("--format", choices=["json", "text"], default="json")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    health = commands.add_parser("health")
+    health.set_defaults(handler=command_health)
+
+    db = commands.add_parser("db")
+    db_commands = db.add_subparsers(dest="db_command", required=True)
+    for name, handler in [
+        ("init", command_db_init),
+        ("status", command_db_status),
+        ("migrate", command_db_migrate),
+        ("verify", command_db_verify),
+    ]:
+        item = db_commands.add_parser(name)
+        item.set_defaults(handler=handler)
+
+    release = commands.add_parser("release")
+    release_commands = release.add_subparsers(dest="release_command", required=True)
+    create = release_commands.add_parser("create")
+    create.add_argument("--manifest", required=True)
+    create.set_defaults(handler=command_release_create)
+    diff = release_commands.add_parser("diff")
+    diff.add_argument("--release-id", required=True)
+    diff.set_defaults(handler=command_release_diff)
+    freeze = release_commands.add_parser("freeze")
+    freeze.add_argument("--release-id", required=True)
+    freeze.set_defaults(handler=command_release_freeze)
+    verify = release_commands.add_parser("verify")
+    verify.add_argument("--release-id", required=True)
+    verify.set_defaults(handler=command_release_verify)
+    activate = release_commands.add_parser("activate-canary")
+    activate.add_argument("--release-id", required=True)
+    activate.add_argument("--preflight", required=True)
+    activate.add_argument("--configuration-evidence", action="append", required=True)
+    activate.set_defaults(handler=command_release_activate_canary)
+    retire = release_commands.add_parser("retire")
+    retire.add_argument("--release-id", required=True)
+    retire.set_defaults(handler=command_release_retire)
+
+    cycle = commands.add_parser("cycle")
+    cycle_commands = cycle.add_subparsers(dest="cycle_command", required=True)
+    open_cycle = cycle_commands.add_parser("open")
+    open_cycle.add_argument("--release-id", required=True)
+    open_cycle.add_argument("--trading-date", required=True)
+    open_cycle.add_argument("--rehearsal", action="store_true")
+    add_common_time(open_cycle)
+    open_cycle.set_defaults(handler=command_cycle_open)
+    status = cycle_commands.add_parser("status")
+    status.add_argument("--cycle-id", required=True)
+    status.set_defaults(handler=command_cycle_status)
+    readiness = cycle_commands.add_parser("readiness")
+    readiness.add_argument("--cycle-id", required=True)
+    readiness.add_argument("--contract", required=True)
+    readiness.add_argument("--required", action="append", required=True)
+    readiness.set_defaults(handler=command_cycle_readiness)
+    finalize = cycle_commands.add_parser("finalize")
+    finalize.add_argument("--cycle-id", required=True)
+    finalize.add_argument(
+        "--state",
+        required=True,
+        choices=["transaction_safe", "governance_pending", "completed", "failed_closed"],
+    )
+    finalize.add_argument("--reason")
+    add_common_time(finalize)
+    finalize.set_defaults(handler=command_cycle_finalize)
+
+    schedule = commands.add_parser("schedule")
+    schedule_commands = schedule.add_subparsers(dest="schedule_command", required=True)
+    claim = schedule_commands.add_parser("claim")
+    claim.add_argument("--cycle-id", required=True)
+    claim.add_argument("--schedule-id", required=True)
+    claim.add_argument("--attempt", type=int, required=True)
+    claim.add_argument("--scheduled-at", required=True)
+    claim.add_argument("--claimant", required=True)
+    claim.add_argument("--lease-seconds", type=int, default=300)
+    add_common_time(claim)
+    claim.set_defaults(handler=command_schedule_claim)
+    heartbeat = schedule_commands.add_parser("heartbeat")
+    heartbeat.add_argument("--cycle-id", required=True)
+    heartbeat.add_argument("--schedule-id", required=True)
+    heartbeat.add_argument("--attempt", type=int, required=True)
+    heartbeat.add_argument("--claim-token", required=True)
+    heartbeat.add_argument("--lease-seconds", type=int, default=300)
+    add_common_time(heartbeat)
+    heartbeat.set_defaults(handler=command_schedule_heartbeat)
+    terminal = schedule_commands.add_parser("terminal")
+    terminal.add_argument("--cycle-id", required=True)
+    terminal.add_argument("--schedule-id", required=True)
+    terminal.add_argument("--attempt", type=int, required=True)
+    terminal.add_argument("--claim-token", required=True)
+    terminal.add_argument("--outcome", required=True)
+    terminal.add_argument("--transaction-state", required=True)
+    terminal.add_argument("--governance-state", required=True)
+    terminal.add_argument("--artifact")
+    add_common_time(terminal)
+    terminal.set_defaults(handler=command_schedule_terminal)
+    watchdog = schedule_commands.add_parser("watchdog")
+    watchdog.add_argument("--release-id")
+    watchdog.add_argument("--cycle-id")
+    watchdog.add_argument("--contract", required=True)
+    add_common_time(watchdog)
+    watchdog.set_defaults(handler=command_schedule_watchdog)
+
+    dependency = commands.add_parser("dependency")
+    dependency_commands = dependency.add_subparsers(dest="dependency_command", required=True)
+    observe = dependency_commands.add_parser("observe")
+    observe.add_argument("--cycle-id", required=True)
+    observe.add_argument("--schedule-id", required=True)
+    observe.add_argument("--dependency-id", required=True)
+    observe.add_argument("--status", choices=["passed", "failed", "unknown"], required=True)
+    observe.add_argument("--evidence")
+    add_common_time(observe)
+    observe.set_defaults(handler=command_dependency_observe)
+    dep_status = dependency_commands.add_parser("status")
+    dep_status.add_argument("--cycle-id", required=True)
+    dep_status.add_argument("--schedule-id")
+    dep_status.set_defaults(handler=command_dependency_status)
+
+    evidence = commands.add_parser("evidence")
+    evidence_commands = evidence.add_subparsers(dest="evidence_command", required=True)
+    export = evidence_commands.add_parser("export")
+    export.add_argument("--output-root")
+    export.set_defaults(handler=command_evidence_export)
+    evidence_verify = evidence_commands.add_parser("verify")
+    evidence_verify.add_argument("--evidence-root", required=True)
+    evidence_verify.set_defaults(handler=command_evidence_verify)
+    rebuild = evidence_commands.add_parser("rebuild")
+    rebuild.add_argument("--evidence-root", required=True)
+    rebuild.add_argument("--target-db", required=True)
+    rebuild.set_defaults(handler=command_evidence_rebuild)
+
+    preflight = commands.add_parser("preflight")
+    preflight_commands = preflight.add_subparsers(dest="preflight_command", required=True)
+    preflight_run = preflight_commands.add_parser("run")
+    preflight_run.add_argument("--manifest", required=True)
+    preflight_run.set_defaults(handler=command_preflight_run)
+
+    replay = commands.add_parser("replay")
+    replay_commands = replay.add_subparsers(dest="replay_command", required=True)
+    replay_cycle = replay_commands.add_parser("cycle")
+    replay_cycle.add_argument("--scenario", required=True)
+    replay_cycle.add_argument("--trace-output")
+    replay_cycle.set_defaults(handler=command_replay_cycle)
+    return parser
+
+
+def emit(args: argparse.Namespace, *, status: str, data: Any, error: Any, code: int) -> int:
+    payload = {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": " ".join(
+            str(value)
+            for value in [
+                getattr(args, "command", None),
+                getattr(args, f"{getattr(args, 'command', '')}_command", None),
+            ]
+            if value
+        ),
+        "run_id": uuid.uuid4().hex,
+        "timestamp": now(),
+        "status": status,
+        "data": data,
+        "evidence": [],
+        "warnings": [],
+        "error": error,
+    }
+    if getattr(args, "format", "json") == "text":
+        if status == "ok":
+            print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+        else:
+            print(error["message"], file=sys.stderr)
+    else:
+        print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+    parser = build_parser()
+    args: argparse.Namespace
+    try:
+        args = parser.parse_args(argv)
+        data = args.handler(args)
+        return emit(args, status="ok", data=data, error=None, code=0)
+    except CliError as exc:
+        if "args" not in locals():
+            args = argparse.Namespace(format="json", command="unknown")
+        data = None
+        try:
+            decoded = json.loads(exc.message)
+            if isinstance(decoded, dict):
+                data = decoded
+        except json.JSONDecodeError:
+            pass
+        return emit(
+            args,
+            status="error",
+            data=data,
+            error={"code": exc.error_code, "message": exc.message},
+            code=exc.code,
+        )
+    except (OSError, sqlite3.Error) as exc:
+        if "args" not in locals():
+            args = argparse.Namespace(format="json", command="unknown")
+        return emit(
+            args,
+            status="error",
+            data=None,
+            error={"code": "runtime_failure", "message": str(exc)},
+            code=6,
+        )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

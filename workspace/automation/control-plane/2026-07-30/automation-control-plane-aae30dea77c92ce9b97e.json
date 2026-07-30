@@ -1,0 +1,42 @@
+{
+  "automation_control_plane_observation_schema_version": 1,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "tmf_night_experimental_paper_pre_session",
+      "passed": true,
+      "rule": "registry_entry_present"
+    },
+    {
+      "actual": "2e93aa0211af3639dd07c3186f6bc7edbb6ecf1a4396cb7b12d8e7591076cbd9",
+      "limit": "b975fecc9f83e89f5e4816df80f99ad919e61dab2dc715f4243c8aa13c233fb8",
+      "passed": false,
+      "rule": "configuration_sha256_matches_registry"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "PAUSED",
+      "passed": true,
+      "rule": "configured_status_matches_registry"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "4f90e7fc736c125bbd93a8e5b9f5f5ec56dd47a0d4e470e4d0944765ff0eb986",
+    "model": "gpt-5.6-sol",
+    "prompt_sha256": "387e20052c66d1f6771f13f8a67761fb75500fc983d89243d0108b1e69c5c434",
+    "reasoning_effort": "high",
+    "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=14;BYMINUTE=15,18",
+    "sha256": "2e93aa0211af3639dd07c3186f6bc7edbb6ecf1a4396cb7b12d8e7591076cbd9",
+    "status": "PAUSED"
+  },
+  "configuration_verified": false,
+  "new_risk_permitted": false,
+  "observation_id": "automation-control-plane-aae30dea77c92ce9b97e",
+  "observed_at": "2026-07-30T23:02:38.597427+08:00",
+  "registry_key": "tmf_night_experimental_paper_pre_session",
+  "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
+  "runtime_status": "not_queried",
+  "runtime_verified": false,
+  "state_transition_required": null
+}

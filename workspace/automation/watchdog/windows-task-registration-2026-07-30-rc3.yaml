@@ -1,0 +1,61 @@
+windows_task_registration_evidence_schema_version: 1
+recorded_at: 2026-07-30T23:11:00+08:00
+task_name: AI Quant Lab Ops Watchdog
+status: registered_and_tested
+release:
+  release_id: tmf-paper-rc-20260730-3
+  state: canary
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260730-3.yaml
+    sha256: e8e957691794b10c359d328a14a207a62a665840e30d8b1ac0219b01bc2b6ab2
+  verify:
+    passed: true
+    manifest_match: true
+    fingerprint_match: true
+    drift: []
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-1.6.0.yaml
+  sha256: 947be1b92aaba78d43259a1e01c585537da0f4c234f5b7d2227308433aa967ae
+task_configuration:
+  path: workspace/automation/watchdog/windows-task-ai-quant-lab-ops-watchdog-1.2.0.yaml
+  sha256: 793b049b7d0be6c1836a1c9d1856c65b32e873021e55062be24aadab5f947517
+runtime:
+  executable: C:/Users/hauwei/AppData/Local/Programs/Python/Python313/python.exe
+  working_directory: C:/repos/AI Quant Lab
+  arguments: >-
+    -B "C:\repos\AI Quant Lab\tools\ops\bin\ops.py" schedule watchdog
+    --release-id tmf-paper-rc-20260730-3
+    --contract "C:\repos\AI Quant Lab\workspace\automation\contracts\tmf-experimental-paper-1.6.0.yaml"
+schedule:
+  start_boundary: 2026-07-30T23:11:16+08:00
+  interval: PT1M
+  duration: null
+  hidden: true
+  multiple_instances: IgnoreNew
+  execution_time_limit: PT1M
+test_execution:
+  last_run_time: 2026-07-30T23:10:10+08:00
+  last_task_result: 0
+  next_run_time_observed: 2026-07-30T23:11:11+08:00
+  direct_watchdog_check:
+    status: ok
+    cycles_scanned: 0
+    new_alerts: []
+    investment_agent_started: false
+    risk_access: false
+    broker_access: false
+    secret_access: false
+    new_risk: false
+database:
+  integrity_check: ok
+  foreign_keys: true
+  journal_mode: wal
+  event_chain_passed: true
+authority:
+  investment_decision: forbidden
+  market_access: forbidden
+  risk_access: forbidden
+  broker_access: forbidden
+  secret_access: forbidden
+  new_risk: forbidden
+  live_effect: none

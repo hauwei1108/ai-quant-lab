@@ -1,0 +1,4 @@
+interface:
+  display_name: "驗證 Runtime Cycle"
+  short_description: "驗證日盤、夜盤與跨午夜 Runtime Cycle 的完整營運證據"
+  default_prompt: "使用 $validate-runtime-cycle 驗證指定交易日的日盤、夜盤與跨午夜 Runtime 證據。"

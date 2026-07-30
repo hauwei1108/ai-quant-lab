@@ -1,0 +1,86 @@
+# Ops CLI
+
+Ops CLI 是AI Quant Lab唯一的SQLite營運協調介面。Agent不得直接下SQL。
+
+## 權限
+
+- 管理Release、Cycle、Schedule Claim／Lease／Heartbeat／Terminal、Dependency、
+  Runtime Event、Artifact Outbox及Alert。
+- 不選市場、策略、方向、資金或口數。
+- 不呼叫Market、Portfolio、Risk或Broker，不讀取任何秘密環境變數。
+- 不啟用Live、正式帳務、Simulation、CA或正式委託。
+
+## 共同選項
+
+```text
+ops [--db <path>] [--format json|text] <command>
+```
+
+未指定`--db`時使用`workspace/runtime/ai-quant-lab.sqlite3`。資料庫、WAL及SHM不得提交Git。
+
+## 命令
+
+```text
+ops health
+ops db init|status|migrate|verify
+
+ops release create --manifest <release.yaml>
+ops release diff --release-id <id>
+ops release freeze --release-id <id>
+ops release verify --release-id <id>
+ops release activate-canary --release-id <id> --preflight <result.json> --configuration-evidence <artifact>
+ops release retire --release-id <id>
+
+ops cycle open --release-id <id> --trading-date <YYYY-MM-DD> [--rehearsal]
+ops cycle status --cycle-id <id>
+ops cycle readiness --cycle-id <id> --contract <contract.yaml> --required <schedule-id> [...]
+ops cycle finalize --cycle-id <id> --state transaction_safe|governance_pending|completed|failed_closed
+
+ops schedule claim --cycle-id <id> --schedule-id <id> --attempt <n> --scheduled-at <ISO-8601> --claimant <id> [--lease-seconds <n>]
+ops schedule heartbeat --cycle-id <id> --schedule-id <id> --attempt <n> --claim-token <token> [--lease-seconds <n>]
+ops schedule terminal --cycle-id <id> --schedule-id <id> --attempt <n> --claim-token <token> --outcome <value> --transaction-state <value> --governance-state <value> [--artifact <path>]
+ops schedule watchdog --release-id <id> --cycle-id <id> --contract <contract.yaml>
+
+ops dependency observe --cycle-id <id> --schedule-id <id> --dependency-id <id> --status passed|failed|unknown [--evidence <path>]
+ops dependency status --cycle-id <id> [--schedule-id <id>]
+
+ops evidence export [--output-root <directory>]
+ops evidence verify --evidence-root <directory>
+ops evidence rebuild --evidence-root <directory> --target-db <path>
+
+ops preflight run --manifest <manifest.yaml>
+ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
+```
+
+每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
+驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時
+固定拒絕。
+
+需要虛擬時間的離線測試命令可傳`--at <ISO-8601含時區>`；正式Automation不得偽造目前時間。
+
+## Release Manifest
+
+```yaml
+operational_release_manifest_schema_version: 1
+release_id: tmf-paper-rc-1
+version: 1.0.0-rc1
+bindings:
+  - name: operating_scope
+    path: workspace/governance/operating-scope/example.yaml
+    sha256: <64位sha256>
+```
+
+Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Frozen Release不可原地修改。
+
+## JSON外殼與Exit Code
+
+沿用`tools/common/CLI_PROTOCOL.md`。常用Exit Code：
+
+- `0`：成功。
+- `2`：輸入、狀態轉移或Manifest無效。
+- `3`：資料庫或Migration不存在。
+- `4`：雜湊、Evidence、Event Chain或Schema驗證失敗。
+- `5`：營運Gate拒絕、Lease過期、重複Claim或Readiness失敗。
+- `6`：檔案系統或SQLite操作失敗。
+
+所有Mutation都必須在同一Transaction寫入Append-only Runtime Event與Artifact Outbox。

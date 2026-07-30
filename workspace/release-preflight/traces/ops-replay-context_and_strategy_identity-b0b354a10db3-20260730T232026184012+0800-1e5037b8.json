@@ -1,0 +1,57 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-context_and_strategy_identity-b0b354a10db3-20260730T232026184012+0800-1e5037b8",
+  "scenario_id": "context_and_strategy_identity",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/context_and_strategy_identity.yaml",
+    "sha256": "b0b354a10db3480c246a0c50d8f97c958f07e47c2ebd3192c7e3656539a47abc"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-5\\automation.toml",
+      "config_sha256": "35c02a1f6e94172341d3c7a3b0736ac0296ee7077b067271a9687a670214b033"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "holding_contract_identity",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_unproven_same_day_flat_contract_is_rejected_before_authorization"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_unproven_same_day_flat_contract_is_rejected_before_authorization",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.258s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "session_identity",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_day_context_rejects_night_realtime_quote"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_day_context_rejects_night_realtime_quote",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.030s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:20:26.184012+08:00"
+}

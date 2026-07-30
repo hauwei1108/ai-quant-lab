@@ -1,0 +1,16 @@
+legacy_evidence_index_schema_version: 1
+created_at: 2026-07-30T23:07:00+08:00
+scope: 建立 SQLite Runtime 前的既有 Automation JSON Ledger、Run、Watchdog 與 Readiness。
+classification: legacy_read_only
+canary_eligibility: forbidden
+rewrite_or_backfill: forbidden
+purpose:
+  - 歷史稽核與 Incident 回顧
+  - 對照 SQLite 切換前後的營運差異
+not_permitted:
+  - 當作 tmf-paper-rc-20260730-3 的 ops Claim、Lease、Heartbeat 或 Terminal
+  - 納入 Frozen RC 三個完整交易日 Canary
+  - 回填缺少的 Start、Terminal 或交易結果
+activation_boundary:
+  release_id: tmf-paper-rc-20260730-3
+  begins_only_after_release_state: canary

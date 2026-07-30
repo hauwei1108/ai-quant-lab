@@ -98,7 +98,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
         registry.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPOSITORY_ROOT / "tools" / "REGISTRY.yaml", registry)
         self.contract = (
-            REPORT.AUTOMATION_CONTRACT_ROOT / "tmf-experimental-paper-1.2.0.yaml"
+            REPORT.AUTOMATION_CONTRACT_ROOT / "tmf-experimental-paper-1.7.0.yaml"
         )
         self.contract.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(
@@ -106,7 +106,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
             / "workspace"
             / "automation"
             / "contracts"
-            / "tmf-experimental-paper-1.2.0.yaml",
+            / "tmf-experimental-paper-1.7.0.yaml",
             self.contract,
         )
         registry_value = REPORT.load_yaml(registry, "測試Registry")

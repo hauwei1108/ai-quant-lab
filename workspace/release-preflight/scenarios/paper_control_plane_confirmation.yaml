@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: paper_control_plane_confirmation
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab
+    config_sha256: b336c9871aefcf705d4fd3cd98ed12259387855a34af1aae2679dbfc9568165a
+    required_prompt_fragment: ops schedule claim
+steps:
+  - id: confirmation_hash_binding
+    type: unittest
+    args: [tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

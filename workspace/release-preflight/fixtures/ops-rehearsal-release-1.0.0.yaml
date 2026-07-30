@@ -1,0 +1,7 @@
+operational_release_manifest_schema_version: 1
+release_id: ops-rehearsal-release
+version: 1.0.0
+bindings:
+  - name: automation_contract
+    path: workspace/automation/contracts/tmf-experimental-paper-1.5.0.yaml
+    sha256: 61d91866149ba7ea692c5fc0d88c3f20c9e927133765745a36177357e2af2e96

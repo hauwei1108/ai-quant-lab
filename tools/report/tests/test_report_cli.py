@@ -581,6 +581,49 @@ class OperationalReportTests(unittest.TestCase):
         self.assertEqual(path, confirmation_path)
         self.assertEqual(sha256, REPORT.digest(confirmation_path))
 
+    def test_audit_preserves_rejected_no_op_observation_as_valid_negative_evidence(self):
+        observation_path = (
+            REPORT.AUTOMATION_CONTROL_PLANE_ROOT
+            / "2026-07-30"
+            / "rejected-no-op.json"
+        )
+        observation_path.parent.mkdir(parents=True)
+        observation_path.write_text(
+            json.dumps(
+                {
+                    "automation_control_plane_observation_schema_version": 1,
+                    "configuration_verified": False,
+                    "runtime_verified": False,
+                    "runtime_status": (
+                        "configuration_verified_state_transition_not_required"
+                    ),
+                    "state_transition_required": None,
+                    "new_risk_permitted": False,
+                    "capital_effect": "none",
+                    "checks": [
+                        {
+                            "rule": "configuration_sha256_matches_registry",
+                            "passed": False,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        checks = []
+        REPORT.audit_automation_validation(checks)
+        result = next(
+            item
+            for item in checks
+            if item["path"] == str(observation_path)
+        )
+        self.assertEqual(
+            result["rule"],
+            "automation_control_plane_observation_integrity",
+        )
+        self.assertTrue(result["passed"])
+
     def test_daily_and_decisions_are_idempotent_and_filtered(self):
         cycle = "2026-07-24"
         self.write_markdown(
@@ -3215,50 +3258,80 @@ class OperationalPreflightReportTests(unittest.TestCase):
         handler_status="unknown_handler_unavailable",
         readiness=None,
         omit_scenario=None,
+        dedicated_runtime_traces=False,
+        share_first_trace=False,
     ):
-        scenarios = [
-            {
-                "scenario_id": scenario_id,
-                "status": "passed",
-                "evidence": {
-                    "path": str(self.scenario_evidence.relative_to(self.root)),
-                    "sha256": REPORT.digest(self.scenario_evidence),
-                },
-            }
-            for scenario_id in sorted(REPORT.REQUIRED_OFFLINE_SCENARIOS)
-            if scenario_id != omit_scenario
-        ]
+        scenarios = []
+        first_trace = None
+        for scenario_id in sorted(REPORT.REQUIRED_OFFLINE_SCENARIOS):
+            if scenario_id == omit_scenario:
+                continue
+            evidence_path = self.scenario_evidence
+            if dedicated_runtime_traces:
+                evidence_path = (
+                    self.root
+                    / "workspace"
+                    / "runs"
+                    / f"{scenario_id}.json"
+                )
+                evidence_path.write_text(
+                    json.dumps(
+                        {
+                            "runtime_replay_trace_schema_version": 1,
+                            "scenario_id": scenario_id,
+                            "decision": "passed",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                if first_trace is None:
+                    first_trace = evidence_path
+                elif share_first_trace and len(scenarios) == 1:
+                    evidence_path = first_trace
+            scenarios.append(
+                {
+                    "scenario_id": scenario_id,
+                    "status": "passed",
+                    "evidence": {
+                        "path": str(evidence_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(evidence_path),
+                    },
+                }
+            )
+        manifest_payload = {
+            "operational_preflight_schema_version": 1,
+            "preflight_id": "preflight-test",
+            "created_at": "2026-07-29T16:39:00+08:00",
+            "release_id": "release-test",
+            "scope": {
+                "path": str(self.scope.relative_to(self.root)),
+                "sha256": REPORT.digest(self.scope),
+            },
+            "decision": {
+                "path": str(self.decision.relative_to(self.root)),
+                "sha256": REPORT.digest(self.decision),
+            },
+            "offline_scenarios": scenarios,
+            "runtime": {
+                "handler_status": handler_status,
+                "required_complete_cycles": 3,
+                "readiness_evidence": readiness or [],
+            },
+            "credentials": {"rotation_status": "unknown"},
+            "authority": {
+                "capital_changed": False,
+                "risk_limits_changed": False,
+                "broker_authority_changed": False,
+                "live_authority_changed": False,
+            },
+        }
+        if dedicated_runtime_traces:
+            manifest_payload["scenario_evidence_mode"] = "dedicated_runtime_trace"
         manifest = self.root / "workspace" / "release-preflight" / "manifest.yaml"
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(
             REPORT.yaml.safe_dump(
-                {
-                    "operational_preflight_schema_version": 1,
-                    "preflight_id": "preflight-test",
-                    "created_at": "2026-07-29T16:39:00+08:00",
-                    "release_id": "release-test",
-                    "scope": {
-                        "path": str(self.scope.relative_to(self.root)),
-                        "sha256": REPORT.digest(self.scope),
-                    },
-                    "decision": {
-                        "path": str(self.decision.relative_to(self.root)),
-                        "sha256": REPORT.digest(self.decision),
-                    },
-                    "offline_scenarios": scenarios,
-                    "runtime": {
-                        "handler_status": handler_status,
-                        "required_complete_cycles": 3,
-                        "readiness_evidence": readiness or [],
-                    },
-                    "credentials": {"rotation_status": "unknown"},
-                    "authority": {
-                        "capital_changed": False,
-                        "risk_limits_changed": False,
-                        "broker_authority_changed": False,
-                        "live_authority_changed": False,
-                    },
-                },
+                manifest_payload,
                 allow_unicode=True,
                 sort_keys=False,
             ),
@@ -3346,6 +3419,23 @@ class OperationalPreflightReportTests(unittest.TestCase):
             if item["rule"] == "required_offline_scenarios_exact_and_passed"
         )
         self.assertEqual(scenario_check["actual"]["missing"], ["night_cash"])
+
+    def test_dedicated_runtime_traces_reject_shared_evidence(self):
+        manifest = self.write_manifest(
+            dedicated_runtime_traces=True,
+            share_first_trace=True,
+        )
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(result["data"]["decision"], "offline_release_blocked")
+        scenario_check = next(
+            item
+            for item in result["data"]["checks"]
+            if item["rule"] == "required_offline_scenarios_exact_and_passed"
+        )
+        self.assertTrue(scenario_check["actual"]["shared_evidence"])
 
     def create_finalized_evidence_correction_pair(self):
         manifest = self.write_manifest()

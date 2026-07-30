@@ -7,7 +7,11 @@
 本 Workflow 只建立驗證 Artifact，不呼叫券商、不變更排程，也不授予 Paper 或
 Live 交易權限。
 
-活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.3.0.yaml`。
+活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.7.0.yaml`。
+
+每個固定排程在既有 Report Ledger 前，必須先驗證 Frozen Operational Release，
+再透過`ops schedule claim`取得同一 Release／Cycle／Schedule／Attempt 的唯一執行權。
+`ops`只提供營運協調，不取代 Risk Gate、Broker Reconcile 或交易安全終態。
 
 ## 每個關鍵排程的固定程序
 

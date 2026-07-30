@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-paper_control_plane_confirmation-cc1904b5e5a6-20260730T232110157106+0800-0c55413f",
+  "scenario_id": "paper_control_plane_confirmation",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios/paper_control_plane_confirmation.yaml",
+    "sha256": "cc1904b5e5a657618186f315d58dae524a05aa456c41489ac7d6c3ceddfbc0de"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "b336c9871aefcf705d4fd3cd98ed12259387855a34af1aae2679dbfc9568165a"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "confirmation_hash_binding",
+      "type": "unittest",
+      "argv": [
+        "tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.047s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-30T23:21:10.157106+08:00"
+}

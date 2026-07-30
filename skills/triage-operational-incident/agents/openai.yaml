@@ -1,0 +1,4 @@
+interface:
+  display_name: "分流營運 Incident"
+  short_description: "依時間序與交易安全邊界分流、處置及封存營運異常事件"
+  default_prompt: "使用 $triage-operational-incident 分析這個告警並採取失敗關閉的安全處置。"

@@ -1,0 +1,71 @@
+automation_definition_bundle_schema_version: 1
+bundle_id: tmf-paper-rc-20260730-3
+created_at: 2026-07-30T23:07:00+08:00
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-1.6.0.yaml
+  sha256: 947be1b92aaba78d43259a1e01c585537da0f4c234f5b7d2227308433aa967ae
+release_identity:
+  includes: [prompt, schedule, working_directory, model, reasoning_effort]
+  excludes_runtime_status: true
+  status_reason: PAUSED 與 ACTIVE 是控制面狀態轉移，不改變 Automation Definition。
+definitions:
+  - automation_id: ai-quant-lab
+    definition_sha256: 32048fc505b9b333829419175e4068a86c8328f77d29a5194209d924fa2f9acf
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-130de66e2021a2108fcf.json
+      sha256: f0081ee6bca0544fc82fab4d4d3dd00e850054aa0d983a942b4d0b6450f96e8c
+  - automation_id: ai-quant-lab-tmf-experimental-paper-2
+    definition_sha256: c612d60342f5b091ac6e649fe04b800fb2f60722cac53ed91ba9416d19a11a21
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-1737da30a37ddf2a5c79.json
+      sha256: 3398fea479774d78988d8b7bced3c0d8c11fa6b58bfb9a287af1ab62dd6ba81d
+  - automation_id: ai-quant-lab-tmf-experimental-paper
+    definition_sha256: c656286b1500a9de5694def389373f24399a862785b9632eba7497c621979c73
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-5b011e1d5ce7e9b0363c.json
+      sha256: ba557ab8d5b45dab7d0598666606f0ba7aa4956999c206aa0a99fbd37c818853
+  - automation_id: tmf-carry
+    definition_sha256: ab0292b4d6e60a0f65ccf63cca38b62877f03cfac60a9e7d901ab4ef37d23e2e
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-d3b4b24122bbc7d160d9.json
+      sha256: bb925fa0056d10fe051c630145a3311829ff60e11bfed96a67a4f10761875a2c
+  - automation_id: ai-quant-lab-tmf-experimental-paper-4
+    definition_sha256: 4f90e7fc736c125bbd93a8e5b9f5f5ec56dd47a0d4e470e4d0944765ff0eb986
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-66a99fdb4fb23d5d654f.json
+      sha256: 68592d94da8b55af7cabe8d55b03fc6f0c7b046e36836c37fa737080f94d4b71
+  - automation_id: ai-quant-lab-tmf-experimental-paper-5
+    definition_sha256: 54933d4a5e8968cf5bd4c435796575b46e21442824eebd4ef32c068ded086cfd
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-6154d207d0ff28acfa91.json
+      sha256: 33760493272ccccb6a1851f7ebb08fc8f8f384d0e2fa6b5e3e521a85403570df
+  - automation_id: ai-quant-lab-tmf-experimental-paper-3
+    definition_sha256: ccb52294277876a838f8b71048e92bc0362f5c8ea33a64a5373e9e60d85abee6
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-bd96d09189ebf31351c5.json
+      sha256: e8e37bfeae0c0d969031a6a57764e1a46e7e8ae4486491c0d263d47f33cee220
+  - automation_id: ai-quant-lab-tmf-experimental-paper-6
+    definition_sha256: 05d7e0a2d05d26c1f486f1edc9a152c08926165107f73d333647ca1542ff3081
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-7ba94dca80007a51f5b7.json
+      sha256: 6aeb59d103e17a5cc5baf88c21f91d74d831a256049e25815a0050a15007bc88
+  - automation_id: ai-quant-lab-tmf-experimental-paper-8
+    definition_sha256: f4fb1b9000b180a3dafaff162e445fa6c0647b61a654b91700b9941c4eac053f
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-aa91f36e0d2fbb6ca4cf.json
+      sha256: b3d8966b1b645f7278f02d2d56e2eea2fa4b3c592ab3e0b562c9885468d88bd9
+  - automation_id: ai-quant-lab-tmf-experimental-paper-9
+    definition_sha256: aeb39fb164bd2c59070578b0f6bf593351a723f13d135cb7946db1f7ebc94621
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-22bce7cfddd7f9d7d08c.json
+      sha256: 2880085c0bad9091e0b9da190dc42de5ab1f5031e676f2f12642917794d3897d
+  - automation_id: ai-quant-lab-tmf-experimental-paper-7
+    definition_sha256: a4951fdb8a6fe24dd92c736f3ea770715645ed93f4957e21701b5820f53e26f5
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-30/automation-config-snapshot-e077eb3812d4f0b38c03.json
+      sha256: 48086f2017f456dfd6d97c3f4fca38a60188c1bd0266d6c4c836441421cf7311
+authority:
+  investment_decision: forbidden
+  risk_change: forbidden
+  broker_change: forbidden
+  live_effect: none

@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: cross_midnight_session_mapping
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-9
+    config_sha256: d27d88d813f6a098a9111759c328457baafae0c2d54a726e89404f4be1e1313e
+    required_prompt_fragment: ops schedule claim
+steps:
+  - id: prior_trading_date_mapping
+    type: unittest
+    args: [tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_night_quote_after_midnight_maps_to_prior_trading_date]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]
