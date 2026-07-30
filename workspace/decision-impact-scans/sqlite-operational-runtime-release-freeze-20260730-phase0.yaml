@@ -1,0 +1,49 @@
+impact_scan_schema_version: 1
+decision_id: sqlite-operational-runtime-and-release-freeze-20260730
+scanned_at: 2026-07-30T21:25:00+08:00
+owner: Governance Agent
+trigger: Phase 0範圍確認及Paper新增風險暫停完成
+decision:
+  path: workspace/decisions/2026-07-30-sqlite-operational-runtime-and-release-freeze.md
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+plan:
+  path: workspace/plans/sqlite-operational-runtime-1.0.0.yaml
+phase0:
+  operating_scope_created: true
+  implementation_plan_created: true
+  paper_new_risk_entries_paused: true
+  official_control_plane_confirmations: 3
+  safety_routes_removed: false
+  required_sessions_preserved: [day, night, cross_midnight]
+  windows_watchdog_created: false
+  sqlite_runtime_created: false
+  paper_canary_started: false
+  live_authority_changed: false
+surfaces:
+  rules: pending_phase1
+  mandate_and_risk_policies: checked_no_change
+  contexts_and_selectors: pending_frozen_release_binding
+  agents: pending_phase1_authority_review
+  skills: pending_phase1
+  workflows: pending_phase1_to_phase4
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: registry_phase0_updated_ops_pending_phase2
+  templates_artifacts_and_reports: pending_phase3
+  automations_hashes_and_schedules: pause_confirmed_prompts_pending_frozen_release
+  tests_audit_notifications_and_live_gates: phase0_verified_no_live_change
+new_findings:
+  - 日盤盤前Automation仍綁定Automation Contract 1.2.0；目前因PAUSED不會新增風險，恢復前必須改綁Frozen Release核准版本並完成Replay
+  - 日夜盤曝險監控目前為PAUSED，原因是零曝險動態短路；它們仍存在且須在未來Replay驗證按曝險正確切換
+unresolved:
+  - Release Freeze、單一Release一致性及交易主線邊界Rules
+  - 三個營運Skills
+  - ops CLI、SQLite Migration及Runtime狀態機
+  - Scenario專屬可執行Preflight與虛擬時間Replay
+  - Windows Task Scheduler無交易權watchdog
+  - Frozen RC整合、Automation恢復及三個完整Canary週期
+rescan:
+  newly_discovered_items_count: 2
+  unresolved_items: 6
+  status: pending_version_control_sync
+impact_scan_status: in_progress

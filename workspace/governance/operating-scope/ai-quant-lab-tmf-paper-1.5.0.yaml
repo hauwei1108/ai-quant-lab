@@ -1,0 +1,174 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-tmf-paper
+version: 1.5.0
+created_at: 2026-07-30T21:19:29+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.4.0.yaml
+  sha256: 6fe74a94c0f5e54cfb277b1c1a4cd84ddf5db38505d664764a0ac5c085d283bb
+confirmation_basis:
+  - 使用者採納Release Freeze、營運Skills、確定性Runtime與SQLite方向。
+  - 使用者明確選擇建置期間暫停新增Paper風險，只保留零曝險與安全排程。
+  - 使用者明確選擇允許Windows Task Scheduler只執行無交易權的ops watchdog。
+  - 使用者明確選擇同一Frozen RC連續完成三個日盤、夜盤及跨午夜交易日才通過Canary。
+markets: [台灣期貨]
+products: [TMF]
+brokers: [永豐證券Shioaji]
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden
+modes:
+  research: true
+  backtest: true
+  paper: true
+  simulation: false
+  live: false
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  max_planned_loss_per_trade_twd: 4000
+  daily_new_risk_stop_twd: 10000
+  max_daily_loss_twd: 15000
+  major_anomaly_loss_twd: 20000
+  drawdown_boundary:
+    warning_twd: 20000
+    de_risk_twd: 30000
+    human_restart_twd: 40000
+  max_margin_utilization: 0.40
+  risk_policy: {id: taiwan-futures-mandate-risk, version: 1.3.0}
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  raw_sql_access: forbidden
+  ops_cli_required_for_runtime_state: true
+  human_approval_events:
+    - 提高資金、口數或絕對Risk上限
+    - 變更市場、商品、券商或排除日盤／夜盤／跨午夜
+    - 啟用Live、首次實際入金或正式下單能力
+    - 達20%高水位回撤後重新啟動
+    - 擴張Windows Task Scheduler至交易、Risk、Broker、秘密或Agent投資決策能力
+strategy_lifecycle:
+  unvalidated_live_forbidden: true
+  selection_owner: Portfolio Agent
+  research_and_validation_owner: [Research Agent, Backtest Agent, Validation Agent]
+  paper_qualification_owner: [Validation Agent, Portfolio Agent]
+  separate_live_readiness_required: true
+  operational_adapter_change_requires_fingerprint_and_requalification: true
+data_and_costs:
+  market_data_sources:
+    - source: 永豐Shioaji唯讀歷史K棒
+      role: 夜盤盤前當日08:45至13:45完整日盤營運證據
+      maximum_calls_per_night_pre_session: 3
+      polling: forbidden
+    - source: FinMind歷史資料
+      role: 歷史回測、研究及盤後延遲對帳
+  reconciliation:
+    decision_critical_fields: [trade_date, session, product, delivery_month, open, high, low, close]
+    diagnostic_fields: [volume]
+    critical_mismatch_effect: stop_future_new_risk_and_alert
+    volume_only_difference_effect: preserve_warning_observation_without_new_risk_stop
+    arbitrary_percentage_tolerance: forbidden
+    completed_transaction_rewrite: false
+  immutable_snapshot_required: true
+  fee_evidence_status: assumption_only
+execution_and_recovery:
+  broker_tool_only: true
+  stop_and_force_flat_required: true
+  crash_recovery_required: true
+  partial_fill_model: fail_closed
+  day_flat_required: true
+  night_flat_before_or_at: "05:00"
+  weekend_position_allowed: false
+  ops_runtime_may_call_broker: false
+  watchdog_may_call_broker: false
+operational_runtime:
+  implementation_status: approved_pending_propagation
+  interface: ops_cli
+  database:
+    engine: SQLite
+    python_runtime: Python_3_13_stdlib_sqlite3
+    verified_sqlite_version: 3.50.4
+    repository_relative_path: workspace/runtime/ai-quant-lab.sqlite3
+    database_file_committed_to_git: false
+    migrations_committed_to_git: true
+    secrets_allowed: false
+    raw_account_identifiers_allowed: false
+    journal_mode: WAL
+    foreign_keys: required
+    transactional_outbox: required
+    append_only_runtime_events: required
+    immutable_artifact_export: required
+    rebuild_from_exported_events: required
+  release_states: [draft, frozen, canary, operational_ready, retired]
+  cycle_states: [planned, running, transaction_safe, governance_pending, completed, failed_closed]
+  schedule_states: [due, claimed, running, terminal, expired]
+  release_identity_required_across_cycle:
+    - contract
+    - context
+    - protocol
+    - strategy_versions
+    - tool_versions
+    - automation_definitions
+    - risk_policy
+    - data_policy
+  mid_cycle_change:
+    risk_reducing_emergency_actions: allowed
+    general_change_effect: cycle_not_canary_eligible_and_next_release_required
+  trading_safety_and_async_governance_separated: true
+automation_and_notifications:
+  paper_new_risk_build_freeze:
+    status: active
+    paused_automations:
+      - ai-quant-lab
+      - ai-quant-lab-tmf-experimental-paper-4
+      - ai-quant-lab-tmf-experimental-paper-5
+    retained_routes:
+      - day_state_gates
+      - day_exposure_monitor
+      - day_post_market
+      - night_exposure_monitor
+      - night_force_flat_precheck
+      - night_force_flat_primary
+      - night_force_flat_safety
+      - night_zero_exposure_verification
+      - night_post_session
+      - autonomous_research
+      - shadow_observation
+    resume_gate: Frozen RC完成可執行離線彩排、Operational Preflight、設定驗證及未來Canary入口核准
+  codex_automation:
+    role: 啟動Investment Agent與既有營運Workflow
+  windows_task_scheduler_watchdog:
+    status: planned_not_created
+    role: 只執行ops schedule watchdog及建立可稽核告警
+    investment_decision: forbidden
+    risk_access: forbidden
+    broker_access: forbidden
+    secret_access: forbidden
+    new_risk: forbidden
+    live_effect: none
+  retry_policy:
+    missing_start: 由ops唯一Claim、Lease與截止時間控制
+    broker_unknown: 先Status與Reconcile，禁止盲目重送
+  anomaly_channel: Gmail OAuth Connector
+  normal_activity_email: false
+acceptance:
+  release_freeze_required: true
+  scenario_specific_executable_trace_required: true
+  shared_generic_pass_evidence_for_multiple_scenarios: forbidden
+  exact_production_prompt_and_cli_virtual_time_rehearsal_required: true
+  mixed_release_cycle_eligibility: forbidden
+  cash_cycle_can_be_semantically_successful: true
+  complete_runtime_cycles_required: 3
+  runtime_cycle_unit: same_release_complete_trading_date_covering_day_night_and_cross_midnight
+  consecutive_cycles_required: true
+  release_change_resets_canary: true
+  runtime_watchdog_independence_required: true
+  investment_validation_is_separate: true
+  live_requires_separate_human_approval: true
+pending_human_decisions: []

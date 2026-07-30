@@ -823,7 +823,17 @@ automations:
     contract_sha256: b04cef88b05c5ad5edea3a97e7d04e93aad7d96a3df65f16fe53b98d15c14ab4
     run_ledger: workspace/automation/run-ledger/
     readiness: workspace/automation/readiness/
-    operational_status: operational_not_ready_contract_1_3_0_runtime_canary_pending_three_complete_semantic_success_cycles
+    operational_status: paper_new_risk_paused_for_sqlite_runtime_release_freeze_build
+    paper_new_risk_freeze:
+      status: active
+      approved_at: 2026-07-30T21:19:29+08:00
+      decision: workspace/decisions/2026-07-30-sqlite-operational-runtime-and-release-freeze.md
+      paused_automations:
+        - ai-quant-lab
+        - ai-quant-lab-tmf-experimental-paper-4
+        - ai-quant-lab-tmf-experimental-paper-5
+      retained_safety_automations: day_and_night_state_monitor_force_flat_zero_exposure_post_session
+      resume_gate: frozen_release_offline_dress_rehearsal_and_operational_preflight_required
     offline_release_preflight:
       decision: offline_release_ready
       artifact: workspace/release-preflight/results/operational-preflight-93051996a9fdc1dc5f26.json
@@ -845,7 +855,10 @@ automations:
     paper_or_live_authority_change: none
   tmf_experimental_paper_pre_market:
     id: ai-quant-lab
-    status: active
+    status: paused_build_freeze
+    paused_at: 2026-07-30T21:19:29+08:00
+    pause_reason: sqlite_operational_runtime_and_release_freeze_build
+    resume_gate: frozen_release_offline_dress_rehearsal_and_operational_preflight_required
     schedule: 台北時間週一至週五08:15與08:18
     model: gpt-5.6-sol
     reasoning_effort: high
@@ -854,7 +867,7 @@ automations:
     memory_recall: enabled_time_cutoff_hash_bound
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 304a0bf5a04afbd583b4453a94697eabf3fdc9414c76c15a212b0ca63298d737
+    automation_config_sha256: 73a6cd50127a441535d02a8c1a3f5db430f8fd02cc24c2e32384e7e076da412c
     automation_definition_sha256: a66497bd5c3d99c6bcfc54912fecd5216e454a79d6e5a78c43e7717f651663c1
   tmf_experimental_paper_intraday_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-2
@@ -955,7 +968,10 @@ automations:
     automation_config_sha256: fa1dcc662cc221fb687540c77888055bb119b8a6f272dc509b66a4297063b41a
   tmf_night_experimental_paper_pre_session:
     id: ai-quant-lab-tmf-experimental-paper-4
-    status: active
+    status: paused_build_freeze
+    paused_at: 2026-07-30T21:19:29+08:00
+    pause_reason: sqlite_operational_runtime_and_release_freeze_build
+    resume_gate: frozen_release_offline_dress_rehearsal_and_operational_preflight_required
     schedule: 台北時間週一至週五14:15與14:18
     model: gpt-5.6-sol
     reasoning_effort: high
@@ -968,11 +984,14 @@ automations:
     no_preopen_risk_authorization: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 2a16adfc221153d7bc244bced7ec6aba4ffef97c2926e080f007873580afc846
+    automation_config_sha256: 2c39e34f081907ae8c132da5a7a53e0006feb10c8b90e06d1e3b3b78d4f5673d
     automation_definition_sha256: 80da0c374311db844ba98dd2487fcee42087ce41bda6e8812f217db2ce0c95f5
   tmf_night_experimental_paper_entry_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-5
-    status: active
+    status: paused_build_freeze
+    paused_at: 2026-07-30T21:19:29+08:00
+    pause_reason: sqlite_operational_runtime_and_release_freeze_build
+    resume_gate: frozen_release_offline_dress_rehearsal_and_operational_preflight_required
     reactivated_at: 2026-07-29T15:36:40+08:00
     reactivation_scope: future_cycles_only_no_backfill
     runtime_control_plane: paper_state_transition_requires_official_tool_confirmation
@@ -991,7 +1010,7 @@ automations:
     activates_exposure_monitor_only_with_order_or_position: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: ba01ba6e4eb4818fe1abfbe8c0e7ce79067a160b10aa57f7801526206fe84ff7
+    automation_config_sha256: 4bd97132b224f362cf279e30407fb231480a1eb89a3009819e2c4c8ffea98336
     automation_definition_sha256: e41f1996ba8d451d776bc14e233fecdacfd4c10d083d0eb7483aa954b04e8784
   tmf_night_experimental_paper_exposure_monitor:
     id: ai-quant-lab-tmf-experimental-paper-3
