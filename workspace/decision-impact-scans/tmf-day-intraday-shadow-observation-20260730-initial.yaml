@@ -1,0 +1,60 @@
+impact_scan_schema_version: 1
+decision_id: tmf-day-intraday-shadow-observation-20260730
+scanned_at: 2026-07-30T09:53:22+08:00
+owner: Orchestrator
+trigger: 新決定
+decision_summary: 建立與Paper完全隔離的TMF日盤盤中Shadow觀察排程。
+risk_or_authority_change: true
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.1.0.yaml
+    sha256: 0dd9f78de5bbb9ba9a4e4f02abf28a98adf062d13503be8b34f4121bdcdc0313
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: blocked
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: failed
+  evidence:
+    - 日盤Shadow尚無獨立Context、Runtime或Engine Fingerprint，不可使用Paper Context替代。
+    - 夜盤與跨午夜仍由已確認Scope內的獨立Paper Context、Workflow及排程處理；本提案不改變其範圍。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立獨立版本化Shadow Context與兩策略的凍結Protocol，不得切換active Paper selector。
+  - 定義盤中Shadow Runtime、可重現Engine Fingerprint、行情資料／假設進出Artifact及失敗關閉語意。
+  - 在活動Model Routing與AI Cost Policy中定義新複合Automation路由、外部呼叫上限與Cost Observation。
+  - 建立獨立Automation、Registry契約、離線情境矩陣、Operational Preflight及三個完整Runtime週期證據。
+  - 確認日盤觀察時點與即時行情呼叫上限，並以新Scope取得確認。
+no_update_rationale: 現有Paper Context、Risk、Broker、Portfolio選擇、資金與口數上限不需修改，因Shadow不得取得任何交易效果。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-07-30-tmf-day-intraday-shadow-runtime.md
+verification:
+  tests: []
+  audit: 尚未執行；尚無可驗證的Shadow Runtime實作。
+  hashes_recalculated:
+    - path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.1.0.yaml
+      sha256: 0dd9f78de5bbb9ba9a4e4f02abf28a98adf062d13503be8b34f4121bdcdc0313
+    - path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+      sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+rescan:
+  completed_at:
+  newly_discovered_items:
+    - 現有Shadow Workflow與Backtest Fingerprint契約都不涵蓋日盤即時觀察。
+  unresolved_items: 4
+impact_scan_status: blocked
