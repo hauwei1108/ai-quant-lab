@@ -6,8 +6,8 @@
 
 ## 固定Context與時間
 
-- Context：`workspace/context/experimental-paper-tmf-night-1.2.0.yaml`
-- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v3.yaml`
+- Context：`workspace/context/experimental-paper-tmf-night-1.3.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v4.yaml`
 - Engine Fingerprint：`acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0`
 - 修復後首個完整週期：2026-07-31
 - 盤前時間：交易日14:15

@@ -1,0 +1,38 @@
+{
+  "authority_effect": "none",
+  "capital_effect": "none",
+  "corrected_result": {
+    "path": "workspace/release-preflight/results/operational-preflight-93051996a9fdc1dc5f26.json",
+    "sha256": "1b8eabea88b6cdce730744fbc10ef600f2fb7318198fcc5290592770cddc4855",
+    "type": "corrected_operational_preflight_result"
+  },
+  "correction_type": "finalized_evidence_hash_chain",
+  "created_at": "2026-07-30T20:25:08.120937+08:00",
+  "evidence": [
+    {
+      "path": "workspace/release-preflight/results/operational-preflight-250ab53225b39d8ea77d.json",
+      "sha256": "82f1eb87765c0b6156916ed43c9a787174afbc122841e8600b725ae468bcd2ee",
+      "type": "superseded_operational_preflight_result"
+    },
+    {
+      "path": "workspace/release-preflight/results/operational-preflight-93051996a9fdc1dc5f26.json",
+      "sha256": "1b8eabea88b6cdce730744fbc10ef600f2fb7318198fcc5290592770cddc4855",
+      "type": "corrected_operational_preflight_result"
+    }
+  ],
+  "execution_authorization": false,
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_preflight_supersession_schema_version": 1,
+  "original_result": {
+    "path": "workspace/release-preflight/results/operational-preflight-250ab53225b39d8ea77d.json",
+    "sha256": "82f1eb87765c0b6156916ed43c9a787174afbc122841e8600b725ae468bcd2ee",
+    "type": "superseded_operational_preflight_result"
+  },
+  "paper_expansion_permitted": false,
+  "preflight_id": "market-source-reconciliation-control-plane-no-op-repair-20260730",
+  "release_id": "ai-quant-lab-market-source-reconciliation-policy-1.0.0",
+  "risk_approval": false,
+  "supersession_id": "operational-preflight-supersession-acba3304420ec67fe504",
+  "target": "offline_release"
+}

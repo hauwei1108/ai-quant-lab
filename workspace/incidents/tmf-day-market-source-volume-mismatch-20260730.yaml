@@ -1,0 +1,68 @@
+alert_schema_version: 1
+task_id: experimental-paper-tmf-intraday
+occurred_at: 2026-07-30T18:49:36.934363+08:00
+observed_at: 2026-07-30T18:49:36.934363+08:00
+analysis_as_of: 2026-07-30T19:19:39.6148509+08:00
+severity: major_anomaly
+category: market_source_reconciliation_mismatch
+summary: 2026-07-30 TMF近月與次月日盤價格一致，但Shioaji與FinMind成交量分別相差2300口與106口。
+details:
+  - Shioaji完整日盤證據含TMF202608與TMF202609各300根連續一分鐘K棒，OHLC與FinMind完全一致。
+  - TMF202608成交量為Shioaji 334513口、FinMind 336813口；TMF202609為Shioaji 15489口、FinMind 15595口。
+  - Market CLI已封存source_consistency=mismatch，明示completed_transaction_rewrite=false與future_new_risk_effect=stop_future_new_risk_and_alert。
+  - 日盤Paper交易安全終態已先封存為零委託、零部位、flat_reconciled；本異常不回寫今日交易，但阻止下一週期新增風險。
+  - 正式Automation Tool Handler仍不可用；本機設定重讀為PAUSED、configuration_verified=true、runtime_verified=false。
+recommended_action: 維持日盤曝險監控PAUSED與停止下一週期新增風險；由Market與Governance Review釐清兩資料源成交量口徑，完成可驗證修正、Audit與決策影響固定點後才恢復。
+dedup_key: tmf-day-market-source-volume-mismatch-20260730
+recipient_alias: fund_manager
+channel: email
+timeline:
+  historical:
+    - occurred_at: 2026-07-30T13:45:00+08:00
+      event: TMF日盤收盤
+      classification: historical
+    - observed_at: 2026-07-30T18:34:00.270352+08:00
+      event: Shioaji完整日盤證據封存
+      classification: historical
+    - observed_at: 2026-07-30T18:49:04.017445+08:00
+      event: FinMind唯一不可變Snapshot與Manifest封存
+      classification: historical
+    - occurred_at: 2026-07-30T18:49:36.934363+08:00
+      event: Market CLI來源對帳發現成交量不一致
+      classification: historical
+    - observed_at: 2026-07-30T18:51:40.327874+08:00
+      event: 日盤Paper交易安全Terminal封存為flat_reconciled
+      classification: historical
+  current:
+    analysis_as_of: 2026-07-30T19:19:39.6148509+08:00
+    workflow_state: async_governance_major_anomaly
+    account_exposure: zero
+    submitted_orders: zero
+    exposure_monitor_configuration: PAUSED
+    future_new_risk: stopped
+  future_scheduled:
+    - event: 下一個日盤新增風險週期
+      classification: future_scheduled
+      effect: blocked_until_reconciliation_anomaly_resolved
+  unknown:
+    - 兩資料源成交量差異的根因與口徑
+    - 正式Codex Automation Handler的恢復時間
+evidence:
+  - type: market_data_reconciliation
+    path: workspace/data/market/reconciliations/2026-07-30-tmf-postmarket-finmind-shioaji-a76376fcedee4e53948b7b06f6704fdb.json
+    sha256: 24657fca5c496361e6cc2898236d96e70d9092e55a0b4c9e4902884579c9e1e6
+  - type: shioaji_session_evidence
+    path: workspace/data/market/session-evidence/2026-07-30-tmf-day-session-platform-remediation.json
+    sha256: 9f680727e926fa32f16af08fae847b76962cb5bc601ef3f6de6966b9bc296ddc
+  - type: finmind_snapshot_manifest
+    path: workspace/data/market/finmind/TaiwanFuturesDaily/TMF/2026-07-30_2026-07-30.a76376fcedee4e53948b7b06f6704fdb.manifest.json
+    sha256: 1de01b8486882548c2d51d8b05af2fb0cd8aab1c3c632f192b96e782060aca0d
+  - type: broker_paper_snapshot
+    path: workspace/risk/snapshots/paper-tmf-20260730-postmarket.json
+    sha256: b9b4ba2ab7162b0b23c373791398f282d7524782fb1a1cb45e4321e980e2dd5e
+  - type: automation_terminal_ledger
+    path: workspace/automation/run-ledger/2026-07-30/day-post-market/20260730T184500+0800-terminal.json
+    sha256: 25296ba641478c2cc02cba831b0af7d5ef853c0678ed399c6d173ee1785d6fe7
+  - type: control_plane_observation
+    path: workspace/automation/control-plane/2026-07-30/automation-control-plane-722ef1584f37e7868cca.json
+    sha256: b6abe6d98d63debc2b4a903089ef5f812ea1e5fa4752a5fe8742d8d5f1908e96

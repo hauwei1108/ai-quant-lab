@@ -2272,14 +2272,24 @@ def command_data_reconcile(args: argparse.Namespace) -> tuple[dict[str, Any], in
             missing_contracts.append(delivery_month)
             continue
         fields = {
-            "open": ("open", "open"),
-            "high": ("high", "max"),
-            "low": ("low", "min"),
-            "close": ("close", "close"),
-            "volume": ("volume", "volume"),
+            "open": ("open", "open", "decision_critical", "exact"),
+            "high": ("high", "max", "decision_critical", "exact"),
+            "low": ("low", "min", "decision_critical", "exact"),
+            "close": ("close", "close", "decision_critical", "exact"),
+            "volume": (
+                "volume",
+                "volume",
+                "diagnostic",
+                "not_guaranteed_cross_source",
+            ),
         }
         field_results = []
-        for label, (primary_field, secondary_field) in fields.items():
+        for label, (
+            primary_field,
+            secondary_field,
+            comparison_role,
+            comparability,
+        ) in fields.items():
             primary_value = numeric(contract.get(primary_field))
             secondary_value = numeric(secondary.get(secondary_field))
             tolerance = 0.0
@@ -2294,43 +2304,104 @@ def command_data_reconcile(args: argparse.Namespace) -> tuple[dict[str, Any], in
                     "primary": primary_value,
                     "secondary": secondary_value,
                     "absolute_difference": difference,
+                    "relative_difference_to_secondary": (
+                        difference / abs(float(secondary_value))
+                        if difference is not None
+                        and secondary_value is not None
+                        and float(secondary_value) != 0.0
+                        else None
+                    ),
                     "tolerance": tolerance,
+                    "comparison_role": comparison_role,
+                    "cross_source_comparability": comparability,
                     "matched": difference is not None and difference <= tolerance,
                 }
             )
+        critical_fields = [
+            item
+            for item in field_results
+            if item["comparison_role"] == "decision_critical"
+        ]
+        diagnostic_fields = [
+            item
+            for item in field_results
+            if item["comparison_role"] == "diagnostic"
+        ]
         comparisons.append(
             {
                 "delivery_month": delivery_month,
                 "primary_contract_code": contract["code"],
                 "fields": field_results,
+                "critical_fields_matched": all(
+                    item["matched"] for item in critical_fields
+                ),
+                "diagnostic_fields_matched": all(
+                    item["matched"] for item in diagnostic_fields
+                ),
                 "matched": all(item["matched"] for item in field_results),
             }
         )
-    if missing_contracts:
-        raise CliError(
-            4,
-            "reconciliation_secondary_unavailable",
-            "FinMind延遲對帳資料尚未完整",
-            {"missing_contracts": missing_contracts},
-        )
-    matched = bool(comparisons) and all(item["matched"] for item in comparisons)
-    status = "matched" if matched else "mismatch"
+    critical_fields_matched = (
+        not missing_contracts
+        and bool(comparisons)
+        and all(item["critical_fields_matched"] for item in comparisons)
+    )
+    diagnostic_fields_matched = (
+        not missing_contracts
+        and bool(comparisons)
+        and all(item["diagnostic_fields_matched"] for item in comparisons)
+    )
+    if not critical_fields_matched:
+        source_consistency = "critical_mismatch"
+        future_new_risk_effect = "stop_future_new_risk_and_alert"
+        warning = "Shioaji與FinMind的決策關鍵價格、契約或完整性不一致；後續新增風險必須停止並告警"
+        exit_code = 4
+    elif not diagnostic_fields_matched:
+        source_consistency = "matched_with_noncritical_volume_difference"
+        future_new_risk_effect = "none_from_this_check"
+        warning = "決策關鍵欄位完全一致；跨來源成交量口徑不保證相同，差異已保留為診斷觀測"
+        exit_code = 0
+    else:
+        source_consistency = "matched"
+        future_new_risk_effect = "none_from_this_check"
+        warning = None
+        exit_code = 0
     envelope = make_envelope(
         "data reconcile",
-        status="ok" if matched else "mismatch",
+        status="ok" if exit_code == 0 else "mismatch",
         data={
             "product": product,
             "date": trading_date,
             "session": "day",
             "primary_source": "sinopac_shioaji",
             "secondary_source": "finmind",
-            "source_consistency": status,
+            "policy": {
+                "id": "market-source-reconciliation",
+                "version": "1.0.0",
+                "decision_critical_fields": [
+                    "trade_date",
+                    "session",
+                    "product",
+                    "delivery_month",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                ],
+                "diagnostic_fields": ["volume"],
+                "arbitrary_percentage_tolerance": "forbidden",
+            },
+            "identity_checks": {
+                "trade_date": True,
+                "session": True,
+                "product": True,
+                "missing_secondary_contracts": missing_contracts,
+            },
+            "critical_fields_matched": critical_fields_matched,
+            "diagnostic_fields_matched": diagnostic_fields_matched,
+            "source_consistency": source_consistency,
             "comparisons": comparisons,
-            "future_new_risk_effect": (
-                "none_from_this_check"
-                if matched
-                else "stop_future_new_risk_and_alert"
-            ),
+            "future_new_risk_effect": future_new_risk_effect,
             "completed_transaction_rewrite": False,
             "artifact": str(output_path),
             "portfolio_decision": False,
@@ -2345,13 +2416,9 @@ def command_data_reconcile(args: argparse.Namespace) -> tuple[dict[str, Any], in
             },
             *market_evidence,
         ],
-        warnings=(
-            []
-            if matched
-            else ["Shioaji與FinMind日盤OHLCV不一致；後續新增風險必須停止並告警"]
-        ),
+        warnings=[] if warning is None else [warning],
     )
-    return envelope, 0 if matched else 4
+    return envelope, exit_code
 
 
 def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:

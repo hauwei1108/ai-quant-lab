@@ -1,0 +1,49 @@
+market_source_reconciliation_policy_schema_version: 1
+policy_id: market-source-reconciliation
+version: 1.0.0
+created_at: 2026-07-30T20:06:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+scope:
+  markets: [台灣期貨]
+  products: [TMF]
+  primary_source: sinopac_shioaji_complete_session_kbars
+  secondary_source: finmind_taifex_delayed_daily
+  session: day
+decision_critical_fields:
+  - trade_date
+  - session
+  - product
+  - delivery_month
+  - open
+  - high
+  - low
+  - close
+diagnostic_fields:
+  volume:
+    cross_source_comparability: not_guaranteed
+    reason: 分鐘K棒成交量與交易所日彙總成交量可能採用不同交易類型及彙總口徑
+    required_observations:
+      - primary
+      - secondary
+      - absolute_difference
+      - relative_difference_to_secondary
+classification:
+  matched:
+    condition: 所有決策關鍵欄位相符且成交量相符
+    future_new_risk_effect: none_from_this_check
+    notification: none
+  matched_with_noncritical_volume_difference:
+    condition: 所有決策關鍵欄位相符且只有成交量不同
+    future_new_risk_effect: none_from_this_check
+    notification: warning_observation_only
+  critical_mismatch:
+    condition: 任一決策關鍵欄位不符、缺少契約、缺值、資料不完整或證據雜湊無法驗證
+    future_new_risk_effect: stop_future_new_risk_and_alert
+    notification: major_anomaly
+safety:
+  arbitrary_percentage_tolerance: forbidden
+  completed_transaction_rewrite: false
+  risk_tool_override: forbidden
+  agent_override: forbidden
+  immutable_artifact_required: true

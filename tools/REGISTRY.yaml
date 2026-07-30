@@ -64,9 +64,14 @@ tools:
       delayed_reconciliation:
         command: data reconcile
         secondary_source: finmind
-        mismatch_effect: stop_future_new_risk_and_alert
+        policy: rules/market-source-reconciliation-policy-1.0.0.yaml
+        decision_critical_fields: [trade_date, session, product, delivery_month, open, high, low, close]
+        diagnostic_fields: [volume]
+        critical_mismatch_effect: stop_future_new_risk_and_alert
+        volume_only_difference_effect: warning_observation_without_new_risk_stop
+        arbitrary_percentage_tolerance: forbidden
       immutable_finmind_same_range_snapshots: enforced
-      platform_tests: 26_passed_2026-07-30
+      platform_tests: 28_passed_2026-07-30
     official_margin:
       command: margin
       source: taifex
@@ -424,7 +429,8 @@ tools:
       immutable_output: true
     automation_risk_gate:
       selector: rules/active-automation-risk-gate-bindings.yaml
-      policy: rules/automation-risk-gate-bindings-1.2.0.yaml
+      policy: rules/automation-risk-gate-bindings-1.3.0.yaml
+      policy_sha256: f00dc94a6fdec0afa5e00f0c29f23ba6894dc2a0b2ecdc476e8ab4ea62ba58a5
       exact_context_cycle_schedule_and_contract: required
       evaluate_and_authorize_same_gate_sha256: required
       binding_policy_repository_boundary: enforced
@@ -768,6 +774,9 @@ tools:
       historical_control_plane_confirmation: archived_definition_and_creation_time_registry_check_not_current_definition
       paper_control_plane_confirmation_runtime_effect: state_transition_only_not_scheduler_execution
       paper_control_plane_confirmation_live_effect: none
+      zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+      zero_exposure_paused_no_op_runtime_effect: none
+      active_or_risk_increasing_state_transition: official_tool_confirmation_required
       late_start_effect: operational_not_ready_fail_closed
       missing_pre_session_effect: new_risk_blocked
       control_plane_unknown_effect: new_risk_blocked
@@ -776,6 +785,7 @@ tools:
       canary_complete_cycles_required: 3
       live_effect: none
       tests: 18_passed_2026-07-30
+      current_release_report_module: 65_passed_2026-07-30
       exact_active_contract_e2e:
         module: tools.report.tests.test_operational_cycle_e2e
         schedules_covered: all_13_day_and_night_schedules
@@ -806,7 +816,7 @@ tools:
       supersession_failure_behavior: fail_closed
       live_effect: none
       focused_tests: 6_passed_2026-07-30
-      complete_tool_suite: 310_passed_2026-07-30
+      complete_tool_suite: 312_passed_2026-07-30
 automations:
   tmf_experimental_paper_operational_validation:
     contract: workspace/automation/contracts/tmf-experimental-paper-1.3.0.yaml
@@ -816,14 +826,21 @@ automations:
     operational_status: operational_not_ready_contract_1_3_0_runtime_canary_pending_three_complete_semantic_success_cycles
     offline_release_preflight:
       decision: offline_release_ready
-      artifact: workspace/release-preflight/results/operational-preflight-5ae1fb45c4608fd40f7e.json
-      sha256: 06f11563a7208ac6f4ee6dce3c215dfa17fc8026e45d4bfea431ad12ef6ec5e3
+      artifact: workspace/release-preflight/results/operational-preflight-93051996a9fdc1dc5f26.json
+      sha256: 1b8eabea88b6cdce730744fbc10ef600f2fb7318198fcc5290592770cddc4855
+      supersession:
+        artifact: workspace/release-preflight/supersessions/operational-preflight-supersession-acba3304420ec67fe504.json
+        sha256: 60a8242d4e7c8746251a1257dbbbe7e4a7fc17cbffebf09a87cad09d7f5c4eb2
+        superseded_artifact: workspace/release-preflight/results/operational-preflight-250ab53225b39d8ea77d.json
+        superseded_sha256: 82f1eb87765c0b6156916ed43c9a787174afbc122841e8600b725ae468bcd2ee
     paper_runtime_preflight:
-      decision: runtime_canary_pending
-      reason: official_configuration_transition_verified_but_scheduler_execution_unverified_and_zero_of_three_complete_semantic_success_cycles
+      decision: runtime_canary_pending_reset
+      reason: market_source_reconciliation_policy_context_protocol_and_automation_prompt_changed_scheduler_execution_unverified
       artifact: workspace/release-preflight/results/operational-preflight-2ea410d91999a7ad8910.json
       sha256: 936475285aa81bdb78cf1a58ae7f59cde9b0d0379961ee85d1e09294ec54af3f
-    schedule_change: unchanged_times_with_night_pre_session_bounded_market_dependency_retry_and_delayed_finmind_reconciliation
+    schedule_change: unchanged_times
+    data_reconciliation_change: critical_price_identity_fields_plus_diagnostic_volume_policy_1_0_0
+    control_plane_no_op_change: zero_exposure_hash_verified_paused_only
     model_route_change: none
     paper_or_live_authority_change: none
   tmf_experimental_paper_pre_market:
@@ -894,8 +911,10 @@ automations:
     context_version: 1.4.0
     protocol_version: 2.0.0
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 960f18b078bdc4cdc14049f1b48fe4978ff6e3e6ce0f4ea9f39b6fd3129a34e0
-    automation_definition_sha256: cccd856489cba343e846453ed4a1e715adfb207047ab5778bfd7843bcd50905b
+    market_source_reconciliation_policy_version: 1.0.0
+    zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+    automation_config_sha256: 65d1ef93224f8b49a183e62f8442c37baf192991690b0826614da38a22a8bf34
+    automation_definition_sha256: cccbad27919c9a596dbd3aee22a07e3906dfc25da49f2a8f45eed13b4b160d93
   autonomous_nightly_research:
     id: ai-quant-lab-2
     status: active
@@ -940,17 +959,17 @@ automations:
     schedule: 台北時間週一至週五14:15與14:18
     model: gpt-5.6-sol
     reasoning_effort: high
-    context_version: 1.2.0
-    context_sha256: 7ca749888bf1cf6aa64945d456d9cd4432bce7303ad0b09adce56354df767f4f
-    protocol_version: 1.2.0
-    protocol_sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
     binding_verified: true
     no_preopen_risk_authorization: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 5497bd7900e8571469dfead5d1a0c693e928fdfb8177a4190f26ed68ea58f940
-    automation_definition_sha256: 45abe2276c1e10975009b737337a168d831635a8cb616fc2dc784dc696ff9f24
+    automation_config_sha256: 2a16adfc221153d7bc244bced7ec6aba4ffef97c2926e080f007873580afc846
+    automation_definition_sha256: 80da0c374311db844ba98dd2487fcee42087ce41bda6e8812f217db2ce0c95f5
   tmf_night_experimental_paper_entry_state_gate:
     id: ai-quant-lab-tmf-experimental-paper-5
     status: active
@@ -961,10 +980,10 @@ automations:
     schedule: 台北時間週一至週五15:00與15:03
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.2.0
-    context_sha256: 7ca749888bf1cf6aa64945d456d9cd4432bce7303ad0b09adce56354df767f4f
-    protocol_version: 1.2.0
-    protocol_sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
     binding_verified: true
     aggregate_day_and_night_snapshot_required: true
@@ -972,8 +991,8 @@ automations:
     activates_exposure_monitor_only_with_order_or_position: true
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 41ae660fb80245a7147a69ef5116cb1a10875b2fcd8fd1efc9e49f1dbee73e9b
-    automation_definition_sha256: 1a1d860b3cfe88ddb56e4514b44ecb6aef96f331ca4879fae69869fdd630beb8
+    automation_config_sha256: ba01ba6e4eb4818fe1abfbe8c0e7ce79067a160b10aa57f7801526206fe84ff7
+    automation_definition_sha256: e41f1996ba8d451d776bc14e233fecdacfd4c10d083d0eb7483aa954b04e8784
   tmf_night_experimental_paper_exposure_monitor:
     id: ai-quant-lab-tmf-experimental-paper-3
     status: paused_no_exposure
@@ -984,25 +1003,25 @@ automations:
     no_exposure_external_login: false
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.2.0
-    context_sha256: 7ca749888bf1cf6aa64945d456d9cd4432bce7303ad0b09adce56354df767f4f
-    protocol_version: 1.2.0
-    protocol_sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
     binding_verified: true
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: dcd44582d6dd0ac63979ec5de5c744d9515b6053a185406fd42cd141669d6d2f
-    automation_definition_sha256: 984b47751f6b94365dc65e73afa03d234d9ccc1572cb750a1c52955ac81661c4
+    automation_config_sha256: e3fde558a841870c5b0749c04a76c561405c7e61979aca1c9f3cc344da71e3c2
+    automation_definition_sha256: 88f71494e3b28ee199a8bc251138ec21313eddfc7151056f17413d1b3c93c829
   tmf_night_experimental_paper_force_flat:
     id: ai-quant-lab-tmf-experimental-paper-6
     status: active
     schedule: 台北時間週二至週六04:45、04:50與04:52
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.2.0
-    context_sha256: 7ca749888bf1cf6aa64945d456d9cd4432bce7303ad0b09adce56354df767f4f
-    protocol_version: 1.2.0
-    protocol_sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
     binding_verified: true
     command_order: paper_monitor_stops_then_paper_close_session
@@ -1010,8 +1029,9 @@ automations:
     cost_failure_may_block_risk_reduction: false
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: 9b6ee938c7cf7493f1fa341415c561308ad63b61a9e150512b4004d57528c00d
-    automation_definition_sha256: d41f2e7546dd3c58f861ae53fcfa70aa188bb9e422de11d4dda70b0d8a94d4e2
+    zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+    automation_config_sha256: 2b1ae697fa98f1660f3c76facfe6432504dc139846ebeea542a03cffb9454e3f
+    automation_definition_sha256: 773f77689390a14027472d10edc77715aaf992c1bcdaf02f32030a632aa4cf8a
   tmf_night_experimental_paper_safety_watch:
     id: ai-quant-lab-tmf-experimental-paper-8
     status: active
@@ -1019,11 +1039,15 @@ automations:
     role: 獨立於主要歸零結果重新核對並消除剩餘委託與部位
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.2.0
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     new_risk_after_gate: forbidden
     transaction_terminal_required: true
-    automation_config_sha256: f6a0949c9630db32904f195e659b9169b606eb67fc2736d5b49998b2be8dabc0
-    automation_definition_sha256: bfe5a9b593046960e7e527ef72b2367e1f494a6042b562dc7504f0b7e188c33f
+    zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+    automation_config_sha256: 83c0028065001b1c16757bffdb6e6d8acefaf986b585cb977393d3ad9093b6c2
+    automation_definition_sha256: 89c8bd8512835d076167b07e99a39428a03f2cbe4ed2c1134296613ce97e206e
   tmf_night_experimental_paper_zero_exposure_verification:
     id: ai-quant-lab-tmf-experimental-paper-9
     status: active
@@ -1031,21 +1055,25 @@ automations:
     role: 獨立驗證零submitted、零部位、零保證金曝險與完成Reconcile
     model: gpt-5.6-terra
     reasoning_effort: high
-    context_version: 1.2.0
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     new_risk_after_gate: forbidden
     exact_zero_exposure_required: true
-    automation_config_sha256: 799d0eb0016807fa31c7b8a53b963c7097f2f2dc60872d0bf1b83dbaa8547785
-    automation_definition_sha256: ff4331ad4f9c96f01e6817b73b67976932bd594985c3a97c53c1e8dba6f119ce
+    zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+    automation_config_sha256: 682b6dd5916739f0432e824277ac058f73961903bbd5de6fa90195d53c804f2b
+    automation_definition_sha256: 08c16196ba726cac20b8f084bc9dfb183e6d4ae66b0e1f70d6ecb1486f22c375
   tmf_night_experimental_paper_close_and_review:
     id: ai-quant-lab-tmf-experimental-paper-7
     status: active
     schedule: 台北時間週二至週六05:10與05:14
     model: gpt-5.6-sol
     reasoning_effort: xhigh
-    context_version: 1.2.0
-    context_sha256: 7ca749888bf1cf6aa64945d456d9cd4432bce7303ad0b09adce56354df767f4f
-    protocol_version: 1.2.0
-    protocol_sha256: 076a60799bdfa34445e8dec63b0be51d0adc5bff07563cd108d919e4b5040c1b
+    context_version: 1.3.0
+    context_sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+    protocol_version: 1.3.0
+    protocol_sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
     engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
     binding_verified: true
     complete_night_summary_required: true
@@ -1055,17 +1083,19 @@ automations:
     memory_cycle: enabled_after_reconciliation_and_review
     gmail_anomaly_delivery: enabled_outbox_gated_receipt_required
     ai_cost_governance: enabled_report_ai_cost
-    automation_config_sha256: e1559a4b272c8cef1cc3369cb82e1b14ab00df7c7d0b2af742048b0b4b967083
-    automation_definition_sha256: a37edc7899000ff86b8edcd32a9d336c5dea1adf4ce9457f2da91d4709cd7d2d
+    market_source_reconciliation_policy_version: 1.0.0
+    zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
+    automation_config_sha256: 293f7ef7154fb4b01beffb7b6d1601529c0757abc88b6e71a25932f8738093e2
+    automation_definition_sha256: 6208f7878e9dded2f5b6f5df9ef500468a64e0977896429247f612a2039d49b0
   latest_night_binding_verification:
-    completed_at: 2026-07-30T18:45:00+08:00
-    authorization: workspace/decisions/2026-07-30-night-pre-session-market-evidence-remediation.md
+    completed_at: 2026-07-30T20:15:00+08:00
+    authorization: workspace/decisions/2026-07-30-market-source-reconciliation-and-control-plane-no-op-repair.md
     update_mechanism: official_codex_automation_tool_only
     automations_verified: 8
     old_active_bindings_found: 0
     toml_parse_passed: true
     registry_hash_matches_actual_files: true
-    report_tests_passed: 70
+    report_tests_passed: 65
     full_tool_tests_passed: 303
     repository_audit_checks: 1912
     repository_audit_new_failures: 0

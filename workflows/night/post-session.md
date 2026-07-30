@@ -2,8 +2,8 @@
 
 ## 固定綁定
 
-- Context：`workspace/context/experimental-paper-tmf-night-1.2.0.yaml`
-- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v3.yaml`
+- Context：`workspace/context/experimental-paper-tmf-night-1.3.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v4.yaml`
 - Engine Fingerprint：`acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0`
 
 ## 時間與目標
@@ -27,14 +27,20 @@
    - Agent、CLI、Automation與通知是否遵循流程。
 6. Validation與Portfolio Agent更新該夜盤策略的Live Evidence Sufficiency；歷史仍是探索資料，Paper筆數不足不是固定等待期，但證據不足不得建議Live。
 7. 日盤Post-Market取得FinMind不可變Snapshot後，以`market data reconcile`對帳同交易日
-   Shioaji Session Evidence。相符即封存；不一致時不得回寫已完成交易，但必須停止下一個
-   週期的新增風險、建立異常告警及交由Review查明。
+   Shioaji Session Evidence。交易日、Session、商品、契約月份與OHLC完全相符時可封存；
+   只有成交量不同時保留診斷警告，不單獨停止新增風險或寄重大異常信。任一決策關鍵欄位、
+   契約或完整性不符時不得回寫已完成交易，且必須停止下一個週期的新增風險、建立異常告警
+   及交由Review查明。
 8. 步驟2至4確認既有`night-zero-exposure-verification`、零submitted、零部位與Reconcile後，
    立即建立簡短交易安全Run，使用`transaction_state=flat_reconciled`、
    `governance_state=async_pending`封存`night-post-session`Terminal。之後再非同步完成
    Decision Impact Scan、Memory Index/Audit、Report Daily/Audit、AI Cost與Live Review；
    其失敗可阻止下一輪新風險或Release，不得回寫交易安全Terminal。
-9. 曝險Monitor以正式Automation Tool維持`PAUSED`並建立控制面Confirmation。使用
+9. 零submitted且零部位時，若雜湊驗證的曝險Monitor設定已是`PAUSED`，記錄
+   `configuration_verified_state_transition_not_required`，不把目前Run無法取得正式Handler
+   單獨升級為重大異常，也不得宣稱Scheduler Runtime已驗證。只有設定不是`PAUSED`而確實
+   需要狀態轉移時，才必須以正式Automation Tool變更並建立控制面Confirmation；Handler
+   不可用則fail-closed。使用
    `report automation-readiness`要求`night-pre-session`、`night-entry-state-gate`、
    `night-force-flat-precheck`、`night-force-flat-primary`、
    `night-force-flat-safety`、`night-zero-exposure-verification`與

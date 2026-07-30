@@ -1,0 +1,58 @@
+impact_scan_schema_version: 1
+decision_id: market-source-reconciliation-and-control-plane-no-op-repair-20260730
+scanned_at: 2026-07-30T20:05:00+08:00
+owner: Governance Agent
+trigger: 更新決定
+decision_summary: 將跨來源成交量差異分為診斷警告，保留價格與身分硬閘門；無需Automation狀態轉移時不把Handler缺失誤列為重大異常。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.4.0.yaml
+    sha256: 6fe74a94c0f5e54cfb277b1c1a4cd84ddf5db38505d664764a0ac5c085d283bb
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - day路徑由workflows/daily/post-market.md與tmf-carry Automation直接覆蓋。
+    - night路徑由版本化night Context、workflows/night/post-session.md與夜盤Automations同步覆蓋。
+    - cross_midnight交易安全不改；夜盤Context、分層歸零與05:00零曝險Automation仍維持完整路徑。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 建立版本化市場來源對帳政策並由Scope、Workflow與Tool契約引用。
+  - Market CLI將決策關鍵欄位與診斷成交量分級，新增差值比例與非重大警告結果。
+  - 建立night Context新版本並同步Protocol、Workflow、Risk Gate與全部相關Automation雜湊。
+  - 更新day post-market與night post-session Workflow的對帳分級。
+  - 更新Automation Validation的無狀態轉移語意，保留必要轉移的正式Handler硬閘門。
+  - 更新日盤盤後及受影響夜盤Automation Prompt，不改排程、模型或權限。
+  - 使用2026-07-30保留證據重跑新版對帳，新增Incident Resolution。
+  - 建立離線情境矩陣，完成Operational Preflight、Audit、固定點重掃與Git同步。
+no_update_rationale: 不修改策略、資金、口數、Risk絕對上限、Broker權限、排程時間、模型、通知管道或Live Gate。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit: pending
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 8
+impact_scan_status: in_progress

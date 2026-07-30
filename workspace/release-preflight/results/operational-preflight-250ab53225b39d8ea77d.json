@@ -1,0 +1,217 @@
+{
+  "capital_effect": "none",
+  "checks": [
+    {
+      "passed": true,
+      "rule": "architecture_scope_confirmed"
+    },
+    {
+      "actual": {
+        "duplicates": [],
+        "extra": [],
+        "failed": [],
+        "missing": []
+      },
+      "passed": true,
+      "rule": "required_offline_scenarios_exact_and_passed"
+    },
+    {
+      "passed": true,
+      "rule": "authority_not_expanded"
+    },
+    {
+      "actual": {
+        "handler_status": "configuration_verified_scheduler_execution_unverified",
+        "required_cycles": 3,
+        "verified_cycles": []
+      },
+      "passed": false,
+      "required_for_target": "paper_runtime",
+      "rule": "runtime_handler_and_complete_cycles"
+    }
+  ],
+  "configuration_verified": false,
+  "created_at": "2026-07-30T20:13:00+08:00",
+  "decision": "offline_release_ready",
+  "evidence": [
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "automation_dependency_missing",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "automation_late_fail_closed",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "automation_missing_start_retry_once",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "context_and_strategy_identity",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "crash_recovery_after_submit",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "cross_midnight_session_mapping",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "day_cash",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "day_trade_round_trip",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "execution_reconcile_before_retry",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "forced_flat",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_cash",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_force_flat_independent_safety",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_force_flat_precheck",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_force_flat_primary_retry_once",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_trade_round_trip",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "night_zero_exposure_at_0500",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "paper_control_plane_confirmation",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "readiness_rejects_semantic_failure",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "secret_scan",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml",
+      "scenario_id": "transaction_terminal_async_governance",
+      "sha256": "d4d45c1b6a1af937084f9f2ac3a6dbb4d6ec255deccc9d2bb661e8c779113d54",
+      "type": "operational_preflight_scenario"
+    }
+  ],
+  "investment_validated": false,
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-07-30-market-source-reconciliation-control-plane-no-op-repair.yaml",
+    "preflight_id": "market-source-reconciliation-control-plane-no-op-repair-20260730",
+    "release_id": "ai-quant-lab-market-source-reconciliation-policy-1.0.0",
+    "sha256": "6dc9f37c031391f0aa118925f735eff38434f0b1c058023cf91a44a6a80c971b"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_result_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "release_decision": {
+    "path": "workspace/decisions/2026-07-30-market-source-reconciliation-and-control-plane-no-op-repair.md",
+    "sha256": "ca304f87b3acd0905d9472b08bc5ac9705fca3c914f4b30741b2a77ca25ad3ad"
+  },
+  "result_id": "operational-preflight-250ab53225b39d8ea77d",
+  "runtime_verified": false,
+  "scope": {
+    "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.4.0.yaml",
+    "sha256": "6fe74a94c0f5e54cfb277b1c1a4cd84ddf5db38505d664764a0ac5c085d283bb"
+  },
+  "target": "offline_release"
+}

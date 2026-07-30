@@ -1,0 +1,117 @@
+impact_scan_schema_version: 1
+decision_id: market-source-reconciliation-and-control-plane-no-op-repair-20260730
+scanned_at: 2026-07-30T20:15:00+08:00
+owner: Governance Agent
+trigger: 更新決定
+decision_summary: 完成跨來源對帳分級與零曝險PAUSED無狀態轉移修復，日夜盤及跨午夜範圍未縮減。
+risk_or_authority_change: false
+decision:
+  path: workspace/decisions/2026-07-30-market-source-reconciliation-and-control-plane-no-op-repair.md
+  sha256: ca304f87b3acd0905d9472b08bc5ac9705fca3c914f4b30741b2a77ca25ad3ad
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.4.0.yaml
+    sha256: 6fe74a94c0f5e54cfb277b1c1a4cd84ddf5db38505d664764a0ac5c085d283bb
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - day盤後Workflow、tmf-carry Prompt與Market CLI已套用政策1.0.0。
+    - night Context 1.3.0、Protocol 1.3.0、三個Workflow及七個Automation已同步。
+    - cross_midnight強制歸零、04:55安全層及05:00零曝險路徑未刪除，E2E仍完整通過。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - item: 版本化市場來源對帳政策
+    status: completed
+    evidence:
+      path: rules/market-source-reconciliation-policy-1.0.0.yaml
+      sha256: fc789f60aea57ed799272e76a7dc1564cc1bde9dbb4fefe4d1a21867e7b1fa4c
+  - item: Market CLI決策關鍵與診斷欄位分級
+    status: completed
+    evidence:
+      path: workspace/runs/2026-07-30-market-source-reconciliation-control-plane-no-op-offline-verification.yaml
+      sha256: 1a59282890869c4bd5aac3c7b824b9a6550ad90bee71f115df605f62198fbd6a
+  - item: 夜盤Context與Protocol版本化同步
+    status: completed
+    evidence:
+      - path: workspace/context/experimental-paper-tmf-night-1.3.0.yaml
+        sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+      - path: workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v4.yaml
+        sha256: 2cf6de80879d42e93dae19cec83552bc9d212d250a0ab75fd72a73963f92ac5e
+  - item: Risk Gate只拒絕關鍵來源不一致
+    status: completed
+    evidence:
+      path: rules/automation-risk-gate-bindings-1.3.0.yaml
+      sha256: f00dc94a6fdec0afa5e00f0c29f23ba6894dc2a0b2ecdc476e8ab4ea62ba58a5
+  - item: 無狀態轉移Report語意與Audit驗證
+    status: completed
+    evidence:
+      - path: workspace/automation/control-plane/2026-07-30/automation-control-plane-ad0b9e4af7c83104ca54.json
+        sha256: ee5e4f4e8b3562529ea2749b50d8d3539af7e605e7313270c10804839e40d4d9
+      - path: workspace/automation/control-plane/2026-07-30/automation-control-plane-293b71ebdf6bb9545215.json
+        sha256: f1e1d5f5caf93d013fd304afaa40455e0a73770983fc985dce5ab5ce4192193d
+  - item: 八個受影響Automation Prompt正式同步
+    status: completed
+    evidence: Tools Registry雜湊與實際Automation設定全部通過report automation-config-inspect
+  - item: 舊Incident不可變結案鏈
+    status: completed
+    evidence:
+      path: workspace/incidents/resolutions/tmf-day-market-source-volume-mismatch-20260730-resolution.yaml
+      sha256: 6d6f26878070f896ae31fdb00c2a2cca4ba626ddc2bb4df436fbb9496abeaa30
+  - item: Operational Preflight
+    status: completed
+    evidence:
+      - path: workspace/release-preflight/results/operational-preflight-93051996a9fdc1dc5f26.json
+        sha256: 1b8eabea88b6cdce730744fbc10ef600f2fb7318198fcc5290592770cddc4855
+      - path: workspace/release-preflight/supersessions/operational-preflight-supersession-acba3304420ec67fe504.json
+        sha256: 60a8242d4e7c8746251a1257dbbbe7e4a7fc17cbffebf09a87cad09d7f5c4eb2
+no_update_rationale: 資金、口數、策略、Engine Fingerprint、Risk絕對上限、Broker出口、排程時間、模型、Gmail政策及Live權限均未改變。
+immutable_artifacts_to_supersede:
+  - path: workspace/release-preflight/results/operational-preflight-250ab53225b39d8ea77d.json
+    sha256: 82f1eb87765c0b6156916ed43c9a787174afbc122841e8600b725ae468bcd2ee
+    status: superseded_by_unique_hash_bound_zero_authority_chain
+tool_gaps:
+  - 現有7項未結案缺口皆與本次修復無直接阻塞關係；Live相關缺口仍維持阻擋Live。
+verification:
+  tests:
+    - market: 28_passed
+    - report: 65_passed
+    - risk: 29_passed
+    - operational_cycle_e2e: 6_passed
+    - paper_flow_e2e: 7_passed
+    - complete_tool_suite: 312_passed
+  audit:
+    path: reports/audit/2026-07-30/audit-87243718f0cf.json
+    sha256: 1af13cf88fffbb64265b19ae10d8b9fc2df8237a954f99b8a662be9d33b13836
+    check_count: 2188
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 9
+  hashes_recalculated:
+    - active reconciliation policy selector
+    - active automation risk binding selector
+    - night Context and Protocol
+    - eight Automation configurations and definitions
+    - Tools Registry references
+rescan:
+  completed_at: 2026-07-30T20:15:00+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

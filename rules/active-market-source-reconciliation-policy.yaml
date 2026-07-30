@@ -1,0 +1,8 @@
+selection_schema_version: 1
+selected_at: 2026-07-30T20:06:00+08:00
+selected_by: AI Hedge Fund Manager
+policy_id: market-source-reconciliation
+version: 1.0.0
+path: rules/market-source-reconciliation-policy-1.0.0.yaml
+sha256: fc789f60aea57ed799272e76a7dc1564cc1bde9dbb4fefe4d1a21867e7b1fa4c
+status: active

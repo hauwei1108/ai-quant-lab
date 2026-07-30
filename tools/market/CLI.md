@@ -91,8 +91,15 @@ Market CLI 不會把正／負斜率解讀為 long、short、Carry 優勢、Regim
   `read_only: true`、`account_queries: false`、`subscribe_trade: false`及`order_effect: none`。
 - `summary`與`indicators`可用`--session-evidence`把同日完整日盤覆蓋在FinMind歷史序列末端；
   原始FinMind Snapshot不會被改寫。
-- `data reconcile`在FinMind延遲資料可用後比對同日近次月OHLCV，輸出不可變對帳Artifact。
-  不一致時Exit Code為4、停止後續新增風險並告警；不回寫已完成交易。
+- `data reconcile`在FinMind延遲資料可用後比對同日近次月，輸出不可變對帳Artifact。
+  交易日、Session、商品、交割月份與OHLC是決策關鍵欄位，必須完全相符；任一缺漏或
+  不一致時Exit Code為4、停止後續新增風險並告警。
+- 成交量是跨來源診斷欄位。Shioaji分鐘K棒與FinMind／交易所日彙總的統計口徑不保證
+  相同；只有成交量不同時回傳
+  `matched_with_noncritical_volume_difference`、Exit Code 0，保存絕對及相對差值，
+  但不單獨停止新風險或建立重大異常。不得用任意百分比容忍值隱藏差異。
+- 對帳永不回寫已完成交易；分級規則由
+  `rules/active-market-source-reconciliation-policy.yaml`選取的版本化政策約束。
 
 `market margin`直接讀取臺灣期貨交易所「股價指數類」保證金一覽表，保存TMF結算、維持、原始保證金、官方更新日及來源網址。它不包含永豐可能加收的帳戶別保證金；Paper／Live必須採官方、券商及人類確認值中的較高者。
 

@@ -3021,6 +3021,56 @@ class AutomationValidationReportTests(unittest.TestCase):
         )
         self.assertNotIn("prompt", artifact["configuration"])
         self.assertIn("prompt_sha256", artifact["configuration"])
+        rejected_no_op, rejected_no_op_code = (
+            REPORT.command_automation_config_inspect(
+                Namespace(
+                    automation_id="paper-pre",
+                    runtime_status=(
+                        "configuration_verified_state_transition_not_required"
+                    ),
+                )
+            )
+        )
+        self.assertEqual(rejected_no_op_code, 5)
+        self.assertFalse(rejected_no_op["data"]["configuration_verified"])
+        self.assertIsNone(rejected_no_op["data"]["state_transition_required"])
+
+        paused_content = config_path.read_text(encoding="utf-8").replace(
+            'status = "ACTIVE"',
+            'status = "PAUSED"',
+        )
+        config_path.write_text(paused_content, encoding="utf-8")
+        registry.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "automations": {
+                        "paper_pre": {
+                            "id": "paper-pre",
+                            "status": "paused_no_exposure",
+                            "automation_config_sha256": REPORT.digest(config_path),
+                        }
+                    }
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        self.set_now("2026-07-29T08:15:00+08:00")
+        accepted_no_op, accepted_no_op_code = (
+            REPORT.command_automation_config_inspect(
+                Namespace(
+                    automation_id="paper-pre",
+                    runtime_status=(
+                        "configuration_verified_state_transition_not_required"
+                    ),
+                )
+            )
+        )
+        self.assertEqual(accepted_no_op_code, 0)
+        self.assertTrue(accepted_no_op["data"]["configuration_verified"])
+        self.assertFalse(accepted_no_op["data"]["runtime_verified"])
+        self.assertFalse(accepted_no_op["data"]["state_transition_required"])
 
     def test_late_start_is_preserved_but_fails_readiness(self):
         self.set_now("2026-07-29T08:18:01+08:00")

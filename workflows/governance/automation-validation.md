@@ -53,6 +53,11 @@ Live 交易權限。
    Handler無法讀取時，控制面仍是`unknown_handler_unavailable`。只有目前Codex Run內
    正式Automation Tool成功變更加`automation-control-plane-confirm`可證明Paper狀態轉移；
    本機`status=ACTIVE`本身不得冒充Runtime，Live仍不得接受此Evidence。
+   - 零submitted、零部位且目標是降低風險的`PAUSED`時，若設定雜湊及狀態皆已驗證，
+     不需要再次執行狀態轉移；記錄`configuration_verified_state_transition_not_required`，
+     Handler不可用不單獨構成重大異常。這仍不是`runtime_verified`。
+   - 任何`ACTIVE`、可能建立新風險或設定尚未達目標的狀態，仍必須正式Tool成功轉移及建立
+     Confirmation；Handler不可用時維持cash並fail-closed。
 
 ## 重試安全
 
@@ -70,7 +75,8 @@ Live 交易權限。
 ## 零曝險與報價規則
 
 - 零 submitted 委託、零開放 Paper 部位時，曝險監控可維持 `PAUSED`，但狀態
-  閘門必須記錄 `skipped_no_exposure` 或 `control_plane_unknown`。
+  閘門必須記錄 `skipped_no_exposure`、`configuration_verified_state_transition_not_required`
+  或在設定／身分無法驗證時記錄`control_plane_unknown`。
 - `paper-monitor-stops` 先驗證是否有開放 Paper 部位；零部位時不需要即時報價。
   因此過期報價不得單獨被升級為零曝險的重大異常。
 - 有 submitted 委託或開放部位時，監控未能確認為 ACTIVE、行情過期、Event Chain

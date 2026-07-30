@@ -1140,7 +1140,7 @@ class MarketCliTest(unittest.TestCase):
         self.assertTrue(envelope["data"]["read_only"])
         self.assertEqual(envelope["data"]["order_effect"], "none")
 
-    def test_reconciliation_mismatch_stops_future_new_risk(self) -> None:
+    def test_reconciliation_critical_price_mismatch_stops_future_new_risk(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             data_root = root / "workspace" / "data" / "market"
@@ -1217,6 +1217,195 @@ class MarketCliTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 4)
         self.assertEqual(envelope["status"], "mismatch")
+        self.assertEqual(
+            envelope["data"]["source_consistency"],
+            "critical_mismatch",
+        )
+        self.assertFalse(envelope["data"]["critical_fields_matched"])
+        self.assertEqual(
+            envelope["data"]["future_new_risk_effect"],
+            "stop_future_new_risk_and_alert",
+        )
+
+    def test_reconciliation_volume_only_difference_is_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            primary_path = data_root / "session-evidence" / "primary.json"
+            primary = {
+                "data": {
+                    "contracts": [
+                        {
+                            "code": "TMFH6",
+                            "delivery_month": "202608",
+                            "open": 22000,
+                            "high": 22100,
+                            "low": 21900,
+                            "close": 22050,
+                            "volume": 1000,
+                        },
+                        {
+                            "code": "TMFI6",
+                            "delivery_month": "202609",
+                            "open": 22100,
+                            "high": 22200,
+                            "low": 22000,
+                            "close": 22150,
+                            "volume": 100,
+                        },
+                    ]
+                }
+            }
+            secondary_rows = [
+                {
+                    "date": "2026-07-30",
+                    "contract_date": delivery_month,
+                    "trading_session": "position",
+                    "open": values[0],
+                    "max": values[1],
+                    "min": values[2],
+                    "close": values[3],
+                    "volume": values[4],
+                }
+                for delivery_month, values in (
+                    ("202608", (22000, 22100, 21900, 22050, 1010)),
+                    ("202609", (22100, 22200, 22000, 22150, 101)),
+                )
+            ]
+            original_data_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = data_root
+            try:
+                with patch.object(
+                    market_cli,
+                    "load_session_evidence_artifact",
+                    return_value=(primary, primary_path, "a" * 64),
+                ), patch.object(
+                    market_cli,
+                    "load_rows",
+                    return_value=(secondary_rows, []),
+                ):
+                    envelope, exit_code = market_cli.command_data_reconcile(
+                        SimpleNamespace(
+                            source="finmind",
+                            product="TMF",
+                            date="2026-07-30",
+                            primary=str(primary_path),
+                            output=str(
+                                data_root
+                                / "reconciliations"
+                                / "volume-diagnostic.json"
+                            ),
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_data_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["status"], "ok")
+        self.assertEqual(
+            envelope["data"]["source_consistency"],
+            "matched_with_noncritical_volume_difference",
+        )
+        self.assertTrue(envelope["data"]["critical_fields_matched"])
+        self.assertFalse(envelope["data"]["diagnostic_fields_matched"])
+        self.assertEqual(
+            envelope["data"]["future_new_risk_effect"],
+            "none_from_this_check",
+        )
+        volume = next(
+            field
+            for field in envelope["data"]["comparisons"][0]["fields"]
+            if field["field"] == "volume"
+        )
+        self.assertEqual(volume["comparison_role"], "diagnostic")
+        self.assertEqual(
+            volume["cross_source_comparability"],
+            "not_guaranteed_cross_source",
+        )
+        self.assertEqual(volume["absolute_difference"], 10)
+        self.assertAlmostEqual(
+            volume["relative_difference_to_secondary"],
+            10 / 1010,
+        )
+
+    def test_reconciliation_missing_secondary_contract_is_critical(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            primary_path = data_root / "session-evidence" / "primary.json"
+            primary = {
+                "data": {
+                    "contracts": [
+                        {
+                            "code": "TMFH6",
+                            "delivery_month": "202608",
+                            "open": 22000,
+                            "high": 22100,
+                            "low": 21900,
+                            "close": 22050,
+                            "volume": 1000,
+                        },
+                        {
+                            "code": "TMFI6",
+                            "delivery_month": "202609",
+                            "open": 22100,
+                            "high": 22200,
+                            "low": 22000,
+                            "close": 22150,
+                            "volume": 100,
+                        },
+                    ]
+                }
+            }
+            secondary_rows = [
+                {
+                    "date": "2026-07-30",
+                    "contract_date": "202608",
+                    "trading_session": "position",
+                    "open": 22000,
+                    "max": 22100,
+                    "min": 21900,
+                    "close": 22050,
+                    "volume": 1000,
+                }
+            ]
+            original_data_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = data_root
+            try:
+                with patch.object(
+                    market_cli,
+                    "load_session_evidence_artifact",
+                    return_value=(primary, primary_path, "a" * 64),
+                ), patch.object(
+                    market_cli,
+                    "load_rows",
+                    return_value=(secondary_rows, []),
+                ):
+                    envelope, exit_code = market_cli.command_data_reconcile(
+                        SimpleNamespace(
+                            source="finmind",
+                            product="TMF",
+                            date="2026-07-30",
+                            primary=str(primary_path),
+                            output=str(
+                                data_root
+                                / "reconciliations"
+                                / "missing-contract.json"
+                            ),
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_data_root
+
+        self.assertEqual(exit_code, 4)
+        self.assertEqual(
+            envelope["data"]["source_consistency"],
+            "critical_mismatch",
+        )
+        self.assertEqual(
+            envelope["data"]["identity_checks"]["missing_secondary_contracts"],
+            ["202609"],
+        )
         self.assertEqual(
             envelope["data"]["future_new_risk_effect"],
             "stop_future_new_risk_and_alert",

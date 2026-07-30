@@ -2,8 +2,8 @@
 
 ## 固定綁定
 
-- Context：`workspace/context/experimental-paper-tmf-night-1.2.0.yaml`
-- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v3.yaml`
+- Context：`workspace/context/experimental-paper-tmf-night-1.3.0.yaml`
+- Protocol：`workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v4.yaml`
 - Engine Fingerprint：`acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0`
 - 任一綁定、Qualification或Signal的05:00後零部位目標不一致時，禁止新增風險。
 

@@ -676,6 +676,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
         else None
     )
+    runtime_status = args.runtime_status
     checks = [
         {
             "rule": "registry_entry_present",
@@ -699,9 +700,24 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "limit": configured_status,
         },
     ]
+    if runtime_status == "configuration_verified_state_transition_not_required":
+        checks.append(
+            {
+                "rule": "no_op_only_for_risk_reducing_paused_target",
+                "passed": safe_status == "PAUSED" and configured_status == "PAUSED",
+                "actual": safe_status,
+                "limit": "PAUSED",
+            }
+        )
     configuration_verified = all(item["passed"] for item in checks)
     observed_at = current_report_time()
-    runtime_status = args.runtime_status
+    state_transition_required = (
+        False
+        if runtime_status
+        == "configuration_verified_state_transition_not_required"
+        and configuration_verified
+        else None
+    )
     artifact = {
         "automation_control_plane_observation_schema_version": 1,
         "observation_id": "automation-control-plane-"
@@ -724,6 +740,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         "checks": checks,
         "runtime_status": runtime_status,
         "runtime_verified": False,
+        "state_transition_required": state_transition_required,
         "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
         "new_risk_permitted": False,
         "capital_effect": "none",
@@ -743,6 +760,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "configured_status": safe_status,
             "runtime_status": runtime_status,
             "runtime_verified": False,
+            "state_transition_required": state_transition_required,
             "artifact": str(target),
             "sha256": digest(target),
             "new_risk_permitted": False,
@@ -4340,7 +4358,17 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
                     and observation.get("configuration_verified") in {True, False}
                     and observation.get("runtime_verified") is False
                     and observation.get("runtime_status")
-                    in {"not_queried", "unknown_handler_unavailable"}
+                    in {
+                        "not_queried",
+                        "unknown_handler_unavailable",
+                        "configuration_verified_state_transition_not_required",
+                    }
+                    and (
+                        observation.get("state_transition_required") is False
+                        if observation.get("runtime_status")
+                        == "configuration_verified_state_transition_not_required"
+                        else observation.get("state_transition_required") is None
+                    )
                     and observation.get("new_risk_permitted") is False
                     and observation.get("capital_effect") == "none"
                     and isinstance(observation.get("checks"), list)
@@ -6731,7 +6759,11 @@ def parser():
     automation_config.add_argument(
         "--runtime-status",
         required=True,
-        choices=("not_queried", "unknown_handler_unavailable"),
+        choices=(
+            "not_queried",
+            "unknown_handler_unavailable",
+            "configuration_verified_state_transition_not_required",
+        ),
     )
     automation_config.set_defaults(
         handler=command_automation_config_inspect,
