@@ -137,7 +137,10 @@ broker simulation-test-futures-order --context <task_context> --contract TXFR1 -
 - Snapshot 可直接交給 `risk monitor`；但它是 Paper 模擬證據，不是券商或 Live 成交證據。
 - 相同已結算委託重送只回放終態，不會重複成交或重複入帳。
 - Context若明定單一`night` Session，Broker只接受15:00至次日05:00的新鮮即時Quote或已完成夜盤Summary；凌晨Quote的交易日會映射回前一日，日盤Context不得使用夜盤Quote。
-- `paper-close-session`是夜盤04:55至05:00的強制歸零命令，可使用新鮮明確契約Quote，不必等待05:00後才可能取得的完整日線；05:00後仍須用完整Summary、Snapshot與Reconcile驗證。
+- `paper-close-session`是夜盤降低曝險與強制歸零命令；現行TMF Paper於04:50主要執行，
+  04:55獨立安全檢查仍有曝險時可再次冪等使用。命令可使用新鮮明確契約Quote，不必等待
+  05:00後才可能取得的完整日線；05:00必須以完整Summary、Snapshot與Reconcile驗證零submitted
+  及零部位。成本、Memory、Repository Audit、Research、通知或Live Review失敗不得阻止本命令。
 - `paper-aggregate-snapshots`只接受Context明定的完整`aggregate_task_ids`，合併日盤與夜盤Paper權益、當日損益、保證金、口數及高水位。非目前Context若仍有部位即拒絕，避免兩條Automation各自忽略同一20萬元帳戶的風險。
 
 ### `broker simulation-capabilities`

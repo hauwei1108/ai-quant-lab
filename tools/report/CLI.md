@@ -10,6 +10,7 @@ report tool-gaps --status unresolved|resolved|all
 report agent-performance --from <date> --to <date>
 report ai-cost --observation <observation.yaml>
 report ai-cost-supersede --rejected-report <rejected.json> --corrected-report <corrected.json>
+report ai-cost-remediate --breach-report <rejected.json> --remediation <remediation.yaml>
 report validation --validation <validation_id> --cycle <YYYY-MM-DD>
 report readiness --readiness <readiness_id> --cycle <YYYY-MM-DD>
 report live-readiness --assessment <assessment.yaml> --context <paper-context.yaml> [--dry-run]
@@ -17,13 +18,15 @@ report risk-stress --stress <stress_id> --cycle <YYYY-MM-DD>
 report alert --incident <incident.yaml> --context <task-context.yaml>
 report alert-receipt --outbox <alert.json> --provider gmail_oauth_connector --message-id <opaque-id> [--thread-id <opaque-id>] --accepted-at <ISO-8601含時區>
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <ISO-8601含時區> --phase start
-report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --start-record <ledger.json> --control-plane-status verified_active|verified_paused|activation_pending|unknown|not_applicable [--dependency-record <terminal-ledger.json>] [--new-risk]
-report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--new-risk-attempted --control-plane-status verified_active]
+report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --start-record <ledger.json> --control-plane-status verified_active|verified_paused|activation_pending|unknown|not_applicable [--control-plane-record <json>] [--dependency-record <terminal-ledger.json>] [--new-risk]
+report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--transaction-state safe_cash|flat_reconciled|risk_rejected_zero_order_reconciled|protected_exposure_monitored|unsafe_or_unknown] [--governance-state not_required|async_pending|async_completed|async_failed] [--control-plane-record <json>] [--new-risk-attempted --control-plane-status verified_active]
 report automation-watchdog --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <主要預定ISO-8601含時區>
 report automation-config-inspect --automation-id <id> --runtime-status not_queried|unknown_handler_unavailable
+report automation-control-plane-confirm --automation-id <id> --expected-status ACTIVE|PAUSED --official-update-result succeeded --requested-at <ISO-8601含時區>
 report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
 report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
 report operational-preflight --manifest <operational-preflight.yaml> --target offline_release|paper_runtime
+report operational-preflight-supersede --superseded-result <old-result.json> --corrected-result <new-result.json>
 ```
 
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
@@ -37,6 +40,7 @@ report operational-preflight --manifest <operational-preflight.yaml> --target of
 - `agent-performance`：統計指定期間 Handoff Artifact 的來源 Agent 與狀態；這是活動統計，不是投資績效評分。
 - `ai-cost`：驗證活動AI Cost Policy與Model Routing Policy、模型路由、Provider Usage證據、代理用量及營運硬上限，建立不可變JSON Cost Report。Codex未提供可驗證Usage Evidence時，Token、金額及幣別必須為`null`；不得以估算值冒充實際帳單。此命令不取得投資、Risk、Execution或Live權限。
 - `ai-cost-supersede`：只允許將同一營運內容被錯誤分類為`no_exposure`的成本拒絕，經雜湊綁定修正版證實為`failed_gate`後封存為不可變Supersession。原始Report與Observation不會被改寫或刪除；路由、Policy、Proxy Usage、Provider Usage、權限聲明或其他成本違規不同時一律拒絕。Audit只接受唯一、完整且零權限的Supersession鏈。
+- `ai-cost-remediate`：只處理真實且必須永久保留的歷史成本違規。Remediation Manifest必須精確綁定原Cost Report、Incident、已批准且影響掃描完成的Decision、根因、修復控制及測試／Audit Evidence SHA-256；所有根因都必須是`fixed`，所有證據都必須可重驗。命令建立不可變`remediated`Artifact，使原違規仍在Audit中顯示但不再永久阻斷不相關的未來Release。它不是Supersession，不會刪除違規、不會降低Cost Policy門檻，也不授予投資、Risk、Broker、Paper或Live權限。缺少、竄改或多重Remediation一律失敗關閉。
 - `validation`：讀取並驗證既有 Validation 與 Backtest Artifact 的雜湊，產生不可覆寫的繁體中文報告，不新增投資理由。
 - `readiness`：驗證 Readiness 與其 Plan、Enriched Run、Validation 及家族試驗證據雜湊，整理帳戶權益、保證金、PSR／DSR、Portfolio 邊際結果、未通過閘門及下一步；不修改門檻或策略生命週期。
 - `live-readiness`：驗證版本化Paper Context、Protocol、Strategy State、六個Evidence Domain及全部SHA-256，確定性輸出`insufficient_evidence`、`continue_paper`或`recommend_first_live`。支援`strategy`與`portfolio`兩種目標：
@@ -50,13 +54,15 @@ report operational-preflight --manifest <operational-preflight.yaml> --target of
 - `risk-stress`：驗證既有 Risk Stress Artifact 與 Backtest、Execution Profile、投資授權及市場資料證據雜湊，產生不可覆寫的繁體中文帳戶風險壓力報告；不重算、不調參、不批准交易。
 - `alert`：驗證異常事件、Context通知政策及來源證據雜湊，建立去識別化、冪等、不可覆寫的Email Outbox。正式嚴重度為`warning`、`critical`與`major_anomaly`；相容輸入`major`會正規化為`major_anomaly`後才寫入Outbox。若Evidence類型為`report_tool`或`report_test_fixture`，命令會在寫入Outbox時以相同SHA-256封存不可變來源快照，避免後續正當修版破壞歷史告警的可驗證性。Repository只保存`recipient_alias: fund_manager`，不得保存收件地址；Connector尚未核准或驗證時為`awaiting_approved_connector`，已核准且驗證後為`pending_connector_delivery`。本命令本身不外寄。
 - `alert-receipt`：只接受正式Outbox、已批准的`gmail_oauth_connector`及Connector成功回傳的非空識別碼，建立獨立不可變送達回執。Repository只保存Connector識別碼SHA-256，不保存原始識別碼、Email地址或OAuth資料；重複相同回執冪等，不同回執衝突時停止。
-- `automation-run`：依版本化 Automation 驗證契約封存排程的實際啟動或終態時間。`start`必須提供`--scheduled-at`，固定時間排程會驗證其與契約完全一致；`terminal`則只接受已驗證的`--start-record`，預定時間唯一由該Ledger取得，不得重複輸入。命令會核對 Tools Registry 中的 Automation ID 與時間規則仍未漂移，再以時限判定是否準時；即使遲到也會留下不可變證據並回傳非零結果。此命令不讀取或修改 Automation 設定、不呼叫券商，也不建立委託。
-- `automation-gate`：在任何建立新風險之前，驗證同週期啟動時效、必要前置終態與控制面。新風險可在監控啟動尚待執行的`activation_pending`狀態開始，但終態前必須轉為`verified_active`；其他不明狀態一律輸出`new_risk_permitted: false`並以非零結果停止新風險。它不會代替 Risk Tool 或改變任何排程。
+- `automation-run`：依版本化 Automation 驗證契約封存排程的實際啟動或交易安全終態。`start`必須提供`--scheduled-at`，固定時間排程會驗證其與契約完全一致；`terminal`則只接受已驗證的`--start-record`，預定時間唯一由該Ledger取得，不得重複輸入。新版契約另要求`transaction-state`與`governance-state`；前者必須符合Outcome的交易安全狀態，後者可為非同步治理狀態。命令會核對 Tools Registry 中的 Automation ID 與時間規則仍未漂移，再以時限判定是否準時；即使遲到也會留下不可變證據並回傳非零結果。完成交易安全Ledger不代表策略有效、治理已完成、Paper成交品質或Live資格。
+- `automation-gate`：在任何建立新風險之前，驗證同週期啟動時效、必要前置終態與控制面。新版契約要求`verified_active`另綁定`automation-control-plane-confirm`產生的同一Automation、目前仍有效且僅限Paper的控制面Evidence，不能只靠字串聲明。`activation_pending`只可在契約明確允許時使用，終態前仍須轉為`verified_active`；其他不明狀態一律輸出`new_risk_permitted: false`並以非零結果停止新風險。它不會代替 Risk Tool 或改變任何排程。
 - `automation-watchdog`：固定時間排程的確定性入口。主要視窗可回傳`run_primary`；缺少Start Ledger且仍在原截止內時只建立一次不可變`retry_authorized` Claim；已有Start／Terminal時短路，超時時`fail_closed`。它不會呼叫Agent、Broker或自動重送委託，呼叫端只能依Action執行或停止。
 - `automation-config-inspect`：解析指定ID的本機Codex Automation TOML，以SHA-256核對Tools Registry並保存去敏設定觀測。輸出永遠是`runtime_verified: false`；它不能證明Scheduler已載入、下一次執行或歷史Run，正式Handler不可用時必須明示`unknown_handler_unavailable`。
-- `automation-readiness`：以同一週期所要求的啟動／終態 Ledger 與 Run Artifact SHA-256 產生不可變營運就緒判定。`operational_ready`只代表指定排程的時效和交接證據完整；它不代表策略有效、Risk核准、Paper成交或Live資格。
+- `automation-control-plane-confirm`：僅在目前Codex Run已由正式Automation Tool成功設定精確Automation ID與狀態後呼叫。命令重新讀取本機TOML，驗證狀態、RRULE／Prompt／模型等排除動態狀態後的Definition SHA-256與Registry完全一致，建立短效且不可變的Paper狀態轉移Evidence。它只證明該次正式Tool狀態轉移及設定落盤，不證明Scheduler已觸發，固定`live_acceptable=false`；Tool結果不是`succeeded`、設定不符、時間過期或定義漂移時一律拒絕。
+- `automation-readiness`：以同一週期所要求的啟動／終態 Ledger、Run Artifact SHA-256、契約定義的`readiness_success_outcomes`及交易安全狀態產生不可變營運就緒判定。`control_plane_unknown`、`completed_with_major_anomaly`、`failed_closed`及`blocked_missing_dependency`即使準時完成也不得計入Canary。`stopped_risk_rejected`只有在`transaction_state=risk_rejected_zero_order_reconciled`時可計入。`operational_ready`只代表指定排程的時效、安全結果與交接證據完整；它不代表策略有效、Paper成交品質或Live資格。
 - `automation-canary`：彙整同一組 required schedules 的 hash-bound Readiness Artifact，只在最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它不增加新風險、不擴大Paper、不影響Live；Canary中斷、遲到或契約綁定變更後都必須重新累積。
 - `operational-preflight`：驗證已由基金經理人確認的Architecture Scope、完整且不多不少的離線情境矩陣、全部Evidence SHA-256及零權限擴張聲明。`offline_release_ready`只證明可提交離線變更；Paper Runtime另須正式控制面`verified_active`及至少三個不同完整週期的`operational_ready` Readiness，否則固定輸出`runtime_canary_pending`。它不驗證策略Edge、不擴張Paper、不啟用Live。
+- `operational-preflight-supersede`：只處理同一個`preflight_id`、`release_id`、Target與完全相同非雜湊內容，因來源檔在首次Result封存後才完成定稿而造成的Evidence SHA-256漂移。命令要求原Result目前僅因雜湊完整性失效、修正版Result目前完整有效，並建立唯一、不可變且同時綁定兩份Result SHA-256的Supersession；原Result、修正版與來源證據一律保留。任何情境、判定、權限、資金、Risk、Broker、Paper或Live內容差異都拒絕，Audit遇到缺少、竄改或多重更正鏈時仍失敗關閉。
 
 `validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。
 

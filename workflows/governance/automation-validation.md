@@ -7,7 +7,7 @@
 本 Workflow 只建立驗證 Artifact，不呼叫券商、不變更排程，也不授予 Paper 或
 Live 交易權限。
 
-活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.1.0.yaml`。
+活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml`。
 
 ## 每個關鍵排程的固定程序
 
@@ -25,26 +25,34 @@ Live 交易權限。
    05:10 使用同一 cycle 而不是次一曆日。
 4. 若本輪可能建立新風險，先用 `report automation-gate --new-risk`：
    - 所有 `new_risk_prerequisites` 必須提供同 cycle 的 terminal Ledger，且
-     outcome 必須為 `completed`。
-   - 控制面若已驗證啟用，使用 `verified_active`；若開倉後才可依既有
-     Workflow 啟動監控，可暫用 `activation_pending`。
+     Outcome、`transaction_state`及`transaction_terminal_complete`必須符合前置排程的
+     `readiness_success_outcomes`與`readiness_transaction_states`。
+   - 新風險控制面只能使用`verified_active`，並必須綁定五分鐘內由
+     `report automation-control-plane-confirm`建立的正式Paper狀態轉移Evidence；
+     `activation_pending`、本機字串聲明或單獨TOML狀態均不得建立新風險。
    - `unknown`、缺少前置、超時或 Gate 非零時，記錄 cash／fail-closed，
      不得呼叫 Risk Authorization、Broker 開倉或以其他方式建立新風險。
    Gate Artifact必須以`risk evaluate --automation-gate`及
    `risk authorize-execution --automation-gate`交給Risk Tool；Agent口頭宣稱通過無效。
-5. 若使用 `activation_pending` 建立本地 Paper 委託，必須在 terminal Ledger 前
-   依既有 Workflow 使對應曝險監控為 `ACTIVE`，並以 Tool 或受控備援重新讀取
-   驗證為 `verified_active`。無法驗證時 terminal 必須失敗關閉。
-6. 封存原本 Workflow 所需的 Run、Handoff、Decision、對帳與 Audit 後，以該
-   Run Artifact 與已驗證的 Start Ledger 執行 `report automation-run --phase terminal`；
+5. 非現金提案必須先用正式Codex Automation Tool把對應曝險監控設為`ACTIVE`，隨後執行
+   `report automation-control-plane-confirm`。Confirmation只證明本次Paper狀態轉移及設定
+   落盤，不證明Scheduler已執行，也不得用於Live。任何一步無法驗證時維持cash。
+6. Market／Portfolio／Risk／Execution、委託／部位、取消／停損／強制歸零及Execution
+   Reconcile完成後，先封存交易安全Run，再以該Run Artifact與已驗證Start Ledger執行
+   `report automation-run --phase terminal`：
+   - Schema 2必須提供符合契約的`--transaction-state`。
+   - Memory、Repository Audit、AI Cost、Research及Live Review使用
+     `--governance-state async_pending|async_completed|async_failed`記錄，但不得阻止取消、
+     停損、降低風險、強制歸零或回寫既有交易終態。
+   - 非同步治理失敗可建立Incident並阻止下一輪新風險或Repository Release。
    terminal 的預定時間唯一取自 Start Ledger，不得也不需要重複輸入`--scheduled-at`。
-   終態只可使用
-   契約的 `allowed_outcomes`；遲到、缺 Gate、控制面不明或 Run Artifact 雜湊
-    不一致都必須保留紀錄並以非零結束。
+   終態只可使用契約的`allowed_outcomes`與對應交易安全狀態；遲到、缺Gate、
+   控制面不明、交易狀態不符或Run Artifact雜湊不一致都必須保留紀錄並以非零結束。
 7. 需要觀測本機設定時使用`report automation-config-inspect`；它只能證明TOML、
    Registry與雜湊一致，`runtime_verified`固定為false。正式Automation Tool
-   Handler無法讀取時，控制面仍是`unknown_handler_unavailable`，不得以本機
-   `status=ACTIVE`冒充Runtime已驗證。
+   Handler無法讀取時，控制面仍是`unknown_handler_unavailable`。只有目前Codex Run內
+   正式Automation Tool成功變更加`automation-control-plane-confirm`可證明Paper狀態轉移；
+   本機`status=ACTIVE`本身不得冒充Runtime，Live仍不得接受此Evidence。
 
 ## 重試安全
 
@@ -72,8 +80,14 @@ Live 交易權限。
   `day-pre-market`、`day-open-state-gate`、`day-close-state-gate`、
   `day-post-market`。
 - 夜盤 05:10 收盤檢討 terminal 後，執行同一命令，至少要求
-  `night-pre-session`、`night-entry-state-gate`、`night-force-flat`、
-  `night-post-session`。
+  `night-pre-session`、`night-entry-state-gate`、`night-force-flat-precheck`、
+  `night-force-flat-primary`、`night-force-flat-safety`、
+  `night-zero-exposure-verification`及`night-post-session`。
+- Readiness除唯一準時Start／Terminal與Run SHA-256外，必須驗證
+  `readiness_success_outcomes`及交易安全狀態。`control_plane_unknown`、
+  `completed_with_major_anomaly`、`failed_closed`及`blocked_missing_dependency`
+  即使準時也固定`operational_not_ready`；Risk拒絕只有
+  `risk_rejected_zero_order_reconciled`可成功。
 - `operational_not_ready` 代表本輪排程營運驗證失敗，不得被說成正常完成、不得
   補造前置訊號、不得以補單彌補錯過時段。後續新風險維持停止，並由 Review
   建立 Incident／Tool Gap 或修正計畫。
@@ -100,6 +114,11 @@ Automation Prompt 的相關修改，至少必須通過：
    stale quote 且零部位，以及 stale quote 且有部位。
 4. Automation Run Ledger／Readiness 測試、全量 Tool 測試、YAML／JSON 驗證、
    機密掃描、Decision Impact Scan 固定點重掃與 `report audit`。
+5. 以`tools/report/tests/test_operational_cycle_e2e.py`直接載入目前正式
+   `tmf-experimental-paper`契約與Tools Registry，驗證日盤、夜盤全部固定排程與
+   條件式曝險監控，並至少覆蓋三個連續週期Canary、缺少固定排程、
+   04:45／04:50／04:52／04:55／05:00分層歸零、準時但語意失敗Outcome、
+   Risk拒絕的零委託對帳條件及控制面unknown阻擋新風險；簡化的測試契約不得取代此項。
 
 ### 真實交易日 Canary
 
@@ -108,7 +127,8 @@ Automation Prompt 的相關修改，至少必須通過：
 重新累積：
 
 - 任一關鍵排程逾期、缺少 terminal Ledger 或 Run Artifact SHA-256 不一致。
-- 夜盤 `night-force-flat` 未在 05:00 前完成。
+- 夜盤`night-force-flat-primary`、`night-force-flat-safety`或
+  `night-zero-exposure-verification`任一缺失、失敗，或05:00仍非零曝險。
 - 有曝險時監控控制面無法驗證、前置缺失卻嘗試建立新風險，或 EOD／05:00 後
   未歸零。
 - Context、Protocol、Policy、模型路由或 Automation Prompt 綁定發生變更。

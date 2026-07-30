@@ -19,6 +19,11 @@ Runtime驗證與投資驗證。
 7. `operational_ready`只代表營運流程時效完整；策略與Live仍走各自Gate。
 8. Tool Gap、Context、Policy、Automation Prompt或情境矩陣改變時建立新Manifest，
    舊結果不得沿用。
+9. 若首次Result封存後，來源檔才完成定稿而造成SHA-256漂移：
+   - 不得刪除、改寫或覆蓋原Result。
+   - 先以相同Manifest身分與完全相同非雜湊內容重新執行`operational-preflight`。
+   - 僅可用`report operational-preflight-supersede --superseded-result <old.json> --corrected-result <new.json>`建立唯一、不可變、零權限的更正鏈。
+   - 情境、判定、Target、資金、Risk、Broker、Paper或Live內容有任何差異時停止，不得使用Supersession。
 
 ## 停止條件
 

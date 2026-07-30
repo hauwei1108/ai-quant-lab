@@ -20,22 +20,30 @@
 7. Portfolio Agent 使用 `manage-portfolio`，只使用合格 Signal 提出「持有現金」或明確委託，再以 `portfolio record` 封存。
    - Experimental Paper 開倉必須使用活動 Context 指定的委託類型。若為 LMT，價格是最大／最小可接受成交邊界；未觸及即不成交。
    - cash與orders都屬決定，必須引用已完成且未處理項目為零的Decision Impact Scan。
-8. 若Portfolio Agent擬建立新風險，必須先執行`report automation-gate --new-risk`。
-   時效、控制面或任何前置不通過時，將決策改為cash，不得產生Risk Authorization。
+8. 若Portfolio Agent擬建立新風險，先用正式Codex Automation Tool將
+   `ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`，立即以
+   `report automation-control-plane-confirm`重讀並封存Paper狀態轉移Evidence，再以該
+   Confirmation執行`report automation-gate --new-risk --control-plane-record <Evidence>`。
+   時效、控制面、Definition SHA-256或任何前置不通過時，將決策改為cash，不得產生
+   Risk Authorization；`activation_pending`不得建立新風險。
 9. 對 Portfolio CLI 產生的每筆 Proposal 執行
    `risk evaluate --automation-gate <同週期Gate>`，保存 Risk Decision。
 10. Execution Agent 使用`risk authorize-execution --automation-gate <同一Gate>`及
     `execute-orders`，只接受通過風控、符合模式且具備批准的提案。
 11. 依不可變Paper Execution Request、Event Chain與最新Snapshot控制盤中曝險監控Automation：
-    - 存在submitted委託或開放Paper部位時，優先透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`；Handler不可用時，依`rules/automation-change-control.md`受控更新既有Automation狀態並重讀驗證。
+    - 存在submitted委託或開放Paper部位時，必須沿用步驟8已由正式Tool設為`ACTIVE`且仍與目前設定一致的Confirmation。
     - `flat`、零submitted委託且零開放部位時，將該Automation維持或設為`PAUSED`。
     - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常Outbox。
-12. Run、Handoff、Decision、Audit及監控狀態封存後，使用`report automation-run --phase terminal`
-    與本輪 Start Ledger 建立終態Ledger；預定時間由 Start Ledger 取得，不重複輸入
-    `--scheduled-at`。若本輪建立新風險，終態前控制面必須已驗證為`verified_active`；
-    否則Ledger與本輪狀態皆為fail-closed。
+12. Market／Portfolio／Risk／Execution、委託、部位、保護監控與Reconcile封存成交易安全
+    Run後，立即使用`report automation-run --phase terminal`與本輪Start Ledger建立不可變
+    交易終態；預定時間由Start Ledger取得，不重複輸入`--scheduled-at`。現金使用
+    `transaction_state=safe_cash`；Risk拒絕只有零委託且完成Reconcile時使用
+    `risk_rejected_zero_order_reconciled`；有新風險則使用
+    `protected_exposure_monitored`並綁定同一控制面Confirmation。Memory、Repository Audit、
+    AI Cost及Live Review以`governance_state=async_pending`後續執行，不得回寫此交易終態。
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
-13. 使用 `report daily` 產生盤前摘要與待批准事項。
+13. 使用 `report daily` 產生盤前摘要與待批准事項；非同步治理失敗可阻止下一輪新風險或
+    Repository Release，但不得阻止取消、停損、降低曝險或覆寫步驟12。
 14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context的Gmail Connector與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
 
 ## 當前限制

@@ -61,9 +61,13 @@ Manifest 至少必須包含並以真實 Tool 跨層驗證：
 - 日盤全現金。
 - 日盤一筆完整 Paper 開倉、成交、監控、收盤歸零與對帳。
 - 夜盤全現金。
-- 夜盤一筆完整 Paper 開倉、成交、監控、04:55／05:00歸零、共享帳戶彙總與對帳。
+- 夜盤一筆完整 Paper 開倉、成交、監控、04:45準備、04:50主要歸零、04:52一次缺Start重試、
+  04:55獨立安全檢查、05:00零曝險、共享帳戶彙總與對帳。
 - 缺少 Start 時只取得一次重試。
 - 逾時、缺前置與控制面 unknown 時失敗關閉。
+- 準時Terminal但Outcome為控制面不明、重大異常、失敗關閉或缺前置時不得計入Canary。
+- 交易安全終態不得被Memory、Repository Audit、AI Cost、Research或Live Review阻止或回寫；
+  非同步治理失敗只能阻止後續新風險或發佈。
 - Automation Gate 缺失、錯週期或錯排程時 Risk 不可覆寫地拒絕。
 - 零曝險 stale quote 短路與有曝險 stale quote 阻斷。
 - Execution 狀態不明時先 Status／Reconcile，再使用相同 Client Order ID 冪等回放。

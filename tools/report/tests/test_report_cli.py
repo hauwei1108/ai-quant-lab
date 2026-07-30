@@ -431,6 +431,9 @@ class OperationalReportTests(unittest.TestCase):
             "AUTOMATION_WATCHDOG_ROOT": REPORT.AUTOMATION_WATCHDOG_ROOT,
             "AUTOMATION_CONTROL_PLANE_ROOT": REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
             "OPERATIONAL_PREFLIGHT_ROOT": REPORT.OPERATIONAL_PREFLIGHT_ROOT,
+            "OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT": (
+                REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT
+            ),
         }
         REPORT.ROOT = self.root
         REPORT.VALIDATION_ROOT = self.root / "workspace" / "validation" / "results"
@@ -462,6 +465,9 @@ class OperationalReportTests(unittest.TestCase):
         REPORT.AUTOMATION_CONTROL_PLANE_ROOT = self.root / "workspace" / "automation" / "control-plane"
         REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
             self.root / "workspace" / "release-preflight" / "results"
+        )
+        REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
+            self.root / "workspace" / "release-preflight" / "supersessions"
         )
 
     def tearDown(self):
@@ -1957,9 +1963,11 @@ class AiCostReportTests(unittest.TestCase):
         self.original_root = REPORT.ROOT
         self.original_cost_root = REPORT.AI_COST_REPORT_ROOT
         self.original_cost_supersession_root = REPORT.AI_COST_SUPERSESSION_ROOT
+        self.original_cost_remediation_root = REPORT.AI_COST_REMEDIATION_ROOT
         REPORT.ROOT = self.root
         REPORT.AI_COST_REPORT_ROOT = self.root / "reports" / "cost"
         REPORT.AI_COST_SUPERSESSION_ROOT = REPORT.AI_COST_REPORT_ROOT / "supersessions"
+        REPORT.AI_COST_REMEDIATION_ROOT = REPORT.AI_COST_REPORT_ROOT / "remediations"
 
         rules = self.root / "rules"
         rules.mkdir(parents=True)
@@ -2045,6 +2053,7 @@ class AiCostReportTests(unittest.TestCase):
         REPORT.ROOT = self.original_root
         REPORT.AI_COST_REPORT_ROOT = self.original_cost_root
         REPORT.AI_COST_SUPERSESSION_ROOT = self.original_cost_supersession_root
+        REPORT.AI_COST_REMEDIATION_ROOT = self.original_cost_remediation_root
         self.temporary.cleanup()
 
     def write_observation(
@@ -2357,6 +2366,144 @@ class AiCostReportTests(unittest.TestCase):
         )
         self.assertFalse(original_check["passed"])
 
+    def test_ai_cost_remediation_preserves_breach_and_unblocks_unrelated_audit(self):
+        observation = self.write_observation()
+        value = REPORT.yaml.safe_load(observation.read_text(encoding="utf-8"))
+        value["observation_id"] = "cost-observation-retry-breach"
+        value["proxy_usage"]["unplanned_retries"] = 2
+        observation.write_text(
+            REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        breached, breached_code = REPORT.command_ai_cost(
+            Namespace(observation=str(observation))
+        )
+        self.assertEqual(breached_code, 5)
+        breach_path = Path(breached["data"]["artifact"])
+        self.assertIn(
+            "unplanned_retries_exceeded",
+            breached["data"]["hard_limit_breaches"],
+        )
+
+        incident = self.root / "workspace" / "incidents" / "cost-breach.yaml"
+        incident.parent.mkdir(parents=True)
+        incident.write_text(
+            "incident_schema_version: 1\nstatus: remediated\n",
+            encoding="utf-8",
+        )
+        decision = self.root / "workspace" / "decisions" / "cost-remediation.md"
+        decision.parent.mkdir(parents=True)
+        decision.write_text(
+            "---\n"
+            "status: approved\n"
+            "impact_scan_status: completed\n"
+            "unresolved_items: 0\n"
+            "---\n\n"
+            "# 成本違規修復決策\n",
+            encoding="utf-8",
+        )
+        fix = self.root / "tools" / "report" / "fix.txt"
+        fix.parent.mkdir(parents=True)
+        fix.write_text("重試與終態契約已修復\n", encoding="utf-8")
+        verification = self.root / "workspace" / "runs" / "verification.yaml"
+        verification.parent.mkdir(parents=True)
+        verification.write_text("status: passed\n", encoding="utf-8")
+        manifest = (
+            self.root
+            / "workspace"
+            / "cost"
+            / "remediations"
+            / "cost-remediation.yaml"
+        )
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "ai_cost_remediation_manifest_schema_version": 1,
+                    "remediation_id": "retry-contract-remediation",
+                    "created_at": "2026-07-30T10:00:00+08:00",
+                    "breach_report": {
+                        "path": str(breach_path.relative_to(self.root)),
+                        "sha256": REPORT.digest(breach_path),
+                    },
+                    "incident": {
+                        "path": str(incident.relative_to(self.root)),
+                        "sha256": REPORT.digest(incident),
+                    },
+                    "decision": {
+                        "path": str(decision.relative_to(self.root)),
+                        "sha256": REPORT.digest(decision),
+                    },
+                    "root_causes": [
+                        {
+                            "id": "retry-contract-gap",
+                            "status": "fixed",
+                            "fix_evidence": [
+                                {
+                                    "type": "root_cause_fix",
+                                    "path": str(fix.relative_to(self.root)),
+                                    "sha256": REPORT.digest(fix),
+                                }
+                            ],
+                        }
+                    ],
+                    "verification_evidence": [
+                        {
+                            "type": "remediation_verification",
+                            "path": str(verification.relative_to(self.root)),
+                            "sha256": REPORT.digest(verification),
+                        }
+                    ],
+                    "controls": {
+                        "original_breach_preserved": True,
+                        "cost_policy_limits_changed": False,
+                        "historical_breach_erased": False,
+                        "future_unrelated_release_block_removed": True,
+                    },
+                    "authority_effect": "none",
+                    "investment_decision": False,
+                    "risk_approval": False,
+                    "execution_authorization": False,
+                    "paper_expansion_permitted": False,
+                    "live_effect": "none",
+                    "capital_effect": "none",
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        remediated, remediated_code = REPORT.command_ai_cost_remediate(
+            Namespace(
+                breach_report=str(breach_path),
+                remediation=str(manifest),
+            )
+        )
+        self.assertEqual(remediated_code, 0)
+        self.assertTrue(remediated["data"]["original_breach_preserved"])
+        replay, replay_code = REPORT.command_ai_cost_remediate(
+            Namespace(
+                breach_report=str(breach_path),
+                remediation=str(manifest),
+            )
+        )
+        self.assertEqual(replay_code, 0)
+        self.assertTrue(replay["data"]["idempotent_replay"])
+
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertTrue(all(item["passed"] for item in checks))
+        original_check = next(
+            item
+            for item in checks
+            if item["rule"] == "ai_cost_report_integrity"
+            and item["path"] == str(breach_path)
+        )
+        self.assertEqual(
+            original_check["classification"],
+            "historical_remediated_cost_control_breach",
+        )
+
 
 class AutomationValidationReportTests(unittest.TestCase):
     """排程驗證必須使用不可變Ledger，而非只看Automation設定為ACTIVE。"""
@@ -2557,6 +2704,14 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertEqual(
             raised.exception.error_code, "automation_contract_registry_drift"
         )
+        _, _, historical_hash, historical_schedules = (
+            REPORT.load_automation_contract(
+                str(self.contract),
+                verify_current_registry_binding=False,
+            )
+        )
+        self.assertEqual(historical_hash, REPORT.digest(self.contract))
+        self.assertIn("day-pre-market", historical_schedules)
 
     def test_timed_new_risk_flow_requires_gate_and_is_ready_only_after_terminal_hash(self):
         self.set_now("2026-07-29T08:15:30+08:00")
@@ -2859,10 +3014,16 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.original_root = REPORT.ROOT
         self.original_preflight_root = REPORT.OPERATIONAL_PREFLIGHT_ROOT
+        self.original_preflight_supersession_root = (
+            REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT
+        )
         self.original_now = REPORT.now
         REPORT.ROOT = self.root
         REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
             self.root / "workspace" / "release-preflight" / "results"
+        )
+        REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
+            self.root / "workspace" / "release-preflight" / "supersessions"
         )
         REPORT.now = lambda: "2026-07-29T16:40:00+08:00"
         self.scope = self.root / "workspace" / "governance" / "scope.yaml"
@@ -2898,6 +3059,9 @@ class OperationalPreflightReportTests(unittest.TestCase):
     def tearDown(self):
         REPORT.ROOT = self.original_root
         REPORT.OPERATIONAL_PREFLIGHT_ROOT = self.original_preflight_root
+        REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
+            self.original_preflight_supersession_root
+        )
         REPORT.now = self.original_now
         self.temporary.cleanup()
 
@@ -3038,6 +3202,133 @@ class OperationalPreflightReportTests(unittest.TestCase):
             if item["rule"] == "required_offline_scenarios_exact_and_passed"
         )
         self.assertEqual(scenario_check["actual"]["missing"], ["night_cash"])
+
+    def create_finalized_evidence_correction_pair(self):
+        manifest = self.write_manifest()
+        original, original_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        self.assertEqual(original_code, 0)
+        self.scenario_evidence.write_text(
+            "status: offline_verified\nfinalized: true\n",
+            encoding="utf-8",
+        )
+        manifest = self.write_manifest()
+        corrected, corrected_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        self.assertEqual(corrected_code, 0)
+        self.assertNotEqual(
+            original["data"]["artifact"],
+            corrected["data"]["artifact"],
+        )
+        return Path(original["data"]["artifact"]), Path(corrected["data"]["artifact"])
+
+    def test_finalized_evidence_supersession_preserves_history_and_unblocks_audit(self):
+        original_path, corrected_path = (
+            self.create_finalized_evidence_correction_pair()
+        )
+        before = []
+        REPORT.audit_operational_preflight(before)
+        original_before = next(
+            item
+            for item in before
+            if item["rule"] == "operational_preflight_result_integrity"
+            and Path(item["path"]) == original_path
+        )
+        self.assertFalse(original_before["passed"])
+
+        result, code = REPORT.command_operational_preflight_supersede(
+            Namespace(
+                superseded_result=str(original_path),
+                corrected_result=str(corrected_path),
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertFalse(result["data"]["idempotent_replay"])
+        replay, replay_code = REPORT.command_operational_preflight_supersede(
+            Namespace(
+                superseded_result=str(original_path),
+                corrected_result=str(corrected_path),
+            )
+        )
+        self.assertEqual(replay_code, 0)
+        self.assertTrue(replay["data"]["idempotent_replay"])
+        self.assertEqual(result["data"]["sha256"], replay["data"]["sha256"])
+
+        checks = []
+        REPORT.audit_operational_preflight(checks)
+        self.assertTrue(checks)
+        self.assertTrue(all(item["passed"] for item in checks))
+        original_after = next(
+            item
+            for item in checks
+            if item["rule"] == "operational_preflight_result_integrity"
+            and Path(item["path"]) == original_path
+        )
+        self.assertEqual(
+            original_after["classification"],
+            "superseded_operational_preflight_result",
+        )
+        generic_checks = []
+        REPORT.audit_evidence_hashes(generic_checks)
+        self.assertTrue(all(item["passed"] for item in generic_checks))
+
+    def test_supersession_rejects_any_non_hash_result_change(self):
+        original_path, corrected_path = (
+            self.create_finalized_evidence_correction_pair()
+        )
+        corrected = json.loads(corrected_path.read_text(encoding="utf-8"))
+        corrected["new_risk_permitted"] = True
+        corrected_path.write_text(
+            json.dumps(corrected, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_operational_preflight_supersede(
+                Namespace(
+                    superseded_result=str(original_path),
+                    corrected_result=str(corrected_path),
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "operational_preflight_corrected_result_invalid",
+        )
+
+    def test_tampered_supersession_remains_blocking(self):
+        original_path, corrected_path = (
+            self.create_finalized_evidence_correction_pair()
+        )
+        result, code = REPORT.command_operational_preflight_supersede(
+            Namespace(
+                superseded_result=str(original_path),
+                corrected_result=str(corrected_path),
+            )
+        )
+        self.assertEqual(code, 0)
+        supersession_path = Path(result["data"]["artifact"])
+        artifact = json.loads(supersession_path.read_text(encoding="utf-8"))
+        artifact["authority_effect"] = "expanded"
+        supersession_path.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_operational_preflight(checks)
+        supersession_check = next(
+            item
+            for item in checks
+            if item["rule"] == "operational_preflight_supersession_integrity"
+        )
+        self.assertFalse(supersession_check["passed"])
+        original_check = next(
+            item
+            for item in checks
+            if item["rule"] == "operational_preflight_result_integrity"
+            and Path(item["path"]) == original_path
+        )
+        self.assertFalse(original_check["passed"])
 
 
 if __name__ == "__main__":

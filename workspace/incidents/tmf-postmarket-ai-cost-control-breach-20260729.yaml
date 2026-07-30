@@ -1,0 +1,50 @@
+alert_schema_version: 1
+task_id: experimental-paper-tmf-intraday
+occurred_at: 2026-07-29T19:51:23+08:00
+observed_at: 2026-07-29T19:51:51+08:00
+analysis_as_of: 2026-07-29T19:51:51+08:00
+severity: major_anomaly
+category: ai_cost_control_breach
+summary: 2026-07-29 TMF日盤盤後累計兩次受控輸入修正，AI Cost因unplanned_retries_exceeded拒絕，最新Repository Audit有1項阻斷失敗。
+details:
+  - 第一次非預期重試來自Report Terminal文件範例漏列Parser實際必填的scheduled-at；唯讀確認後以相同Run及原排程時間完成Terminal。
+  - 第二次非預期重試來自Alert Incident嚴重度輸入major不在CLI允許集合；修正為major_anomaly後建立同一事件Outbox。
+  - 累計AI Cost Observation如實記錄39次CLI、4次外部能力、2次非預期重試與2封異常Email；Report判定cost_control_breach。
+  - 最新Repository Audit共1743項檢查、1項阻斷失敗及4項既有非阻塞歷史缺口；阻斷項是新AI Cost Report的成本治理閘門。
+  - 成本閘門失敗不允許改寫Observation、無聲降級、擴大投資、Risk、Broker或Live權限；Paper帳戶仍為200000元且零曝險。
+recommended_action: 保留AI Cost拒絕與Audit失敗，維持現金及pending_commit；不得以拆分Observation或估算Usage規避成本硬閘門。後續由人類決定是否另案處理Report契約與測試Fixture缺口。
+dedup_key: tmf-postmarket-ai-cost-unplanned-retries-exceeded-20260729
+recipient_alias: fund_manager
+channel: email
+timeline:
+  historical:
+    - observed_at: 2026-07-29T19:37:12+08:00
+      event: day-post-market Terminal以第一次受控重試完成
+    - observed_at: 2026-07-29T19:48:57+08:00
+      event: Repository測試隔離Incident以第二次受控輸入修正建立Outbox
+  current:
+    observed_at: 2026-07-29T19:51:51+08:00
+    ai_cost_decision: cost_control_breach
+    audit_status: failed_one_blocking
+    repository_sync: pending_commit
+    account_exposure: zero
+  future_scheduled:
+    - 後續平台缺口處理尚未批准、尚未發生
+  unknown:
+    - Provider Token與實際帳單用量；Provider Usage不可驗證且維持null
+evidence:
+  - type: ai_cost_observation
+    path: workspace/cost/observations/2026-07-29/tmf-experimental-paper-postmarket-vcs-validation.yaml
+    sha256: 444ad2c087089417e2106e4812bcc15b7a543c738de3cdfa32df91af73c8efa8
+  - type: ai_cost_report
+    path: reports/cost/2026-07-29/ai-cost-fe1fae137405927072d3.json
+    sha256: bf5e3d1c3f62deb88db8609507183e2a981a00807c1a391c484379e49fb7cd1d
+  - type: repository_audit
+    path: reports/audit/2026-07-29/audit-e2edd8913406.json
+    sha256: 306f515a44d982e97a0a7307ba81ca1d37dc25d9e7d414153a49ca0015f6ce69
+  - type: previous_anomaly_receipt
+    path: workspace/notifications/receipts/alert-7e05929963af11765380.json
+    sha256: 94030ba274884bce8a653f916220c664a49dcccc35b4bbc391bab7f64dee0279
+  - type: broker_paper_snapshot
+    path: workspace/risk/snapshots/paper-tmf-20260729-postmarket.json
+    sha256: b48dedbe33f835f6550c388b961c9b841b7a11e60bbbee3997de3e91367c84ed

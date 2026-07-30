@@ -23,7 +23,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.19.0"
+TOOL_VERSION = "1.21.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -47,14 +47,21 @@ LIVE_READINESS_VERIFIED_ROOT = ROOT / "workspace" / "live-readiness" / "verified
 LIVE_READINESS_SNAPSHOT_ROOT = ROOT / "workspace" / "live-readiness" / "snapshots"
 AI_COST_REPORT_ROOT = ROOT / "reports" / "cost"
 AI_COST_SUPERSESSION_ROOT = AI_COST_REPORT_ROOT / "supersessions"
+AI_COST_REMEDIATION_ROOT = AI_COST_REPORT_ROOT / "remediations"
 AUTOMATION_CONTRACT_ROOT = ROOT / "workspace" / "automation" / "contracts"
 AUTOMATION_RUN_LEDGER_ROOT = ROOT / "workspace" / "automation" / "run-ledger"
 AUTOMATION_READINESS_ROOT = ROOT / "workspace" / "automation" / "readiness"
 AUTOMATION_CANARY_ROOT = ROOT / "workspace" / "automation" / "canary"
 AUTOMATION_WATCHDOG_ROOT = ROOT / "workspace" / "automation" / "watchdog"
 AUTOMATION_CONTROL_PLANE_ROOT = ROOT / "workspace" / "automation" / "control-plane"
+AUTOMATION_CONFIG_SNAPSHOT_ROOT = (
+    ROOT / "workspace" / "automation" / "config-snapshots"
+)
 AUTOMATION_CONFIG_ROOT = Path.home() / ".codex" / "automations"
 OPERATIONAL_PREFLIGHT_ROOT = ROOT / "workspace" / "release-preflight" / "results"
+OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
+    ROOT / "workspace" / "release-preflight" / "supersessions"
+)
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 STRATEGY_IDENTITY_ENFORCED_AT = "2026-07-29T15:10:29+08:00"
 REQUIRED_OFFLINE_SCENARIOS = {
@@ -73,10 +80,30 @@ REQUIRED_OFFLINE_SCENARIOS = {
     "crash_recovery_after_submit",
     "duplicate_trigger_short_circuit",
     "forced_flat",
+    "night_force_flat_precheck",
+    "night_force_flat_primary_retry_once",
+    "night_force_flat_independent_safety",
+    "night_zero_exposure_at_0500",
+    "readiness_rejects_semantic_failure",
+    "paper_control_plane_confirmation",
+    "transaction_terminal_async_governance",
     "cross_midnight_session_mapping",
     "holiday_and_roll_fail_closed",
     "context_and_strategy_identity",
     "secret_scan",
+}
+AUTOMATION_TRANSACTION_STATES = {
+    "safe_cash",
+    "flat_reconciled",
+    "risk_rejected_zero_order_reconciled",
+    "protected_exposure_monitored",
+    "unsafe_or_unknown",
+}
+AUTOMATION_GOVERNANCE_STATES = {
+    "not_required",
+    "async_pending",
+    "async_completed",
+    "async_failed",
 }
 
 
@@ -150,11 +177,16 @@ def relative_repository_path(path: Path) -> str:
     return str(path.resolve().relative_to(ROOT.resolve())).replace("\\", "/")
 
 
-def load_automation_contract(value: str) -> tuple[Path, dict, str, dict[str, dict]]:
+def load_automation_contract(
+    value: str,
+    *,
+    verify_current_registry_binding: bool = True,
+) -> tuple[Path, dict, str, dict[str, dict]]:
     path = repository_path(value, "Automation 驗證契約")
     contract = load_yaml(path, "Automation 驗證契約")
+    schema_version = contract.get("automation_validation_contract_schema_version")
     if (
-        contract.get("automation_validation_contract_schema_version") != 1
+        schema_version not in (1, 2)
         or contract.get("status") != "active"
         or contract.get("timezone") != "Asia/Taipei"
         or not isinstance(contract.get("contract_id"), str)
@@ -188,6 +220,36 @@ def load_automation_contract(value: str) -> tuple[Path, dict, str, dict[str, dic
             or not all(isinstance(outcome, str) and outcome for outcome in item["allowed_outcomes"])
         ):
             raise CliError(4, "automation_contract_invalid", "Automation 排程契約欄位無效")
+        if schema_version == 2:
+            success_outcomes = item.get("readiness_success_outcomes")
+            transaction_states = item.get("readiness_transaction_states")
+            if (
+                not isinstance(success_outcomes, list)
+                or not success_outcomes
+                or len(success_outcomes) != len(set(success_outcomes))
+                or not all(
+                    isinstance(outcome, str)
+                    and outcome in item["allowed_outcomes"]
+                    for outcome in success_outcomes
+                )
+                or not isinstance(transaction_states, dict)
+                or set(transaction_states) != set(item["allowed_outcomes"])
+                or not all(
+                    isinstance(states, list)
+                    and states
+                    and all(
+                        isinstance(state, str)
+                        and state in AUTOMATION_TRANSACTION_STATES
+                        for state in states
+                    )
+                    for states in transaction_states.values()
+                )
+            ):
+                raise CliError(
+                    4,
+                    "automation_contract_invalid",
+                    "新版Automation契約必須定義成功Outcome及每個Outcome的交易安全狀態",
+                )
         scheduled_time = item.get("scheduled_time")
         if scheduled_time is not None:
             if not isinstance(scheduled_time, str):
@@ -260,7 +322,8 @@ def load_automation_contract(value: str) -> tuple[Path, dict, str, dict[str, dic
         missing = set(item.get("new_risk_prerequisites", [])) - set(schedule_map)
         if missing or schedule_id in item.get("new_risk_prerequisites", []):
             raise CliError(4, "automation_contract_invalid", "Automation 前置排程引用無效")
-    verify_automation_registry_binding(schedule_map)
+    if verify_current_registry_binding:
+        verify_automation_registry_binding(schedule_map)
     return path, contract, digest(path), schedule_map
 
 
@@ -339,7 +402,7 @@ def automation_record_path(cycle: str, schedule_id: str, scheduled_at: datetime,
 def load_automation_record(value: str, label: str) -> tuple[dict, Path, str]:
     path = repository_path(value, label)
     record = load_json(path, label)
-    if record.get("automation_run_ledger_schema_version") != 1:
+    if record.get("automation_run_ledger_schema_version") not in {1, 2}:
         raise CliError(4, "automation_record_invalid", f"{label}版本無效")
     return record, path, digest(path)
 
@@ -521,10 +584,45 @@ def command_automation_watchdog(args: argparse.Namespace) -> tuple[dict, int]:
     ), exit_code
 
 
-def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, int]:
-    """Inspect local configuration without pretending it proves scheduler runtime."""
-    automation_id = args.automation_id
-    if not isinstance(automation_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,100}", automation_id):
+def automation_definition_hash(config: dict[str, Any]) -> str:
+    """Hash the immutable Automation definition while allowing status transitions."""
+    definition = {
+        key: value
+        for key, value in config.items()
+        if key not in {"status", "created_at", "updated_at"}
+    }
+    return hashlib.sha256(
+        json.dumps(
+            definition,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def automation_registry_entry(
+    automation_id: str,
+) -> tuple[str | None, dict[str, Any] | None]:
+    registry = load_yaml(ROOT / "tools" / "REGISTRY.yaml", "Tools Registry")
+    automations = (
+        registry.get("automations")
+        if isinstance(registry.get("automations"), dict)
+        else {}
+    )
+    for key, value in automations.items():
+        if isinstance(value, dict) and value.get("id") == automation_id:
+            return str(key), value
+    return None, None
+
+
+def load_automation_config(
+    automation_id: str,
+) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
+    if not isinstance(automation_id, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9-]{1,100}",
+        automation_id,
+    ):
         raise CliError(2, "automation_id_invalid", "Automation ID 格式無效")
     config_path = AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
     if not config_path.is_file():
@@ -535,20 +633,36 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         raise CliError(4, "automation_config_invalid", "Automation TOML無法解析") from exc
     if config.get("id") != automation_id or config.get("kind") != "cron":
         raise CliError(4, "automation_config_invalid", "Automation ID或kind不符")
-    safe_status = config.get("status")
-    if safe_status not in {"ACTIVE", "PAUSED"}:
+    if config.get("status") not in {"ACTIVE", "PAUSED"}:
         raise CliError(4, "automation_config_invalid", "Automation設定狀態無效")
-    registry = load_yaml(ROOT / "tools" / "REGISTRY.yaml", "Tools Registry")
-    automations = registry.get("automations") if isinstance(registry.get("automations"), dict) else {}
-    registry_key = None
-    registry_entry = None
-    for key, value in automations.items():
-        if isinstance(value, dict) and value.get("id") == automation_id:
-            registry_key = key
-            registry_entry = value
-            break
+    registry_key, registry_entry = automation_registry_entry(automation_id)
+    return (
+        config_path,
+        config,
+        automation_definition_hash(config),
+        registry_key,
+        registry_entry,
+    )
+
+
+def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, int]:
+    """Inspect local configuration without pretending it proves scheduler runtime."""
+    automation_id = args.automation_id
+    (
+        config_path,
+        config,
+        definition_hash,
+        registry_key,
+        registry_entry,
+    ) = load_automation_config(automation_id)
+    safe_status = config.get("status")
     config_hash = digest(config_path)
     registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
+    registry_definition_hash = (
+        registry_entry.get("automation_definition_sha256")
+        if registry_entry
+        else None
+    )
     configured_status = (
         "ACTIVE"
         if registry_entry and str(registry_entry.get("status", "")).startswith("active")
@@ -564,9 +678,13 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         },
         {
             "rule": "configuration_sha256_matches_registry",
-            "passed": registry_hash == config_hash,
+            "passed": (
+                registry_definition_hash == definition_hash
+                if registry_definition_hash
+                else registry_hash == config_hash
+            ),
             "actual": config_hash,
-            "limit": registry_hash,
+            "limit": registry_definition_hash or registry_hash,
         },
         {
             "rule": "configured_status_matches_registry",
@@ -593,6 +711,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "reasoning_effort": config.get("reasoning_effort"),
             "prompt_sha256": hashlib.sha256(str(config.get("prompt", "")).encode("utf-8")).hexdigest(),
             "sha256": config_hash,
+            "definition_sha256": definition_hash,
         },
         "registry_key": registry_key,
         "configuration_verified": configuration_verified,
@@ -623,6 +742,246 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "new_risk_permitted": False,
         },
     ), 0 if configuration_verified else 5
+
+
+def validate_automation_control_plane_confirmation(
+    value: str,
+    *,
+    expected_automation_id: str | None = None,
+    expected_status: str | None = None,
+    maximum_age_seconds: int | None = None,
+    require_current_match: bool = True,
+) -> tuple[dict[str, Any], Path, str]:
+    path = repository_path(value, "Automation控制面確認")
+    artifact = load_json(path, "Automation控制面確認")
+    config_reference = artifact.get("configuration")
+    if not isinstance(config_reference, dict):
+        raise CliError(4, "automation_control_plane_confirmation_invalid", "控制面確認缺少設定引用")
+    automation_id = artifact.get("automation_id")
+    snapshot_path = repository_path(
+        str(config_reference.get("path", "")),
+        "Automation設定快照",
+    )
+    snapshot = load_json(snapshot_path, "Automation設定快照")
+    current_matches = True
+    current_config = None
+    definition_hash = snapshot.get("definition_sha256")
+    registry_entry = None
+    if require_current_match:
+        _, current_config, current_definition_hash, _, registry_entry = (
+            load_automation_config(str(automation_id))
+        )
+        current_matches = (
+            current_config.get("status") == artifact.get("expected_status")
+            and current_definition_hash == definition_hash
+        )
+    else:
+        _, registry_entry = automation_registry_entry(str(automation_id))
+    created_at = parse_aware_timestamp(
+        str(artifact.get("created_at", "")),
+        "Automation控制面確認時間",
+    )
+    current_time = current_report_time()
+    age_seconds = (current_time - created_at).total_seconds()
+    valid = (
+        artifact.get("automation_control_plane_confirmation_schema_version") == 1
+        and artifact.get("official_tool") == "codex_app.automation_update"
+        and artifact.get("official_update_result") == "succeeded"
+        and artifact.get("expected_status") in {"ACTIVE", "PAUSED"}
+        and snapshot.get("automation_config_snapshot_schema_version") == 1
+        and snapshot.get("automation_id") == automation_id
+        and snapshot.get("status") == artifact.get("expected_status")
+        and config_reference.get("sha256") == digest(snapshot_path)
+        and config_reference.get("definition_sha256") == definition_hash
+        and snapshot.get("definition_sha256") == definition_hash
+        and isinstance(registry_entry, dict)
+        and registry_entry.get("automation_definition_sha256") == definition_hash
+        and current_matches
+        and artifact.get("paper_transition_verified") is True
+        and artifact.get("scheduler_execution_verified") is False
+        and artifact.get("live_acceptable") is False
+        and artifact.get("new_risk_permitted") is False
+        and artifact.get("capital_effect") == "none"
+        and artifact.get("authority_effect") == "none"
+    )
+    if expected_automation_id is not None:
+        valid = valid and automation_id == expected_automation_id
+    if expected_status is not None:
+        valid = valid and artifact.get("expected_status") == expected_status
+    if maximum_age_seconds is not None:
+        valid = valid and 0 <= age_seconds <= maximum_age_seconds
+    if not valid:
+        raise CliError(
+            4,
+            "automation_control_plane_confirmation_invalid",
+            "Paper控制面確認已過期、設定漂移、身分不符或權限標記無效",
+        )
+    return artifact, path, digest(path)
+
+
+def command_automation_control_plane_confirm(
+    args: argparse.Namespace,
+) -> tuple[dict, int]:
+    requested_at = parse_aware_timestamp(args.requested_at, "Automation Tool請求時間")
+    observed_at = current_report_time()
+    age_seconds = (observed_at - requested_at).total_seconds()
+    if args.official_update_result != "succeeded" or not 0 <= age_seconds <= 300:
+        raise CliError(
+            4,
+            "automation_official_update_unverified",
+            "只有五分鐘內成功的正式Automation Tool更新可建立Paper狀態轉移證據",
+        )
+    (
+        config_path,
+        config,
+        definition_hash,
+        registry_key,
+        registry_entry,
+    ) = load_automation_config(args.automation_id)
+    expected_status = args.expected_status
+    checks = [
+        {
+            "rule": "official_update_succeeded",
+            "passed": args.official_update_result == "succeeded",
+            "actual": args.official_update_result,
+        },
+        {
+            "rule": "exact_status_reread",
+            "passed": config.get("status") == expected_status,
+            "actual": config.get("status"),
+            "limit": expected_status,
+        },
+        {
+            "rule": "registry_definition_sha256",
+            "passed": (
+                isinstance(registry_entry, dict)
+                and registry_entry.get("automation_definition_sha256")
+                == definition_hash
+            ),
+            "actual": definition_hash,
+            "limit": (
+                registry_entry.get("automation_definition_sha256")
+                if isinstance(registry_entry, dict)
+                else None
+            ),
+        },
+    ]
+    verified = all(item["passed"] for item in checks)
+    if not verified:
+        raise CliError(
+            4,
+            "automation_control_plane_confirmation_failed",
+            "正式Tool更新後的本機狀態或Automation Definition與Registry不一致",
+        )
+    identity = hashlib.sha256(
+        f"{args.automation_id}|{expected_status}|{requested_at.isoformat()}|{digest(config_path)}".encode(
+            "utf-8"
+        )
+    ).hexdigest()[:20]
+    target = (
+        AUTOMATION_CONTROL_PLANE_ROOT
+        / observed_at.date().isoformat()
+        / f"automation-control-plane-confirmation-{identity}.json"
+    )
+    snapshot = {
+        "automation_config_snapshot_schema_version": 1,
+        "automation_id": args.automation_id,
+        "captured_at": requested_at.isoformat(),
+        "source_path": (
+            f"$CODEX_HOME/automations/{args.automation_id}/automation.toml"
+        ),
+        "source_sha256": digest(config_path),
+        "definition_sha256": definition_hash,
+        "status": config.get("status"),
+        "rrule": config.get("rrule"),
+        "model": config.get("model"),
+        "reasoning_effort": config.get("reasoning_effort"),
+        "prompt_sha256": hashlib.sha256(
+            str(config.get("prompt", "")).encode("utf-8")
+        ).hexdigest(),
+        "contains_prompt": False,
+        "live_acceptable": False,
+    }
+    snapshot_target = (
+        AUTOMATION_CONFIG_SNAPSHOT_ROOT
+        / observed_at.date().isoformat()
+        / f"automation-config-snapshot-{identity}.json"
+    )
+    immutable_write(
+        snapshot_target,
+        json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    artifact = {
+        "automation_control_plane_confirmation_schema_version": 1,
+        "confirmation_id": f"automation-control-plane-confirmation-{identity}",
+        "created_at": observed_at.isoformat(),
+        "requested_at": requested_at.isoformat(),
+        "automation_id": args.automation_id,
+        "registry_key": registry_key,
+        "expected_status": expected_status,
+        "official_tool": "codex_app.automation_update",
+        "official_update_result": "succeeded",
+        "configuration": {
+            "path": relative_repository_path(snapshot_target),
+            "sha256": digest(snapshot_target),
+            "definition_sha256": definition_hash,
+            "prompt_sha256": hashlib.sha256(
+                str(config.get("prompt", "")).encode("utf-8")
+            ).hexdigest(),
+            "rrule": config.get("rrule"),
+            "model": config.get("model"),
+            "reasoning_effort": config.get("reasoning_effort"),
+            "status": config.get("status"),
+        },
+        "checks": checks,
+        "paper_transition_verified": True,
+        "scheduler_execution_verified": False,
+        "runtime_scope": "paper_control_plane_transition_only",
+        "live_acceptable": False,
+        "new_risk_permitted": False,
+        "capital_effect": "none",
+        "authority_effect": "none",
+    }
+    if target.exists():
+        existing = load_json(target, "Automation控制面確認")
+        if existing.get("configuration") != artifact["configuration"]:
+            raise CliError(7, "automation_control_plane_confirmation_conflict", "既有控制面確認不可覆寫")
+        return output(
+            "automation-control-plane-confirm",
+            data={
+                "confirmation_id": existing.get("confirmation_id"),
+                "artifact": str(target),
+                "sha256": digest(target),
+                "idempotent_replay": True,
+                "paper_transition_verified": True,
+                "scheduler_execution_verified": False,
+                "live_acceptable": False,
+            },
+        ), 0
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    validate_automation_control_plane_confirmation(str(target))
+    return output(
+        "automation-control-plane-confirm",
+        data={
+            "confirmation_id": artifact["confirmation_id"],
+            "artifact": str(target),
+            "sha256": digest(target),
+            "idempotent_replay": False,
+            "paper_transition_verified": True,
+            "scheduler_execution_verified": False,
+            "live_acceptable": False,
+        },
+        evidence=[
+            {
+                "type": "automation_configuration_snapshot",
+                "path": str(snapshot_target),
+                "sha256": digest(snapshot_target),
+            }
+        ],
+    ), 0
 
 
 def verified_preflight_reference(value: object, label: str) -> tuple[Path, str]:
@@ -866,6 +1225,339 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     ), exit_code
 
 
+def operational_preflight_result_integrity(path: Path) -> tuple[dict, bool]:
+    """Return the immutable result and whether all current references still match."""
+    result = load_json(path, "Operational Preflight Result")
+    references = [
+        result.get("manifest"),
+        result.get("scope"),
+        result.get("release_decision"),
+    ]
+    references_valid = True
+    for reference in references:
+        if not isinstance(reference, dict):
+            references_valid = False
+            break
+        source = repository_path(
+            str(reference.get("path", "")),
+            "Operational Preflight Reference",
+        )
+        if reference.get("sha256") != digest(source):
+            references_valid = False
+            break
+    evidence_items = result.get("evidence")
+    evidence_valid = isinstance(evidence_items, list)
+    if evidence_valid:
+        for item in evidence_items:
+            if not isinstance(item, dict):
+                evidence_valid = False
+                break
+            source = repository_path(
+                str(item.get("path", "")),
+                "Operational Preflight Evidence",
+            )
+            if item.get("sha256") != digest(source):
+                evidence_valid = False
+                break
+    decision = result.get("decision")
+    target = result.get("target")
+    offline = result.get("offline_verified")
+    runtime = result.get("runtime_verified")
+    decision_valid = (
+        (
+            decision == "offline_release_blocked"
+            and offline is False
+            and runtime is False
+        )
+        or (
+            decision == "offline_release_ready"
+            and target == "offline_release"
+            and offline is True
+            and isinstance(runtime, bool)
+        )
+        or (
+            decision == "runtime_canary_pending"
+            and target == "paper_runtime"
+            and offline is True
+            and runtime is False
+        )
+        or (
+            decision == "operational_ready"
+            and target == "paper_runtime"
+            and offline is True
+            and runtime is True
+        )
+    )
+    valid = (
+        result.get("operational_preflight_result_schema_version") == 1
+        and references_valid
+        and evidence_valid
+        and decision_valid
+        and isinstance(result.get("checks"), list)
+        and result.get("investment_validated") is False
+        and result.get("new_risk_permitted") is False
+        and result.get("paper_expansion_permitted") is False
+        and result.get("live_effect") == "none"
+        and result.get("capital_effect") == "none"
+    )
+    return result, valid
+
+
+def normalized_operational_preflight_result(value: Any) -> Any:
+    """Remove only hashes and the hash-derived result id for correction comparison."""
+    if isinstance(value, dict):
+        return {
+            key: normalized_operational_preflight_result(item)
+            for key, item in value.items()
+            if key not in {"sha256", "result_id"}
+        }
+    if isinstance(value, list):
+        return [normalized_operational_preflight_result(item) for item in value]
+    return value
+
+
+def validate_operational_preflight_correction_pair(
+    superseded_path: Path,
+    corrected_path: Path,
+) -> tuple[dict, dict]:
+    superseded_path = superseded_path.resolve()
+    corrected_path = corrected_path.resolve()
+    result_root = OPERATIONAL_PREFLIGHT_ROOT.resolve()
+    if (
+        superseded_path == corrected_path
+        or result_root not in superseded_path.parents
+        or result_root not in corrected_path.parents
+    ):
+        raise CliError(
+            4,
+            "operational_preflight_supersession_scope_invalid",
+            "原始與修正版Result必須是不同的正式Operational Preflight Result",
+        )
+    superseded, superseded_valid = operational_preflight_result_integrity(
+        superseded_path
+    )
+    corrected, corrected_valid = operational_preflight_result_integrity(corrected_path)
+    if superseded_valid:
+        raise CliError(
+            4,
+            "operational_preflight_supersession_not_required",
+            "原始Result目前仍完整有效，不得建立更正鏈",
+        )
+    if not corrected_valid:
+        raise CliError(
+            4,
+            "operational_preflight_corrected_result_invalid",
+            "修正版Result目前未通過完整性驗證",
+        )
+    if normalized_operational_preflight_result(
+        superseded
+    ) != normalized_operational_preflight_result(corrected):
+        raise CliError(
+            4,
+            "operational_preflight_correction_content_changed",
+            "兩份Result除SHA-256與雜湊衍生ID外必須完全相同",
+        )
+    manifest = superseded.get("manifest")
+    corrected_manifest = corrected.get("manifest")
+    if (
+        not isinstance(manifest, dict)
+        or not isinstance(corrected_manifest, dict)
+        or manifest.get("preflight_id") != corrected_manifest.get("preflight_id")
+        or manifest.get("release_id") != corrected_manifest.get("release_id")
+        or superseded.get("target") != corrected.get("target")
+    ):
+        raise CliError(
+            4,
+            "operational_preflight_correction_identity_changed",
+            "Preflight、Release或Target身分不得改變",
+        )
+    return superseded, corrected
+
+
+def validate_operational_preflight_supersession(
+    supersession_path: Path,
+) -> tuple[Path, Path]:
+    supersession_path = supersession_path.resolve()
+    supersession_root = OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT.resolve()
+    if supersession_root not in supersession_path.parents:
+        raise CliError(
+            4,
+            "operational_preflight_supersession_location_invalid",
+            "Operational Preflight Supersession位置無效",
+        )
+    artifact = load_json(supersession_path, "Operational Preflight Supersession")
+    original_reference = artifact.get("original_result")
+    corrected_reference = artifact.get("corrected_result")
+    if not isinstance(original_reference, dict) or not isinstance(
+        corrected_reference, dict
+    ):
+        raise CliError(
+            4,
+            "operational_preflight_supersession_reference_invalid",
+            "Supersession缺少原始或修正版Result引用",
+        )
+    superseded_path = repository_path(
+        str(original_reference.get("path", "")),
+        "原始Operational Preflight Result",
+    )
+    corrected_path = repository_path(
+        str(corrected_reference.get("path", "")),
+        "修正版Operational Preflight Result",
+    )
+    if (
+        original_reference.get("sha256") != digest(superseded_path)
+        or corrected_reference.get("sha256") != digest(corrected_path)
+    ):
+        raise CliError(
+            4,
+            "operational_preflight_supersession_hash_mismatch",
+            "Supersession綁定的Result SHA-256不一致",
+        )
+    superseded, corrected = validate_operational_preflight_correction_pair(
+        superseded_path,
+        corrected_path,
+    )
+    fingerprint = hashlib.sha256(
+        f"{digest(superseded_path)}|{digest(corrected_path)}".encode("utf-8")
+    ).hexdigest()
+    expected_id = f"operational-preflight-supersession-{fingerprint[:20]}"
+    expected_evidence = [
+        {
+            "type": "superseded_operational_preflight_result",
+            "path": relative_repository_path(superseded_path),
+            "sha256": digest(superseded_path),
+        },
+        {
+            "type": "corrected_operational_preflight_result",
+            "path": relative_repository_path(corrected_path),
+            "sha256": digest(corrected_path),
+        },
+    ]
+    manifest = superseded["manifest"]
+    if (
+        artifact.get("operational_preflight_supersession_schema_version") != 1
+        or artifact.get("supersession_id") != expected_id
+        or supersession_path.name != f"{expected_id}.json"
+        or artifact.get("correction_type") != "finalized_evidence_hash_chain"
+        or artifact.get("preflight_id") != manifest.get("preflight_id")
+        or artifact.get("release_id") != manifest.get("release_id")
+        or artifact.get("target") != superseded.get("target")
+        or artifact.get("original_result") != expected_evidence[0]
+        or artifact.get("corrected_result") != expected_evidence[1]
+        or artifact.get("evidence") != expected_evidence
+        or artifact.get("authority_effect") != "none"
+        or artifact.get("investment_decision") is not False
+        or artifact.get("risk_approval") is not False
+        or artifact.get("execution_authorization") is not False
+        or artifact.get("paper_expansion_permitted") is not False
+        or artifact.get("live_effect") != "none"
+        or artifact.get("capital_effect") != "none"
+    ):
+        raise CliError(
+            4,
+            "operational_preflight_supersession_integrity_invalid",
+            "Supersession身分、證據、權限或完整性欄位無效",
+        )
+    parse_aware_timestamp(
+        str(artifact.get("created_at", "")),
+        "Operational Preflight Supersession建立時間",
+    )
+    return superseded_path, corrected_path
+
+
+def command_operational_preflight_supersede(
+    args: argparse.Namespace,
+) -> tuple[dict, int]:
+    superseded_path = repository_path(
+        args.superseded_result,
+        "原始Operational Preflight Result",
+    )
+    corrected_path = repository_path(
+        args.corrected_result,
+        "修正版Operational Preflight Result",
+    )
+    superseded, _ = validate_operational_preflight_correction_pair(
+        superseded_path,
+        corrected_path,
+    )
+    fingerprint = hashlib.sha256(
+        f"{digest(superseded_path)}|{digest(corrected_path)}".encode("utf-8")
+    ).hexdigest()
+    supersession_id = f"operational-preflight-supersession-{fingerprint[:20]}"
+    target = (
+        OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT / f"{supersession_id}.json"
+    )
+    if target.exists():
+        existing_original, existing_corrected = (
+            validate_operational_preflight_supersession(target)
+        )
+        if (
+            existing_original.resolve() != superseded_path.resolve()
+            or existing_corrected.resolve() != corrected_path.resolve()
+        ):
+            raise CliError(
+                7,
+                "operational_preflight_supersession_conflict",
+                "相同Supersession ID指向不同Result",
+            )
+        return output(
+            "operational-preflight-supersede",
+            data={
+                "supersession_id": supersession_id,
+                "artifact": str(target),
+                "sha256": digest(target),
+                "idempotent_replay": True,
+                "authority_effect": "none",
+            },
+        ), 0
+    original_reference = {
+        "type": "superseded_operational_preflight_result",
+        "path": relative_repository_path(superseded_path),
+        "sha256": digest(superseded_path),
+    }
+    corrected_reference = {
+        "type": "corrected_operational_preflight_result",
+        "path": relative_repository_path(corrected_path),
+        "sha256": digest(corrected_path),
+    }
+    manifest = superseded["manifest"]
+    artifact = {
+        "operational_preflight_supersession_schema_version": 1,
+        "supersession_id": supersession_id,
+        "created_at": now(),
+        "correction_type": "finalized_evidence_hash_chain",
+        "preflight_id": manifest["preflight_id"],
+        "release_id": manifest["release_id"],
+        "target": superseded["target"],
+        "original_result": original_reference,
+        "corrected_result": corrected_reference,
+        "evidence": [original_reference, corrected_reference],
+        "authority_effect": "none",
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    validate_operational_preflight_supersession(target)
+    return output(
+        "operational-preflight-supersede",
+        data={
+            "supersession_id": supersession_id,
+            "artifact": str(target),
+            "sha256": digest(target),
+            "idempotent_replay": False,
+            "authority_effect": "none",
+        },
+        evidence=[original_reference, corrected_reference],
+    ), 0
+
+
 def automation_start_record(args: argparse.Namespace) -> tuple[dict, int]:
     contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
     definition = schedules.get(args.schedule_id)
@@ -944,6 +1636,24 @@ def validate_start_reference(
     return record, path, record_hash
 
 
+def automation_terminal_semantically_successful(
+    record: dict[str, Any],
+    definition: dict[str, Any],
+) -> bool:
+    success_outcomes = definition.get("readiness_success_outcomes")
+    if not isinstance(success_outcomes, list):
+        return record.get("complete") is True and record.get("outcome") == "completed"
+    outcome = record.get("outcome")
+    transaction_states = definition.get("readiness_transaction_states") or {}
+    allowed_states = transaction_states.get(outcome, [])
+    return (
+        record.get("complete") is True
+        and record.get("transaction_terminal_complete") is True
+        and outcome in success_outcomes
+        and record.get("transaction_state") in allowed_states
+    )
+
+
 def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
     contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
     definition = schedules.get(args.schedule_id)
@@ -966,15 +1676,65 @@ def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
         dependency_references.append(record_reference(record, path, record_hash))
     required_prerequisites = set(definition.get("new_risk_prerequisites", []))
     missing_prerequisites = sorted(required_prerequisites - dependency_ids)
-    successful_prerequisites = all(
-        reference["record_id"]
-        and load_automation_record(reference["path"], "Automation 前置終態紀錄")[0].get("outcome") == "completed"
-        for reference in dependency_references
-        if load_automation_record(reference["path"], "Automation 前置終態紀錄")[0].get("schedule_id")
-        in required_prerequisites
-    )
+    successful_prerequisites = True
+    for reference in dependency_references:
+        dependency = load_automation_record(
+            reference["path"],
+            "Automation 前置終態紀錄",
+        )[0]
+        dependency_schedule_id = dependency.get("schedule_id")
+        if dependency_schedule_id not in required_prerequisites:
+            continue
+        dependency_definition = schedules.get(str(dependency_schedule_id))
+        if (
+            not reference["record_id"]
+            or not isinstance(dependency_definition, dict)
+            or not automation_terminal_semantically_successful(
+                dependency,
+                dependency_definition,
+            )
+        ):
+            successful_prerequisites = False
+            break
     control_plane = args.control_plane_status
     new_risk_requested = args.new_risk is True
+    schema_version = contract.get("automation_validation_contract_schema_version")
+    control_plane_reference = None
+    control_plane_evidence_valid = not new_risk_requested
+    if new_risk_requested and schema_version == 2:
+        expected_control_plane_automation = definition.get(
+            "control_plane_automation_id"
+        )
+        if (
+            control_plane == "verified_active"
+            and isinstance(getattr(args, "control_plane_record", None), str)
+            and getattr(args, "control_plane_record", None)
+            and isinstance(expected_control_plane_automation, str)
+        ):
+            try:
+                confirmation, confirmation_path, confirmation_hash = (
+                    validate_automation_control_plane_confirmation(
+                        getattr(args, "control_plane_record"),
+                        expected_automation_id=expected_control_plane_automation,
+                        expected_status="ACTIVE",
+                        maximum_age_seconds=300,
+                    )
+                )
+                control_plane_reference = {
+                    "confirmation_id": confirmation["confirmation_id"],
+                    "path": relative_repository_path(confirmation_path),
+                    "sha256": confirmation_hash,
+                }
+                control_plane_evidence_valid = True
+            except CliError:
+                control_plane_evidence_valid = False
+        else:
+            control_plane_evidence_valid = False
+    elif new_risk_requested:
+        control_plane_evidence_valid = control_plane in (
+            "verified_active",
+            "activation_pending",
+        )
     checks = [
         {
             "rule": "start_within_deadline",
@@ -990,17 +1750,31 @@ def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
         },
         {
             "rule": "control_plane_verified_active_for_new_risk",
-            "passed": not new_risk_requested
-            or control_plane in ("verified_active", "activation_pending"),
+            "passed": (
+                not new_risk_requested
+                or (
+                    control_plane_evidence_valid
+                    and (
+                        control_plane == "verified_active"
+                        if schema_version == 2
+                        else control_plane
+                        in ("verified_active", "activation_pending")
+                    )
+                )
+            ),
             "actual": control_plane,
-            "limit": "verified_active 或 activation_pending（終態前必須驗證ACTIVE）",
+            "limit": (
+                "verified_active且綁定五分鐘內正式Paper控制面確認"
+                if schema_version == 2
+                else "verified_active 或 activation_pending（終態前必須驗證ACTIVE）"
+            ),
         },
     ]
     permitted = all(item["passed"] for item in checks)
     scheduled_at = parse_aware_timestamp(str(start.get("scheduled_at", "")), "啟動紀錄預定時間")
     target = automation_record_path(cycle, args.schedule_id, scheduled_at, "gate")
     record_id = "automation-gate-" + hashlib.sha256(
-        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{new_risk_requested}|{control_plane}".encode()
+        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{new_risk_requested}|{control_plane}|{(control_plane_reference or {}).get('sha256')}".encode()
     ).hexdigest()[:20]
     record = {
         "automation_run_ledger_schema_version": 1,
@@ -1015,6 +1789,7 @@ def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
         "new_risk_requested": new_risk_requested,
         "new_risk_permitted": permitted,
         "control_plane_status": control_plane,
+        "control_plane_record": control_plane_reference,
         "checks": checks,
         "start_record": record_reference(start, start_path, start_hash),
         "dependency_records": dependency_references,
@@ -1025,7 +1800,20 @@ def automation_gate_record(args: argparse.Namespace) -> tuple[dict, int]:
         "automation-gate",
         status="ok" if permitted else "rejected",
         data={"record_id": record_id, "schedule_id": args.schedule_id, "new_risk_permitted": permitted, "artifact": str(target), "sha256": record_hash, "checks": checks, "capital_effect": "none"},
-        evidence=[{"type": "automation_start_record", "path": str(start_path), "sha256": start_hash}],
+        evidence=[
+            {"type": "automation_start_record", "path": str(start_path), "sha256": start_hash},
+            *(
+                [
+                    {
+                        "type": "automation_control_plane_confirmation",
+                        "path": control_plane_reference["path"],
+                        "sha256": control_plane_reference["sha256"],
+                    }
+                ]
+                if control_plane_reference
+                else []
+            ),
+        ],
     ), 0 if permitted else 5
 
 
@@ -1047,6 +1835,23 @@ def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
     start, start_path, start_hash = validate_start_reference(args.start_record, contract_hash=contract_hash, cycle=cycle, schedule_id=args.schedule_id)
     if args.outcome not in definition["allowed_outcomes"]:
         raise CliError(2, "automation_outcome_invalid", "終態不在此排程契約允許清單")
+    schema_version = contract.get("automation_validation_contract_schema_version")
+    transaction_state = getattr(args, "transaction_state", None)
+    governance_state = getattr(args, "governance_state", None)
+    if schema_version == 2:
+        allowed_transaction_states = (
+            definition.get("readiness_transaction_states") or {}
+        ).get(args.outcome, [])
+        if (
+            transaction_state not in AUTOMATION_TRANSACTION_STATES
+            or transaction_state not in allowed_transaction_states
+            or governance_state not in AUTOMATION_GOVERNANCE_STATES
+        ):
+            raise CliError(
+                2,
+                "automation_terminal_safety_state_invalid",
+                "新版終態必須提供與Outcome一致的交易安全狀態及治理狀態",
+            )
     run_artifact = repository_path(args.run_artifact, "Automation Run Artifact")
     gate_reference = None
     gate_permitted = not args.new_risk_attempted
@@ -1068,21 +1873,54 @@ def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
     terminal_delay_seconds = (observed_at - scheduled_at).total_seconds()
     timely = 0 <= terminal_delay_seconds <= definition["terminal_deadline_seconds"]
     control_plane = getattr(args, "control_plane_status", "not_applicable")
-    control_plane_complete = (
-        not args.new_risk_attempted or control_plane == "verified_active"
-    )
+    control_plane_reference = None
+    control_plane_complete = not args.new_risk_attempted
+    if args.new_risk_attempted and schema_version == 2:
+        expected_control_plane_automation = definition.get(
+            "control_plane_automation_id"
+        )
+        control_plane_record = getattr(args, "control_plane_record", None)
+        if (
+            control_plane == "verified_active"
+            and isinstance(control_plane_record, str)
+            and control_plane_record
+            and isinstance(expected_control_plane_automation, str)
+        ):
+            try:
+                confirmation, confirmation_path, confirmation_hash = (
+                    validate_automation_control_plane_confirmation(
+                        control_plane_record,
+                        expected_automation_id=expected_control_plane_automation,
+                        expected_status="ACTIVE",
+                    )
+                )
+                control_plane_reference = {
+                    "confirmation_id": confirmation["confirmation_id"],
+                    "path": relative_repository_path(confirmation_path),
+                    "sha256": confirmation_hash,
+                }
+                control_plane_complete = True
+            except CliError:
+                control_plane_complete = False
+    elif args.new_risk_attempted:
+        control_plane_complete = control_plane == "verified_active"
     complete = (
         timely
         and start.get("within_start_deadline") is True
         and gate_permitted
         and control_plane_complete
+        and (
+            transaction_state != "unsafe_or_unknown"
+            if schema_version == 2
+            else True
+        )
     )
     target = automation_record_path(cycle, args.schedule_id, scheduled_at, "terminal")
     record_id = "automation-terminal-" + hashlib.sha256(
-        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{args.outcome}|{digest(run_artifact)}".encode()
+        f"{contract_hash}|{cycle}|{args.schedule_id}|{start_hash}|{args.outcome}|{transaction_state}|{governance_state}|{(control_plane_reference or {}).get('sha256')}|{digest(run_artifact)}".encode()
     ).hexdigest()[:20]
     record = {
-        "automation_run_ledger_schema_version": 1,
+        "automation_run_ledger_schema_version": 2 if schema_version == 2 else 1,
         "record_id": record_id,
         "phase": "terminal",
         "cycle": cycle,
@@ -1091,6 +1929,16 @@ def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
         "session": definition["session"],
         "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
         "outcome": args.outcome,
+        "transaction_state": transaction_state,
+        "transaction_terminal_complete": (
+            complete and transaction_state != "unsafe_or_unknown"
+            if schema_version == 2
+            else complete
+        ),
+        "governance_state": governance_state,
+        "asynchronous_governance_may_not_rewrite_transaction_terminal": (
+            True if schema_version == 2 else None
+        ),
         "observed_at": observed_at.isoformat(),
         "terminal_delay_seconds": terminal_delay_seconds,
         "terminal_deadline_seconds": definition["terminal_deadline_seconds"],
@@ -1098,6 +1946,7 @@ def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
         "new_risk_attempted": args.new_risk_attempted is True,
         "new_risk_permitted": gate_permitted,
         "control_plane_status": control_plane,
+        "control_plane_record": control_plane_reference,
         "control_plane_verified_after_new_risk": control_plane_complete,
         "start_record": record_reference(start, start_path, start_hash),
         "gate_record": gate_reference,
@@ -1110,7 +1959,21 @@ def automation_terminal_record(args: argparse.Namespace) -> tuple[dict, int]:
         "automation-run",
         status="ok" if complete else "rejected",
         data={"phase": "terminal", "record_id": record_id, "schedule_id": args.schedule_id, "complete": complete, "artifact": str(target), "sha256": record_hash, "capital_effect": "none"},
-        evidence=[{"type": "automation_start_record", "path": str(start_path), "sha256": start_hash}, {"type": "automation_run_artifact", "path": str(run_artifact), "sha256": digest(run_artifact)}],
+        evidence=[
+            {"type": "automation_start_record", "path": str(start_path), "sha256": start_hash},
+            {"type": "automation_run_artifact", "path": str(run_artifact), "sha256": digest(run_artifact)},
+            *(
+                [
+                    {
+                        "type": "automation_control_plane_confirmation",
+                        "path": control_plane_reference["path"],
+                        "sha256": control_plane_reference["sha256"],
+                    }
+                ]
+                if control_plane_reference
+                else []
+            ),
+        ],
     ), 0 if complete else 5
 
 
@@ -1137,11 +2000,27 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
     checks = []
     evidence = [{"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}]
     for schedule_id in required_ids:
+        definition = schedules[schedule_id]
         records = automation_records(cycle, schedule_id)
         starts = [item for item in records if item[0].get("phase") == "start"]
         terminals = [item for item in records if item[0].get("phase") == "terminal"]
         start_valid = len(starts) == 1 and starts[0][0].get("within_start_deadline") is True
         terminal_valid = len(terminals) == 1 and terminals[0][0].get("complete") is True
+        semantic_success = (
+            len(terminals) == 1
+            and automation_terminal_semantically_successful(
+                terminals[0][0],
+                definition,
+            )
+        )
+        transaction_terminal_valid = (
+            len(terminals) == 1
+            and (
+                terminals[0][0].get("transaction_terminal_complete") is True
+                if contract.get("automation_validation_contract_schema_version") == 2
+                else terminal_valid
+            )
+        )
         artifact_valid = False
         if len(terminals) == 1:
             artifact = terminals[0][0].get("run_artifact") or {}
@@ -1154,6 +2033,35 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
             [
                 {"schedule_id": schedule_id, "rule": "exactly_one_timed_start", "passed": start_valid, "actual": len(starts)},
                 {"schedule_id": schedule_id, "rule": "exactly_one_complete_terminal", "passed": terminal_valid, "actual": len(terminals)},
+                {
+                    "schedule_id": schedule_id,
+                    "rule": "terminal_outcome_semantically_successful",
+                    "passed": semantic_success,
+                    "actual": (
+                        {
+                            "outcome": terminals[0][0].get("outcome"),
+                            "transaction_state": terminals[0][0].get(
+                                "transaction_state"
+                            ),
+                        }
+                        if len(terminals) == 1
+                        else None
+                    ),
+                    "limit": definition.get(
+                        "readiness_success_outcomes",
+                        ["completed"],
+                    ),
+                },
+                {
+                    "schedule_id": schedule_id,
+                    "rule": "transaction_safety_terminal_complete",
+                    "passed": transaction_terminal_valid,
+                    "actual": (
+                        terminals[0][0].get("transaction_terminal_complete")
+                        if len(terminals) == 1
+                        else None
+                    ),
+                },
                 {"schedule_id": schedule_id, "rule": "terminal_run_artifact_hash", "passed": artifact_valid, "actual": artifact_valid},
             ]
         )
@@ -1165,7 +2073,11 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
     ).hexdigest()[:20]
     target = AUTOMATION_READINESS_ROOT / cycle / f"automation-readiness-{identity}.json"
     artifact = {
-        "automation_readiness_schema_version": 1,
+        "automation_readiness_schema_version": (
+            2
+            if contract.get("automation_validation_contract_schema_version") == 2
+            else 1
+        ),
         "readiness_id": f"automation-readiness-{identity}",
         "created_at": current_report_time().isoformat(),
         "cycle": cycle,
@@ -1201,7 +2113,7 @@ def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
         try:
             readiness = load_json(path, "Automation Readiness")
             if (
-                readiness.get("automation_readiness_schema_version") != 1
+                readiness.get("automation_readiness_schema_version") not in (1, 2)
                 or readiness.get("label") != args.label
                 or (readiness.get("contract") or {}).get("sha256") != contract_hash
                 or readiness.get("required_schedules") != required_ids
@@ -2125,6 +3037,10 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
     if not workspace.is_dir():
         return
     for path in sorted(workspace.rglob("*.json")):
+        if OPERATIONAL_PREFLIGHT_ROOT.resolve() in path.resolve().parents:
+            # Operational Preflight Result的巢狀Evidence由專用Audit驗證，
+            # 才能辨識唯一且雜湊綁定的不可變更正鏈。
+            continue
         try:
             value = load_json(path, "JSON Artifact")
         except CliError as exc:
@@ -2146,7 +3062,10 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
             )
             if not expected or not candidate:
                 continue
-            evidence_path = ensure_inside_root(Path(str(candidate)))
+            candidate_path = Path(str(candidate))
+            if not candidate_path.is_absolute():
+                candidate_path = ROOT / candidate_path
+            evidence_path = ensure_inside_root(candidate_path)
             passed = evidence_path.is_file() and digest(evidence_path) == expected
             resolved_path = evidence_path if passed else None
             if (
@@ -2717,11 +3636,217 @@ def validate_ai_cost_supersession(path: Path) -> tuple[Path, Path]:
     return rejected_path, corrected_path
 
 
+def validate_ai_cost_remediation_manifest(
+    manifest_path: Path,
+    breach_path: Path,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    manifest = load_yaml(manifest_path, "AI Cost Remediation Manifest")
+    breach_reference = manifest.get("breach_report")
+    incident_reference = manifest.get("incident")
+    decision_reference = manifest.get("decision")
+    root_causes = manifest.get("root_causes")
+    verification_evidence = manifest.get("verification_evidence")
+    controls = manifest.get("controls")
+    if (
+        manifest.get("ai_cost_remediation_manifest_schema_version") != 1
+        or not isinstance(manifest.get("remediation_id"), str)
+        or not manifest["remediation_id"]
+        or not isinstance(breach_reference, dict)
+        or not isinstance(incident_reference, dict)
+        or not isinstance(decision_reference, dict)
+        or not isinstance(root_causes, list)
+        or not root_causes
+        or not isinstance(verification_evidence, list)
+        or not verification_evidence
+        or not isinstance(controls, dict)
+    ):
+        raise CliError(4, "ai_cost_remediation_manifest_invalid", "AI Cost修復Manifest欄位不完整")
+    referenced_breach = repository_path(
+        str(breach_reference.get("path", "")),
+        "AI Cost修復原始Report",
+    )
+    if (
+        referenced_breach.resolve() != breach_path.resolve()
+        or breach_reference.get("sha256") != digest(breach_path)
+    ):
+        raise CliError(4, "ai_cost_remediation_breach_mismatch", "修復Manifest未精確綁定原始Cost Report")
+    evidence_references: list[dict[str, str]] = []
+    for evidence_type, reference in (
+        ("ai_cost_incident", incident_reference),
+        ("ai_cost_remediation_decision", decision_reference),
+    ):
+        source = repository_path(
+            str(reference.get("path", "")),
+            "AI Cost修復治理證據",
+        )
+        if reference.get("sha256") != digest(source):
+            raise CliError(4, "ai_cost_remediation_evidence_hash_failed", "修復治理證據SHA-256不符")
+        evidence_references.append(
+            {
+                "type": evidence_type,
+                "path": relative_repository_path(source),
+                "sha256": digest(source),
+            }
+        )
+    decision_path = repository_path(
+        str(decision_reference.get("path", "")),
+        "AI Cost修復Decision",
+    )
+    decision = markdown_frontmatter(decision_path)
+    if (
+        decision.get("status") != "approved"
+        or decision.get("impact_scan_status") != "completed"
+        or int(decision.get("unresolved_items", -1)) != 0
+    ):
+        raise CliError(
+            4,
+            "ai_cost_remediation_decision_incomplete",
+            "AI Cost修復Decision尚未完成影響掃描固定點",
+        )
+    for cause in root_causes:
+        if (
+            not isinstance(cause, dict)
+            or not isinstance(cause.get("id"), str)
+            or not cause["id"]
+            or cause.get("status") != "fixed"
+            or not isinstance(cause.get("fix_evidence"), list)
+            or not cause["fix_evidence"]
+        ):
+            raise CliError(4, "ai_cost_remediation_root_cause_unfixed", "每個根因都必須fixed並具修復證據")
+        for reference in cause["fix_evidence"]:
+            if not isinstance(reference, dict):
+                raise CliError(4, "ai_cost_remediation_evidence_invalid", "根因修復證據格式無效")
+            source = repository_path(
+                str(reference.get("path", "")),
+                "AI Cost根因修復證據",
+            )
+            if reference.get("sha256") != digest(source):
+                raise CliError(4, "ai_cost_remediation_evidence_hash_failed", "根因修復證據SHA-256不符")
+            evidence_references.append(
+                {
+                    "type": str(reference.get("type") or "root_cause_fix"),
+                    "path": relative_repository_path(source),
+                    "sha256": digest(source),
+                }
+            )
+    for reference in verification_evidence:
+        if not isinstance(reference, dict):
+            raise CliError(4, "ai_cost_remediation_evidence_invalid", "修復驗證證據格式無效")
+        source = repository_path(
+            str(reference.get("path", "")),
+            "AI Cost修復驗證證據",
+        )
+        if reference.get("sha256") != digest(source):
+            raise CliError(4, "ai_cost_remediation_evidence_hash_failed", "修復驗證證據SHA-256不符")
+        evidence_references.append(
+            {
+                "type": str(reference.get("type") or "remediation_verification"),
+                "path": relative_repository_path(source),
+                "sha256": digest(source),
+            }
+        )
+    if (
+        controls.get("original_breach_preserved") is not True
+        or controls.get("cost_policy_limits_changed") is not False
+        or controls.get("historical_breach_erased") is not False
+        or controls.get("future_unrelated_release_block_removed") is not True
+        or manifest.get("authority_effect") != "none"
+        or manifest.get("investment_decision") is not False
+        or manifest.get("risk_approval") is not False
+        or manifest.get("execution_authorization") is not False
+        or manifest.get("paper_expansion_permitted") is not False
+        or manifest.get("live_effect") != "none"
+        or manifest.get("capital_effect") != "none"
+    ):
+        raise CliError(
+            4,
+            "ai_cost_remediation_authority_invalid",
+            "修復不得降低成本門檻、抹除歷史或擴張權限",
+        )
+    parse_aware_timestamp(str(manifest.get("created_at", "")), "AI Cost修復Manifest時間")
+    unique_evidence = {
+        (item["type"], item["path"], item["sha256"]): item
+        for item in evidence_references
+    }
+    return manifest, list(unique_evidence.values())
+
+
+def validate_ai_cost_remediation(path: Path) -> tuple[Path, Path]:
+    artifact = load_json(path, "AI Cost Remediation")
+    breach_reference = artifact.get("breach_report")
+    manifest_reference = artifact.get("remediation_manifest")
+    if not isinstance(breach_reference, dict) or not isinstance(
+        manifest_reference,
+        dict,
+    ):
+        raise CliError(4, "ai_cost_remediation_reference_invalid", "Remediation缺少原Report或Manifest")
+    breach_path = repository_path(
+        str(breach_reference.get("path", "")),
+        "AI Cost Remediation原Report",
+    )
+    manifest_path = repository_path(
+        str(manifest_reference.get("path", "")),
+        "AI Cost Remediation Manifest",
+    )
+    report = load_json(breach_path, "AI Cost Remediation原Report")
+    manifest, manifest_evidence = validate_ai_cost_remediation_manifest(
+        manifest_path,
+        breach_path,
+    )
+    fingerprint = hashlib.sha256(
+        f"{digest(breach_path)}|{digest(manifest_path)}".encode("utf-8")
+    ).hexdigest()
+    expected_id = f"ai-cost-remediation-{fingerprint[:20]}"
+    expected_evidence = [
+        {
+            "type": "historical_ai_cost_breach",
+            "path": relative_repository_path(breach_path),
+            "sha256": digest(breach_path),
+        },
+        {
+            "type": "ai_cost_remediation_manifest",
+            "path": relative_repository_path(manifest_path),
+            "sha256": digest(manifest_path),
+        },
+        *manifest_evidence,
+    ]
+    if (
+        artifact.get("ai_cost_remediation_schema_version") != 1
+        or artifact.get("remediation_record_id") != expected_id
+        or path.name != f"{expected_id}.json"
+        or report.get("ai_cost_report_schema_version") != 1
+        or report.get("decision") != "cost_control_breach"
+        or not report.get("hard_limit_breaches")
+        or artifact.get("status") != "remediated"
+        or artifact.get("original_decision") != "cost_control_breach"
+        or artifact.get("original_hard_limit_breaches")
+        != report.get("hard_limit_breaches")
+        or breach_reference != expected_evidence[0]
+        or manifest_reference != expected_evidence[1]
+        or artifact.get("evidence") != expected_evidence
+        or artifact.get("authority_effect") != "none"
+        or artifact.get("investment_decision") is not False
+        or artifact.get("risk_approval") is not False
+        or artifact.get("execution_authorization") is not False
+        or artifact.get("paper_expansion_permitted") is not False
+        or artifact.get("live_effect") != "none"
+        or artifact.get("capital_effect") != "none"
+        or artifact.get("original_breach_preserved") is not True
+        or artifact.get("cost_policy_limits_changed") is not False
+    ):
+        raise CliError(4, "ai_cost_remediation_integrity_invalid", "AI Cost Remediation身分、證據或權限無效")
+    parse_aware_timestamp(str(artifact.get("created_at", "")), "AI Cost Remediation時間")
+    if manifest.get("remediation_id") != artifact.get("remediation_id"):
+        raise CliError(4, "ai_cost_remediation_identity_invalid", "Remediation ID與Manifest不一致")
+    return breach_path, manifest_path
+
+
 def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
     cost_report_root = ROOT / "reports" / "cost"
     if not cost_report_root.is_dir():
         return
     valid_supersessions: dict[Path, list[Path]] = {}
+    valid_remediations: dict[Path, list[Path]] = {}
     if AI_COST_SUPERSESSION_ROOT.is_dir():
         for supersession_path in sorted(AI_COST_SUPERSESSION_ROOT.rglob("*.json")):
             try:
@@ -2748,8 +3873,37 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                         "message": str(exc),
                     }
                 )
+    if AI_COST_REMEDIATION_ROOT.is_dir():
+        for remediation_path in sorted(AI_COST_REMEDIATION_ROOT.rglob("*.json")):
+            try:
+                breach_path, _ = validate_ai_cost_remediation(remediation_path)
+                valid_remediations.setdefault(breach_path.resolve(), []).append(
+                    remediation_path.resolve()
+                )
+                checks.append(
+                    {
+                        "rule": "ai_cost_remediation_integrity",
+                        "path": str(remediation_path),
+                        "passed": True,
+                        "blocking": True,
+                        "message": None,
+                    }
+                )
+            except (CliError, OSError, TypeError, ValueError) as exc:
+                checks.append(
+                    {
+                        "rule": "ai_cost_remediation_integrity",
+                        "path": str(remediation_path),
+                        "passed": False,
+                        "blocking": True,
+                        "message": str(exc),
+                    }
+                )
     for path in sorted(cost_report_root.rglob("*.json")):
-        if AI_COST_SUPERSESSION_ROOT in path.parents:
+        if (
+            AI_COST_SUPERSESSION_ROOT in path.parents
+            or AI_COST_REMEDIATION_ROOT in path.parents
+        ):
             continue
         try:
             report = load_json(path, "AI Cost Report")
@@ -2863,12 +4017,19 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                 and unavailable_valid
             )
             superseded_by = valid_supersessions.get(path.resolve(), [])
+            remediated_by = valid_remediations.get(path.resolve(), [])
             superseded_cost_breach = (
                 not valid
                 and report.get("decision") == "cost_control_breach"
                 and len(superseded_by) == 1
             )
-            if superseded_cost_breach:
+            remediated_cost_breach = (
+                not valid
+                and report.get("decision") == "cost_control_breach"
+                and len(remediated_by) == 1
+                and not superseded_by
+            )
+            if superseded_cost_breach or remediated_cost_breach:
                 valid = True
             checks.append(
                 {
@@ -2878,15 +4039,24 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                     "blocking": True,
                     "superseded_selector_evidence": superseded_selectors,
                     "superseded_by": [str(item) for item in superseded_by],
+                    "remediated_by": [str(item) for item in remediated_by],
                     "classification": (
                         "superseded_cost_control_breach"
                         if superseded_cost_breach
-                        else "current_integrity"
+                        else (
+                            "historical_remediated_cost_control_breach"
+                            if remediated_cost_breach
+                            else "current_integrity"
+                        )
                     ),
                     "message": (
                         "原始成本拒絕已由受限failed_gate更正鏈取代"
                         if superseded_cost_breach
-                        else (None if valid else "AI Cost Report完整性或成本治理閘門失敗")
+                        else (
+                            "原始成本違規永久保留，根因已由唯一雜湊綁定Remediation結案"
+                            if remediated_cost_breach
+                            else (None if valid else "AI Cost Report完整性或成本治理閘門失敗")
+                        )
                     ),
                 }
             )
@@ -2909,10 +4079,38 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
         if AUTOMATION_CONTRACT_ROOT.is_dir()
         else []
     )
+    active_contract_path = None
+    try:
+        registry = load_yaml(ROOT / "tools" / "REGISTRY.yaml", "Tools Registry")
+        automation_registry = (
+            registry.get("automations")
+            if isinstance(registry.get("automations"), dict)
+            else {}
+        )
+        operational_validation = automation_registry.get(
+            "tmf_experimental_paper_operational_validation",
+            {},
+        )
+        if isinstance(operational_validation, dict) and isinstance(
+            operational_validation.get("contract"),
+            str,
+        ):
+            active_contract_path = repository_path(
+                operational_validation["contract"],
+                "目前Automation驗證契約",
+            ).resolve()
+    except (CliError, OSError, TypeError, ValueError):
+        active_contract_path = None
     contract_hashes: set[str] = set()
     for path in contract_paths:
         try:
-            _, _, contract_hash, _ = load_automation_contract(str(path))
+            _, _, contract_hash, _ = load_automation_contract(
+                str(path),
+                verify_current_registry_binding=(
+                    active_contract_path is not None
+                    and path.resolve() == active_contract_path
+                ),
+            )
             contract_hashes.add(contract_hash)
             passed = True
             message = None
@@ -2974,7 +4172,7 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
             readiness = load_json(path, "Automation Readiness")
             evidence_items = readiness.get("evidence")
             valid = (
-                readiness.get("automation_readiness_schema_version") == 1
+                readiness.get("automation_readiness_schema_version") in (1, 2)
                 and readiness.get("new_risk_permitted") is False
                 and readiness.get("decision") in {"operational_ready", "operational_not_ready"}
                 and isinstance(evidence_items, list)
@@ -3069,19 +4267,36 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
     ):
         try:
             observation = load_json(path, "Automation Control Plane Observation")
-            valid = (
-                observation.get("automation_control_plane_observation_schema_version") == 1
-                and observation.get("configuration_verified") in {True, False}
-                and observation.get("runtime_verified") is False
-                and observation.get("runtime_status")
-                in {"not_queried", "unknown_handler_unavailable"}
-                and observation.get("new_risk_permitted") is False
-                and observation.get("capital_effect") == "none"
-                and isinstance(observation.get("checks"), list)
-            )
+            if (
+                observation.get(
+                    "automation_control_plane_confirmation_schema_version"
+                )
+                == 1
+            ):
+                validate_automation_control_plane_confirmation(
+                    str(path),
+                    require_current_match=False,
+                )
+                valid = True
+                rule = "automation_control_plane_confirmation_integrity"
+            else:
+                valid = (
+                    observation.get(
+                        "automation_control_plane_observation_schema_version"
+                    )
+                    == 1
+                    and observation.get("configuration_verified") in {True, False}
+                    and observation.get("runtime_verified") is False
+                    and observation.get("runtime_status")
+                    in {"not_queried", "unknown_handler_unavailable"}
+                    and observation.get("new_risk_permitted") is False
+                    and observation.get("capital_effect") == "none"
+                    and isinstance(observation.get("checks"), list)
+                )
+                rule = "automation_control_plane_observation_integrity"
             checks.append(
                 {
-                    "rule": "automation_control_plane_observation_integrity",
+                    "rule": rule,
                     "path": str(path),
                     "passed": valid,
                     "blocking": True,
@@ -3091,7 +4306,7 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
         except (CliError, OSError, TypeError, ValueError) as exc:
             checks.append(
                 {
-                    "rule": "automation_control_plane_observation_integrity",
+                    "rule": "automation_control_plane_integrity",
                     "path": str(path),
                     "passed": False,
                     "blocking": True,
@@ -3177,92 +4392,73 @@ def audit_portfolio_strategy_identity(checks: list[dict[str, Any]]) -> None:
 
 
 def audit_operational_preflight(checks: list[dict[str, Any]]) -> None:
+    valid_supersessions: dict[Path, list[Path]] = {}
+    for supersession_path in (
+        sorted(OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT.glob("*.json"))
+        if OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT.is_dir()
+        else []
+    ):
+        try:
+            superseded_path, _ = validate_operational_preflight_supersession(
+                supersession_path
+            )
+            valid_supersessions.setdefault(
+                superseded_path.resolve(),
+                [],
+            ).append(supersession_path.resolve())
+            checks.append(
+                {
+                    "rule": "operational_preflight_supersession_integrity",
+                    "path": str(supersession_path),
+                    "passed": True,
+                    "blocking": True,
+                    "message": None,
+                }
+            )
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            checks.append(
+                {
+                    "rule": "operational_preflight_supersession_integrity",
+                    "path": str(supersession_path),
+                    "passed": False,
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            )
     for path in (
         sorted(OPERATIONAL_PREFLIGHT_ROOT.glob("*.json"))
         if OPERATIONAL_PREFLIGHT_ROOT.is_dir()
         else []
     ):
         try:
-            result = load_json(path, "Operational Preflight Result")
-            references = [
-                result.get("manifest"),
-                result.get("scope"),
-                result.get("release_decision"),
-            ]
-            references_valid = True
-            for reference in references:
-                if not isinstance(reference, dict):
-                    references_valid = False
-                    break
-                source = repository_path(
-                    str(reference.get("path", "")),
-                    "Operational Preflight Reference",
-                )
-                if reference.get("sha256") != digest(source):
-                    references_valid = False
-                    break
-            evidence_items = result.get("evidence")
-            evidence_valid = isinstance(evidence_items, list)
-            if evidence_valid:
-                for item in evidence_items:
-                    if not isinstance(item, dict):
-                        evidence_valid = False
-                        break
-                    source = repository_path(
-                        str(item.get("path", "")),
-                        "Operational Preflight Evidence",
-                    )
-                    if item.get("sha256") != digest(source):
-                        evidence_valid = False
-                        break
-            decision = result.get("decision")
-            target = result.get("target")
-            offline = result.get("offline_verified")
-            runtime = result.get("runtime_verified")
-            decision_valid = (
-                (
-                    decision == "offline_release_blocked"
-                    and offline is False
-                    and runtime is False
-                )
-                or (
-                    decision == "offline_release_ready"
-                    and target == "offline_release"
-                    and offline is True
-                    and isinstance(runtime, bool)
-                )
-                or (
-                    decision == "runtime_canary_pending"
-                    and target == "paper_runtime"
-                    and offline is True
-                    and runtime is False
-                )
-                or (
-                    decision == "operational_ready"
-                    and target == "paper_runtime"
-                    and offline is True
-                    and runtime is True
-                )
+            _, valid = operational_preflight_result_integrity(path)
+            superseded_by = valid_supersessions.get(path.resolve(), [])
+            superseded_integrity_failure = (
+                not valid and len(superseded_by) == 1
             )
-            valid = (
-                result.get("operational_preflight_result_schema_version") == 1
-                and references_valid
-                and evidence_valid
-                and decision_valid
-                and isinstance(result.get("checks"), list)
-                and result.get("investment_validated") is False
-                and result.get("new_risk_permitted") is False
-                and result.get("paper_expansion_permitted") is False
-                and result.get("live_effect") == "none"
-                and result.get("capital_effect") == "none"
-            )
+            if superseded_integrity_failure:
+                valid = True
             checks.append(
                 {
                     "rule": "operational_preflight_result_integrity",
                     "path": str(path),
                     "passed": valid,
                     "blocking": True,
-                    "message": None if valid else "Operational Preflight證據、分級或權限標記無效",
+                    "superseded_by": [str(item) for item in superseded_by],
+                    "classification": (
+                        "superseded_operational_preflight_result"
+                        if superseded_integrity_failure
+                        else "current_integrity"
+                    ),
+                    "message": (
+                        "原始Preflight Result已由唯一、零權限且雜湊綁定的更正鏈保留"
+                        if superseded_integrity_failure
+                        else (
+                            None
+                            if valid
+                            else "Operational Preflight證據、分級或權限標記無效"
+                        )
+                    ),
                 }
             )
         except (CliError, OSError, TypeError, ValueError) as exc:
@@ -3293,7 +4489,8 @@ def audit_automation_canaries(
                 str(contract.get("path", "")), "Automation 驗證契約"
             )
             _, loaded_contract, loaded_hash, _ = load_automation_contract(
-                str(contract_path)
+                str(contract_path),
+                verify_current_registry_binding=False,
             )
             minimum = (loaded_contract.get("canary_acceptance") or {}).get(
                 "minimum_complete_market_cycles"
@@ -3929,6 +5126,106 @@ def command_ai_cost_supersede(args: argparse.Namespace):
     ), 0
 
 
+def command_ai_cost_remediate(args: argparse.Namespace):
+    breach_path = repository_path(args.breach_report, "歷史AI Cost違規Report")
+    manifest_path = repository_path(args.remediation, "AI Cost Remediation Manifest")
+    report = load_json(breach_path, "歷史AI Cost違規Report")
+    manifest, manifest_evidence = validate_ai_cost_remediation_manifest(
+        manifest_path,
+        breach_path,
+    )
+    if (
+        report.get("ai_cost_report_schema_version") != 1
+        or report.get("decision") != "cost_control_breach"
+        or not isinstance(report.get("hard_limit_breaches"), list)
+        or not report["hard_limit_breaches"]
+    ):
+        raise CliError(
+            4,
+            "ai_cost_remediation_report_invalid",
+            "只有真實且具硬上限違規的AI Cost Report可進入修復結案",
+        )
+    fingerprint = hashlib.sha256(
+        f"{digest(breach_path)}|{digest(manifest_path)}".encode("utf-8")
+    ).hexdigest()
+    record_id = f"ai-cost-remediation-{fingerprint[:20]}"
+    target = (
+        AI_COST_REMEDIATION_ROOT
+        / str(report.get("cycle"))
+        / f"{record_id}.json"
+    )
+    evidence = [
+        {
+            "type": "historical_ai_cost_breach",
+            "path": relative_repository_path(breach_path),
+            "sha256": digest(breach_path),
+        },
+        {
+            "type": "ai_cost_remediation_manifest",
+            "path": relative_repository_path(manifest_path),
+            "sha256": digest(manifest_path),
+        },
+        *manifest_evidence,
+    ]
+    artifact = {
+        "ai_cost_remediation_schema_version": 1,
+        "remediation_record_id": record_id,
+        "remediation_id": manifest["remediation_id"],
+        "created_at": now(),
+        "cycle": report.get("cycle"),
+        "workflow_id": report.get("workflow_id"),
+        "automation_id": report.get("automation_id"),
+        "status": "remediated",
+        "original_decision": "cost_control_breach",
+        "original_hard_limit_breaches": report["hard_limit_breaches"],
+        "breach_report": evidence[0],
+        "remediation_manifest": evidence[1],
+        "evidence": evidence,
+        "original_breach_preserved": True,
+        "cost_policy_limits_changed": False,
+        "unrelated_future_release_block_removed": True,
+        "authority_effect": "none",
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    if target.exists():
+        validate_ai_cost_remediation(target)
+        return output(
+            "ai-cost-remediate",
+            data={
+                "remediation_record_id": record_id,
+                "artifact": str(target),
+                "sha256": digest(target),
+                "status": "remediated",
+                "original_breach_preserved": True,
+                "idempotent_replay": True,
+                "authority_effect": "none",
+            },
+        ), 0
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    validate_ai_cost_remediation(target)
+    return output(
+        "ai-cost-remediate",
+        data={
+            "remediation_record_id": record_id,
+            "artifact": str(target),
+            "sha256": digest(target),
+            "status": "remediated",
+            "original_breach_preserved": True,
+            "idempotent_replay": False,
+            "authority_effect": "none",
+        },
+        evidence=evidence,
+    ), 0
+
+
 def command_health(_: argparse.Namespace):
     return output(
         "health",
@@ -3944,6 +5241,7 @@ def command_health(_: argparse.Namespace):
                 "agent-performance",
                 "ai-cost",
                 "ai-cost-supersede",
+                "ai-cost-remediate",
                 "validation",
                 "readiness",
                 "live-readiness",
@@ -3954,9 +5252,11 @@ def command_health(_: argparse.Namespace):
                 "automation-gate",
                 "automation-watchdog",
                 "automation-config-inspect",
+                "automation-control-plane-confirm",
                 "automation-readiness",
                 "automation-canary",
                 "operational-preflight",
+                "operational-preflight-supersede",
             ],
         },
     ), 0
@@ -5290,6 +6590,13 @@ def parser():
         handler=command_ai_cost_supersede,
         label="ai-cost-supersede",
     )
+    ai_cost_remediate = commands.add_parser("ai-cost-remediate")
+    ai_cost_remediate.add_argument("--breach-report", required=True)
+    ai_cost_remediate.add_argument("--remediation", required=True)
+    ai_cost_remediate.set_defaults(
+        handler=command_ai_cost_remediate,
+        label="ai-cost-remediate",
+    )
     validation = commands.add_parser("validation")
     validation.add_argument("--validation", required=True)
     validation.add_argument("--cycle", required=True)
@@ -5329,6 +6636,15 @@ def parser():
     automation_run.add_argument("--run-artifact")
     automation_run.add_argument("--gate-record")
     automation_run.add_argument(
+        "--transaction-state",
+        choices=tuple(sorted(AUTOMATION_TRANSACTION_STATES)),
+    )
+    automation_run.add_argument(
+        "--governance-state",
+        choices=tuple(sorted(AUTOMATION_GOVERNANCE_STATES)),
+    )
+    automation_run.add_argument("--control-plane-record")
+    automation_run.add_argument(
         "--control-plane-status",
         choices=("verified_active", "verified_paused", "activation_pending", "unknown", "not_applicable"),
         default="not_applicable",
@@ -5346,6 +6662,7 @@ def parser():
         choices=("verified_active", "verified_paused", "activation_pending", "unknown", "not_applicable"),
     )
     automation_gate.add_argument("--dependency-record", action="append", default=[])
+    automation_gate.add_argument("--control-plane-record")
     automation_gate.add_argument("--new-risk", action="store_true")
     automation_gate.set_defaults(handler=command_automation_gate, label="automation-gate")
     automation_watchdog = commands.add_parser("automation-watchdog")
@@ -5368,6 +6685,25 @@ def parser():
         handler=command_automation_config_inspect,
         label="automation-config-inspect",
     )
+    automation_control_plane_confirm = commands.add_parser(
+        "automation-control-plane-confirm"
+    )
+    automation_control_plane_confirm.add_argument("--automation-id", required=True)
+    automation_control_plane_confirm.add_argument(
+        "--expected-status",
+        required=True,
+        choices=("ACTIVE", "PAUSED"),
+    )
+    automation_control_plane_confirm.add_argument(
+        "--official-update-result",
+        required=True,
+        choices=("succeeded",),
+    )
+    automation_control_plane_confirm.add_argument("--requested-at", required=True)
+    automation_control_plane_confirm.set_defaults(
+        handler=command_automation_control_plane_confirm,
+        label="automation-control-plane-confirm",
+    )
     automation_readiness = commands.add_parser("automation-readiness")
     automation_readiness.add_argument("--contract", required=True)
     automation_readiness.add_argument("--cycle", required=True)
@@ -5389,6 +6725,21 @@ def parser():
     operational_preflight.set_defaults(
         handler=command_operational_preflight,
         label="operational-preflight",
+    )
+    operational_preflight_supersede = commands.add_parser(
+        "operational-preflight-supersede"
+    )
+    operational_preflight_supersede.add_argument(
+        "--superseded-result",
+        required=True,
+    )
+    operational_preflight_supersede.add_argument(
+        "--corrected-result",
+        required=True,
+    )
+    operational_preflight_supersede.set_defaults(
+        handler=command_operational_preflight_supersede,
+        label="operational-preflight-supersede",
     )
     return root
 

@@ -211,6 +211,146 @@ class RiskCliTest(unittest.TestCase):
             actual["error"],
         )
 
+    def test_new_risk_requires_hash_bound_paper_control_plane_confirmation(
+        self,
+    ) -> None:
+        original_root = risk_cli.REPOSITORY_ROOT
+        original_selector = risk_cli.AUTOMATION_RISK_BINDING_SELECTOR
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            contract = root / "workspace" / "automation" / "contracts" / "paper.yaml"
+            contract.parent.mkdir(parents=True)
+            contract.write_text("contract_id: paper-test\n", encoding="utf-8")
+            contract_hash = hashlib.sha256(contract.read_bytes()).hexdigest()
+            policy = root / "rules" / "automation-risk-gate-bindings.yaml"
+            policy.parent.mkdir(parents=True)
+            write_yaml(
+                policy,
+                {
+                    "automation_risk_gate_binding_schema_version": 1,
+                    "policy_id": "automation-risk-gate-bindings",
+                    "version": "1.1.0-test",
+                    "status": "active",
+                    "bindings": [
+                        {
+                            "context_id": "governed-paper",
+                            "context_version": "1.0.0",
+                            "task_id": "governed-paper",
+                            "mode": "paper",
+                            "risk_schedule_id": "day-pre-market",
+                            "contract": {
+                                "path": "workspace/automation/contracts/paper.yaml",
+                                "sha256": contract_hash,
+                            },
+                        }
+                    ],
+                    "safety": {
+                        "gate_control_plane_status_allowed": ["verified_active"],
+                        "gate_control_plane_confirmation_required": True,
+                        "activation_pending_for_new_risk": "forbidden",
+                    },
+                },
+            )
+            selector = root / "rules" / "active-automation-risk-gate-bindings.yaml"
+            write_yaml(
+                selector,
+                {
+                    "selection_schema_version": 1,
+                    "policy_id": "automation-risk-gate-bindings",
+                    "version": "1.1.0-test",
+                    "path": "rules/automation-risk-gate-bindings.yaml",
+                    "sha256": hashlib.sha256(policy.read_bytes()).hexdigest(),
+                    "status": "active",
+                },
+            )
+            confirmation = (
+                root
+                / "workspace"
+                / "automation"
+                / "control-plane"
+                / "confirmation.json"
+            )
+            confirmation.parent.mkdir(parents=True)
+            confirmation.write_text(
+                json.dumps(
+                    {
+                        "automation_control_plane_confirmation_schema_version": 1,
+                        "expected_status": "ACTIVE",
+                        "paper_transition_verified": True,
+                        "scheduler_execution_verified": False,
+                        "live_acceptable": False,
+                        "new_risk_permitted": False,
+                        "authority_effect": "none",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            confirmation_reference = {
+                "path": str(confirmation.relative_to(root)),
+                "sha256": hashlib.sha256(confirmation.read_bytes()).hexdigest(),
+            }
+            gate = (
+                root
+                / "workspace"
+                / "automation"
+                / "run-ledger"
+                / "2026-07-29"
+                / "day-pre-market"
+                / "gate.json"
+            )
+            gate.parent.mkdir(parents=True)
+            gate_value = {
+                "automation_run_ledger_schema_version": 1,
+                "phase": "gate",
+                "schedule_id": "day-pre-market",
+                "cycle": "2026-07-29",
+                "new_risk_requested": True,
+                "new_risk_permitted": True,
+                "control_plane_status": "verified_active",
+                "control_plane_record": confirmation_reference,
+                "checks": [{"rule": "all", "passed": True}],
+                "contract": {
+                    "path": "workspace/automation/contracts/paper.yaml",
+                    "sha256": contract_hash,
+                },
+            }
+            gate.write_text(json.dumps(gate_value), encoding="utf-8")
+            context = {
+                "context_id": "governed-paper",
+                "version": "1.0.0",
+                "task_id": "governed-paper",
+                "mode": "paper",
+                "experimental_paper": True,
+                "test_only": False,
+            }
+            proposal = {"as_of": "2026-07-29"}
+            risk_cli.REPOSITORY_ROOT = root
+            risk_cli.AUTOMATION_RISK_BINDING_SELECTOR = selector
+            try:
+                valid, actual, _, _ = risk_cli.automation_gate_requirement(
+                    context,
+                    proposal,
+                    str(gate),
+                )
+                gate_value["control_plane_record"] = None
+                gate.write_text(json.dumps(gate_value), encoding="utf-8")
+                missing, missing_actual, _, _ = (
+                    risk_cli.automation_gate_requirement(
+                        context,
+                        proposal,
+                        str(gate),
+                    )
+                )
+            finally:
+                risk_cli.REPOSITORY_ROOT = original_root
+                risk_cli.AUTOMATION_RISK_BINDING_SELECTOR = original_selector
+        self.assertTrue(valid, actual)
+        self.assertFalse(missing)
+        self.assertEqual(
+            missing_actual["error"],
+            "automation_gate_contract_or_state_invalid",
+        )
+
     def test_price_shock_intraday_stress_uses_same_day_ohlc_and_current_mandate(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

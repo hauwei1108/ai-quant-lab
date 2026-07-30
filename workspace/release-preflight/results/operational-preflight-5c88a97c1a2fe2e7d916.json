@@ -1,0 +1,217 @@
+{
+  "capital_effect": "none",
+  "checks": [
+    {
+      "passed": true,
+      "rule": "architecture_scope_confirmed"
+    },
+    {
+      "actual": {
+        "duplicates": [],
+        "extra": [],
+        "failed": [],
+        "missing": []
+      },
+      "passed": true,
+      "rule": "required_offline_scenarios_exact_and_passed"
+    },
+    {
+      "passed": true,
+      "rule": "authority_not_expanded"
+    },
+    {
+      "actual": {
+        "handler_status": "configuration_verified_scheduler_execution_unverified",
+        "required_cycles": 3,
+        "verified_cycles": []
+      },
+      "passed": false,
+      "required_for_target": "paper_runtime",
+      "rule": "runtime_handler_and_complete_cycles"
+    }
+  ],
+  "configuration_verified": false,
+  "created_at": "2026-07-30T10:18:00+08:00",
+  "decision": "offline_release_ready",
+  "evidence": [
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "automation_dependency_missing",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "automation_late_fail_closed",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "automation_missing_start_retry_once",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "context_and_strategy_identity",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "crash_recovery_after_submit",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "cross_midnight_session_mapping",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "day_cash",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "day_trade_round_trip",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "execution_reconcile_before_retry",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "forced_flat",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_cash",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_force_flat_independent_safety",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_force_flat_precheck",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_force_flat_primary_retry_once",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_trade_round_trip",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "night_zero_exposure_at_0500",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "paper_control_plane_confirmation",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "readiness_rejects_semantic_failure",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "secret_scan",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    },
+    {
+      "path": "workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml",
+      "scenario_id": "transaction_terminal_async_governance",
+      "sha256": "37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5",
+      "type": "operational_preflight_scenario"
+    }
+  ],
+  "investment_validated": false,
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-07-30-operational-semantic-and-night-safety-hardening.yaml",
+    "preflight_id": "operational-semantic-and-night-safety-hardening-20260730",
+    "release_id": "ai-quant-lab-paper-operational-contract-1.2.0",
+    "sha256": "39a225c153b95576219debf43b9c6aacd00c55105aa040aa87451cf4c2268aa2"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_result_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "release_decision": {
+    "path": "workspace/decisions/2026-07-30-operational-semantic-and-night-safety-hardening.md",
+    "sha256": "fb1c70f9edc38d06300e3b1e5f0b7d7170b0b7094915523b9ead1cb344fb52f8"
+  },
+  "result_id": "operational-preflight-5c88a97c1a2fe2e7d916",
+  "runtime_verified": false,
+  "scope": {
+    "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.1.0.yaml",
+    "sha256": "0dd9f78de5bbb9ba9a4e4f02abf28a98adf062d13503be8b34f4121bdcdc0313"
+  },
+  "target": "offline_release"
+}

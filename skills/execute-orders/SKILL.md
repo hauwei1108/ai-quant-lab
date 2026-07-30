@@ -15,9 +15,16 @@ description: 讓 Execution Agent 對已通過 Risk Tool 的明確委託使用 br
 8. 完成後執行 `execution-reconcile`；正式帳務另使用 `broker reconcile`。
 9. 日內 Paper 依Context授權的Session執行：
    - 日盤在完整日盤證據可用後，依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor`與`execution-reconcile`。
-   - 夜盤以新鮮、時段正確且明確契約的唯讀Quote結算與監控；04:55起先執行`paper-monitor-stops`，再執行`paper-close-session`。05:00後用完整夜盤Summary建立`paper-snapshot`並確認零部位。
+   - 夜盤以新鮮、時段正確且明確契約的唯讀Quote結算與監控；04:45停止新風險、用正式Tool
+     暫停一般Monitor並交由分層歸零接管，再檢查Event Chain；04:50先執行
+     `paper-monitor-stops`再執行`paper-close-session`，04:55由獨立安全Automation重驗並
+     必要時降低曝險，05:00由另一獨立Automation以最終Snapshot與Reconcile確認零submitted
+     及零部位。
    - 共用日夜盤帳戶使用`paper-aggregate-snapshots`把兩個Task的已驗證Snapshot交給Risk；非目前Context仍有部位時命令必須拒絕。
 10. 正常執行不寄Email。異常必須先以Report CLI建立去識別Outbox；只有活動Context標記Gmail為`connected_and_verified`、Outbox為`pending_connector_delivery`且尚無同Alert回執時才可寄給本人，成功後立即執行`report alert-receipt`。Connector失敗時只保留Codex與Outbox，不得聲稱Email已送達。
 11. 將結果交給 Review Agent。
+
+取消、停損、降低部位、強制歸零及Execution Reconcile是不得被Memory、Repository Audit、
+AI Cost、Research、通知或Live Review阻止的交易安全關鍵路徑。
 
 禁止直接使用 Shioaji SDK。任何歧義、Risk 拒絕、帳務不一致或重複委託風險都必須停止。

@@ -1,0 +1,32 @@
+impact_scan_schema_version: 1
+decision_id: operational-qa-remediation-20260730
+scanned_at: 2026-07-30T08:45:30+08:00
+analysis_as_of: 2026-07-30T08:45:30+08:00
+owner: AI Hedge Fund Manager
+trigger: 執行既定改進計畫
+decision_summary: 修復Preflight不可變更正、結案既有Report缺口、增加正式日夜盤契約E2E及收斂Connector參數錯誤重試。
+risk_or_authority_change: false
+surfaces:
+  rules: update_required
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_change
+  skills: checked_no_change
+  workflows: update_required
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: update_required
+  templates_artifacts_and_reports: update_required
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: update_required
+updates_required:
+  - Report CLI、實作、測試與Registry
+  - Operational Preflight與Automation Validation Workflow
+  - 通知Tool Boundary與Experimental Paper Workflow
+  - Tool Gap Resolution、離線驗證Run及最終影響重掃
+explicitly_excluded_pending_decisions:
+  - AI Cost歷史違規完成後處理
+  - Readiness Outcome成功集合
+  - 交易關鍵路徑與非同步治理拆分
+  - 夜盤強制歸零排程前移
+impact_scan_status: in_progress
+unresolved_items: 4

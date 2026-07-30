@@ -7,4 +7,6 @@
 5. 每個 CLI 必須定義輸入、輸出、Exit Code、錯誤與副作用。
 6. 變更狀態的命令必須支援 `--dry-run` 或等價預覽。
 7. Broker CLI 必須支援冪等、取消、查詢、對帳與 Kill Switch。
-8. 通知Connector不得接收正常作業內容、投資訊號、帳號、Email地址、秘密或未經Report CLI驗證的自由文字；Connector失敗時保留Outbox，不得繞過或宣稱送達。
+8. 通知Connector不得接收正常作業內容、投資訊號、帳號、Email地址、秘密或未經Report CLI驗證的自由文字；Connector輸入若在送出前被正式Schema拒絕，只可在再次確認同Alert沒有Receipt後更正一次。Connector已接受、結果不明或更正仍失敗時不得盲目重寄，必須保留Outbox且不得宣稱送達。
+9. 交易安全關鍵路徑的取消、停損、降低部位、強制歸零與對帳，不得等待Memory、Repository Audit、AI Cost、Research或Live Review；非同步治理失敗可阻止下一次新風險或發佈，但不得回寫不可變交易終態。
+10. Paper控制面狀態轉移必須先由正式Codex Automation Tool設定精確ID與狀態，再由Report CLI重讀設定並封存Confirmation；本機TOML狀態或Agent文字不得單獨取得新風險權限，該Confirmation不得用於Live。

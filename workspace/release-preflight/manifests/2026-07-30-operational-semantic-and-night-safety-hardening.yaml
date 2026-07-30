@@ -1,0 +1,103 @@
+operational_preflight_schema_version: 1
+preflight_id: operational-semantic-and-night-safety-hardening-20260730
+created_at: 2026-07-30T10:18:00+08:00
+release_id: ai-quant-lab-paper-operational-contract-1.2.0
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.1.0.yaml
+  sha256: 0dd9f78de5bbb9ba9a4e4f02abf28a98adf062d13503be8b34f4121bdcdc0313
+decision:
+  path: workspace/decisions/2026-07-30-operational-semantic-and-night-safety-hardening.md
+  sha256: fb1c70f9edc38d06300e3b1e5f0b7d7170b0b7094915523b9ead1cb344fb52f8
+offline_scenarios:
+  - scenario_id: automation_dependency_missing
+    status: passed
+    evidence: &offline_evidence
+      path: workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml
+      sha256: 37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5
+  - scenario_id: automation_late_fail_closed
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: automation_missing_start_retry_once
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: context_and_strategy_identity
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: control_plane_unknown_blocks_new_risk
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: crash_recovery_after_submit
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: cross_midnight_session_mapping
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: day_cash
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: day_trade_round_trip
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: duplicate_trigger_short_circuit
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: execution_reconcile_before_retry
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: exposure_stale_quote_fail_closed
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: forced_flat
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: gate_missing_or_wrong_cycle
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: holiday_and_roll_fail_closed
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_cash
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_force_flat_independent_safety
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_force_flat_precheck
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_force_flat_primary_retry_once
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_trade_round_trip
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: night_zero_exposure_at_0500
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: no_exposure_stale_quote_short_circuit
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: paper_control_plane_confirmation
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: readiness_rejects_semantic_failure
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: secret_scan
+    status: passed
+    evidence: *offline_evidence
+  - scenario_id: transaction_terminal_async_governance
+    status: passed
+    evidence: *offline_evidence
+runtime:
+  handler_status: configuration_verified_scheduler_execution_unverified
+  required_complete_cycles: 3
+  readiness_evidence: []
+credentials:
+  repository_secrets_present: false
+  rotation_status: unknown
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false

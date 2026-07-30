@@ -1,0 +1,63 @@
+impact_scan_schema_version: 1
+decision_id: operational-qa-remediation-20260730
+scanned_at: 2026-07-30T09:07:00+08:00
+analysis_as_of: 2026-07-30T09:07:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 完成授權範圍同步後固定點重掃
+decision_summary: 完成Preflight不可變更正、Report缺口結案、正式日夜盤契約E2E及Connector參數錯誤單次更正規則。
+risk_or_authority_change: false
+surfaces:
+  rules: checked_and_updated
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_change
+  skills: checked_no_change
+  workflows: checked_and_updated
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_and_updated
+  templates_artifacts_and_reports: checked_and_updated
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: checked_and_updated
+updates_completed:
+  - Report Tool 1.20.0加入operational-preflight-supersede及專用Audit更正鏈驗證。
+  - Operational Preflight舊Result由唯一、雜湊綁定、零權限Supersession保留；原始證據未刪除或改寫。
+  - 兩項已修正Report Tool Gap以原文SHA-256建立唯一Resolution，未解缺口由9項降為7項。
+  - 正式Automation契約E2E直接覆蓋日夜盤全部10個排程、三週期Canary及三種重大失敗注入。
+  - 通知規則加入Connector送出前參數驗證失敗的單次更正與禁止盲目重寄邊界。
+  - 版本化離線驗證Run已封存。
+verification:
+  report_tests: 63_passed
+  exact_active_contract_tests: 4_passed
+  portfolio_risk_broker_e2e: 7_passed
+  full_tool_suite: 299_passed
+  yaml_and_python_syntax: passed
+  repository_audit:
+    preflight_integrity_failures: 0
+    remaining_blocking_failures: 1
+    remaining_path: reports/cost/2026-07-29/ai-cost-fe1fae137405927072d3.json
+    classification: pending_separate_human_governance_decision
+evidence:
+  decision:
+    path: workspace/decisions/2026-07-30-operational-qa-remediation.md
+    sha256: 1d7f655611d57b6f2bef968a4482ce572031d00e9895e100d8c5b10d6275e43f
+  initial_scan:
+    path: workspace/decision-impact-scans/2026-07-30-operational-qa-remediation-initial.yaml
+    sha256: a04518fc4111461d8c483ae9c041b322d7fab74ef9cbf4ee874b912b880dfe79
+  offline_verification:
+    path: workspace/runs/2026-07-30-operational-qa-remediation-offline-verification.yaml
+    sha256: f9122617653d12257def670b4316e3dddf118d8b13bd75cb05c4bf79031a2160
+rescan:
+  newly_discovered_items:
+    - 正式Automation View Handler目前可呼叫，但未向Agent回傳可封存的結構化Runtime狀態。
+    - 現行Readiness只檢查Terminal完整性，尚未明確定義各Outcome是否可計入營運成功。
+  handled_within_scope:
+    - 將正式Handler狀態維持unknown，不以本機設定或Rendered Card冒充Runtime驗證。
+    - 新增exact-contract E2E，使上述Outcome語意能在治理決定後加入回歸測試。
+  pending_separate_manager_decisions:
+    - historical_ai_cost_breach_release_effect
+    - operational_readiness_success_outcomes
+    - critical_trading_path_vs_async_governance_terminal
+    - night_force_flat_schedule_advance
+  unresolved_items_within_this_decision: 0
+impact_scan_status: completed
+unresolved_items: 0

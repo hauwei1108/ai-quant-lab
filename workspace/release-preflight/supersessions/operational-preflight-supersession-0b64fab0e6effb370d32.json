@@ -1,0 +1,38 @@
+{
+  "authority_effect": "none",
+  "capital_effect": "none",
+  "corrected_result": {
+    "path": "workspace/release-preflight/results/operational-preflight-3fa2aaea1f340b3aa7c8.json",
+    "sha256": "74e07b3ff1fb4f113433238e179d7505986907272e99380aef791c03e43b2fca",
+    "type": "corrected_operational_preflight_result"
+  },
+  "correction_type": "finalized_evidence_hash_chain",
+  "created_at": "2026-07-30T08:55:08.896288+08:00",
+  "evidence": [
+    {
+      "path": "workspace/release-preflight/results/operational-preflight-adf0c9cdf7761d208f50.json",
+      "sha256": "d514aee6feb4c150ca8d670543fc09ab46c36c90493c54b4fd02b8dbca4434ec",
+      "type": "superseded_operational_preflight_result"
+    },
+    {
+      "path": "workspace/release-preflight/results/operational-preflight-3fa2aaea1f340b3aa7c8.json",
+      "sha256": "74e07b3ff1fb4f113433238e179d7505986907272e99380aef791c03e43b2fca",
+      "type": "corrected_operational_preflight_result"
+    }
+  ],
+  "execution_authorization": false,
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_preflight_supersession_schema_version": 1,
+  "original_result": {
+    "path": "workspace/release-preflight/results/operational-preflight-adf0c9cdf7761d208f50.json",
+    "sha256": "d514aee6feb4c150ca8d670543fc09ab46c36c90493c54b4fd02b8dbca4434ec",
+    "type": "superseded_operational_preflight_result"
+  },
+  "paper_expansion_permitted": false,
+  "preflight_id": "research-regime-coverage-precheck-20260729",
+  "release_id": "research-regime-coverage-precheck-1.0.0",
+  "risk_approval": false,
+  "supersession_id": "operational-preflight-supersession-0b64fab0e6effb370d32",
+  "target": "offline_release"
+}

@@ -13,7 +13,7 @@
 - 盤前時間：交易日14:15
 - 訊號截止：同交易日13:45完整日盤
 - 執行時段：15:00至次日05:00
-- 04:55開始強制歸零，05:00後不得有部位
+- 04:45開始禁止新風險與歸零準備，04:50主要歸零，04:55獨立安全檢查，05:00絕對零曝險
 
 ## 步驟
 
@@ -26,7 +26,8 @@
 3. 以Market CLI同步並驗證同交易日完整日盤，建立`Bull／Bear／Sideway × High／Normal／Low` Regime。日盤未完整或Regime不確定即現金。
 4. 只對`tmf-day-price-shock-night-reversal 0.1.0`執行`strategy evaluate --purpose paper`；Signal必須聲明同交易日夜盤15:00至05:00、同一明確契約、未讀取未來價格，且`target_position_after_night_close`、`target_position_during_closed_interval`、`target_position_during_next_day_session`及`target_position_after_next_day_close`皆為零。
 5. Portfolio Agent依Signal與Regime決定現金或最多一口TMF計畫。不得因歷史空方弱勢臨時刪除空方規則，也不得事後挑參數。
-6. 若Signal為現金，封存Portfolio cash決策與Impact Scan，夜盤連續曝險Monitor維持暫停；仍保留15:00與04:55固定狀態閘門。
+6. 若Signal為現金，封存Portfolio cash決策與Impact Scan，夜盤連續曝險Monitor維持暫停；
+   仍保留15:00以及04:45／04:50／04:55／05:00固定安全閘門。
 7. 若Signal非現金，只封存待15:00重新定價的Portfolio意圖；不在夜盤開始前建立Risk Authorization或假設成交。
 8. 產生盤前Run、Handoff、Report與AI Cost Observation，並使用該Run建立
    `night-pre-session` terminal Ledger。正常結果不寄Email；異常依Report Outbox與

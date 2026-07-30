@@ -326,6 +326,49 @@ def automation_gate_requirement(
         contract_hash = hashlib.sha256(contract_path.read_bytes()).hexdigest()
         gate_contract = gate.get("contract") if isinstance(gate.get("contract"), dict) else {}
         gate_checks = gate.get("checks")
+        safety = (
+            policy.get("safety")
+            if isinstance(policy.get("safety"), dict)
+            else {}
+        )
+        allowed_control_plane_statuses = safety.get(
+            "gate_control_plane_status_allowed",
+            [],
+        )
+        confirmation_required = (
+            safety.get("gate_control_plane_confirmation_required") is True
+        )
+        confirmation_reference = (
+            gate.get("control_plane_record")
+            if isinstance(gate.get("control_plane_record"), dict)
+            else None
+        )
+        confirmation_valid = not confirmation_required
+        if confirmation_required and confirmation_reference is not None:
+            try:
+                confirmation_path = (
+                    REPOSITORY_ROOT / str(confirmation_reference.get("path", ""))
+                ).resolve()
+                confirmation_path.relative_to(REPOSITORY_ROOT.resolve())
+                confirmation = json.loads(
+                    confirmation_path.read_text(encoding="utf-8")
+                )
+                confirmation_valid = (
+                    confirmation_reference.get("sha256")
+                    == hashlib.sha256(confirmation_path.read_bytes()).hexdigest()
+                    and confirmation.get(
+                        "automation_control_plane_confirmation_schema_version"
+                    )
+                    == 1
+                    and confirmation.get("expected_status") == "ACTIVE"
+                    and confirmation.get("paper_transition_verified") is True
+                    and confirmation.get("scheduler_execution_verified") is False
+                    and confirmation.get("live_acceptable") is False
+                    and confirmation.get("new_risk_permitted") is False
+                    and confirmation.get("authority_effect") == "none"
+                )
+            except (OSError, TypeError, ValueError):
+                confirmation_valid = False
         proposal_cycle = str(proposal.get("as_of", ""))[:10]
         valid = (
             gate.get("automation_run_ledger_schema_version") == 1
@@ -335,7 +378,8 @@ def automation_gate_requirement(
             and gate.get("new_risk_requested") is True
             and gate.get("new_risk_permitted") is True
             and gate.get("control_plane_status")
-            in {"verified_active", "activation_pending"}
+            in allowed_control_plane_statuses
+            and confirmation_valid
             and isinstance(gate_checks, list)
             and bool(gate_checks)
             and all(

@@ -1,0 +1,71 @@
+ai_cost_remediation_manifest_schema_version: 1
+remediation_id: tmf-postmarket-unplanned-retries-remediation-20260730
+created_at: 2026-07-30T10:15:00+08:00
+breach_report:
+  path: reports/cost/2026-07-29/ai-cost-fe1fae137405927072d3.json
+  sha256: bf5e3d1c3f62deb88db8609507183e2a981a00807c1a391c484379e49fb7cd1d
+incident:
+  path: workspace/incidents/tmf-postmarket-ai-cost-control-breach-20260729.yaml
+  sha256: e3d98ab0401bab0ef02845119df11a745cf0367987645efa0f65fc1bc3a8d1b7
+decision:
+  path: workspace/decisions/2026-07-30-ai-cost-historical-breach-remediation.md
+  sha256: 9f9298c46d7483e2206599d5705641c092857b6df714f61dc9851a862ffb9ed4
+root_causes:
+  - id: report_terminal_redundant_scheduled_at_contract
+    status: fixed
+    fix_evidence:
+      - type: report_cli_contract
+        path: tools/report/CLI.md
+        sha256: 5da8b02d8799357770d7de6eb1c97e6a9fcecaa45c6ac99d8746ae47e3e66999
+      - type: report_implementation
+        path: tools/report/bin/report.py
+        sha256: f73fbfc9962c54dfaf36c89ea180d5d8bcd58df5de5979f7595b99410b7f510b
+      - type: report_regression_tests
+        path: tools/report/tests/test_report_cli.py
+        sha256: 4d6f2678d6f4b2425038c0bf513978869b55073478d12216f0e23d2fc71d8da2
+  - id: alert_severity_alias_contract
+    status: fixed
+    fix_evidence:
+      - type: report_implementation
+        path: tools/report/bin/report.py
+        sha256: f73fbfc9962c54dfaf36c89ea180d5d8bcd58df5de5979f7595b99410b7f510b
+      - type: report_regression_tests
+        path: tools/report/tests/test_report_cli.py
+        sha256: 4d6f2678d6f4b2425038c0bf513978869b55073478d12216f0e23d2fc71d8da2
+  - id: readiness_terminal_without_semantic_success
+    status: fixed
+    fix_evidence:
+      - type: report_implementation
+        path: tools/report/bin/report.py
+        sha256: f73fbfc9962c54dfaf36c89ea180d5d8bcd58df5de5979f7595b99410b7f510b
+      - type: exact_contract_e2e
+        path: tools/report/tests/test_operational_cycle_e2e.py
+        sha256: cae56667845b4d1e90832989c33b67977ae320a94ef00b4de1b26c240bf8e42a
+  - id: transaction_safety_waited_for_async_governance
+    status: fixed
+    fix_evidence:
+      - type: report_implementation
+        path: tools/report/bin/report.py
+        sha256: f73fbfc9962c54dfaf36c89ea180d5d8bcd58df5de5979f7595b99410b7f510b
+      - type: exact_contract_e2e
+        path: tools/report/tests/test_operational_cycle_e2e.py
+        sha256: cae56667845b4d1e90832989c33b67977ae320a94ef00b4de1b26c240bf8e42a
+verification_evidence:
+  - type: offline_verification
+    path: workspace/runs/2026-07-30-operational-semantic-and-night-safety-hardening-offline-verification.yaml
+    sha256: 37831d437cce921ed7805d8de60d554a99e1c4eb1f127f90ad8a8d91247d3bd5
+  - type: completed_decision_impact_scan
+    path: workspace/decision-impact-scans/2026-07-30-ai-cost-historical-breach-remediation-final.yaml
+    sha256: 818813fe085e5fa315bb7b96f897d2b08d3a54bc499ca2e0ff16a0e4a94923b8
+controls:
+  original_breach_preserved: true
+  cost_policy_limits_changed: false
+  historical_breach_erased: false
+  future_unrelated_release_block_removed: true
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+paper_expansion_permitted: false
+live_effect: none
+capital_effect: none

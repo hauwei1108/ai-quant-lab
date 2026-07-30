@@ -80,7 +80,7 @@ Snapshot 不得包含帳號、身分證、姓名或秘密。
 - `read_only_research`、`platform_validation` 等非交易模式永遠拒絕交易提案。
 - 實盤必須在 Context 中具有 `live_trading_approved: true`。
 - Risk 拒絕回傳 Exit Code 5，不得由 Agent 覆寫。
-- 活動`rules/active-automation-risk-gate-bindings.yaml`若綁定本次Experimental Paper Context，必須提供Report Tool建立的同週期、同排程、同契約Automation Gate。Gate必須明示`new_risk_requested: true`、`new_risk_permitted: true`且控制面為`verified_active`或`activation_pending`；缺少、錯週期、錯契約、控制面不明或任何檢查未通過均由Risk Tool拒絕。
+- 活動`rules/active-automation-risk-gate-bindings.yaml`若綁定本次Experimental Paper Context，必須提供Report Tool建立的同週期、同排程、同契約Automation Gate。新版Binding要求Gate明示`new_risk_requested: true`、`new_risk_permitted: true`、控制面為`verified_active`，並綁定由正式Automation Tool成功更新及本機設定重讀建立的Paper控制面Confirmation；`activation_pending`不再足以建立新風險。缺少、錯週期、錯契約、控制面證據不符或任何檢查未通過均由Risk Tool拒絕。
 - Risk Decision把Automation Gate SHA-256列為不可變Evidence；`authorize-execution`必須再次提供完全相同Gate，否則不得發行Execution Authorization。
 - Decision ID 由 Proposal、Context、Snapshot 與風險政策雜湊產生；相同證據會得到相同結果。
 - 非 `--dry-run` 會建立不可變 Decision Artifact：

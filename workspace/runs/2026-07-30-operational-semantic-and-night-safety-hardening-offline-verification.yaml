@@ -1,0 +1,159 @@
+run_schema_version: 1
+run_id: operational-semantic-and-night-safety-hardening-offline-verification-20260730
+created_at: 2026-07-30T10:13:30+08:00
+owner: Platform Agent
+mode: offline_verification
+status: passed
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.1.0.yaml
+  sha256: 0dd9f78de5bbb9ba9a4e4f02abf28a98adf062d13503be8b34f4121bdcdc0313
+automation_contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-1.2.0.yaml
+  sha256: 86eb2b6960fd8cdb373a07889c7c7cca171209997a11cb14ba3e0ced216a74b9
+automation_risk_binding:
+  path: rules/automation-risk-gate-bindings-1.1.0.yaml
+  sha256: 218841d5ff76672da99e93ad7b72524ab3eb85779cb29bbff28d31340d35ffa3
+verification:
+  full_tool_suite:
+    status: passed
+    tests: 303
+    command: python -m unittest tools.strategy.tests.test_strategy_cli tools.portfolio.tests.test_portfolio_cli tools.portfolio.tests.test_paper_flow_e2e tools.market.tests.test_market_cli tools.broker.tests.test_broker_cli tools.report.tests.test_report_cli tools.report.tests.test_operational_cycle_e2e tools.backtest.tests.test_backtest_cli tools.memory.tests.test_memory_cli tools.risk.tests.test_risk_cli -q
+  report_and_operational_e2e:
+    status: passed
+    tests: 70
+    modules:
+      - tools.report.tests.test_report_cli
+      - tools.report.tests.test_operational_cycle_e2e
+  exact_contract_cycles:
+    status: passed
+    complete_cycles: 3
+    schedules_covered: 13
+    sessions:
+      day: covered
+      night: covered
+      cross_midnight: covered
+  portfolio_risk_broker_e2e:
+    status: passed
+    tests: 7
+    layered_night_flattening:
+      primary_flattened_count: 1
+      independent_safety_flattened_count: 0
+      independent_safety_already_flat_count: 1
+      absolute_zero_flattened_count: 0
+      absolute_zero_already_flat_count: 1
+  provisional_repository_audit:
+    status: expected_single_historical_cost_breach
+    checks: 1910
+    blocking_failures: 1
+    remaining_path: reports/cost/2026-07-29/ai-cost-fe1fae137405927072d3.json
+    historical_contract_or_ledger_failures: 0
+offline_scenarios:
+  - scenario_id: automation_dependency_missing
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: automation_late_fail_closed
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: automation_missing_start_retry_once
+    status: passed
+    evidence: report_unit_tests
+  - scenario_id: context_and_strategy_identity
+    status: passed
+    evidence: full_tool_suite
+  - scenario_id: control_plane_unknown_blocks_new_risk
+    status: passed
+    evidence: report_and_risk_tests
+  - scenario_id: crash_recovery_after_submit
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: cross_midnight_session_mapping
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: day_cash
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: day_trade_round_trip
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: duplicate_trigger_short_circuit
+    status: passed
+    evidence: report_unit_tests
+  - scenario_id: execution_reconcile_before_retry
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: exposure_stale_quote_fail_closed
+    status: passed
+    evidence: broker_and_risk_tests
+  - scenario_id: forced_flat
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: gate_missing_or_wrong_cycle
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: holiday_and_roll_fail_closed
+    status: passed
+    evidence: market_and_strategy_tests
+  - scenario_id: night_cash
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: night_force_flat_independent_safety
+    status: passed
+    evidence: exact_contract_and_broker_e2e
+  - scenario_id: night_force_flat_precheck
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: night_force_flat_primary_retry_once
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: night_trade_round_trip
+    status: passed
+    evidence: portfolio_risk_broker_e2e
+  - scenario_id: night_zero_exposure_at_0500
+    status: passed
+    evidence: exact_contract_and_broker_e2e
+  - scenario_id: no_exposure_stale_quote_short_circuit
+    status: passed
+    evidence: broker_tests
+  - scenario_id: paper_control_plane_confirmation
+    status: passed
+    evidence: report_and_risk_tests
+  - scenario_id: readiness_rejects_semantic_failure
+    status: passed
+    evidence: exact_contract_e2e
+  - scenario_id: secret_scan
+    status: passed
+    evidence: repository_controls
+  - scenario_id: transaction_terminal_async_governance
+    status: passed
+    evidence: exact_contract_e2e
+configuration_evidence:
+  day_exposure_monitor_confirmation:
+    path: workspace/automation/control-plane/2026-07-30/automation-control-plane-confirmation-e6cbc7dd0e588f9e8824.json
+    sha256: 3bd76c2ca55e085cb129104a247b9336730277ca8f267d1204342d877204b474
+  night_exposure_monitor_confirmation:
+    path: workspace/automation/control-plane/2026-07-30/automation-control-plane-confirmation-2a70c96bc8996854fb27.json
+    sha256: 2bf3c250112533dca4dfe8fbeca29ece586a012c6669af849a677439348bba5a
+  scheduler_execution_verified: false
+  live_acceptable: false
+implementation_evidence:
+  - path: tools/report/bin/report.py
+    sha256: f73fbfc9962c54dfaf36c89ea180d5d8bcd58df5de5979f7595b99410b7f510b
+  - path: tools/report/tests/test_report_cli.py
+    sha256: 4d6f2678d6f4b2425038c0bf513978869b55073478d12216f0e23d2fc71d8da2
+  - path: tools/report/tests/test_operational_cycle_e2e.py
+    sha256: cae56667845b4d1e90832989c33b67977ae320a94ef00b4de1b26c240bf8e42a
+  - path: tools/risk/bin/risk.py
+    sha256: d5e13339a176ff3fc6a3f750c62241578eb74408b0f0a41e8aee1edbf9f73c97
+  - path: tools/risk/tests/test_risk_cli.py
+    sha256: 95a98a44978c8a7df94dd09154d1953203bca655ea1df2f72269dcdf11abd85f
+  - path: tools/portfolio/tests/test_paper_flow_e2e.py
+    sha256: 40db4b5197755c9404cf569da8707da3ba2bb5198d06262b6825e2a18fce6639
+safety:
+  broker_api_called: false
+  paper_order_persisted_outside_temporary_test_workspace: false
+  simulation_order_created: false
+  live_order_created: false
+  capital_changed: false
+  risk_limits_changed: false
+  live_effect: none
+  runtime_canary_reset_required: true

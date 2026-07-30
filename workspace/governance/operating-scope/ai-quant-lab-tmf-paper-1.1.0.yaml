@@ -1,0 +1,163 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-tmf-paper
+version: 1.1.0
+created_at: 2026-07-30T09:27:47+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.0.0.yaml
+  sha256: 594424cf4c20cf7251c08e05cfc4d43cea84ca94fce7df1eaa35a215e2fc73e7
+confirmation_basis:
+  - 使用者於2026-07-30明確批准五項建議版營運架構
+  - 歷史AI Cost違規必須永久可見，但完成雜湊綁定修復後不永久阻斷無關發佈
+  - Canary只接受安全且語意成功的終態，不接受控制面不明或重大異常
+  - 交易安全關鍵路徑與Memory、Repository Audit、AI Cost、Research及Live Review分離
+  - 夜盤採04:45準備、04:50主要歸零、04:52一次重試、04:55獨立安全檢查及05:00絕對零曝險
+  - Paper可用正式Automation Tool成功變更加本機設定重讀作為狀態轉移證據；Live仍需更嚴格的獨立證據
+markets:
+  - 台灣期貨
+products:
+  - TMF
+brokers:
+  - 永豐證券Shioaji
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden
+modes:
+  research: true
+  backtest: true
+  paper: true
+  simulation: false
+  live: false
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  max_planned_loss_per_trade_twd: 4000
+  daily_new_risk_stop_twd: 10000
+  max_daily_loss_twd: 15000
+  major_anomaly_loss_twd: 20000
+  drawdown_boundary:
+    warning_twd: 20000
+    de_risk_twd: 30000
+    human_restart_twd: 40000
+  max_margin_utilization: 0.40
+  risk_policy:
+    id: taiwan-futures-mandate-risk
+    version: 1.3.0
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  human_approval_events:
+    - 提高資金、口數或絕對Risk上限
+    - 變更市場、商品、券商或排除日盤／夜盤
+    - 啟用Live、首次實際入金或正式下單能力
+    - 達20%高水位回撤後重新啟動
+strategy_lifecycle:
+  unvalidated_live_forbidden: true
+  selection_owner: Portfolio Agent
+  research_and_validation_owner:
+    - Research Agent
+    - Backtest Agent
+    - Validation Agent
+  paper_qualification_owner:
+    - Validation Agent
+    - Portfolio Agent
+  separate_live_readiness_required: true
+data_and_costs:
+  market_data_sources:
+    - FinMind歷史資料
+    - 永豐Shioaji唯讀即時行情
+  fee_evidence_status: assumption_only
+  fee_assumption: 永豐一般未議價公開／預設費率，待去識別正式證明
+  historical_cost_breach_lifecycle:
+    evidence_preserved: true
+    remediation_may_remove_unrelated_future_release_block: true
+    threshold_relaxation_forbidden: true
+execution_and_recovery:
+  broker_tool_only: true
+  stop_and_force_flat_required: true
+  crash_recovery_required: true
+  execution_unknown_sequence:
+    - status
+    - reconcile
+    - same_client_order_id_idempotent_replay
+  partial_fill_model: fail_closed
+  day_flat_required: true
+  night_force_flat_layers:
+    precheck: "04:45"
+    primary: "04:50"
+    missing_start_retry: "04:52"
+    independent_safety_check: "04:55"
+    absolute_zero_exposure: "05:00"
+  night_flat_before_or_at: "05:00"
+  weekend_position_allowed: false
+operational_completion:
+  transaction_safety_terminal:
+    includes:
+      - Market與Portfolio必要輸入
+      - Risk與Execution結果
+      - 委託及部位狀態
+      - 取消、停損、強制歸零與Execution Reconcile
+    may_not_be_blocked_by:
+      - Memory
+      - Repository Audit
+      - AI Cost Observation
+      - Research
+      - Live Readiness Review
+  asynchronous_governance:
+    includes:
+      - Memory
+      - Repository Audit
+      - AI Cost Observation
+      - Research
+      - Live Readiness Review
+    failure_effect: 阻止後續新風險或發佈，不回寫或推翻已安全歸零的不可變交易終態
+automation_and_notifications:
+  schedules:
+    - day_pre_market
+    - day_state_gates
+    - day_post_market
+    - night_pre_session
+    - night_entry_state_gate
+    - night_force_flat_precheck
+    - night_force_flat_primary
+    - night_force_flat_safety
+    - night_zero_exposure_verification
+    - night_post_session
+    - autonomous_research
+    - shadow_observation
+  retry_policy: 只在原始截止時間內、缺少Start Ledger時取得一次不可變Retry Claim
+  readiness_success_semantics:
+    accepted:
+      - completed
+      - skipped_no_exposure
+      - stopped_risk_rejected_with_zero_order_and_reconcile
+    rejected:
+      - control_plane_unknown
+      - completed_with_major_anomaly
+      - failed_closed
+      - blocked_missing_dependency
+  paper_control_plane_evidence:
+    official_automation_tool_update_required: true
+    exact_local_config_reread_required: true
+    scheduler_execution_proof: false
+    live_acceptable: false
+  anomaly_channel: Gmail OAuth Connector
+  normal_activity_email: false
+acceptance:
+  offline_scenarios_required: true
+  complete_runtime_cycles_required: 3
+  runtime_handler_must_be_verified_active: true
+  semantic_success_outcome_required: true
+  investment_validation_is_separate: true
+  live_requires_separate_human_approval: true
+credentials:
+  repository_storage: forbidden
+  rotation_status: unknown
+  formal_broker_write_or_live_while_unknown: forbidden
+pending_human_decisions: []

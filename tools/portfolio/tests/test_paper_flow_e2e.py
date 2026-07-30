@@ -169,6 +169,10 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                         },
                     },
                 ],
+                "safety": {
+                    "gate_control_plane_status_allowed": ["verified_active"],
+                    "gate_control_plane_confirmation_required": False,
+                },
             },
         )
         selector = write_yaml(
@@ -973,6 +977,22 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                 command_label="paper-close-session",
             )
         )
+        safety_closed, safety_close_code = BROKER.command_paper_close_eod(
+            Namespace(
+                context=str(context),
+                market_evidence=str(market),
+                dry_run=False,
+                command_label="paper-close-session",
+            )
+        )
+        zero_verified, zero_verify_code = BROKER.command_paper_close_eod(
+            Namespace(
+                context=str(context),
+                market_evidence=str(market),
+                dry_run=False,
+                command_label="paper-close-session",
+            )
+        )
         night_snapshot = (
             self.root / "workspace" / "risk" / "snapshots" / "night-final.json"
         )
@@ -1033,17 +1053,23 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
                 settle_code,
                 monitor_code,
                 close_code,
+                safety_close_code,
+                zero_verify_code,
                 snapshot_code,
                 day_snapshot_code,
                 aggregate_code,
                 reconcile_code,
             ),
-            (0, 0, 0, 0, 0, 0, 0, 0),
+            (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
         )
         self.assertEqual(submit["data"]["state"], "submitted")
         self.assertEqual(settled["data"]["state"], "filled")
         self.assertEqual(monitored["data"]["triggered_count"], 0)
         self.assertEqual(closed["data"]["flattened_count"], 1)
+        self.assertEqual(safety_closed["data"]["flattened_count"], 0)
+        self.assertEqual(safety_closed["data"]["already_flat_count"], 1)
+        self.assertEqual(zero_verified["data"]["flattened_count"], 0)
+        self.assertEqual(zero_verified["data"]["already_flat_count"], 1)
         self.assertEqual(snapshot["data"]["current_total_contracts"], 0)
         self.assertEqual(day_snapshot_result["data"]["current_total_contracts"], 0)
         self.assertEqual(aggregate["data"]["current_total_contracts"], 0)
@@ -1060,6 +1086,8 @@ class ExperimentalPaperFlowE2ETests(unittest.TestCase):
             settled,
             monitored,
             closed,
+            safety_closed,
+            zero_verified,
             snapshot,
             day_snapshot_result,
             aggregate,

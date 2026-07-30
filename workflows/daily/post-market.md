@@ -11,20 +11,29 @@
    再建立`day-post-market`
    啟動Ledger，再取得當日 Context、handoff、Risk Decision 與 Tool run。
 2. 正式唯讀模式使用 `broker reconcile`；Paper 模式先以同日不可變 Market Summary 依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
-3. 收盤後任何非零部位、對帳不一致、事件鏈損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox；只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存`alert-receipt`，失敗則保留Outbox。
+3. 收盤後任何非零部位、對帳不一致、事件鏈損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox；只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存`alert-receipt`，失敗則保留Outbox。確認零部位與Reconcile完成後立即建立交易安全Run，並以
+   `transaction_state=flat_reconciled`、`governance_state=async_pending`封存
+   `day-post-market`Terminal；Memory、Repository Audit、AI Cost及Live Review不得延後此安全終態。
 4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。
 5. Validation Agent 與 Portfolio Agent依 `workflows/live/readiness.md` 更新 Live Evidence Sufficiency；它只能提出建議，不能啟用 Live。
    - Review改善建議與Live Evidence結論都必須完成Decision Impact Scan；若需要更新任何Policy、Context、Strategy、Tool或Automation，完成同步後再次掃描。
 6. 使用 `report daily` 產生日報。
 7. Review與對帳完成後，Memory Agent依週期完成時間執行`memory index`；只有具有多項來源、跨週期重複且已核對的現象才可用`memory propose`建立待驗證教訓。
 8. 執行`memory audit`驗證當次Index，再使用`report audit`驗證包括Memory與Gmail送達回執在內的全部既有Artifact。
-9. 當日submitted委託與開放部位均已歸零且對帳完成後，優先透過Codex Automation Tool將`ai-quant-lab-tmf-experimental-paper`設為`PAUSED`，作為次日預設零曝險狀態；Handler不可用時依`rules/automation-change-control.md`受控更新既有Automation狀態並重讀驗證。若仍有曝險、對帳失敗或無法確認Automation狀態，建立異常Outbox，不得聲稱完整收盤。
+9. 當日submitted委託與開放部位均已歸零且對帳完成後，透過正式Codex Automation Tool將
+   `ai-quant-lab-tmf-experimental-paper`設為`PAUSED`，再以
+   `report automation-control-plane-confirm`封存狀態轉移，作為次日預設零曝險狀態。
+   若仍有曝險、對帳失敗或無法確認Automation狀態，建立異常Outbox並阻止下一輪新風險。
 10. 完成活動AI Cost Policy要求的Observation與`report ai-cost`；成本紀錄失敗不得改變既有投資、風控或對帳結論，但必須記錄Tool Gap。
-11. 只有步驟2至10全部完成或已明確記錄非阻斷缺口後，才建立當日唯一一份`status: completed`最終Run；它必須引用當日Context、最終Snapshot、Execution Reconcile、分策略與組合Live Readiness、Memory Index/Audit、Repository Audit、Automation安全狀態、AI Cost結果、異常與待人類批准事項。先前中間Run不得冒充最終完成狀態；需要更正時建立不可變`supersedes`新Run。
+11. 步驟4至10是非同步治理，完成後建立當日唯一一份治理最終Run；它必須引用步驟3不可變
+    交易安全Terminal、當日Context、最終Snapshot、Execution Reconcile、分策略與組合Live
+    Readiness、Memory Index/Audit、Repository Audit、Automation安全狀態、AI Cost結果、異常與
+    待人類批准事項。治理失敗時標記`async_failed`並阻止下一輪新風險或Release，但不得把已安全
+    歸零的交易Terminal改成失敗或重新建立。
 12. 建立最終Run後重新執行`report daily`及`report audit`，確認最終Run已納入日報與Repository Audit；若失敗，最終狀態只能是`completed_pending_final_audit`或`blocked`，不得聲稱完整收盤。
 13. 將需提高絕對風險上限、投入資金、第一次 Live 或重大異常後重啟的事項建立 Decision，等待人類批准。
 14. 將可研究的題目交給 Research Agent，不在 Review 或 Memory 階段直接改策略。
-15. 建立唯一最終Run後，以該Artifact建立`day-post-market` terminal Ledger，再用
+15. 以步驟3已建立的`day-post-market`交易安全Terminal執行
     `report automation-readiness`驗證`day-pre-market`、`day-open-state-gate`、
     `day-close-state-gate`與`day-post-market`。未通過時只能標記
     `operational_not_ready`，不得把當日說成正常Automation完成；再以

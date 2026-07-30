@@ -36,5 +36,11 @@
 - 任一必要 CLI 不存在時停止，禁止直接呼叫 Shioaji SDK。
 - 不得改變方向、口數、價格或開平倉意圖。
 - 日內 Paper 必須依序完成結算、保護停損監控、強制日終平倉、Snapshot 與對帳；任何順序錯誤、非零收盤部位或事件鏈不一致都必須停止。
-- 夜盤即時行情必須落在Context授權的15:00至次日05:00；凌晨行情交易日映射回夜盤開始日。04:55起先以新鮮明確契約Quote執行`paper-close-session`，05:00後驗證零部位。
+- 夜盤即時行情必須落在Context授權的15:00至次日05:00；凌晨行情交易日映射回夜盤開始日。
+  04:45起停止新風險、以正式Tool暫停一般Monitor並由分層歸零接管，再檢查委託／部位；
+  04:50主要執行`paper-monitor-stops`後
+  `paper-close-session`，04:55由獨立安全Automation重新驗證並必要時降低曝險，05:00以
+  另一獨立Automation的Snapshot與Reconcile證明零submitted及零部位。
+- Memory、Repository Audit、AI Cost、Research、通知或Live Review失敗不得阻止取消、
+  停損、Risk Exit、強制歸零或Execution Reconcile，也不得回寫已封存的交易安全終態。
 - 日盤與夜盤共用帳戶時，非目前Context部位必須為零，並由`paper-aggregate-snapshots`產生Risk唯一可用的跨Context帳務快照。

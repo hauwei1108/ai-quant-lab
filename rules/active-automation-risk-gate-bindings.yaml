@@ -1,8 +1,8 @@
 selection_schema_version: 1
-selected_at: 2026-07-29T15:10:29+08:00
+selected_at: 2026-07-30T09:27:47+08:00
 selected_by: AI Hedge Fund Manager
 policy_id: automation-risk-gate-bindings
-version: 1.0.0
-path: rules/automation-risk-gate-bindings-1.0.0.yaml
-sha256: 61f66a5f02b9cc72718d1aaa50f978f4c497d7e27b5629dc89a9ae92182de4d2
+version: 1.1.0
+path: rules/automation-risk-gate-bindings-1.1.0.yaml
+sha256: 218841d5ff76672da99e93ad7b72524ab3eb85779cb29bbff28d31340d35ffa3
 status: active

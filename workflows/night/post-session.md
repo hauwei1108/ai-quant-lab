@@ -22,15 +22,26 @@
    - 日盤衝擊訊號是否符合凍結條件；
    - 多方與空方的前瞻樣本，不以單日結果改規則；
    - LMT未成交、成交延遲、滑價與停損；
-   - 04:55強制歸零與05:00後零曝險；
+   - 04:45準備、04:50主要歸零、04:52一次缺Start重試、04:55獨立安全檢查及05:00零曝險；
    - 共用帳戶日損、回撤與保證金；
    - Agent、CLI、Automation與通知是否遵循流程。
 6. Validation與Portfolio Agent更新該夜盤策略的Live Evidence Sufficiency；歷史仍是探索資料，Paper筆數不足不是固定等待期，但證據不足不得建議Live。
-7. 完成Decision Impact Scan、Memory Index/Audit、Report Daily/Audit與AI Cost Observation。
-8. 全部submitted與部位歸零且對帳完成後，曝險Monitor維持暫停。封存`night-post-session` terminal Ledger後，以`report automation-readiness`要求`night-pre-session`、`night-entry-state-gate`、`night-force-flat`與`night-post-session`皆完整；未通過時明確標記`operational_not_ready`，再以`report automation-canary`更新連續完整夜盤週期數。正常結果不寄Email，異常才走Outbox與Gmail回執。
+7. 步驟2至4確認既有`night-zero-exposure-verification`、零submitted、零部位與Reconcile後，
+   立即建立簡短交易安全Run，使用`transaction_state=flat_reconciled`、
+   `governance_state=async_pending`封存`night-post-session`Terminal。之後再非同步完成
+   Decision Impact Scan、Memory Index/Audit、Report Daily/Audit、AI Cost與Live Review；
+   其失敗可阻止下一輪新風險或Release，不得回寫交易安全Terminal。
+8. 曝險Monitor以正式Automation Tool維持`PAUSED`並建立控制面Confirmation。使用
+   `report automation-readiness`要求`night-pre-session`、`night-entry-state-gate`、
+   `night-force-flat-precheck`、`night-force-flat-primary`、
+   `night-force-flat-safety`、`night-zero-exposure-verification`與
+   `night-post-session`皆具準時、安全且語意成功的Terminal；未通過時明確標記
+   `operational_not_ready`，再以`report automation-canary`更新連續完整夜盤週期數。
+   正常結果不寄Email，異常才走Outbox與Gmail回執。
 
 ## 權限
 
 本Workflow只操作本地Paper，不登入正式交易帳務、不送正式委託、不開放跨05:00或週末持倉，也不批准第一次Live。
 
-曝險監控狀態切換優先使用Codex Automation Tool；Handler不可用時，依`rules/automation-change-control.md`受控修改既有Automation並重讀驗證。歸零後設為PAUSED屬降低風險；不得藉備援修改擴張新風險或Live權限。
+曝險監控狀態切換使用正式Codex Automation Tool並由Report CLI封存Confirmation。歸零後設為
+PAUSED屬降低風險；Confirmation只對Paper有效，不證明Scheduler已執行，也不得用於Live。
