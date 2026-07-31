@@ -1,0 +1,59 @@
+{
+  "alert_id": "alert-76a51cdc2c837338f594",
+  "category": "automation_release_drift_and_cycle_missing",
+  "channel": "email",
+  "contains_recipient_address": false,
+  "created_at": "2026-07-31T18:52:28.973235+08:00",
+  "dedup_key": "tmf-paper-rc9-20260731-release-drift-cycle-not-created",
+  "delivery_status": "pending_connector_delivery",
+  "details": [
+    "analysis_as_of=2026-07-31T18:48:10.8804913+08:00 Asia/Taipei。",
+    "ops release verify 於 18:49:00 回傳 release_verification_failed；未取得 day-post-market Attempt 1 Claim。",
+    "ops release diff 驗證 Ops implementation、Ops CLI contract、Ops tests、Report implementation、Report CLI contract、Report tests 共六個 binding hash_mismatch。",
+    "ops schedule watchdog 於 18:49:40 確認 cycles_scanned=0，建立 cycle_not_created_2026-07-31 critical Alert；未啟動投資 Agent，未存取 Risk、Broker、秘密或新增風險。",
+    "18:50 Attempt 2 僅允許前次 Attempt 1 expired；本次沒有 Claim，故禁止建立 Attempt 2。",
+    "曝險、submitted 委託、部位、Snapshot 與 Reconcile 未因本次流程取得可驗證證據，目前交易安全狀態為 unknown；未宣稱零部位或完成盤後。",
+    "使用者指定 SHA-256 30e07305ef8b6fb637a970ba87dda9c0fcbcd072ced891b2b94d3408852b019b 的檔案實際 version 為 2.1.0；RC9 Frozen QA Plan 綁定 Contract 2.2.0，不能混用。"
+  ],
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\incidents\\tmf-paper-rc9-postmarket-release-drift-cycle-missing-20260731.yaml",
+      "sha256": "0db9ae23a2612fee47a5272249c5be56ac86f5a45d772e785026ad48bc2822af",
+      "type": "alert_incident"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\context\\experimental-paper-tmf-intraday-1.4.0.yaml",
+      "sha256": "9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa",
+      "type": "task_context"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\automation\\evidence\\2026-07-31-tmf-rc9-postmarket-release-drift\\2026-07-31\\00000026-ops-event-7bf50ecddd07410d8f968c89058f6824.json",
+      "sha256": "2186922c264502c2c4ce49dd35ea249a74578e6bd4b034e580b424bb376ad02d",
+      "type": "ops_runtime_event"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\automation\\evidence\\2026-07-31-tmf-rc9-postmarket-release-drift\\2026-07-31\\00000027-ops-event-3a88a598153b41f3be8207fe44a3a35b.json",
+      "sha256": "285a7537df2a15f76765d23b1d1d8b375b1e758fb4bb80e6d97e007a0f48c729",
+      "type": "ops_runtime_event"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\releases\\tmf-paper-rc-20260731-9.yaml",
+      "sha256": "790977973eea04a65900e6effc6515937005f0d8706bd36d0b553bea0b45d67a",
+      "type": "frozen_release_manifest"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\qa\\test-plans\\operational-qa-plan-567d308003e173b0ae21.json",
+      "sha256": "f40d8a28e427d30dcc6293334faa26da7b8d370e9fb77bf3f5a6c8d2cedafe3f",
+      "type": "frozen_operational_qa_plan"
+    }
+  ],
+  "external_delivery_attempted": false,
+  "occurred_at": "2026-07-31T18:49:00.653487+08:00",
+  "recipient_alias": "fund_manager",
+  "recommended_action": "維持停止新風險；由 Release Manager 建立並驗證未漂移的新 Release，通過獨立 Operational QA 後只從 ops release verify 取得唯一 canary_entry passed decision，再等待下一個真實排程週期， 不得補造本日 Cycle、Claim、交易終態或 Readiness。",
+  "requires_connector": true,
+  "schema_version": "1",
+  "severity": "critical",
+  "summary": "TMF 日盤盤後在 Claim 前驗證 RC9 失敗；Frozen Release 的 Ops／Report 六個 binding 已漂移，且 2026-07-31 沒有建立 Runtime Cycle，盤後流程已 fail closed。",
+  "task_id": "experimental-paper-tmf-intraday"
+}
