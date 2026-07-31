@@ -1,0 +1,120 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: ops-rehearsal-release-fixture-plan-1.0.0
+created_at: '2026-07-31T11:34:00+08:00'
+owner: Operational QA Agent
+status: frozen
+independence:
+  release_builder: fixture-release-builder
+  qa_owner: fixture-independent-qa
+  same_actor: false
+  verified: true
+release:
+  release_id: ops-rehearsal-release
+  manifest:
+    path: workspace/release-preflight/fixtures/ops-rehearsal-release-1.0.0.yaml
+    sha256: 9b2ebf3f39e8708f4494a243bae81f068d6c7468e1cef3f065bfa0dc2c925afd
+scope:
+  path: workspace/release-preflight/fixtures/ops-rehearsal-scope-1.0.0.yaml
+  sha256: 4922d2f816cacb0d42319c88705534e6493e3cd1cb2656536166eb6759ffcba5
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-1.5.0.yaml
+    sha256: 61d91866149ba7ea692c5fc0d88c3f20c9e927133765745a36177357e2af2e96
+  automation_definition:
+    path: workspace/release-preflight/fixtures/ops-rehearsal-automation-definition-1.0.0.yaml
+    sha256: be97129c90087c81c1101e9b3d16159aa470f5dc7fbb54a41403c72bf0704a0d
+  context:
+    path: workspace/release-preflight/fixtures/ops-rehearsal-context-1.0.0.yaml
+    sha256: a5ea7af4406657df43bb052aa8b4c1eb26dc55cd362e7f2a7c89d567d5d2ab69
+  model_policy:
+    path: workspace/release-preflight/fixtures/ops-rehearsal-model-policy-1.0.0.yaml
+    sha256: 6d8854d97a4f996d9b797abe8648bfd7399d187c9ac3f1f8ce5c3358970e9375
+  cost_policy:
+    path: workspace/release-preflight/fixtures/ops-rehearsal-cost-policy-1.0.0.yaml
+    sha256: 29481863c5323a00d8bfc3ede935e32c3e66ab4ca51dc17981dba3bf27af8986
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+scenarios:
+- scenario_id: fixture-requirements
+  layer: requirements_and_contract
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-cli-database
+  layer: cli_and_database
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-offline-replay
+  layer: offline_replay
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-runtime-smoke
+  layer: formal_automation_runtime_smoke
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-failure-injection
+  layer: failure_injection_and_alerting
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-accelerated-e2e
+  layer: accelerated_e2e
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+- scenario_id: fixture-real-market-canary
+  layer: real_market_canary
+  required: true
+  execution_environment: isolated_runtime_replay
+  sessions: [day, night, cross_midnight]
+  preconditions: []
+  stimulus: fixture
+  expected_result: passed
+  prohibited_effects: [investment_decision, risk, broker, live]
+  status: planned
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

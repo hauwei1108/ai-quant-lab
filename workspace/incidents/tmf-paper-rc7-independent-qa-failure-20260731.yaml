@@ -1,0 +1,43 @@
+alert_schema_version: 1
+task_id: tmf-paper-rc-20260731-7-independent-operational-qa
+occurred_at: 2026-07-31T12:22:33.238017+08:00
+observed_at: 2026-07-31T12:30:02.688848+08:00
+analysis_as_of: 2026-07-31T12:30:02.688848+08:00
+severity: critical
+category: operational_qa_gate_failed
+summary: RC7獨立Pre-Canary驗收發現Event匯出鏈缺口及Preflight不可重跑衝突；Release維持frozen且不得進入Canary。
+details:
+  - 正式Runtime有21筆Event且Event Chain本身通過，但新QA匯出只得到第16至21筆；verify與rebuild均因runtime_event_sequence_gap失敗。
+  - Frozen RC7 Ops Preflight於Plan後重跑時回傳immutable_artifact_conflict；Report Preflight只回傳Plan凍結前既有Artifact，兩者均不構成獨立QA Evidence。
+  - 獨立30個Replay全部通過，完整Ops/Report/E2E regression為94/94通過，Repository Audit為2385項檢查、0項阻塞失敗。
+  - 因required情境已失敗，正式Automation Runtime smoke、故障注入、加速E2E與Gmail fallback依fail-closed停止，未建立或觸發控制面測試。
+  - 未呼叫Market、Portfolio、Risk或Broker；未送出Paper/Live委託，未擴大資金或權限。
+recommended_action: 由Release Builder建立下一版修復Event全鏈可重建匯出與Preflight重跑語意；新Release必須重新事前凍結獨立QA Plan並從零驗收，不得修改RC7 Frozen Input或沿用本次失敗結果作放行證據。
+dedup_key: tmf-paper-rc7-independent-qa-event-export-preflight-failure-20260731
+recipient_alias: fund_manager
+channel: email
+timeline:
+  historical:
+    - at: 2026-07-31T12:18:43.454117+08:00
+      event: RC7獨立QA Plan凍結
+    - at: 2026-07-31T12:23:32.422234+08:00
+      event: 開始Plan後獨立Replay
+  current:
+    at: 2026-07-31T12:30:02.688848+08:00
+    release_state: frozen
+    qa_decision: failed
+    canary_permitted: false
+  future_scheduled:
+    - 無；RC7不得啟用Canary
+  unknown:
+    - 下一版修復Release與重新驗收時間
+evidence:
+  - type: event_rebuild_failure
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/event-rebuild-20260731T123002+0800.json
+    sha256: 2cecd7bc4de81217f3f38a8993b74bd41c09747dd8b304f71768a160a8c84f36
+  - type: independent_preflight_failure
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/preflight-independent-20260731T123002+0800.json
+    sha256: ad9ea79e154879f90eefa77bf3a9042fddc758400010fa60c5e55d43aa9e0b83
+  - type: blocking_defects
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+    sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84

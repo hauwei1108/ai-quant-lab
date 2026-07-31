@@ -1,0 +1,114 @@
+automation_definition_bundle_schema_version: 1
+bundle_id: tmf-paper-rc-20260731-7
+created_at: '2026-07-31T12:09:00+08:00'
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.0.0.yaml
+  sha256: 6b9bdeeced621f54e2b4f6f4bdba81cdf514e8c2584cfebc589caf9002c80a4b
+release_identity:
+  includes: [prompt, schedule, working_directory, model, reasoning_effort]
+  excludes_runtime_status: true
+  status_reason: PAUSED 與 ACTIVE 是控制面狀態轉移，不改變 Automation Definition。
+  operational_qa_binding:
+    source: ops release verify
+    selector: unique_decision_target_canary_entry
+    hardcoded_decision_path: forbidden
+  emergency_notification:
+    primary: report_outbox_then_approved_gmail_connector
+    fallback: approved_gmail_connector_when_ops_sqlite_report_or_outbox_unavailable
+    fallback_receipt: record_after_runtime_recovery
+    failure_effect: new_risk_forbidden
+definitions:
+  - automation_id: ai-quant-lab
+    definition_sha256: 80b3d9e0def3828cfa19fe42f9596928f4fc121fb6cc86653f277f648b60730f
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-e9684a455ff280b1959f.json
+      sha256: a17fa934ed18eff70c260f78f7ddfbcc1a706b5fa0b722340557a322d39cf2c2
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-e9684a455ff280b1959f.json
+      sha256: d96684ed37f846cea0ee7cbe63293d9aae9e8a1cdda24e08b6104bf1cb330283
+  - automation_id: ai-quant-lab-tmf-experimental-paper-2
+    definition_sha256: 4d17b0823a22d447a7b967ac1301908e4da2a6ed7d508bdeac206ff81d6f2daf
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-9a2d3446b237cef22f3d.json
+      sha256: b4bb70524d2485e536d6122b9bd02224e58ef99341b7b0ae3516a6f395f1a7f0
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-9a2d3446b237cef22f3d.json
+      sha256: ec4419203ed19ed1362ddc7e488ab7ba0b9a8152e1b0c923c904d3d148b951a3
+  - automation_id: ai-quant-lab-tmf-experimental-paper
+    definition_sha256: c9e62137cd3f3eeceb923b8e2cf22b9d1d1d95b1cb422cc6fe1a16dd04e12357
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-5fb099ed4c0e46d1e473.json
+      sha256: d33778378991d906de4bfb147e11ace24afe0d6675b9584aef721e7af77ddea6
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-5fb099ed4c0e46d1e473.json
+      sha256: ae10d29ce078a1ba2dca12f406998c19e08ef08dc91306cc08793d12dc2b42f5
+  - automation_id: tmf-carry
+    definition_sha256: 878ac3dd473f6b9c042f331634e48f33cb1f3ab8505942a5b655e08168f2e17e
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-bc737322b99f940c06dc.json
+      sha256: 2435fd8bab0982a1d7dc6a26651bf9b5d62d70ca2c4b90eeb3a27dc16b5efa78
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-bc737322b99f940c06dc.json
+      sha256: ebb84504df7d00032a4c5a8c35386d41b54eac0b85e19ee7c7210b5ab1a29426
+  - automation_id: ai-quant-lab-tmf-experimental-paper-4
+    definition_sha256: abe1a223b9b4fe6bf3e8d001bc3644a3df5e31cf5fe5f77213d1b1af8b742207
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-fc73aba8876c8eef7a53.json
+      sha256: 8cf8838ae8f1f18e46c650b6944302af839c717008aaff6ab41ae16fba7e3359
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-fc73aba8876c8eef7a53.json
+      sha256: a41730fc7f15c4151d4321ae2a4c7eb05e674c9bf0962941c4948baff2d435e4
+  - automation_id: ai-quant-lab-tmf-experimental-paper-5
+    definition_sha256: 9f11208e0a9556f99df0ac66581a25f4a67db0a6f24fbe0c1612df6d06761983
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-35ac1b2af835a2161969.json
+      sha256: bd12f4e4264854d338a294761741814ad7a4d7dafed463fb611b05f4cc55f4fc
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-35ac1b2af835a2161969.json
+      sha256: ad3d517642e37f2f3c01cb9898dcaea8963a66b23fde0a8b73b152aa68fedf4b
+  - automation_id: ai-quant-lab-tmf-experimental-paper-3
+    definition_sha256: 0a9694c3aad7945a2edacd6834af33336359f4f304c3d8557690d849eae148ff
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-d9bcd2edc69060bad4e6.json
+      sha256: 7977d585087bca0adda4880f4098c5b4ca5e7494e51e6355ac8e48a5c066cc55
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-d9bcd2edc69060bad4e6.json
+      sha256: e7df5ebce135e53781e746aa513a108d6c6e52be9cc48e5b9df2ce884e0bf07f
+  - automation_id: ai-quant-lab-tmf-experimental-paper-6
+    definition_sha256: 6276d9b33b4fa60882537604844d42241c4eb7b7565114b3e5b3a574eb53c17c
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-ccfcd911c0faf568fc0a.json
+      sha256: 1da9e121b58234fa08eda5449e1b8d8605cc298643eb4304b15d20cb133cf710
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-ccfcd911c0faf568fc0a.json
+      sha256: d8c7938cc96188aaffe640545218c44974e27fb2257fd199c23ddcce9b66decd
+  - automation_id: ai-quant-lab-tmf-experimental-paper-8
+    definition_sha256: a457ae72d1aacecaa9f409ef289acdb4e2d4747b300bba59f12e773e271b035a
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-b34e7efd2ee88fadc282.json
+      sha256: f6c92adeeb798944adcad76e3b6900368229b96b4abff444c4e3ce17439253ce
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-b34e7efd2ee88fadc282.json
+      sha256: 569d24b312e8242d2421e33f43d429439afc1b20a4ff411badb2549e1194a47a
+  - automation_id: ai-quant-lab-tmf-experimental-paper-9
+    definition_sha256: 4d666fea61e4bebd828c80fea11e76aaea171a6ccc093e91b28293cb709d9ab1
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-7d8057707bf6138aba7b.json
+      sha256: 45cf8cecea676a7fca6b489176bee3e45a22d2df43c64185e07752b6befecb33
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-7d8057707bf6138aba7b.json
+      sha256: c9a705d91a02caf08aea31a04c82c36ab8c36f2df0412523a5298332342fd43a
+  - automation_id: ai-quant-lab-tmf-experimental-paper-7
+    definition_sha256: fa4eb03ad766c25edbd03923ab5835b3db030dd9bd349aa53aa4fc9fd6c89c9b
+    snapshot:
+      path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-7c01538c46d061f52f2b.json
+      sha256: 8d469fdac3c89848112c36b90cb2a1d9efa181b79ce3b65ee84949d3cf7eb8c6
+    control_plane_confirmation:
+      path: workspace/automation/control-plane/2026-07-31/automation-control-plane-confirmation-7c01538c46d061f52f2b.json
+      sha256: bb9a7204d76566e5979dbe08fb8587c41e92a8c1f2680a9f42114dc1d80e806b
+authority:
+  investment_decision: forbidden
+  risk_change: forbidden
+  broker_change: forbidden
+  live_effect: none
+

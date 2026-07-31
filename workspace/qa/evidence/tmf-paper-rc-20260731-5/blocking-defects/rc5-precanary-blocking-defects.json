@@ -1,0 +1,70 @@
+{
+  "operational_qa_blocking_defect_schema_version": 1,
+  "incident_id": "tmf-paper-rc-20260731-5-precanary-blocking-defects",
+  "observed_at": "2026-07-31T11:23:43.7129325+08:00",
+  "release_id": "tmf-paper-rc-20260731-5",
+  "qa_owner": "operational-qa-independent-rc5",
+  "plan": {
+    "path": "workspace/qa/test-plans/operational-qa-plan-02cb4823e318daf4b154.json",
+    "sha256": "410b70222cf59d80e9ce352a395fd0fc810fd39bb5dcc9996f2631679d2b28ff"
+  },
+  "release_state_observed_by_ops": "frozen",
+  "release_verify": {
+    "run_id": "e80aec25e16941ef8d1b2ef55f161d44",
+    "timestamp": "2026-07-31T11:20:19.639469+08:00",
+    "status": "ok",
+    "passed": true,
+    "drift": []
+  },
+  "blocking_defects": [
+    {
+      "defect_id": "rc5-frozen-release-missing-preflight-bindings",
+      "layer": "requirements_and_contract",
+      "status": "failed",
+      "description": "Frozen RC5 Release Manifest未綁定Operational Preflight Manifest及逐Scenario可執行Trace，違反operational-release-freeze必要Binding；QA不得對Frozen Release回填。",
+      "release_manifest": {
+        "path": "workspace/releases/tmf-paper-rc-20260731-5.yaml",
+        "sha256": "6cd1769f5236328d0e870eb7536c693e721716c6f5c2eecd1259e7b728fc5c94"
+      },
+      "observed_missing_binding_classes": [
+        "operational_preflight_manifest",
+        "operational_preflight_scenario_trace"
+      ],
+      "effect": "reject_canary_entry"
+    },
+    {
+      "defect_id": "rc5-exact-ops-cli-lifecycle-replay-reference-invalid",
+      "layer": "offline_replay",
+      "status": "failed",
+      "description": "正式ops replay cycle無法完成exact-ops-cli-lifecycle情境，引用data.state不存在。",
+      "scenario": {
+        "path": "workspace/release-preflight/scenarios-rc5/exact-ops-cli-lifecycle.yaml"
+      },
+      "ops_result": {
+        "run_id": "4e60e35747fc4e4ba7dd9a0b8ada1ed6",
+        "timestamp": "2026-07-31T11:21:42.404329+08:00",
+        "status": "error",
+        "error_code": "replay_reference_invalid",
+        "message": "Replay引用不存在：data.state"
+      },
+      "effect": "reject_canary_entry"
+    },
+    {
+      "defect_id": "rc5-operational-preflight-input-unavailable",
+      "layer": "offline_replay",
+      "status": "failed",
+      "description": "沒有與Frozen RC5綁定的Operational Preflight Manifest可供ops preflight run及report operational-preflight執行；QA不得自行新增或修改Release Input。",
+      "effect": "reject_canary_entry"
+    }
+  ],
+  "execution_effects": {
+    "formal_runtime_smoke_started": false,
+    "temporary_automation_created": false,
+    "risk_called": false,
+    "broker_called": false,
+    "market_investment_analysis_called": false,
+    "paper_order_created": false,
+    "live_effect": "none",
+    "new_risk_permitted": false
+  }
+}

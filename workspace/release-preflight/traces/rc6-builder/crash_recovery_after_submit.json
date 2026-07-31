@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-crash_recovery_after_submit-32e2c1738eee-20260731T114949655652+0800-83778c82",
+  "scenario_id": "crash_recovery_after_submit",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc6/crash_recovery_after_submit.yaml",
+    "sha256": "32e2c1738eeeafd5cbfa3bd426b5c3a77225754233a28ec98c4d6ffd62d17246"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "0ad64175c6f78f286a99d8fc9b1cdf8e20e3032da1673d661bb709ac5b6dec14"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "submit_response_loss_recovery",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.328s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:49:49.655652+08:00"
+}

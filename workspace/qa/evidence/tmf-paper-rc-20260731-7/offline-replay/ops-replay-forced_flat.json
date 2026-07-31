@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-forced_flat-297febfc5cb1-20260731T122354346056+0800-bdd4c7b5",
+  "scenario_id": "forced_flat",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc7/forced_flat.yaml",
+    "sha256": "297febfc5cb13b91951439c9370370533a5c1c3f8e032de442a43dcdfffa842b"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-6",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-6\\automation.toml",
+      "config_sha256": "c7d3e2fd26f68ce9dca02ff90d46ce10921277559b0e4b4dcda74b211ecd3c81"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "forced_flat_e2e",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.592s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:23:54.346056+08:00"
+}

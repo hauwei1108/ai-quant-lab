@@ -1,0 +1,166 @@
+operational_qa_result_schema_version: 1
+qa_result_id: tmf-paper-rc-20260731-7-canary-entry-failed-v1
+created_at: 2026-07-31T12:30:02.688848+08:00
+target: canary_entry
+qa_owner: operational-qa-independent-rc7
+plan:
+  path: workspace/qa/test-plans/operational-qa-plan-a5c0f63a889449ac9f13.json
+  sha256: 64c966457b0c409df1723ae7c43a9adf2c6165487a9514b1c7f47226f5a1948d
+release_id: tmf-paper-rc-20260731-7
+scenario_results:
+  - scenario_id: req-rc7-bindings-preflight-and-session-matrix
+    status: passed
+    evidence:
+      - type: release_binding_verification
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/release-bindings-20260731T123002+0800.json
+        sha256: bbbbc5167739502d3afa93141261327f77ca57ff1180961a009c182f0f9eb2e5
+  - scenario_id: req-definition-watchdog-control-plane-and-safety-authority
+    status: passed
+    evidence:
+      - type: automation_configuration_verification
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/definition-watchdog-20260731T123002+0800.json
+        sha256: 6b6f05908434faeeea5373ad1f5e164a2ea74fbde4220029cad1fe221d7c3734
+  - scenario_id: cli-health-release-db-event-chain
+    status: passed
+    evidence:
+      - type: ops_report_audit_verification
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/health-db-release-audit-20260731T123002+0800.json
+        sha256: c4d52b10918cd1a38ad6f192af32d24d403ce18262418a2edb81c8a90612c017
+  - scenario_id: cli-event-export-verify-and-isolated-rebuild
+    status: failed
+    evidence:
+      - type: ops_event_rebuild_failure
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/event-rebuild-20260731T123002+0800.json
+        sha256: 2cecd7bc4de81217f3f38a8993b74bd41c09747dd8b304f71768a160a8c84f36
+      - type: blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: replay-independent-30-scenarios
+    status: passed
+    evidence:
+      - type: independent_ops_replay_summary
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/replay-summary-20260731T123002+0800.json
+        sha256: 29ed45339fbf5a130324061f33b10c53dec0562a7665d4022ec3fb8637863259
+  - scenario_id: replay-independent-ops-report-preflight
+    status: failed
+    evidence:
+      - type: independent_preflight_failure
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/preflight-independent-20260731T123002+0800.json
+        sha256: ad9ea79e154879f90eefa77bf3a9042fddc758400010fa60c5e55d43aa9e0b83
+      - type: blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: regression-complete-94-tests-isolated
+    status: passed
+    evidence:
+      - type: isolated_regression_summary
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/regression-94-20260731T123002+0800.json
+        sha256: b85c3fa2fa17b00b65cc257cd1c13086dbc6b3f599ac39991111bc43d1c1164c
+  - scenario_id: replay-draft-retire-state-semantics
+    status: passed
+    evidence:
+      - type: isolated_draft_retire_semantics
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/formal-runtime-smoke/draft-retire-20260731T123002+0800.json
+        sha256: d7a93d2473dba10342f506e61e39b09e36162d163b8c1ec8324bd2d5e9e6c61f
+  - scenario_id: runtime-smoke-cycle-claim-heartbeat-terminal-outbox
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: runtime-smoke-schedule-contract-and-semantic-terminal
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: fault-sqlite-readonly-and-no-cycle-watchdog
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: fault-report-cli-and-audit-unavailable
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: fault-outbox-gmail-emergency-fallback
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: fault-agent-crash-heartbeat-terminal-retry
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: fault-control-plane-unknown
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-day-normal-and-safe-cash
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-night-normal-safe-cash-and-layered-flat
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-cross-midnight-cycle-mapping-and-retry
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-duplicate-trigger-idempotency
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-transaction-safety-async-governance-isolation
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+  - scenario_id: e2e-control-plane-zero-trading-authority
+    status: failed
+    evidence:
+      - type: precondition_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json
+        sha256: a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84
+exit_criteria:
+  all_required_scenarios_passed: false
+  formal_runtime_identity_verified: false
+  runtime_write_verified: false
+  retry_idempotency_verified: false
+  no_cycle_watchdog_verified: false
+  independent_alert_delivery_verified: false
+  day_night_cross_midnight_e2e_verified: false
+  regression_passed: true
+  audit_passed: true
+  real_market_canary_verified: false
+decision:
+  result: failed
+  blocking_defects:
+    - rc7-formal-event-export-sequence-gap
+    - rc7-independent-preflight-immutable-artifact-conflict
+  can_enter_canary: false
+  can_be_operational_ready: false
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

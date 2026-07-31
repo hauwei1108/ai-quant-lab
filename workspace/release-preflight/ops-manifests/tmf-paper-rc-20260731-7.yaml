@@ -1,0 +1,125 @@
+ops_preflight_manifest_schema_version: 1
+release_id: tmf-paper-rc-20260731-7
+required_scenarios:
+  - agent-crash-event-rebuild
+  - automation_dependency_missing
+  - automation_late_fail_closed
+  - automation_missing_start_retry_once
+  - context_and_strategy_identity
+  - control_plane_unknown_blocks_new_risk
+  - crash_recovery_after_submit
+  - cross_midnight_session_mapping
+  - day_cash
+  - day_trade_round_trip
+  - duplicate_trigger_short_circuit
+  - duplicate-trigger-atomic-claim
+  - exact-ops-cli-lifecycle
+  - execution_reconcile_before_retry
+  - exposure_stale_quote_fail_closed
+  - forced_flat
+  - gate_missing_or_wrong_cycle
+  - holiday_and_roll_fail_closed
+  - night_cash
+  - night_force_flat_independent_safety
+  - night_force_flat_precheck
+  - night_force_flat_primary_retry_once
+  - night_trade_round_trip
+  - night_zero_exposure_at_0500
+  - no_exposure_stale_quote_short_circuit
+  - paper_control_plane_confirmation
+  - readiness_rejects_semantic_failure
+  - secret_scan
+  - transaction_terminal_async_governance
+  - unsupported-partial-fill
+scenarios:
+  - scenario_id: agent-crash-event-rebuild
+    trace_path: workspace/release-preflight/traces/rc7-builder/agent-crash-event-rebuild.json
+    trace_sha256: d2c52a0be78d5887ac76797ad82f4b5f71d2401f57597305243de017273f5aca
+  - scenario_id: automation_dependency_missing
+    trace_path: workspace/release-preflight/traces/rc7-builder/automation_dependency_missing.json
+    trace_sha256: de03817d05086ba02e8528db21ea4aa89c6fa55b1a3686c6013d2cd25d15a717
+  - scenario_id: automation_late_fail_closed
+    trace_path: workspace/release-preflight/traces/rc7-builder/automation_late_fail_closed.json
+    trace_sha256: 5c2f05e685ec3ec26895a93f069286c62b93a70a1899cf01b6ced0b125b1127c
+  - scenario_id: automation_missing_start_retry_once
+    trace_path: workspace/release-preflight/traces/rc7-builder/automation_missing_start_retry_once.json
+    trace_sha256: af9816df7d029107443787635b0ddce32681ec71d6672bf6dae71cd8c7ce6938
+  - scenario_id: context_and_strategy_identity
+    trace_path: workspace/release-preflight/traces/rc7-builder/context_and_strategy_identity.json
+    trace_sha256: 33d75c0f1ffcba0fc46ad340787a66cdce8f283a417cae09aad555f91b1eb514
+  - scenario_id: control_plane_unknown_blocks_new_risk
+    trace_path: workspace/release-preflight/traces/rc7-builder/control_plane_unknown_blocks_new_risk.json
+    trace_sha256: 812a61042fcf6aa96b820a827665c29ee4bf564f7d6fbaddb944740d0bbaa4d1
+  - scenario_id: crash_recovery_after_submit
+    trace_path: workspace/release-preflight/traces/rc7-builder/crash_recovery_after_submit.json
+    trace_sha256: 9df9e94d3316933779f30f21000b17a147366132f3cb8ed056865c596004bbfd
+  - scenario_id: cross_midnight_session_mapping
+    trace_path: workspace/release-preflight/traces/rc7-builder/cross_midnight_session_mapping.json
+    trace_sha256: 0aca99362ab34e9c1616990b72634f5ee1d00dbd354d0280f35ed12f77688d3e
+  - scenario_id: day_cash
+    trace_path: workspace/release-preflight/traces/rc7-builder/day_cash.json
+    trace_sha256: ec2ae124aba69be20655b2c1532a5e9c35d82df16cd264e74cd1b0c5f73c6bfa
+  - scenario_id: day_trade_round_trip
+    trace_path: workspace/release-preflight/traces/rc7-builder/day_trade_round_trip.json
+    trace_sha256: fabe54d8fb2f61819f600b48a70780f07bfce3678befa6d96e2afdb6242adecc
+  - scenario_id: duplicate_trigger_short_circuit
+    trace_path: workspace/release-preflight/traces/rc7-builder/duplicate_trigger_short_circuit.json
+    trace_sha256: 8d4957de09b35213c6423b4716f7819cd8726090cdb4dccb15eab1cd71146cde
+  - scenario_id: duplicate-trigger-atomic-claim
+    trace_path: workspace/release-preflight/traces/rc7-builder/duplicate-trigger-atomic-claim.json
+    trace_sha256: f3bed984a04712d5eba1dbbd0054692c59f70e2b9e0da745aa6e99db64443bfb
+  - scenario_id: exact-ops-cli-lifecycle
+    trace_path: workspace/release-preflight/traces/rc7-builder/exact-ops-cli-lifecycle.json
+    trace_sha256: a8fcdf0150c93874de9d0bc7dfa6bdbc3c8096fd371a003a7f1207dc7d7eea64
+  - scenario_id: execution_reconcile_before_retry
+    trace_path: workspace/release-preflight/traces/rc7-builder/execution_reconcile_before_retry.json
+    trace_sha256: 4f1baec6050e220c1aec67fa45b7d1ea35b1395d78821f0a587b72939b7135ed
+  - scenario_id: exposure_stale_quote_fail_closed
+    trace_path: workspace/release-preflight/traces/rc7-builder/exposure_stale_quote_fail_closed.json
+    trace_sha256: 6eaf29314f6cdab3eb7fed097ae2752eb38886110611f7d6430ae04c4a86efb2
+  - scenario_id: forced_flat
+    trace_path: workspace/release-preflight/traces/rc7-builder/forced_flat.json
+    trace_sha256: e616643215f821e3af92f8081cfb5c12b817040aacfa16eae1c0610243a6256e
+  - scenario_id: gate_missing_or_wrong_cycle
+    trace_path: workspace/release-preflight/traces/rc7-builder/gate_missing_or_wrong_cycle.json
+    trace_sha256: 519bf984d2912fe03ed2dba5b062a5edd4ca05f0f90deab7bbc666e3143ed398
+  - scenario_id: holiday_and_roll_fail_closed
+    trace_path: workspace/release-preflight/traces/rc7-builder/holiday_and_roll_fail_closed.json
+    trace_sha256: 270e2ba551f8f38f8162522520f5f0d26106b20939868a12011f655dc97cbc75
+  - scenario_id: night_cash
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_cash.json
+    trace_sha256: 23214479adae9b46a6884c7b69f94aacf0ad3f7cef1891b1948183d91d54bca8
+  - scenario_id: night_force_flat_independent_safety
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_force_flat_independent_safety.json
+    trace_sha256: d90b7892eb80a1f10bda1b5e9a1a450edca05472e8ed757bc0af6f4558f8ed53
+  - scenario_id: night_force_flat_precheck
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_force_flat_precheck.json
+    trace_sha256: 90723ce77fb43f46f914f553eb6360d3b482ab4382feaf412fb29eab685296af
+  - scenario_id: night_force_flat_primary_retry_once
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_force_flat_primary_retry_once.json
+    trace_sha256: 4b8bee9e70c0c52b6077b856dabaf4711e360a88c21c6c53420d5f5c9faa19dd
+  - scenario_id: night_trade_round_trip
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_trade_round_trip.json
+    trace_sha256: 23b9c2f68757af8e25f9e4c9319ae6b8871c5e432b1296f85eae454ec73a386c
+  - scenario_id: night_zero_exposure_at_0500
+    trace_path: workspace/release-preflight/traces/rc7-builder/night_zero_exposure_at_0500.json
+    trace_sha256: b48de57557a0e00b457d7c42902e43fe311658e87ea2858d54579e1868308f0c
+  - scenario_id: no_exposure_stale_quote_short_circuit
+    trace_path: workspace/release-preflight/traces/rc7-builder/no_exposure_stale_quote_short_circuit.json
+    trace_sha256: 36dab2f31fb758acfcd89c73886b90e0fe07c3b7aed5638121dfd06d7b9770a3
+  - scenario_id: paper_control_plane_confirmation
+    trace_path: workspace/release-preflight/traces/rc7-builder/paper_control_plane_confirmation.json
+    trace_sha256: 1648804226ba0a41fe6e11c94df8e1bbf9ece5c278545d66ccdfd040948407b9
+  - scenario_id: readiness_rejects_semantic_failure
+    trace_path: workspace/release-preflight/traces/rc7-builder/readiness_rejects_semantic_failure.json
+    trace_sha256: 758ed423992fb59c7dec636438832309f540ef11cf1615a1a52f64d6461ace86
+  - scenario_id: secret_scan
+    trace_path: workspace/release-preflight/traces/rc7-builder/secret_scan.json
+    trace_sha256: d5b1e645ee2485996c45a62ccb0ac3fcb3b03f77a7f4006901c2e21f2cdda194
+  - scenario_id: transaction_terminal_async_governance
+    trace_path: workspace/release-preflight/traces/rc7-builder/transaction_terminal_async_governance.json
+    trace_sha256: 6b110e46415123a9abe20fc3a6a1e64053f0ba8995765cef101cfb4ca23d9b39
+  - scenario_id: unsupported-partial-fill
+    trace_path: workspace/release-preflight/traces/rc7-builder/unsupported-partial-fill.json
+    trace_sha256: ae36a0639d9cdfa1c4e1116a1dce2fce30bd0a65dcda81a14bbc0dbeedabb2b4
+

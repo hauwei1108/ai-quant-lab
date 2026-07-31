@@ -1,0 +1,15 @@
+{
+  "automation_config_snapshot_schema_version": 1,
+  "automation_id": "tmf-carry",
+  "captured_at": "2026-07-31T11:38:47.476000+08:00",
+  "contains_prompt": false,
+  "definition_sha256": "80c34905998023557b22d04838d3552059b3001ba5feec889851a88f2213831d",
+  "live_acceptable": false,
+  "model": "gpt-5.6-sol",
+  "prompt_sha256": "41497bcd3f055a758b76e6184dc9309de3ab5442775b45b2485955d24461464e",
+  "reasoning_effort": "xhigh",
+  "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE=45,50",
+  "source_path": "$CODEX_HOME/automations/tmf-carry/automation.toml",
+  "source_sha256": "37588a25956a262861da2fbc89b3b66caa14da2c21bcbe8a6b081b5f99decd8e",
+  "status": "ACTIVE"
+}

@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: crash_recovery_after_submit
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab
+    config_sha256: 1f8b3e0c8436afb455869d852191679ddd595f04dc0cb76b195067d07aaf6906
+    required_prompt_fragment: tmf-paper-rc-20260731-5
+steps:
+  - id: submit_response_loss_recovery
+    type: unittest
+    args: [tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

@@ -14,7 +14,7 @@ steps:
     expected_exit: 0
     assert: [{path: data.state, equals: draft}]
   - id: release_freeze
-    args: [release, freeze, --release-id, ops-rehearsal-release]
+    args: [release, freeze, --release-id, ops-rehearsal-release, --qa-plan, workspace/qa/test-plans/operational-qa-plan-3f91072dbc861ce622fa.json]
     expected_exit: 0
     assert: [{path: data.state, equals: frozen}]
   - id: cycle_open

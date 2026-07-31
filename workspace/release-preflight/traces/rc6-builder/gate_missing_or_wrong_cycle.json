@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-gate_missing_or_wrong_cycle-a502223871f2-20260731T114958305419+0800-0b39fa6e",
+  "scenario_id": "gate_missing_or_wrong_cycle",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc6/gate_missing_or_wrong_cycle.yaml",
+    "sha256": "a502223871f278f0c278168640582a75b7a6b8bb7803d996affb2db0801995aa"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "0ad64175c6f78f286a99d8fc9b1cdf8e20e3032da1673d661bb709ac5b6dec14"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "wrong_cycle_gate",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_missing_or_wrong_cycle_automation_gate_is_fail_closed"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_missing_or_wrong_cycle_automation_gate_is_fail_closed",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.295s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:49:58.305419+08:00"
+}

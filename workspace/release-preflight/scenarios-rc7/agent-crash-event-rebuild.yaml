@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: agent-crash-event-rebuild
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab
+    config_sha256: c9ca8836bdc90c37ad5abdc129a3260dc4899a5c8fae5a9e3f9744d951cb6c89
+    required_prompt_fragment: tmf-paper-rc-20260731-7
+steps:
+  - id: event_rebuild
+    type: unittest
+    args: [tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

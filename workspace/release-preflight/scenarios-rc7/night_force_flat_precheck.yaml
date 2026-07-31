@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_force_flat_precheck
+automation_prompt_bindings:
+  - automation_id: tmf-carry
+    config_sha256: 928220ff25fa4b185d437c01ddc68b5b40c464948148e2be3da9a6d9480c9926
+    required_prompt_fragment: tmf-paper-rc-20260731-7
+steps:
+  - id: fresh_precheck_quote
+    type: unittest
+    args: [tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

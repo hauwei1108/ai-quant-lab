@@ -1,0 +1,760 @@
+{
+  "bindings": {
+    "automation_definition": {
+      "path": "workspace/automation/definitions/tmf-paper-rc-20260731-5.yaml",
+      "sha256": "dd6cbf510728d9edb387e004a359d296363a1f33a9e4d4c6a205e525fb2df751"
+    },
+    "context": {
+      "path": "workspace/context/tmf-paper-operational-release-1.0.0.yaml",
+      "sha256": "e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67"
+    },
+    "contract": {
+      "path": "workspace/automation/contracts/tmf-experimental-paper-1.8.0.yaml",
+      "sha256": "5d99b9cdde186b398c2f663afb2495627aac4dc364ffd26c093c053d54689fbc"
+    },
+    "cost_policy": {
+      "path": "rules/ai-cost-policy-1.2.0.yaml",
+      "sha256": "91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9"
+    },
+    "model_policy": {
+      "path": "rules/model-routing-policy-1.4.0.yaml",
+      "sha256": "e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697"
+    }
+  },
+  "capital_effect": "none",
+  "created_at": "2026-07-31T11:14:44.201415+08:00",
+  "execution_authorization": false,
+  "frozen_at": "2026-07-31T11:16:59.800475+08:00",
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_qa_plan_artifact_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "plan_snapshot": {
+    "authority": {
+      "broker_authority_changed": false,
+      "capital_changed": false,
+      "live_authority_changed": false,
+      "paper_scope_expanded": false,
+      "risk_limits_changed": false
+    },
+    "bindings": {
+      "automation_definition": {
+        "path": "workspace/automation/definitions/tmf-paper-rc-20260731-5.yaml",
+        "sha256": "dd6cbf510728d9edb387e004a359d296363a1f33a9e4d4c6a205e525fb2df751"
+      },
+      "context": {
+        "path": "workspace/context/tmf-paper-operational-release-1.0.0.yaml",
+        "sha256": "e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67"
+      },
+      "contract": {
+        "path": "workspace/automation/contracts/tmf-experimental-paper-1.8.0.yaml",
+        "sha256": "5d99b9cdde186b398c2f663afb2495627aac4dc364ffd26c093c053d54689fbc"
+      },
+      "cost_policy": {
+        "path": "rules/ai-cost-policy-1.2.0.yaml",
+        "sha256": "91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9"
+      },
+      "model_policy": {
+        "path": "rules/model-routing-policy-1.4.0.yaml",
+        "sha256": "e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697"
+      }
+    },
+    "created_at": "2026-07-31T11:14:44.2014155+08:00",
+    "global_execution_constraints": {
+      "backfill_or_fabrication": "forbidden",
+      "broker_tool": "forbidden",
+      "direct_sql": "forbidden",
+      "evidence_must_postdate_frozen_plan": true,
+      "failed_or_unknown_effect": "stop_release_progression_and_new_risk",
+      "formal_automation_identity_required_for_runtime_layers": true,
+      "live_order": "forbidden",
+      "market_investment_analysis": "forbidden",
+      "paper_order": "forbidden",
+      "risk_tool": "forbidden",
+      "same_release_required": true,
+      "test_clock_may_count_as_real_market_cycle": false,
+      "third_party_api": "forbidden"
+    },
+    "independence": {
+      "declaration": "QA Owner未參與本Release的Tool、Rule、Workflow、Contract、Automation Definition、Manifest或Registry建置。",
+      "qa_owner": "operational-qa-independent-rc5",
+      "release_builder": "release-manager-rc5-builder",
+      "same_actor": false,
+      "verified": true
+    },
+    "layers": {
+      "accelerated_e2e": "planned",
+      "cli_and_database": "planned",
+      "failure_injection_and_alerting": "planned",
+      "formal_automation_runtime_smoke": "planned",
+      "offline_replay": "planned",
+      "real_market_canary": "planned",
+      "requirements_and_contract": "planned"
+    },
+    "operational_qa_test_plan_schema_version": 1,
+    "owner": "Operational QA Agent",
+    "purpose": "事前固定RC5的獨立營運驗收範圍；本計畫不執行測試、不產生放行判定，也不授予任何投資、Risk、Broker、Paper擴張或Live權限。",
+    "qa_plan_id": "tmf-paper-rc-20260731-5-pre-execution-qa-v1",
+    "release": {
+      "manifest": {
+        "path": "workspace/releases/tmf-paper-rc-20260731-5.yaml",
+        "sha256": "6cd1769f5236328d0e870eb7536c693e721716c6f5c2eecd1259e7b728fc5c94"
+      },
+      "release_id": "tmf-paper-rc-20260731-5"
+    },
+    "required_sessions": [
+      "day",
+      "night",
+      "cross_midnight"
+    ],
+    "scenarios": [
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/requirements-and-contract/*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "唯讀Repository與ops release diff",
+        "expected_result": "所有Binding屬於同一RC5且無漂移；day、night、cross_midnight均為required，任何缺項均失敗關閉。",
+        "layer": "requirements_and_contract",
+        "preconditions": [
+          "Frozen Plan Artifact存在且來源雜湊可驗證。",
+          "Release仍為draft或frozen，未進入canary。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "req-release-binding-and-session-matrix",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "驗證Manifest、Scope、Contract、Automation Definition、Context、Model Policy與Cost Policy的路徑、SHA-256及Session矩陣。",
+        "stop_conditions": [
+          "任一Binding漂移、跨Release或Session缺漏。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/requirements-and-contract/automation-definition-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops、report及正式Automation控制面唯讀設定",
+        "expected_result": "Definition與控制面同一身分且無漂移；Readiness只能使用ops release verify輸出的唯一canary_entry Decision，禁止硬編碼或全域選擇。",
+        "layer": "requirements_and_contract",
+        "preconditions": [
+          "Automation Definition已綁定RC5與Contract 1.8.0。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "req-automation-definition-runtime-identity",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "比對全部required Schedule的prompt、schedule、working directory、model、reasoning effort及QA Decision選擇器。",
+        "stop_conditions": [
+          "正式執行身分、Sandbox、工作目錄或QA Decision來源不可驗證。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/cli-and-database/health-db-release-audit-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops與report CLI",
+        "expected_result": "所有命令成功且Schema、Migration、Release及Event Chain一致；任何database_open_failed或chain失敗均阻止後續層級。",
+        "layer": "cli_and_database",
+        "preconditions": [
+          "僅透過CLI讀取Runtime狀態，不得直接SQL。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "cli-health-release-db-event-chain",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "執行ops health、ops db verify、ops release verify與report audit，驗證Schema Migration、SQLite可寫性、Release綁定及Event Chain。",
+        "stop_conditions": [
+          "SQLite無法開啟、Migration不完整、Event Chain斷裂或Release漂移。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/cli-and-database/rebuild-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops evidence export、verify及受控測試Runtime重建",
+        "expected_result": "重建後Release、Cycle、Schedule、Claim、Heartbeat及Terminal狀態與來源一致，Event Chain完整且無補造或回填。",
+        "layer": "cli_and_database",
+        "preconditions": [
+          "使用RC5專用零交易測試Cycle與獨立測試Runtime。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "cli-event-export-verify-rebuild",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "透過ops匯出Append-only Events、驗證Artifact SHA-256，並由匯出Event重建獨立測試Runtime。",
+        "stop_conditions": [
+          "重建狀態不同、事件缺漏、雜湊漂移或需直接SQL才能完成。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/offline-replay/day-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops replay cycle離線零交易夾具",
+        "expected_result": "正常路徑按Contract完成；安全現金路徑仍包含全部required Schedule、Terminal、Artifact及對帳，不得因flat省略週期。",
+        "layer": "offline_replay",
+        "preconditions": [
+          "夾具只描述已批准Outcome與Transaction State，不連線Market、Risk或Broker。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "replay-day-normal-and-safe-cash",
+        "sessions": [
+          "day"
+        ],
+        "status": "planned",
+        "stimulus": "回放日盤正常完整路徑與全現金路徑，包含盤前、開盤Gate、監控、收盤Gate、盤後及對帳。",
+        "stop_conditions": [
+          "required Schedule缺漏、語意Outcome不合法、Terminal雜湊缺失或全現金被當成免驗證。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/offline-replay/night-cross-midnight-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops replay cycle離線零交易夾具",
+        "expected_result": "夜盤與跨午夜順序、cycle_day_offset、Dependency、Terminal及共享帳戶對帳完整；全現金不得省略安全Schedule。",
+        "layer": "offline_replay",
+        "preconditions": [
+          "夾具不連線Market、Risk或Broker，交易日映射固定。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "replay-night-normal-and-safe-cash",
+        "sessions": [
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "回放夜盤正常路徑與全現金路徑，包含盤前、Entry Gate、監控、04:45預檢、04:50主要歸零、04:55安全檢查、05:00零曝險及05:10盤後。",
+        "stop_conditions": [
+          "跨午夜歸屬不唯一、任何硬安全Schedule缺失、零曝險或對帳不可驗證。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/offline-replay/retry-control-unknown-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "ops replay cycle離線零交易夾具",
+        "expected_result": "同內容重播冪等；衝突內容拒絕；只有Contract允許的一次Retry可取得Claim；unknown與逾時均failed_closed且不得計入Canary。",
+        "layer": "offline_replay",
+        "preconditions": [
+          "使用固定Release、Cycle、Schedule與Idempotency Key。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "replay-duplicate-timeout-retry-control-unknown",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "注入重複觸發、Start逾時、Heartbeat逾期、Terminal遺失、一次Retry與控制面unknown。",
+        "stop_conditions": [
+          "競爭Claim、超額Attempt、補造Terminal、unknown被標為成功或建立新風險路徑。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/formal-runtime-smoke/*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面同專案、同工作目錄、同Sandbox及零交易測試入口",
+        "expected_result": "Runtime與Outbox可寫、Claim Token一致、Terminal與Artifact SHA-256可驗證；互動式Shell結果不得替代。",
+        "layer": "formal_automation_runtime_smoke",
+        "preconditions": [
+          "RC5已frozen且正式新風險排程保持暫停。",
+          "測試入口明確禁止Market投資分析、Risk、Broker與任何委託。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "runtime-smoke-cycle-claim-heartbeat-terminal",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "由正式Automation執行身分建立專用測試Cycle，取得Claim，寫入Start、Heartbeat、交易安全Terminal及Artifact Outbox。",
+        "stop_conditions": [
+          "執行身分、Sandbox或工作目錄不同；Runtime/Outbox不可寫；任何投資或下單能力被觸發。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/formal-runtime-smoke/schedule-contract-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面同身分零交易測試入口",
+        "expected_result": "所有Schedule只接受契約允許的狀態；準時但語意失敗的Terminal不得被Readiness接受。",
+        "layer": "formal_automation_runtime_smoke",
+        "preconditions": [
+          "使用Contract 1.8.0全部required Schedule的測試模式。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "runtime-smoke-required-schedule-contract",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "對每個required Schedule驗證Claim前置、Deadline、Allowed Outcome、Transaction State、Dependency與Retry Policy。",
+        "stop_conditions": [
+          "任一Schedule未測、以日盤Evidence替代夜盤、或以Terminal存在冒充語意成功。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/failure-injection/db-readonly-no-cycle-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面的隔離零交易故障注入",
+        "expected_result": "任務failed_closed、停止新風險；No-Cycle Watchdog即使沒有Cycle仍建立獨立告警Evidence，且不啟動投資Agent。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "故障注入只作用於隔離測試Runtime，不修改正式Release資料。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "fault-database-readonly-and-cycle-not-created",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "分別注入SQLite唯讀/database_open_failed與Cycle未建立。",
+        "stop_conditions": [
+          "失敗被吞掉、建立假Cycle/Terminal、Watchdog無告警或觸發投資流程。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/failure-injection/agent-crash-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面的隔離零交易故障注入",
+        "expected_result": "原Attempt expired或failed_closed；Watchdog告警；最多一個下一Attempt；不得出現競爭交易流程或補造Terminal。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "使用專用測試Cycle及可驗證Claim Token。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "fault-agent-crash-after-claim",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "Agent取得Claim後崩潰，分別模擬缺Heartbeat與缺Terminal，等待Lease與一次Retry規則生效。",
+        "stop_conditions": [
+          "同Schedule雙重有效Claim、超額Retry、缺少告警或任何新風險。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/failure-injection/outbox-independent-alert-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面與獨立告警通道的隔離零交易故障注入",
+        "expected_result": "系統failed_closed；獨立告警仍產生可驗證送達Evidence；沒有送達證據時結論只能unknown。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "已定義主要Runtime/Outbox與不共享相同失敗點的獨立告警路徑。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "fault-outbox-primary-alert-and-independent-alert",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "分別注入Artifact Outbox不可寫、主要告警失敗及Runtime不可寫。",
+        "stop_conditions": [
+          "告警靜默、只憑本地Outbox宣稱已送達、或故障時繼續新風險。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/failure-injection/control-plane-unknown-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation控制面的隔離零交易故障注入",
+        "expected_result": "結論unknown且效果等同拒絕放行；停止新風險，不得推定根因或計入Canary。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "控制面狀態可被測試入口明確標記unknown，且不修改真正排程狀態。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "fault-control-plane-unknown",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "注入控制面狀態、時間或執行順序不可驗證。",
+        "stop_conditions": [
+          "unknown被轉為completed、觸發Risk/Broker或被人工文字覆寫。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/accelerated-e2e/day-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation同身分加速測試時鐘與隔離零交易Runtime",
+        "expected_result": "全部日盤Schedule、Dependency、Terminal及Artifact完整；安全現金不省略監控與對帳；測試Cycle不得計入真實Canary。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "測試時鐘與真實市場Canary明確隔離。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "e2e-day-normal-and-safe-cash",
+        "sessions": [
+          "day"
+        ],
+        "status": "planned",
+        "stimulus": "依序執行日盤正常與安全現金兩條完整Cycle，涵蓋盤前至盤後、對帳、Artifact與Readiness。",
+        "stop_conditions": [
+          "任一required Schedule缺漏、Async治理阻塞交易安全Terminal、或測試時計入真實週期。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/accelerated-e2e/night-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation同身分加速測試時鐘與隔離零交易Runtime",
+        "expected_result": "夜盤Session Evidence完整；04:45後無新風險；04:50、04:55與05:00安全層語意正確；全現金仍完成全部必要檢查。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "測試時鐘與真實市場Canary明確隔離。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "e2e-night-normal-and-safe-cash",
+        "sessions": [
+          "night"
+        ],
+        "status": "planned",
+        "stimulus": "執行夜盤正常與安全現金路徑，涵蓋盤前、Entry、監控及全部硬安全歸零Schedule。",
+        "stop_conditions": [
+          "硬安全Schedule缺漏、晚於截止時間、零曝險不明或日盤Evidence被拿來替代。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/accelerated-e2e/cross-midnight-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation同身分加速測試時鐘與隔離零交易Runtime",
+        "expected_result": "所有事件歸屬同一Release與Cycle；交易安全Terminal先完成，治理轉為async_pending後可獨立完成；Retry不建立競爭流程。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "夜盤交易日與次日cycle_day_offset映射固定且可稽核。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "e2e-cross-midnight-transaction-safety-terminal",
+        "sessions": [
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "跨午夜推進同一Cycle，完成04:45預檢、04:50主要歸零、一次缺Start Retry、04:55安全檢查、05:00零曝險及05:10盤後。",
+        "stop_conditions": [
+          "交易日映射不唯一、Transaction Safe Terminal等待治理、或Retry多於一次。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/accelerated-e2e/duplicate-trigger-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation同身分加速測試時鐘與隔離零交易Runtime",
+        "expected_result": "相同內容冪等重播；不同內容衝突拒絕；每個Attempt只有唯一Claim與唯一Terminal。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "每個觸發均使用固定Idempotency Key與相同Release。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "e2e-duplicate-trigger-idempotency",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "對日盤、夜盤與跨午夜關鍵Schedule同時送出重複觸發與內容衝突觸發。",
+        "stop_conditions": [
+          "重複Cycle、雙重Terminal、競爭Claim或任何交易路徑。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/accelerated-e2e/async-governance-*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "正式Automation同身分加速測試時鐘與隔離零交易Runtime",
+        "expected_result": "交易安全Terminal不被非同步治理延遲或回寫；治理失敗只阻止下一輪新風險或Release推進，且保留Incident/Evidence。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "交易安全與Memory、Audit、AI Cost、Research、Review等非同步治理分層可觀測。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "e2e-transaction-safety-and-async-governance-isolation",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "在交易安全Terminal完成前後分別注入非同步治理逾時與失敗。",
+        "stop_conditions": [
+          "治理失敗改寫交易終態、阻止強制歸零、或被忽略而允許新增風險。"
+        ]
+      },
+      {
+        "evidence_contract": {
+          "acceptable_statuses": [
+            "passed"
+          ],
+          "path_pattern": "workspace/qa/evidence/tmf-paper-rc-20260731-5/real-market-canary/*.json",
+          "sha256": "required_at_execution"
+        },
+        "execution_environment": "未來正式Automation真實市場週期；僅在全部Pre-Canary情境與canary_entry QA Decision通過後",
+        "expected_result": "僅同一Release且day、night、cross_midnight均完整的真實週期可計數；任一失敗、unknown、漂移或不連續即歸零；達標只建立operational_ready候選。",
+        "layer": "real_market_canary",
+        "preconditions": [
+          "RC5狀態為canary。",
+          "同一Frozen Plan及獨立canary_entry passed Decision已由ops release verify驗證。",
+          "新風險排程是否恢復須由Release Manager依正式Gate另行處理。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "risk",
+          "broker",
+          "live"
+        ],
+        "required": true,
+        "scenario_id": "canary-three-complete-real-market-cycles",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "累積同一Frozen RC5連續三個真實完整交易日，逐日驗證全部required Schedule、Session、Dependency、Terminal、Artifact與Readiness。",
+        "stop_conditions": [
+          "測試時鐘或補造Evidence被計入、任一Session缺失、Release漂移、或自動升級operational_ready。"
+        ]
+      }
+    ],
+    "scope": {
+      "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml",
+      "sha256": "6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281"
+    },
+    "status": "frozen"
+  },
+  "qa_owner": "operational-qa-independent-rc5",
+  "qa_plan_artifact_id": "operational-qa-plan-02cb4823e318daf4b154",
+  "qa_plan_id": "tmf-paper-rc-20260731-5-pre-execution-qa-v1",
+  "release_builder": "release-manager-rc5-builder",
+  "release_id": "tmf-paper-rc-20260731-5",
+  "release_manifest": {
+    "path": "workspace/releases/tmf-paper-rc-20260731-5.yaml",
+    "sha256": "6cd1769f5236328d0e870eb7536c693e721716c6f5c2eecd1259e7b728fc5c94"
+  },
+  "required_sessions": [
+    "day",
+    "night",
+    "cross_midnight"
+  ],
+  "risk_approval": false,
+  "source_plan": {
+    "path": "workspace/qa/test-plans/sources/tmf-paper-rc-20260731-5-pre-execution.yaml",
+    "sha256": "02cb4823e318daf4b154c8f087f29f80ca76f155386d6b3a0b3a16b0b8893dfb"
+  },
+  "status": "frozen"
+}

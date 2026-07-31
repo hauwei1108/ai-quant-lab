@@ -1,0 +1,4 @@
+fixture_schema_version: 1
+fixture_id: ops-rehearsal-cost-policy
+external_token_usage: false
+authority_effect: none

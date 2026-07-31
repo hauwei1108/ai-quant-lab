@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_cash
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-4
+    config_sha256: 4028a5ba0e1c1d884ba58f3abedb20abd3ef07fcf279b405101fb29bd7d3fd42
+    required_prompt_fragment: tmf-paper-rc-20260731-7
+steps:
+  - id: night_cash_e2e
+    type: unittest
+    args: [tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

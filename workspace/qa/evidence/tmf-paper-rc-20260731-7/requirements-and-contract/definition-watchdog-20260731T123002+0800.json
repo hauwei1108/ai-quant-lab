@@ -1,0 +1,35 @@
+{
+  "qa_evidence_schema_version": 1,
+  "created_at": "2026-07-31T12:30:02.688848+08:00",
+  "release_id": "tmf-paper-rc-20260731-7",
+  "scenario_id": "req-definition-watchdog-control-plane-and-safety-authority",
+  "status": "passed",
+  "qa_owner": "operational-qa-independent-rc7",
+  "checks": {
+    "automation_definition_sha256": "48b1c9d7c54a2ba548147a8c26b43b15590412300e615239863d28455f49e4cb",
+    "contract_sha256": "6b9bdeeced621f54e2b4f6f4bdba81cdf514e8c2584cfebc589caf9002c80a4b",
+    "automation_configuration_artifacts_created_after_plan": 11,
+    "automation_configuration_verified": 11,
+    "automation_runtime_queried": false,
+    "automation_runtime_verified": false,
+    "configuration_new_risk_permitted": false,
+    "watchdog_investment_authority": false,
+    "watchdog_risk_authority": false,
+    "watchdog_broker_authority": false
+  },
+  "configuration_evidence_root": "workspace/automation/control-plane/2026-07-31",
+  "configuration_artifact_ids": [
+    "automation-control-plane-056ea124fc2ece115cfe",
+    "automation-control-plane-19b88c220bf1b081bbf7",
+    "automation-control-plane-1a4ec0315ddfb3e44c31",
+    "automation-control-plane-26774c8d69e16a302356",
+    "automation-control-plane-4a6ae7f772b7563c4641",
+    "automation-control-plane-56ba84bd7374e1cdb2fc",
+    "automation-control-plane-73aaebc5933495e59743",
+    "automation-control-plane-77b2479188054cabc284",
+    "automation-control-plane-983cfe3ddaddd03831e7",
+    "automation-control-plane-cc17cc3e1aec69ae1de2",
+    "automation-control-plane-f4e42621b03300540715"
+  ],
+  "note": "本證據只通過設定、身分與零權限檢查，不宣稱正式Runtime已執行。"
+}

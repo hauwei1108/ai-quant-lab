@@ -442,6 +442,8 @@ class OperationalReportTests(unittest.TestCase):
             "OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT": (
                 REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT
             ),
+            "OPERATIONAL_QA_PLAN_ROOT": REPORT.OPERATIONAL_QA_PLAN_ROOT,
+            "OPERATIONAL_QA_DECISION_ROOT": REPORT.OPERATIONAL_QA_DECISION_ROOT,
         }
         REPORT.ROOT = self.root
         REPORT.VALIDATION_ROOT = self.root / "workspace" / "validation" / "results"
@@ -476,6 +478,12 @@ class OperationalReportTests(unittest.TestCase):
         )
         REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
             self.root / "workspace" / "release-preflight" / "supersessions"
+        )
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = (
+            self.root / "workspace" / "qa" / "test-plans"
+        )
+        REPORT.OPERATIONAL_QA_DECISION_ROOT = (
+            self.root / "workspace" / "qa" / "decisions"
         )
 
     def tearDown(self):

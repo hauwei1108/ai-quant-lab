@@ -1,0 +1,50 @@
+alert_schema_version: 1
+task_id: experimental-paper-tmf-intraday
+occurred_at: 2026-07-29T19:47:04+08:00
+observed_at: 2026-07-29T19:47:04+08:00
+analysis_as_of: 2026-07-29T19:47:04+08:00
+severity: major_anomaly
+category: repository_validation_blocked
+summary: 2026-07-29 TMF日盤盤後版本控制驗證的278項Tool測試有3項Report Audit Fixture隔離失敗，Repository同步依治理規則停止於pending_commit。
+details:
+  - 278項Tool測試中275項通過；3項失敗均為OperationalReportTests內預期使用TemporaryDirectory的Audit測試。
+  - 測試Fixture沒有重新綁定AUTOMATION_WATCHDOG_ROOT及AUTOMATION_CONTROL_PLANE_ROOT，真實Runtime產物因此被測試中的Audit跨目錄讀取並回傳Exit Code 5。
+  - 正式report audit已完成1734項檢查、0項失敗及4項既有非阻塞歷史缺口；YAML與JSON新增產物共26項解析成功。
+  - 依版本控制Workflow，失敗測試阻擋commit與push；不得刪除不可變Runtime Evidence、跳過失敗或未經批准修改平台測試。
+  - Paper帳戶仍為200000元、零委託、零成交、零部位；Risk Monitor為approved／normal，未新增風險或Live權限。
+recommended_action: 維持現金與pending_commit；由人類另行批准平台開發後修復Report測試Fixture的Automation Root隔離，再重跑全套測試、Audit、影響重掃及版本控制同步。
+dedup_key: report-audit-test-fixture-automation-root-isolation-20260729
+recipient_alias: fund_manager
+channel: email
+timeline:
+  historical:
+    - scheduled_at: 2026-07-29T18:45:00+08:00
+      schedule_id: day-post-market
+      terminal_status: completed_with_major_anomaly
+    - observed_at: 2026-07-29T19:43:15+08:00
+      event: 正式Repository Audit通過1734項檢查且0項失敗
+  current:
+    observed_at: 2026-07-29T19:47:04+08:00
+    tool_test_result: failed_3_of_278
+    repository_sync: pending_commit
+    account_exposure: zero
+  future_scheduled:
+    - 平台修復只有在使用者明確批准後才可執行；目前尚未發生
+  unknown:
+    - 人類何時批准平台測試Fixture修復
+evidence:
+  - type: tool_gap
+    path: workspace/tool-gaps/2026-07-29-report-audit-test-fixture-automation-root-isolation.md
+    sha256: a76d1070f49fcafa281a19e4b0e7fa343a5098b941c7b350258238008847879f
+  - type: report_test_fixture
+    path: tools/report/tests/test_report_cli.py
+    sha256: b837d4869d0d9f9aaf9ef1998c7f07d9be1c5f219390d6eb4a046f6fdaa0a6df
+  - type: report_tool
+    path: tools/report/bin/report.py
+    sha256: 6ac230eb58316d2b4f3616af8323f471fd1f7933512b809e875519a3bcae8acd
+  - type: repository_audit
+    path: reports/audit/2026-07-29/audit-a5561392ea34.json
+    sha256: 0b8b5d332878192f4ffb18d7f916292434e2a9c2cfdf2b0e4138dfff1fbf39fc
+  - type: broker_paper_snapshot
+    path: workspace/risk/snapshots/paper-tmf-20260729-postmarket.json
+    sha256: b48dedbe33f835f6550c388b961c9b841b7a11e60bbbee3997de3e91367c84ed

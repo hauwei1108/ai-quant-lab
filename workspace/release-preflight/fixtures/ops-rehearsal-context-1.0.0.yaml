@@ -1,0 +1,5 @@
+fixture_schema_version: 1
+fixture_id: ops-rehearsal-context
+required_sessions: [day, night, cross_midnight]
+capital_effect: none
+live_effect: none

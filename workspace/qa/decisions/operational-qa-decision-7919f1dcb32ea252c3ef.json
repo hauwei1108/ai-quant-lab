@@ -1,0 +1,450 @@
+{
+  "blocking_defects": [
+    "rc7-formal-event-export-sequence-gap",
+    "rc7-independent-preflight-immutable-artifact-conflict"
+  ],
+  "can_be_operational_ready": false,
+  "can_enter_canary": false,
+  "capital_effect": "none",
+  "created_at": "2026-07-31T12:30:02.688848+08:00",
+  "evidence": [
+    {
+      "path": "workspace/qa/results/tmf-paper-rc-20260731-7-canary-entry-failed.yaml",
+      "sha256": "a06efb140c4f241794055ed3a73035de093e5f722ab449bc00f2b2f8cd11c59c",
+      "type": "operational_qa_result"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/release-bindings-20260731T123002+0800.json",
+      "sha256": "bbbbc5167739502d3afa93141261327f77ca57ff1180961a009c182f0f9eb2e5",
+      "type": "release_binding_verification"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/definition-watchdog-20260731T123002+0800.json",
+      "sha256": "6b6f05908434faeeea5373ad1f5e164a2ea74fbde4220029cad1fe221d7c3734",
+      "type": "automation_configuration_verification"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/health-db-release-audit-20260731T123002+0800.json",
+      "sha256": "c4d52b10918cd1a38ad6f192af32d24d403ce18262418a2edb81c8a90612c017",
+      "type": "ops_report_audit_verification"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/event-rebuild-20260731T123002+0800.json",
+      "sha256": "2cecd7bc4de81217f3f38a8993b74bd41c09747dd8b304f71768a160a8c84f36",
+      "type": "ops_event_rebuild_failure"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/replay-summary-20260731T123002+0800.json",
+      "sha256": "29ed45339fbf5a130324061f33b10c53dec0562a7665d4022ec3fb8637863259",
+      "type": "independent_ops_replay_summary"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/preflight-independent-20260731T123002+0800.json",
+      "sha256": "ad9ea79e154879f90eefa77bf3a9042fddc758400010fa60c5e55d43aa9e0b83",
+      "type": "independent_preflight_failure"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/regression-94-20260731T123002+0800.json",
+      "sha256": "b85c3fa2fa17b00b65cc257cd1c13086dbc6b3f599ac39991111bc43d1c1164c",
+      "type": "isolated_regression_summary"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/formal-runtime-smoke/draft-retire-20260731T123002+0800.json",
+      "sha256": "d7a93d2473dba10342f506e61e39b09e36162d163b8c1ec8324bd2d5e9e6c61f",
+      "type": "isolated_draft_retire_semantics"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    },
+    {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+      "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+      "type": "precondition_blocking_defect"
+    }
+  ],
+  "execution_authorization": false,
+  "exit_criteria": {
+    "all_required_scenarios_passed": false,
+    "audit_passed": true,
+    "day_night_cross_midnight_e2e_verified": false,
+    "formal_runtime_identity_verified": false,
+    "independent_alert_delivery_verified": false,
+    "no_cycle_watchdog_verified": false,
+    "real_market_canary_verified": false,
+    "regression_passed": true,
+    "retry_idempotency_verified": false,
+    "runtime_write_verified": false
+  },
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_qa_decision_artifact_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "plan": {
+    "path": "workspace/qa/test-plans/operational-qa-plan-a5c0f63a889449ac9f13.json",
+    "qa_plan_id": "tmf-paper-rc-20260731-7-pre-execution-qa-v1",
+    "sha256": "64c966457b0c409df1723ae7c43a9adf2c6165487a9514b1c7f47226f5a1948d"
+  },
+  "qa_decision_id": "operational-qa-decision-7919f1dcb32ea252c3ef",
+  "qa_owner": "operational-qa-independent-rc7",
+  "qa_result_id": "tmf-paper-rc-20260731-7-canary-entry-failed-v1",
+  "release_id": "tmf-paper-rc-20260731-7",
+  "result": "failed",
+  "risk_approval": false,
+  "scenario_results": [
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/release-bindings-20260731T123002+0800.json",
+          "sha256": "bbbbc5167739502d3afa93141261327f77ca57ff1180961a009c182f0f9eb2e5",
+          "type": "release_binding_verification"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "requirements_and_contract",
+      "scenario_id": "req-rc7-bindings-preflight-and-session-matrix",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/requirements-and-contract/definition-watchdog-20260731T123002+0800.json",
+          "sha256": "6b6f05908434faeeea5373ad1f5e164a2ea74fbde4220029cad1fe221d7c3734",
+          "type": "automation_configuration_verification"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "requirements_and_contract",
+      "scenario_id": "req-definition-watchdog-control-plane-and-safety-authority",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/health-db-release-audit-20260731T123002+0800.json",
+          "sha256": "c4d52b10918cd1a38ad6f192af32d24d403ce18262418a2edb81c8a90612c017",
+          "type": "ops_report_audit_verification"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "cli_and_database",
+      "scenario_id": "cli-health-release-db-event-chain",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/cli-and-database/event-rebuild-20260731T123002+0800.json",
+          "sha256": "2cecd7bc4de81217f3f38a8993b74bd41c09747dd8b304f71768a160a8c84f36",
+          "type": "ops_event_rebuild_failure"
+        },
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "cli_and_database",
+      "scenario_id": "cli-event-export-verify-and-isolated-rebuild",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/replay-summary-20260731T123002+0800.json",
+          "sha256": "29ed45339fbf5a130324061f33b10c53dec0562a7665d4022ec3fb8637863259",
+          "type": "independent_ops_replay_summary"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "offline_replay",
+      "scenario_id": "replay-independent-30-scenarios",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/preflight-independent-20260731T123002+0800.json",
+          "sha256": "ad9ea79e154879f90eefa77bf3a9042fddc758400010fa60c5e55d43aa9e0b83",
+          "type": "independent_preflight_failure"
+        },
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "offline_replay",
+      "scenario_id": "replay-independent-ops-report-preflight",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/offline-replay/regression-94-20260731T123002+0800.json",
+          "sha256": "b85c3fa2fa17b00b65cc257cd1c13086dbc6b3f599ac39991111bc43d1c1164c",
+          "type": "isolated_regression_summary"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "offline_replay",
+      "scenario_id": "regression-complete-94-tests-isolated",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/formal-runtime-smoke/draft-retire-20260731T123002+0800.json",
+          "sha256": "d7a93d2473dba10342f506e61e39b09e36162d163b8c1ec8324bd2d5e9e6c61f",
+          "type": "isolated_draft_retire_semantics"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "offline_replay",
+      "scenario_id": "replay-draft-retire-state-semantics",
+      "status": "passed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "formal_automation_runtime_smoke",
+      "scenario_id": "runtime-smoke-cycle-claim-heartbeat-terminal-outbox",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "formal_automation_runtime_smoke",
+      "scenario_id": "runtime-smoke-schedule-contract-and-semantic-terminal",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "fault-sqlite-readonly-and-no-cycle-watchdog",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "fault-report-cli-and-audit-unavailable",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "fault-outbox-gmail-emergency-fallback",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "fault-agent-crash-heartbeat-terminal-retry",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "fault-control-plane-unknown",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-day-normal-and-safe-cash",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-night-normal-safe-cash-and-layered-flat",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-cross-midnight-cycle-mapping-and-retry",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-duplicate-trigger-idempotency",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-transaction-safety-async-governance-isolation",
+      "status": "failed"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/tmf-paper-rc-20260731-7/blocking-defects/rc7-precanary-blocking-defects.json",
+          "sha256": "a44f0180979d0f864e23fffec940cbc7990a901b6b757e7ca2e80a5613811b84",
+          "type": "precondition_blocking_defect"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "accelerated_e2e",
+      "scenario_id": "e2e-control-plane-zero-trading-authority",
+      "status": "failed"
+    }
+  ],
+  "source_result": {
+    "path": "workspace/qa/results/tmf-paper-rc-20260731-7-canary-entry-failed.yaml",
+    "sha256": "a06efb140c4f241794055ed3a73035de093e5f722ab449bc00f2b2f8cd11c59c"
+  },
+  "target": "canary_entry"
+}

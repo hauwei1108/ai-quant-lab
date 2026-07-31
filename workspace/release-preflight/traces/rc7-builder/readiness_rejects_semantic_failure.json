@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-readiness_rejects_semantic_failure-d4f39eecd13d-20260731T121307354578+0800-0518dddb",
+  "scenario_id": "readiness_rejects_semantic_failure",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc7/readiness_rejects_semantic_failure.yaml",
+    "sha256": "d4f39eecd13db2d5f47c7cab0dfb5b9fff39c9fc8eb2f28a7f6b2d39eb57dc7b"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-2",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-2\\automation.toml",
+      "config_sha256": "db4d26f4c39794f1a62d781c1430ee0668b92baeff0059bf3835bf501e44ec3a"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "semantic_terminal_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.233s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:13:07.354578+08:00"
+}

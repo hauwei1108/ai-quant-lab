@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-control_plane_unknown_blocks_new_risk-bd0c90113ea1-20260731T114948668538+0800-e82824e8",
+  "scenario_id": "control_plane_unknown_blocks_new_risk",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc6/control_plane_unknown_blocks_new_risk.yaml",
+    "sha256": "bd0c90113ea197967f5c5216168200f52afe209fdbacd33602911a76f950a3d6"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-5\\automation.toml",
+      "config_sha256": "8cb21ef9458e9194fb0e76b6954b43cdf6b9522b373264912424628ecf9f09ac"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "control_unknown_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_control_plane_unknown_blocks_new_risk"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_control_plane_unknown_blocks_new_risk",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.210s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:49:48.668538+08:00"
+}

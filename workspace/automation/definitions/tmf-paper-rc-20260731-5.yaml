@@ -1,0 +1,80 @@
+automation_definition_bundle_schema_version: 1
+bundle_id: tmf-paper-rc-20260731-5
+created_at: '2026-07-31T11:08:52+08:00'
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-1.8.0.yaml
+  sha256: 5d99b9cdde186b398c2f663afb2495627aac4dc364ffd26c093c053d54689fbc
+release_identity:
+  includes:
+  - prompt
+  - schedule
+  - working_directory
+  - model
+  - reasoning_effort
+  excludes_runtime_status: true
+  status_reason: PAUSED 與 ACTIVE 是控制面狀態轉移，不改變 Automation Definition。
+  operational_qa_binding:
+    source: ops release verify
+    selector: unique_decision_target_canary_entry
+    hardcoded_decision_path: forbidden
+definitions:
+- automation_id: ai-quant-lab
+  definition_sha256: 45eadf0250b6239a71dfafdb599bb634e319c308a4110b6b5dedb72a7dc027bb
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-437e9b70bcddcbcbc44f.json
+    sha256: 03b35619374e7ba84a7746936ef6d2da2a9e023ca873227d65b6240961cf9ef3
+- automation_id: ai-quant-lab-tmf-experimental-paper-2
+  definition_sha256: 71e410c5264a1f74dccc7f6320d6efb400ca4eca9241ecd928ab23dd4f81ef46
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-d028623c2fa989026ac9.json
+    sha256: 42df25508b47bb1345fd36831fb593cb9e4f9bbd078b938956e11c3af4d6daf4
+- automation_id: ai-quant-lab-tmf-experimental-paper
+  definition_sha256: bff4c8a56886c5dc17c0c7bb9bad32fdf015e0e54e1195b0fb3130fe17d47f7f
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-27de9a74fd5481929a81.json
+    sha256: baa1db5cddb00f439e7771d3e732b71420fb5d37b4df014feccff6dd4e5c6421
+- automation_id: tmf-carry
+  definition_sha256: 9c44710d8332899e159f404496880b887dceb920b1bb86ff555d9938e54ff005
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-831c0fbf8dd6a6338d78.json
+    sha256: 024022fa446d4406ce4e7f53b14c43a7c1ce3d42388a6a807eacad7c39224f09
+- automation_id: ai-quant-lab-tmf-experimental-paper-4
+  definition_sha256: c1159ca4c5276a2a9e52974b6954c84b8265b9862964690a3e99d0f2d1f1309d
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-7b3cb2857a6721c8bac5.json
+    sha256: 4b63d9a96a5c343219b0cb3356f81b1decac395d5ee100d37a4c86125a94b19f
+- automation_id: ai-quant-lab-tmf-experimental-paper-5
+  definition_sha256: 855b1bde7fd0b87035eeaae57da7170fd942d9d0e3412e0c43cf6ead97bc221a
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-2034ef59a7801ad71fcb.json
+    sha256: 7519492135e5c6dfed54846c667d295ec7cb2953b6ecfb4a28599e8541988fbf
+- automation_id: ai-quant-lab-tmf-experimental-paper-3
+  definition_sha256: 7697413c341c556bb9810fd8cc37942c8a3e62971068204ccec456b4c87b9462
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-0c5ed56026c5932b3490.json
+    sha256: 8d27ef13159f65c14d74cff31849273424c56a6c3e4ac5a4f315b79ce081e436
+- automation_id: ai-quant-lab-tmf-experimental-paper-6
+  definition_sha256: 48e352326c6d516d9d56ec3acc97045c8db78ee09368ef2cd3a684675823c9e3
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-6e469f020eadf2204e08.json
+    sha256: bba4643a440e33ac434751fb4243f22f2cb28df030da277bc3ac3d25c2bd0c9a
+- automation_id: ai-quant-lab-tmf-experimental-paper-8
+  definition_sha256: 24afc482ebe962e44c0a97fdf96fa85492d6eebb3eb5f0046b0507c4d9e4b814
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-588250b4c18ce5af0bb8.json
+    sha256: 4c9fef6550fd55df2b4d417bec8a9258861b64bc288e4473b79dbf4fa6268bd9
+- automation_id: ai-quant-lab-tmf-experimental-paper-9
+  definition_sha256: ee39f59514c6e89570705f203e78e0ae231a5632620fdf95b438f3f5eca1339a
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-df490d4c2f758a65d359.json
+    sha256: 8dd86a45a1536354ff78c7b719c11e779a8bf48779987fa37500a6ce9d5cb184
+- automation_id: ai-quant-lab-tmf-experimental-paper-7
+  definition_sha256: c30f186c98f00ecb81a1cb42c5469940daa7787446cd23eebe12490574e42e21
+  snapshot:
+    path: workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-5cba7525a09248ad843e.json
+    sha256: 8bc2dd4eff97ac6606f1255e3c24ae43e6705fd04b84116b8d1464f1b45f6ba0
+authority:
+  investment_decision: forbidden
+  risk_change: forbidden
+  broker_change: forbidden
+  live_effect: none

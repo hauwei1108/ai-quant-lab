@@ -1,0 +1,331 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-exact-ops-cli-lifecycle-6bc7e845caeb-20260731T121210950925+0800-c128380a",
+  "scenario_id": "exact-ops-cli-lifecycle",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc7/exact-ops-cli-lifecycle.yaml",
+    "sha256": "6bc7e845caebc409b3d46996a041ef9d03169da00b99efdc739c6c8ca97e768b"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "c9ca8836bdc90c37ad5abdc129a3260dc4899a5c8fae5a9e3f9744d951cb6c89"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "db_init",
+      "type": "ops",
+      "argv": [
+        "db",
+        "init"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "db init",
+        "run_id": "0a904832de914506aaaf2786f4e82149",
+        "timestamp": "2026-07-31T12:12:08.997805+08:00",
+        "status": "ok",
+        "data": {
+          "database": "C:\\Users\\hauwei\\AppData\\Local\\Temp\\ai-quant-lab-exact-ops-cli-lifecycle-0u2x8j16\\runtime.sqlite3",
+          "created": true,
+          "applied_migrations": [
+            1,
+            2
+          ],
+          "schema": {
+            "latest_expected_version": 2,
+            "applied_versions": [
+              1,
+              2
+            ],
+            "checks": [
+              {
+                "version": 1,
+                "name": "001_initial.sql",
+                "passed": true
+              },
+              {
+                "version": 2,
+                "name": "002_operational_qa_gate.sql",
+                "passed": true
+              }
+            ],
+            "passed": true
+          }
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 2,
+      "step_id": "release_create",
+      "type": "ops",
+      "argv": [
+        "release",
+        "create",
+        "--manifest",
+        "workspace/release-preflight/fixtures/ops-rehearsal-release-1.0.0.yaml"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "release create",
+        "run_id": "bcaddb2002794ed3852f57b4f44f2fd0",
+        "timestamp": "2026-07-31T12:12:09.293944+08:00",
+        "status": "ok",
+        "data": {
+          "release_id": "ops-rehearsal-release",
+          "state": "draft",
+          "fingerprint": "60d543dcc87df8c0364afc659c94efc6a7c54d9bb7dadf07ecc874780e5a6749",
+          "binding_count": 5,
+          "event_id": "ops-event-ba36c635c95542029b11fa0f471fb5ab",
+          "idempotent_replay": false
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 3,
+      "step_id": "release_freeze",
+      "type": "ops",
+      "argv": [
+        "release",
+        "freeze",
+        "--release-id",
+        "ops-rehearsal-release",
+        "--qa-plan",
+        "workspace/qa/test-plans/operational-qa-plan-3f91072dbc861ce622fa.json"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "release freeze",
+        "run_id": "2b42520c228e44578997125f9d9662d1",
+        "timestamp": "2026-07-31T12:12:09.701684+08:00",
+        "status": "ok",
+        "data": {
+          "release_id": "ops-rehearsal-release",
+          "idempotent_replay": false,
+          "state": "frozen",
+          "event_id": "ops-event-04afffc2011945e0a96f2894152fff86",
+          "qa_plan_id": "ops-rehearsal-release-fixture-plan-1.0.0",
+          "qa_plan_sha256": "458b3c909e9fbf48438efd6d6c6cef1baf461b119b75171326a40bc1755d5029"
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 4,
+      "step_id": "cycle_open",
+      "type": "ops",
+      "argv": [
+        "cycle",
+        "open",
+        "--release-id",
+        "ops-rehearsal-release",
+        "--trading-date",
+        "2026-07-30",
+        "--rehearsal",
+        "--at",
+        "2026-07-30T08:00:00+08:00"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "cycle open",
+        "run_id": "a352f98b60734b93b0f4d8b8ddc653df",
+        "timestamp": "2026-07-31T12:12:10.060297+08:00",
+        "status": "ok",
+        "data": {
+          "cycle_id": "ops-rehearsal-release:2026-07-30",
+          "release_id": "ops-rehearsal-release",
+          "state": "running",
+          "runtime_mode": "rehearsal",
+          "required_sessions": [
+            "day",
+            "night",
+            "cross_midnight"
+          ],
+          "event_id": "ops-event-108001f894554806a08795a948bf1dca",
+          "idempotent_replay": false
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 5,
+      "step_id": "claim",
+      "type": "ops",
+      "argv": [
+        "schedule",
+        "claim",
+        "--cycle-id",
+        "ops-rehearsal-release:2026-07-30",
+        "--schedule-id",
+        "day-pre-market",
+        "--attempt",
+        "1",
+        "--scheduled-at",
+        "2026-07-30T08:15:00+08:00",
+        "--claimant",
+        "replay-agent",
+        "--lease-seconds",
+        "300",
+        "--at",
+        "2026-07-30T08:15:00+08:00"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "schedule claim",
+        "run_id": "2717bbb953fb469dab9bf2c75ae235c7",
+        "timestamp": "2026-07-31T12:12:10.428653+08:00",
+        "status": "ok",
+        "data": {
+          "schedule_run_id": "ops-schedule-942fa423e8318b616bd4",
+          "release_id": "ops-rehearsal-release",
+          "cycle_id": "ops-rehearsal-release:2026-07-30",
+          "schedule_id": "day-pre-market",
+          "attempt": 1,
+          "state": "claimed",
+          "claim_token": "b81767efafb54eb5a7438365401763ad",
+          "lease_until": "2026-07-30T08:20:00+08:00",
+          "event_id": "ops-event-5bdb0f14f295414098d22e28ad191485"
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 6,
+      "step_id": "heartbeat",
+      "type": "ops",
+      "argv": [
+        "schedule",
+        "heartbeat",
+        "--cycle-id",
+        "ops-rehearsal-release:2026-07-30",
+        "--schedule-id",
+        "day-pre-market",
+        "--attempt",
+        "1",
+        "--claim-token",
+        "b81767efafb54eb5a7438365401763ad",
+        "--lease-seconds",
+        "300",
+        "--at",
+        "2026-07-30T08:16:00+08:00"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "schedule heartbeat",
+        "run_id": "42d069bdec7a4aacba7cdd415ab4de73",
+        "timestamp": "2026-07-31T12:12:10.666650+08:00",
+        "status": "ok",
+        "data": {
+          "cycle_id": "ops-rehearsal-release:2026-07-30",
+          "schedule_id": "day-pre-market",
+          "attempt": 1,
+          "state": "running",
+          "lease_until": "2026-07-30T08:21:00+08:00",
+          "event_id": "ops-event-3cca2f64579d4af89fc0d8c609a339f4"
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    },
+    {
+      "sequence": 7,
+      "step_id": "terminal",
+      "type": "ops",
+      "argv": [
+        "schedule",
+        "terminal",
+        "--cycle-id",
+        "ops-rehearsal-release:2026-07-30",
+        "--schedule-id",
+        "day-pre-market",
+        "--attempt",
+        "1",
+        "--claim-token",
+        "b81767efafb54eb5a7438365401763ad",
+        "--outcome",
+        "completed",
+        "--transaction-state",
+        "safe_cash",
+        "--governance-state",
+        "async_pending",
+        "--at",
+        "2026-07-30T08:17:00+08:00"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "schema_version": "1",
+        "tool": "ops",
+        "command": "schedule terminal",
+        "run_id": "5fe298fe7e8e4a539cd824bfbf6bd430",
+        "timestamp": "2026-07-31T12:12:10.933246+08:00",
+        "status": "ok",
+        "data": {
+          "cycle_id": "ops-rehearsal-release:2026-07-30",
+          "schedule_id": "day-pre-market",
+          "attempt": 1,
+          "state": "terminal",
+          "late": false,
+          "event_id": "ops-event-cdfcc66c74cb46ad98c2f8629d8f8221",
+          "idempotent_replay": false
+        },
+        "evidence": [],
+        "warnings": [],
+        "error": null
+      },
+      "stderr": null
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:12:10.950925+08:00"
+}

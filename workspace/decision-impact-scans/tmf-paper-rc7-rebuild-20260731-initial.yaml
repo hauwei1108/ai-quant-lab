@@ -1,0 +1,59 @@
+impact_scan_schema_version: 1
+decision_id: tmf-paper-rc6-retirement-and-rc7-rebuild-20260731
+scanned_at: 2026-07-31T12:07:26+08:00
+owner: AI Hedge Fund Manager
+trigger: RC6 完整測試發現 QA 測試隔離與 Draft 退役語意缺口
+decision_summary: 退役 RC6、修復兩項測試與狀態機缺口，重新建立零沿用的 RC7
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  omission_check: passed
+surfaces:
+  rules: checked_no_threshold_change
+  mandate_and_policies: no_authority_change
+  contexts_and_selectors: rc7_combined_release_binding_required
+  agents: new_independent_rc7_qa_plan_required
+  skills: operational_release_and_qa_skills_apply
+  workflows: qa_release_gate_and_preflight_apply
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: ops_retired_draft_semantics_and_registry_update_required
+  templates_artifacts_and_reports: report_test_fixture_isolation_and_all_rc7_evidence_required
+  automations_hashes_and_schedules: all_11_prompts_rebound_to_rc7_schedules_unchanged
+  tests_audit_notifications_and_live_gates: full_revalidation_required
+updates_required:
+  - tools/report/tests/test_report_cli.py
+  - tools/ops/bin/ops.py、tests 與 CLI
+  - workspace/automation/contracts/tmf-experimental-paper-2.0.0.yaml
+  - RC7 Automation Definition、Scenario、Replay、Preflight、Release Manifest
+  - 全新 RC7 Operational QA Plan、Evidence 與 Decision
+  - Windows Watchdog RC7 定義與正式控制面讀回
+  - tools/REGISTRY.yaml、Audit、最終重掃與 Git 同步
+control_plane_transition:
+  paused_new_risk_entries:
+    - ai-quant-lab
+    - ai-quant-lab-tmf-experimental-paper-4
+    - ai-quant-lab-tmf-experimental-paper-5
+  verified_status: PAUSED
+  safety_and_close_routes_changed: false
+  missed_market_window_backfill: forbidden
+no_update_rationale: 排程時間、商品、策略、資金、Risk 限額、Broker、日夜盤範圍、Paper 與 Live 權限均不變
+verification:
+  complete_unit_and_e2e_suite:
+    status: passed
+    count: 94
+  rc7_replay:
+    status: pending
+  rc7_independent_qa:
+    status: pending
+  audit:
+    status: pending
+  git_sync:
+    status: pending
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 6
+impact_scan_status: in_progress

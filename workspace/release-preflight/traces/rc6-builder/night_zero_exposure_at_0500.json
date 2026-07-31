@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_zero_exposure_at_0500-1cfc9d66874b-20260731T115042172849+0800-a34a4ca7",
+  "scenario_id": "night_zero_exposure_at_0500",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc6/night_zero_exposure_at_0500.yaml",
+    "sha256": "1cfc9d66874b9ba01448e12c3c821b5f9f171b17acfb5ccbd11c62f659001892"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-9",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-9\\automation.toml",
+      "config_sha256": "f4e9920ece96d60dd007179517a2045636d5dfa46d587c8b9e14ebd257e15d05"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "zero_exposure_at_close",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_paper_night_session_closes_at_0500_with_explicit_context"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_paper_night_session_closes_at_0500_with_explicit_context",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.200s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:50:42.172849+08:00"
+}

@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: control_plane_unknown_blocks_new_risk
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-5
+    config_sha256: 8cb21ef9458e9194fb0e76b6954b43cdf6b9522b373264912424628ecf9f09ac
+    required_prompt_fragment: tmf-paper-rc-20260731-6
+steps:
+  - id: control_unknown_rejected
+    type: unittest
+    args: [tools.report.tests.test_report_cli.AutomationValidationReportTests.test_control_plane_unknown_blocks_new_risk]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

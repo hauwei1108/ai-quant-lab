@@ -2,6 +2,18 @@ operational_release_manifest_schema_version: 1
 release_id: ops-rehearsal-release
 version: 1.0.0
 bindings:
-  - name: automation_contract
+  - name: contract
     path: workspace/automation/contracts/tmf-experimental-paper-1.5.0.yaml
     sha256: 61d91866149ba7ea692c5fc0d88c3f20c9e927133765745a36177357e2af2e96
+  - name: automation_definition
+    path: workspace/release-preflight/fixtures/ops-rehearsal-automation-definition-1.0.0.yaml
+    sha256: be97129c90087c81c1101e9b3d16159aa470f5dc7fbb54a41403c72bf0704a0d
+  - name: context
+    path: workspace/release-preflight/fixtures/ops-rehearsal-context-1.0.0.yaml
+    sha256: a5ea7af4406657df43bb052aa8b4c1eb26dc55cd362e7f2a7c89d567d5d2ab69
+  - name: model_policy
+    path: workspace/release-preflight/fixtures/ops-rehearsal-model-policy-1.0.0.yaml
+    sha256: 6d8854d97a4f996d9b797abe8648bfd7399d187c9ac3f1f8ce5c3358970e9375
+  - name: cost_policy
+    path: workspace/release-preflight/fixtures/ops-rehearsal-cost-policy-1.0.0.yaml
+    sha256: 29481863c5323a00d8bfc3ede935e32c3e66ab4ca51dc17981dba3bf27af8986

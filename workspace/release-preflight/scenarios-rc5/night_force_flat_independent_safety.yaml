@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_force_flat_independent_safety
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-8
+    config_sha256: 17f43b213ead9893685b461435dff569fcb296383ce1ca8799cce6bd65b1ffba
+    required_prompt_fragment: tmf-paper-rc-20260731-5
+steps:
+  - id: independent_safety_contract
+    type: unittest
+    args: [tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

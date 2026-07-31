@@ -1,0 +1,45 @@
+{
+  "operational_qa_evidence_schema_version": 1,
+  "evidence_id": "rc5-automation-definition-verification",
+  "observed_at": "2026-07-31T11:26:30.6255405+08:00",
+  "release_id": "tmf-paper-rc-20260731-5",
+  "qa_owner": "operational-qa-independent-rc5",
+  "source_commands": [
+    "ops release diff --release-id tmf-paper-rc-20260731-5",
+    "ops release verify --release-id tmf-paper-rc-20260731-5",
+    "report automation-config-inspect --automation-id <11個RC5 Automation> --runtime-status not_queried"
+  ],
+  "release_observation": {
+    "state": "frozen",
+    "drift": [],
+    "manifest_match": true,
+    "fingerprint_match": true,
+    "frozen_plan_bound": true
+  },
+  "required_sessions": [
+    "day",
+    "night",
+    "cross_midnight"
+  ],
+  "automation_configuration_results": {
+    "expected_count": 11,
+    "verified_count": 11,
+    "configuration_verified": true,
+    "runtime_verified": false,
+    "runtime_status": "not_queried",
+    "new_risk_permitted": false
+  },
+  "operational_qa_binding": {
+    "source": "ops release verify",
+    "selector": "unique_decision_target_canary_entry",
+    "hardcoded_or_global_selector": "forbidden"
+  },
+  "result": "passed",
+  "authority": {
+    "investment_decision": false,
+    "risk": false,
+    "broker": false,
+    "paper_expansion": false,
+    "live_effect": "none"
+  }
+}

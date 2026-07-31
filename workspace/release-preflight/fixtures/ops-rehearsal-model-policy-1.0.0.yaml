@@ -1,0 +1,4 @@
+fixture_schema_version: 1
+fixture_id: ops-rehearsal-model-policy
+model_route: deterministic_cli_fixture
+authority_effect: none

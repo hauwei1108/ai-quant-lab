@@ -1,0 +1,15 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_trade_round_trip
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-4
+    config_sha256: ed6254588d42e7dbcbd42fc7ce848a8a0ac2026c2659e927a094c4486353e242
+    required_prompt_fragment: tmf-paper-rc-20260731-6
+  - automation_id: ai-quant-lab-tmf-experimental-paper-9
+    config_sha256: f4e9920ece96d60dd007179517a2045636d5dfa46d587c8b9e14ebd257e15d05
+    required_prompt_fragment: tmf-paper-rc-20260731-6
+steps:
+  - id: night_trade_e2e
+    type: unittest
+    args: [tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

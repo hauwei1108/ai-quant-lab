@@ -502,12 +502,45 @@ class OpsCliTests(unittest.TestCase):
             Namespace(db=str(self.db), release_id="test-release")
         )
         self.assertTrue(release["passed"])
+        self.assertEqual(
+            release["operational_qa_plan"]["qa_plan_id"],
+            "test-release-plan",
+        )
+        self.assertEqual(release["operational_qa_decisions"], [])
         self.binding.write_text("value: 2\n", encoding="utf-8")
         with self.assertRaises(OPS.CliError) as raised:
             OPS.command_release_verify(
                 Namespace(db=str(self.db), release_id="test-release")
             )
         self.assertEqual(raised.exception.error_code, "release_verification_failed")
+
+    def test_retired_draft_does_not_require_pre_freeze_qa_plan(self):
+        draft_manifest = self.root / "draft-release.yaml"
+        manifest = yaml.safe_load(self.manifest.read_text(encoding="utf-8"))
+        manifest["release_id"] = "retired-draft-release"
+        draft_manifest.write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        OPS.command_release_create(
+            Namespace(db=str(self.db), manifest=str(draft_manifest))
+        )
+
+        retired = OPS.command_release_retire(
+            Namespace(db=str(self.db), release_id="retired-draft-release")
+        )
+        diff = OPS.command_release_diff(
+            Namespace(db=str(self.db), release_id="retired-draft-release")
+        )
+        verified = OPS.command_release_verify(
+            Namespace(db=str(self.db), release_id="retired-draft-release")
+        )
+
+        self.assertEqual(retired["state"], "retired")
+        self.assertTrue(diff["passed"])
+        self.assertEqual(diff["drift"], [])
+        self.assertTrue(verified["passed"])
+        self.assertIsNone(verified["operational_qa_plan"])
 
     def test_claim_is_atomic_and_duplicate_is_rejected(self):
         cycle_id = self.open_cycle()["cycle_id"]
@@ -572,6 +605,17 @@ class OpsCliTests(unittest.TestCase):
         )
         self.assertEqual(result["state"], "canary")
         self.assertEqual(result["live_effect"], "none")
+        verified = OPS.command_release_verify(
+            Namespace(db=str(self.db), release_id="test-release")
+        )
+        self.assertEqual(
+            verified["operational_qa_decisions"][0]["decision_target"],
+            "canary_entry",
+        )
+        self.assertEqual(
+            verified["operational_qa_decisions"][0]["decision_path"],
+            qa_decision.relative_to(self.root).as_posix(),
+        )
 
     def test_canary_activation_rejects_failed_unknown_tampered_and_cross_release_qa(self):
         preflight = self.root / "operational-preflight.json"
@@ -840,6 +884,38 @@ class OpsCliTests(unittest.TestCase):
         self.assertFalse(result["broker_access"])
         self.assertFalse(result["secret_access"])
         self.assertFalse(result["new_risk"])
+
+    def test_watchdog_detects_missing_cycle_without_starting_investment_agent(self):
+        result = OPS.command_schedule_watchdog(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                cycle_id=None,
+                contract=str(self.contract),
+                at="2026-07-30T08:30:01+08:00",
+            )
+        )
+        self.assertEqual(result["cycles_scanned"], 0)
+        self.assertEqual(len(result["observations"]), 1)
+        self.assertEqual(result["observations"][0]["code"], "cycle_not_created")
+        self.assertEqual(len(result["new_alerts"]), 1)
+        self.assertFalse(result["investment_agent_started"])
+        self.assertFalse(result["risk_access"])
+        self.assertFalse(result["broker_access"])
+        self.assertFalse(result["secret_access"])
+        self.assertFalse(result["new_risk"])
+
+        replay = OPS.command_schedule_watchdog(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                cycle_id=None,
+                contract=str(self.contract),
+                at="2026-07-30T08:31:00+08:00",
+            )
+        )
+        self.assertEqual(len(replay["observations"]), 1)
+        self.assertEqual(replay["new_alerts"], [])
 
     def test_unsupported_partial_fill_state_is_fail_closed_for_readiness(self):
         cycle_id = self.open_cycle()["cycle_id"]

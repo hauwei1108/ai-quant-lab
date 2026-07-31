@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: day_trade_round_trip
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab
+    config_sha256: c9ca8836bdc90c37ad5abdc129a3260dc4899a5c8fae5a9e3f9744d951cb6c89
+    required_prompt_fragment: tmf-paper-rc-20260731-7
+steps:
+  - id: day_trade_e2e
+    type: unittest
+    args: [tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_day_paper_flow_portfolio_to_risk_to_broker_to_flatten]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

@@ -40,7 +40,7 @@ ops cycle finalize --cycle-id <id> --state transaction_safe|governance_pending|c
 ops schedule claim --cycle-id <id> --schedule-id <id> --attempt <n> --scheduled-at <ISO-8601> --claimant <id> [--lease-seconds <n>]
 ops schedule heartbeat --cycle-id <id> --schedule-id <id> --attempt <n> --claim-token <token> [--lease-seconds <n>]
 ops schedule terminal --cycle-id <id> --schedule-id <id> --attempt <n> --claim-token <token> --outcome <value> --transaction-state <value> --governance-state <value> [--artifact <path>]
-ops schedule watchdog --release-id <id> --cycle-id <id> --contract <contract.yaml>
+ops schedule watchdog --release-id <id> [--cycle-id <id>] --contract <contract.yaml>
 
 ops dependency observe --cycle-id <id> --schedule-id <id> --dependency-id <id> --status passed|failed|unknown [--evidence <path>]
 ops dependency status --cycle-id <id> [--schedule-id <id>]
@@ -56,6 +56,11 @@ ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時
 固定拒絕。
+
+`ops schedule watchdog`指定`--cycle-id`時檢查該Cycle的必要Schedule、Claim、Lease、
+Terminal與截止時間；只指定`--release-id`時，還會檢查應開市交易日的Cycle Opener。
+若已超過Opener截止時間但沒有Cycle，必須建立`cycle_not_created_<trading-date>`重大告警，
+不得自行開Cycle、啟動投資Agent、呼叫Risk／Broker或增加風險。
 
 需要虛擬時間的離線測試命令可傳`--at <ISO-8601含時區>`；正式Automation不得偽造目前時間。
 
@@ -76,9 +81,17 @@ Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Fr
 `freeze`只接受由`report operational-qa-plan`建立、早於任何執行結果且Release建置者與
 QA Owner不同的Frozen Plan。缺少Plan的既有Frozen／Canary Release不得回填。
 
+尚未Freeze的Draft可以直接`retire`，且不要求不存在的Pre-Freeze QA Plan；曾經進入
+Frozen後才退役的Release仍必須保留並驗證原QA Plan，不能藉由退役移除歷史驗收綁定。
+
 `activate-canary`只接受由`report operational-qa`建立、Target為`canary_entry`、
 結果為`passed`且與Frozen Plan、Release、Contract完全一致的Decision。
 Cycle Readiness及Canary累積會重新驗證此Decision與全部Evidence SHA-256。
+
+`release verify`成功時同時輸出該Release已綁定的`operational_qa_plan`與
+`operational_qa_decisions`資料列。正式Automation只可從此已驗證輸出取得`canary_entry`
+Decision的Repository相對路徑，再傳給`report automation-readiness`或
+`report automation-canary`；不得使用全域Selector、猜測檔名或寫死其他Release的Decision。
 
 三個連續完整Canary週期只會產生`operational_ready_candidate`，不再自動升級Release。
 必須先由獨立QA以真實`automation-canary`證據產生Target為`operational_ready`的

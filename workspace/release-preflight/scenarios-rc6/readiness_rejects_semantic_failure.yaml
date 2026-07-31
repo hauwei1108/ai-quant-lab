@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: readiness_rejects_semantic_failure
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-2
+    config_sha256: aff6808d98407caa4da3aaa7313bad37ac3cd4707f9240f80b5815c77c27a630
+    required_prompt_fragment: tmf-paper-rc-20260731-6
+steps:
+  - id: semantic_terminal_rejected
+    type: unittest
+    args: [tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]

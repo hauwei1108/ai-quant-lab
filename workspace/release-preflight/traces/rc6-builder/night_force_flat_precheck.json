@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_force_flat_precheck-816b12f4bdbe-20260731T115019755398+0800-5077f43d",
+  "scenario_id": "night_force_flat_precheck",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc6/night_force_flat_precheck.yaml",
+    "sha256": "816b12f4bdbe0f752b889a42dc7bf2a09a7e52091d161c837f946b63b2846bc6"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "tmf-carry",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\tmf-carry\\automation.toml",
+      "config_sha256": "37588a25956a262861da2fbc89b3b66caa14da2c21bcbe8a6b081b5f99decd8e"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "fresh_precheck_quote",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.135s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:50:19.755398+08:00"
+}

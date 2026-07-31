@@ -921,7 +921,21 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
                     "status": status,
                 }
             )
-    if release["state"] != "draft":
+    was_frozen = connection.execute(
+        """
+        SELECT 1
+        FROM runtime_events
+        WHERE release_id=? AND event_type='release.frozen'
+        LIMIT 1
+        """,
+        (release_id,),
+    ).fetchone()
+    qa_plan_required = release["state"] in {
+        "frozen",
+        "canary",
+        "operational_ready",
+    } or (release["state"] == "retired" and was_frozen is not None)
+    if qa_plan_required:
         plan_row = connection.execute(
             "SELECT * FROM release_qa_plans WHERE release_id=?",
             (release_id,),
@@ -1413,6 +1427,7 @@ def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
     with connect(db_path(args)) as connection:
         release = get_release(connection, release_id)
         drift = release_drift(connection, release_id)
+        snapshot = release_snapshot(connection, release_id)
         manifest = repository_path(release["manifest_path"], "Release Manifest")
         manifest_match = digest(manifest) == release["manifest_sha256"]
         fingerprint = digest_bytes(
@@ -1441,6 +1456,8 @@ def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
         "manifest_match": manifest_match,
         "fingerprint_match": fingerprint_match,
         "drift": [],
+        "operational_qa_plan": snapshot["operational_qa_plan"],
+        "operational_qa_decisions": snapshot["operational_qa_decisions"],
     }
 
 
@@ -2375,7 +2392,7 @@ def create_alert(
     connection: sqlite3.Connection,
     *,
     release_id: str,
-    cycle_id: str,
+    cycle_id: str | None,
     schedule_id: str | None,
     severity: str,
     code: str,
@@ -2385,7 +2402,7 @@ def create_alert(
     existing = connection.execute(
         """
         SELECT * FROM alerts
-        WHERE release_id=? AND cycle_id=? AND schedule_id IS ? AND code=?
+        WHERE release_id=? AND cycle_id IS ? AND schedule_id IS ? AND code=?
         """,
         (release_id, cycle_id, schedule_id, code),
     ).fetchone()
@@ -2441,12 +2458,144 @@ def scheduled_datetime(trading_date: str, definition: dict[str, Any]) -> datetim
     return datetime.combine(day, time(hour, minute), tzinfo=TAIPEI)
 
 
+def taifex_non_trading_dates() -> set[str]:
+    calendar_path = ROOT / "rules" / "calendars" / "taifex-2026.json"
+    calendar = load_document(calendar_path, "TAIFEX交易日曆")
+    scheduled = set(calendar.get("scheduled_non_trading_dates", []))
+    extraordinary = {
+        item["date"]
+        for item in calendar.get("extraordinary_non_trading_dates", [])
+        if isinstance(item, dict) and isinstance(item.get("date"), str)
+    }
+    return scheduled | extraordinary
+
+
+def is_taifex_trading_date(value: date) -> bool:
+    return value.weekday() < 5 and value.isoformat() not in taifex_non_trading_dates()
+
+
+def previous_taifex_trading_date(value: date) -> date:
+    candidate = value - timedelta(days=1)
+    while not is_taifex_trading_date(candidate):
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def cycle_opener_definition(
+    schedule_map: dict[str, dict[str, Any]],
+) -> tuple[str, dict[str, Any]] | None:
+    explicit = [
+        (schedule_id, definition)
+        for schedule_id, definition in schedule_map.items()
+        if definition.get("cycle_opener") is True
+    ]
+    if len(explicit) > 1:
+        raise CliError(4, "automation_contract_invalid", "Cycle Opener不得超過一個")
+    if explicit:
+        return explicit[0]
+    candidates: list[tuple[datetime, str, dict[str, Any]]] = []
+    reference_date = "2000-01-03"
+    for schedule_id, definition in schedule_map.items():
+        if (
+            definition.get("session") != "day"
+            or int(definition.get("cycle_day_offset") or 0) != 0
+        ):
+            continue
+        expected = scheduled_datetime(reference_date, definition)
+        if expected is not None:
+            candidates.append((expected, schedule_id, definition))
+    if not candidates:
+        return None
+    _, schedule_id, definition = min(candidates, key=lambda item: item[0])
+    return schedule_id, definition
+
+
+def observe_missing_cycle(
+    connection: sqlite3.Connection,
+    *,
+    release_id: str,
+    schedule_map: dict[str, dict[str, Any]],
+    at: datetime,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    release = get_release(connection, release_id)
+    if release["state"] not in {"frozen", "canary", "operational_ready"}:
+        return [], []
+    opener = cycle_opener_definition(schedule_map)
+    if opener is None:
+        raise CliError(4, "automation_contract_invalid", "Contract缺少Cycle Opener")
+    schedule_id, definition = opener
+    today_expected = scheduled_datetime(at.date().isoformat(), definition)
+    if today_expected is None:
+        raise CliError(4, "automation_contract_invalid", "Cycle Opener缺少scheduled_time")
+    trading_date = (
+        at.date()
+        if at >= today_expected
+        else previous_taifex_trading_date(at.date())
+    )
+    if not is_taifex_trading_date(trading_date):
+        return [], []
+    expected = scheduled_datetime(trading_date.isoformat(), definition)
+    if expected is None:
+        return [], []
+    start_deadline = expected + timedelta(
+        seconds=int(definition.get("start_deadline_seconds") or 0)
+    )
+    if at <= start_deadline:
+        return [], []
+    existing_cycle = connection.execute(
+        "SELECT cycle_id FROM cycles WHERE release_id=? AND trading_date=?",
+        (release_id, trading_date.isoformat()),
+    ).fetchone()
+    if existing_cycle:
+        return [], []
+    alert_code = f"cycle_not_created_{trading_date.isoformat()}"
+    _, created = create_alert(
+        connection,
+        release_id=release_id,
+        cycle_id=None,
+        schedule_id=schedule_id,
+        severity="critical",
+        code=alert_code,
+        payload={
+            "trading_date": trading_date.isoformat(),
+            "expected_cycle_id": f"{release_id}:{trading_date.isoformat()}",
+            "expected_at": expected.isoformat(),
+            "start_deadline": start_deadline.isoformat(),
+            "observed_at": at.isoformat(),
+            "action": "stop_new_risk_and_alert_independently",
+        },
+        created_at=at.isoformat(),
+    )
+    observation = {
+        "cycle_id": None,
+        "expected_cycle_id": f"{release_id}:{trading_date.isoformat()}",
+        "schedule_id": schedule_id,
+        "code": "cycle_not_created",
+        "trading_date": trading_date.isoformat(),
+    }
+    new_alerts = (
+        [f"{release_id}:{trading_date.isoformat()}:{schedule_id}:cycle_not_created"]
+        if created
+        else []
+    )
+    return [observation], new_alerts
+
+
 def command_schedule_watchdog(args: argparse.Namespace) -> dict[str, Any]:
     at = parse_time(args.at)
     _, _, schedule_map = load_contract(args.contract)
     observations: list[dict[str, Any]] = []
     new_alerts: list[str] = []
     with connect(db_path(args)) as connection, immediate(connection):
+        if args.release_id and not args.cycle_id:
+            missing_observations, missing_alerts = observe_missing_cycle(
+                connection,
+                release_id=args.release_id,
+                schedule_map=schedule_map,
+                at=at,
+            )
+            observations.extend(missing_observations)
+            new_alerts.extend(missing_alerts)
         query = "SELECT * FROM cycles WHERE state IN ('running','transaction_safe','governance_pending')"
         params: list[Any] = []
         if args.cycle_id:

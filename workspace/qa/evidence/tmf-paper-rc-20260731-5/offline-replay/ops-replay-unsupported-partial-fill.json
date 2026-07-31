@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-unsupported-partial-fill-ef7428ffe123-20260731T112315708761+0800-742588d8",
+  "scenario_id": "unsupported-partial-fill",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc5/unsupported-partial-fill.yaml",
+    "sha256": "ef7428ffe1235e4aa949b44fcf8b28eb8110050847a823cb2a3a7f2b13476bfb"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "1f8b3e0c8436afb455869d852191679ddd595f04dc0cb76b195067d07aaf6906"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "partial_fill_failed_closed",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_unsupported_partial_fill_state_is_fail_closed_for_readiness"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_unsupported_partial_fill_state_is_fail_closed_for_readiness",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.407s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T11:23:15.708761+08:00"
+}
