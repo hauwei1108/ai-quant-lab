@@ -23,8 +23,10 @@ report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD>
 report automation-watchdog --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <主要預定ISO-8601含時區>
 report automation-config-inspect --automation-id <id> --runtime-status not_queried|unknown_handler_unavailable|configuration_verified_state_transition_not_required
 report automation-control-plane-confirm --automation-id <id> --expected-status ACTIVE|PAUSED --official-update-result succeeded --requested-at <ISO-8601含時區>
-report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
-report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...]
+report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...] --qa-decision <canary-entry-decision.json>
+report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...] --qa-decision <canary-entry-decision.json>
+report operational-qa-plan --plan <operational-qa-test-plan.yaml>
+report operational-qa --result <operational-qa-result.yaml>
 report operational-preflight --manifest <operational-preflight.yaml> --target offline_release|paper_runtime
 report operational-preflight-supersede --superseded-result <old-result.json> --corrected-result <new-result.json>
 ```
@@ -60,9 +62,11 @@ report operational-preflight-supersede --superseded-result <old-result.json> --c
 - `automation-config-inspect`：解析指定ID的本機Codex Automation TOML，以SHA-256核對Tools Registry並保存去敏設定觀測。輸出永遠是`runtime_verified: false`；它不能證明Scheduler已載入、下一次執行或歷史Run，正式Handler不可用時必須明示`unknown_handler_unavailable`。只有零submitted、零部位、目標為降低風險的`PAUSED`且設定與Registry雜湊全部相符時，才可使用`configuration_verified_state_transition_not_required`；它只證明不需要重複轉移，不能用於`ACTIVE`、新增風險或Live。
 - 歷史`automation-control-plane-confirm`只驗證建立時封存的設定快照、Definition雜湊、Registry檢查與零權限標記；合法更新同一Automation後，不要求舊Definition繼續等於目前Registry。任何用於當下Paper新風險的確認仍必須以目前設定、目前Registry與有效時限重新嚴格驗證。
 - `automation-control-plane-confirm`：僅在目前Codex Run已由正式Automation Tool成功設定精確Automation ID與狀態後呼叫。命令重新讀取本機TOML，驗證狀態、RRULE／Prompt／模型等排除動態狀態後的Definition SHA-256與Registry完全一致，建立短效且不可變的Paper狀態轉移Evidence。它只證明該次正式Tool狀態轉移及設定落盤，不證明Scheduler已觸發，固定`live_acceptable=false`；Tool結果不是`succeeded`、設定不符、時間過期或定義漂移時一律拒絕。
-- `automation-readiness`：以同一週期所要求的啟動／終態 Ledger、Run Artifact SHA-256、契約定義的`readiness_success_outcomes`及交易安全狀態產生不可變營運就緒判定。`control_plane_unknown`、`completed_with_major_anomaly`、`failed_closed`及`blocked_missing_dependency`即使準時完成也不得計入Canary。`stopped_risk_rejected`只有在`transaction_state=risk_rejected_zero_order_reconciled`時可計入。`operational_ready`只代表指定排程的時效、安全結果與交接證據完整；它不代表策略有效、Paper成交品質或Live資格。
-- `automation-canary`：彙整同一組 required schedules 的 hash-bound Readiness Artifact，只在最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它不增加新風險、不擴大Paper、不影響Live；Canary中斷、遲到或契約綁定變更後都必須重新累積。
-- `operational-preflight`：驗證已由基金經理人確認的Architecture Scope、完整且不多不少的離線情境矩陣、全部Evidence SHA-256及零權限擴張聲明。`offline_release_ready`只證明可提交離線變更；Paper Runtime另須正式控制面`verified_active`及至少三個不同完整週期的`operational_ready` Readiness，否則固定輸出`runtime_canary_pending`。它不驗證策略Edge、不擴張Paper、不啟用Live。
+- `automation-readiness`：以同一週期所要求的啟動／終態 Ledger、Run Artifact SHA-256、契約定義的`readiness_success_outcomes`、交易安全狀態及同一Release的`canary_entry: passed` Operational QA Decision產生不可變營運就緒判定。QA Decision、Frozen Plan、Contract或Evidence漂移時拒絕。`control_plane_unknown`、`completed_with_major_anomaly`、`failed_closed`及`blocked_missing_dependency`即使準時完成也不得計入Canary。`stopped_risk_rejected`只有在`transaction_state=risk_rejected_zero_order_reconciled`時可計入。`operational_ready`只代表指定排程的時效、安全結果與交接證據完整；它不代表策略有效、Paper成交品質或Live資格。
+- `automation-canary`：只彙整同一Contract、Release、QA Decision與required schedules的hash-bound Readiness Artifact，最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它是後續`operational_ready` QA Result的Evidence，不會自行升級Release、不增加新風險、不擴大Paper、不影響Live。
+- `operational-qa-plan`：驗證事前QA Test Plan的Release／Scope／Contract／Definition／Context／Policy Binding、日盤／夜盤／跨午夜Coverage、不同Actor獨立性及零權限聲明，建立不可變Frozen Plan。相同Actor、跨Release Binding、缺層級或缺Session均拒絕。
+- `operational-qa`：讀取已凍結Plan及事後Result，確定性驗證情境集合、Evidence SHA-256、Evidence時間不得早於Plan、Exit Criteria與放行旗標，建立`passed`、`failed`或`unknown` Decision。只有`canary_entry: passed`可供Canary；真實週期完成後仍須`operational_ready: passed`。此命令不授予投資、Risk、Broker、Paper擴張或Live權限。
+- `operational-preflight`：驗證已由基金經理人確認的Architecture Scope、完整且不多不少的離線情境矩陣、全部Evidence SHA-256及零權限擴張聲明。`offline_release_ready`只證明可提交離線變更；Paper Runtime另須同一Frozen Plan的`operational_ready: passed` QA Decision、正式控制面`verified_active`及至少三個不同完整週期的Schema 3 `operational_ready` Readiness，否則固定輸出`runtime_canary_pending`。它不驗證策略Edge、不擴張Paper、不啟用Live。
 - `operational-preflight-supersede`：只處理同一個`preflight_id`、`release_id`、Target與完全相同非雜湊內容，因來源檔在首次Result封存後才完成定稿而造成的Evidence SHA-256漂移。命令要求原Result目前僅因雜湊完整性失效、修正版Result目前完整有效，並建立唯一、不可變且同時綁定兩份Result SHA-256的Supersession；原Result、修正版與來源證據一律保留。任何情境、判定、權限、資金、Risk、Broker、Paper或Live內容差異都拒絕，Audit遇到缺少、竄改或多重更正鏈時仍失敗關閉。
 
 `validation` 遇到 `short_circuit_reason=integrity_failure` 時，改以雜湊相符的 failed baseline Run 產生報告，列出完整性錯誤與未執行證據群組；不得顯示、補寫或推測不存在的報酬、Sharpe、Drawdown、交易數、參數或成本結果。

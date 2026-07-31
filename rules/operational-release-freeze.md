@@ -56,3 +56,7 @@ Context、Contract、策略、Tool、Automation 或 Risk 在週期中漂移。
 
 恢復只適用未來排程，不得補造錯過的市場週期。
 缺少事前QA Test Plan的既有Frozen Release不得回填；必須建立新Release。
+
+三個連續完整Cycle只建立`operational_ready_candidate`，不得自動變更Release狀態。只有
+`report operational-qa`對真實Canary Evidence產生同一Release的`operational_ready: passed`
+Decision後，`ops release promote-operational-ready`才可完成升級。

@@ -26,9 +26,10 @@ ops db init|status|migrate|verify
 
 ops release create --manifest <release.yaml>
 ops release diff --release-id <id>
-ops release freeze --release-id <id>
+ops release freeze --release-id <id> --qa-plan <frozen-plan.json>
 ops release verify --release-id <id>
-ops release activate-canary --release-id <id> --preflight <result.json> --configuration-evidence <artifact>
+ops release activate-canary --release-id <id> --preflight <result.json> --configuration-evidence <artifact> --qa-decision <canary-entry-decision.json>
+ops release promote-operational-ready --release-id <id> --qa-decision <operational-ready-decision.json>
 ops release retire --release-id <id>
 
 ops cycle open --release-id <id> --trading-date <YYYY-MM-DD> [--rehearsal]
@@ -71,6 +72,18 @@ bindings:
 ```
 
 Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Frozen Release不可原地修改。
+
+`freeze`只接受由`report operational-qa-plan`建立、早於任何執行結果且Release建置者與
+QA Owner不同的Frozen Plan。缺少Plan的既有Frozen／Canary Release不得回填。
+
+`activate-canary`只接受由`report operational-qa`建立、Target為`canary_entry`、
+結果為`passed`且與Frozen Plan、Release、Contract完全一致的Decision。
+Cycle Readiness及Canary累積會重新驗證此Decision與全部Evidence SHA-256。
+
+三個連續完整Canary週期只會產生`operational_ready_candidate`，不再自動升級Release。
+必須先由獨立QA以真實`automation-canary`證據產生Target為`operational_ready`的
+第二個Decision，再呼叫`promote-operational-ready`。任何`failed`、`unknown`、自我驗收、
+Evidence漂移、跨Release或回填都以Exit Code 4或5失敗關閉。
 
 ## JSON外殼與Exit Code
 

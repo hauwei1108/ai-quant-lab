@@ -23,11 +23,13 @@ description: 驗證AI Quant Lab單一Runtime Cycle的Release一致性、日盤�
    - Start、Heartbeat、Terminal與截止時間；
    - Outcome及Transaction State符合Contract；
    - Artifact路徑及SHA-256可驗證。
-5. 執行`ops evidence verify`與`report automation-readiness`。
+5. 執行`ops evidence verify`與帶入同一Release `canary_entry` QA Decision的
+   `report automation-readiness`。
 6. 只有全部通過時執行`ops cycle finalize`；否則保存明確缺口並維持`failed_closed`
    或尚未完成狀態。
 7. Canary計數前確認獨立Operational QA、連續交易日與同一Frozen Release；失敗、QA缺失或Release改變時歸零。
-8. 封存Report、Handoff及Decision Impact Scan。
+8. 達到週期門檻只建立候選；必須另有`operational_ready` QA Decision才可升級Release。
+9. 封存Report、Handoff及Decision Impact Scan。
 
 ## 停止條件
 

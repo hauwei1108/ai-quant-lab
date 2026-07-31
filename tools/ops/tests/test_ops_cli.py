@@ -49,37 +49,31 @@ class OpsCliTests(unittest.TestCase):
             "MIGRATIONS_ROOT": OPS.MIGRATIONS_ROOT,
             "DEFAULT_EVIDENCE_ROOT": OPS.DEFAULT_EVIDENCE_ROOT,
             "AUTOMATION_ROOT": OPS.AUTOMATION_ROOT,
+            "OPERATIONAL_QA_PLAN_ROOT": OPS.OPERATIONAL_QA_PLAN_ROOT,
+            "OPERATIONAL_QA_DECISION_ROOT": OPS.OPERATIONAL_QA_DECISION_ROOT,
         }
         OPS.ROOT = self.root
         OPS.DEFAULT_DB = self.db
         OPS.MIGRATIONS_ROOT = self.migrations
         OPS.DEFAULT_EVIDENCE_ROOT = self.root / "evidence"
         OPS.AUTOMATION_ROOT = self.root / "automations"
+        OPS.OPERATIONAL_QA_PLAN_ROOT = self.root / "workspace" / "qa" / "test-plans"
+        OPS.OPERATIONAL_QA_DECISION_ROOT = (
+            self.root / "workspace" / "qa" / "decisions"
+        )
+        calendar_target = self.root / "rules" / "calendars" / "taifex-2026.json"
+        calendar_target.parent.mkdir(parents=True)
+        shutil.copy2(
+            REPOSITORY_ROOT / "rules" / "calendars" / "taifex-2026.json",
+            calendar_target,
+        )
+        for migration in (
+            REPOSITORY_ROOT / "tools" / "ops" / "migrations"
+        ).glob("*.sql"):
+            shutil.copy2(migration, self.migrations / migration.name)
         OPS.command_db_init(Namespace(db=str(self.db)))
         self.binding = self.root / "binding.yaml"
         self.binding.write_text("value: 1\n", encoding="utf-8")
-        self.manifest = self.root / "release.yaml"
-        self.manifest.write_text(
-            yaml.safe_dump(
-                {
-                    "operational_release_manifest_schema_version": 1,
-                    "release_id": "test-release",
-                    "version": "1.0.0-rc1",
-                    "bindings": [
-                        {
-                            "name": "binding",
-                            "path": "binding.yaml",
-                            "sha256": OPS.digest(self.binding),
-                        }
-                    ],
-                },
-                allow_unicode=True,
-                sort_keys=False,
-            ),
-            encoding="utf-8",
-        )
-        OPS.command_release_create(Namespace(db=str(self.db), manifest=str(self.manifest)))
-        OPS.command_release_freeze(Namespace(db=str(self.db), release_id="test-release"))
         self.contract = self.root / "contract.yaml"
         self.contract.write_text(
             yaml.safe_dump(
@@ -96,6 +90,167 @@ class OpsCliTests(unittest.TestCase):
                 sort_keys=False,
             ),
             encoding="utf-8",
+        )
+        self.qa_binding_files = {
+            "contract": self.contract,
+            "automation_definition": self.root / "automation-definition.yaml",
+            "context": self.root / "context.yaml",
+            "model_policy": self.root / "model-policy.yaml",
+            "cost_policy": self.root / "cost-policy.yaml",
+        }
+        for name, path in self.qa_binding_files.items():
+            if name != "contract":
+                path.write_text(f"id: {name}\n", encoding="utf-8")
+        self.manifest = self.root / "release.yaml"
+        self.manifest.write_text(
+            yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "test-release",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": "binding",
+                            "path": "binding.yaml",
+                            "sha256": OPS.digest(self.binding),
+                        },
+                        *[
+                            {
+                                "name": name,
+                                "path": path.name,
+                                "sha256": OPS.digest(path),
+                            }
+                            for name, path in self.qa_binding_files.items()
+                        ],
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        OPS.command_release_create(Namespace(db=str(self.db), manifest=str(self.manifest)))
+        self.qa_plan_source = self.root / "qa-plan.yaml"
+        qa_layers = [
+            "requirements_and_contract",
+            "cli_and_database",
+            "offline_replay",
+            "formal_automation_runtime_smoke",
+            "failure_injection_and_alerting",
+            "accelerated_e2e",
+            "real_market_canary",
+        ]
+        self.qa_plan_source.write_text(
+            yaml.safe_dump(
+                {
+                    "operational_qa_test_plan_schema_version": 1,
+                    "qa_plan_id": "test-release-plan",
+                    "created_at": "2026-07-29T00:00:00+08:00",
+                    "owner": "Operational QA Agent",
+                    "status": "frozen",
+                    "independence": {
+                        "release_builder": "builder-agent",
+                        "qa_owner": "qa-agent",
+                        "same_actor": False,
+                        "verified": True,
+                    },
+                    "release": {
+                        "release_id": "test-release",
+                        "manifest": {
+                            "path": self.manifest.name,
+                            "sha256": OPS.digest(self.manifest),
+                        },
+                    },
+                    "scope": {
+                        "path": self.binding.name,
+                        "sha256": OPS.digest(self.binding),
+                    },
+                    "required_sessions": ["day", "night", "cross_midnight"],
+                    "bindings": {
+                        name: {"path": path.name, "sha256": OPS.digest(path)}
+                        for name, path in self.qa_binding_files.items()
+                    },
+                    "layers": {layer: "planned" for layer in qa_layers},
+                    "scenarios": [
+                        {
+                            "scenario_id": f"scenario-{layer}",
+                            "layer": layer,
+                            "required": True,
+                            "execution_environment": "formal-automation",
+                            "sessions": ["day", "night", "cross_midnight"],
+                            "preconditions": [],
+                            "stimulus": "test",
+                            "expected_result": "passed",
+                            "prohibited_effects": [
+                                "investment_decision",
+                                "risk",
+                                "broker",
+                                "live",
+                            ],
+                            "status": "planned",
+                        }
+                        for layer in qa_layers
+                    ],
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan_hash = OPS.digest(self.qa_plan_source)
+        plan_id = f"operational-qa-plan-{plan_hash[:20]}"
+        self.qa_plan_artifact = OPS.OPERATIONAL_QA_PLAN_ROOT / f"{plan_id}.json"
+        self.qa_plan_artifact.parent.mkdir(parents=True)
+        qa_plan = yaml.safe_load(self.qa_plan_source.read_text(encoding="utf-8"))
+        plan_artifact = {
+            "operational_qa_plan_artifact_schema_version": 1,
+            "qa_plan_artifact_id": plan_id,
+            "qa_plan_id": "test-release-plan",
+            "created_at": "2026-07-29T00:00:00+08:00",
+            "frozen_at": "2026-07-29T00:05:00+08:00",
+            "status": "frozen",
+            "release_id": "test-release",
+            "release_manifest": {
+                "path": self.manifest.name,
+                "sha256": OPS.digest(self.manifest),
+            },
+            "release_builder": "builder-agent",
+            "qa_owner": "qa-agent",
+            "required_sessions": ["day", "night", "cross_midnight"],
+            "bindings": {
+                name: {"path": path.name, "sha256": OPS.digest(path)}
+                for name, path in self.qa_binding_files.items()
+            },
+            "source_plan": {
+                "path": self.qa_plan_source.name,
+                "sha256": plan_hash,
+            },
+            "plan_snapshot": qa_plan,
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+            "paper_expansion_permitted": False,
+            "live_effect": "none",
+            "capital_effect": "none",
+        }
+        self.qa_plan_artifact.write_text(
+            json.dumps(plan_artifact, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
+        OPS.command_release_freeze(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                qa_plan=str(self.qa_plan_artifact),
+            )
         )
 
     def tearDown(self):
@@ -117,13 +272,195 @@ class OpsCliTests(unittest.TestCase):
             "new_risk_prerequisites": [],
         }
 
-    def open_cycle(self, trading_date="2026-07-30"):
+    def write_qa_decision(
+        self,
+        target="canary_entry",
+        *,
+        result="passed",
+        qa_owner="qa-agent",
+        release_id="test-release",
+    ):
+        canary_entry_decision = None
+        if target == "operational_ready" and result == "passed":
+            canary_entry_decision = self.write_qa_decision(
+                target="canary_entry",
+                result="passed",
+                qa_owner=qa_owner,
+                release_id=release_id,
+            )
+        plan = json.loads(self.qa_plan_artifact.read_text(encoding="utf-8"))
+        target_scenarios = [
+            item
+            for item in plan["plan_snapshot"]["scenarios"]
+            if target == "operational_ready"
+            or item["layer"] != "real_market_canary"
+        ]
+        evidence_root = self.root / "qa-evidence" / target
+        evidence_root.mkdir(parents=True, exist_ok=True)
+        source_results = []
+        normalized_results = []
+        all_evidence = []
+        for index, scenario in enumerate(target_scenarios):
+            evidence_path = evidence_root / f"{index:02d}.json"
+            document = {
+                "created_at": "2026-07-29T01:00:00+08:00",
+                "status": "passed" if result == "passed" else result,
+            }
+            evidence_type = "operational_qa_test_evidence"
+            if scenario["layer"] == "real_market_canary":
+                evidence_type = "automation_canary"
+                document.update(
+                    {
+                        "automation_canary_schema_version": 2,
+                        "release_id": release_id,
+                        "decision": "canary_passed",
+                        "operational_qa_decision": {
+                            "path": canary_entry_decision.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "sha256": OPS.digest(canary_entry_decision),
+                        },
+                    }
+                )
+            evidence_path.write_text(
+                json.dumps(document, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            reference = {
+                "type": evidence_type,
+                "path": evidence_path.relative_to(self.root).as_posix(),
+                "sha256": OPS.digest(evidence_path),
+            }
+            scenario_status = "passed" if result == "passed" else result
+            source_results.append(
+                {
+                    "scenario_id": scenario["scenario_id"],
+                    "status": scenario_status,
+                    "evidence": [reference],
+                }
+            )
+            normalized_results.append(
+                {
+                    "scenario_id": scenario["scenario_id"],
+                    "layer": scenario["layer"],
+                    "status": scenario_status,
+                    "evidence": [reference],
+                    "evidence_errors": [],
+                }
+            )
+            all_evidence.append(reference)
+        criteria = {
+            "all_required_scenarios_passed": result == "passed",
+            "formal_runtime_identity_verified": result == "passed",
+            "runtime_write_verified": result == "passed",
+            "retry_idempotency_verified": result == "passed",
+            "no_cycle_watchdog_verified": result == "passed",
+            "independent_alert_delivery_verified": result == "passed",
+            "day_night_cross_midnight_e2e_verified": result == "passed",
+            "regression_passed": result == "passed",
+            "audit_passed": result == "passed",
+            "real_market_canary_verified": (
+                result == "passed" and target == "operational_ready"
+            ),
+        }
+        plan_hash = OPS.digest(self.qa_plan_artifact)
+        result_source = self.root / f"qa-result-{target}-{result}.yaml"
+        result_document = {
+            "operational_qa_result_schema_version": 1,
+            "qa_result_id": f"qa-result-{target}-{result}",
+            "created_at": "2026-07-29T01:30:00+08:00",
+            "target": target,
+            "qa_owner": qa_owner,
+            "plan": {
+                "path": self.qa_plan_artifact.relative_to(self.root).as_posix(),
+                "sha256": plan_hash,
+            },
+            "release_id": release_id,
+            "scenario_results": source_results,
+            "exit_criteria": criteria,
+            "decision": {
+                "result": result,
+                "blocking_defects": [] if result == "passed" else ["test-defect"],
+                "can_enter_canary": result == "passed",
+                "can_be_operational_ready": (
+                    result == "passed" and target == "operational_ready"
+                ),
+            },
+            "authority": {
+                "capital_changed": False,
+                "risk_limits_changed": False,
+                "broker_authority_changed": False,
+                "paper_scope_expanded": False,
+                "live_authority_changed": False,
+            },
+        }
+        result_source.write_text(
+            yaml.safe_dump(result_document, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        source_hash = OPS.digest(result_source)
+        decision_id = (
+            "operational-qa-decision-"
+            + OPS.digest_bytes(
+                f"{plan_hash}|{source_hash}|{target}".encode("utf-8")
+            )[:20]
+        )
+        artifact_path = OPS.OPERATIONAL_QA_DECISION_ROOT / f"{decision_id}.json"
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact = {
+            "operational_qa_decision_artifact_schema_version": 1,
+            "qa_decision_id": decision_id,
+            "qa_result_id": result_document["qa_result_id"],
+            "created_at": result_document["created_at"],
+            "target": target,
+            "result": result,
+            "release_id": release_id,
+            "qa_owner": qa_owner,
+            "plan": {
+                "path": self.qa_plan_artifact.relative_to(self.root).as_posix(),
+                "sha256": plan_hash,
+                "qa_plan_id": plan["qa_plan_id"],
+            },
+            "scenario_results": normalized_results,
+            "exit_criteria": criteria,
+            "blocking_defects": result_document["decision"]["blocking_defects"],
+            "can_enter_canary": result == "passed",
+            "can_be_operational_ready": (
+                result == "passed" and target == "operational_ready"
+            ),
+            "evidence": [
+                {
+                    "type": "operational_qa_result",
+                    "path": result_source.relative_to(self.root).as_posix(),
+                    "sha256": source_hash,
+                },
+                *all_evidence,
+            ],
+            "source_result": {
+                "path": result_source.relative_to(self.root).as_posix(),
+                "sha256": source_hash,
+            },
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+            "paper_expansion_permitted": False,
+            "live_effect": "none",
+            "capital_effect": "none",
+        }
+        artifact_path.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
+        return artifact_path
+
+    def open_cycle(self, trading_date="2026-07-30", *, rehearsal=True):
         return OPS.command_cycle_open(
             Namespace(
                 db=str(self.db),
                 release_id="test-release",
                 trading_date=trading_date,
-                rehearsal=True,
+                rehearsal=rehearsal,
                 at=f"{trading_date}T08:00:00+08:00",
             )
         )
@@ -223,16 +560,196 @@ class OpsCliTests(unittest.TestCase):
             json.dumps({"status": "verified"}),
             encoding="utf-8",
         )
+        qa_decision = self.write_qa_decision()
         result = OPS.command_release_activate_canary(
             Namespace(
                 db=str(self.db),
                 release_id="test-release",
                 preflight=str(preflight),
                 configuration_evidence=[str(configuration)],
+                qa_decision=str(qa_decision),
             )
         )
         self.assertEqual(result["state"], "canary")
         self.assertEqual(result["live_effect"], "none")
+
+    def test_canary_activation_rejects_failed_unknown_tampered_and_cross_release_qa(self):
+        preflight = self.root / "operational-preflight.json"
+        preflight.write_text(
+            json.dumps(
+                {
+                    "operational_preflight_result_schema_version": 1,
+                    "target": "offline_release",
+                    "decision": "offline_release_ready",
+                    "offline_verified": True,
+                    "manifest": {"release_id": "test-release"},
+                    "release_decision": {
+                        "path": "workspace/decisions/test.md",
+                        "sha256": "a" * 64,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        configuration = self.root / "configuration.json"
+        configuration.write_text(json.dumps({"status": "verified"}), encoding="utf-8")
+        for decision in (
+            self.write_qa_decision(result="failed"),
+            self.write_qa_decision(result="unknown"),
+            self.write_qa_decision(release_id="other-release"),
+        ):
+            with self.assertRaises(OPS.CliError):
+                OPS.command_release_activate_canary(
+                    Namespace(
+                        db=str(self.db),
+                        release_id="test-release",
+                        preflight=str(preflight),
+                        configuration_evidence=[str(configuration)],
+                        qa_decision=str(decision),
+                    )
+                )
+        passed = self.write_qa_decision()
+        evidence_path = next((self.root / "qa-evidence" / "canary_entry").glob("*.json"))
+        evidence_path.write_text('{"created_at":"2026-07-29T01:00:00+08:00","status":"tampered"}', encoding="utf-8")
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_release_activate_canary(
+                Namespace(
+                    db=str(self.db),
+                    release_id="test-release",
+                    preflight=str(preflight),
+                    configuration_evidence=[str(configuration)],
+                    qa_decision=str(passed),
+                )
+            )
+        self.assertIn(
+            raised.exception.error_code,
+            {"operational_qa_reference_drift", "operational_qa_decision_rejected"},
+        )
+
+    def test_frozen_release_rejects_qa_plan_backfill(self):
+        source = yaml.safe_load(self.qa_plan_source.read_text(encoding="utf-8"))
+        source["qa_plan_id"] = "replacement-plan"
+        replacement_source = self.root / "replacement-plan.yaml"
+        replacement_source.write_text(
+            yaml.safe_dump(source, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        source_hash = OPS.digest(replacement_source)
+        replacement = json.loads(self.qa_plan_artifact.read_text(encoding="utf-8"))
+        replacement_id = f"operational-qa-plan-{source_hash[:20]}"
+        replacement["qa_plan_artifact_id"] = replacement_id
+        replacement["qa_plan_id"] = "replacement-plan"
+        replacement["source_plan"] = {
+            "path": replacement_source.name,
+            "sha256": source_hash,
+        }
+        replacement["plan_snapshot"] = source
+        replacement_path = (
+            OPS.OPERATIONAL_QA_PLAN_ROOT / f"{replacement_id}.json"
+        )
+        replacement_path.write_text(
+            json.dumps(replacement, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_release_freeze(
+                Namespace(
+                    db=str(self.db),
+                    release_id="test-release",
+                    qa_plan=str(replacement_path),
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "operational_qa_plan_backfill_rejected",
+        )
+
+    def test_three_canary_cycles_do_not_auto_promote_and_require_operational_ready_qa(self):
+        preflight = self.root / "operational-preflight.json"
+        preflight.write_text(
+            json.dumps(
+                {
+                    "operational_preflight_result_schema_version": 1,
+                    "target": "offline_release",
+                    "decision": "offline_release_ready",
+                    "offline_verified": True,
+                    "manifest": {"release_id": "test-release"},
+                    "release_decision": {
+                        "path": "workspace/decisions/test.md",
+                        "sha256": "a" * 64,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        configuration = self.root / "configuration.json"
+        configuration.write_text(json.dumps({"status": "verified"}), encoding="utf-8")
+        OPS.command_release_activate_canary(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                preflight=str(preflight),
+                configuration_evidence=[str(configuration)],
+                qa_decision=str(self.write_qa_decision()),
+            )
+        )
+        last_finalize = None
+        for trading_date in ("2026-07-27", "2026-07-28", "2026-07-29"):
+            cycle_id = self.open_cycle(
+                trading_date,
+                rehearsal=False,
+            )["cycle_id"]
+            self.claim_and_terminal(
+                cycle_id, "day", f"{trading_date}T08:15:00+08:00"
+            )
+            self.claim_and_terminal(
+                cycle_id, "night", f"{trading_date}T15:00:00+08:00"
+            )
+            next_day = (
+                datetime.fromisoformat(f"{trading_date}T05:00:00+08:00")
+                + timedelta(days=1)
+            ).date().isoformat()
+            self.claim_and_terminal(
+                cycle_id, "cross", f"{next_day}T05:00:00+08:00"
+            )
+            OPS.command_cycle_readiness(
+                Namespace(
+                    db=str(self.db),
+                    cycle_id=cycle_id,
+                    contract=str(self.contract),
+                    required=["day", "night", "cross"],
+                )
+            )
+            for state in ("transaction_safe", "governance_pending", "completed"):
+                last_finalize = OPS.command_cycle_finalize(
+                    Namespace(
+                        db=str(self.db),
+                        cycle_id=cycle_id,
+                        state=state,
+                        reason=None,
+                        at=f"{next_day}T05:10:00+08:00",
+                    )
+                )
+        self.assertIsNotNone(last_finalize)
+        self.assertFalse(last_finalize["release_promoted"])
+        self.assertTrue(last_finalize["operational_ready_candidate"])
+        with closing(sqlite3.connect(self.db)) as connection:
+            state = connection.execute(
+                "SELECT state FROM releases WHERE release_id='test-release'"
+            ).fetchone()[0]
+        self.assertEqual(state, "canary")
+        promoted = OPS.command_release_promote_operational_ready(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                qa_decision=str(
+                    self.write_qa_decision(target="operational_ready")
+                ),
+            )
+        )
+        self.assertEqual(promoted["state"], "operational_ready")
+        self.assertEqual(len(promoted["qualifying_trading_dates"]), 3)
 
     def test_lease_expiry_is_persisted_and_retry_requires_expired_attempt(self):
         cycle_id = self.open_cycle()["cycle_id"]

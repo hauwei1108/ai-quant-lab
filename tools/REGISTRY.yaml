@@ -625,7 +625,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_and_hash_bound_ai_cost_remediation_mutable_source_versioning_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_and_hash_bound_ai_cost_remediation_mutable_source_versioning_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -650,10 +650,12 @@ tools:
       - automation-control-plane-confirm
       - automation-readiness
       - automation-canary
+      - operational-qa-plan
+      - operational-qa
       - operational-preflight
       - operational-preflight-supersede
     decision_reporting:
-      tool_version: 1.21.1
+      tool_version: 1.22.0
       valid_supersedes_resolution: one_or_more_path_sha256_completed_scan_and_zero_unresolved_required
       superseded_history_excluded_from_active_records: true
       superseded_history_preserved_in_output: true
@@ -728,7 +730,7 @@ tools:
       strategy_state_snapshot: immutable
       live_activation: false
       focused_tests: 11_passed_2026-07-28
-      report_tool_tests: 71_passed_2026-07-30
+      report_tool_tests: 77_passed_2026-07-31
     risk_stress_reporting:
       verifies_all_evidence_hashes: true
       changes_lifecycle: false
@@ -758,6 +760,7 @@ tools:
       env_file_prohibition: enforced
       legacy_gap_disclosure: enforced
       automation_contract_run_ledger_and_readiness_integrity: enforced
+      operational_qa_plan_and_decision_integrity: enforced
       tests: 11_passed_2026-07-25
     automation_validation:
       contract: workspace/automation/contracts/tmf-experimental-paper-1.7.0.yaml
@@ -785,9 +788,12 @@ tools:
       readiness_semantic_success_and_transaction_state: required
       transaction_safety_terminal_before_async_governance: required
       canary_complete_cycles_required: 3
+      canary_entry_qa_decision: required_same_release_passed
+      cross_release_or_self_validation: rejected
+      automatic_operational_ready_promotion: forbidden
       live_effect: none
-      tests: 18_passed_2026-07-30
-      current_release_report_module: 65_passed_2026-07-30
+      tests: 20_passed_2026-07-31
+      current_release_report_module: 77_passed_2026-07-31
       exact_active_contract_e2e:
         module: tools.report.tests.test_operational_cycle_e2e
         schedules_covered: all_13_day_and_night_schedules
@@ -807,6 +813,7 @@ tools:
       offline_release_ready_runtime_effect: none
       paper_runtime_handler_status: verified_active_required
       paper_runtime_complete_cycles_minimum: 3
+      paper_runtime_operational_ready_qa_decision: required_same_release_same_frozen_plan_passed
       evidence_levels_separated:
         - offline_verified
         - configuration_verified
@@ -817,12 +824,24 @@ tools:
       supersession_chain: unique_hash_bound_zero_authority
       supersession_failure_behavior: fail_closed
       live_effect: none
-      focused_tests: 6_passed_2026-07-30
-      complete_tool_suite: 312_passed_2026-07-30
+      focused_tests: 7_passed_2026-07-31
+      complete_tool_suite: 333_passed_2026-07-31
+    operational_qa:
+      plan_command: operational-qa-plan
+      decision_command: operational-qa
+      frozen_plan_before_execution: required
+      independent_actor: required
+      required_sessions: [day, night, cross_midnight]
+      canary_entry_decision: passed_required
+      operational_ready_decision: passed_required_after_real_canary
+      evidence_backfill: rejected
+      evidence_hash_drift: rejected
+      authority_expansion: forbidden
+      live_effect: none
   ops:
     contract: tools/ops/CLI.md
-    status: implemented_pending_frozen_release_preflight
-    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_event_export_and_rebuild
+    status: implemented_qa_gate_active_new_release_required
+    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_event_export_rebuild_and_immutable_operational_qa_plan_decision_gate
     launcher: ops.cmd
     database:
       path: workspace/runtime/ai-quant-lab.sqlite3
@@ -835,7 +854,7 @@ tools:
     commands:
       - health
       - db init|status|migrate|verify
-      - release create|diff|freeze|verify|activate-canary|retire
+      - release create|diff|freeze|verify|activate-canary|promote-operational-ready|retire
       - cycle open|status|readiness|finalize
       - schedule claim|heartbeat|terminal|watchdog
       - dependency observe|status
@@ -849,14 +868,24 @@ tools:
       risk: false
       broker: false
       live: false
-    tests: 9_passed_2026-07-30
+    operational_qa_gate:
+      migration: tools/ops/migrations/002_operational_qa_gate.sql
+      freeze_requires_pre_execution_plan: true
+      canary_requires_same_release_passed_decision: true
+      readiness_revalidates_decision: true
+      operational_ready_requires_second_passed_decision: true
+      existing_rc4_backfill: forbidden
+      new_release_required: true
+    tests: 15_passed_2026-07-31
 automations:
   tmf_experimental_paper_operational_validation:
     contract: workspace/automation/contracts/tmf-experimental-paper-1.7.0.yaml
     contract_sha256: 211c1a53013b1649b450143f32ed2c8c794d4e1b910bace5227196c20d0e351b
     run_ledger: workspace/automation/run-ledger/
     readiness: workspace/automation/readiness/
-    operational_status: paper_canary_active_tmf-paper-rc-20260730-4
+    operational_status: qa_gate_blocked_new_release_required
+    prior_release: tmf-paper-rc-20260730-4
+    prior_release_qa_status: missing_pre_execution_plan_not_backfillable
     paper_new_risk_freeze:
       status: released
       approved_at: 2026-07-30T21:19:29+08:00
@@ -877,7 +906,8 @@ automations:
       release_id: tmf-paper-rc-20260730-4
     paper_runtime_preflight:
       decision: runtime_canary_pending
-      reason: waiting_for_three_future_complete_day_night_cross_midnight_cycles
+      historical_result_status: no_longer_qualifying_under_operational_qa_gate
+      reason: prior_release_missing_pre_execution_qa_plan_and_not_backfillable
       artifact: workspace/release-preflight/results/operational-preflight-52b01d8183b0fcdf57fe.json
       sha256: 5b024b2cc600dfa10fa2d9712a9d7af3ddbf9e651ffb7493deca83325902356c
       release_id: tmf-paper-rc-20260730-4

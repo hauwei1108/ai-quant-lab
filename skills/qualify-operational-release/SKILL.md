@@ -10,6 +10,8 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
 - 先讀取`agents/operational-qa/AGENT.md`、`rules/architecture-and-operational-release-gates.md`、
   `rules/operational-release-freeze.md`、`rules/runtime-cycle-integrity.md`及活動Automation Contract。
 - 以`workspace/templates/operational-qa-test-plan.yaml`建立版本化測試計畫；執行前先固定範圍、預期結果與必要Evidence。
+- 先執行`report operational-qa-plan --plan <plan.yaml>`取得Frozen Plan Artifact，再交由
+  `ops release freeze --qa-plan <artifact>`綁定；不得直接以原始YAML代替。
 - QA Agent不得驗收自己撰寫、修改或放行的Release內容；獨立性無法證明時輸出`unknown`並停止。
 - 只透過`ops`、`report`與正式Automation控制面取得證據；禁止直接SQL、第三方API、Risk、Broker與Live。
 - 分開判斷`offline_verified`、`configuration_verified`、`runtime_smoke_verified`、
@@ -50,8 +52,12 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
    - Retry只有一次且不建立競爭交易流程。
 5. 執行涵蓋日盤、夜盤、跨午夜的加速E2E；測試時鐘Evidence不得冒充真實市場週期。
 6. 前五步全部通過後，才允許未來真實Canary開始累積。
-7. 對修復執行完整回歸，不得只重測原失敗情境。
-8. 執行`report audit`與Decision Impact固定點重掃。
+7. 以`report operational-qa --result <result.yaml>`產生`canary_entry` Decision；只有`passed`
+   才可交給`ops release activate-canary --qa-decision <artifact>`。
+8. 對修復執行完整回歸，不得只重測原失敗情境。
+9. 真實Canary達門檻後，以`automation-canary`作為`real_market_canary` Evidence，另產生
+   `operational_ready` Decision，再由`ops release promote-operational-ready`升級；不得自動升級。
+10. 執行`report audit`與Decision Impact固定點重掃。
 
 ## 放行判定
 

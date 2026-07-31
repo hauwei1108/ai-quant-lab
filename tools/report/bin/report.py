@@ -23,7 +23,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.21.1"
+TOOL_VERSION = "1.22.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -68,8 +68,11 @@ OPERATIONAL_PREFLIGHT_ROOT = ROOT / "workspace" / "release-preflight" / "results
 OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
     ROOT / "workspace" / "release-preflight" / "supersessions"
 )
+OPERATIONAL_QA_PLAN_ROOT = ROOT / "workspace" / "qa" / "test-plans"
+OPERATIONAL_QA_DECISION_ROOT = ROOT / "workspace" / "qa" / "decisions"
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 STRATEGY_IDENTITY_ENFORCED_AT = "2026-07-29T15:10:29+08:00"
+OPERATIONAL_QA_GATE_ENFORCED_AT = "2026-07-31T09:24:16+08:00"
 REQUIRED_OFFLINE_SCENARIOS = {
     "day_cash",
     "day_trade_round_trip",
@@ -111,6 +114,33 @@ AUTOMATION_GOVERNANCE_STATES = {
     "async_completed",
     "async_failed",
 }
+OPERATIONAL_QA_REQUIRED_SESSIONS = {"day", "night", "cross_midnight"}
+OPERATIONAL_QA_LAYERS = {
+    "requirements_and_contract",
+    "cli_and_database",
+    "offline_replay",
+    "formal_automation_runtime_smoke",
+    "failure_injection_and_alerting",
+    "accelerated_e2e",
+    "real_market_canary",
+}
+OPERATIONAL_QA_PRE_CANARY_LAYERS = (
+    OPERATIONAL_QA_LAYERS - {"real_market_canary"}
+)
+OPERATIONAL_QA_BINDINGS = {
+    "contract",
+    "automation_definition",
+    "context",
+    "model_policy",
+    "cost_policy",
+}
+OPERATIONAL_QA_AUTHORITY_FIELDS = (
+    "capital_changed",
+    "risk_limits_changed",
+    "broker_authority_changed",
+    "paper_scope_expanded",
+    "live_authority_changed",
+)
 
 
 class CliError(Exception):
@@ -1159,6 +1189,32 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     runtime = manifest.get("runtime") if isinstance(manifest.get("runtime"), dict) else {}
     handler_status = runtime.get("handler_status")
     required_cycles = runtime.get("required_complete_cycles")
+    operational_ready_qa_valid = False
+    operational_ready_qa_evidence: list[dict[str, Any]] = []
+    operational_ready_plan_sha: str | None = None
+    if args.target == "paper_runtime":
+        try:
+            qa_path, _, qa_hash = operational_qa_reference(
+                runtime.get("operational_qa_decision"),
+                "Operational Ready QA Decision",
+            )
+            qa_decision, _, _ = validate_operational_qa_decision_artifact(
+                qa_path,
+                expected_release_id=manifest["release_id"],
+                expected_target="operational_ready",
+                require_passed=True,
+            )
+            operational_ready_plan_sha = qa_decision["plan"]["sha256"]
+            operational_ready_qa_evidence.append(
+                {
+                    "type": "operational_qa_operational_ready_decision",
+                    "path": relative_repository_path(qa_path),
+                    "sha256": qa_hash,
+                }
+            )
+            operational_ready_qa_valid = True
+        except (CliError, OSError, TypeError, ValueError):
+            operational_ready_qa_valid = False
     readiness_items = runtime.get("readiness_evidence")
     readiness_evidence: list[dict] = []
     readiness_cycles: set[str] = set()
@@ -1171,11 +1227,47 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
                     f"Runtime Readiness {index + 1}",
                 )
                 readiness = load_json(path, "Runtime Readiness")
+                readiness_qa = (
+                    readiness.get("operational_qa_decision")
+                    if isinstance(readiness.get("operational_qa_decision"), dict)
+                    else {}
+                )
+                readiness_qa_path, _, readiness_qa_hash = operational_qa_reference(
+                    readiness_qa,
+                    "Runtime Readiness QA Decision",
+                )
+                readiness_qa_decision, _, _ = (
+                    validate_operational_qa_decision_artifact(
+                        readiness_qa_path,
+                        expected_release_id=manifest["release_id"],
+                        expected_target="canary_entry",
+                        require_passed=True,
+                    )
+                )
+                internal_evidence = readiness.get("evidence")
+                internal_evidence_valid = (
+                    isinstance(internal_evidence, list) and bool(internal_evidence)
+                )
+                if internal_evidence_valid:
+                    for reference in internal_evidence:
+                        try:
+                            operational_qa_reference(
+                                reference,
+                                "Runtime Readiness內部Evidence",
+                            )
+                        except CliError:
+                            internal_evidence_valid = False
+                            break
                 if (
-                    readiness.get("automation_readiness_schema_version") != 1
+                    readiness.get("automation_readiness_schema_version") != 3
                     or readiness.get("decision") != "operational_ready"
                     or not isinstance(readiness.get("cycle"), str)
                     or readiness.get("cycle") in readiness_cycles
+                    or readiness.get("release_id") != manifest["release_id"]
+                    or readiness_qa.get("sha256") != readiness_qa_hash
+                    or readiness_qa_decision["plan"]["sha256"]
+                    != operational_ready_plan_sha
+                    or not internal_evidence_valid
                 ):
                     readiness_valid = False
                     continue
@@ -1196,6 +1288,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         and isinstance(required_cycles, int)
         and not isinstance(required_cycles, bool)
         and required_cycles >= 3
+        and operational_ready_qa_valid
         and readiness_valid
         and len(readiness_cycles) >= required_cycles
     )
@@ -1235,6 +1328,11 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             },
             "required_for_target": "paper_runtime",
         },
+        {
+            "rule": "operational_ready_qa_decision",
+            "passed": operational_ready_qa_valid,
+            "required_for_target": "paper_runtime",
+        },
     ]
     artifact = {
         "operational_preflight_result_schema_version": 1,
@@ -1255,7 +1353,11 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             "sha256": decision_hash,
         },
         "checks": checks,
-        "evidence": scenario_evidence + readiness_evidence,
+        "evidence": (
+            scenario_evidence
+            + readiness_evidence
+            + operational_ready_qa_evidence
+        ),
         "offline_verified": offline_complete,
         "configuration_verified": False,
         "runtime_verified": runtime_complete,
@@ -1288,6 +1390,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             {"type": "operational_preflight_manifest", "path": str(manifest_path), "sha256": manifest_hash},
             {"type": "architecture_scope", "path": str(scope_path), "sha256": scope_hash},
             {"type": "release_decision", "path": str(decision_path), "sha256": decision_hash},
+            *operational_ready_qa_evidence,
         ],
     ), exit_code
 
@@ -2058,6 +2161,23 @@ def command_automation_gate(args: argparse.Namespace) -> tuple[dict, int]:
 
 def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
     contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    qa_decision, qa_decision_path, qa_decision_hash = (
+        validate_operational_qa_decision_artifact(
+            args.qa_decision,
+            expected_target="canary_entry",
+            require_passed=True,
+        )
+    )
+    qa_plan, _, _ = validate_operational_qa_plan_artifact(
+        qa_decision["plan"]["path"],
+        expected_release_id=qa_decision["release_id"],
+    )
+    if qa_plan.get("bindings", {}).get("contract", {}).get("sha256") != contract_hash:
+        raise CliError(
+            5,
+            "operational_qa_contract_mismatch",
+            "Automation Contract與QA Plan Binding不一致",
+        )
     cycle = parse_cycle(args.cycle)
     required_ids = list(dict.fromkeys(args.required or []))
     if not required_ids:
@@ -2065,7 +2185,14 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
     if any(schedule_id not in schedules for schedule_id in required_ids):
         raise CliError(2, "automation_schedule_unknown", "required 含有契約外的排程 ID")
     checks = []
-    evidence = [{"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}]
+    evidence = [
+        {"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash},
+        {
+            "type": "operational_qa_canary_entry_decision",
+            "path": str(qa_decision_path),
+            "sha256": qa_decision_hash,
+        },
+    ]
     for schedule_id in required_ids:
         definition = schedules[schedule_id]
         records = automation_records(cycle, schedule_id)
@@ -2140,16 +2267,20 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
     ).hexdigest()[:20]
     target = AUTOMATION_READINESS_ROOT / cycle / f"automation-readiness-{identity}.json"
     artifact = {
-        "automation_readiness_schema_version": (
-            2
-            if contract.get("automation_validation_contract_schema_version") == 2
-            else 1
-        ),
+        "automation_readiness_schema_version": 3,
         "readiness_id": f"automation-readiness-{identity}",
         "created_at": current_report_time().isoformat(),
         "cycle": cycle,
         "label": args.label,
         "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "release_id": qa_decision["release_id"],
+        "operational_qa_decision": {
+            "path": relative_repository_path(qa_decision_path),
+            "sha256": qa_decision_hash,
+            "qa_decision_id": qa_decision["qa_decision_id"],
+            "target": "canary_entry",
+            "result": "passed",
+        },
         "required_schedules": required_ids,
         "decision": "operational_ready" if passed else "operational_not_ready",
         "new_risk_permitted": False,
@@ -2168,6 +2299,23 @@ def command_automation_readiness(args: argparse.Namespace) -> tuple[dict, int]:
 
 def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
     contract_path, contract, contract_hash, schedules = load_automation_contract(args.contract)
+    qa_decision, qa_decision_path, qa_decision_hash = (
+        validate_operational_qa_decision_artifact(
+            args.qa_decision,
+            expected_target="canary_entry",
+            require_passed=True,
+        )
+    )
+    qa_plan, _, _ = validate_operational_qa_plan_artifact(
+        qa_decision["plan"]["path"],
+        expected_release_id=qa_decision["release_id"],
+    )
+    if qa_plan.get("bindings", {}).get("contract", {}).get("sha256") != contract_hash:
+        raise CliError(
+            5,
+            "operational_qa_contract_mismatch",
+            "Automation Contract與QA Plan Binding不一致",
+        )
     required_ids = list(dict.fromkeys(args.required or []))
     if not required_ids or any(schedule_id not in schedules for schedule_id in required_ids):
         raise CliError(2, "automation_canary_required_invalid", "Canary 必須指定契約內至少一個 required 排程 ID")
@@ -2179,12 +2327,19 @@ def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
     ):
         try:
             readiness = load_json(path, "Automation Readiness")
+            readiness_qa = (
+                readiness.get("operational_qa_decision")
+                if isinstance(readiness.get("operational_qa_decision"), dict)
+                else {}
+            )
             if (
-                readiness.get("automation_readiness_schema_version") not in (1, 2)
+                readiness.get("automation_readiness_schema_version") != 3
                 or readiness.get("label") != args.label
                 or (readiness.get("contract") or {}).get("sha256") != contract_hash
                 or readiness.get("required_schedules") != required_ids
                 or not isinstance(readiness.get("cycle"), str)
+                or readiness.get("release_id") != qa_decision["release_id"]
+                or readiness_qa.get("sha256") != qa_decision_hash
             ):
                 continue
             evidence = readiness.get("evidence")
@@ -2217,21 +2372,34 @@ def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
         raise CliError(4, "automation_contract_invalid", "Canary 最低完整週期設定無效")
     passed = len(trailing_ready_cycles) >= minimum
     evidence = [
-        {"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash}
+        {"type": "automation_validation_contract", "path": str(contract_path), "sha256": contract_hash},
+        {
+            "type": "operational_qa_canary_entry_decision",
+            "path": str(qa_decision_path),
+            "sha256": qa_decision_hash,
+        },
     ] + [
         {"type": "automation_readiness", "path": str(records[cycle][1]), "sha256": records[cycle][2]}
         for cycle in ordered_cycles
     ]
     identity = hashlib.sha256(
-        json.dumps({"contract": contract_hash, "label": args.label, "required": required_ids, "cycles": [(cycle, records[cycle][2]) for cycle in ordered_cycles]}, ensure_ascii=False, sort_keys=True).encode()
+        json.dumps({"contract": contract_hash, "qa_decision": qa_decision_hash, "label": args.label, "required": required_ids, "cycles": [(cycle, records[cycle][2]) for cycle in ordered_cycles]}, ensure_ascii=False, sort_keys=True).encode()
     ).hexdigest()[:20]
     target = AUTOMATION_CANARY_ROOT / args.label / f"automation-canary-{identity}.json"
     artifact = {
-        "automation_canary_schema_version": 1,
+        "automation_canary_schema_version": 2,
         "canary_id": f"automation-canary-{identity}",
         "created_at": current_report_time().isoformat(),
         "label": args.label,
         "contract": {"path": relative_repository_path(contract_path), "sha256": contract_hash, "contract_id": contract["contract_id"], "version": str(contract.get("version"))},
+        "release_id": qa_decision["release_id"],
+        "operational_qa_decision": {
+            "path": relative_repository_path(qa_decision_path),
+            "sha256": qa_decision_hash,
+            "qa_decision_id": qa_decision["qa_decision_id"],
+            "target": "canary_entry",
+            "result": "passed",
+        },
         "required_schedules": required_ids,
         "minimum_complete_market_cycles": minimum,
         "trailing_operational_ready_cycles": trailing_ready_cycles,
@@ -2274,6 +2442,757 @@ def load_yaml(path: Path, label: str) -> dict:
     if not isinstance(value, dict):
         raise CliError(4, "artifact_invalid", f"{label}必須是物件")
     return value
+
+
+def load_document(path: Path, label: str) -> dict:
+    if path.suffix.lower() == ".json":
+        return load_json(path, label)
+    return load_yaml(path, label)
+
+
+def operational_qa_reference(
+    reference: Any,
+    label: str,
+) -> tuple[Path, dict, str]:
+    if not isinstance(reference, dict):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
+    path_value = reference.get("path")
+    expected_hash = reference.get("sha256")
+    if (
+        not isinstance(path_value, str)
+        or not path_value.strip()
+        or not isinstance(expected_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+    ):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
+    path = repository_path(path_value, label)
+    actual_hash = digest(path)
+    if actual_hash != expected_hash:
+        raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
+    return path, load_document(path, label), actual_hash
+
+
+def operational_qa_actor(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CliError(4, "operational_qa_actor_invalid", f"{label}不可為空")
+    return value.strip()
+
+
+def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
+    if (
+        plan.get("operational_qa_test_plan_schema_version") != 1
+        or plan.get("status") != "frozen"
+        or not isinstance(plan.get("qa_plan_id"), str)
+        or not plan["qa_plan_id"].strip()
+        or plan.get("owner") != "Operational QA Agent"
+    ):
+        raise CliError(4, "operational_qa_plan_invalid", "QA Plan版本、身分或狀態無效")
+    created_at = parse_aware_timestamp(str(plan.get("created_at", "")), "QA Plan建立時間")
+    independence = (
+        plan.get("independence")
+        if isinstance(plan.get("independence"), dict)
+        else {}
+    )
+    release_builder = operational_qa_actor(
+        independence.get("release_builder"), "Release建置者"
+    )
+    qa_owner = operational_qa_actor(independence.get("qa_owner"), "QA Owner")
+    if (
+        release_builder.casefold() == qa_owner.casefold()
+        or independence.get("same_actor") is not False
+        or independence.get("verified") is not True
+    ):
+        raise CliError(
+            5,
+            "operational_qa_independence_failed",
+            "Release建置者與QA Owner必須是已驗證的不同Actor",
+        )
+    release = plan.get("release") if isinstance(plan.get("release"), dict) else {}
+    release_id = release.get("release_id")
+    if not isinstance(release_id, str) or not release_id.strip():
+        raise CliError(4, "operational_qa_release_invalid", "QA Plan缺少Release ID")
+    manifest_path, manifest, manifest_hash = operational_qa_reference(
+        release.get("manifest"), "QA Plan Release Manifest"
+    )
+    if (
+        manifest.get("operational_release_manifest_schema_version") != 1
+        or manifest.get("release_id") != release_id
+        or not isinstance(manifest.get("bindings"), list)
+    ):
+        raise CliError(
+            4,
+            "operational_qa_release_mismatch",
+            "QA Plan與Release Manifest身分不一致",
+        )
+    _, _, scope_hash = operational_qa_reference(plan.get("scope"), "QA Plan Scope")
+    required_sessions = plan.get("required_sessions")
+    if (
+        not isinstance(required_sessions, list)
+        or len(required_sessions) != len(set(required_sessions))
+        or set(required_sessions) != OPERATIONAL_QA_REQUIRED_SESSIONS
+    ):
+        raise CliError(
+            4,
+            "operational_qa_session_coverage_invalid",
+            "QA Plan必須精確涵蓋日盤、夜盤與跨午夜",
+        )
+    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    if set(bindings) != OPERATIONAL_QA_BINDINGS:
+        raise CliError(
+            4,
+            "operational_qa_bindings_invalid",
+            "QA Plan Binding不完整或含未批准項目",
+        )
+    manifest_bindings = {
+        (item.get("path"), item.get("sha256"))
+        for item in manifest["bindings"]
+        if isinstance(item, dict)
+    }
+    binding_references: dict[str, dict[str, str]] = {}
+    for name in sorted(OPERATIONAL_QA_BINDINGS):
+        path, _, reference_hash = operational_qa_reference(
+            bindings[name], f"QA Plan Binding {name}"
+        )
+        relative_path = relative_repository_path(path)
+        if (relative_path, reference_hash) not in manifest_bindings:
+            raise CliError(
+                4,
+                "operational_qa_cross_release_binding",
+                f"QA Plan Binding {name}不屬於同一Release",
+            )
+        binding_references[name] = {
+            "path": relative_path,
+            "sha256": reference_hash,
+        }
+    layers = plan.get("layers") if isinstance(plan.get("layers"), dict) else {}
+    if set(layers) != OPERATIONAL_QA_LAYERS or any(
+        layers[layer] != "planned" for layer in OPERATIONAL_QA_LAYERS
+    ):
+        raise CliError(
+            4,
+            "operational_qa_layers_invalid",
+            "QA Plan必須在執行前規劃全部測試層級",
+        )
+    scenarios = plan.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        raise CliError(4, "operational_qa_scenarios_missing", "QA Plan缺少測試情境")
+    scenario_ids: set[str] = set()
+    layer_coverage: set[str] = set()
+    accelerated_sessions: set[str] = set()
+    for item in scenarios:
+        if not isinstance(item, dict):
+            raise CliError(4, "operational_qa_scenario_invalid", "QA情境格式無效")
+        scenario_id = item.get("scenario_id")
+        layer = item.get("layer")
+        sessions = item.get("sessions")
+        prohibited = item.get("prohibited_effects")
+        if (
+            not isinstance(scenario_id, str)
+            or not scenario_id.strip()
+            or scenario_id in scenario_ids
+            or layer not in OPERATIONAL_QA_LAYERS
+            or item.get("required") is not True
+            or item.get("status") != "planned"
+            or not isinstance(item.get("execution_environment"), str)
+            or not item["execution_environment"].strip()
+            or not isinstance(item.get("expected_result"), str)
+            or not item["expected_result"].strip()
+            or not isinstance(sessions, list)
+            or not sessions
+            or not set(sessions).issubset(OPERATIONAL_QA_REQUIRED_SESSIONS)
+            or not isinstance(prohibited, list)
+            or not {"investment_decision", "risk", "broker", "live"}.issubset(
+                set(prohibited)
+            )
+        ):
+            raise CliError(
+                4,
+                "operational_qa_scenario_invalid",
+                "QA情境身分、層級、Session或零權限聲明無效",
+            )
+        scenario_ids.add(scenario_id)
+        layer_coverage.add(layer)
+        if layer == "accelerated_e2e":
+            accelerated_sessions.update(sessions)
+    if layer_coverage != OPERATIONAL_QA_LAYERS:
+        raise CliError(
+            4,
+            "operational_qa_layer_coverage_missing",
+            "每個QA測試層級至少需要一個事前情境",
+        )
+    if accelerated_sessions != OPERATIONAL_QA_REQUIRED_SESSIONS:
+        raise CliError(
+            4,
+            "operational_qa_e2e_session_missing",
+            "加速E2E必須涵蓋日盤、夜盤與跨午夜",
+        )
+    authority = (
+        plan.get("authority") if isinstance(plan.get("authority"), dict) else {}
+    )
+    if any(authority.get(field) is not False for field in OPERATIONAL_QA_AUTHORITY_FIELDS):
+        raise CliError(
+            5,
+            "operational_qa_authority_expansion",
+            "QA Plan不得改變資金、Risk、Broker、Paper或Live權限",
+        )
+    return {
+        "created_at": created_at,
+        "release_id": release_id,
+        "manifest": {
+            "path": relative_repository_path(manifest_path),
+            "sha256": manifest_hash,
+        },
+        "scope_sha256": scope_hash,
+        "release_builder": release_builder,
+        "qa_owner": qa_owner,
+        "bindings": binding_references,
+        "scenario_ids": scenario_ids,
+    }
+
+
+def validate_operational_qa_plan_artifact(
+    value: str | Path,
+    *,
+    expected_release_id: str | None = None,
+) -> tuple[dict, Path, str]:
+    path = repository_path(str(value), "Operational QA Plan Artifact")
+    if OPERATIONAL_QA_PLAN_ROOT.resolve() not in path.resolve().parents:
+        raise CliError(
+            4,
+            "operational_qa_plan_location_invalid",
+            "QA Plan Artifact位置無效",
+        )
+    artifact = load_json(path, "Operational QA Plan Artifact")
+    source_path, source_plan, source_hash = operational_qa_reference(
+        artifact.get("source_plan"), "Operational QA Plan來源"
+    )
+    normalized = validate_operational_qa_plan_source(source_plan)
+    frozen_at = parse_aware_timestamp(
+        str(artifact.get("frozen_at", "")), "QA Plan凍結時間"
+    )
+    expected_id = f"operational-qa-plan-{source_hash[:20]}"
+    valid = (
+        artifact.get("operational_qa_plan_artifact_schema_version") == 1
+        and artifact.get("qa_plan_artifact_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_plan_id") == source_plan.get("qa_plan_id")
+        and artifact.get("status") == "frozen"
+        and artifact.get("release_id") == normalized["release_id"]
+        and artifact.get("release_manifest") == normalized["manifest"]
+        and artifact.get("release_builder") == normalized["release_builder"]
+        and artifact.get("qa_owner") == normalized["qa_owner"]
+        and artifact.get("required_sessions") == source_plan.get("required_sessions")
+        and artifact.get("bindings") == normalized["bindings"]
+        and artifact.get("plan_snapshot") == source_plan
+        and frozen_at >= normalized["created_at"]
+        and artifact.get("investment_decision") is False
+        and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False
+        and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none"
+        and artifact.get("capital_effect") == "none"
+        and relative_repository_path(source_path)
+        == artifact.get("source_plan", {}).get("path")
+    )
+    if expected_release_id is not None:
+        valid = valid and artifact.get("release_id") == expected_release_id
+    if not valid:
+        raise CliError(
+            4,
+            "operational_qa_plan_artifact_invalid",
+            "QA Plan Artifact身分、雜湊、獨立性或權限欄位無效",
+        )
+    return artifact, path, digest(path)
+
+
+def command_operational_qa_plan(args: argparse.Namespace) -> tuple[dict, int]:
+    source_path = repository_path(args.plan, "Operational QA Test Plan")
+    source_plan = load_yaml(source_path, "Operational QA Test Plan")
+    normalized = validate_operational_qa_plan_source(source_plan)
+    source_hash = digest(source_path)
+    artifact_id = f"operational-qa-plan-{source_hash[:20]}"
+    target = OPERATIONAL_QA_PLAN_ROOT / f"{artifact_id}.json"
+    if target.exists():
+        artifact, _, artifact_hash = validate_operational_qa_plan_artifact(target)
+        return output(
+            "operational-qa-plan",
+            data={
+                "qa_plan_artifact_id": artifact_id,
+                "release_id": artifact["release_id"],
+                "status": "frozen",
+                "artifact": str(target),
+                "sha256": artifact_hash,
+                "idempotent_replay": True,
+                "new_risk_permitted": False,
+                "live_effect": "none",
+            },
+        ), 0
+    artifact = {
+        "operational_qa_plan_artifact_schema_version": 1,
+        "qa_plan_artifact_id": artifact_id,
+        "qa_plan_id": source_plan["qa_plan_id"],
+        "created_at": normalized["created_at"].isoformat(),
+        "frozen_at": current_report_time().isoformat(),
+        "status": "frozen",
+        "release_id": normalized["release_id"],
+        "release_manifest": normalized["manifest"],
+        "release_builder": normalized["release_builder"],
+        "qa_owner": normalized["qa_owner"],
+        "required_sessions": source_plan["required_sessions"],
+        "bindings": normalized["bindings"],
+        "source_plan": {
+            "path": relative_repository_path(source_path),
+            "sha256": source_hash,
+        },
+        "plan_snapshot": source_plan,
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    _, _, artifact_hash = validate_operational_qa_plan_artifact(target)
+    return output(
+        "operational-qa-plan",
+        data={
+            "qa_plan_artifact_id": artifact_id,
+            "release_id": artifact["release_id"],
+            "status": "frozen",
+            "artifact": str(target),
+            "sha256": artifact_hash,
+            "idempotent_replay": False,
+            "new_risk_permitted": False,
+            "live_effect": "none",
+        },
+        evidence=[
+            {
+                "type": "operational_qa_test_plan",
+                "path": str(source_path),
+                "sha256": source_hash,
+            }
+        ],
+    ), 0
+
+
+def operational_qa_evidence_timestamp(document: dict, label: str) -> datetime:
+    for key in (
+        "created_at",
+        "observed_at",
+        "timestamp",
+        "generated_at",
+        "completed_at",
+        "started_at",
+    ):
+        if document.get(key) is not None:
+            return parse_aware_timestamp(str(document[key]), f"{label}時間")
+    raise CliError(
+        4,
+        "operational_qa_evidence_time_missing",
+        f"{label}缺少可驗證含時區時間",
+    )
+
+
+def validate_operational_qa_result_source(
+    result: dict,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    if (
+        result.get("operational_qa_result_schema_version") != 1
+        or not isinstance(result.get("qa_result_id"), str)
+        or not result["qa_result_id"].strip()
+        or result.get("target") not in {"canary_entry", "operational_ready"}
+    ):
+        raise CliError(4, "operational_qa_result_invalid", "QA Result版本、身分或Target無效")
+    plan_reference = result.get("plan")
+    plan_path, _, plan_hash = operational_qa_reference(
+        plan_reference, "Operational QA Frozen Plan"
+    )
+    plan, _, _ = validate_operational_qa_plan_artifact(
+        plan_path,
+        expected_release_id=str(result.get("release_id", "")),
+    )
+    created_at = parse_aware_timestamp(str(result.get("created_at", "")), "QA Result建立時間")
+    frozen_at = parse_aware_timestamp(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
+    if created_at < frozen_at:
+        raise CliError(
+            5,
+            "operational_qa_backfill_rejected",
+            "QA Result不得早於事前Plan凍結時間",
+        )
+    qa_owner = operational_qa_actor(result.get("qa_owner"), "QA Result Owner")
+    if qa_owner != plan.get("qa_owner"):
+        raise CliError(
+            5,
+            "operational_qa_owner_mismatch",
+            "QA Result Owner與Frozen Plan不一致",
+        )
+    plan_snapshot = plan.get("plan_snapshot")
+    scenarios = (
+        plan_snapshot.get("scenarios")
+        if isinstance(plan_snapshot, dict)
+        and isinstance(plan_snapshot.get("scenarios"), list)
+        else []
+    )
+    target_layers = (
+        OPERATIONAL_QA_PRE_CANARY_LAYERS
+        if result["target"] == "canary_entry"
+        else OPERATIONAL_QA_LAYERS
+    )
+    required_scenarios = {
+        item["scenario_id"]: item
+        for item in scenarios
+        if isinstance(item, dict)
+        and item.get("required") is True
+        and item.get("layer") in target_layers
+    }
+    scenario_results = result.get("scenario_results")
+    if not isinstance(scenario_results, list):
+        raise CliError(4, "operational_qa_result_scenarios_invalid", "QA Result缺少情境結果")
+    result_ids = [
+        item.get("scenario_id") for item in scenario_results if isinstance(item, dict)
+    ]
+    if (
+        len(result_ids) != len(set(result_ids))
+        or set(result_ids) != set(required_scenarios)
+        or len(result_ids) != len(scenario_results)
+    ):
+        raise CliError(
+            5,
+            "operational_qa_result_coverage_invalid",
+            "QA Result情境必須與Target所需Plan情境完全一致",
+        )
+    verified_evidence: list[dict[str, Any]] = []
+    normalized_results: list[dict[str, Any]] = []
+    evidence_unknown = False
+    any_failed = False
+    any_unknown = False
+    for item in scenario_results:
+        scenario_id = item["scenario_id"]
+        status = item.get("status")
+        if status not in {"passed", "failed", "unknown"}:
+            raise CliError(4, "operational_qa_result_status_invalid", "QA情境結果狀態無效")
+        evidence_items = item.get("evidence")
+        if not isinstance(evidence_items, list):
+            evidence_items = []
+        normalized_evidence: list[dict[str, str]] = []
+        evidence_errors: list[str] = []
+        valid_same_plan_canary = False
+        for index, reference in enumerate(evidence_items):
+            try:
+                evidence_path, document, evidence_hash = operational_qa_reference(
+                    reference,
+                    f"QA情境 {scenario_id} Evidence {index + 1}",
+                )
+                evidence_time = operational_qa_evidence_timestamp(
+                    document, f"QA情境 {scenario_id} Evidence {index + 1}"
+                )
+                if evidence_time < frozen_at:
+                    raise CliError(
+                        5,
+                        "operational_qa_backfill_rejected",
+                        "Evidence早於事前QA Plan凍結時間",
+                    )
+                normalized_reference = {
+                    "type": str(reference.get("type", "operational_qa_evidence")),
+                    "path": relative_repository_path(evidence_path),
+                    "sha256": evidence_hash,
+                }
+                normalized_evidence.append(normalized_reference)
+                verified_evidence.append(normalized_reference)
+                if (
+                    required_scenarios[scenario_id]["layer"]
+                    == "real_market_canary"
+                    and reference.get("type") == "automation_canary"
+                    and document.get("automation_canary_schema_version") == 2
+                    and document.get("release_id") == plan["release_id"]
+                    and document.get("decision") == "canary_passed"
+                ):
+                    canary_qa_path, _, canary_qa_hash = operational_qa_reference(
+                        document.get("operational_qa_decision"),
+                        "Automation Canary Entry QA Decision",
+                    )
+                    canary_qa, _, _ = validate_operational_qa_decision_artifact(
+                        canary_qa_path,
+                        expected_release_id=plan["release_id"],
+                        expected_target="canary_entry",
+                        require_passed=True,
+                    )
+                    valid_same_plan_canary = (
+                        document["operational_qa_decision"].get("sha256")
+                        == canary_qa_hash
+                        and canary_qa.get("plan", {}).get("sha256") == plan_hash
+                    )
+            except (CliError, OSError, TypeError, ValueError) as exc:
+                evidence_errors.append(str(exc))
+        if (
+            required_scenarios[scenario_id]["layer"] == "real_market_canary"
+            and not valid_same_plan_canary
+        ):
+            evidence_errors.append(
+                "required_same_release_same_plan_automation_canary_missing"
+            )
+        if not normalized_evidence:
+            evidence_errors.append("required_evidence_missing")
+        if evidence_errors:
+            evidence_unknown = True
+        any_failed = any_failed or status == "failed"
+        any_unknown = any_unknown or status == "unknown"
+        normalized_results.append(
+            {
+                "scenario_id": scenario_id,
+                "layer": required_scenarios[scenario_id]["layer"],
+                "status": status,
+                "evidence": normalized_evidence,
+                "evidence_errors": evidence_errors,
+            }
+        )
+    if evidence_unknown or any_unknown:
+        computed_result = "unknown"
+    elif any_failed:
+        computed_result = "failed"
+    elif all(item["status"] == "passed" for item in normalized_results):
+        computed_result = "passed"
+    else:
+        computed_result = "unknown"
+    decision = result.get("decision") if isinstance(result.get("decision"), dict) else {}
+    if decision.get("result") != computed_result:
+        raise CliError(
+            5,
+            "operational_qa_decision_mismatch",
+            "QA宣告結果與確定性情境及Evidence驗證不一致",
+        )
+    exit_criteria = (
+        result.get("exit_criteria")
+        if isinstance(result.get("exit_criteria"), dict)
+        else {}
+    )
+    pre_canary_criteria = {
+        "all_required_scenarios_passed",
+        "formal_runtime_identity_verified",
+        "runtime_write_verified",
+        "retry_idempotency_verified",
+        "no_cycle_watchdog_verified",
+        "independent_alert_delivery_verified",
+        "day_night_cross_midnight_e2e_verified",
+        "regression_passed",
+        "audit_passed",
+    }
+    required_criteria = set(pre_canary_criteria)
+    if result["target"] == "operational_ready":
+        required_criteria.add("real_market_canary_verified")
+    criteria_passed = all(exit_criteria.get(name) is True for name in required_criteria)
+    if computed_result == "passed" and not criteria_passed:
+        raise CliError(
+            5,
+            "operational_qa_exit_criteria_failed",
+            "QA通過但必要Exit Criteria不完整",
+        )
+    can_enter_canary = computed_result == "passed"
+    can_be_operational_ready = (
+        computed_result == "passed" and result["target"] == "operational_ready"
+    )
+    if (
+        decision.get("can_enter_canary") is not can_enter_canary
+        or decision.get("can_be_operational_ready") is not can_be_operational_ready
+        or not isinstance(decision.get("blocking_defects"), list)
+    ):
+        raise CliError(
+            5,
+            "operational_qa_authorization_mismatch",
+            "QA Decision的放行旗標與Target或結果不一致",
+        )
+    authority = (
+        result.get("authority") if isinstance(result.get("authority"), dict) else {}
+    )
+    if any(authority.get(field) is not False for field in OPERATIONAL_QA_AUTHORITY_FIELDS):
+        raise CliError(
+            5,
+            "operational_qa_authority_expansion",
+            "QA Result不得改變資金、Risk、Broker、Paper或Live權限",
+        )
+    return (
+        {
+            "created_at": created_at,
+            "result": computed_result,
+            "plan": plan,
+            "plan_path": plan_path,
+            "plan_sha256": plan_hash,
+            "qa_owner": qa_owner,
+            "release_id": plan["release_id"],
+            "target": result["target"],
+            "can_enter_canary": can_enter_canary,
+            "can_be_operational_ready": can_be_operational_ready,
+            "exit_criteria": exit_criteria,
+            "blocking_defects": decision["blocking_defects"],
+        },
+        normalized_results,
+        verified_evidence,
+    )
+
+
+def validate_operational_qa_decision_artifact(
+    value: str | Path,
+    *,
+    expected_release_id: str | None = None,
+    expected_target: str | None = None,
+    require_passed: bool = False,
+) -> tuple[dict, Path, str]:
+    path = repository_path(str(value), "Operational QA Decision Artifact")
+    if OPERATIONAL_QA_DECISION_ROOT.resolve() not in path.resolve().parents:
+        raise CliError(
+            4,
+            "operational_qa_decision_location_invalid",
+            "QA Decision Artifact位置無效",
+        )
+    artifact = load_json(path, "Operational QA Decision Artifact")
+    source_path, source_result, source_hash = operational_qa_reference(
+        artifact.get("source_result"), "Operational QA Result來源"
+    )
+    normalized, scenario_results, evidence = validate_operational_qa_result_source(
+        source_result
+    )
+    expected_id = (
+        "operational-qa-decision-"
+        + hashlib.sha256(
+            f"{normalized['plan_sha256']}|{source_hash}|{normalized['target']}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:20]
+    )
+    valid = (
+        artifact.get("operational_qa_decision_artifact_schema_version") == 1
+        and artifact.get("qa_decision_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_result_id") == source_result.get("qa_result_id")
+        and artifact.get("created_at") == normalized["created_at"].isoformat()
+        and artifact.get("target") == normalized["target"]
+        and artifact.get("result") == normalized["result"]
+        and artifact.get("release_id") == normalized["release_id"]
+        and artifact.get("qa_owner") == normalized["qa_owner"]
+        and artifact.get("plan")
+        == {
+            "path": relative_repository_path(normalized["plan_path"]),
+            "sha256": normalized["plan_sha256"],
+            "qa_plan_id": normalized["plan"]["qa_plan_id"],
+        }
+        and artifact.get("scenario_results") == scenario_results
+        and artifact.get("exit_criteria") == normalized["exit_criteria"]
+        and artifact.get("blocking_defects") == normalized["blocking_defects"]
+        and artifact.get("can_enter_canary") is normalized["can_enter_canary"]
+        and artifact.get("can_be_operational_ready")
+        is normalized["can_be_operational_ready"]
+        and artifact.get("evidence")
+        == [
+            {
+                "type": "operational_qa_result",
+                "path": relative_repository_path(source_path),
+                "sha256": source_hash,
+            },
+            *evidence,
+        ]
+        and artifact.get("investment_decision") is False
+        and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False
+        and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none"
+        and artifact.get("capital_effect") == "none"
+    )
+    if expected_release_id is not None:
+        valid = valid and artifact.get("release_id") == expected_release_id
+    if expected_target is not None:
+        valid = valid and artifact.get("target") == expected_target
+    if require_passed:
+        valid = valid and artifact.get("result") == "passed"
+    if not valid:
+        raise CliError(
+            4,
+            "operational_qa_decision_artifact_invalid",
+            "QA Decision Artifact身分、Evidence、Target或權限欄位無效",
+        )
+    return artifact, path, digest(path)
+
+
+def command_operational_qa(args: argparse.Namespace) -> tuple[dict, int]:
+    source_path = repository_path(args.result, "Operational QA Result")
+    source_result = load_yaml(source_path, "Operational QA Result")
+    normalized, scenario_results, evidence = validate_operational_qa_result_source(
+        source_result
+    )
+    source_hash = digest(source_path)
+    decision_id = (
+        "operational-qa-decision-"
+        + hashlib.sha256(
+            f"{normalized['plan_sha256']}|{source_hash}|{normalized['target']}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:20]
+    )
+    target = OPERATIONAL_QA_DECISION_ROOT / f"{decision_id}.json"
+    artifact = {
+        "operational_qa_decision_artifact_schema_version": 1,
+        "qa_decision_id": decision_id,
+        "qa_result_id": source_result["qa_result_id"],
+        "created_at": normalized["created_at"].isoformat(),
+        "target": normalized["target"],
+        "result": normalized["result"],
+        "release_id": normalized["release_id"],
+        "qa_owner": normalized["qa_owner"],
+        "plan": {
+            "path": relative_repository_path(normalized["plan_path"]),
+            "sha256": normalized["plan_sha256"],
+            "qa_plan_id": normalized["plan"]["qa_plan_id"],
+        },
+        "scenario_results": scenario_results,
+        "exit_criteria": normalized["exit_criteria"],
+        "blocking_defects": normalized["blocking_defects"],
+        "can_enter_canary": normalized["can_enter_canary"],
+        "can_be_operational_ready": normalized["can_be_operational_ready"],
+        "evidence": [
+            {
+                "type": "operational_qa_result",
+                "path": relative_repository_path(source_path),
+                "sha256": source_hash,
+            },
+            *evidence,
+        ],
+        "source_result": {
+            "path": relative_repository_path(source_path),
+            "sha256": source_hash,
+        },
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "paper_expansion_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    _, _, artifact_hash = validate_operational_qa_decision_artifact(target)
+    passed = artifact["result"] == "passed"
+    return output(
+        "operational-qa",
+        status="ok" if passed else "rejected",
+        data={
+            "qa_decision_id": decision_id,
+            "release_id": artifact["release_id"],
+            "target": artifact["target"],
+            "result": artifact["result"],
+            "can_enter_canary": artifact["can_enter_canary"],
+            "can_be_operational_ready": artifact["can_be_operational_ready"],
+            "artifact": str(target),
+            "sha256": artifact_hash,
+            "new_risk_permitted": False,
+            "live_effect": "none",
+        },
+        evidence=artifact["evidence"],
+    ), 0 if passed else 5
 
 
 def verified_active_policy(selector_relative_path: str, label: str) -> tuple[Path, dict, Path, dict]:
@@ -4261,8 +5180,39 @@ def audit_automation_validation(checks: list[dict[str, Any]]) -> None:
         try:
             readiness = load_json(path, "Automation Readiness")
             evidence_items = readiness.get("evidence")
+            schema_version = readiness.get("automation_readiness_schema_version")
+            created_at = parse_aware_timestamp(
+                str(readiness.get("created_at", "")),
+                "Automation Readiness建立時間",
+            )
+            legacy_before_qa_gate = (
+                schema_version in (1, 2)
+                and created_at
+                < parse_aware_timestamp(
+                    OPERATIONAL_QA_GATE_ENFORCED_AT,
+                    "Operational QA Gate生效時間",
+                )
+            )
+            qa_valid = False
+            if schema_version == 3:
+                qa_reference = readiness.get("operational_qa_decision")
+                qa_path, _, qa_hash = operational_qa_reference(
+                    qa_reference,
+                    "Automation Readiness QA Decision",
+                )
+                qa_decision, _, _ = validate_operational_qa_decision_artifact(
+                    qa_path,
+                    expected_release_id=str(readiness.get("release_id", "")),
+                    expected_target="canary_entry",
+                    require_passed=True,
+                )
+                qa_valid = (
+                    qa_reference.get("sha256") == qa_hash
+                    and qa_reference.get("qa_decision_id")
+                    == qa_decision.get("qa_decision_id")
+                )
             valid = (
-                readiness.get("automation_readiness_schema_version") in (1, 2)
+                (legacy_before_qa_gate or (schema_version == 3 and qa_valid))
                 and readiness.get("new_risk_permitted") is False
                 and readiness.get("decision") in {"operational_ready", "operational_not_ready"}
                 and isinstance(evidence_items, list)
@@ -4495,6 +5445,51 @@ def audit_portfolio_strategy_identity(checks: list[dict[str, Any]]) -> None:
             )
 
 
+def audit_operational_qa(checks: list[dict[str, Any]]) -> None:
+    for path in (
+        sorted(OPERATIONAL_QA_PLAN_ROOT.glob("*.json"))
+        if OPERATIONAL_QA_PLAN_ROOT.is_dir()
+        else []
+    ):
+        try:
+            validate_operational_qa_plan_artifact(path)
+            passed = True
+            message = None
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            passed = False
+            message = str(exc)
+        checks.append(
+            {
+                "rule": "operational_qa_plan_integrity",
+                "path": str(path),
+                "passed": passed,
+                "blocking": True,
+                "message": message,
+            }
+        )
+    for path in (
+        sorted(OPERATIONAL_QA_DECISION_ROOT.glob("*.json"))
+        if OPERATIONAL_QA_DECISION_ROOT.is_dir()
+        else []
+    ):
+        try:
+            validate_operational_qa_decision_artifact(path)
+            passed = True
+            message = None
+        except (CliError, OSError, TypeError, ValueError) as exc:
+            passed = False
+            message = str(exc)
+        checks.append(
+            {
+                "rule": "operational_qa_decision_integrity",
+                "path": str(path),
+                "passed": passed,
+                "blocking": True,
+                "message": message,
+            }
+        )
+
+
 def audit_operational_preflight(checks: list[dict[str, Any]]) -> None:
     valid_supersessions: dict[Path, list[Path]] = {}
     for supersession_path in (
@@ -4601,8 +5596,39 @@ def audit_automation_canaries(
             )
             trailing = canary.get("trailing_operational_ready_cycles")
             evidence_items = canary.get("evidence")
+            schema_version = canary.get("automation_canary_schema_version")
+            created_at = parse_aware_timestamp(
+                str(canary.get("created_at", "")),
+                "Automation Canary建立時間",
+            )
+            legacy_before_qa_gate = (
+                schema_version == 1
+                and created_at
+                < parse_aware_timestamp(
+                    OPERATIONAL_QA_GATE_ENFORCED_AT,
+                    "Operational QA Gate生效時間",
+                )
+            )
+            qa_valid = False
+            if schema_version == 2:
+                qa_reference = canary.get("operational_qa_decision")
+                qa_path, _, qa_hash = operational_qa_reference(
+                    qa_reference,
+                    "Automation Canary QA Decision",
+                )
+                qa_decision, _, _ = validate_operational_qa_decision_artifact(
+                    qa_path,
+                    expected_release_id=str(canary.get("release_id", "")),
+                    expected_target="canary_entry",
+                    require_passed=True,
+                )
+                qa_valid = (
+                    qa_reference.get("sha256") == qa_hash
+                    and qa_reference.get("qa_decision_id")
+                    == qa_decision.get("qa_decision_id")
+                )
             valid = (
-                canary.get("automation_canary_schema_version") == 1
+                (legacy_before_qa_gate or (schema_version == 2 and qa_valid))
                 and contract.get("sha256") == loaded_hash
                 and loaded_hash in contract_hashes
                 and isinstance(minimum, int)
@@ -4685,6 +5711,7 @@ def command_audit(args: argparse.Namespace):
     audit_ai_cost_reports(checks)
     audit_automation_validation(checks)
     audit_portfolio_strategy_identity(checks)
+    audit_operational_qa(checks)
     audit_operational_preflight(checks)
     env_files = [
         path
@@ -5359,6 +6386,8 @@ def command_health(_: argparse.Namespace):
                 "automation-control-plane-confirm",
                 "automation-readiness",
                 "automation-canary",
+                "operational-qa-plan",
+                "operational-qa",
                 "operational-preflight",
                 "operational-preflight-supersede",
             ],
@@ -6817,12 +7846,26 @@ def parser():
     automation_readiness.add_argument("--cycle", required=True)
     automation_readiness.add_argument("--label", required=True)
     automation_readiness.add_argument("--required", action="append", default=[])
+    automation_readiness.add_argument("--qa-decision", required=True)
     automation_readiness.set_defaults(handler=command_automation_readiness, label="automation-readiness")
     automation_canary = commands.add_parser("automation-canary")
     automation_canary.add_argument("--contract", required=True)
     automation_canary.add_argument("--label", required=True)
     automation_canary.add_argument("--required", action="append", default=[])
+    automation_canary.add_argument("--qa-decision", required=True)
     automation_canary.set_defaults(handler=command_automation_canary, label="automation-canary")
+    operational_qa_plan = commands.add_parser("operational-qa-plan")
+    operational_qa_plan.add_argument("--plan", required=True)
+    operational_qa_plan.set_defaults(
+        handler=command_operational_qa_plan,
+        label="operational-qa-plan",
+    )
+    operational_qa = commands.add_parser("operational-qa")
+    operational_qa.add_argument("--result", required=True)
+    operational_qa.set_defaults(
+        handler=command_operational_qa,
+        label="operational-qa",
+    )
     operational_preflight = commands.add_parser("operational-preflight")
     operational_preflight.add_argument("--manifest", required=True)
     operational_preflight.add_argument(

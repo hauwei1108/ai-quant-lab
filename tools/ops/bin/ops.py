@@ -28,11 +28,13 @@ DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
 DEFAULT_EVIDENCE_ROOT = ROOT / "workspace" / "runtime" / "evidence"
 AUTOMATION_ROOT = Path.home() / ".codex" / "automations"
+OPERATIONAL_QA_PLAN_ROOT = ROOT / "workspace" / "qa" / "test-plans"
+OPERATIONAL_QA_DECISION_ROOT = ROOT / "workspace" / "qa" / "decisions"
 TAIPEI = ZoneInfo("Asia/Taipei")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 REQUIRED_SESSIONS = ["day", "night", "cross_midnight"]
-LATEST_SCHEMA_VERSION = 1
+LATEST_SCHEMA_VERSION = 2
 
 
 class CliError(Exception):
@@ -142,6 +144,494 @@ def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str
     temp.write_bytes(encoded)
     os.replace(temp, path)
     return path, digest_bytes(encoded), False
+
+
+def qa_reference(reference: Any, label: str) -> tuple[Path, dict[str, Any], str]:
+    if not isinstance(reference, dict):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
+    path_value = reference.get("path")
+    expected_hash = reference.get("sha256")
+    if (
+        not isinstance(path_value, str)
+        or not path_value.strip()
+        or not isinstance(expected_hash, str)
+        or not SHA256_RE.fullmatch(expected_hash)
+    ):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
+    path = repository_path(path_value, label)
+    actual_hash = digest(path)
+    if actual_hash != expected_hash:
+        raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
+    document = load_document(path, label)
+    if not isinstance(document, dict):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}必須是物件")
+    return path, document, actual_hash
+
+
+def qa_evidence_timestamp(document: dict[str, Any], label: str) -> datetime:
+    for key in (
+        "created_at",
+        "observed_at",
+        "timestamp",
+        "generated_at",
+        "completed_at",
+        "started_at",
+    ):
+        if document.get(key) is not None:
+            return parse_time(str(document[key]), f"{label}時間")
+    raise CliError(
+        4,
+        "operational_qa_evidence_time_missing",
+        f"{label}缺少可驗證含時區時間",
+    )
+
+
+def validate_qa_plan_artifact(
+    path_value: str,
+    *,
+    expected_release_id: str | None = None,
+) -> tuple[dict[str, Any], Path, str]:
+    path = repository_path(path_value, "Operational QA Plan Artifact")
+    if OPERATIONAL_QA_PLAN_ROOT.resolve() not in path.resolve().parents:
+        raise CliError(4, "operational_qa_plan_location_invalid", "QA Plan Artifact位置無效")
+    artifact = load_document(path, "Operational QA Plan Artifact")
+    source_path, source, source_hash = qa_reference(
+        artifact.get("source_plan"), "Operational QA Plan來源"
+    )
+    release = source.get("release") if isinstance(source.get("release"), dict) else {}
+    independence = (
+        source.get("independence")
+        if isinstance(source.get("independence"), dict)
+        else {}
+    )
+    release_builder = independence.get("release_builder")
+    qa_owner = independence.get("qa_owner")
+    manifest_path, manifest, manifest_hash = qa_reference(
+        artifact.get("release_manifest"), "Operational QA Release Manifest"
+    )
+    source_manifest_reference = (
+        release.get("manifest")
+        if isinstance(release.get("manifest"), dict)
+        else {}
+    )
+    try:
+        scope_path, _, scope_hash = qa_reference(
+            source.get("scope"), "Operational QA Scope"
+        )
+        scope_valid = (
+            source.get("scope")
+            == {
+                "path": relative_repo_path(scope_path),
+                "sha256": scope_hash,
+            }
+        )
+    except CliError:
+        scope_valid = False
+    required_sessions = artifact.get("required_sessions")
+    bindings = artifact.get("bindings")
+    if not isinstance(bindings, dict):
+        bindings = {}
+    source_bindings = (
+        source.get("bindings")
+        if isinstance(source.get("bindings"), dict)
+        else {}
+    )
+    expected_binding_names = {
+        "contract",
+        "automation_definition",
+        "context",
+        "model_policy",
+        "cost_policy",
+    }
+    binding_valid = (
+        set(bindings) == expected_binding_names
+        and set(source_bindings) == expected_binding_names
+    )
+    normalized_source_bindings: dict[str, dict[str, str]] = {}
+    if binding_valid:
+        manifest_bindings = {
+            (item.get("path"), item.get("sha256"))
+            for item in manifest.get("bindings", [])
+            if isinstance(item, dict)
+        }
+        for name, reference in source_bindings.items():
+            try:
+                binding_path, _, binding_hash = qa_reference(
+                    reference, f"Operational QA Binding {name}"
+                )
+                normalized = {
+                    "path": relative_repo_path(binding_path),
+                    "sha256": binding_hash,
+                }
+                if (
+                    normalized["path"],
+                    normalized["sha256"],
+                ) not in manifest_bindings:
+                    binding_valid = False
+                    break
+                normalized_source_bindings[name] = normalized
+            except CliError:
+                binding_valid = False
+                break
+    binding_valid = (
+        binding_valid
+        and bindings == normalized_source_bindings
+    )
+    layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
+    required_layers = {
+        "requirements_and_contract",
+        "cli_and_database",
+        "offline_replay",
+        "formal_automation_runtime_smoke",
+        "failure_injection_and_alerting",
+        "accelerated_e2e",
+        "real_market_canary",
+    }
+    scenarios = source.get("scenarios")
+    scenario_valid = isinstance(scenarios, list) and bool(scenarios)
+    scenario_ids: set[str] = set()
+    scenario_layers: set[str] = set()
+    accelerated_sessions: set[str] = set()
+    if scenario_valid:
+        for item in scenarios:
+            if not isinstance(item, dict):
+                scenario_valid = False
+                break
+            scenario_id = item.get("scenario_id")
+            layer = item.get("layer")
+            sessions = item.get("sessions")
+            if (
+                not isinstance(scenario_id, str)
+                or not scenario_id.strip()
+                or scenario_id in scenario_ids
+                or layer not in required_layers
+                or item.get("required") is not True
+                or item.get("status") != "planned"
+                or not isinstance(item.get("execution_environment"), str)
+                or not item["execution_environment"].strip()
+                or not isinstance(item.get("expected_result"), str)
+                or not item["expected_result"].strip()
+                or not isinstance(sessions, list)
+                or not sessions
+                or not set(sessions).issubset(set(REQUIRED_SESSIONS))
+                or not isinstance(item.get("prohibited_effects"), list)
+                or not {
+                    "investment_decision",
+                    "risk",
+                    "broker",
+                    "live",
+                }.issubset(set(item["prohibited_effects"]))
+            ):
+                scenario_valid = False
+                break
+            scenario_ids.add(scenario_id)
+            scenario_layers.add(layer)
+            if layer == "accelerated_e2e":
+                accelerated_sessions.update(sessions)
+    scenario_valid = (
+        scenario_valid
+        and scenario_layers == required_layers
+        and accelerated_sessions == set(REQUIRED_SESSIONS)
+    )
+    source_authority = (
+        source.get("authority")
+        if isinstance(source.get("authority"), dict)
+        else {}
+    )
+    expected_id = f"operational-qa-plan-{source_hash[:20]}"
+    frozen_at = parse_time(str(artifact.get("frozen_at", "")), "QA Plan凍結時間")
+    source_created_at = parse_time(str(source.get("created_at", "")), "QA Plan建立時間")
+    valid = (
+        artifact.get("operational_qa_plan_artifact_schema_version") == 1
+        and artifact.get("qa_plan_artifact_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_plan_id") == source.get("qa_plan_id")
+        and artifact.get("status") == "frozen"
+        and source.get("operational_qa_test_plan_schema_version") == 1
+        and source.get("status") == "frozen"
+        and artifact.get("release_id") == release.get("release_id")
+        and manifest.get("operational_release_manifest_schema_version") == 1
+        and manifest.get("release_id") == artifact.get("release_id")
+        and source_manifest_reference
+        == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and artifact.get("release_manifest")
+        == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and scope_valid
+        and isinstance(release_builder, str)
+        and release_builder.strip()
+        and isinstance(qa_owner, str)
+        and qa_owner.strip()
+        and release_builder.strip().casefold() != qa_owner.strip().casefold()
+        and independence.get("same_actor") is False
+        and independence.get("verified") is True
+        and artifact.get("release_builder") == release_builder.strip()
+        and artifact.get("qa_owner") == qa_owner.strip()
+        and isinstance(required_sessions, list)
+        and len(required_sessions) == len(set(required_sessions))
+        and set(required_sessions) == set(REQUIRED_SESSIONS)
+        and source.get("required_sessions") == required_sessions
+        and artifact.get("plan_snapshot") == source
+        and artifact.get("source_plan")
+        == {"path": relative_repo_path(source_path), "sha256": source_hash}
+        and frozen_at >= source_created_at
+        and binding_valid
+        and set(layers) == required_layers
+        and all(layers.get(layer) == "planned" for layer in required_layers)
+        and scenario_valid
+        and all(
+            source_authority.get(field) is False
+            for field in (
+                "capital_changed",
+                "risk_limits_changed",
+                "broker_authority_changed",
+                "paper_scope_expanded",
+                "live_authority_changed",
+            )
+        )
+        and artifact.get("investment_decision") is False
+        and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False
+        and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none"
+        and artifact.get("capital_effect") == "none"
+    )
+    if expected_release_id is not None:
+        valid = valid and artifact.get("release_id") == expected_release_id
+    if not valid:
+        raise CliError(
+            4,
+            "operational_qa_plan_artifact_invalid",
+            "QA Plan Artifact身分、獨立性、Binding或權限欄位無效",
+        )
+    return artifact, path, digest(path)
+
+
+def validate_qa_decision_artifact(
+    path_value: str,
+    *,
+    expected_release_id: str,
+    expected_target: str,
+) -> tuple[dict[str, Any], Path, str]:
+    path = repository_path(path_value, "Operational QA Decision Artifact")
+    if OPERATIONAL_QA_DECISION_ROOT.resolve() not in path.resolve().parents:
+        raise CliError(
+            4,
+            "operational_qa_decision_location_invalid",
+            "QA Decision Artifact位置無效",
+        )
+    artifact = load_document(path, "Operational QA Decision Artifact")
+    source_path, source, source_hash = qa_reference(
+        artifact.get("source_result"), "Operational QA Result來源"
+    )
+    plan_reference = artifact.get("plan")
+    if not isinstance(plan_reference, dict):
+        raise CliError(4, "operational_qa_plan_reference_invalid", "QA Decision缺少Plan")
+    plan, plan_path, plan_hash = validate_qa_plan_artifact(
+        str(plan_reference.get("path", "")),
+        expected_release_id=expected_release_id,
+    )
+    expected_id = (
+        "operational-qa-decision-"
+        + digest_bytes(
+            f"{plan_hash}|{source_hash}|{expected_target}".encode("utf-8")
+        )[:20]
+    )
+    created_at = parse_time(str(artifact.get("created_at", "")), "QA Decision建立時間")
+    frozen_at = parse_time(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
+    required_criteria = {
+        "all_required_scenarios_passed",
+        "formal_runtime_identity_verified",
+        "runtime_write_verified",
+        "retry_idempotency_verified",
+        "no_cycle_watchdog_verified",
+        "independent_alert_delivery_verified",
+        "day_night_cross_midnight_e2e_verified",
+        "regression_passed",
+        "audit_passed",
+    }
+    if expected_target == "operational_ready":
+        required_criteria.add("real_market_canary_verified")
+    exit_criteria = (
+        artifact.get("exit_criteria")
+        if isinstance(artifact.get("exit_criteria"), dict)
+        else {}
+    )
+    plan_snapshot = (
+        plan.get("plan_snapshot")
+        if isinstance(plan.get("plan_snapshot"), dict)
+        else {}
+    )
+    plan_scenarios = (
+        plan_snapshot.get("scenarios")
+        if isinstance(plan_snapshot.get("scenarios"), list)
+        else []
+    )
+    expected_scenarios = {
+        item.get("scenario_id"): item.get("layer")
+        for item in plan_scenarios
+        if isinstance(item, dict)
+        and item.get("required") is True
+        and (
+            expected_target == "operational_ready"
+            or item.get("layer") != "real_market_canary"
+        )
+    }
+    source_scenarios = (
+        source.get("scenario_results")
+        if isinstance(source.get("scenario_results"), list)
+        else []
+    )
+    source_ids = [
+        item.get("scenario_id")
+        for item in source_scenarios
+        if isinstance(item, dict)
+    ]
+    source_scenarios_valid = (
+        len(source_ids) == len(source_scenarios)
+        and len(source_ids) == len(set(source_ids))
+        and set(source_ids) == set(expected_scenarios)
+    )
+    normalized_scenarios: list[dict[str, Any]] = []
+    normalized_evidence: list[dict[str, str]] = []
+    has_canary_evidence = False
+    if source_scenarios_valid:
+        for scenario in source_scenarios:
+            scenario_id = scenario["scenario_id"]
+            evidence_items = scenario.get("evidence")
+            if (
+                scenario.get("status") != "passed"
+                or not isinstance(evidence_items, list)
+                or not evidence_items
+            ):
+                source_scenarios_valid = False
+                break
+            scenario_evidence: list[dict[str, str]] = []
+            for reference in evidence_items:
+                try:
+                    evidence_path, document, evidence_hash = qa_reference(
+                        reference,
+                        f"Operational QA情境 {scenario_id} Evidence",
+                    )
+                    if qa_evidence_timestamp(
+                        document,
+                        f"Operational QA情境 {scenario_id} Evidence",
+                    ) < frozen_at:
+                        source_scenarios_valid = False
+                        break
+                    normalized_reference = {
+                        "type": str(
+                            reference.get("type", "operational_qa_evidence")
+                        ),
+                        "path": relative_repo_path(evidence_path),
+                        "sha256": evidence_hash,
+                    }
+                    scenario_evidence.append(normalized_reference)
+                    normalized_evidence.append(normalized_reference)
+                    if reference.get("type") == "automation_canary":
+                        canary_qa_path, _, canary_qa_hash = qa_reference(
+                            document.get("operational_qa_decision"),
+                            "Automation Canary Entry QA Decision",
+                        )
+                        canary_qa, _, _ = validate_qa_decision_artifact(
+                            str(canary_qa_path),
+                            expected_release_id=expected_release_id,
+                            expected_target="canary_entry",
+                        )
+                        has_canary_evidence = has_canary_evidence or (
+                        document.get("automation_canary_schema_version") == 2
+                        and document.get("release_id") == expected_release_id
+                        and document.get("decision") == "canary_passed"
+                        and document["operational_qa_decision"].get("sha256")
+                        == canary_qa_hash
+                        and canary_qa.get("plan", {}).get("sha256") == plan_hash
+                    )
+                except CliError:
+                    source_scenarios_valid = False
+                    break
+            if not source_scenarios_valid:
+                break
+            normalized_scenarios.append(
+                {
+                    "scenario_id": scenario_id,
+                    "layer": expected_scenarios[scenario_id],
+                    "status": "passed",
+                    "evidence": scenario_evidence,
+                    "evidence_errors": [],
+                }
+            )
+    scenarios_passed = (
+        source_scenarios_valid
+        and bool(normalized_scenarios)
+        and artifact.get("scenario_results") == normalized_scenarios
+    )
+    expected_artifact_evidence = [
+        {
+            "type": "operational_qa_result",
+            "path": relative_repo_path(source_path),
+            "sha256": source_hash,
+        },
+        *normalized_evidence,
+    ]
+    evidence_valid = artifact.get("evidence") == expected_artifact_evidence
+    source_decision = (
+        source.get("decision") if isinstance(source.get("decision"), dict) else {}
+    )
+    source_plan_reference = (
+        source.get("plan") if isinstance(source.get("plan"), dict) else {}
+    )
+    valid = (
+        artifact.get("operational_qa_decision_artifact_schema_version") == 1
+        and artifact.get("qa_decision_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_result_id") == source.get("qa_result_id")
+        and source.get("operational_qa_result_schema_version") == 1
+        and source.get("target") == expected_target
+        and source.get("release_id") == expected_release_id
+        and source.get("qa_owner") == plan.get("qa_owner")
+        and source_plan_reference.get("path") == relative_repo_path(plan_path)
+        and source_plan_reference.get("sha256") == plan_hash
+        and source.get("exit_criteria") == artifact.get("exit_criteria")
+        and source.get("created_at") == artifact.get("created_at")
+        and source_decision.get("result") == "passed"
+        and source_decision.get("blocking_defects")
+        == artifact.get("blocking_defects")
+        and source_decision.get("can_enter_canary") is True
+        and source_decision.get("can_be_operational_ready")
+        is (expected_target == "operational_ready")
+        and artifact.get("target") == expected_target
+        and artifact.get("result") == "passed"
+        and artifact.get("release_id") == expected_release_id
+        and artifact.get("qa_owner") == plan.get("qa_owner")
+        and artifact.get("plan")
+        == {
+            "path": relative_repo_path(plan_path),
+            "sha256": plan_hash,
+            "qa_plan_id": plan.get("qa_plan_id"),
+        }
+        and artifact.get("source_result")
+        == {"path": relative_repo_path(source_path), "sha256": source_hash}
+        and created_at >= frozen_at
+        and scenarios_passed
+        and evidence_valid
+        and all(exit_criteria.get(name) is True for name in required_criteria)
+        and artifact.get("can_enter_canary") is True
+        and artifact.get("can_be_operational_ready")
+        is (expected_target == "operational_ready")
+        and artifact.get("investment_decision") is False
+        and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False
+        and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none"
+        and artifact.get("capital_effect") == "none"
+        and (expected_target != "operational_ready" or has_canary_evidence)
+    )
+    if not valid:
+        raise CliError(
+            5,
+            "operational_qa_decision_rejected",
+            "QA Decision不是同一Release的有效獨立passed證據",
+        )
+    return artifact, path, digest(path)
 
 
 def db_path(args: argparse.Namespace) -> Path:
@@ -407,7 +897,7 @@ def get_cycle(connection: sqlite3.Connection, cycle_id: str) -> sqlite3.Row:
 
 
 def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[str, Any]]:
-    get_release(connection, release_id)
+    release = get_release(connection, release_id)
     drift: list[dict[str, Any]] = []
     rows = connection.execute(
         "SELECT * FROM release_bindings WHERE release_id = ? ORDER BY binding_name",
@@ -431,6 +921,100 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
                     "status": status,
                 }
             )
+    if release["state"] != "draft":
+        plan_row = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        if not plan_row:
+            drift.append(
+                {
+                    "binding_name": "operational_qa_plan",
+                    "path": None,
+                    "expected_sha256": None,
+                    "actual_sha256": None,
+                    "status": "missing_pre_freeze_qa_plan",
+                }
+            )
+        else:
+            try:
+                plan, plan_path, plan_hash = validate_qa_plan_artifact(
+                    plan_row["plan_path"],
+                    expected_release_id=release_id,
+                )
+                matched = (
+                    plan_hash == plan_row["plan_sha256"]
+                    and relative_repo_path(plan_path) == plan_row["plan_path"]
+                    and plan["qa_plan_id"] == plan_row["qa_plan_id"]
+                    and plan["release_builder"] == plan_row["release_builder"]
+                    and plan["qa_owner"] == plan_row["qa_owner"]
+                    and plan["release_manifest"]["path"] == release["manifest_path"]
+                    and plan["release_manifest"]["sha256"]
+                    == release["manifest_sha256"]
+                )
+            except CliError:
+                plan_hash = None
+                matched = False
+            if not matched:
+                drift.append(
+                    {
+                        "binding_name": "operational_qa_plan",
+                        "path": plan_row["plan_path"],
+                        "expected_sha256": plan_row["plan_sha256"],
+                        "actual_sha256": plan_hash,
+                        "status": "invalid_or_drifted",
+                    }
+                )
+    required_decision_targets: list[str] = []
+    if release["state"] in {"canary", "operational_ready"}:
+        required_decision_targets.append("canary_entry")
+    if release["state"] == "operational_ready":
+        required_decision_targets.append("operational_ready")
+    for target in required_decision_targets:
+        decision_row = connection.execute(
+            """
+            SELECT * FROM release_qa_decisions
+            WHERE release_id=? AND decision_target=?
+            """,
+            (release_id, target),
+        ).fetchone()
+        if not decision_row:
+            drift.append(
+                {
+                    "binding_name": f"operational_qa_decision:{target}",
+                    "path": None,
+                    "expected_sha256": None,
+                    "actual_sha256": None,
+                    "status": "missing",
+                }
+            )
+            continue
+        try:
+            decision, decision_path, decision_hash = validate_qa_decision_artifact(
+                decision_row["decision_path"],
+                expected_release_id=release_id,
+                expected_target=target,
+            )
+            matched = (
+                decision_hash == decision_row["decision_sha256"]
+                and relative_repo_path(decision_path) == decision_row["decision_path"]
+                and decision["qa_decision_id"] == decision_row["qa_decision_id"]
+                and decision["plan"]["qa_plan_id"] == decision_row["qa_plan_id"]
+                and decision["qa_owner"] == decision_row["qa_owner"]
+            )
+        except CliError:
+            decision_hash = None
+            matched = False
+        if not matched:
+            drift.append(
+                {
+                    "binding_name": f"operational_qa_decision:{target}",
+                    "path": decision_row["decision_path"],
+                    "expected_sha256": decision_row["decision_sha256"],
+                    "actual_sha256": decision_hash,
+                    "status": "invalid_or_drifted",
+                }
+            )
     return drift
 
 
@@ -443,7 +1027,28 @@ def release_snapshot(connection: sqlite3.Connection, release_id: str) -> dict[st
             (release_id,),
         ).fetchall()
     ]
-    return {"release": release, "bindings": bindings}
+    qa_plan = row_dict(
+        connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+    )
+    qa_decisions = [
+        dict(row)
+        for row in connection.execute(
+            """
+            SELECT * FROM release_qa_decisions
+            WHERE release_id=? ORDER BY decision_target
+            """,
+            (release_id,),
+        ).fetchall()
+    ]
+    return {
+        "release": release,
+        "bindings": bindings,
+        "operational_qa_plan": qa_plan,
+        "operational_qa_decisions": qa_decisions,
+    }
 
 
 def schedule_snapshot(
@@ -516,6 +1121,8 @@ def command_db_status(args: argparse.Namespace) -> dict[str, Any]:
             "dependency_observations",
             "artifact_outbox",
             "alerts",
+            "release_qa_plans",
+            "release_qa_decisions",
         ]:
             counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     return {"database": str(path), "schema": schema, "counts": counts}
@@ -719,18 +1326,86 @@ def update_release_state(
 
 def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
+    plan, plan_path, plan_hash = validate_qa_plan_artifact(
+        args.qa_plan,
+        expected_release_id=release_id,
+    )
     with connect(db_path(args)) as connection, immediate(connection):
+        release = get_release(connection, release_id)
+        if (
+            plan["release_manifest"]["path"] != release["manifest_path"]
+            or plan["release_manifest"]["sha256"] != release["manifest_sha256"]
+        ):
+            raise CliError(
+                5,
+                "operational_qa_release_mismatch",
+                "QA Plan不是此Release Manifest的事前計畫",
+            )
+        existing_plan = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        if release["state"] != "draft":
+            if (
+                release["state"] == "frozen"
+                and existing_plan
+                and existing_plan["plan_path"] == relative_repo_path(plan_path)
+                and existing_plan["plan_sha256"] == plan_hash
+            ):
+                return {
+                    "release_id": release_id,
+                    "state": "frozen",
+                    "qa_plan_id": plan["qa_plan_id"],
+                    "qa_plan_sha256": plan_hash,
+                    "idempotent_replay": True,
+                }
+            raise CliError(
+                5,
+                "operational_qa_plan_backfill_rejected",
+                "非draft Release不得回填或更換QA Plan",
+            )
         drift = release_drift(connection, release_id)
         if drift:
             raise CliError(4, "release_binding_drift", "Release Binding漂移，禁止凍結")
+        if existing_plan:
+            raise CliError(5, "operational_qa_plan_conflict", "Draft Release已有不同QA Plan")
+        connection.execute(
+            """
+            INSERT INTO release_qa_plans(
+                release_id,qa_plan_id,plan_path,plan_sha256,
+                release_builder,qa_owner,bound_at
+            ) VALUES(?,?,?,?,?,?,?)
+            """,
+            (
+                release_id,
+                plan["qa_plan_id"],
+                relative_repo_path(plan_path),
+                plan_hash,
+                plan["release_builder"],
+                plan["qa_owner"],
+                now(),
+            ),
+        )
         result = update_release_state(
             connection,
             release_id,
             from_states={"draft"},
             to_state="frozen",
             event_type="release.frozen",
+            extra_payload={
+                "operational_qa_plan": {
+                    "path": relative_repo_path(plan_path),
+                    "sha256": plan_hash,
+                    "qa_plan_id": plan["qa_plan_id"],
+                }
+            },
         )
-    return {"release_id": release_id, **result}
+    return {
+        "release_id": release_id,
+        **result,
+        "qa_plan_id": plan["qa_plan_id"],
+        "qa_plan_sha256": plan_hash,
+    }
 
 
 def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
@@ -786,6 +1461,11 @@ def configuration_evidence(path_value: str) -> dict[str, str]:
 
 def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
+    qa_decision, qa_decision_path, qa_decision_hash = validate_qa_decision_artifact(
+        args.qa_decision,
+        expected_release_id=release_id,
+        expected_target="canary_entry",
+    )
     preflight_path = repository_path(args.preflight, "Operational Preflight")
     preflight = load_document(preflight_path, "Operational Preflight")
     if not isinstance(preflight, dict):
@@ -819,8 +1499,58 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(5, "preflight_not_ready", "Release尚未通過離線Preflight")
     evidences = [configuration_evidence(value) for value in args.configuration_evidence]
     with connect(db_path(args)) as connection, immediate(connection):
+        plan_row = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        if (
+            not plan_row
+            or qa_decision["plan"]["qa_plan_id"] != plan_row["qa_plan_id"]
+            or qa_decision["plan"]["sha256"] != plan_row["plan_sha256"]
+        ):
+            raise CliError(
+                5,
+                "operational_qa_plan_mismatch",
+                "QA Decision與Release凍結的事前Plan不一致",
+            )
         if release_drift(connection, release_id):
             raise CliError(4, "release_binding_drift", "Release Binding漂移")
+        existing_decision = connection.execute(
+            """
+            SELECT * FROM release_qa_decisions
+            WHERE release_id=? AND decision_target='canary_entry'
+            """,
+            (release_id,),
+        ).fetchone()
+        if existing_decision:
+            if (
+                existing_decision["decision_path"]
+                != relative_repo_path(qa_decision_path)
+                or existing_decision["decision_sha256"] != qa_decision_hash
+            ):
+                raise CliError(
+                    5,
+                    "operational_qa_decision_conflict",
+                    "Release已有不同Canary Entry QA Decision",
+                )
+        else:
+            connection.execute(
+                """
+                INSERT INTO release_qa_decisions(
+                    release_id,decision_target,qa_decision_id,decision_path,
+                    decision_sha256,qa_plan_id,qa_owner,bound_at
+                ) VALUES(?,'canary_entry',?,?,?,?,?,?)
+                """,
+                (
+                    release_id,
+                    qa_decision["qa_decision_id"],
+                    relative_repo_path(qa_decision_path),
+                    qa_decision_hash,
+                    qa_decision["plan"]["qa_plan_id"],
+                    qa_decision["qa_owner"],
+                    now(),
+                ),
+            )
         result = update_release_state(
             connection,
             release_id,
@@ -833,9 +1563,21 @@ def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
                     "sha256": digest(preflight_path),
                 },
                 "configuration_evidence": evidences,
+                "operational_qa_decision": {
+                    "path": relative_repo_path(qa_decision_path),
+                    "sha256": qa_decision_hash,
+                    "qa_decision_id": qa_decision["qa_decision_id"],
+                    "target": "canary_entry",
+                    "result": "passed",
+                },
             },
         )
-    return {"release_id": release_id, **result, "live_effect": "none"}
+    return {
+        "release_id": release_id,
+        **result,
+        "qa_decision_id": qa_decision["qa_decision_id"],
+        "live_effect": "none",
+    }
 
 
 def command_release_retire(args: argparse.Namespace) -> dict[str, Any]:
@@ -991,8 +1733,21 @@ def readiness_result(
     if unknown:
         raise CliError(2, "schedule_unknown", f"未知Schedule：{','.join(unknown)}")
     drift = release_drift(connection, cycle["release_id"])
+    qa_canary_entry = connection.execute(
+        """
+        SELECT * FROM release_qa_decisions
+        WHERE release_id=? AND decision_target='canary_entry'
+        """,
+        (cycle["release_id"],),
+    ).fetchone()
+    qa_gate_passed = cycle["runtime_mode"] == "rehearsal" or bool(qa_canary_entry)
     checks: list[dict[str, Any]] = [
-        {"rule": "single_release_no_drift", "passed": not drift, "details": drift}
+        {"rule": "single_release_no_drift", "passed": not drift, "details": drift},
+        {
+            "rule": "operational_qa_canary_entry_passed",
+            "passed": qa_gate_passed,
+            "required_for_runtime_mode": "canary",
+        },
     ]
     sessions: set[str] = set()
     cross_midnight = False
@@ -1144,10 +1899,13 @@ def trading_dates_consecutive(values: list[str]) -> bool:
     return next_trading(parsed[0]) == parsed[1] and next_trading(parsed[1]) == parsed[2]
 
 
-def maybe_promote_release(connection: sqlite3.Connection, release_id: str) -> bool:
+def qualifying_canary_dates(
+    connection: sqlite3.Connection,
+    release_id: str,
+) -> list[str]:
     release = get_release(connection, release_id)
     if release["state"] != "canary":
-        return False
+        return []
     dates = [
         row["trading_date"]
         for row in connection.execute(
@@ -1160,24 +1918,122 @@ def maybe_promote_release(connection: sqlite3.Connection, release_id: str) -> bo
         ).fetchall()
     ]
     if len(dates) < 3 or not trading_dates_consecutive(dates[-3:]):
-        return False
-    timestamp = now()
-    connection.execute(
-        "UPDATE releases SET state='operational_ready',updated_at=? WHERE release_id=?",
-        (timestamp, release_id),
+        return []
+    return dates[-3:]
+
+
+def command_release_promote_operational_ready(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    qa_decision, qa_decision_path, qa_decision_hash = validate_qa_decision_artifact(
+        args.qa_decision,
+        expected_release_id=release_id,
+        expected_target="operational_ready",
     )
-    record_event(
-        connection,
-        event_type="release.operational_ready",
-        release_id=release_id,
-        payload={
-            "snapshot": release_snapshot(connection, release_id),
-            "qualifying_trading_dates": dates[-3:],
-            "live_effect": "none",
-        },
-        created_at=timestamp,
-    )
-    return True
+    with connect(db_path(args)) as connection, immediate(connection):
+        release = get_release(connection, release_id)
+        existing_decision = connection.execute(
+            """
+            SELECT * FROM release_qa_decisions
+            WHERE release_id=? AND decision_target='operational_ready'
+            """,
+            (release_id,),
+        ).fetchone()
+        if release["state"] == "operational_ready":
+            if (
+                existing_decision
+                and existing_decision["decision_path"]
+                == relative_repo_path(qa_decision_path)
+                and existing_decision["decision_sha256"] == qa_decision_hash
+            ):
+                return {
+                    "release_id": release_id,
+                    "state": "operational_ready",
+                    "qa_decision_id": qa_decision["qa_decision_id"],
+                    "idempotent_replay": True,
+                    "live_effect": "none",
+                }
+            raise CliError(
+                5,
+                "operational_qa_decision_conflict",
+                "Operational Ready Release已有不同QA Decision",
+            )
+        if release["state"] != "canary":
+            raise CliError(
+                5,
+                "release_state_transition_rejected",
+                "只有Canary Release可升級operational_ready",
+            )
+        if release_drift(connection, release_id):
+            raise CliError(4, "release_binding_drift", "Release Binding或QA Gate漂移")
+        plan_row = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        if (
+            not plan_row
+            or qa_decision["plan"]["qa_plan_id"] != plan_row["qa_plan_id"]
+            or qa_decision["plan"]["sha256"] != plan_row["plan_sha256"]
+        ):
+            raise CliError(
+                5,
+                "operational_qa_plan_mismatch",
+                "Operational Ready QA Decision與Frozen Plan不一致",
+            )
+        qualifying_dates = qualifying_canary_dates(connection, release_id)
+        if len(qualifying_dates) != 3:
+            raise CliError(
+                5,
+                "canary_cycles_incomplete",
+                "尚未完成三個連續且合格的真實Canary週期",
+            )
+        if existing_decision:
+            raise CliError(
+                5,
+                "operational_qa_decision_conflict",
+                "Release已有Operational Ready QA Decision",
+            )
+        connection.execute(
+            """
+            INSERT INTO release_qa_decisions(
+                release_id,decision_target,qa_decision_id,decision_path,
+                decision_sha256,qa_plan_id,qa_owner,bound_at
+            ) VALUES(?,'operational_ready',?,?,?,?,?,?)
+            """,
+            (
+                release_id,
+                qa_decision["qa_decision_id"],
+                relative_repo_path(qa_decision_path),
+                qa_decision_hash,
+                qa_decision["plan"]["qa_plan_id"],
+                qa_decision["qa_owner"],
+                now(),
+            ),
+        )
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"canary"},
+            to_state="operational_ready",
+            event_type="release.operational_ready",
+            extra_payload={
+                "qualifying_trading_dates": qualifying_dates,
+                "operational_qa_decision": {
+                    "path": relative_repo_path(qa_decision_path),
+                    "sha256": qa_decision_hash,
+                    "qa_decision_id": qa_decision["qa_decision_id"],
+                    "target": "operational_ready",
+                    "result": "passed",
+                },
+                "live_effect": "none",
+            },
+        )
+    return {
+        "release_id": release_id,
+        **result,
+        "qa_decision_id": qa_decision["qa_decision_id"],
+        "qualifying_trading_dates": qualifying_dates,
+        "live_effect": "none",
+    }
 
 
 def command_cycle_finalize(args: argparse.Namespace) -> dict[str, Any]:
@@ -1229,13 +2085,17 @@ def command_cycle_finalize(args: argparse.Namespace) -> dict[str, Any]:
             payload={"snapshot": {"cycle": snapshot}},
             created_at=timestamp,
         )
-        promoted = maybe_promote_release(connection, cycle["release_id"])
+        operational_ready_candidate = bool(
+            target == "completed"
+            and qualifying_canary_dates(connection, cycle["release_id"])
+        )
     return {
         "cycle_id": cycle_id,
         "state": target,
         "canary_eligible": bool(canary_eligible),
         "event_id": event["event_id"],
-        "release_promoted": promoted,
+        "release_promoted": False,
+        "operational_ready_candidate": operational_ready_candidate,
         "idempotent_replay": False,
     }
 
@@ -2339,6 +3199,7 @@ def build_parser() -> Parser:
     diff.set_defaults(handler=command_release_diff)
     freeze = release_commands.add_parser("freeze")
     freeze.add_argument("--release-id", required=True)
+    freeze.add_argument("--qa-plan", required=True)
     freeze.set_defaults(handler=command_release_freeze)
     verify = release_commands.add_parser("verify")
     verify.add_argument("--release-id", required=True)
@@ -2347,7 +3208,12 @@ def build_parser() -> Parser:
     activate.add_argument("--release-id", required=True)
     activate.add_argument("--preflight", required=True)
     activate.add_argument("--configuration-evidence", action="append", required=True)
+    activate.add_argument("--qa-decision", required=True)
     activate.set_defaults(handler=command_release_activate_canary)
+    promote = release_commands.add_parser("promote-operational-ready")
+    promote.add_argument("--release-id", required=True)
+    promote.add_argument("--qa-decision", required=True)
+    promote.set_defaults(handler=command_release_promote_operational_ready)
     retire = release_commands.add_parser("retire")
     retire.add_argument("--release-id", required=True)
     retire.set_defaults(handler=command_release_retire)

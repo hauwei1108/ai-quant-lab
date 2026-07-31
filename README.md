@@ -60,7 +60,9 @@ reports/      對 AI Hedge Fund Manager 的報告
 
 Strategy Signal Runtime、Portfolio Proposal、Daily Agent Orchestration、Paper Broker 帳務能力、自主研究漏斗與時間安全的組織記憶能力均已建立。Operational QA Agent負責在任何Canary前，以正式Automation同身分驗證Runtime寫入、Retry、Watchdog、獨立告警及日盤／夜盤／跨午夜E2E；QA未通過不得累積新的Experimental Paper Canary證據。Live Trading預設關閉。
 
-目前QA角色、Skill、Test Plan與治理Gate已建立；`ops release activate-canary`的QA證據機械式綁定仍列為Blocking Tool Gap。在該缺口完成前不得啟用新的Canary，既有RC4也不得回填本次QA證據。
+QA角色、Skill、Test Plan及機械式CLI Gate均已建立：Release凍結、Canary啟用、Cycle Readiness、
+Canary彙整與`operational_ready`升級都會重新驗證同一Release的獨立QA證據。既有RC4不得回填；
+必須建立綁定事前Plan的新Release，並由未參與建置的QA執行身分正式驗收後才可進Canary。
 
 目前已啟用三類安全 Agent 排程：每日研究投資團隊、兩個凍結策略前瞻 Shadow Observation，以及受 Trial Governance 約束的夜間自主策略研究。它們都不能自行升級至 Paper 或 Live。
 

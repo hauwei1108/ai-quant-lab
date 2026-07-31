@@ -19,6 +19,9 @@ runtime:
   handler_status: verified_active|unknown_handler_unavailable|not_queried
   required_complete_cycles: 3
   readiness_evidence: []
+  operational_qa_decision:
+    path: workspace/qa/decisions/<operational-ready-decision>.json
+    sha256: SHA256
 credentials:
   rotation_status: unknown|rotation_confirmed|not_exposed
 authority:

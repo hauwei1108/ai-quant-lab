@@ -69,6 +69,8 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
             "AUTOMATION_CONTROL_PLANE_ROOT": REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
             "AUTOMATION_CONFIG_ROOT": REPORT.AUTOMATION_CONFIG_ROOT,
             "AUTOMATION_CONFIG_SNAPSHOT_ROOT": REPORT.AUTOMATION_CONFIG_SNAPSHOT_ROOT,
+            "OPERATIONAL_QA_PLAN_ROOT": REPORT.OPERATIONAL_QA_PLAN_ROOT,
+            "OPERATIONAL_QA_DECISION_ROOT": REPORT.OPERATIONAL_QA_DECISION_ROOT,
             "now": REPORT.now,
         }
         REPORT.ROOT = self.root
@@ -93,6 +95,12 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
         REPORT.AUTOMATION_CONFIG_ROOT = self.root / "automation-config"
         REPORT.AUTOMATION_CONFIG_SNAPSHOT_ROOT = (
             self.root / "workspace" / "automation" / "config-snapshots"
+        )
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = (
+            self.root / "workspace" / "qa" / "test-plans"
+        )
+        REPORT.OPERATIONAL_QA_DECISION_ROOT = (
+            self.root / "workspace" / "qa" / "decisions"
         )
         registry = self.root / "tools" / "REGISTRY.yaml"
         registry.parent.mkdir(parents=True, exist_ok=True)
@@ -168,6 +176,206 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
         _, _, _, schedules = REPORT.load_automation_contract(str(self.contract))
         self.schedules = schedules
         self.assertEqual(set(self.ALL_SCHEDULES), set(schedules))
+        self.qa_decision = self.create_qa_decision()
+
+    def create_qa_decision(self):
+        fixture = self.root / "qa-fixture"
+        fixture.mkdir()
+        bindings = {
+            "contract": self.contract,
+            "automation_definition": fixture / "automation-definition.yaml",
+            "context": fixture / "context.yaml",
+            "model_policy": fixture / "model-policy.yaml",
+            "cost_policy": fixture / "cost-policy.yaml",
+        }
+        for name, path in bindings.items():
+            if name != "contract":
+                path.write_text(f"id: {name}\n", encoding="utf-8")
+        scope = fixture / "scope.yaml"
+        scope.write_text("scope_id: e2e\n", encoding="utf-8")
+        manifest = fixture / "release.yaml"
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "tmf-e2e-release",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": name,
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in bindings.items()
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        layers = [
+            "requirements_and_contract",
+            "cli_and_database",
+            "offline_replay",
+            "formal_automation_runtime_smoke",
+            "failure_injection_and_alerting",
+            "accelerated_e2e",
+            "real_market_canary",
+        ]
+        plan = fixture / "qa-plan.yaml"
+        plan.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_qa_test_plan_schema_version": 1,
+                    "qa_plan_id": "tmf-e2e-plan",
+                    "created_at": "2026-07-24T00:00:00+08:00",
+                    "owner": "Operational QA Agent",
+                    "status": "frozen",
+                    "independence": {
+                        "release_builder": "e2e-builder",
+                        "qa_owner": "e2e-independent-qa",
+                        "same_actor": False,
+                        "verified": True,
+                    },
+                    "release": {
+                        "release_id": "tmf-e2e-release",
+                        "manifest": {
+                            "path": manifest.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(manifest),
+                        },
+                    },
+                    "scope": {
+                        "path": scope.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(scope),
+                    },
+                    "required_sessions": ["day", "night", "cross_midnight"],
+                    "bindings": {
+                        name: {
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in bindings.items()
+                    },
+                    "layers": {layer: "planned" for layer in layers},
+                    "scenarios": [
+                        {
+                            "scenario_id": f"scenario-{layer}",
+                            "layer": layer,
+                            "required": True,
+                            "execution_environment": "formal-automation",
+                            "sessions": ["day", "night", "cross_midnight"],
+                            "preconditions": [],
+                            "stimulus": "e2e",
+                            "expected_result": "passed",
+                            "prohibited_effects": [
+                                "investment_decision",
+                                "risk",
+                                "broker",
+                                "live",
+                            ],
+                            "status": "planned",
+                        }
+                        for layer in layers
+                    ],
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        REPORT.now = lambda: "2026-07-24T00:05:00+08:00"
+        plan_payload, plan_code = REPORT.command_operational_qa_plan(
+            Namespace(plan=str(plan))
+        )
+        self.assertEqual(plan_code, 0)
+        plan_artifact = Path(plan_payload["data"]["artifact"])
+        scenario_results = []
+        evidence_dir = fixture / "evidence"
+        evidence_dir.mkdir()
+        for index, layer in enumerate(layers[:-1]):
+            evidence = evidence_dir / f"{index:02d}.json"
+            evidence.write_text(
+                json.dumps(
+                    {
+                        "created_at": "2026-07-24T01:00:00+08:00",
+                        "status": "passed",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scenario_results.append(
+                {
+                    "scenario_id": f"scenario-{layer}",
+                    "status": "passed",
+                    "evidence": [
+                        {
+                            "type": "operational_qa_test_evidence",
+                            "path": evidence.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(evidence),
+                        }
+                    ],
+                }
+            )
+        result = fixture / "qa-result.yaml"
+        result.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_qa_result_schema_version": 1,
+                    "qa_result_id": "tmf-e2e-canary-entry",
+                    "created_at": "2026-07-24T01:30:00+08:00",
+                    "target": "canary_entry",
+                    "qa_owner": "e2e-independent-qa",
+                    "plan": {
+                        "path": plan_artifact.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(plan_artifact),
+                    },
+                    "release_id": "tmf-e2e-release",
+                    "scenario_results": scenario_results,
+                    "exit_criteria": {
+                        "all_required_scenarios_passed": True,
+                        "formal_runtime_identity_verified": True,
+                        "runtime_write_verified": True,
+                        "retry_idempotency_verified": True,
+                        "no_cycle_watchdog_verified": True,
+                        "independent_alert_delivery_verified": True,
+                        "day_night_cross_midnight_e2e_verified": True,
+                        "regression_passed": True,
+                        "audit_passed": True,
+                        "real_market_canary_verified": False,
+                    },
+                    "decision": {
+                        "result": "passed",
+                        "blocking_defects": [],
+                        "can_enter_canary": True,
+                        "can_be_operational_ready": False,
+                    },
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        decision_payload, decision_code = REPORT.command_operational_qa(
+            Namespace(result=str(result))
+        )
+        self.assertEqual(decision_code, 0)
+        REPORT.now = self.originals["now"]
+        return Path(decision_payload["data"]["artifact"])
 
     def tearDown(self):
         for name, value in self.originals.items():
@@ -418,6 +626,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="日盤",
                 required=self.DAY_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         night, night_code = REPORT.command_automation_readiness(
@@ -426,6 +635,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="夜盤",
                 required=self.NIGHT_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual((day_code, night_code), (0, 0))
@@ -442,6 +652,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 contract=str(self.contract),
                 label="日盤",
                 required=self.DAY_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         night_canary, night_code = REPORT.command_automation_canary(
@@ -449,6 +660,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 contract=str(self.contract),
                 label="夜盤",
                 required=self.NIGHT_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual((day_code, night_code), (0, 0))
@@ -482,6 +694,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="日盤",
                 required=self.DAY_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(code, 5)
@@ -518,6 +731,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="夜盤",
                 required=self.NIGHT_REQUIRED,
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(code, 5)
@@ -581,6 +795,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="日盤狀態語意",
                 required=["day-open-state-gate"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(code, 5)
@@ -625,6 +840,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                 cycle=cycle,
                 label="夜盤交易安全",
                 required=["night-zero-exposure-verification"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(code, 0)

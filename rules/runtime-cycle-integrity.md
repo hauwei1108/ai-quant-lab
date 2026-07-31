@@ -45,6 +45,9 @@ Readiness必須拒絕：
 - Operational QA缺失、不獨立、Runtime Smoke或獨立告警未通過；
 - 補造、改寫或由Legacy Ledger重新標示的週期。
 
+達到Canary週期門檻不等於Release自動升級。`operational_ready`必須另有同一Frozen Plan、
+同一Release且由獨立Actor產生的`operational_ready: passed` QA Decision。
+
 全現金是有效投資結果，但仍須完整執行該Cycle所需的交易安全與對帳路徑。
 
 Canary只接受同一Frozen Release連續三個完整交易日；每個交易日必須涵蓋日盤、夜盤及

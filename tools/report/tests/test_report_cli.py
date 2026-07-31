@@ -14,6 +14,13 @@ SPEC.loader.exec_module(REPORT)
 
 
 class ReportTests(unittest.TestCase):
+    def test_health_lists_operational_qa_commands(self):
+        payload, code = REPORT.command_health(Namespace())
+        self.assertEqual(code, 0)
+        commands = payload["data"]["implemented_commands"]
+        self.assertIn("operational-qa-plan", commands)
+        self.assertIn("operational-qa", commands)
+
     def test_validation_report_uses_verified_artifacts(self):
         original_root = REPORT.ROOT
         original_validation_root = REPORT.VALIDATION_ROOT
@@ -2657,6 +2664,8 @@ class AutomationValidationReportTests(unittest.TestCase):
             "AUTOMATION_WATCHDOG_ROOT": REPORT.AUTOMATION_WATCHDOG_ROOT,
             "AUTOMATION_CONTROL_PLANE_ROOT": REPORT.AUTOMATION_CONTROL_PLANE_ROOT,
             "AUTOMATION_CONFIG_ROOT": REPORT.AUTOMATION_CONFIG_ROOT,
+            "OPERATIONAL_QA_PLAN_ROOT": REPORT.OPERATIONAL_QA_PLAN_ROOT,
+            "OPERATIONAL_QA_DECISION_ROOT": REPORT.OPERATIONAL_QA_DECISION_ROOT,
             "now": REPORT.now,
         }
         REPORT.ROOT = self.root
@@ -2669,6 +2678,12 @@ class AutomationValidationReportTests(unittest.TestCase):
             self.root / "workspace" / "automation" / "control-plane"
         )
         REPORT.AUTOMATION_CONFIG_ROOT = self.root / ".codex" / "automations"
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = (
+            self.root / "workspace" / "qa" / "test-plans"
+        )
+        REPORT.OPERATIONAL_QA_DECISION_ROOT = (
+            self.root / "workspace" / "qa" / "decisions"
+        )
         self.contract = REPORT.AUTOMATION_CONTRACT_ROOT / "contract.yaml"
         self.contract.parent.mkdir(parents=True, exist_ok=True)
         self.contract.write_text(
@@ -2730,6 +2745,210 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.run_artifact = self.root / "workspace" / "runs" / "paper-run.yaml"
         self.run_artifact.parent.mkdir(parents=True, exist_ok=True)
         self.run_artifact.write_text("status: completed\n", encoding="utf-8")
+        self.qa_decision = self.create_canary_entry_qa_decision()
+
+    def create_canary_entry_qa_decision(self):
+        qa_root = self.root / "qa-fixture"
+        qa_root.mkdir(parents=True, exist_ok=True)
+        binding_paths = {
+            "contract": self.contract,
+            "automation_definition": qa_root / "automation-definition.yaml",
+            "context": qa_root / "context.yaml",
+            "model_policy": qa_root / "model-policy.yaml",
+            "cost_policy": qa_root / "cost-policy.yaml",
+        }
+        for name, path in binding_paths.items():
+            if name != "contract":
+                path.write_text(f"id: {name}\n", encoding="utf-8")
+        scope = qa_root / "scope.yaml"
+        scope.write_text("scope_id: qa-test\n", encoding="utf-8")
+        manifest = qa_root / "release.yaml"
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "automation-test-release",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": name,
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in binding_paths.items()
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        layers = [
+            "requirements_and_contract",
+            "cli_and_database",
+            "offline_replay",
+            "formal_automation_runtime_smoke",
+            "failure_injection_and_alerting",
+            "accelerated_e2e",
+            "real_market_canary",
+        ]
+        plan_source = qa_root / "qa-plan.yaml"
+        plan_source.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_qa_test_plan_schema_version": 1,
+                    "qa_plan_id": "automation-test-plan",
+                    "created_at": "2026-07-28T00:00:00+08:00",
+                    "owner": "Operational QA Agent",
+                    "status": "frozen",
+                    "independence": {
+                        "release_builder": "release-builder",
+                        "qa_owner": "independent-qa",
+                        "same_actor": False,
+                        "verified": True,
+                    },
+                    "release": {
+                        "release_id": "automation-test-release",
+                        "manifest": {
+                            "path": manifest.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(manifest),
+                        },
+                    },
+                    "scope": {
+                        "path": scope.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(scope),
+                    },
+                    "required_sessions": ["day", "night", "cross_midnight"],
+                    "bindings": {
+                        name: {
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in binding_paths.items()
+                    },
+                    "layers": {layer: "planned" for layer in layers},
+                    "scenarios": [
+                        {
+                            "scenario_id": f"scenario-{layer}",
+                            "layer": layer,
+                            "required": True,
+                            "execution_environment": "formal-automation",
+                            "sessions": ["day", "night", "cross_midnight"],
+                            "preconditions": [],
+                            "stimulus": "fixture",
+                            "expected_result": "passed",
+                            "prohibited_effects": [
+                                "investment_decision",
+                                "risk",
+                                "broker",
+                                "live",
+                            ],
+                            "status": "planned",
+                        }
+                        for layer in layers
+                    ],
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        REPORT.now = lambda: "2026-07-28T00:05:00+08:00"
+        plan_payload, plan_code = REPORT.command_operational_qa_plan(
+            Namespace(plan=str(plan_source))
+        )
+        self.assertEqual(plan_code, 0)
+        plan_artifact = Path(plan_payload["data"]["artifact"])
+        self.qa_plan_source = plan_source
+        self.qa_plan_artifact = plan_artifact
+        evidence_root = qa_root / "evidence"
+        evidence_root.mkdir()
+        scenario_results = []
+        for index, layer in enumerate(layers[:-1]):
+            evidence_path = evidence_root / f"{index:02d}.json"
+            evidence_path.write_text(
+                json.dumps(
+                    {
+                        "created_at": "2026-07-28T01:00:00+08:00",
+                        "status": "passed",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scenario_results.append(
+                {
+                    "scenario_id": f"scenario-{layer}",
+                    "status": "passed",
+                    "evidence": [
+                        {
+                            "type": "operational_qa_test_evidence",
+                            "path": evidence_path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(evidence_path),
+                        }
+                    ],
+                }
+            )
+        result_source = qa_root / "qa-result.yaml"
+        result_source.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_qa_result_schema_version": 1,
+                    "qa_result_id": "automation-test-canary-entry",
+                    "created_at": "2026-07-28T01:30:00+08:00",
+                    "target": "canary_entry",
+                    "qa_owner": "independent-qa",
+                    "plan": {
+                        "path": plan_artifact.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(plan_artifact),
+                    },
+                    "release_id": "automation-test-release",
+                    "scenario_results": scenario_results,
+                    "exit_criteria": {
+                        "all_required_scenarios_passed": True,
+                        "formal_runtime_identity_verified": True,
+                        "runtime_write_verified": True,
+                        "retry_idempotency_verified": True,
+                        "no_cycle_watchdog_verified": True,
+                        "independent_alert_delivery_verified": True,
+                        "day_night_cross_midnight_e2e_verified": True,
+                        "regression_passed": True,
+                        "audit_passed": True,
+                        "real_market_canary_verified": False,
+                    },
+                    "decision": {
+                        "result": "passed",
+                        "blocking_defects": [],
+                        "can_enter_canary": True,
+                        "can_be_operational_ready": False,
+                    },
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        decision_payload, decision_code = REPORT.command_operational_qa(
+            Namespace(result=str(result_source))
+        )
+        self.assertEqual(decision_code, 0)
+        self.qa_result_source = result_source
+        self.qa_evidence_paths = sorted(evidence_root.glob("*.json"))
+        REPORT.now = self.originals["now"]
+        return Path(decision_payload["data"]["artifact"])
 
     def tearDown(self):
         for name, value in self.originals.items():
@@ -2738,6 +2957,102 @@ class AutomationValidationReportTests(unittest.TestCase):
 
     def set_now(self, value):
         REPORT.now = lambda: value
+
+    def test_operational_qa_rejects_self_validation_cross_release_and_missing_evidence(self):
+        self_validating = REPORT.yaml.safe_load(
+            self.qa_plan_source.read_text(encoding="utf-8")
+        )
+        self_validating["qa_plan_id"] = "self-validating-plan"
+        self_validating["independence"]["qa_owner"] = "release-builder"
+        self_validating["independence"]["same_actor"] = True
+        self_validating_source = self.root / "qa-fixture" / "self-plan.yaml"
+        self_validating_source.write_text(
+            REPORT.yaml.safe_dump(
+                self_validating,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as self_validation:
+            REPORT.command_operational_qa_plan(
+                Namespace(plan=str(self_validating_source))
+            )
+        self.assertEqual(
+            self_validation.exception.error_code,
+            "operational_qa_independence_failed",
+        )
+
+        cross_release = REPORT.yaml.safe_load(
+            self.qa_plan_source.read_text(encoding="utf-8")
+        )
+        cross_release["qa_plan_id"] = "cross-release-plan"
+        cross_release["release"]["release_id"] = "different-release"
+        cross_release_source = self.root / "qa-fixture" / "cross-release-plan.yaml"
+        cross_release_source.write_text(
+            REPORT.yaml.safe_dump(cross_release, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as mismatch:
+            REPORT.command_operational_qa_plan(
+                Namespace(plan=str(cross_release_source))
+            )
+        self.assertEqual(
+            mismatch.exception.error_code,
+            "operational_qa_release_mismatch",
+        )
+
+        unknown_result = REPORT.yaml.safe_load(
+            self.qa_result_source.read_text(encoding="utf-8")
+        )
+        unknown_result["qa_result_id"] = "missing-evidence-result"
+        unknown_result["scenario_results"][0]["status"] = "unknown"
+        unknown_result["scenario_results"][0]["evidence"][0]["path"] = (
+            "qa-fixture/evidence/missing.json"
+        )
+        unknown_result["decision"] = {
+            "result": "unknown",
+            "blocking_defects": ["required_evidence_missing"],
+            "can_enter_canary": False,
+            "can_be_operational_ready": False,
+        }
+        for key in unknown_result["exit_criteria"]:
+            unknown_result["exit_criteria"][key] = False
+        unknown_source = self.root / "qa-fixture" / "unknown-result.yaml"
+        unknown_source.write_text(
+            REPORT.yaml.safe_dump(unknown_result, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        payload, code = REPORT.command_operational_qa(
+            Namespace(result=str(unknown_source))
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(payload["data"]["result"], "unknown")
+        self.assertFalse(payload["data"]["can_enter_canary"])
+
+    def test_operational_qa_audit_rejects_tampered_evidence(self):
+        checks = []
+        REPORT.audit_operational_qa(checks)
+        self.assertTrue(checks)
+        self.assertTrue(all(item["passed"] for item in checks))
+        self.qa_evidence_paths[0].write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-07-28T01:00:00+08:00",
+                    "status": "tampered",
+                }
+            ),
+            encoding="utf-8",
+        )
+        checks = []
+        REPORT.audit_operational_qa(checks)
+        decision_checks = [
+            item
+            for item in checks
+            if item["rule"] == "operational_qa_decision_integrity"
+        ]
+        self.assertTrue(decision_checks)
+        self.assertTrue(any(not item["passed"] for item in decision_checks))
 
     def start(self, schedule_id, scheduled_at):
         return REPORT.command_automation_run(
@@ -2883,6 +3198,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                 cycle="2026-07-29",
                 label="日盤Canary",
                 required=["day-pre-market"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(readiness_code, 0)
@@ -2893,6 +3209,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                 contract=str(self.contract),
                 label="日盤Canary",
                 required=["day-pre-market"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(canary_code, 5)
@@ -2934,6 +3251,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                 cycle="2026-07-29",
                 label="Flat E2E",
                 required=["day-pre-market"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(readiness_code, 0)
@@ -3130,6 +3448,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                 cycle="2026-07-29",
                 label="日盤Canary",
                 required=["day-pre-market"],
+                qa_decision=str(self.qa_decision),
             )
         )
         self.assertEqual(readiness_code, 5)
@@ -3204,6 +3523,8 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.original_preflight_supersession_root = (
             REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT
         )
+        self.original_qa_plan_root = REPORT.OPERATIONAL_QA_PLAN_ROOT
+        self.original_qa_decision_root = REPORT.OPERATIONAL_QA_DECISION_ROOT
         self.original_now = REPORT.now
         REPORT.ROOT = self.root
         REPORT.OPERATIONAL_PREFLIGHT_ROOT = (
@@ -3211,6 +3532,12 @@ class OperationalPreflightReportTests(unittest.TestCase):
         )
         REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
             self.root / "workspace" / "release-preflight" / "supersessions"
+        )
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = (
+            self.root / "workspace" / "qa" / "test-plans"
+        )
+        REPORT.OPERATIONAL_QA_DECISION_ROOT = (
+            self.root / "workspace" / "qa" / "decisions"
         )
         REPORT.now = lambda: "2026-07-29T16:40:00+08:00"
         self.scope = self.root / "workspace" / "governance" / "scope.yaml"
@@ -3242,6 +3569,232 @@ class OperationalPreflightReportTests(unittest.TestCase):
             "status: offline_verified\n",
             encoding="utf-8",
         )
+        (
+            self.qa_entry_decision,
+            self.qa_operational_ready_decision,
+        ) = self.create_qa_decisions()
+
+    def create_qa_decisions(self):
+        fixture = self.root / "workspace" / "qa-fixture"
+        fixture.mkdir(parents=True)
+        bindings = {
+            "contract": fixture / "contract.yaml",
+            "automation_definition": fixture / "automation-definition.yaml",
+            "context": fixture / "context.yaml",
+            "model_policy": fixture / "model-policy.yaml",
+            "cost_policy": fixture / "cost-policy.yaml",
+        }
+        for name, path in bindings.items():
+            path.write_text(f"id: {name}\n", encoding="utf-8")
+        manifest = fixture / "release.yaml"
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "release-test",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": name,
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in bindings.items()
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        layers = [
+            "requirements_and_contract",
+            "cli_and_database",
+            "offline_replay",
+            "formal_automation_runtime_smoke",
+            "failure_injection_and_alerting",
+            "accelerated_e2e",
+            "real_market_canary",
+        ]
+        plan = fixture / "plan.yaml"
+        plan.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_qa_test_plan_schema_version": 1,
+                    "qa_plan_id": "preflight-qa-plan",
+                    "created_at": "2026-07-29T16:00:00+08:00",
+                    "owner": "Operational QA Agent",
+                    "status": "frozen",
+                    "independence": {
+                        "release_builder": "preflight-builder",
+                        "qa_owner": "preflight-independent-qa",
+                        "same_actor": False,
+                        "verified": True,
+                    },
+                    "release": {
+                        "release_id": "release-test",
+                        "manifest": {
+                            "path": manifest.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(manifest),
+                        },
+                    },
+                    "scope": {
+                        "path": self.scope.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(self.scope),
+                    },
+                    "required_sessions": ["day", "night", "cross_midnight"],
+                    "bindings": {
+                        name: {
+                            "path": path.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(path),
+                        }
+                        for name, path in bindings.items()
+                    },
+                    "layers": {layer: "planned" for layer in layers},
+                    "scenarios": [
+                        {
+                            "scenario_id": f"scenario-{layer}",
+                            "layer": layer,
+                            "required": True,
+                            "execution_environment": "formal-automation",
+                            "sessions": ["day", "night", "cross_midnight"],
+                            "preconditions": [],
+                            "stimulus": "preflight",
+                            "expected_result": "passed",
+                            "prohibited_effects": [
+                                "investment_decision",
+                                "risk",
+                                "broker",
+                                "live",
+                            ],
+                            "status": "planned",
+                        }
+                        for layer in layers
+                    ],
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "paper_scope_expanded": False,
+                        "live_authority_changed": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan_payload, plan_code = REPORT.command_operational_qa_plan(
+            Namespace(plan=str(plan))
+        )
+        self.assertEqual(plan_code, 0)
+        plan_artifact = Path(plan_payload["data"]["artifact"])
+        evidence_dir = fixture / "evidence"
+        evidence_dir.mkdir()
+
+        def create_result(target):
+            scenario_results = []
+            target_layers = (
+                layers[:-1] if target == "canary_entry" else layers
+            )
+            for index, layer in enumerate(target_layers):
+                evidence = evidence_dir / f"{target}-{index:02d}.json"
+                payload = {
+                    "created_at": "2026-07-29T16:45:00+08:00",
+                    "status": "passed",
+                }
+                evidence_type = "operational_qa_test_evidence"
+                if layer == "real_market_canary":
+                    payload.update(
+                        {
+                            "automation_canary_schema_version": 2,
+                            "release_id": "release-test",
+                            "decision": "canary_passed",
+                            "operational_qa_decision": {
+                                "path": entry_decision.relative_to(
+                                    self.root
+                                ).as_posix(),
+                                "sha256": REPORT.digest(entry_decision),
+                            },
+                        }
+                    )
+                    evidence_type = "automation_canary"
+                evidence.write_text(json.dumps(payload), encoding="utf-8")
+                scenario_results.append(
+                    {
+                        "scenario_id": f"scenario-{layer}",
+                        "status": "passed",
+                        "evidence": [
+                            {
+                                "type": evidence_type,
+                                "path": evidence.relative_to(self.root).as_posix(),
+                                "sha256": REPORT.digest(evidence),
+                            }
+                        ],
+                    }
+                )
+            result = fixture / f"result-{target}.yaml"
+            result.write_text(
+                REPORT.yaml.safe_dump(
+                    {
+                        "operational_qa_result_schema_version": 1,
+                        "qa_result_id": f"preflight-{target}",
+                        "created_at": (
+                            "2026-07-29T16:50:00+08:00"
+                            if target == "canary_entry"
+                            else "2026-07-29T17:10:00+08:00"
+                        ),
+                        "target": target,
+                        "qa_owner": "preflight-independent-qa",
+                        "plan": {
+                            "path": plan_artifact.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(plan_artifact),
+                        },
+                        "release_id": "release-test",
+                        "scenario_results": scenario_results,
+                        "exit_criteria": {
+                            "all_required_scenarios_passed": True,
+                            "formal_runtime_identity_verified": True,
+                            "runtime_write_verified": True,
+                            "retry_idempotency_verified": True,
+                            "no_cycle_watchdog_verified": True,
+                            "independent_alert_delivery_verified": True,
+                            "day_night_cross_midnight_e2e_verified": True,
+                            "regression_passed": True,
+                            "audit_passed": True,
+                            "real_market_canary_verified": (
+                                target == "operational_ready"
+                            ),
+                        },
+                        "decision": {
+                            "result": "passed",
+                            "blocking_defects": [],
+                            "can_enter_canary": True,
+                            "can_be_operational_ready": (
+                                target == "operational_ready"
+                            ),
+                        },
+                        "authority": {
+                            "capital_changed": False,
+                            "risk_limits_changed": False,
+                            "broker_authority_changed": False,
+                            "paper_scope_expanded": False,
+                            "live_authority_changed": False,
+                        },
+                    },
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            decision_payload, decision_code = REPORT.command_operational_qa(
+                Namespace(result=str(result))
+            )
+            self.assertEqual(decision_code, 0)
+            return Path(decision_payload["data"]["artifact"])
+
+        entry_decision = create_result("canary_entry")
+        return entry_decision, create_result("operational_ready")
 
     def tearDown(self):
         REPORT.ROOT = self.original_root
@@ -3249,6 +3802,8 @@ class OperationalPreflightReportTests(unittest.TestCase):
         REPORT.OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
             self.original_preflight_supersession_root
         )
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = self.original_qa_plan_root
+        REPORT.OPERATIONAL_QA_DECISION_ROOT = self.original_qa_decision_root
         REPORT.now = self.original_now
         self.temporary.cleanup()
 
@@ -3316,6 +3871,12 @@ class OperationalPreflightReportTests(unittest.TestCase):
                 "handler_status": handler_status,
                 "required_complete_cycles": 3,
                 "readiness_evidence": readiness or [],
+                "operational_qa_decision": {
+                    "path": REPORT.relative_repository_path(
+                        self.qa_operational_ready_decision
+                    ),
+                    "sha256": REPORT.digest(self.qa_operational_ready_decision),
+                },
             },
             "credentials": {"rotation_status": "unknown"},
             "authority": {
@@ -3353,9 +3914,25 @@ class OperationalPreflightReportTests(unittest.TestCase):
             path.write_text(
                 json.dumps(
                     {
-                        "automation_readiness_schema_version": 1,
+                        "automation_readiness_schema_version": 3,
                         "decision": "operational_ready",
                         "cycle": f"2026-07-{day}",
+                        "release_id": "release-test",
+                        "operational_qa_decision": {
+                            "path": REPORT.relative_repository_path(
+                                self.qa_entry_decision
+                            ),
+                            "sha256": REPORT.digest(self.qa_entry_decision),
+                        },
+                        "evidence": [
+                            {
+                                "type": "operational_qa_canary_entry_decision",
+                                "path": REPORT.relative_repository_path(
+                                    self.qa_entry_decision
+                                ),
+                                "sha256": REPORT.digest(self.qa_entry_decision),
+                            }
+                        ],
                     }
                 ),
                 encoding="utf-8",
@@ -3405,6 +3982,33 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.assertEqual(result["data"]["decision"], "operational_ready")
         self.assertTrue(result["data"]["runtime_verified"])
         self.assertFalse(result["data"]["new_risk_permitted"])
+
+    def test_runtime_readiness_without_operational_ready_qa_is_rejected(self):
+        manifest = self.write_manifest(
+            handler_status="verified_active",
+            readiness=self.readiness_references(),
+        )
+        payload = REPORT.yaml.safe_load(manifest.read_text(encoding="utf-8"))
+        payload["runtime"].pop("operational_qa_decision")
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                payload,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="paper_runtime")
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(result["data"]["decision"], "runtime_canary_pending")
+        qa_check = next(
+            item
+            for item in result["data"]["checks"]
+            if item["rule"] == "operational_ready_qa_decision"
+        )
+        self.assertFalse(qa_check["passed"])
 
     def test_missing_required_scenario_blocks_offline_release(self):
         manifest = self.write_manifest(omit_scenario="night_cash")

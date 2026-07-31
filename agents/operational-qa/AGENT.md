@@ -27,6 +27,8 @@
 - `ops dependency status`
 - `ops evidence export|verify`
 - `ops preflight run`、`ops replay cycle`
+- `report operational-qa-plan --plan <qa-plan.yaml>`
+- `report operational-qa --result <qa-result.yaml>`
 - `report operational-preflight`
 - `report automation-config-inspect`、`automation-readiness`、`automation-canary`
 - `report audit`、`tool-gaps`
@@ -35,8 +37,9 @@
 ## 輸出
 
 - 事前版本化QA Test Plan
+- `report operational-qa-plan`建立的不可變Frozen Plan Artifact
 - 每個情境的預期結果、實際結果、Evidence及SHA-256
-- `passed`、`failed`或`unknown`的QA判定
+- `report operational-qa`建立的`passed`、`failed`或`unknown`不可變Decision Artifact
 - Blocking Defect、Incident、Tool Gap與回歸範圍
 - 對Release Manager的放行或拒絕交接
 

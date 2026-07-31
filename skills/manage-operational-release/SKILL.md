@@ -20,12 +20,16 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
 2. 執行`ops health`及`ops db verify`；失敗時建立Tool Gap並停止Release推進。
 3. 以`ops release create`建立`draft`，列出所有必要Binding。
 4. 以`ops release diff`確認無缺漏或未批准權限擴張。
-5. 完成逐Scenario Replay、Operational Preflight及獨立Operational QA Test Plan後，執行`ops release freeze`。
+5. 完成逐Scenario Replay、Operational Preflight及`report operational-qa-plan`後，以
+   `ops release freeze --qa-plan <artifact>`凍結Release。
 6. 以`ops release verify`重新計算全部Binding；漂移時建立新Release，不修改Frozen Release。
 7. 只有設定驗證、正式Automation同身分Runtime Smoke、故障告警、日夜盤／跨午夜E2E及
-   Operational QA判定全部通過，且Paper恢復Gate無未處理項目時，執行`ops release activate-canary`。
-8. Release被取代時使用`ops release retire`，保留既有Evidence。
-9. 每次狀態更新均執行Decision Impact Scan、Audit及Git同步。
+   Operational QA `canary_entry`判定全部通過，且Paper恢復Gate無未處理項目時，以
+   `ops release activate-canary --qa-decision <artifact>`啟用。
+8. 三個連續完整Canary週期不自動升級；取得`operational_ready` QA Decision後才執行
+   `ops release promote-operational-ready --qa-decision <artifact>`。
+9. Release被取代時使用`ops release retire`，保留既有Evidence。
+10. 每次狀態更新均執行Decision Impact Scan、Audit及Git同步。
 
 ## 不可繞過
 
