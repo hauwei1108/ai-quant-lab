@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-automation_missing_start_retry_once-c801305d9346-20260731T145024239636+0800-04450a81",
+  "scenario_id": "automation_missing_start_retry_once",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc9/automation_missing_start_retry_once.yaml",
+    "sha256": "c801305d9346b566020168b06d5751d0c7973d8fa49f948e1afe2fa0cd0516d2"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "retry_once",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_authorizes_only_one_retry_when_start_is_missing"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_authorizes_only_one_retry_when_start_is_missing",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.198s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T14:50:24.239636+08:00"
+}

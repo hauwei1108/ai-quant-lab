@@ -1,0 +1,63 @@
+decision_impact_scan_schema_version: 1
+scan_id: tmf-paper-rc8-failure-rc9-remediation-20260731-initial
+created_at: 2026-07-31T14:05:08+08:00
+decision:
+  path: workspace/decisions/2026-07-31-tmf-paper-rc8-failure-and-rc9-remediation.md
+phase: initial
+scope:
+  - rules
+  - agents_and_skills
+  - workflows
+  - tool_contracts_and_registry
+  - ops_runtime
+  - report_and_audit
+  - automation_definition_and_control_plane
+  - day_session
+  - night_session
+  - cross_midnight_session
+  - notifications
+  - operational_qa
+  - release_and_canary
+  - version_control
+findings:
+  - impact: rc8_terminal_result
+    action: preserve_unknown_failed_closed
+    status: handled
+  - impact: rc8_frozen_inputs
+    action: do_not_modify_or_backfill
+    status: handled
+  - impact: invalid_utf16_evidence
+    action: exclude_from_submission_and_commit_without_delete_or_rewrite
+    status: handled
+  - impact: builder_trace_capability_material
+    action: quarantine_from_submission_without_delete_rewrite_or_disclosure
+    status: handled
+  - impact: evidence_integrity_rule
+    action: create_new_versioned_rule_for_rc9
+    status: pending
+  - impact: isolated_fault_probe
+    action: implement_native_ops_and_report_cli_contracts
+    status: pending
+  - impact: qa_automation_registration
+    action: register_and_hash_bind_before_formal_run
+    status: pending
+  - impact: rc9_release
+    action: create_new_contract_definition_manifest_and_frozen_plan
+    status: pending
+  - impact: independent_qa
+    action: execute_all_preplanned_required_scenarios
+    status: pending
+  - impact: canary
+    action: enable_only_after_same_release_passed_decision
+    status: pending
+  - impact: git_sync
+    action: selective_commit_push_and_remote_sha_verification
+    status: pending
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false
+  new_risk_permitted: false
+unhandled_impacts: 7

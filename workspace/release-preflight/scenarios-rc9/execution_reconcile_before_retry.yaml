@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: execution_reconcile_before_retry
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: reconcile_before_retry
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/execution_reconcile_before_retry.yaml
+  sha256: 6ead1439a33af002690a3379c467c4cc36c7c24a4893b05982657ea6c3f80368
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

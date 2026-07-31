@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_zero_exposure_at_0500
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-9
+  config_sha256: 8485fd567566dfe9980b14de114f7626f8493bf1a4d7f93a5eda0c495d12081b
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: zero_exposure_at_close
+  type: unittest
+  args:
+  - tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_paper_night_session_closes_at_0500_with_explicit_context
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/night_zero_exposure_at_0500.yaml
+  sha256: 99deb82967fb02c1a1080ef62002bbd9f9fe17faa53dc6357392bbd7c0e6a53b
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_force_flat_independent_safety-6368facc91b1-20260731T145054674384+0800-2ca31a29",
+  "scenario_id": "night_force_flat_independent_safety",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc9/night_force_flat_independent_safety.yaml",
+    "sha256": "6368facc91b1a3d488ba96671926721a5219bc2b9fc36c2f43c2336cb84c8b2a"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-8",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-8\\automation.toml",
+      "config_sha256": "ad80e493ca96b72819134dc85bee29e951522d385c43db516684b46061a6f5e5"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "independent_safety_contract",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 20.025s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T14:50:54.674384+08:00"
+}

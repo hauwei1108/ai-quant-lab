@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-exposure_stale_quote_fail_closed-1147b93460b6-20260731T145031318057+0800-b6c72c32",
+  "scenario_id": "exposure_stale_quote_fail_closed",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc9/exposure_stale_quote_fail_closed.yaml",
+    "sha256": "1147b93460b6e9c9162c11fba5172e8ec3330688a588874071bf9edc2c238b67"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper\\automation.toml",
+      "config_sha256": "3172c77ad90a65ce6363883be6dc3ed1751f12e3bcc1d830f22069ea6f5ace65"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "stale_exposure_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_realtime_quote_rejects_stale_evidence"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_realtime_quote_rejects_stale_evidence",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.025s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T14:50:31.318057+08:00"
+}

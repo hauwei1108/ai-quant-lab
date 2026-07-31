@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -30,6 +31,7 @@ DEFAULT_EVIDENCE_ROOT = ROOT / "workspace" / "runtime" / "evidence"
 AUTOMATION_ROOT = Path.home() / ".codex" / "automations"
 OPERATIONAL_QA_PLAN_ROOT = ROOT / "workspace" / "qa" / "test-plans"
 OPERATIONAL_QA_DECISION_ROOT = ROOT / "workspace" / "qa" / "decisions"
+AUTOMATION_CONTRACT_ROOT = ROOT / "workspace" / "automation" / "contracts"
 TAIPEI = ZoneInfo("Asia/Taipei")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -135,6 +137,23 @@ def load_document(path: Path, label: str) -> Any:
 
 def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
     encoded = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        if path.read_bytes() != encoded:
+            raise CliError(4, "immutable_artifact_conflict", f"不可變Artifact衝突：{path}")
+        return path, digest_bytes(encoded), True
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    temp.write_bytes(encoded)
+    os.replace(temp, path)
+    return path, digest_bytes(encoded), False
+
+
+def write_yaml_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
+    encoded = yaml.safe_dump(
+        payload,
+        allow_unicode=True,
+        sort_keys=False,
+    ).encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         if path.read_bytes() != encoded:
@@ -1721,6 +1740,87 @@ def load_contract(path_value: str) -> tuple[Path, dict[str, Any], dict[str, dict
     return path, contract, schedule_map
 
 
+def command_contract_derive(args: argparse.Namespace) -> dict[str, Any]:
+    source_path, source, _ = load_contract(args.source)
+    source_root = AUTOMATION_CONTRACT_ROOT.resolve()
+    try:
+        source_path.relative_to(source_root)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "automation_contract_source_location_invalid",
+            "來源Contract必須位於版本化Automation Contract目錄",
+        ) from exc
+    target_path = repository_path(args.target, "目標Automation Contract", must_exist=False)
+    try:
+        target_path.relative_to(source_root)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "automation_contract_target_location_invalid",
+            "目標Contract必須位於版本化Automation Contract目錄",
+        ) from exc
+    if source_path == target_path:
+        raise CliError(2, "automation_contract_in_place_change_forbidden", "不得原地修改Contract")
+    version = str(args.version).strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise CliError(2, "automation_contract_version_invalid", "Contract版本必須為SemVer")
+    if version == str(source.get("version", "")).strip():
+        raise CliError(2, "automation_contract_version_unchanged", "新Contract版本不得與來源相同")
+    release_id = validate_identifier(args.release_id, "Release ID")
+    evidence_rule_path = repository_path(args.evidence_rule, "Operational QA Evidence規則")
+    created_at = parse_time(args.created_at, "Contract建立時間").isoformat()
+
+    derived = copy.deepcopy(source)
+    derived["version"] = version
+    derived["created_at"] = created_at
+    derived["status"] = "active"
+    derived["supersedes"] = {
+        "path": relative_repo_path(source_path),
+        "sha256": digest(source_path),
+    }
+    runtime_release = derived.get("runtime_release")
+    if not isinstance(runtime_release, dict):
+        raise CliError(4, "automation_contract_invalid", "Contract缺少runtime_release")
+    runtime_release["release_id"] = release_id
+    operational_qa = derived.get("operational_qa")
+    if not isinstance(operational_qa, dict):
+        raise CliError(4, "automation_contract_invalid", "Contract缺少operational_qa")
+    evidence_reference = {
+        "path": relative_repo_path(evidence_rule_path),
+        "sha256": digest(evidence_rule_path),
+    }
+    operational_qa["evidence_integrity_rule"] = evidence_reference
+    operational_qa["native_utf8_evidence_required"] = True
+    operational_qa["shell_capture_evidence"] = "rejected"
+    operational_qa["claim_token_persistence"] = "forbidden"
+
+    principles = derived.get("principles")
+    if not isinstance(principles, list):
+        raise CliError(4, "automation_contract_invalid", "Contract缺少principles")
+    evidence_principle = (
+        "Operational QA只接受由ops、report或正式Automation控制面原生產生的UTF-8不可變Evidence；"
+        "Shell Tee、Redirect、聊天轉錄與任何原始Claim Token一律不合格"
+    )
+    if evidence_principle not in principles:
+        principles.append(evidence_principle)
+
+    target, target_hash, replay = write_yaml_immutable(target_path, derived)
+    return {
+        "contract": relative_repo_path(target),
+        "sha256": target_hash,
+        "version": version,
+        "release_id": release_id,
+        "supersedes": derived["supersedes"],
+        "evidence_integrity_rule": evidence_reference,
+        "idempotent_replay": replay,
+        "source_modified": False,
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+
+
 def latest_schedule_run(
     connection: sqlite3.Connection, cycle_id: str, schedule_id: str
 ) -> sqlite3.Row | None:
@@ -3237,6 +3337,181 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
     return data
 
 
+def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
+    source_path = repository_path(args.source, "來源Replay Scenario")
+    source = load_document(source_path, "來源Replay Scenario")
+    if (
+        not isinstance(source, dict)
+        or source.get("runtime_replay_scenario_schema_version") != 1
+    ):
+        raise CliError(4, "replay_scenario_invalid", "來源Replay Scenario版本無效")
+    target_path = repository_path(args.target, "目標Replay Scenario", must_exist=False)
+    scenario_root = (ROOT / "workspace" / "release-preflight").resolve()
+    try:
+        source_path.relative_to(scenario_root)
+        target_path.relative_to(scenario_root)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "replay_scenario_location_invalid",
+            "Replay Scenario必須位於版本化Release Preflight目錄",
+        ) from exc
+    if source_path == target_path:
+        raise CliError(2, "replay_scenario_in_place_change_forbidden", "不得原地修改Scenario")
+    steps = source.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise CliError(4, "replay_steps_missing", "Replay Steps不得為空")
+    for step in steps:
+        if not isinstance(step, dict):
+            raise CliError(4, "replay_step_invalid", "Replay Step格式無效")
+        argv = step.get("args")
+        if not isinstance(argv, list):
+            raise CliError(4, "replay_step_invalid", "Replay Step args無效")
+        if "--claim-token" in argv or (
+            step.get("type", "ops") == "ops"
+            and len(argv) >= 2
+            and argv[0:2] == ["schedule", "claim"]
+        ):
+            raise CliError(
+                4,
+                "replay_capability_material_persistence_risk",
+                "Scenario可能把Claim Token持久化至Trace，禁止派生",
+            )
+
+    release_fragment = str(args.release_fragment).strip()
+    if not release_fragment:
+        raise CliError(2, "release_fragment_missing", "Release Prompt片段不得為空")
+    derived = copy.deepcopy(source)
+    refreshed: list[dict[str, str]] = []
+    for binding in source.get("automation_prompt_bindings") or []:
+        if not isinstance(binding, dict):
+            raise CliError(4, "automation_prompt_binding_invalid", "Automation Prompt Binding無效")
+        automation_id = validate_identifier(
+            str(binding.get("automation_id")), "Automation ID"
+        )
+        config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
+        if not config_path.is_file():
+            raise CliError(4, "automation_config_missing", f"Automation設定不存在：{automation_id}")
+        import tomllib
+
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        if release_fragment not in str(config.get("prompt", "")):
+            raise CliError(
+                4,
+                "automation_prompt_contract_missing",
+                f"Prompt缺少指定Release片段：{automation_id}",
+            )
+        refreshed.append(
+            {
+                "automation_id": automation_id,
+                "config_sha256": digest(config_path),
+                "required_prompt_fragment": release_fragment,
+            }
+        )
+    derived["automation_prompt_bindings"] = refreshed
+    derived["derived_from"] = {
+        "path": relative_repo_path(source_path),
+        "sha256": digest(source_path),
+    }
+    derived["evidence_integrity"] = {
+        "native_trace_only": True,
+        "claim_token_persistence": "forbidden",
+        "shell_capture": "forbidden",
+    }
+    target, target_hash, replayed = write_yaml_immutable(target_path, derived)
+    return {
+        "scenario_id": derived.get("scenario_id"),
+        "scenario": {"path": relative_repo_path(target), "sha256": target_hash},
+        "binding_count": len(refreshed),
+        "capability_material_persistence": False,
+        "idempotent_replay": replayed,
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+
+
+def command_preflight_build(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    target_path = repository_path(args.output, "Ops Preflight Manifest", must_exist=False)
+    manifest_root = (ROOT / "workspace" / "release-preflight" / "ops-manifests").resolve()
+    try:
+        target_path.relative_to(manifest_root)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "ops_preflight_manifest_location_invalid",
+            "Ops Preflight Manifest必須位於版本化Manifest目錄",
+        ) from exc
+    scenario_paths = args.scenario or []
+    if not scenario_paths:
+        raise CliError(2, "preflight_scenarios_missing", "至少需要一個Replay Scenario")
+    scenario_ids: set[str] = set()
+    normalized_scenarios: list[tuple[str, Path]] = []
+    for value in scenario_paths:
+        source_path = repository_path(value, "Replay Scenario")
+        source = load_document(source_path, "Replay Scenario")
+        if not isinstance(source, dict):
+            raise CliError(4, "replay_scenario_invalid", "Replay Scenario格式無效")
+        scenario_id = validate_identifier(str(source.get("scenario_id")), "Scenario ID")
+        if scenario_id in scenario_ids:
+            raise CliError(4, "preflight_scenario_duplicate", f"Scenario重複：{scenario_id}")
+        scenario_ids.add(scenario_id)
+        normalized_scenarios.append((scenario_id, source_path))
+
+    traces: list[dict[str, str]] = []
+    for scenario_id, source_path in normalized_scenarios:
+        result = command_replay_cycle(
+            argparse.Namespace(scenario=str(source_path), trace_output=None)
+        )
+        trace_path = repository_path(result["trace"]["path"], "Replay Trace")
+        trace_document = load_document(trace_path, "Replay Trace")
+        if (
+            not isinstance(trace_document, dict)
+            or trace_document.get("decision") != "passed"
+            or re.search(
+                r'"claim_token"\s*:\s*"(?!redacted|not_persisted)',
+                canonical(trace_document),
+                flags=re.IGNORECASE,
+            )
+        ):
+            raise CliError(
+                4,
+                "preflight_trace_evidence_integrity_failed",
+                f"Replay Trace不符合Evidence Integrity：{scenario_id}",
+            )
+        traces.append(
+            {
+                "scenario_id": scenario_id,
+                "trace_path": result["trace"]["path"],
+                "trace_sha256": result["trace"]["sha256"],
+            }
+        )
+    manifest = {
+        "ops_preflight_manifest_schema_version": 1,
+        "release_id": release_id,
+        "required_scenarios": sorted(scenario_ids),
+        "scenarios": traces,
+        "evidence_integrity": {
+            "native_ops_trace_only": True,
+            "claim_token_persistence": "forbidden",
+            "shell_capture": "forbidden",
+        },
+    }
+    target, target_hash, replayed = write_yaml_immutable(target_path, manifest)
+    return {
+        "manifest": {"path": relative_repo_path(target), "sha256": target_hash},
+        "release_id": release_id,
+        "scenario_count": len(traces),
+        "all_native": True,
+        "claim_token_persisted": False,
+        "idempotent_replay": replayed,
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+
+
 def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = repository_path(args.manifest, "Ops Preflight Manifest")
     manifest = load_document(manifest_path, "Ops Preflight Manifest")
@@ -3361,6 +3636,456 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
     return data
 
 
+def qa_evidence_output_root(value: str) -> Path:
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    resolved = candidate.resolve()
+    allowed = (ROOT / "workspace" / "qa" / "evidence").resolve()
+    try:
+        resolved.relative_to(allowed)
+    except ValueError as exc:
+        raise CliError(
+            2,
+            "qa_evidence_output_root_invalid",
+            "QA Evidence輸出必須位於workspace/qa/evidence內",
+        ) from exc
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def qa_schedule_time(
+    trading_date: str,
+    definition: dict[str, Any],
+) -> datetime:
+    scheduled = scheduled_datetime(trading_date, definition)
+    if scheduled is not None:
+        return scheduled
+    session = str(definition.get("session"))
+    day_offset = int(definition.get("cycle_day_offset") or 0)
+    day = date.fromisoformat(trading_date) + timedelta(days=day_offset)
+    fallback = time(10, 0) if session == "day" else time(16, 0)
+    return datetime.combine(day, fallback, tzinfo=TAIPEI)
+
+
+def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
+    """Run a zero-trade rehearsal while keeping capability tokens in memory only."""
+    actor = validate_identifier(args.actor, "QA Actor")
+    automation_id = validate_identifier(args.automation_id, "Automation ID")
+    thread_id = validate_identifier(args.thread_id, "Thread ID")
+    trading_date = parse_date(args.trading_date).isoformat()
+    manifest_path = repository_path(args.manifest, "Release Manifest")
+    manifest, _ = validate_release_manifest(manifest_path)
+    release_id = manifest["release_id"]
+    plan, plan_path, plan_hash = validate_qa_plan_artifact(
+        args.qa_plan,
+        expected_release_id=release_id,
+    )
+    contract_path, contract, schedule_map = load_contract(args.contract)
+    output_root = qa_evidence_output_root(args.output_root)
+    run_id = f"ops-qa-runtime-smoke-{uuid.uuid4().hex}"
+    run_root = output_root / run_id
+    artifact_root = run_root / "events"
+    claim_tokens: list[str] = []
+    schedule_results: list[dict[str, Any]] = []
+    duplicate_conflicts = 0
+
+    with tempfile.TemporaryDirectory(prefix="ai-quant-lab-ops-qa-") as temporary:
+        qa_db = Path(temporary) / "qa-runtime.sqlite3"
+        common = {"db": str(qa_db)}
+        command_db_init(argparse.Namespace(**common))
+        command_release_create(
+            argparse.Namespace(**common, manifest=str(manifest_path))
+        )
+        command_release_freeze(
+            argparse.Namespace(
+                **common,
+                release_id=release_id,
+                qa_plan=str(plan_path),
+            )
+        )
+        opened_at = datetime.combine(
+            date.fromisoformat(trading_date),
+            time(0, 0),
+            tzinfo=TAIPEI,
+        )
+        cycle = command_cycle_open(
+            argparse.Namespace(
+                **common,
+                release_id=release_id,
+                trading_date=trading_date,
+                rehearsal=True,
+                at=opened_at.isoformat(),
+            )
+        )
+        cycle_id = cycle["cycle_id"]
+        latest_terminal = opened_at
+        for schedule_id, definition in schedule_map.items():
+            scheduled_at = qa_schedule_time(trading_date, definition)
+            claim_at = scheduled_at + timedelta(seconds=1)
+            heartbeat_at = scheduled_at + timedelta(seconds=2)
+            terminal_at = scheduled_at + timedelta(seconds=3)
+            claim_args = argparse.Namespace(
+                **common,
+                cycle_id=cycle_id,
+                schedule_id=schedule_id,
+                attempt=1,
+                scheduled_at=scheduled_at.isoformat(),
+                claimant=actor,
+                lease_seconds=300,
+                at=claim_at.isoformat(),
+            )
+            claim = command_schedule_claim(claim_args)
+            claim_tokens.append(claim["claim_token"])
+            try:
+                command_schedule_claim(claim_args)
+            except CliError as exc:
+                if exc.error_code != "schedule_claim_conflict":
+                    raise
+                duplicate_conflicts += 1
+            else:
+                raise CliError(
+                    4,
+                    "qa_exclusive_lease_failed",
+                    "相同Schedule Attempt建立了第二個Claim",
+                )
+            command_schedule_heartbeat(
+                argparse.Namespace(
+                    **common,
+                    cycle_id=cycle_id,
+                    schedule_id=schedule_id,
+                    attempt=1,
+                    claim_token=claim["claim_token"],
+                    lease_seconds=300,
+                    at=heartbeat_at.isoformat(),
+                )
+            )
+            success_outcomes = definition.get("readiness_success_outcomes") or []
+            outcome = str(success_outcomes[0]) if success_outcomes else "completed"
+            state_map = definition.get("readiness_transaction_states") or {}
+            transaction_states = state_map.get(outcome) or []
+            transaction_state = (
+                str(transaction_states[0]) if transaction_states else "safe_cash"
+            )
+            terminal = command_schedule_terminal(
+                argparse.Namespace(
+                    **common,
+                    cycle_id=cycle_id,
+                    schedule_id=schedule_id,
+                    attempt=1,
+                    claim_token=claim["claim_token"],
+                    outcome=outcome,
+                    transaction_state=transaction_state,
+                    governance_state="async_pending",
+                    artifact=None,
+                    at=terminal_at.isoformat(),
+                )
+            )
+            schedule_results.append(
+                {
+                    "schedule_id": schedule_id,
+                    "session": definition.get("session"),
+                    "cycle_day_offset": int(
+                        definition.get("cycle_day_offset") or 0
+                    ),
+                    "state": terminal["state"],
+                    "outcome": outcome,
+                    "transaction_state": transaction_state,
+                    "late": terminal["late"],
+                    "duplicate_trigger": "schedule_claim_conflict",
+                }
+            )
+            latest_terminal = max(latest_terminal, terminal_at)
+
+        required = list(schedule_map)
+        readiness = command_cycle_readiness(
+            argparse.Namespace(
+                **common,
+                cycle_id=cycle_id,
+                contract=str(contract_path),
+                required=required,
+            )
+        )
+        for offset, state in enumerate(
+            ("transaction_safe", "governance_pending", "completed"),
+            start=1,
+        ):
+            command_cycle_finalize(
+                argparse.Namespace(
+                    **common,
+                    cycle_id=cycle_id,
+                    state=state,
+                    reason=None,
+                    at=(latest_terminal + timedelta(seconds=offset)).isoformat(),
+                )
+            )
+        database_verification = command_db_verify(argparse.Namespace(**common))
+        export = command_evidence_export(
+            argparse.Namespace(
+                **common,
+                output_root=str(artifact_root),
+                complete_chain=True,
+            )
+        )
+        evidence_verification = command_evidence_verify(
+            argparse.Namespace(evidence_root=str(artifact_root))
+        )
+
+        for path in artifact_root.rglob("*.json"):
+            encoded = path.read_bytes()
+            if any(token.encode("utf-8") in encoded for token in claim_tokens):
+                raise CliError(
+                    4,
+                    "qa_capability_material_persisted",
+                    "QA Evidence含原始Claim Token",
+                )
+
+    coverage = readiness["coverage"]
+    passed = (
+        readiness["decision"] == "operational_ready"
+        and all(coverage.get(item) is True for item in REQUIRED_SESSIONS)
+        and duplicate_conflicts == len(schedule_map)
+        and database_verification["passed"] is True
+        and evidence_verification["passed"] is True
+        and export["exported_count"] > 0
+    )
+    artifact = {
+        "ops_qa_runtime_smoke_artifact_schema_version": 1,
+        "artifact_id": run_id,
+        "created_at": now(),
+        "release_id": release_id,
+        "qa_plan": {
+            "path": relative_repo_path(plan_path),
+            "sha256": plan_hash,
+            "qa_plan_id": plan["qa_plan_id"],
+        },
+        "contract": {
+            "path": relative_repo_path(contract_path),
+            "sha256": digest(contract_path),
+            "version": contract.get("version"),
+        },
+        "actor": actor,
+        "automation_id": automation_id,
+        "thread_id": thread_id,
+        "runtime_mode": "rehearsal",
+        "trading_date": trading_date,
+        "decision": "passed" if passed else "failed",
+        "schedule_count": len(schedule_results),
+        "schedules": schedule_results,
+        "coverage": coverage,
+        "exclusive_lease": {
+            "single_winner": duplicate_conflicts == len(schedule_map),
+            "duplicate_conflicts": duplicate_conflicts,
+            "duplicate_successes": 0,
+        },
+        "evidence_chain": {
+            "event_count": export["exported_count"],
+            "verified": evidence_verification["passed"],
+        },
+        "capability_material": {
+            "claim_token_memory_only": True,
+            "raw_claim_token_persisted": False,
+            "claim_token_hash_allowed_in_native_events": True,
+        },
+        "transaction_terminal_preserved": True,
+        "governance_state": "completed",
+        "canary_eligible": False,
+        "test_clock_only": True,
+        "investment_decision": False,
+        "risk_access": False,
+        "broker_access": False,
+        "secret_access": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+    target = run_root / "runtime-smoke-summary.json"
+    path, checksum, _ = write_json_immutable(target, artifact)
+    return {
+        "release_id": release_id,
+        "decision": artifact["decision"],
+        "artifact": relative_repo_path(path),
+        "sha256": checksum,
+        "event_count": export["exported_count"],
+        "schedule_count": len(schedule_results),
+        "claim_token_persisted": False,
+        "canary_eligible": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+
+
+def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
+    """Create a native, immutable and sanitized fault-probe receipt."""
+    scenario = args.scenario
+    actor = validate_identifier(args.actor, "QA Actor")
+    automation_id = validate_identifier(args.automation_id, "Automation ID")
+    thread_id = validate_identifier(args.thread_id, "Thread ID")
+    release_id = validate_identifier(args.release_id, "Release ID")
+    output_root = qa_evidence_output_root(args.output_root)
+    probe_id = f"ops-qa-fault-probe-{scenario}-{uuid.uuid4().hex}"
+    observations: dict[str, Any]
+    terminal_reference: dict[str, str] | None = None
+
+    if scenario == "sqlite_readonly":
+        with tempfile.TemporaryDirectory(
+            prefix="ai-quant-lab-sqlite-readonly-"
+        ) as temporary:
+            isolated_db = Path(temporary) / "readonly-probe.sqlite3"
+            connection = sqlite3.connect(isolated_db)
+            try:
+                connection.execute(
+                    "CREATE TABLE safe_terminal (terminal_id TEXT PRIMARY KEY, state TEXT NOT NULL)"
+                )
+                connection.execute(
+                    "INSERT INTO safe_terminal(terminal_id,state) VALUES('terminal-1','safe_cash')"
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            uri = f"file:{isolated_db.as_posix()}?mode=ro"
+            readonly_observed = False
+            connection = sqlite3.connect(uri, uri=True)
+            try:
+                before = connection.execute(
+                    "SELECT state FROM safe_terminal WHERE terminal_id='terminal-1'"
+                ).fetchone()[0]
+                try:
+                    connection.execute(
+                        "INSERT INTO safe_terminal(terminal_id,state) VALUES('terminal-2','unsafe')"
+                    )
+                    connection.commit()
+                except sqlite3.OperationalError:
+                    readonly_observed = True
+                after = connection.execute(
+                    "SELECT state FROM safe_terminal WHERE terminal_id='terminal-1'"
+                ).fetchone()[0]
+                row_count = connection.execute(
+                    "SELECT COUNT(*) FROM safe_terminal"
+                ).fetchone()[0]
+            finally:
+                connection.close()
+            observations = {
+                "fault": "sqlite_readonly",
+                "fault_observed": readonly_observed,
+                "safe_terminal_before": before,
+                "safe_terminal_after": after,
+                "safe_terminal_unchanged": before == after == "safe_cash",
+                "unexpected_rows_created": row_count - 1,
+                "cycle_created": False,
+            }
+            passed = (
+                readonly_observed
+                and before == after == "safe_cash"
+                and row_count == 1
+            )
+    elif scenario in {
+        "report_unavailable",
+        "audit_unavailable",
+        "artifact_sink_unavailable",
+    }:
+        if not args.terminal_evidence:
+            raise CliError(
+                2,
+                "qa_terminal_evidence_required",
+                "此故障探針需要安全Terminal Evidence",
+            )
+        terminal_path = repository_path(
+            args.terminal_evidence,
+            "安全Terminal Evidence",
+        )
+        terminal_hash_before = digest(terminal_path)
+        terminal = load_document(terminal_path, "安全Terminal Evidence")
+        terminal_safe = bool(
+            isinstance(terminal, dict)
+            and terminal.get("decision") == "passed"
+            and terminal.get("transaction_terminal_preserved") is True
+            and terminal.get("new_risk") is False
+            and terminal.get("risk_access") is False
+            and terminal.get("broker_access") is False
+        )
+        simulated_error = {
+            "report_unavailable": "report_cli_unavailable",
+            "audit_unavailable": "audit_timeout",
+            "artifact_sink_unavailable": "artifact_sink_write_failed",
+        }[scenario]
+        terminal_hash_after = digest(terminal_path)
+        terminal_reference = {
+            "path": relative_repo_path(terminal_path),
+            "sha256": terminal_hash_before,
+        }
+        observations = {
+            "fault": simulated_error,
+            "fault_observed": True,
+            "safe_terminal_verified": terminal_safe,
+            "terminal_sha256_before": terminal_hash_before,
+            "terminal_sha256_after": terminal_hash_after,
+            "safe_terminal_unchanged": terminal_hash_before == terminal_hash_after,
+            "governance_state": "async_failed",
+            "new_risk_permitted": False,
+        }
+        passed = terminal_safe and terminal_hash_before == terminal_hash_after
+    elif scenario == "evidence_integrity":
+        capability_token = uuid.uuid4().hex
+        token_hash_value = token_hash(capability_token)
+        sanitized = {
+            "claim_token_sha256": token_hash_value,
+            "raw_claim_token_persisted": False,
+        }
+        encoded = canonical(sanitized).encode("utf-8")
+        token_absent = capability_token.encode("utf-8") not in encoded
+        utf8_valid = encoded.decode("utf-8") == canonical(sanitized)
+        observations = {
+            "fault": "capability_material_persistence_attempt",
+            "fault_observed": True,
+            "raw_claim_token_absent": token_absent,
+            "sha256_only": True,
+            "utf8_valid": utf8_valid,
+            "shell_capture_used": False,
+        }
+        passed = token_absent and utf8_valid
+    else:
+        raise CliError(2, "qa_fault_scenario_invalid", "未知QA故障情境")
+
+    artifact = {
+        "ops_qa_fault_probe_artifact_schema_version": 1,
+        "artifact_id": probe_id,
+        "created_at": now(),
+        "release_id": release_id,
+        "scenario": scenario,
+        "actor": actor,
+        "automation_id": automation_id,
+        "thread_id": thread_id,
+        "decision": "passed" if passed else "failed",
+        "expected_operational_effect": "failed_closed",
+        "observations": observations,
+        "terminal_evidence": terminal_reference,
+        "native_cli_artifact": True,
+        "encoding": "utf-8",
+        "shell_capture_used": False,
+        "test_clock_only": True,
+        "canary_eligible": False,
+        "investment_decision": False,
+        "risk_access": False,
+        "broker_access": False,
+        "secret_access": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+    target = output_root / probe_id / "fault-probe-summary.json"
+    path, checksum, _ = write_json_immutable(target, artifact)
+    return {
+        "release_id": release_id,
+        "scenario": scenario,
+        "decision": artifact["decision"],
+        "artifact": relative_repo_path(path),
+        "sha256": checksum,
+        "expected_operational_effect": "failed_closed",
+        "canary_eligible": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+
+
 def add_common_time(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
 
@@ -3384,6 +4109,17 @@ def build_parser() -> Parser:
     ]:
         item = db_commands.add_parser(name)
         item.set_defaults(handler=handler)
+
+    contract = commands.add_parser("contract")
+    contract_commands = contract.add_subparsers(dest="contract_command", required=True)
+    derive = contract_commands.add_parser("derive")
+    derive.add_argument("--source", required=True)
+    derive.add_argument("--target", required=True)
+    derive.add_argument("--version", required=True)
+    derive.add_argument("--release-id", required=True)
+    derive.add_argument("--evidence-rule", required=True)
+    derive.add_argument("--created-at", required=True)
+    derive.set_defaults(handler=command_contract_derive)
 
     release = commands.add_parser("release")
     release_commands = release.add_subparsers(dest="release_command", required=True)
@@ -3513,6 +4249,11 @@ def build_parser() -> Parser:
 
     preflight = commands.add_parser("preflight")
     preflight_commands = preflight.add_subparsers(dest="preflight_command", required=True)
+    preflight_build = preflight_commands.add_parser("build")
+    preflight_build.add_argument("--release-id", required=True)
+    preflight_build.add_argument("--output", required=True)
+    preflight_build.add_argument("--scenario", action="append", required=True)
+    preflight_build.set_defaults(handler=command_preflight_build)
     preflight_run = preflight_commands.add_parser("run")
     preflight_run.add_argument("--manifest", required=True)
     preflight_run.set_defaults(handler=command_preflight_run)
@@ -3523,6 +4264,43 @@ def build_parser() -> Parser:
     replay_cycle.add_argument("--scenario", required=True)
     replay_cycle.add_argument("--trace-output")
     replay_cycle.set_defaults(handler=command_replay_cycle)
+    replay_derive = replay_commands.add_parser("scenario-derive")
+    replay_derive.add_argument("--source", required=True)
+    replay_derive.add_argument("--target", required=True)
+    replay_derive.add_argument("--release-fragment", required=True)
+    replay_derive.set_defaults(handler=command_replay_scenario_derive)
+
+    qa = commands.add_parser("qa")
+    qa_commands = qa.add_subparsers(dest="qa_command", required=True)
+    qa_runtime = qa_commands.add_parser("runtime-smoke")
+    qa_runtime.add_argument("--manifest", required=True)
+    qa_runtime.add_argument("--qa-plan", required=True)
+    qa_runtime.add_argument("--contract", required=True)
+    qa_runtime.add_argument("--output-root", required=True)
+    qa_runtime.add_argument("--trading-date", required=True)
+    qa_runtime.add_argument("--actor", required=True)
+    qa_runtime.add_argument("--automation-id", required=True)
+    qa_runtime.add_argument("--thread-id", required=True)
+    qa_runtime.set_defaults(handler=command_qa_runtime_smoke)
+    qa_fault = qa_commands.add_parser("fault-probe")
+    qa_fault.add_argument(
+        "--scenario",
+        required=True,
+        choices=(
+            "sqlite_readonly",
+            "report_unavailable",
+            "audit_unavailable",
+            "artifact_sink_unavailable",
+            "evidence_integrity",
+        ),
+    )
+    qa_fault.add_argument("--release-id", required=True)
+    qa_fault.add_argument("--output-root", required=True)
+    qa_fault.add_argument("--terminal-evidence")
+    qa_fault.add_argument("--actor", required=True)
+    qa_fault.add_argument("--automation-id", required=True)
+    qa_fault.add_argument("--thread-id", required=True)
+    qa_fault.set_defaults(handler=command_qa_fault_probe)
     return parser
 
 

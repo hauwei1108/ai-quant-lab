@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: duplicate-trigger-atomic-claim
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: concurrent_claim
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_claim_is_atomic_and_duplicate_is_rejected
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/duplicate-trigger-atomic-claim.yaml
+  sha256: b883cd52886a1be10aaaca25f85231a134f18c444bf16ff6f97249942c724166
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

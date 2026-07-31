@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: no_exposure_stale_quote_short_circuit
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper
+  config_sha256: 3172c77ad90a65ce6363883be6dc3ed1751f12e3bcc1d830f22069ea6f5ace65
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: zero_exposure_short_circuit
+  type: unittest
+  args:
+  - tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/no_exposure_stale_quote_short_circuit.yaml
+  sha256: b604ee58cee2baeffb11d794057d1c4f623beae24bfb79b277372ec6cc386962
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

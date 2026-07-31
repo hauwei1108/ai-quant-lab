@@ -1,0 +1,154 @@
+operational_preflight_schema_version: 1
+preflight_id: tmf-paper-rc-20260731-9
+created_at: '2026-07-31T14:52:59+08:00'
+release_id: tmf-paper-rc-20260731-9
+scenario_evidence_mode: dedicated_runtime_trace
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+decision:
+  path: workspace/decisions/2026-07-31-tmf-paper-rc8-failure-and-rc9-remediation.md
+  sha256: 296963dc6dbd7fffe1dd8f61e30c1eb5d7a248a9607ace70ce6f8082238cc60a
+offline_scenarios:
+- scenario_id: automation_dependency_missing
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-automation_dependency_missing-31e59bb6cd31-20260731T145022079967+0800-5039453c.json
+    sha256: 83819991ff8515b8afe2c72d1b33846aa0125b35cd74473bafb28ef31968ffad
+- scenario_id: automation_late_fail_closed
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-c3f211c9a022-20260731T145023739518+0800-6aadebde.json
+    sha256: dcab3628962a2c4469780de66f88c6a3d25c0f754778c7a26095b1ac5f3ab450
+- scenario_id: automation_missing_start_retry_once
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-c801305d9346-20260731T145024239636+0800-04450a81.json
+    sha256: 65a576799541d1d73182fa9f34e3ca572b1b12f6568c9a7b93a3f3c8f9e457b2
+- scenario_id: context_and_strategy_identity
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-1bcba08b810b-20260731T145025367302+0800-c776ce2c.json
+    sha256: c619f82b89b461f1cee41546838ca9d13fb3871b9bed1574c9fbeed5adde6b6c
+- scenario_id: control_plane_unknown_blocks_new_risk
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-72374afb30ce-20260731T145025924896+0800-8da124ed.json
+    sha256: 639f6c107118e341a6766afee45f66f7e5fe17b9452773470023ec7c88e3893d
+- scenario_id: crash_recovery_after_submit
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-8747fc2d10f4-20260731T145026596456+0800-c7186d68.json
+    sha256: e086d5758c829e52cf34e0c3062cc7bdf286dfe9f33422a704a945b000dd9f9c
+- scenario_id: cross_midnight_session_mapping
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-9d0587158ca2-20260731T145027075168+0800-53fb58cf.json
+    sha256: 3ed476828437f91fa37f174b33ef3c8ceea7082c98b4c8fe4e079b069afdc26c
+- scenario_id: day_cash
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-day_cash-514a1e63c2c2-20260731T145027485687+0800-8e5201f4.json
+    sha256: ea1786dd3e0f91c394b07c8be8cc5e3c018764138bdf2b4645f34dc4a831a9aa
+- scenario_id: day_trade_round_trip
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-day_trade_round_trip-d68ae0f76766-20260731T145028291476+0800-99b8bbe0.json
+    sha256: 3e0e0d48db234be49e97e414c359c31df45126600d4a11d1e20b033712eba12e
+- scenario_id: duplicate_trigger_short_circuit
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-031fa61f6532-20260731T145029591650+0800-5b80f308.json
+    sha256: b3e7dd4d22079790b5307065171d0778dda13ae5105d81d58635f8013bbd6329
+- scenario_id: execution_reconcile_before_retry
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-0689d3a74c84-20260731T145030938037+0800-d1badb43.json
+    sha256: a4f9e2458edcfef1f03e5ea84730b14c16697fd285b648c9e0e46100874a808f
+- scenario_id: exposure_stale_quote_fail_closed
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-1147b93460b6-20260731T145031318057+0800-b6c72c32.json
+    sha256: 54e18a24237065f48aa951f693119d3699fb9a10d848417df6e522aa1fbbf882
+- scenario_id: forced_flat
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-forced_flat-d90e8d1c62d5-20260731T145032261553+0800-598c47e5.json
+    sha256: 9e927080d3d5c816011e13fa65b5347e775a9d7e112d475448268176735d9d2b
+- scenario_id: gate_missing_or_wrong_cycle
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-e7861fa7df35-20260731T145032993530+0800-8b0985f5.json
+    sha256: 3019011cf2cd2820f1fdf6a301ebdc6fc13025ec545541a21812444b51789b9c
+- scenario_id: holiday_and_roll_fail_closed
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-e72e7fb176fc-20260731T145033773489+0800-69be8dd8.json
+    sha256: ac1fe11b1f015dac488992d415af7eeeabc54082bfbf42547f0b2454c403d73c
+- scenario_id: night_cash
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_cash-ca369f826ae5-20260731T145034398009+0800-59b6e90b.json
+    sha256: 5ad339f9d1c67114d9bb9ede75fb8a3b9ff073bd957ad6a08310992049241632
+- scenario_id: night_force_flat_independent_safety
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-6368facc91b1-20260731T145054674384+0800-2ca31a29.json
+    sha256: 10ef618c5d27c06d0d8536c3ada2c845130e4ab725d3832064c25eaa4257fefe
+- scenario_id: night_force_flat_precheck
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-0cc8a7d127a2-20260731T145055149214+0800-b1c7e923.json
+    sha256: cd746917a4abc5f1c59ae465af4739f976c3261e46c6af2ef211864c0ee01e0e
+- scenario_id: night_force_flat_primary_retry_once
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-c109dd2e0deb-20260731T145115569405+0800-7ced3879.json
+    sha256: 5a4c9aa9614091f28440fe2c35e6be47a95281855c411df2680b3b6c33da839a
+- scenario_id: night_trade_round_trip
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_trade_round_trip-98ad420b3b5f-20260731T145116411486+0800-eb12dc6c.json
+    sha256: 949a6011a2c932834cb45628a85ecbc7719347b4e9a39916560adbd8491c551e
+- scenario_id: night_zero_exposure_at_0500
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-b563e5bd9eb6-20260731T145116959417+0800-912616e7.json
+    sha256: ec0c8bd3090ab76377b678d55368806b866f31aece0b8367e26e02bea3593c2f
+- scenario_id: no_exposure_stale_quote_short_circuit
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-d3f0bdc7c24b-20260731T145117307532+0800-edd31ef8.json
+    sha256: 420465d32cd4b76f9661c6ef7147787fcf556e4cc94bd38829b10e902f5640ba
+- scenario_id: paper_control_plane_confirmation
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-739e35d0d60e-20260731T145117762448+0800-30b38bf9.json
+    sha256: d29ddb9722fb5583646b194a56c73dc29cf26c504113d2dfa35b1a1b2b9b876b
+- scenario_id: readiness_rejects_semantic_failure
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-dc9e50770023-20260731T145124458595+0800-30ef9fd9.json
+    sha256: 25e06849bdd5b3f389f59eed0969d5ae07aa6df5d3174cdd53fdbcbe3c056d15
+- scenario_id: secret_scan
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-secret_scan-5a3246e5e57d-20260731T145151317993+0800-dd3e3c48.json
+    sha256: 6973c3bf3f9eb4590d84f44fa05e6c92fa6aacbe61189b910f014e85f234ee7b
+- scenario_id: transaction_terminal_async_governance
+  status: passed
+  evidence:
+    path: workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-20d87b2c2a06-20260731T145152791643+0800-725cee70.json
+    sha256: 0abb567c7f8e3fa2825f4c4ec23b4204578b5da56491074720519e5e45bb4d53
+runtime:
+  handler_status: configuration_verified_scheduler_execution_unverified
+  required_complete_cycles: 3
+  readiness_evidence: []
+credentials:
+  repository_secrets_present: false
+  rotation_status: unknown
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false

@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: unsupported-partial-fill
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: partial_fill_failed_closed
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_unsupported_partial_fill_state_is_fail_closed_for_readiness
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/unsupported-partial-fill.yaml
+  sha256: 698d1f5bfa8e54ed58517ea772ee13d26f48cac56d8237db04bf023a0783f973
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

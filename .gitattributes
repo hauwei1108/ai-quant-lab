@@ -15,3 +15,30 @@ workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json -text -dif
 workspace/qa/test-plans/sources/tmf-paper-rc-20260731-8-pre-execution.yaml -text -diff
 workspace/releases/tmf-paper-rc-20260731-8.yaml -text -diff
 workspace/decisions/2026-07-31-tmf-paper-rc7-failure-and-rc8-remediation.md -diff
+
+# RC9新增與變更Binding固定原始位元組；避免Windows Checkout改寫Frozen SHA-256。
+rules/operational-qa-evidence-integrity-1.0.0.md -text -diff
+tools/REGISTRY.yaml -text
+tools/ops/CLI.md -text
+tools/ops/bin/ops.py -text
+tools/ops/tests/test_ops_cli.py -text
+workspace/automation/contracts/tmf-experimental-paper-2.2.0.yaml -text -diff
+workspace/automation/definitions/tmf-paper-rc-20260731-9.yaml -text -diff
+workspace/automation/config-snapshots/2026-07-31/*.json -text -diff
+workspace/automation/control-plane/2026-07-31/*.json -text -diff
+workspace/decisions/2026-07-31-tmf-paper-rc8-failure-and-rc9-remediation.md -text -diff
+workspace/decision-impact-scans/tmf-paper-rc8-failure-rc9-remediation-20260731-initial.yaml -text -diff
+workspace/decision-impact-scans/tmf-paper-rc9-pre-formal-runtime-20260731.yaml -text -diff
+workspace/handoffs/2026-07-31-tmf-paper-rc8-to-rc9-release-manager.md -text -diff
+workspace/handoffs/2026-07-31-tmf-paper-rc9-frozen-awaiting-formal-qa.md -text -diff
+workspace/qa/test-plans/sources/tmf-paper-rc-20260731-9-pre-execution.yaml -text -diff
+workspace/qa/test-plans/operational-qa-plan-567d308003e173b0ae21.json -text -diff
+workspace/release-preflight/scenarios-rc9/*.yaml -text -diff
+workspace/release-preflight/traces/ops-replay-*.json -text -diff
+workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-9.yaml -text -diff
+workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260731-9-*.json -text -diff
+workspace/release-preflight/manifests/2026-07-31-tmf-paper-rc-20260731-9.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-2537f361d67ba962d8bb.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-5b45428c6d37417792a42cc22d9f8728.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-0ae83b5b32364ff9820b3fb50435275a.json -text -diff
+workspace/releases/tmf-paper-rc-20260731-9.yaml -text -diff

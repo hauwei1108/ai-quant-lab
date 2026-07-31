@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-duplicate_trigger_short_circuit-031fa61f6532-20260731T145029591650+0800-5b80f308",
+  "scenario_id": "duplicate_trigger_short_circuit",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc9/duplicate_trigger_short_circuit.yaml",
+    "sha256": "031fa61f653295e1b236bc22ce5a3c830ae4ac924deec93f069bf074c4754866"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab\\automation.toml",
+      "config_sha256": "2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "duplicate_start_short_circuit",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_never_duplicates_an_existing_start"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_never_duplicates_an_existing_start",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.269s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T14:50:29.591650+08:00"
+}

@@ -1,0 +1,25 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_trade_round_trip
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-4
+  config_sha256: 9973fb2ccb3acb2444a5ec75d251c027cac89838b97da1f647477c1066974075
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+- automation_id: ai-quant-lab-tmf-experimental-paper-9
+  config_sha256: 8485fd567566dfe9980b14de114f7626f8493bf1a4d7f93a5eda0c495d12081b
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: night_trade_e2e
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/night_trade_round_trip.yaml
+  sha256: ce62ee11c1cd116662db1a9052228b4576ac2ef568926e5e99a9f24a375c8a31
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

@@ -1,0 +1,30 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: holiday_and_roll_fail_closed
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-4
+  config_sha256: 9973fb2ccb3acb2444a5ec75d251c027cac89838b97da1f647477c1066974075
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: holiday_calendar
+  type: unittest
+  args:
+  - tools.market.tests.test_market_cli.MarketCliTest.test_contract_calendar_holiday_adjusts_to_next_local_trading_day
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: versioned_product_roll
+  type: unittest
+  args:
+  - tools.market.tests.test_market_cli.MarketCliTest.test_tmf_contract_calendar_uses_versioned_product_spec
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/holiday_and_roll_fail_closed.yaml
+  sha256: 0ec15dc3b5b8652ca4e5ffababdbc0374be990401976bade1f2f5de740a22599
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: day_trade_round_trip
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: day_trade_e2e
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_day_paper_flow_portfolio_to_risk_to_broker_to_flatten
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/day_trade_round_trip.yaml
+  sha256: 85a7caad0ec4e2a4c601a1e2f9dca004cd8302623dcc9b256acd9ec2ea015edc
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

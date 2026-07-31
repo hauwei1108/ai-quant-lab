@@ -51,6 +51,7 @@ class OpsCliTests(unittest.TestCase):
             "AUTOMATION_ROOT": OPS.AUTOMATION_ROOT,
             "OPERATIONAL_QA_PLAN_ROOT": OPS.OPERATIONAL_QA_PLAN_ROOT,
             "OPERATIONAL_QA_DECISION_ROOT": OPS.OPERATIONAL_QA_DECISION_ROOT,
+            "AUTOMATION_CONTRACT_ROOT": OPS.AUTOMATION_CONTRACT_ROOT,
         }
         OPS.ROOT = self.root
         OPS.DEFAULT_DB = self.db
@@ -60,6 +61,9 @@ class OpsCliTests(unittest.TestCase):
         OPS.OPERATIONAL_QA_PLAN_ROOT = self.root / "workspace" / "qa" / "test-plans"
         OPS.OPERATIONAL_QA_DECISION_ROOT = (
             self.root / "workspace" / "qa" / "decisions"
+        )
+        OPS.AUTOMATION_CONTRACT_ROOT = (
+            self.root / "workspace" / "automation" / "contracts"
         )
         calendar_target = self.root / "rules" / "calendars" / "taifex-2026.json"
         calendar_target.parent.mkdir(parents=True)
@@ -1184,6 +1188,301 @@ class OpsCliTests(unittest.TestCase):
         self.assertTrue((self.root / second["trace"]["path"]).is_file())
         self.assertFalse(first["idempotent_replay"])
         self.assertFalse(second["idempotent_replay"])
+
+    def test_qa_runtime_smoke_keeps_claim_tokens_in_memory(self):
+        output_root = self.root / "workspace" / "qa" / "evidence" / "runtime-smoke"
+        result = OPS.command_qa_runtime_smoke(
+            Namespace(
+                manifest=str(self.manifest),
+                qa_plan=str(self.qa_plan_artifact),
+                contract=str(self.contract),
+                output_root=str(output_root),
+                trading_date="2026-07-30",
+                actor="qa-agent",
+                automation_id="qa-automation",
+                thread_id="qa-thread",
+            )
+        )
+        self.assertEqual(result["decision"], "passed")
+        self.assertEqual(result["schedule_count"], 3)
+        self.assertFalse(result["claim_token_persisted"])
+        self.assertFalse(result["canary_eligible"])
+        artifact_path = self.root / result["artifact"]
+        artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+        self.assertTrue(artifact["exclusive_lease"]["single_winner"])
+        self.assertEqual(artifact["exclusive_lease"]["duplicate_conflicts"], 3)
+        self.assertFalse(
+            artifact["capability_material"]["raw_claim_token_persisted"]
+        )
+        for event_path in artifact_path.parent.joinpath("events").rglob("*.json"):
+            event_path.read_text(encoding="utf-8")
+
+    def test_contract_derive_creates_new_immutable_version_without_touching_source(self):
+        contract_root = OPS.AUTOMATION_CONTRACT_ROOT
+        contract_root.mkdir(parents=True)
+        source = contract_root / "test-1.0.0.yaml"
+        source.write_text(
+            yaml.safe_dump(
+                {
+                    "automation_validation_contract_schema_version": 2,
+                    "contract_id": "test-contract",
+                    "version": "1.0.0",
+                    "created_at": "2026-07-30T12:00:00+08:00",
+                    "status": "active",
+                    "timezone": "Asia/Taipei",
+                    "runtime_release": {"release_id": "old-release"},
+                    "operational_qa": {"pre_execution_plan_required": True},
+                    "principles": ["既有原則"],
+                    "schedules": [
+                        self.schedule_definition("day", "day", "08:15", 0),
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        original = source.read_bytes()
+        evidence_rule = self.root / "rules" / "qa-evidence.md"
+        evidence_rule.parent.mkdir(parents=True, exist_ok=True)
+        evidence_rule.write_text("# Evidence\n", encoding="utf-8")
+        target = contract_root / "test-1.1.0.yaml"
+        args = Namespace(
+            source=str(source),
+            target=str(target),
+            version="1.1.0",
+            release_id="new-release",
+            evidence_rule=str(evidence_rule),
+            created_at="2026-07-31T14:30:00+08:00",
+        )
+        result = OPS.command_contract_derive(args)
+        replay = OPS.command_contract_derive(args)
+        derived = yaml.safe_load(target.read_text(encoding="utf-8"))
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(derived["runtime_release"]["release_id"], "new-release")
+        self.assertTrue(derived["operational_qa"]["native_utf8_evidence_required"])
+        self.assertEqual(
+            derived["operational_qa"]["evidence_integrity_rule"]["sha256"],
+            OPS.digest(evidence_rule),
+        )
+        self.assertFalse(result["idempotent_replay"])
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertFalse(result["source_modified"])
+        self.assertEqual(result["live_effect"], "none")
+
+    def test_replay_scenario_derive_refreshes_binding_and_rejects_claim_token_flow(self):
+        automation = OPS.AUTOMATION_ROOT / "qa-automation"
+        automation.mkdir(parents=True)
+        config = automation / "automation.toml"
+        config.write_text(
+            'id = "qa-automation"\nkind = "cron"\nstatus = "PAUSED"\n'
+            'prompt = "驗收 tmf-paper-rc-20260731-9"\n',
+            encoding="utf-8",
+        )
+        source_root = self.root / "workspace" / "release-preflight" / "scenarios-rc8"
+        target_root = self.root / "workspace" / "release-preflight" / "scenarios-rc9"
+        source_root.mkdir(parents=True)
+        safe = source_root / "safe.yaml"
+        safe.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "safe",
+                    "automation_prompt_bindings": [
+                        {
+                            "automation_id": "qa-automation",
+                            "config_sha256": "0" * 64,
+                            "required_prompt_fragment": "old-release",
+                        }
+                    ],
+                    "steps": [
+                        {
+                            "id": "test",
+                            "type": "unittest",
+                            "args": [
+                                "tools.ops.tests.test_ops_cli.OpsCliTests.test_health_never_reads_secret_environment_variables"
+                            ],
+                            "expected_exit": 0,
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        result = OPS.command_replay_scenario_derive(
+            Namespace(
+                source=str(safe),
+                target=str(target_root / "safe.yaml"),
+                release_fragment="tmf-paper-rc-20260731-9",
+            )
+        )
+        derived = OPS.load_document(self.root / result["scenario"]["path"], "Derived")
+        self.assertEqual(
+            derived["automation_prompt_bindings"][0]["config_sha256"],
+            OPS.digest(config),
+        )
+        self.assertEqual(derived["evidence_integrity"]["claim_token_persistence"], "forbidden")
+
+        unsafe = source_root / "unsafe.yaml"
+        unsafe.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "unsafe",
+                    "automation_prompt_bindings": [],
+                    "steps": [
+                        {
+                            "id": "claim",
+                            "type": "ops",
+                            "args": ["schedule", "claim"],
+                            "expected_exit": 0,
+                        }
+                    ],
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_replay_scenario_derive(
+                Namespace(
+                    source=str(unsafe),
+                    target=str(target_root / "unsafe.yaml"),
+                    release_fragment="tmf-paper-rc-20260731-9",
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "replay_capability_material_persistence_risk",
+        )
+
+    def test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios(self):
+        scenario_root = self.root / "workspace" / "release-preflight" / "scenarios-rc9"
+        scenario_root.mkdir(parents=True)
+        automation = OPS.AUTOMATION_ROOT / "test-automation"
+        automation.mkdir(parents=True)
+        automation_config = automation / "automation.toml"
+        automation_config.write_text(
+            'id = "test-automation"\nkind = "cron"\nstatus = "PAUSED"\n'
+            'prompt = "執行原生Replay"\n',
+            encoding="utf-8",
+        )
+        scenario = scenario_root / "native.yaml"
+        scenario.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "native",
+                    "automation_prompt_bindings": [
+                        {
+                            "automation_id": "test-automation",
+                            "config_sha256": OPS.digest(automation_config),
+                            "required_prompt_fragment": "原生Replay",
+                        }
+                    ],
+                    "steps": [
+                        {
+                            "id": "test",
+                            "type": "unittest",
+                            "args": ["tools.example.tests.ExampleTests.test_pass"],
+                            "expected_exit": 0,
+                        }
+                    ],
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        completed = type(
+            "Completed",
+            (),
+            {"returncode": 0, "stdout": "", "stderr": "OK"},
+        )()
+        with patch.object(OPS.subprocess, "run", return_value=completed):
+            result = OPS.command_preflight_build(
+                Namespace(
+                    release_id="test-release",
+                    output=str(
+                        self.root
+                        / "workspace"
+                        / "release-preflight"
+                        / "ops-manifests"
+                        / "test-release.yaml"
+                    ),
+                    scenario=[str(scenario)],
+                )
+            )
+        self.assertEqual(result["scenario_count"], 1)
+        self.assertTrue(result["all_native"])
+        self.assertFalse(result["claim_token_persisted"])
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_preflight_build(
+                Namespace(
+                    release_id="test-release-duplicate",
+                    output=str(
+                        self.root
+                        / "workspace"
+                        / "release-preflight"
+                        / "ops-manifests"
+                        / "duplicate.yaml"
+                    ),
+                    scenario=[str(scenario), str(scenario)],
+                )
+            )
+        self.assertEqual(raised.exception.error_code, "preflight_scenario_duplicate")
+
+    def test_qa_fault_probes_are_native_utf8_and_fail_closed(self):
+        output_root = self.root / "workspace" / "qa" / "evidence" / "fault-probes"
+        runtime = OPS.command_qa_runtime_smoke(
+            Namespace(
+                manifest=str(self.manifest),
+                qa_plan=str(self.qa_plan_artifact),
+                contract=str(self.contract),
+                output_root=str(output_root),
+                trading_date="2026-07-30",
+                actor="qa-agent",
+                automation_id="qa-automation",
+                thread_id="qa-thread",
+            )
+        )
+        for scenario in (
+            "sqlite_readonly",
+            "evidence_integrity",
+            "report_unavailable",
+            "audit_unavailable",
+            "artifact_sink_unavailable",
+        ):
+            result = OPS.command_qa_fault_probe(
+                Namespace(
+                    scenario=scenario,
+                    release_id="test-release",
+                    output_root=str(output_root),
+                    terminal_evidence=(
+                        str(self.root / runtime["artifact"])
+                        if scenario
+                        in {
+                            "report_unavailable",
+                            "audit_unavailable",
+                            "artifact_sink_unavailable",
+                        }
+                        else None
+                    ),
+                    actor="qa-agent",
+                    automation_id="qa-automation",
+                    thread_id="qa-thread",
+                )
+            )
+            self.assertEqual(result["decision"], "passed")
+            self.assertEqual(result["expected_operational_effect"], "failed_closed")
+            self.assertFalse(result["new_risk"])
+            artifact_path = self.root / result["artifact"]
+            artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+            self.assertEqual(artifact["encoding"], "utf-8")
+            self.assertFalse(artifact["shell_capture_used"])
+            self.assertFalse(artifact["risk_access"])
+            self.assertFalse(artifact["broker_access"])
 
     def test_health_never_reads_secret_environment_variables(self):
         health = OPS.command_health(Namespace(db=str(self.db)))

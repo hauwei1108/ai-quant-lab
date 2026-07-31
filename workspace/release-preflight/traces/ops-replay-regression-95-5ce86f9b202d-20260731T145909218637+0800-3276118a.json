@@ -1,0 +1,57 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-regression-95-5ce86f9b202d-20260731T145909218637+0800-3276118a",
+  "scenario_id": "regression-95",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc9/regression-95.yaml",
+    "sha256": "5ce86f9b202dba43576916c67243a4e6d9f1f41c73a583ed300286e4c7b7d48e"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-rc9-qa-runtime",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-rc9-qa-runtime\\automation.toml",
+      "config_sha256": "01cae4132722a2dcf621242710c439dc62f0bce796dee45a7194891a8f2c4f55"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "ops_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli",
+        "stdout": null
+      },
+      "stderr": "........................\n----------------------------------------------------------------------\nRan 24 tests in 12.372s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "report_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli",
+        "stdout": null
+      },
+      "stderr": ".......................................................................\n----------------------------------------------------------------------\nRan 71 tests in 11.995s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T14:59:09.218637+08:00"
+}

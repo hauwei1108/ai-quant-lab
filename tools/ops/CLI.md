@@ -23,6 +23,7 @@ ops [--db <path>] [--format json|text] <command>
 ```text
 ops health
 ops db init|status|migrate|verify
+ops contract derive --source <contract.yaml> --target <new-contract.yaml> --version <x.y.z> --release-id <id> --evidence-rule <rule.md> --created-at <ISO-8601>
 
 ops release create --manifest <release.yaml>
 ops release diff --release-id <id>
@@ -49,8 +50,13 @@ ops evidence export [--output-root <directory>] [--complete-chain]
 ops evidence verify --evidence-root <directory>
 ops evidence rebuild --evidence-root <directory> --target-db <path>
 
+ops preflight build --release-id <id> --output <manifest.yaml> --scenario <scenario.yaml> [...]
 ops preflight run --manifest <manifest.yaml>
 ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
+ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml> --release-fragment <release-id>
+
+ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id>
+ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 ```
 
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
@@ -65,6 +71,26 @@ ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
 `ops preflight run`的 canonical Result 以 Manifest 身分固定並保持冪等；每次實際執行
 另產生不可變 Execution Receipt，記錄實際執行時間與 Result SHA-256。QA 必須引用
 Plan 凍結後的 Receipt，不得把 Plan 前的 canonical Result 建立時間當成重跑證據。
+
+`ops replay scenario-derive`刷新正式 Automation Prompt Binding 與設定雜湊，並拒絕
+任何直接 Claim／Claim Token 流程，避免 Capability Material 被寫入 Replay Trace。
+`ops preflight build`只接受版本化 Scenario，逐一呼叫原生 Replay 並自動建立不可變
+Manifest；不得使用 Shell Tee、Redirect 或聊天內容組裝 Preflight Evidence。
+
+`ops contract derive`從版本化既有 Contract 建立完整新版本，固定來源與 Evidence Rule
+SHA-256、更新 Release ID，且拒絕原地修改。相同參數重跑只接受位元完全一致的既有
+Artifact；此命令不啟用排程、不授予 Canary、Risk、Broker 或 Live 權限。
+
+`ops qa runtime-smoke`只在全新暫存 SQLite 執行零交易 Rehearsal，依 Frozen Release、
+Frozen QA Plan 與 Contract 完成所有 Required Schedule 的 Claim、Heartbeat、安全
+Terminal、Readiness、Event Export 與 Hash Chain 驗證。Claim Token 只留在程序記憶體；
+Repository Evidence 只保存雜湊與去敏狀態。每個相同 Attempt 的第二次 Claim 必須回傳
+`schedule_claim_conflict`，並證明沒有第二條流程。
+
+`ops qa fault-probe`只接受`workspace/qa/evidence/`內的輸出路徑，並直接產生 UTF-8
+不可變 Artifact。SQLite readonly 使用暫存資料庫；Report、Audit 與 Artifact Sink
+故障必須引用已通過的原生 Runtime Smoke 安全 Terminal，驗證故障前後 SHA-256 不變。
+所有探針均為測試時鐘、不可計入 Canary，且禁止投資決策、Risk、Broker、秘密與新風險。
 
 `ops schedule watchdog`指定`--cycle-id`時檢查該Cycle的必要Schedule、Claim、Lease、
 Terminal與截止時間；只指定`--release-id`時，還會檢查應開市交易日的Cycle Opener。

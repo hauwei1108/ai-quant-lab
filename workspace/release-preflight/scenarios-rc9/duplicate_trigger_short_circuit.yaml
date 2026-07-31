@@ -1,0 +1,22 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: duplicate_trigger_short_circuit
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+- id: duplicate_start_short_circuit
+  type: unittest
+  args:
+  - tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_never_duplicates_an_existing_start
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc8/duplicate_trigger_short_circuit.yaml
+  sha256: 3364ac4a90bceafff2021a2a1887cc7970c9e886c248d2485801690b9664518f
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

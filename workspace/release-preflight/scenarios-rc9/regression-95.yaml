@@ -1,0 +1,21 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: regression-95
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-rc9-qa-runtime
+    config_sha256: 01cae4132722a2dcf621242710c439dc62f0bce796dee45a7194891a8f2c4f55
+    required_prompt_fragment: tmf-paper-rc-20260731-9
+steps:
+  - id: ops_regression
+    type: unittest
+    args: [tools.ops.tests.test_ops_cli]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]
+  - id: report_regression
+    type: unittest
+    args: [tools.report.tests.test_report_cli]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]
+evidence_integrity:
+  native_trace_only: true
+  shell_capture: forbidden
+  live_effect: none
