@@ -1,0 +1,39 @@
+{
+  "created_at": "2026-07-31T10:01:00+08:00",
+  "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+  "event_hash": "dcef83361d3d155732c9eab9d639bf3a198df0e77ae8a75f698f25c240926ae7",
+  "event_id": "ops-event-72ad0f6166e64fba8195d1053c389066",
+  "event_sequence": 11,
+  "event_type": "schedule.heartbeat",
+  "payload": {
+    "snapshot": {
+      "schedule": {
+        "artifact_path": null,
+        "artifact_sha256": null,
+        "attempt": 1,
+        "claim_token_hash": "9b7ec88348588bbe6d3190109eea9c1a14ee168bdb2e955ad6a1136931156ec7",
+        "claimant": "operational-qa-independent-rc8_thread-019fb69e-b5dd-7302-93a5-3c3618127fcf_automation-ai-quant-lab-rc8-qa-runtime",
+        "claimed_at": "2026-07-31T10:00:00+08:00",
+        "created_at": "2026-07-31T10:00:00+08:00",
+        "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+        "governance_state": null,
+        "last_heartbeat_at": "2026-07-31T10:01:00+08:00",
+        "late": 0,
+        "lease_until": "2026-07-31T10:11:00+08:00",
+        "outcome": null,
+        "release_id": "tmf-paper-rc-20260731-8",
+        "schedule_id": "day-exposure-monitor",
+        "schedule_run_id": "ops-schedule-978541e5d44832837272",
+        "scheduled_at": "2026-07-31T10:00:00+08:00",
+        "state": "running",
+        "terminal_at": null,
+        "transaction_state": null,
+        "updated_at": "2026-07-31T10:01:00+08:00"
+      }
+    }
+  },
+  "previous_event_hash": "7b6a9470205c551d8c39c2984a9a427d49ac5b28f1e1ba4bfcf0a5d2b8887d35",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "runtime_event_schema_version": 1,
+  "schedule_id": "day-exposure-monitor"
+}

@@ -982,6 +982,46 @@ class OpsCliTests(unittest.TestCase):
         self.assertEqual(source_status["cycle"], rebuilt_status["cycle"])
         self.assertEqual(source_status["schedules"], rebuilt_status["schedules"])
 
+    def test_complete_chain_export_replays_already_exported_events(self):
+        cycle_id = self.open_cycle()["cycle_id"]
+        self.claim_and_terminal(cycle_id, "day", "2026-07-30T08:15:00+08:00")
+        first_root = self.root / "first-export"
+        first = OPS.command_evidence_export(
+            Namespace(
+                db=str(self.db),
+                output_root=str(first_root),
+                complete_chain=False,
+            )
+        )
+        complete_root = self.root / "complete-export"
+        complete = OPS.command_evidence_export(
+            Namespace(
+                db=str(self.db),
+                output_root=str(complete_root),
+                complete_chain=True,
+            )
+        )
+        self.assertEqual(complete["mode"], "complete_chain")
+        self.assertEqual(complete["exported_count"], first["exported_count"])
+        verified = OPS.command_evidence_verify(
+            Namespace(evidence_root=str(complete_root))
+        )
+        self.assertTrue(verified["passed"])
+        self.assertEqual(verified["event_count"], first["exported_count"])
+        rebuilt = self.root / "complete-rebuilt.sqlite3"
+        result = OPS.command_evidence_rebuild(
+            Namespace(evidence_root=str(complete_root), target_db=str(rebuilt))
+        )
+        self.assertTrue(result["passed"])
+        source_status = OPS.command_cycle_status(
+            Namespace(db=str(self.db), cycle_id=cycle_id)
+        )
+        rebuilt_status = OPS.command_cycle_status(
+            Namespace(db=str(rebuilt), cycle_id=cycle_id)
+        )
+        self.assertEqual(source_status["cycle"], rebuilt_status["cycle"])
+        self.assertEqual(source_status["schedules"], rebuilt_status["schedules"])
+
     def test_runtime_events_are_append_only(self):
         self.open_cycle()
         with closing(sqlite3.connect(self.db)) as connection:
@@ -1026,6 +1066,70 @@ class OpsCliTests(unittest.TestCase):
         with self.assertRaises(OPS.CliError) as raised:
             OPS.command_preflight_run(Namespace(manifest=str(manifest)))
         self.assertEqual(raised.exception.error_code, "ops_preflight_blocked")
+
+    def test_ops_preflight_rerun_preserves_result_and_creates_fresh_receipt(self):
+        traces = []
+        for scenario_id in ("day-cash", "night-cash"):
+            trace = self.root / f"{scenario_id}.json"
+            trace.write_text(
+                json.dumps(
+                    {
+                        "runtime_replay_trace_schema_version": 1,
+                        "scenario_id": scenario_id,
+                        "decision": "passed",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            traces.append((scenario_id, trace))
+        manifest = self.root / "preflight-rerun.yaml"
+        manifest.write_text(
+            yaml.safe_dump(
+                {
+                    "ops_preflight_manifest_schema_version": 1,
+                    "release_id": "test-release",
+                    "required_scenarios": [item[0] for item in traces],
+                    "scenarios": [
+                        {
+                            "scenario_id": scenario_id,
+                            "trace_path": str(trace),
+                            "trace_sha256": OPS.digest(trace),
+                        }
+                        for scenario_id, trace in traces
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with patch.object(
+            OPS,
+            "now",
+            side_effect=(
+                "2026-07-31T12:00:00+08:00",
+                "2026-07-31T12:05:00+08:00",
+            ),
+        ):
+            first = OPS.command_preflight_run(Namespace(manifest=str(manifest)))
+            replay = OPS.command_preflight_run(Namespace(manifest=str(manifest)))
+        self.assertFalse(first["idempotent_replay"])
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(first["artifact"], replay["artifact"])
+        self.assertEqual(first["sha256"], replay["sha256"])
+        self.assertNotEqual(
+            first["execution_receipt"]["path"],
+            replay["execution_receipt"]["path"],
+        )
+        first_receipt = OPS.load_document(
+            self.root / first["execution_receipt"]["path"],
+            "First Receipt",
+        )
+        replay_receipt = OPS.load_document(
+            self.root / replay["execution_receipt"]["path"],
+            "Replay Receipt",
+        )
+        self.assertEqual(first_receipt["created_at"], "2026-07-31T12:00:00+08:00")
+        self.assertEqual(replay_receipt["created_at"], "2026-07-31T12:05:00+08:00")
+        self.assertEqual(first_receipt["result"], replay_receipt["result"])
 
     def test_replay_rerun_creates_distinct_immutable_trace(self):
         automation = OPS.AUTOMATION_ROOT / "test-automation"

@@ -1,0 +1,92 @@
+run_schema_version: 1
+run_id: tmf-paper-rc8-independent-qa-runtime-019fb69e
+created_at: 2026-07-31T13:49:04.348000+08:00
+analysis_as_of: 2026-07-31T13:49:04.348000+08:00
+owner: operational-qa-independent-rc8
+mode: formal_automation_zero_trading_qa_rehearsal
+status: failed_closed
+release_id: tmf-paper-rc-20260731-8
+qa_plan:
+  path: workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json
+  sha256: 668ec6b5f41e6162d2310ba715e69b39329a90b06b965a7c92b085f0e739e464
+production_accessed: false
+formal_runtime_db_accessed: false
+simulation_accessed: false
+paper_orders_created: false
+live_orders_created: false
+automation_state_changed: false
+automation_prompt_changed: false
+canary_enabled: false
+watchdog_enabled: false
+new_risk_schedule_enabled: false
+live_effect: none
+capital_effect: none
+runtime_identity:
+  actor: operational-qa-independent-rc8
+  automation_id: ai-quant-lab-rc8-qa-runtime
+  thread_id: 019fb69e-b5dd-7302-93a5-3c3618127fcf
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  host_id: local
+  cwd: C:\repos\AI Quant Lab
+  sandbox: danger-full-access
+  configured_model: gpt-5.6-sol
+  configured_reasoning_effort: xhigh
+  actual_model: unknown
+  actual_reasoning_effort: unknown
+  formal_runtime_identity_verified: false
+runtime:
+  sqlite: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/qa-runtime.sqlite3
+  outbox_root: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/outbox
+  artifact_root: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/artifacts
+  isolated: true
+  event_count: 80
+  event_chain_last_hash: 0791b084b617ba1a674237ec6f086f8bc6156d7f5e1a4ff1385e527c1ec27318
+verified:
+  release_bindings: true
+  runtime_write: true
+  started_heartbeat_terminal: true
+  schedule_semantics_all_sessions: true
+  no_cycle_watchdog: true
+  once_retry_and_overlimit_rejection: true
+  async_governance_terminal_isolation: true
+  control_plane_unknown_failed_closed: true
+  gmail_bounded_retest_delivery: true
+blocking:
+  - actual_model_and_reasoning_not_exposed_by_formal_control_plane
+  - qa_automation_registry_entry_missing
+  - identical_duplicate_claim_rejected_instead_of_idempotent_replay
+  - sqlite_readonly_fault_not_supported_by_formal_runtime_handler
+  - report_audit_unavailable_fault_not_supported_by_formal_runtime_handler
+  - required_offline_and_audit_evidence_not_yet_all_qualified
+authority:
+  market_access: false
+  strategy_access: false
+  portfolio_access: false
+  risk_access: false
+  broker_access: false
+  simulation_access: false
+  ca_access: false
+  paper_order_access: false
+  live_order_access: false
+  new_risk: false
+evidence:
+  - type: runtime_control_plane_identity
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/runtime-control-plane-identity-019fb69e.json
+    sha256: d62d551a23ca97fb4d0da7db6b4b6df9af5af7533c74d2b4d0423f5dbd0fe89a
+  - type: isolated_runtime_complete_chain
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/post-fault-artifact-verify.json
+    sha256: d0969b5d1325711e712898cf61361a616b9cd075ef2a9f4795295193ca5dfe1b
+  - type: control_plane_unknown_terminal
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/control-plane-unknown-019fb69e.json
+    sha256: 2961a704a8286af8ce3a521eb85d875688fc68d6f247786c688d29ce4e6eed0a
+  - type: async_governance_terminal_rewrite_rejection
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/async-governance-terminal-rewrite-rejected-019fb69e.json
+    sha256: c46ee074ea1654aacff66b4c6c6876f7a8b2a41f9da6f9989ec7a9228c51d116
+  - type: gmail_fallback_bounded_retest
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/gmail-fallback-bounded-retest-019fb69e.json
+    sha256: 262c55479fdb51ac43b260f550b9653dfba21fc7da61f0e712bbe25f75397fc6
+limitations:
+  - 測試時鐘與rehearsal cycle不得計入真實Canary。
+  - ops cycle readiness的rehearsal結果不代表Release operational_ready，且canary_eligible為false。
+  - 本Run不證明策略Edge、Paper成交品質、實際市場週期或Live資格。
+  - actual model與reasoning effort無正式控制面欄位可驗證，整體維持unknown及failed_closed。

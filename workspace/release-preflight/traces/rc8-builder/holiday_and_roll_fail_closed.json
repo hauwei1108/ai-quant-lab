@@ -1,0 +1,57 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-holiday_and_roll_fail_closed-0ec15dc3b5b8-20260731T125201161182+0800-9012be97",
+  "scenario_id": "holiday_and_roll_fail_closed",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc8/holiday_and_roll_fail_closed.yaml",
+    "sha256": "0ec15dc3b5b8652ca4e5ffababdbc0374be990401976bade1f2f5de740a22599"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-4\\automation.toml",
+      "config_sha256": "2c9237ac11b586fadba094dd33d97bcac8d6a1645b1d2e785aa8318c6064c4dd"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "holiday_calendar",
+      "type": "unittest",
+      "argv": [
+        "tools.market.tests.test_market_cli.MarketCliTest.test_contract_calendar_holiday_adjusts_to_next_local_trading_day"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.market.tests.test_market_cli.MarketCliTest.test_contract_calendar_holiday_adjusts_to_next_local_trading_day",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "versioned_product_roll",
+      "type": "unittest",
+      "argv": [
+        "tools.market.tests.test_market_cli.MarketCliTest.test_tmf_contract_calendar_uses_versioned_product_spec"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.market.tests.test_market_cli.MarketCliTest.test_tmf_contract_calendar_uses_versioned_product_spec",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:52:01.161182+08:00"
+}

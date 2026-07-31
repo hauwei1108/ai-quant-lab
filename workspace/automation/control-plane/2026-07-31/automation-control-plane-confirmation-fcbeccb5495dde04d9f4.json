@@ -1,0 +1,47 @@
+{
+  "authority_effect": "none",
+  "automation_control_plane_confirmation_schema_version": 1,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "succeeded",
+      "passed": true,
+      "rule": "official_update_succeeded"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "PAUSED",
+      "passed": true,
+      "rule": "exact_status_reread"
+    },
+    {
+      "actual": "9a592ba18cdd8d5691f0647089dd13d150a549d1eddeeb252ae1f21b45e8b0e7",
+      "limit": "9a592ba18cdd8d5691f0647089dd13d150a549d1eddeeb252ae1f21b45e8b0e7",
+      "passed": true,
+      "rule": "registry_definition_sha256"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "9a592ba18cdd8d5691f0647089dd13d150a549d1eddeeb252ae1f21b45e8b0e7",
+    "model": "gpt-5.6-sol",
+    "path": "workspace/automation/config-snapshots/2026-07-31/automation-config-snapshot-fcbeccb5495dde04d9f4.json",
+    "prompt_sha256": "a06d4c70dd1b844572c77beb9c987fad64514107782cb2b46782da3cc066e882",
+    "reasoning_effort": "high",
+    "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=14;BYMINUTE=15,18",
+    "sha256": "232deca7e053c0042606c1388f88ff70870feeff435f82e8f3c715536088b4ec",
+    "status": "PAUSED"
+  },
+  "confirmation_id": "automation-control-plane-confirmation-fcbeccb5495dde04d9f4",
+  "created_at": "2026-07-31T12:49:15.606096+08:00",
+  "expected_status": "PAUSED",
+  "live_acceptable": false,
+  "new_risk_permitted": false,
+  "official_tool": "codex_app.automation_update",
+  "official_update_result": "succeeded",
+  "paper_transition_verified": true,
+  "registry_key": "tmf_night_experimental_paper_pre_session",
+  "requested_at": "2026-07-31T12:47:00+08:00",
+  "runtime_scope": "paper_control_plane_transition_only",
+  "scheduler_execution_verified": false
+}

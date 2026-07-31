@@ -3973,6 +3973,24 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.assertEqual(replay_code, 0)
         self.assertEqual(replay["data"]["artifact"], offline["data"]["artifact"])
         self.assertEqual(replay["data"]["sha256"], offline["data"]["sha256"])
+        self.assertNotEqual(
+            replay["data"]["execution_receipt"]["path"],
+            offline["data"]["execution_receipt"]["path"],
+        )
+        first_receipt = REPORT.load_json(
+            Path(offline["data"]["execution_receipt"]["path"]),
+            "首次Preflight執行回執",
+        )
+        replay_receipt = REPORT.load_json(
+            Path(replay["data"]["execution_receipt"]["path"]),
+            "重跑Preflight執行回執",
+        )
+        self.assertEqual(
+            first_receipt["operational_preflight_execution_receipt_schema_version"],
+            1,
+        )
+        self.assertEqual(first_receipt["result"], replay_receipt["result"])
+        self.assertEqual(first_receipt["created_at"], "2026-07-29T16:40:00+08:00")
         checks = []
         REPORT.audit_operational_preflight(checks)
         self.assertTrue(checks)

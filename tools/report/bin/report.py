@@ -23,7 +23,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.22.0"
+TOOL_VERSION = "1.23.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -1077,6 +1077,7 @@ def verified_preflight_reference(value: object, label: str) -> tuple[Path, str]:
 
 def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     """Validate architecture scope, offline scenarios and runtime evidence."""
+    executed_at = now()
     manifest_path = repository_path(args.manifest, "Operational Preflight Manifest")
     manifest = load_yaml(manifest_path, "Operational Preflight Manifest")
     manifest_hash = digest(manifest_path)
@@ -1372,6 +1373,41 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         target,
         json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
     )
+    result_hash = digest(target)
+    receipt_id = f"report-preflight-execution-{uuid.uuid4().hex}"
+    receipt = {
+        "operational_preflight_execution_receipt_schema_version": 1,
+        "receipt_id": receipt_id,
+        "created_at": executed_at,
+        "release_id": manifest["release_id"],
+        "target": args.target,
+        "decision": decision,
+        "status": "passed" if exit_code == 0 else "failed",
+        "manifest": {
+            "path": relative_repository_path(manifest_path),
+            "sha256": manifest_hash,
+        },
+        "result": {
+            "path": relative_repository_path(target),
+            "sha256": result_hash,
+        },
+        "offline_verified": offline_complete,
+        "runtime_verified": runtime_complete,
+        "new_risk_permitted": False,
+        "production_broker_access": False,
+        "live_effect": "none",
+    }
+    receipt_target = (
+        OPERATIONAL_PREFLIGHT_ROOT.parent
+        / "executions"
+        / "report"
+        / f"{receipt_id}.json"
+    )
+    immutable_write(
+        receipt_target,
+        json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    receipt_hash = digest(receipt_target)
     return output(
         "operational-preflight",
         status="ok" if exit_code == 0 else "rejected",
@@ -1381,7 +1417,11 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             "offline_verified": offline_complete,
             "runtime_verified": runtime_complete,
             "artifact": str(target),
-            "sha256": digest(target),
+            "sha256": result_hash,
+            "execution_receipt": {
+                "path": str(receipt_target),
+                "sha256": receipt_hash,
+            },
             "new_risk_permitted": False,
             "live_effect": "none",
             "checks": checks,
@@ -1390,6 +1430,11 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             {"type": "operational_preflight_manifest", "path": str(manifest_path), "sha256": manifest_hash},
             {"type": "architecture_scope", "path": str(scope_path), "sha256": scope_hash},
             {"type": "release_decision", "path": str(decision_path), "sha256": decision_hash},
+            {
+                "type": "operational_preflight_execution_receipt",
+                "path": str(receipt_target),
+                "sha256": receipt_hash,
+            },
             *operational_ready_qa_evidence,
         ],
     ), exit_code

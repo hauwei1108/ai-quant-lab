@@ -4,3 +4,14 @@ workspace/context/tasks/tmf-night-engine-requalification-2026-07-28.yaml -text
 workspace/observations/protocols/tmf-night-price-shock-experimental-paper-v2.yaml -text
 workspace/validation/compatibility/tmf-night-price-shock-engine-1.20.1-reproduction-2026-07-28.yaml -text
 workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.20.1.yaml -text
+
+# RC8/RC9 Operational Release與QA不可變Artifact以原始位元組雜湊，禁止換行正規化。
+workspace/automation/definitions/tmf-paper-rc-20260731-8.yaml -text -diff
+workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-8.yaml -text -diff
+workspace/release-preflight/manifests/2026-07-31-tmf-paper-rc-20260731-8.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-4238ae8fa385be999399.json -text -diff
+workspace/qa/test-plans/operational-qa-plan-3f91072dbc861ce622fa.json -text -diff
+workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json -text -diff
+workspace/qa/test-plans/sources/tmf-paper-rc-20260731-8-pre-execution.yaml -text -diff
+workspace/releases/tmf-paper-rc-20260731-8.yaml -text -diff
+workspace/decisions/2026-07-31-tmf-paper-rc7-failure-and-rc8-remediation.md -diff

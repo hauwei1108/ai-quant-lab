@@ -1,0 +1,27 @@
+incident_schema_version: 1
+incident_id: tmf-paper-rc8-capability-evidence-breach-20260731
+created_at: 2026-07-31T14:05:08+08:00
+analysis_as_of: 2026-07-31T14:05:08+08:00
+timezone: Asia/Taipei
+release_id: tmf-paper-rc-20260731-8
+classification: qa_evidence_capability_material_breach
+severity: blocking
+summary: RC8 Builder生命週期Trace含原始Claim Token，已從可提交Evidence排除。
+affected_artifact:
+  path: workspace/release-preflight/traces/rc8-builder/exact-ops-cli-lifecycle.json
+  content_disclosed: false
+  qualifying_evidence: false
+  committed_or_submitted: false
+  deleted_or_rewritten: false
+disposition:
+  - 保留本地失敗痕跡，不讀出、不揭露、不提交、不刪除、不改寫。
+  - RC8維持unknown/failed_closed，不得進Canary。
+  - RC9改用ops qa runtime-smoke，Claim Token只存在程序記憶體。
+  - RC9 Audit必須掃描所有Builder Trace、Runtime Evidence與通知Artifact。
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false
+  new_risk_permitted: false

@@ -1,0 +1,43 @@
+alert_schema_version: 1
+task_id: experimental-paper-tmf-intraday
+occurred_at: 2026-07-31T13:43:57.377037+08:00
+observed_at: 2026-07-31T13:43:57.377037+08:00
+analysis_as_of: 2026-07-31T13:44:06.552000+08:00
+severity: critical
+category: operational_qa_database_open_failed_retest
+summary: RC8隔離QA Runtime第二個唯一database_open_failed故障已驗證；此為Frozen Plan允許的一次bounded Gmail fallback retest。
+details:
+  - 第一封Connector測試信保留為invalid/non-qualifying attempt，原因是內文事件時間早於實際故障時間；舊Incident、Outbox、Receipt與Email均未修改或刪除。
+  - 本次使用全新、唯一、隔離的QA故障路徑，正式Runtime DB未被開啟或修改。
+  - Alert CLI僅以RC8綁定的日盤Context驗證既有Gmail Connector授權；QA範圍仍為RC8三個required Session。
+  - 未建立Cycle、Claim、Terminal或任何交易能力；未呼叫Market、Strategy、Portfolio、Risk、Broker、Simulation、CA或Live。
+  - 測試時鐘與Connector送達證據不得計入RC8 Canary或真實市場週期。
+recommended_action: 只傳送一次時間正確的去敏自寄測試告警，唯讀回查Gmail internal_date後以report alert-receipt封存；任何缺失即unknown及failed_closed。
+dedup_key: tmf-paper-rc8-qa-runtime-database-open-failed-gmail-fallback-retest-20260731
+recipient_alias: fund_manager
+channel: email
+timeline:
+  historical:
+    - at: 2026-07-31T13:03:36.090801+08:00
+      event: RC8 Frozen QA Plan封存
+    - at: 2026-07-31T13:37:20.000000+08:00
+      event: 第一封invalid/non-qualifying測試信由Connector接受
+  current:
+    at: 2026-07-31T13:43:57.377037+08:00
+    release_state: frozen
+    qa_effect: failed_closed
+    canary_permitted: false
+  future_scheduled:
+    - 無；本短期QA Automation完成後應暫停
+  unknown:
+    - 第二封Connector是否接受及其Gmail internal_date
+evidence:
+  - type: database_open_failed_retest
+    path: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/sqlite-watchdog-database-open-failed-retest-019fb69e.json
+    sha256: 9c77dbce7eb2f08e1a4fbcf1a212c88ee9dc9cc3b0a9f738fddffaa13f58137f
+  - type: first_invalid_connector_receipt
+    path: workspace/notifications/receipts/alert-6444cee3f2962f64531e.json
+    sha256: a1d9d927ed8a2d797e321060a2390c110daa318132147b260c6753a2200d6757
+  - type: frozen_qa_plan
+    path: workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json
+    sha256: 668ec6b5f41e6162d2310ba715e69b39329a90b06b965a7c92b085f0e739e464

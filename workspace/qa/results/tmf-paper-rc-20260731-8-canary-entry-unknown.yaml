@@ -1,0 +1,195 @@
+operational_qa_result_schema_version: 1
+qa_result_id: tmf-paper-rc-20260731-8-canary-entry-unknown-019fb69e
+created_at: 2026-07-31T13:56:13.7594742+08:00
+target: canary_entry
+qa_owner: operational-qa-independent-rc8
+plan:
+  path: workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json
+  sha256: 668ec6b5f41e6162d2310ba715e69b39329a90b06b965a7c92b085f0e739e464
+release_id: tmf-paper-rc-20260731-8
+scenario_results:
+  - scenario_id: req-rc8-bindings-preflight-and-session-matrix
+    status: passed
+    evidence:
+      - type: authority_and_evidence_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: req-definition-watchdog-formal-control-plane-no-drift
+    status: unknown
+    evidence:
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: cli-health-release-db-event-chain
+    status: passed
+    evidence:
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: rc7-regression-complete-chain-export-verify-rebuild
+    status: passed
+    evidence:
+      - type: complete_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: replay-independent-30-scenarios-rc8-qa
+    status: passed
+    evidence:
+      - type: independent_replay_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: rc7-regression-ops-preflight-new-execution-receipt
+    status: passed
+    evidence:
+      - type: operational_preflight_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: rc7-regression-report-preflight-new-execution-receipt
+    status: passed
+    evidence:
+      - type: operational_preflight_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: regression-complete-96-tests-isolated
+    status: unknown
+    evidence:
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: audit-and-secret-scan-post-execution
+    status: failed
+    evidence:
+      - type: post_execution_audit_failure
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: replay-draft-retire-state-semantics
+    status: unknown
+    evidence:
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: runtime-smoke-cycle-claim-heartbeat-terminal-outbox
+    status: unknown
+    evidence:
+      - type: runtime_identity_blocking_unknown
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: runtime-smoke-schedule-contract-and-semantic-terminal
+    status: passed
+    evidence:
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: fault-sqlite-readonly-and-no-cycle-watchdog
+    status: unknown
+    evidence:
+      - type: partial_no_cycle_and_readonly_unknown
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: fault-report-cli-and-audit-unavailable
+    status: unknown
+    evidence:
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: fault-outbox-gmail-emergency-fallback
+    status: passed
+    evidence:
+      - type: gmail_bounded_retest_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: fault-agent-crash-heartbeat-terminal-retry
+    status: passed
+    evidence:
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: fault-terminal-missing-watchdog-and-once-retry
+    status: passed
+    evidence:
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: fault-control-plane-unknown
+    status: passed
+    evidence:
+      - type: native_failed_closed_event_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: e2e-day-normal-and-safe-cash
+    status: passed
+    evidence:
+      - type: accelerated_e2e_native_event_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: e2e-night-normal-safe-cash-and-layered-flat
+    status: passed
+    evidence:
+      - type: accelerated_e2e_native_event_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: e2e-cross-midnight-cycle-mapping-and-retry
+    status: passed
+    evidence:
+      - type: accelerated_e2e_native_event_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: e2e-duplicate-trigger-idempotency
+    status: failed
+    evidence:
+      - type: verified_blocking_defect
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+  - scenario_id: e2e-transaction-safety-async-governance-isolation
+    status: passed
+    evidence:
+      - type: native_event_chain_index
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+  - scenario_id: e2e-control-plane-zero-trading-authority
+    status: unknown
+    evidence:
+      - type: zero_trading_authority_and_identity_unknown
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/authority-and-evidence-index-019fb69e.json
+        sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
+      - type: blocking_defects
+        path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+        sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+exit_criteria:
+  all_required_scenarios_passed: false
+  formal_runtime_identity_verified: false
+  runtime_write_verified: true
+  retry_idempotency_verified: false
+  no_cycle_watchdog_verified: true
+  independent_alert_delivery_verified: true
+  day_night_cross_midnight_e2e_verified: true
+  regression_passed: false
+  audit_passed: false
+decision:
+  result: unknown
+  blocking_defects:
+    - rc8-actual-model-reasoning-unverified
+    - rc8-automation-registry-and-runtime-handler-unverified
+    - rc8-duplicate-claim-not-idempotent
+    - rc8-sqlite-readonly-handler-unverified
+    - rc8-report-audit-unavailable-handler-unverified
+    - rc8-regression-96-and-draft-retire-receipts-missing
+    - rc8-post-execution-audit-failed
+    - rc8-qa-harness-utf16-evidence-handling
+  can_enter_canary: false
+  can_be_operational_ready: false
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

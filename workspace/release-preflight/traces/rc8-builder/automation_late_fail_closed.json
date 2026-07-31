@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-automation_late_fail_closed-774070b19897-20260731T125144659261+0800-15d5efdd",
+  "scenario_id": "automation_late_fail_closed",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc8/automation_late_fail_closed.yaml",
+    "sha256": "774070b19897faa991deef5a0e646539c300628e6680be69a887266be2eaf28d"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-6",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-6\\automation.toml",
+      "config_sha256": "d32f912f7ef9028229507c2a292b65d3969c2dc1d926927a651fae497bb1ce44"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "late_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_late_night_force_flat_cannot_be_counted_as_complete_cycle"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_late_night_force_flat_cannot_be_counted_as_complete_cycle",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.332s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:51:44.659261+08:00"
+}

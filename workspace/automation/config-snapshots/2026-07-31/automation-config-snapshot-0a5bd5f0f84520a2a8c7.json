@@ -1,0 +1,15 @@
+{
+  "automation_config_snapshot_schema_version": 1,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-5",
+  "captured_at": "2026-07-31T12:47:00+08:00",
+  "contains_prompt": false,
+  "definition_sha256": "42449cf0ed8b64e463ba31d0f662b717d707f9f8aaf50500ac8e7687a1b63820",
+  "live_acceptable": false,
+  "model": "gpt-5.6-terra",
+  "prompt_sha256": "9130dd77fbd00fe46ab3f6d3e6b3f8f0babc6f1a1bafc3675e1b3c5dcd1b1835",
+  "reasoning_effort": "high",
+  "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=15;BYMINUTE=0,3",
+  "source_path": "$CODEX_HOME/automations/ai-quant-lab-tmf-experimental-paper-5/automation.toml",
+  "source_sha256": "7d295878f66e635a6f7c05cd240b0a21ff7179d9ad6c2436b2d496c31b339bf8",
+  "status": "PAUSED"
+}

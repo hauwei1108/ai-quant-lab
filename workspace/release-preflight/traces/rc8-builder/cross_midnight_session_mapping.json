@@ -1,0 +1,40 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-cross_midnight_session_mapping-b42906bd3424-20260731T125149432066+0800-c33d3a64",
+  "scenario_id": "cross_midnight_session_mapping",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc8/cross_midnight_session_mapping.yaml",
+    "sha256": "b42906bd342459b59987550b8c4c766e93f78d78e3d8c377a81030662d390335"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-9",
+      "config_path": "C:\\Users\\hauwei\\.codex\\automations\\ai-quant-lab-tmf-experimental-paper-9\\automation.toml",
+      "config_sha256": "4b61eebdc91a2a3a1347215c2e46f84fdebda1264026c4a768d306e68c909429"
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "prior_trading_date_mapping",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_night_quote_after_midnight_maps_to_prior_trading_date"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_night_quote_after_midnight_maps_to_prior_trading_date",
+        "stdout": null
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.032s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-07-31T12:51:49.432066+08:00"
+}

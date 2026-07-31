@@ -1,0 +1,28 @@
+{
+  "created_at": "2026-08-06T08:00:00+08:00",
+  "cycle_id": "tmf-paper-rc-20260731-8:2026-08-06",
+  "event_hash": "c5b647cb3a4194cb2eb2dd48cc05053951e4eeba5cf6a1684e78a50e309ceabe",
+  "event_id": "ops-event-4897be54ee8f4db4a6142255ef631c92",
+  "event_sequence": 67,
+  "event_type": "cycle.opened",
+  "payload": {
+    "snapshot": {
+      "cycle": {
+        "canary_eligible": 0,
+        "created_at": "2026-08-06T08:00:00+08:00",
+        "cycle_id": "tmf-paper-rc-20260731-8:2026-08-06",
+        "failure_reason": null,
+        "release_id": "tmf-paper-rc-20260731-8",
+        "required_sessions_json": "[\"day\",\"night\",\"cross_midnight\"]",
+        "runtime_mode": "rehearsal",
+        "state": "running",
+        "trading_date": "2026-08-06",
+        "updated_at": "2026-08-06T08:00:00+08:00"
+      }
+    }
+  },
+  "previous_event_hash": "b9352f8df02669cea83cafbadb11730a730c4b29e04629ad28d23403e788067c",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "runtime_event_schema_version": 1,
+  "schedule_id": null
+}

@@ -2807,10 +2807,12 @@ def command_dependency_status(args: argparse.Namespace) -> dict[str, Any]:
 
 def command_evidence_export(args: argparse.Namespace) -> dict[str, Any]:
     output_root = Path(args.output_root).resolve() if args.output_root else DEFAULT_EVIDENCE_ROOT
+    complete_chain = bool(getattr(args, "complete_chain", False))
     exported: list[dict[str, str]] = []
     with connect(db_path(args)) as connection:
+        where_clause = "" if complete_chain else "WHERE status='pending'"
         rows = connection.execute(
-            "SELECT * FROM artifact_outbox WHERE status='pending' ORDER BY created_at,outbox_id"
+            f"SELECT * FROM artifact_outbox {where_clause} ORDER BY created_at,outbox_id"
         ).fetchall()
         for row in rows:
             payload = json.loads(row["payload_json"])
@@ -2821,18 +2823,20 @@ def command_evidence_export(args: argparse.Namespace) -> dict[str, Any]:
                 / f"{payload['event_sequence']:08d}-{payload['event_id']}.json"
             )
             path, checksum, _ = write_json_immutable(target, payload)
-            with immediate(connection):
-                connection.execute(
-                    """
-                    UPDATE artifact_outbox
-                    SET status='exported',artifact_path=?,artifact_sha256=?,exported_at=?
-                    WHERE outbox_id=?
-                    """,
-                    (str(path), checksum, now(), row["outbox_id"]),
-                )
+            if row["status"] == "pending":
+                with immediate(connection):
+                    connection.execute(
+                        """
+                        UPDATE artifact_outbox
+                        SET status='exported',artifact_path=?,artifact_sha256=?,exported_at=?
+                        WHERE outbox_id=?
+                        """,
+                        (str(path), checksum, now(), row["outbox_id"]),
+                    )
             exported.append({"path": str(path), "sha256": checksum})
     return {
         "output_root": str(output_root),
+        "mode": "complete_chain" if complete_chain else "pending",
         "exported_count": len(exported),
         "artifacts": exported,
     }
@@ -3278,6 +3282,7 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         and len(used_trace_paths) == len(checks)
         and all(item["passed"] for item in checks)
     )
+    executed_at = now()
     result = {
         "ops_preflight_result_schema_version": 1,
         "result_id": f"ops-preflight-{release_id}-{digest(manifest_path)[:12]}",
@@ -3292,7 +3297,7 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         "runtime_verified": False,
         "investment_validated": False,
         "live_effect": "none",
-        "created_at": now(),
+        "created_at": executed_at,
     }
     target = (
         ROOT
@@ -3301,13 +3306,55 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         / "ops-results"
         / f"{result['result_id']}.json"
     )
+    if target.exists():
+        existing = load_document(target, "Ops Preflight Result")
+        if (
+            not isinstance(existing, dict)
+            or existing.get("ops_preflight_result_schema_version") != 1
+            or not isinstance(existing.get("created_at"), str)
+        ):
+            raise CliError(4, "ops_preflight_result_invalid", "既有Ops Preflight Result無效")
+        result["created_at"] = existing["created_at"]
     path, checksum, replayed = write_json_immutable(target, result)
+    receipt_id = f"ops-preflight-execution-{uuid.uuid4().hex}"
+    receipt = {
+        "ops_preflight_execution_receipt_schema_version": 1,
+        "receipt_id": receipt_id,
+        "created_at": executed_at,
+        "release_id": release_id,
+        "decision": result["decision"],
+        "manifest": {
+            "path": relative_repo_path(manifest_path),
+            "sha256": digest(manifest_path),
+        },
+        "result": {
+            "path": relative_repo_path(path),
+            "sha256": checksum,
+        },
+        "required_scenarios": sorted(required),
+        "checks_passed": all(item["passed"] for item in checks),
+        "production_broker_access": False,
+        "live_effect": "none",
+    }
+    receipt_target = (
+        ROOT
+        / "workspace"
+        / "release-preflight"
+        / "executions"
+        / "ops"
+        / f"{receipt_id}.json"
+    )
+    receipt_path, receipt_checksum, _ = write_json_immutable(receipt_target, receipt)
     data = {
         "release_id": release_id,
         "decision": result["decision"],
         "artifact": relative_repo_path(path),
         "sha256": checksum,
         "idempotent_replay": replayed,
+        "execution_receipt": {
+            "path": relative_repo_path(receipt_path),
+            "sha256": receipt_checksum,
+        },
     }
     if not complete:
         raise CliError(5, "ops_preflight_blocked", canonical(data))
@@ -3450,6 +3497,11 @@ def build_parser() -> Parser:
     evidence_commands = evidence.add_subparsers(dest="evidence_command", required=True)
     export = evidence_commands.add_parser("export")
     export.add_argument("--output-root")
+    export.add_argument(
+        "--complete-chain",
+        action="store_true",
+        help="將已匯出與待匯出的全部Event重放至指定Evidence Root",
+    )
     export.set_defaults(handler=command_evidence_export)
     evidence_verify = evidence_commands.add_parser("verify")
     evidence_verify.add_argument("--evidence-root", required=True)

@@ -1,0 +1,39 @@
+{
+  "created_at": "2026-07-31T15:02:00+08:00",
+  "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+  "event_hash": "514ebd31b34e490693186b5991612bbfc1627edf4693361945bd82284e0fe201",
+  "event_id": "ops-event-f460e8cdd9234899a1e97f17f7f73251",
+  "event_sequence": 24,
+  "event_type": "schedule.terminal",
+  "payload": {
+    "snapshot": {
+      "schedule": {
+        "artifact_path": null,
+        "artifact_sha256": null,
+        "attempt": 1,
+        "claim_token_hash": "3a26932937179bdcc6aeb0c93ec38c1877b22abf1fd0fdafc3f37e83f51d63c9",
+        "claimant": "operational-qa-independent-rc8_thread-019fb69e-b5dd-7302-93a5-3c3618127fcf_automation-ai-quant-lab-rc8-qa-runtime",
+        "claimed_at": "2026-07-31T15:00:00+08:00",
+        "created_at": "2026-07-31T15:00:00+08:00",
+        "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+        "governance_state": "async_pending",
+        "last_heartbeat_at": "2026-07-31T15:01:00+08:00",
+        "late": 0,
+        "lease_until": "2026-07-31T15:11:00+08:00",
+        "outcome": "skipped_no_exposure",
+        "release_id": "tmf-paper-rc-20260731-8",
+        "schedule_id": "night-entry-state-gate",
+        "schedule_run_id": "ops-schedule-322246437ac5a2a1ca67",
+        "scheduled_at": "2026-07-31T15:00:00+08:00",
+        "state": "terminal",
+        "terminal_at": "2026-07-31T15:02:00+08:00",
+        "transaction_state": "safe_cash",
+        "updated_at": "2026-07-31T15:02:00+08:00"
+      }
+    }
+  },
+  "previous_event_hash": "d08f791e84bef5dda719f8ed474cd982457aa0a811ca4390e1e71fc51f6441ca",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "runtime_event_schema_version": 1,
+  "schedule_id": "night-entry-state-gate"
+}

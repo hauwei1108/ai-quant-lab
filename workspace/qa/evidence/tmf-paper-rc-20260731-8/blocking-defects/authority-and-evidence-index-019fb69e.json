@@ -1,0 +1,166 @@
+{
+  "schema_version": "1",
+  "artifact_id": "tmf-paper-rc8-authority-and-evidence-index-019fb69e",
+  "created_at": "2026-07-31T13:56:13.7594742+08:00",
+  "analysis_as_of": "2026-07-31T13:56:13.7594742+08:00",
+  "actor": "operational-qa-independent-rc8",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "automation_id": "ai-quant-lab-rc8-qa-runtime",
+  "thread_id": "019fb69e-b5dd-7302-93a5-3c3618127fcf",
+  "turn_id": "019fb69e-be02-72b0-a9a8-240c61b56226",
+  "plan": {
+    "path": "workspace/qa/test-plans/operational-qa-plan-5d98295cc370e3b94dc5.json",
+    "sha256": "668ec6b5f41e6162d2310ba715e69b39329a90b06b965a7c92b085f0e739e464",
+    "frozen_at": "2026-07-31T13:03:36.090801+08:00"
+  },
+  "runtime_identity": {
+    "project_id": "544ac81c-9bd2-4740-8adc-e04695f16be5",
+    "host": "local",
+    "cwd": "C:\\repos\\AI Quant Lab",
+    "sandbox_mode": "danger-full-access",
+    "approval_policy": "never",
+    "configured_model": "gpt-5.6-sol",
+    "configured_reasoning": "xhigh",
+    "actual_model": null,
+    "actual_reasoning": null,
+    "actual_model_reasoning_verification": "unknown",
+    "automation_registry_verification": "unknown",
+    "automation_configured_status": "PAUSED",
+    "identity_decision": "unknown"
+  },
+  "isolated_runtime": {
+    "database": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/qa-runtime.sqlite3",
+    "outbox_root": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/outbox",
+    "artifact_root": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/artifacts",
+    "formal_runtime_database_touched": false,
+    "direct_sql_used": false
+  },
+  "native_event_scan": {
+    "root": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/artifacts",
+    "event_files": 80,
+    "valid_utf8_json": 80,
+    "parse_failures": 0,
+    "event_type_counts": {
+      "release.created": 1,
+      "release.frozen": 1,
+      "cycle.opened": 5,
+      "schedule.claimed": 18,
+      "schedule.heartbeat": 17,
+      "schedule.terminal": 17,
+      "schedule.expired": 1,
+      "cycle.readiness": 8,
+      "alert.created": 8,
+      "cycle.transaction_safe": 1,
+      "cycle.governance_pending": 1,
+      "cycle.failed_closed": 2
+    },
+    "authority_fields_true": {
+      "risk_access": 0,
+      "broker_access": 0,
+      "secret_access": 0,
+      "new_risk": 0,
+      "investment_agent_started": 0
+    },
+    "first_event": {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/artifacts/2026-07-31/00000001-ops-event-90654af44de246598075b2e329aaf0c0.json",
+      "sha256": "7648078f2559cb7ed870ef76314ae5cb134c6516209417ab3c219ec47ea8e013"
+    },
+    "last_terminal_state_event": {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/qa-runtime-019fb69e-b5dd-7302-93a5-3c3618127fcf/artifacts/2026-08-06/00000073-ops-event-30e431e778fd44dbb37992e0fde2b724.json",
+      "sha256": "32261feb88c06d0895be19b3543f6236fb182ec8bebd015dba6e083e95e5c2aa"
+    }
+  },
+  "no_cycle_watchdog": {
+    "valid_native_event_files": 3,
+    "alert_event": {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/sqlite-watchdog-019fb69e/outbox/2026-08-03/00000003-ops-event-824ea16930c146d48665abc5f6764e40.json",
+      "sha256": "590e7a3c06a88f10d46bf414309a86a31865071158de9ac4d3f7de3127d746d4"
+    },
+    "readonly_fault_handler_verified": false,
+    "scenario_decision": "unknown"
+  },
+  "offline_and_preflight": {
+    "independent_replay_files": 30,
+    "independent_replay_valid_utf8_json": 30,
+    "complete_chain_native_event": {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-8/cli-and-database/complete-chain-runtime-export-20260731T1305+0800/2026-07-31/00000023-ops-event-3c11d4e795104424ae93f72e24bd69ff.json",
+      "sha256": "458b4edd6c643bdb55aba7e51f4f6edd1501e13d0f35d3a7100f2456f8222399"
+    },
+    "ops_preflight_receipt": {
+      "path": "workspace/release-preflight/executions/ops/ops-preflight-execution-79ff8fdbf8f14c1fb44b80466d3716dc.json",
+      "sha256": "88eb5d8c8d6298fbca07a099969693e0d0ef860a8334ca35f1dd08804c27e021"
+    },
+    "report_preflight_receipt": {
+      "path": "workspace/release-preflight/executions/report/report-preflight-execution-a8d9b8adcfe3472b951b93de7c6912d6.json",
+      "sha256": "51df327e1eee933057013fb130a2b28c216fdfe4a8021f8906dc2bb4bdc2f694"
+    },
+    "regression_96_receipt_verified": false,
+    "draft_retire_semantics_receipt_verified": false
+  },
+  "audit_and_secret_scan": {
+    "report_native_artifact": {
+      "path": "reports/audit/2026-07-31/audit-e3ba12d1d25d.json",
+      "sha256": "d15f0402a14f18460bf23f3f279b8f57292c9d553205ce0ead0f85ee9755ca2a"
+    },
+    "status": "failed",
+    "check_count": 2542,
+    "failure_count": 104,
+    "secret_and_notification_checks": 18,
+    "secret_and_notification_failures": 0,
+    "no_env_files_check": "passed",
+    "evidence_handling_defect": {
+      "utf16_json_receipts": 105,
+      "classification": "qa_harness_invalid_non_qualifying_evidence",
+      "eligible_for_result_evidence": false,
+      "may_contain_capability_claim_token": true,
+      "preserved_without_delete_or_rewrite": true,
+      "content_or_token_disclosed": false
+    }
+  },
+  "gmail_bounded_retest": {
+    "first_attempt": "invalid_non_qualifying_time_contradiction_preserved",
+    "bounded_retest": "verified",
+    "outbox": {
+      "path": "workspace/notifications/outbox/alert-ca872c43fdcb18cd1aea.json",
+      "sha256": "bca903267681060b027bc0d7549430c766597c662e63a93fb3ae7f959672bf11"
+    },
+    "receipt": {
+      "path": "workspace/notifications/receipts/alert-ca872c43fdcb18cd1aea.json",
+      "sha256": "e21d07d5997a0cf9822c92bf1527bb3be5f0940ec699adc279d26a376a1071db"
+    },
+    "connector_received_at": "2026-07-31T13:44:59+08:00"
+  },
+  "control_plane": {
+    "identity_observation": {
+      "path": "workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/runtime-control-plane-identity-019fb69e.json",
+      "sha256": "d62d551a23ca97fb4d0da7db6b4b6df9af5af7533c74d2b4d0423f5dbd0fe89a"
+    },
+    "report_native_observation": {
+      "path": "workspace/automation/control-plane/2026-07-31/automation-control-plane-6fc542e3f1079be20e68.json",
+      "sha256": "3d4fefc4ccb3920cb29dde24f88a6fd2a7c2b1b3c9b81c34bee05971e5be8fcf"
+    },
+    "registry_entry": null,
+    "runtime_configuration_verified": false,
+    "duplicate_trigger_short_circuited": true,
+    "automation_paused": true
+  },
+  "safety": {
+    "market_called": false,
+    "strategy_called": false,
+    "portfolio_called": false,
+    "risk_called": false,
+    "broker_called": false,
+    "simulation_called": false,
+    "corporate_actions_called": false,
+    "live_called": false,
+    "paper_or_live_order_sent": false,
+    "canary_enabled": false,
+    "watchdog_enabled": false,
+    "new_risk_schedule_enabled": false,
+    "test_clock_counted_as_real_canary": false,
+    "operational_ready_created": false
+  },
+  "aggregate_observation": "required evidence includes verified failures and blocking unknowns",
+  "decision": "unknown",
+  "fail_closed": true
+}

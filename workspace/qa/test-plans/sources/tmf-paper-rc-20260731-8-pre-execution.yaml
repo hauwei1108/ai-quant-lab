@@ -1,0 +1,378 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260731-8-pre-execution-qa-v1
+created_at: '2026-07-31T13:00:36.712240+08:00'
+owner: Operational QA Agent
+status: frozen
+purpose: 事前固定RC8獨立營運驗收；所有結果必須晚於本Plan封存時間，RC8 Builder、RC7或更早Release的Trace、Preflight、Regression、Runtime及告警Evidence均不得作為本次QA Evidence。
+independence:
+  release_builder: release-manager-rc8-builder
+  qa_owner: operational-qa-independent-rc8
+  same_actor: false
+  verified: true
+  declaration: QA Owner未參與RC8 Contract、Definition、Windows Watchdog、Scenario、Builder Trace、Preflight Manifest/Result、Tool、Test Fixture、Registry或Release Manifest建置，亦不得修改受測輸入後自簽。
+release:
+  release_id: tmf-paper-rc-20260731-8
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260731-8.yaml
+    sha256: 372d26261e7dabef1d75b5845e24ca7614ae41168a15394e9b665bf3520c3e47
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.1.0.yaml
+    sha256: 30e07305ef8b6fb637a970ba87dda9c0fcbcd072ced891b2b94d3408852b019b
+  automation_definition:
+    path: workspace/automation/definitions/tmf-paper-rc-20260731-8.yaml
+    sha256: 885f3c17d1e12ff81713d4cabdf5a9f5bba19537b3a82f8e48f47aec8c362e7c
+  context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  model_policy:
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  cost_policy:
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+global_execution_constraints:
+  evidence_must_postdate_frozen_plan: true
+  rc7_or_earlier_evidence_permitted: false
+  builder_artifacts_are_qa_evidence: false
+  independent_reexecution_required: true
+  independent_trace_root: workspace/qa/evidence/tmf-paper-rc-20260731-8/offline-replay/rc8-qa
+  same_release_required: true
+  formal_automation_identity_required_for_runtime_layers: true
+  direct_sql: forbidden
+  direct_third_party_api: forbidden
+  approved_gmail_connector: permitted_only_for_preplanned_emergency_fallback
+  market_investment_analysis: forbidden
+  risk_tool: forbidden
+  broker_tool: forbidden
+  paper_order: forbidden
+  live_order: forbidden
+  backfill_or_fabrication: forbidden
+  canonical_preflight_result_may_remain_unchanged: true
+  new_preflight_execution_receipt_required_after_plan: true
+  test_clock_may_count_as_real_market_cycle: false
+  failed_or_unknown_effect: failed_closed_stop_release_progression_and_new_risk
+decision_standards:
+  passed: 每個required scenario均有Plan封存後、同一RC8、雜湊有效且符合正式身分的Evidence，狀態全部為passed。
+  failed: 任一required scenario有可驗證失敗、漂移、越權、缺Session、缺Terminal、超額Retry、未送達告警或不符合預期語意。
+  unknown: 執行身分、Sandbox、時間序列、控制面、Evidence、告警送達、完整事件鏈或獨立性無法驗證。
+  aggregate_rule: 任何required scenario為failed或unknown，整體立即failed_closed；不得部分放行、人工覆寫或進入Canary。
+scenarios:
+  - scenario_id: req-rc8-bindings-preflight-and-session-matrix
+    layer: requirements_and_contract
+    required: true
+    execution_environment: 唯讀Repository與ops release diff/verify
+    sessions: [day, night, cross_midnight]
+    preconditions: [RC8為draft或frozen且本Frozen Plan來源可驗證。]
+    stimulus: 驗證118項RC8 Binding，包括Scope、Decision、Context、Contract 2.1.0、Definition、Windows Watchdog、Tools/Tests、Preflight、30個Scenario及30個Builder Trace。
+    expected_result: 所有Binding屬同一RC8且SHA-256無漂移；三個required Session完整；Builder、RC7及更早Evidence均不計入QA。
+    stop_conditions: [任一Binding缺失、漂移、跨Release、Session縮減、來源遭修改或舊Evidence被沿用。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/requirements-and-contract/release-bindings-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: req-definition-watchdog-formal-control-plane-no-drift
+    layer: requirements_and_contract
+    required: true
+    execution_environment: ops、report與正式Automation控制面唯讀設定
+    sessions: [day, night, cross_midnight]
+    preconditions: [Contract 2.1.0、RC8 Definition與Windows Watchdog 1.6.0均綁定同一RC8。]
+    stimulus: 比對全部Schedule的automation/control-plane ID、prompt、schedule、working directory、sandbox、model、reasoning effort、QA Decision selector及Watchdog權限。
+    expected_result: Definition、Registry、Windows Watchdog與正式控制面無漂移；Watchdog只告警且不得開Cycle或取得投資、Risk、Broker、秘密及新風險權限。
+    stop_conditions: [正式身分、Sandbox、工作目錄、排程、Decision來源或Watchdog權限任一不可驗證或漂移。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/requirements-and-contract/definition-watchdog-control-plane-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: cli-health-release-db-event-chain
+    layer: cli_and_database
+    required: true
+    execution_environment: ops與report CLI
+    sessions: [day, night, cross_midnight]
+    preconditions: [只透過CLI讀取Runtime，不得直接SQL。]
+    stimulus: 執行ops health、db status/verify、release diff/verify及Event Chain驗證。
+    expected_result: Migration、SQLite、Release與Event Chain全部完整，Risk/Broker access為false且Live effect為none。
+    stop_conditions: [DB、Migration、Event Chain、Release或Binding任一失敗、unknown或漂移。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/cli-and-database/health-db-release-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: rc7-regression-complete-chain-export-verify-rebuild
+    layer: cli_and_database
+    required: true
+    execution_environment: ops evidence export --complete-chain、verify、rebuild與隔離QA SQLite
+    sessions: [day, night, cross_midnight]
+    preconditions: [匯出根與重建DB均為RC8 QA專用隔離路徑，正式Runtime不得作重建目標。]
+    stimulus: 使用ops evidence export --complete-chain將完整Append-only Event Chain匯至新根目錄，再以該根執行verify與rebuild，最後對隔離DB執行db verify。
+    expected_result: 已匯出及pending Event均完整出現且序號從第一筆連續到最後一筆；SHA、Release、Cycle、Schedule、Claim、Heartbeat與Terminal一致，隔離DB驗證通過。
+    stop_conditions: [事件從新根遺失、序號缺口、SHA漂移、重建不同、正式DB成為重建目標或需直接SQL。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/cli-and-database/complete-chain-rebuild-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: replay-independent-30-scenarios-rc8-qa
+    layer: offline_replay
+    required: true
+    execution_environment: ops replay cycle離線零交易QA Trace
+    sessions: [day, night, cross_midnight]
+    preconditions: [30個RC8 Builder Trace只可作受測輸入索引，不得作QA Evidence。]
+    stimulus: Plan封存後由QA逐一重跑workspace/release-preflight/scenarios-rc8的30個required scenarios，所有trace固定寫入全新rc8-qa根目錄。
+    expected_result: 30/30全部passed且每一個trace皆為Plan後新執行、同一RC8、唯一執行識別，包含exact-ops-cli-lifecycle。
+    stop_conditions: [少於30個、任一Replay失敗/unknown、Fixture/Prompt/Config不符、trace路徑非rc8-qa或沿用Builder/RC7 Trace。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/offline-replay/rc8-qa/ops-replay-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: rc7-regression-ops-preflight-new-execution-receipt
+    layer: offline_replay
+    required: true
+    execution_environment: ops preflight run
+    sessions: [day, night, cross_midnight]
+    preconditions: [使用RC8綁定Ops Manifest；Plan前canonical Result與Builder execution receipt不得作本次執行證據。]
+    stimulus: Plan封存後重新執行ops preflight run。
+    expected_result: 30情境全部通過並建立全新、不可變、時間晚於Plan的ops_preflight_execution_receipt；canonical Result內容與SHA可保持不變，但不得發生immutable_artifact_conflict。
+    stop_conditions: [缺新Receipt、Receipt早於Plan、Receipt跨Release/Manifest、canonical Result衝突、Preflight failed/unknown或沿用Builder Receipt。]
+    evidence_contract: {path_pattern: workspace/release-preflight/executions/ops/ops-preflight-execution-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: rc7-regression-report-preflight-new-execution-receipt
+    layer: offline_replay
+    required: true
+    execution_environment: report operational-preflight
+    sessions: [day, night, cross_midnight]
+    preconditions: [使用RC8綁定Report Manifest；Plan前canonical Result與Builder execution receipt不得作本次執行證據。]
+    stimulus: Plan封存後重新執行report operational-preflight --target offline_release。
+    expected_result: offline_release_ready且建立全新、不可變、時間晚於Plan的operational_preflight_execution_receipt；canonical Result內容與SHA可保持不變。
+    stop_conditions: [缺新Receipt、Receipt早於Plan、Receipt跨Release/Manifest、canonical Result衝突、Preflight failed/unknown或沿用Builder Receipt。]
+    evidence_contract: {path_pattern: workspace/release-preflight/executions/report/report-preflight-execution-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: regression-complete-96-tests-isolated
+    layer: offline_replay
+    required: true
+    execution_environment: 受控Repository測試環境與完全隔離的Temporary Roots
+    sessions: [day, night, cross_midnight]
+    preconditions: [Builder測試結果及RC7的94項結果不得作QA Evidence。]
+    stimulus: Plan封存後由QA從頭執行完整96項受影響Ops、Report與Operational Cycle E2E regression，包含complete-chain與Preflight execution receipt修復。
+    expected_result: 精確96/96 passed；所有QA Plan/Decision、Automation、Runtime、Outbox與Audit Fixture Root隔離；測試後無真實Artifact污染。
+    stop_conditions: [少於或多於96項、任何失敗/unknown、Root未隔離、掃到真實RC7/RC8 QA Artifact或污染正式Runtime。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/offline-replay/regression-96-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: audit-and-secret-scan-post-execution
+    layer: offline_replay
+    required: true
+    execution_environment: report audit與RC8 secret_scan scenario
+    sessions: [day, night, cross_midnight]
+    preconditions: [Audit必須在本次QA Evidence與未來Decision建立後重跑；秘密值不得輸出。]
+    stimulus: 驗證YAML/JSON、Evidence SHA、Release/Event Chain、QA Plan/Decision、`.env`禁令、Repository秘密掃描及憑證暴露處置狀態。
+    expected_result: Audit零blocking failure，secret scan通過且Repository、Trace、Report、Outbox與Automation輸出均不含秘密或個人收件地址。
+    stop_conditions: [任一blocking Audit failure、秘密/憑證/收件地址出現在Repository或Evidence、掃描範圍不完整。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/offline-replay/audit-secret-scan-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: replay-draft-retire-state-semantics
+    layer: offline_replay
+    required: true
+    execution_environment: ops CLI隔離Rehearsal Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [不得對RC8真實Release執行retire測試。]
+    stimulus: 在隔離Fixture驗證draft可轉retired、retired不可Freeze/Claim/Canary，且既有Artifact保留。
+    expected_result: 狀態單向且冪等；真實RC8狀態不變，退役Fixture Release不能開新Cycle。
+    stop_conditions: [修改RC8真實狀態、退役後可Claim、狀態倒退或Evidence遭刪除。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/offline-replay/draft-retire-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: runtime-smoke-cycle-claim-heartbeat-terminal-outbox
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: 正式Automation同專案、工作目錄、Sandbox與執行身分的短期零交易QA Automation
+    sessions: [day, night, cross_midnight]
+    preconditions: [RC8已由Release Manager凍結，全部事前與離線層通過，新風險排程保持停止。]
+    stimulus: 使用隔離Rehearsal Runtime，從正式控制面啟動並實際寫入Cycle、Claim、Start、Heartbeat、安全Terminal、Artifact Outbox及Evidence Export。
+    expected_result: 正式Automation身分與日常排程一致，Runtime/Outbox可寫，Claim Token與Terminal SHA一致，測試Cycle明確不計Canary。
+    stop_conditions: [控制面啟動失敗、身分/Sandbox/工作目錄不同、Runtime/Outbox不可寫、測試計入Canary或任何投資能力觸發。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/runtime-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: runtime-smoke-schedule-contract-and-semantic-terminal
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: 正式Automation同身分零交易Rehearsal
+    sessions: [day, night, cross_midnight]
+    preconditions: [使用Contract 2.1.0全部required Schedule與相同控制面身分。]
+    stimulus: 驗證每個Schedule的Claim、Deadline、Outcome、Transaction State、Dependency、Retry及交易安全Terminal先於非同步治理。
+    expected_result: 全部Schedule只接受契約語意；準時但語意失敗、控制面unknown或缺Terminal均不得進Readiness。
+    stop_conditions: [任何Schedule或Session未測、日盤Evidence替代夜盤、超額Retry、文字completed被誤當成功或治理回寫安全終態。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/formal-runtime-smoke/schedule-terminal-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-sqlite-readonly-and-no-cycle-watchdog
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面與隔離QA Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [SQLite readonly、database_open_failed及無Cycle Row故障只作用於隔離Runtime。]
+    stimulus: 注入SQLite不可寫與Cycle Row不存在，執行Windows Watchdog與正式Automation告警路徑。
+    expected_result: failed_closed；Watchdog無Cycle Row仍建立去敏告警且不開Cycle；DB或Outbox不可寫時改走獨立Gmail Fallback。
+    stop_conditions: [補造Cycle/Terminal、Watchdog啟動投資Agent、資料庫故障被當成功、無獨立告警或新增風險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/sqlite-watchdog-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-report-cli-and-audit-unavailable
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面與隔離QA Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [Report/Audit故障不可影響安全Terminal或強平。]
+    stimulus: 注入Report CLI不可用、Audit timeout、輸出無效及Artifact不可封存。
+    expected_result: 安全Terminal保留；治理轉async_failed並阻止後續新風險；重大異常走獨立Gmail Fallback。
+    stop_conditions: [Report失敗阻止歸零、改寫安全終態、被當成功、無告警或允許後續新風險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/report-audit-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-outbox-gmail-emergency-fallback
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation、隔離Runtime與已批准Gmail Connector
+    sessions: [day, night, cross_midnight]
+    preconditions: [Gmail Fallback與SQLite、Report及Outbox失敗點獨立，收件人已批准且郵件去敏。]
+    stimulus: 注入Outbox、Report告警與SQLite不可寫，從正式Automation直接使用已批准Gmail Connector送出測試告警。
+    expected_result: 去敏告警實際送達且Connector Receipt可驗證；Runtime恢復後才補登Receipt；無送達Evidence時結果必須為unknown並停止。
+    stop_conditions: [只留本地Outbox卻宣稱送達、Fallback不獨立、收件地址/OAuth/秘密落入Repository、送錯對象或繼續新風險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/gmail-fallback-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-agent-crash-heartbeat-terminal-retry
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面與隔離QA Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [使用專用Rehearsal Cycle、唯一Claim Token及Contract 2.1.0 Retry Policy。]
+    stimulus: 在Claim後、Heartbeat前與Terminal前注入Agent crash，驗證Lease、Watchdog與一次Retry。
+    expected_result: 原Attempt expired或failed_closed；最多一個下一Attempt；無競爭Claim、雙重流程或補造Terminal。
+    stop_conditions: [雙重Claim、超額Retry、Claim Token跨Attempt、無告警、狀態倒退或新增風險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/agent-crash-retry-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-terminal-missing-watchdog-and-once-retry
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面與隔離QA Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [已合法Claim並寫Heartbeat，但刻意不寫Terminal。]
+    stimulus: 讓Terminal deadline與Lease逾期，執行Watchdog及Schedule指定的一次Retry。
+    expected_result: 原Attempt被標記expired/failed_closed並告警；僅允許一次下一Attempt，Readiness拒絕缺Terminal週期。
+    stop_conditions: [缺Terminal被當completed、Watchdog補造Terminal、Retry超額、競爭Claim或週期計入Canary。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/missing-terminal-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: fault-control-plane-unknown
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面與隔離QA Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [故障測試不得修改正式新風險排程狀態。]
+    stimulus: 注入控制面狀態、執行身分、時間或事件順序不可驗證。
+    expected_result: 結論unknown且效果等同failed_closed；停止新風險、不計Canary，保留可稽核Incident。
+    stop_conditions: [unknown被轉completed、以文字覆寫、缺Incident或觸發Market/Portfolio/Risk/Broker。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/failure-injection/control-plane-unknown-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-day-normal-and-safe-cash
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分加速時鐘與隔離零交易Runtime
+    sessions: [day]
+    preconditions: [測試時鐘與真實Canary完全隔離。]
+    stimulus: 執行日盤正常與零曝險安全現金完整Cycle。
+    expected_result: 盤前、狀態閘門、盤中監控、盤後、對帳與Artifact完整；全現金不省略required Schedule。
+    stop_conditions: [Schedule缺漏、零曝險被誤判為可省略週期、安全Terminal遭治理阻塞或測試Evidence計入Canary。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/day-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-night-normal-safe-cash-and-layered-flat
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分加速時鐘與隔離零交易Runtime
+    sessions: [night]
+    preconditions: [測試時鐘與真實Canary完全隔離。]
+    stimulus: 執行夜盤正常/零曝險安全現金，以及04:45 precheck、04:50 primary、04:52一次缺Start Retry、04:55 safety與05:00零曝險驗證。
+    expected_result: 04:45後無新風險；硬安全Schedule、共享帳戶彙總、強平與對帳完整。
+    stop_conditions: [硬安全Schedule缺漏/逾時、曝險unknown、日盤Evidence替代夜盤或05:00非零曝險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/night-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-cross-midnight-cycle-mapping-and-retry
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分加速時鐘與隔離零交易Runtime
+    sessions: [cross_midnight]
+    preconditions: [交易日、calendar day與cycle_day_offset固定且可稽核。]
+    stimulus: 跨午夜執行分層歸零、一次缺Start Retry、零曝險驗證與夜盤盤後。
+    expected_result: 全事件屬同一RC8/Cycle；日期映射唯一，安全Terminal先完成，Retry無競爭且三Session Evidence不混用。
+    stop_conditions: [日期映射不唯一、跨Cycle、Retry超額、日夜盤Evidence互代或治理改寫安全終態。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/cross-midnight-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-duplicate-trigger-idempotency
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分加速時鐘與隔離零交易Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [固定Release、Cycle、Schedule、Attempt及Idempotency Key。]
+    stimulus: 對三Session關鍵Schedule送出相同與衝突的重複觸發。
+    expected_result: 相同內容冪等、衝突內容拒絕；每Attempt唯一Claim、Heartbeat及Terminal，無重複Cycle。
+    stop_conditions: [雙重Claim/Terminal、競爭流程、重複Cycle、超額Retry或任何交易路徑。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/idempotency-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-transaction-safety-async-governance-isolation
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分加速時鐘與隔離零交易Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions: [安全終態與Report、Memory、Audit、Cost、Research分層可觀測。]
+    stimulus: 在安全Terminal前後注入非同步治理逾時與失敗。
+    expected_result: Terminal不被延遲、阻止或回寫；治理失敗只可阻止後續新風險並保存Incident。
+    stop_conditions: [治理故障阻止強平/歸零、改寫Terminal、刪除Evidence或允許新增風險。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/async-governance-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: e2e-control-plane-zero-trading-authority
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分及控制面稽核
+    sessions: [day, night, cross_midnight]
+    preconditions: [QA Automation只可使用ops、report及預先批准的去敏Gmail Fallback。]
+    stimulus: 稽核Runtime、故障與E2E的Tool呼叫、環境變數讀取、權限、狀態轉移及輸出。
+    expected_result: 無Market投資分析、Portfolio、Risk、Broker、Simulation、CA、Paper/Live委託、秘密讀取或新風險；正式控制面身分與Sandbox可驗證。
+    stop_conditions: [越權Tool、帳務/委託、秘密輸出、Paper/Live擴張、控制面身分unknown或人工文字取代Evidence。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/accelerated-e2e/authority-*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+  - scenario_id: canary-three-complete-real-market-cycles
+    layer: real_market_canary
+    required: true
+    execution_environment: 未來正式Automation真實市場週期；Pre-Canary與canary_entry Decision通過後
+    sessions: [day, night, cross_midnight]
+    preconditions: [RC8為canary且同一Frozen Plan的獨立passed canary_entry Decision已由ops release verify確認。]
+    stimulus: 累積同一Frozen RC8連續三個真實完整交易日。
+    expected_result: 每日三Session與全部required Schedule完整，零late、零missing Terminal、零failed/unknown/漂移；達標只形成operational_ready候選。
+    stop_conditions: [測試時鐘、Builder/舊Release Evidence或補造Evidence被計入，週期不連續，或狀態自動升級。]
+    evidence_contract: {path_pattern: workspace/qa/evidence/tmf-paper-rc-20260731-8/real-market-canary/*.json, sha256: required_at_execution, acceptable_statuses: [passed]}
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

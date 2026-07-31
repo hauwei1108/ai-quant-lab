@@ -1,0 +1,27 @@
+{
+  "created_at": "2026-07-31T11:35:33.972716+08:00",
+  "cycle_id": null,
+  "event_hash": "41fac61b9c3f2efc554755c3ce5513c43b21c4399be6ef51028b328b3c1d4460",
+  "event_id": "ops-event-76476273b4664124b3564d1197b64be0",
+  "event_sequence": 17,
+  "event_type": "alert.created",
+  "payload": {
+    "snapshot": {
+      "alert": {
+        "alert_id": "ops-alert-2f4a5eeb8c36b39b0885",
+        "code": "cycle_not_created_2026-07-31",
+        "created_at": "2026-07-31T11:35:33.972716+08:00",
+        "cycle_id": null,
+        "payload_json": "{\"action\":\"stop_new_risk_and_alert_independently\",\"expected_at\":\"2026-07-31T08:15:00+08:00\",\"expected_cycle_id\":\"tmf-paper-rc-20260730-4:2026-07-31\",\"observed_at\":\"2026-07-31T11:35:33.972716+08:00\",\"start_deadline\":\"2026-07-31T08:25:00+08:00\",\"trading_date\":\"2026-07-31\"}",
+        "release_id": "tmf-paper-rc-20260730-4",
+        "schedule_id": "day-pre-market",
+        "severity": "critical",
+        "status": "open"
+      }
+    }
+  },
+  "previous_event_hash": "677923c6f7d14f772e47f242b3b56e2137e45a7afedadce22f6aa27fdd7962b4",
+  "release_id": "tmf-paper-rc-20260730-4",
+  "runtime_event_schema_version": 1,
+  "schedule_id": "day-pre-market"
+}

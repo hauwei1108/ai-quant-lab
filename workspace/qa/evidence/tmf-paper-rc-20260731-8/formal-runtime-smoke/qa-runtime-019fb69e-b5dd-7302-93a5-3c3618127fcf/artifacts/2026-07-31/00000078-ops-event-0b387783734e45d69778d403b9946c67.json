@@ -1,0 +1,376 @@
+{
+  "created_at": "2026-07-31T13:46:43.431135+08:00",
+  "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+  "event_hash": "829cd0fc43691eb0ef055e97861eb348d9ff95444437d9b363cc773a4b746eef",
+  "event_id": "ops-event-0b387783734e45d69778d403b9946c67",
+  "event_sequence": 78,
+  "event_type": "cycle.readiness",
+  "payload": {
+    "result": {
+      "canary_eligible": false,
+      "checks": [
+        {
+          "details": [],
+          "passed": true,
+          "rule": "single_release_no_drift"
+        },
+        {
+          "passed": true,
+          "required_for_runtime_mode": "canary",
+          "rule": "operational_qa_canary_entry_passed"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "day-pre-market"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "day-pre-market"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "day-pre-market"
+        },
+        {
+          "outcome": "completed",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "day-pre-market",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "day-open-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "day-open-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "day-open-state-gate"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "day-open-state-gate",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "day-exposure-monitor"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "day-exposure-monitor"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "day-exposure-monitor"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "day-exposure-monitor",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "day-close-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "day-close-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "day-close-state-gate"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "day-close-state-gate",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "day-post-market"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "day-post-market"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "day-post-market"
+        },
+        {
+          "outcome": "completed",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "day-post-market",
+          "transaction_state": "flat_reconciled"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-pre-session"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-pre-session"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-pre-session"
+        },
+        {
+          "outcome": "completed",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-pre-session",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-entry-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-entry-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-entry-state-gate"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-entry-state-gate",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "prerequisite:night-pre-session",
+          "schedule_id": "night-entry-state-gate"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-exposure-monitor"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-exposure-monitor"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-exposure-monitor"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-exposure-monitor",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-force-flat-precheck"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-force-flat-precheck"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-force-flat-precheck"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-force-flat-precheck",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-force-flat-primary"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-force-flat-primary"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-force-flat-primary"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-force-flat-primary",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "prerequisite:night-force-flat-precheck",
+          "schedule_id": "night-force-flat-primary"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-force-flat-safety"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-force-flat-safety"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-force-flat-safety"
+        },
+        {
+          "outcome": "skipped_no_exposure",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-force-flat-safety",
+          "transaction_state": "safe_cash"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-zero-exposure-verification"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-zero-exposure-verification"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-zero-exposure-verification"
+        },
+        {
+          "outcome": "completed",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-zero-exposure-verification",
+          "transaction_state": "flat_reconciled"
+        },
+        {
+          "passed": true,
+          "rule": "prerequisite:night-force-flat-safety",
+          "schedule_id": "night-zero-exposure-verification"
+        },
+        {
+          "passed": true,
+          "rule": "terminal_exists",
+          "schedule_id": "night-post-session"
+        },
+        {
+          "passed": true,
+          "rule": "same_release",
+          "schedule_id": "night-post-session"
+        },
+        {
+          "passed": true,
+          "rule": "not_late",
+          "schedule_id": "night-post-session"
+        },
+        {
+          "outcome": "completed",
+          "passed": true,
+          "rule": "terminal_semantically_successful",
+          "schedule_id": "night-post-session",
+          "transaction_state": "flat_reconciled"
+        },
+        {
+          "passed": true,
+          "rule": "prerequisite:night-zero-exposure-verification",
+          "schedule_id": "night-post-session"
+        },
+        {
+          "passed": true,
+          "rule": "required_session:day"
+        },
+        {
+          "passed": true,
+          "rule": "required_session:night"
+        },
+        {
+          "passed": true,
+          "rule": "required_session:cross_midnight"
+        }
+      ],
+      "contract": {
+        "path": "workspace/automation/contracts/tmf-experimental-paper-2.1.0.yaml",
+        "sha256": "30e07305ef8b6fb637a970ba87dda9c0fcbcd072ced891b2b94d3408852b019b",
+        "version": "2.1.0"
+      },
+      "coverage": {
+        "cross_midnight": true,
+        "day": true,
+        "night": true
+      },
+      "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+      "decision": "operational_ready",
+      "live_effect": "none",
+      "release_id": "tmf-paper-rc-20260731-8",
+      "required": [
+        "day-pre-market",
+        "day-open-state-gate",
+        "day-exposure-monitor",
+        "day-close-state-gate",
+        "day-post-market",
+        "night-pre-session",
+        "night-entry-state-gate",
+        "night-exposure-monitor",
+        "night-force-flat-precheck",
+        "night-force-flat-primary",
+        "night-force-flat-safety",
+        "night-zero-exposure-verification",
+        "night-post-session"
+      ]
+    }
+  },
+  "previous_event_hash": "3a8a61bcb5c9b60f0ecf37ad724eec67b55b756741362b7e21f399701fc7ac4c",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "runtime_event_schema_version": 1,
+  "schedule_id": null
+}

@@ -45,7 +45,7 @@ ops schedule watchdog --release-id <id> [--cycle-id <id>] --contract <contract.y
 ops dependency observe --cycle-id <id> --schedule-id <id> --dependency-id <id> --status passed|failed|unknown [--evidence <path>]
 ops dependency status --cycle-id <id> [--schedule-id <id>]
 
-ops evidence export [--output-root <directory>]
+ops evidence export [--output-root <directory>] [--complete-chain]
 ops evidence verify --evidence-root <directory>
 ops evidence rebuild --evidence-root <directory> --target-db <path>
 
@@ -56,6 +56,15 @@ ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時
 固定拒絕。
+
+`ops evidence export`預設只封存待匯出的 append-only Event Evidence；加上
+`--complete-chain`時，會把已匯出與待匯出的全部 Event 重放到指定 Evidence Root，
+供獨立驗證與隔離 SQLite 重建。`verify`驗證序號與 Hash Chain；`rebuild`只能寫入新的
+隔離 SQLite，不能覆寫既有正式 Runtime。
+
+`ops preflight run`的 canonical Result 以 Manifest 身分固定並保持冪等；每次實際執行
+另產生不可變 Execution Receipt，記錄實際執行時間與 Result SHA-256。QA 必須引用
+Plan 凍結後的 Receipt，不得把 Plan 前的 canonical Result 建立時間當成重跑證據。
 
 `ops schedule watchdog`指定`--cycle-id`時檢查該Cycle的必要Schedule、Claim、Lease、
 Terminal與截止時間；只指定`--release-id`時，還會檢查應開市交易日的Cycle Opener。

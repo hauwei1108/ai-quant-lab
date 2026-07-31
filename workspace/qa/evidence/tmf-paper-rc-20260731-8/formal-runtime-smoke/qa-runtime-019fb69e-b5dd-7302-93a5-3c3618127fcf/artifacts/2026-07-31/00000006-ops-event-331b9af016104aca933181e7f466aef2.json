@@ -1,0 +1,39 @@
+{
+  "created_at": "2026-07-31T08:17:00+08:00",
+  "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+  "event_hash": "54803b2fd0db4902bf2e0bf20a59c43219005382263057abe53f8e0c7e790777",
+  "event_id": "ops-event-331b9af016104aca933181e7f466aef2",
+  "event_sequence": 6,
+  "event_type": "schedule.terminal",
+  "payload": {
+    "snapshot": {
+      "schedule": {
+        "artifact_path": null,
+        "artifact_sha256": null,
+        "attempt": 1,
+        "claim_token_hash": "749d89eaaf5fbd172a32405e8e74704e6332999e5e66d44a63f72c62f1d57348",
+        "claimant": "operational-qa-independent-rc8_thread-019fb69e-b5dd-7302-93a5-3c3618127fcf_automation-ai-quant-lab-rc8-qa-runtime",
+        "claimed_at": "2026-07-31T08:15:00+08:00",
+        "created_at": "2026-07-31T08:15:00+08:00",
+        "cycle_id": "tmf-paper-rc-20260731-8:2026-07-31",
+        "governance_state": "async_pending",
+        "last_heartbeat_at": "2026-07-31T08:16:00+08:00",
+        "late": 0,
+        "lease_until": "2026-07-31T08:26:00+08:00",
+        "outcome": "completed",
+        "release_id": "tmf-paper-rc-20260731-8",
+        "schedule_id": "day-pre-market",
+        "schedule_run_id": "ops-schedule-f24a5b4e207a776216f8",
+        "scheduled_at": "2026-07-31T08:15:00+08:00",
+        "state": "terminal",
+        "terminal_at": "2026-07-31T08:17:00+08:00",
+        "transaction_state": "safe_cash",
+        "updated_at": "2026-07-31T08:17:00+08:00"
+      }
+    }
+  },
+  "previous_event_hash": "ac2c3e069b593438774c27ee8ac67fe3610d4ba5a57d98eb23c0a3f09aad0f10",
+  "release_id": "tmf-paper-rc-20260731-8",
+  "runtime_event_schema_version": 1,
+  "schedule_id": "day-pre-market"
+}
