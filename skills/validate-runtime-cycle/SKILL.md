@@ -11,6 +11,7 @@ description: 驗證AI Quant Lab單一Runtime Cycle的Release一致性、日盤�
 - 只透過`ops`與`report` CLI讀取或封存狀態，不直接下SQL。
 - 分開判斷`offline_verified`、`configuration_verified`與`runtime_verified`。
 - 全現金可以成功，但不能省略required Schedule、對帳或跨午夜證據。
+- Canary累積前必須存在獨立Operational QA的事前Test Plan與`passed`判定；不得事後回填。
 
 ## 流程
 
@@ -25,7 +26,7 @@ description: 驗證AI Quant Lab單一Runtime Cycle的Release一致性、日盤�
 5. 執行`ops evidence verify`與`report automation-readiness`。
 6. 只有全部通過時執行`ops cycle finalize`；否則保存明確缺口並維持`failed_closed`
    或尚未完成狀態。
-7. Canary計數前確認連續交易日與同一Frozen Release；失敗或Release改變時歸零。
+7. Canary計數前確認獨立Operational QA、連續交易日與同一Frozen Release；失敗、QA缺失或Release改變時歸零。
 8. 封存Report、Handoff及Decision Impact Scan。
 
 ## 停止條件
@@ -35,3 +36,4 @@ description: 驗證AI Quant Lab單一Runtime Cycle的Release一致性、日盤�
 - Claim、Lease、Terminal、Dependency或Artifact不明。
 - 準時Terminal但語意失敗。
 - Legacy或補造Evidence被拿來計入Canary。
+- QA Agent與Release建置者為同一Actor，或正式Automation Runtime Smoke／獨立告警Evidence缺失。

@@ -1,0 +1,107 @@
+impact_scan_schema_version: 1
+decision_id: operational-qa-agent-20260731
+scanned_at: 2026-07-31T09:15:04+08:00
+owner: AI Hedge Fund Manager
+trigger: 更新決定
+decision_summary: 完成獨立Operational QA Agent、Skill、事前測試計畫與營運Release Gate的全部影響同步
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - Agent、Skill、Test Plan及Release Gate均明列日盤、夜盤與跨午夜
+    - 單一日盤Task Context未被解讀為Operating Scope縮減
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - AGENTS.md
+  - README.md
+  - agents/README.md
+  - agents/operational-qa/AGENT.md
+  - skills/qualify-operational-release/SKILL.md
+  - skills/qualify-operational-release/agents/openai.yaml
+  - workflows/governance/operational-qa-release-gate.md
+  - workflows/governance/operational-release-preflight.md
+  - workspace/templates/operational-qa-test-plan.yaml
+  - rules/model-routing-policy-1.4.0.yaml
+  - rules/active-model-routing-policy.yaml
+  - rules/ai-cost-policy-1.2.0.yaml
+  - rules/active-ai-cost-policy.yaml
+  - rules/architecture-and-operational-release-gates.md
+  - rules/authority.md
+  - rules/tool-boundaries.md
+  - rules/operational-release-freeze.md
+  - rules/runtime-cycle-integrity.md
+  - skills/manage-operational-release/SKILL.md
+  - skills/validate-runtime-cycle/SKILL.md
+  - workspace/tool-gaps/2026-07-31-operational-qa-release-gate-cli-enforcement.md
+no_update_rationale: 策略、Context、資金、Risk、Broker、Paper範圍、Live、既有Automation Definition與排程時間均不因新增角色而變；Tool Registry經掃描未修改，因本次沒有新增或改變CLI契約，缺少的CLI強制能力已獨立列為Blocking Tool Gap
+immutable_artifacts_to_supersede:
+  - path: rules/model-routing-policy-1.3.0.yaml
+    superseded_by: rules/model-routing-policy-1.4.0.yaml
+  - path: rules/ai-cost-policy-1.1.0.yaml
+    superseded_by: rules/ai-cost-policy-1.2.0.yaml
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-31-operational-qa-release-gate-cli-enforcement.md
+    status: open_blocking_new_canary
+    effect: Agent可規劃、驗證與拒絕；新Canary保持封閉，現有RC4不得回填
+verification:
+  tests:
+    - name: Skill quick validator
+      result: passed
+    - name: YAML解析與活動Policy Selector SHA
+      result: passed
+      yaml_files: 7
+    - name: 全量Tool unittest
+      result: passed
+      total: 326
+      failed: 0
+    - name: git diff check
+      result: passed
+    - name: Repository機密與.env檢查
+      result: passed
+  audit:
+    command: report audit --cycle 2026-07-31
+    result: passed
+    checks: 2269
+    blocking_failures: 0
+    artifact: reports/audit/2026-07-31/audit-f66f0e94f8ad.json
+    sha256: b3a45d90fda80009f5d547039bded4c757ea0d1371e8f6f4be8ff56ff5b47a97
+  hashes_recalculated:
+    - path: rules/model-routing-policy-1.4.0.yaml
+      sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+      selector_match: true
+    - path: rules/ai-cost-policy-1.2.0.yaml
+      sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+      selector_match: true
+rescan:
+  completed_at: 2026-07-31T09:15:04+08:00
+  newly_discovered_items:
+    - Test Plan綁定、Release凍結、正式Runtime Smoke及Canary啟用的執行順序原描述有矛盾，已修正
+    - ops release activate-canary尚未機械式驗證QA Plan與Decision，已建立Blocking Tool Gap
+  resolved_or_routed_items:
+    - 更新Workflow，分離凍結前檢查與Canary前完整QA通過
+    - CLI強制能力未冒充完成；正式路由至Tool Gap並停止新Canary
+  unresolved_items: 0
+impact_scan_status: completed

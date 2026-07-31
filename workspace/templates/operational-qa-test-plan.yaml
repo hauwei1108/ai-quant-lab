@@ -1,0 +1,67 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: 唯一ID
+created_at: 含Asia/Taipei時區時間
+owner: Operational QA Agent
+status: draft|frozen|executing|passed|failed|unknown
+independence:
+  release_builder: Agent或人類
+  qa_owner: Operational QA Agent
+  same_actor: false
+  verified: false
+release:
+  release_id: Release ID
+  manifest:
+    path: workspace/releases/<release>.yaml
+    sha256: SHA256
+scope:
+  path: workspace/governance/operating-scope/<scope>.yaml
+  sha256: SHA256
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract: {path: 路徑, sha256: SHA256}
+  automation_definition: {path: 路徑, sha256: SHA256}
+  context: {path: 路徑, sha256: SHA256}
+  model_policy: {path: 路徑, sha256: SHA256}
+  cost_policy: {path: 路徑, sha256: SHA256}
+layers:
+  requirements_and_contract: planned|passed|failed|unknown
+  cli_and_database: planned|passed|failed|unknown
+  offline_replay: planned|passed|failed|unknown
+  formal_automation_runtime_smoke: planned|passed|failed|unknown
+  failure_injection_and_alerting: planned|passed|failed|unknown
+  accelerated_e2e: planned|passed|failed|unknown
+  real_market_canary: not_started|in_progress|passed|failed|unknown
+scenarios:
+  - scenario_id: 唯一情境ID
+    layer: 測試層級
+    required: true
+    execution_environment: 正式Automation或離線環境
+    preconditions: []
+    stimulus: 測試輸入
+    expected_result: 事前預期結果
+    prohibited_effects: [investment_decision, risk, broker, live]
+    status: planned|passed|failed|unknown
+    evidence:
+      path:
+      sha256:
+exit_criteria:
+  all_required_scenarios_passed: false
+  formal_runtime_identity_verified: false
+  runtime_write_verified: false
+  retry_idempotency_verified: false
+  no_cycle_watchdog_verified: false
+  independent_alert_delivery_verified: false
+  day_night_cross_midnight_e2e_verified: false
+  regression_passed: false
+  audit_passed: false
+decision:
+  result: pending|passed|failed|unknown
+  blocking_defects: []
+  can_enter_canary: false
+  can_be_operational_ready: false
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

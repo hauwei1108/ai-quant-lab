@@ -10,8 +10,8 @@ Context、Contract、策略、Tool、Automation 或 Risk 在週期中漂移。
 `draft → frozen → canary → operational_ready → retired`
 
 - `draft`：可修改，不可供 Automation Claim 或計入 Canary。
-- `frozen`：所有 Binding 已雜湊固定，只能進行離線驗證。
-- `canary`：Operational Preflight 與設定驗證通過，可供未來 Paper 週期取得 Claim。
+- `frozen`：所有 Binding 已雜湊固定，只能進行離線驗證與零交易權限正式Runtime Smoke。
+- `canary`：Operational Preflight、獨立Operational QA、正式Runtime Smoke與設定驗證通過，可供未來 Paper 週期取得 Claim。
 - `operational_ready`：同一 Release 通過規定的連續完整 Runtime Cycle；不授予 Live。
 - `retired`：不得開啟新 Cycle，既有不可變 Evidence 仍須保留。
 
@@ -25,7 +25,8 @@ Context、Contract、策略、Tool、Automation 或 Risk 在週期中漂移。
 - Automation Contract、Protocol、策略版本；
 - Tool來源或版本清單、Automation Definition；
 - Risk Policy、資料政策與交易日曆；
-- Preflight Manifest及其逐Scenario可執行Trace。
+- Preflight Manifest及其逐Scenario可執行Trace；
+- 事前Operational QA Test Plan、獨立性聲明、正式Runtime Smoke、故障告警、日夜盤／跨午夜E2E與QA判定。
 
 同一Cycle任何Binding不同即為`mixed_release`，不得計入Readiness或Canary。
 
@@ -50,6 +51,8 @@ Context、Contract、策略、Tool、Automation 或 Risk 在週期中漂移。
 2. `ops preflight run`與`report operational-preflight`均通過。
 3. Automation設定、Registry及Release Binding一致。
 4. Watchdog權限證明不含投資、Risk、Broker、秘密或新風險。
-5. 決策影響重掃沒有與恢復動作相關的未處理項目。
+5. 獨立Operational QA判定為`passed`，且正式Runtime Smoke、No-Cycle Watchdog及獨立告警均有可驗證Evidence。
+6. 決策影響重掃沒有與恢復動作相關的未處理項目。
 
 恢復只適用未來排程，不得補造錯過的市場週期。
+缺少事前QA Test Plan的既有Frozen Release不得回填；必須建立新Release。

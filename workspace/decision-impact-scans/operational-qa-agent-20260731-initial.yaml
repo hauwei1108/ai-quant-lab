@@ -1,0 +1,60 @@
+impact_scan_schema_version: 1
+decision_id: operational-qa-agent-20260731
+scanned_at: 2026-07-31T09:00:06+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 新增獨立Operational QA Agent、專屬Skill、版本化測試計畫與營運Release放行責任
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - QA Test Plan與Release Gate明列日盤、夜盤及跨午夜，不以單一Task Context縮減Operating Scope
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - agents/operational-qa/AGENT.md
+  - agents/README.md
+  - skills/qualify-operational-release/SKILL.md
+  - skills/qualify-operational-release/agents/openai.yaml
+  - workflows/governance/operational-qa-release-gate.md
+  - workspace/templates/operational-qa-test-plan.yaml
+  - rules/model-routing-policy-1.4.0.yaml與活動Selector
+  - rules/ai-cost-policy-1.2.0.yaml與活動Selector
+  - rules/architecture-and-operational-release-gates.md與AGENTS.md
+  - manage-operational-release、validate-runtime-cycle與operational-release-preflight SOP
+no_update_rationale: 策略、Context、資金、Risk、Broker、Paper、Live與既有Automation排程均不變
+immutable_artifacts_to_supersede:
+  - rules/model-routing-policy-1.3.0.yaml
+  - rules/ai-cost-policy-1.1.0.yaml
+tool_gaps: []
+verification:
+  tests: []
+  audit:
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 10
+impact_scan_status: in_progress

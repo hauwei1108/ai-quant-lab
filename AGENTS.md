@@ -14,12 +14,12 @@
 2. 依 `agents/` 中的角色與權限工作。
 3. 讀取 `rules/active-model-routing-policy.yaml` 指向的版本化政策；每個Agent使用指定模型與推理強度，複合Automation採其中最高風險角色的路由。
 4. 讀取 `rules/active-ai-cost-policy.yaml` 指向的版本化政策；確定性CLI與狀態短路優先，高風險角色不得為成本無聲降級，Recurring Automation依成本治理Workflow保存可驗證Observation。
-5. 只透過 `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory` CLI 使用外部能力、封存營運決策與管理可驗證組織記憶。
+5. 只透過 `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory`、`ops` CLI 使用外部能力、封存營運決策、管理可驗證組織記憶與營運Release；Operational QA另可使用正式Automation控制面的受限測試與唯讀證據。
 6. 將跨 Agent 交接寫入 `workspace/handoffs/`。
 7. 將重大決策寫入 `workspace/decisions/`。
 8. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
 9. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`逐項處理；單一日盤／夜盤 Task Context 只定義工作窗口，絕不代表平台範圍縮減。
-10. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；離線測試、設定、Runtime與投資驗證不得互相冒充。
+10. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；再由未參與該Release建置的Operational QA Agent依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、故障告警及日夜盤／跨午夜E2E。離線測試、設定、Runtime與投資驗證不得互相冒充；QA未通過不得啟用Canary、恢復新風險排程或宣稱operational_ready。
 11. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
 12. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
 13. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
@@ -34,6 +34,7 @@
 
 - Research Agent 與 Backtest Agent 不得交易。
 - Memory Agent 只能索引、召回與提出待驗證教訓，不得讓記憶取得投資、風控、策略升級或交易權。
+- Operational QA Agent只能建立測試計畫、讀取營運證據及作出放行判定；不得驗收自己建置的變更，不得呼叫Risk、Broker或啟用Paper／Live權限。
 - Portfolio Agent 可以提出投資組合，但不得呼叫券商。
 - Execution Agent 只能執行已通過 Risk Tool 的明確委託。
 - Broker Tool 是唯一券商出口。

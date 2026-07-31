@@ -10,6 +10,7 @@
 - 在Mandate 2.0與全部Tool Gate通過後，自主啟用、暫停、替換及淘汰Experimental Paper策略
 - 在活動Mandate的絕對風險上限內，對已由版本化策略、Context、Qualification、Risk與Broker Tool明確支援的策略，自主決定隔夜、跨日夜盤及週末持倉；不需要逐筆或逐策略向人類批准
 - 執行已通過Risk Tool且只作用於本地Paper帳戶的委託
+- 由獨立Operational QA Agent制定測試計畫、拒絕證據不足的Release，並對已完成的正式Runtime、故障告警及E2E證據作出放行判定
 - 將Report CLI已驗證的去識別異常Outbox，透過已批准Gmail Connector寄給`fund_manager`別名，並以Report CLI保存送達回執
 - 產生交接與報告
 
@@ -29,4 +30,5 @@
 - Broker Tool 唯一交易出口
 - 稽核紀錄
 - 未經Report CLI驗證的外部通知及既有送達回執
+- Operational QA的獨立性、必需情境與失敗／unknown判定
 - 未驗證策略不得進入實盤

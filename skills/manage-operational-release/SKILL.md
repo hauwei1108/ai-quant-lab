@@ -12,6 +12,7 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
 - 只透過`ops`與`report` CLI作業，不直接下SQL。
 - 不做投資判斷，不呼叫Risk或Broker，不啟用Live。
 - Release狀態與Evidence不明時fail closed。
+- Release建置者不得同時擔任Operational QA Agent。
 
 ## 流程
 
@@ -19,9 +20,10 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
 2. 執行`ops health`及`ops db verify`；失敗時建立Tool Gap並停止Release推進。
 3. 以`ops release create`建立`draft`，列出所有必要Binding。
 4. 以`ops release diff`確認無缺漏或未批准權限擴張。
-5. 完成逐Scenario Replay與Operational Preflight後，執行`ops release freeze`。
+5. 完成逐Scenario Replay、Operational Preflight及獨立Operational QA Test Plan後，執行`ops release freeze`。
 6. 以`ops release verify`重新計算全部Binding；漂移時建立新Release，不修改Frozen Release。
-7. 只有設定驗證通過且Paper恢復Gate無未處理項目時，執行`ops release activate-canary`。
+7. 只有設定驗證、正式Automation同身分Runtime Smoke、故障告警、日夜盤／跨午夜E2E及
+   Operational QA判定全部通過，且Paper恢復Gate無未處理項目時，執行`ops release activate-canary`。
 8. Release被取代時使用`ops release retire`，保留既有Evidence。
 9. 每次狀態更新均執行Decision Impact Scan、Audit及Git同步。
 
@@ -30,4 +32,5 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
 - 不得以共用概括性`passed` Evidence取代逐Scenario Trace。
 - 不得把不同Release、不同Context或不同交易日拼成Canary。
 - 不得把`offline_release_ready`說成Scheduler已執行或Paper已可靠。
+- 不得由Release建置者自行宣告QA通過，也不得用互動式Shell成功取代正式Automation Runtime Smoke。
 - 不得在恢復Automation時補跑錯過的市場時段。

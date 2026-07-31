@@ -46,13 +46,21 @@ Operating Scope 的 `sessions.*: required` 是平台能力與驗收範圍；日�
 1. 建立版本化 Operational Preflight Manifest。
 2. 使用 `report operational-preflight`驗證所有必需情境、Evidence SHA-256、
    Scope 與權限聲明。
-3. `offline_release_ready`只允許提交程式、規則、Prompt與離線 Artifact；
+3. 由未參與該Release建置的Operational QA Agent依
+   `workflows/governance/operational-qa-release-gate.md`建立事前版本化Test Plan，完成正式
+   Automation同身分Runtime Smoke、故障注入、No-Cycle Watchdog、獨立告警及日盤／夜盤／跨午夜E2E。
+4. `offline_release_ready`只允許提交程式、規則、Prompt與離線 Artifact；
    不代表 Scheduler、Paper 或 Live 已可靠。
-4. `runtime_canary_pending`只允許未來週期累積 Evidence；不得宣稱營運完成。
-5. 只有同一活動契約要求的連續完整市場週期達門檻，且正式控制面為
+5. QA判定只有`passed`可進入Canary；`failed`或`unknown`都必須停止。互動式Shell、
+   離線Replay、設定ACTIVE與Definition雜湊一致均不得替代正式Runtime Smoke。
+6. `runtime_canary_pending`只允許未來週期累積 Evidence；不得宣稱營運完成。
+7. 只有同一活動契約要求的連續完整市場週期達門檻，且正式控制面為
    `verified_active`，才可得到`operational_ready`。
-6. Live 仍需獨立 Live Readiness、費率、策略資格、入金及人類批准；營運
+8. Live 仍需獨立 Live Readiness、費率、策略資格、入金及人類批准；營運
    `operational_ready`不得取代任何 Live Gate。
+
+QA規則生效時，缺少上述事前Test Plan或正式Runtime Smoke的既有Frozen Release不得回填；
+建立新Release並重新驗收。
 
 ## 最低離線情境矩陣
 

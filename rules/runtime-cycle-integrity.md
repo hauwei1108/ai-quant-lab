@@ -8,6 +8,9 @@
 每個固定排程嘗試由`release_id + cycle_id + schedule_id + attempt`唯一識別。
 任何Agent或Scheduler必須先取得`ops schedule claim`，才可開始工作。
 
+任何Cycle計入Canary前，該Release必須已有事前建立、雜湊固定且由獨立Operational QA Agent
+判定`passed`的Test Plan；缺少、失敗、unknown或由建置者自我驗收時不得開始累積。
+
 ## 狀態機
 
 - Cycle：`planned → running → transaction_safe → governance_pending → completed`；
@@ -39,6 +42,7 @@ Readiness必須拒絕：
 - 缺少required Session、固定排程、Terminal或Dependency；
 - Late Start、Expired Lease、控制面Unknown或不符合語意的Terminal；
 - Mixed Release、Artifact雜湊漂移、資料或Context不一致；
+- Operational QA缺失、不獨立、Runtime Smoke或獨立告警未通過；
 - 補造、改寫或由Legacy Ledger重新標示的週期。
 
 全現金是有效投資結果，但仍須完整執行該Cycle所需的交易安全與對帳路徑。

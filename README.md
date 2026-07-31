@@ -9,7 +9,9 @@ AI Quant Lab 是一個 **Agent-Driven Investment Workspace**。
               ↓
 AI 投資團隊：依 Rules、Skills、Agents、Workflows 工作
               ↓
-CLI Tools：market／strategy／backtest／portfolio／risk／broker／report／memory
+Operational QA：獨立驗證正式Automation、Runtime、告警及E2E
+              ↓
+CLI Tools：market／strategy／backtest／portfolio／risk／broker／report／memory／ops
               ↓
 FinMind／永豐 Shioaji／其他可替換能力
 ```
@@ -51,12 +53,14 @@ reports/      對 AI Hedge Fund Manager 的報告
 ## 已完成的基礎
 
 - Rules、Skills、Agents、Workflows 與 Workspace Artifact 已建立。
-- `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory` CLI 已實作並接受自動測試。
+- `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory`、`ops` CLI 已實作並接受自動測試。
 - FinMind TX 歷史資料、Market Regime 證據、期貨到期日曆與期限結構已驗證。
 - 永豐正式環境維持唯讀與 Kill Switch；模擬環境已完成 Risk 授權、送單、查詢、撤單及外部對帳閉環。
 - Strategy Library 已能執行研究、Backtest、Validation 與 Paper Readiness；未合格策略會被拒絕或維持現金。
 
-Strategy Signal Runtime、Portfolio Proposal、Daily Agent Orchestration、Paper Broker 帳務能力、自主研究漏斗與時間安全的組織記憶能力均已完成。現在主線是讓排程 Agent 累積新的 Experimental Paper 前瞻證據；Live Trading 預設關閉。
+Strategy Signal Runtime、Portfolio Proposal、Daily Agent Orchestration、Paper Broker 帳務能力、自主研究漏斗與時間安全的組織記憶能力均已建立。Operational QA Agent負責在任何Canary前，以正式Automation同身分驗證Runtime寫入、Retry、Watchdog、獨立告警及日盤／夜盤／跨午夜E2E；QA未通過不得累積新的Experimental Paper Canary證據。Live Trading預設關閉。
+
+目前QA角色、Skill、Test Plan與治理Gate已建立；`ops release activate-canary`的QA證據機械式綁定仍列為Blocking Tool Gap。在該缺口完成前不得啟用新的Canary，既有RC4也不得回填本次QA證據。
 
 目前已啟用三類安全 Agent 排程：每日研究投資團隊、兩個凍結策略前瞻 Shadow Observation，以及受 Trial Governance 約束的夜間自主策略研究。它們都不能自行升級至 Paper 或 Live。
 
