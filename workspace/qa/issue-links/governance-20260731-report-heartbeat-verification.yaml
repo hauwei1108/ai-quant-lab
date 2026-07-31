@@ -1,0 +1,39 @@
+qa_issue_record_schema_version: 1
+record_id: qa-issue-report-heartbeat-verification
+created_at: 2026-07-31T15:31:18.392534+08:00
+release_id: governance-next-release
+root_cause_key: report-cli-heartbeat-automation-kind-unsupported
+title: "[QA-GOV][P2] Report CLI 無法驗證 Heartbeat Automation"
+severity: P2
+category: report
+sessions: [non_trading_governance]
+source:
+  qa_decision: null
+  incident: null
+  result: null
+evidence:
+  - path: workspace/tool-gaps/2026-07-31-report-heartbeat-automation-verification.md
+    sha256: 1215f18f51f02a0e0c583c8e0df26491722c0468690a7067eb85d1c0efc7c832
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: null
+  issue_url: null
+  sync_status: pending_external_sync
+  last_verified_at: null
+routing:
+  owner_agent: notification-report
+  independent_qa_agent: operational-qa
+  labels: [qa-finding, severity:P2, agent:notification-report]
+release_effect:
+  blocks_canary: false
+  blocks_paper: false
+  blocks_live: false
+  blocks_new_risk: false
+remediation:
+  stage: detected
+  candidate_commit: null
+  release_id: null
+verification:
+  qa_decision: null
+  audit: null
+status: pending_external_sync

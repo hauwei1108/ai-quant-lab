@@ -1,0 +1,67 @@
+decision_impact_scan_schema_version: 1
+scan_id: operational-qa-github-issue-lifecycle-20260731-pre-external-sync
+decision_id: operational-qa-github-issue-lifecycle-20260731
+scanned_at: 2026-07-31T15:37:30.4496136+08:00
+phase: post_implementation_pre_external_sync
+status: blocked
+scope:
+  rules: completed
+  context_and_policy_bindings: no_change
+  agents: completed
+  skills: completed
+  workflows: completed
+  strategies: no_change
+  tools_and_cli_contracts: heartbeat_report_gap_recorded
+  templates_and_artifacts: completed
+  automations: rc9_runtime_unchanged_heartbeat_updated
+  tests_audit_notifications_cost_and_live_gates: partially_completed
+session_scope_check:
+  operating_scope: [day, night, cross_midnight]
+  task_context: [governance]
+  coverage:
+    day: covered
+    night: covered
+    cross_midnight: covered
+  omission_check: passed
+release_integrity:
+  release_id: tmf-paper-rc-20260731-9
+  frozen_inputs_modified: false
+  release_verify:
+    passed: true
+    manifest_match: true
+    fingerprint_match: true
+    drift: []
+verification:
+  skill_quick_validate: passed
+  yaml_documents_validated: 14
+  ops_and_report_tests:
+    passed: 95
+    failed: 0
+  scoped_secret_scan: passed
+  report_audit:
+    status: failed_known_rc8_quarantine
+    failure_count: 105
+    artifact: reports/audit/2026-07-31/audit-85b67fe3eadd.json
+    sha256: d6ebd765e8fa83d0e19f43923a8d8fa65fbec720ca816803feea60060ef57067
+    disposition: 不刪除不改寫RC8隔離Evidence，不把失敗冒充通過
+automation_change:
+  automation_id: ai-quant-lab-rc9-qa
+  official_control_plane_update: succeeded
+  status: ACTIVE
+  issue_sync_instruction_added: true
+  report_cli_verification: unavailable_kind
+  tool_gap: workspace/tool-gaps/2026-07-31-report-heartbeat-automation-verification.md
+github_issue_sync:
+  index: workspace/qa/issue-links/index-20260731.yaml
+  total_records: 6
+  synced: 0
+  pending_external_sync: 6
+release_effect:
+  new_risk: false
+  canary_enabled: false
+  live_enabled: false
+  rc9_formal_qa_schedule_changed: false
+unresolved:
+  - GitHub Issue查重與外部寫入尚未完成
+  - 全域Report Audit仍被RC8已知quarantine Evidence阻擋
+unresolved_items: 2

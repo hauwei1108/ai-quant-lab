@@ -1,0 +1,98 @@
+name: Operational QA 問題
+description: 登錄 Operational QA、回歸或 Release Gate 的可驗證根因
+title: "[QA][Release][P1] "
+labels:
+  - qa-finding
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一個根因一張 Issue。禁止貼入秘密、Claim Token、個資或 quarantine Trace 原文。
+  - type: input
+    id: release_id
+    attributes:
+      label: Release ID
+      placeholder: tmf-paper-rc-YYYYMMDD-N
+    validations:
+      required: true
+  - type: input
+    id: root_cause_key
+    attributes:
+      label: 根因鍵
+      description: 穩定且不含秘密的 kebab-case 識別字
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 嚴重度
+      options:
+        - P0
+        - P1
+        - P2
+        - P3
+    validations:
+      required: true
+  - type: input
+    id: owner_agent
+    attributes:
+      label: Owner Agent
+      placeholder: platform-operations
+    validations:
+      required: true
+  - type: checkboxes
+    id: sessions
+    attributes:
+      label: 受影響 Session
+      options:
+        - label: 日盤
+        - label: 夜盤
+        - label: 跨午夜
+        - label: 非交易 Session／共用平台
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 實際結果
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 重現步驟
+      description: 只使用安全、去敏且可重現的步驟
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Repository 相對路徑、SHA-256 與 Scenario ID；不得貼原始秘密內容
+    validations:
+      required: true
+  - type: checkboxes
+    id: release_effect
+    attributes:
+      label: 放行影響
+      options:
+        - label: 阻擋 Canary
+        - label: 阻擋 Paper
+        - label: 阻擋 Live
+        - label: 阻擋新風險排程
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 關閉條件
+      value: |
+        - [ ] 修復 PR 已合併且 Commit SHA 可驗證
+        - [ ] 未原地修改 Frozen Release
+        - [ ] 未參與修復的 QA Agent 已完成全量回歸
+        - [ ] QA Decision、Audit、Secret Scan 與事件鏈均通過
+        - [ ] 本地 Issue Record 與 GitHub 狀態一致
+    validations:
+      required: true

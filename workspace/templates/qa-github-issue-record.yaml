@@ -1,0 +1,47 @@
+qa_issue_record_schema_version: 1
+record_id: null
+created_at: null
+release_id: null
+root_cause_key: null
+title: null
+severity: P0|P1|P2|P3
+category: null
+sessions: []
+source:
+  qa_decision:
+    path: null
+    sha256: null
+  incident:
+    path: null
+    sha256: null
+  result:
+    path: null
+    sha256: null
+evidence: []
+github:
+  repository: null
+  issue_number: null
+  issue_url: null
+  sync_status: pending_external_sync|synced
+  last_verified_at: null
+routing:
+  owner_agent: null
+  independent_qa_agent: operational-qa
+  labels: []
+release_effect:
+  blocks_canary: null
+  blocks_paper: null
+  blocks_live: null
+  blocks_new_risk: null
+remediation:
+  pull_request: null
+  merge_commit: null
+  release_id: null
+verification:
+  qa_decision:
+    path: null
+    sha256: null
+  audit:
+    path: null
+    sha256: null
+status: detected|pending_external_sync|issue_opened|owner_routed|remediation_in_progress|fix_ready|independent_qa|verified|closed

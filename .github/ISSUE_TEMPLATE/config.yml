@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全或秘密外洩
+    url: https://github.com/hauwei1108/ai-quant-lab/security
+    about: 不要在公開 Issue 貼出秘密；使用 GitHub Security 管道並立即停止新風險。

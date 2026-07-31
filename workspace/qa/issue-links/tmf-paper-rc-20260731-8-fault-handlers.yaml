@@ -1,0 +1,45 @@
+qa_issue_record_schema_version: 1
+record_id: qa-issue-rc8-fault-handlers
+created_at: 2026-07-31T15:25:41.9071169+08:00
+release_id: tmf-paper-rc-20260731-8
+root_cause_key: native-fault-handlers-unavailable
+title: "[QA][RC8][P1] SQLite、Report 與 Audit 缺少原生故障處理器"
+severity: P1
+category: runtime
+sessions: [day, night, cross_midnight]
+source:
+  qa_decision:
+    path: workspace/qa/decisions/operational-qa-decision-d14e6347a8dc075b1896.json
+    sha256: bd2cb9ccecaaf9b5fca9e2dc0e09b594bd134f2721bbcb551f96046be684b3bc
+  incident:
+    path: workspace/incidents/tmf-paper-rc8-independent-qa-runtime-unknown-20260731.yaml
+    sha256: aa64dd2389dc2da4c336c1c7ac9e8fe93ef6db45f19edeee1711768c24ca5d2e
+  result:
+    path: workspace/qa/results/tmf-paper-rc-20260731-8-canary-entry-unknown.yaml
+    sha256: 6667bd853a6d5c27ac2ed177bbe2cd0ab9be64976991ff10681dacfd101fce67
+evidence:
+  - path: workspace/qa/evidence/tmf-paper-rc-20260731-8/blocking-defects/rc8-runtime-blocking-defects-019fb69e.json
+    sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: null
+  issue_url: null
+  sync_status: pending_external_sync
+  last_verified_at: null
+routing:
+  owner_agent: platform-operations
+  independent_qa_agent: operational-qa
+  labels: [qa-finding, severity:P1, agent:platform-operations, release:RC8]
+release_effect:
+  blocks_canary: true
+  blocks_paper: true
+  blocks_live: true
+  blocks_new_risk: true
+remediation:
+  stage: fix_ready
+  candidate_commit: df38142b43fd19ad31e17eeb9eafbf90ee220230
+  release_id: tmf-paper-rc-20260731-9
+verification:
+  qa_decision: null
+  audit: null
+status: pending_external_sync
