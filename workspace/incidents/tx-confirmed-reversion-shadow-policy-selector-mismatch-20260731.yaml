@@ -1,0 +1,32 @@
+alert_schema_version: 1
+task_id: tx-confirmed-reversion-shadow
+occurred_at: 2026-07-31T19:16:46+08:00
+severity: warning
+category: policy_selector_mismatch
+summary: TX Confirmed Reversion Shadow固定政策版本與目前活動Selector不一致，已在資料同步與回測前停止。
+details:
+  - 本任務要求驗證並固定使用Model Routing 1.3.0與AI Cost 1.1.0。
+  - 活動Model Routing Selector目前指向1.4.0，SHA-256為e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697。
+  - 活動AI Cost Selector目前指向1.2.0，SHA-256為91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9。
+  - 雖然目前活動路由仍列出confirmed_reversion_shadow為gpt-5.6-terra／medium，版本化政策不相同，不能將舊版固定要求冒充為活動政策。
+  - 未呼叫Market、Strategy或Backtest CLI，沒有資料同步、Signal、回測Run、Portfolio、Risk、Broker、Paper、Simulation、Live或委託。
+recommended_action: 由基金經理人確認本Automation應改綁目前活動1.4.0／1.2.0或恢復指定的1.3.0／1.1.0；完成版本化決定、影響掃描與Automation Prompt／雜湊同步前維持停止。
+dedup_key: tx-confirmed-reversion-shadow-policy-selector-mismatch-20260731
+recipient_alias: fund_manager
+channel: email
+evidence:
+  - type: task_context
+    path: workspace/context/shadow-observation-operations.yaml
+    sha256: aacdfa9a0bf3af201e2f61fbed36b1c11dbdb3ad1651cfc4f4fcfaf1cc9bf07b
+  - type: active_model_routing_selector
+    path: rules/active-model-routing-policy.yaml
+    sha256: d6ab8a497d5f5f435aab07fb81e820767266d8b7f6e9a6fa9984008fd73a1021
+  - type: active_ai_cost_selector
+    path: rules/active-ai-cost-policy.yaml
+    sha256: b09ffd07980aa20f7db69d83d10a6715de96506e0570df70af0ce2467707b166
+  - type: required_model_routing_policy
+    path: rules/model-routing-policy-1.3.0.yaml
+    sha256: fabbecb64895896d97840e920b5a2c8cf8ca70b4a2512376f63d2d41dc056548
+  - type: required_ai_cost_policy
+    path: rules/ai-cost-policy-1.1.0.yaml
+    sha256: 040a4d4445c901889fd4b312774a873d29b8e96ad094faaf36dce4f4655d546f

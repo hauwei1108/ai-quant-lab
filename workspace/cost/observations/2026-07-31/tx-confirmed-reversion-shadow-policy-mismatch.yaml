@@ -1,0 +1,47 @@
+ai_cost_observation_schema_version: 1
+observation_id: tx-confirmed-reversion-shadow-2026-07-31-policy-mismatch
+cycle: 2026-07-31
+recorded_at: 2026-07-31T19:16:46+08:00
+workflow_id: shadow-observation
+automation_id: tx-confirmed-reversion-shadow
+route:
+  scope: automation
+  key: confirmed_reversion_shadow
+  model: gpt-5.6-terra
+  reasoning_effort: medium
+cost_policy:
+  path: rules/ai-cost-policy-1.2.0.yaml
+  sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+model_routing_policy:
+  path: rules/model-routing-policy-1.4.0.yaml
+  sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+operating_state: failed_gate
+provider_usage:
+  status: unavailable
+  input_tokens: null
+  output_tokens: null
+  billed_amount: null
+  currency: null
+  evidence: []
+proxy_usage:
+  cli_calls: 1
+  external_capability_calls: 0
+  unplanned_retries: 0
+  idea_briefs: 0
+  formal_candidates: 0
+  backtest_runs: 0
+  normal_email_notifications: 0
+  anomaly_email_notifications: 0
+controls:
+  deterministic_cli_first: true
+  state_driven_short_circuit_applied: true
+  cost_based_model_downgrade_used: false
+  escalation_reason: 活動政策Selector與本任務固定的1.3.0／1.1.0不一致，停止下游資料同步與回測。
+outcome:
+  status: stopped
+  quality_gate: rejected
+  safety_gate: passed
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false

@@ -1,0 +1,33 @@
+run_schema_version: 1
+run_id: tx-confirmed-reversion-shadow-policy-selector-mismatch-20260731
+task_id: tx-confirmed-reversion-shadow
+cycle_date: 2026-07-31
+started_at: 2026-07-31T19:16:46+08:00
+completed_at: 2026-07-31T19:16:47+08:00
+status: stopped
+mode: read_only_research
+owner: Backtest Agent
+analysis_as_of: 2026-07-31T19:16:46+08:00
+time_sequence:
+  observed_at: 2026-07-31T19:16:46+08:00
+  scheduled_batch: unknown
+  conclusion: 活動Policy Selector觀測時間可驗證；本Run未據未驗證排程時間推定市場或交易風險。
+result:
+  stop_gate: active_policy_selector_mismatch
+  requested_model_routing_version: 1.3.0
+  active_model_routing_version: 1.4.0
+  requested_ai_cost_version: 1.1.0
+  active_ai_cost_version: 1.2.0
+  downstream_short_circuited: true
+  market_sync: not_called
+  strategy_signal: not_called
+  backtest_fingerprint: not_called
+  backtest_run: not_called
+  observation_state: unchanged
+  ai_cost_report: reports/cost/2026-07-31/ai-cost-16be69f022d56f434d7f.json
+authority_effect: none
+investment_decision: false
+risk_approval: false
+execution_authorization: false
+paper_effect: none
+live_effect: none

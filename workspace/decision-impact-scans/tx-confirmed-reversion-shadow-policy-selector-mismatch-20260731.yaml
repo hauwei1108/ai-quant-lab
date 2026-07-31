@@ -1,0 +1,51 @@
+impact_scan_schema_version: 1
+decision_id: tx-confirmed-reversion-shadow-policy-selector-mismatch-20260731
+scanned_at: 2026-07-31T19:16:47+08:00
+owner: Backtest Agent
+trigger: 例行Shadow批次的活動Policy Selector不符任務固定版本，決定停止下游作業。
+decision_summary: 維持TX Confirmed Reversion Shadow停止，等待人類確認應綁定的版本化Model Routing與AI Cost Policy。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: not_applicable_to_tx_shadow_stop_gate
+  required_sessions: []
+  task_context:
+    path: workspace/context/shadow-observation-operations.yaml
+    sha256: aacdfa9a0bf3af201e2f61fbed36b1c11dbdb3ad1651cfc4f4fcfaf1cc9bf07b
+    sessions: []
+  coverage_matrix:
+    day: explicitly_not_applicable_with_route
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - 本次為Policy停止閘門，未提出Coverage、Backtest、Qualification或完整性結論。
+surfaces:
+  rules: checked_active_policy_selector_mismatch
+  mandate_and_policies: checked_no_authority_change
+  contexts_and_selectors: checked_explicit_shadow_context_remains_active
+  agents: checked_backtest_agent_fail_closed
+  skills: checked_shadow_and_backtest_skills_require_stop
+  workflows: checked_shadow_observation_stop_condition
+  strategies_and_lifecycle: checked_frozen_and_unchanged
+  cli_tools_and_registry: checked_no_market_strategy_or_backtest_call
+  templates_artifacts_and_reports: incident_run_handoff_cost_observation_cost_report_and_scan_added
+  automations_hashes_and_schedules: blocked_pending_human_policy_binding
+  tests_audit_notifications_and_live_gates: not_run_no_platform_or_policy_change_authorized
+updates_required:
+  - 人類確認本Automation應使用1.4.0／1.2.0或恢復1.3.0／1.1.0。
+  - 確認後建立版本化Decision並重掃Automation Prompt、Definition及雜湊。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: []
+  audit: not_run_policy_binding_blocked
+  hashes_recalculated:
+    - Shadow Context、Observation基準、最新State、Protocol、Strategy與固定Config。
+rescan:
+  completed_at: 2026-07-31T19:18:52+08:00
+  newly_discovered_items:
+    - 活動Selector已切換至1.4.0／1.2.0，與本Automation固定1.3.0／1.1.0不一致；成本報告不會消除此阻塞。
+  unresolved_items: 1
+impact_scan_status: blocked
