@@ -1,0 +1,42 @@
+impact_scan_schema_version: 1
+decision_id: operational-qa-cli-gate-20260731
+scanned_at: 2026-07-31T10:25:09+08:00
+owner: AI Hedge Fund Manager
+trigger: 首次Git commit與push完成後強制重掃
+decision_summary: Operational QA CLI Gate已同步至origin/main，重掃全部影響面與版本控制邊界
+synced_commit:
+  local_sha: 9cf1246ab8afaf4ad6211c91ed0de649a0af7b6a
+  upstream_sha: 9cf1246ab8afaf4ad6211c91ed0de649a0af7b6a
+  remote_sha: 9cf1246ab8afaf4ad6211c91ed0de649a0af7b6a
+  matched: true
+surfaces:
+  rules: synchronized
+  agents: synchronized
+  skills: synchronized
+  workflows: synchronized
+  cli_contracts: synchronized
+  sqlite_migration: synchronized
+  templates: synchronized
+  tests: synchronized
+  tool_registry: synchronized
+  decision_and_tool_gap_resolution: synchronized
+  automations:
+    status: no_existing_definition_rewrite
+    reason: RC4為不可變歷史且缺少事前QA Plan；新Release前維持失敗關閉
+  strategies_capital_risk_broker_live:
+    status: unchanged
+working_tree_boundary:
+  task_files_committed: 25
+  unrelated_untracked_runtime_artifacts_staged: false
+  unrelated_untracked_runtime_artifacts_modified: false
+verification:
+  complete_tool_suite: 333_passed
+  sqlite_db_verify: passed
+  report_audit:
+    checks: 2269
+    blocking_failures: 0
+  env_files: 0
+  secret_value_matches: 0
+newly_discovered_items: []
+unresolved_items: 0
+impact_scan_status: completed
