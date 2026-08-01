@@ -1,0 +1,72 @@
+impact_scan_schema_version: 1
+decision_id: post-boundary-qa-terminal-evidence-contract-20260801
+scanned_at: 2026-08-01T12:07:07.0963434+08:00
+owner: Governance / Release Manager
+trigger: GitHub Issue #7 的 v4 獨立 QA Handoff 與最終影響掃描會在受測邊界後生成，現行下一版納入規則造成不可收斂的版本遞迴
+decision_summary: >-
+  建立窄化、零權限的 post-boundary QA Terminal Evidence 契約：受測候選先完成
+  Change Set、Scoped Audit 與獨立 QA，之後只允許獨立 QA Handoff、Release Manager
+  Decision、最終 Decision Impact Scan 與一份 Terminal Bundle Manifest 作為證明輸出。
+  Report CLI 只讀驗證它們與受測邊界的雜湊、時間順序、角色分離及零權限語意，
+  不寫入新的 Repository Artifact，因而不再觸發下一輪遞迴。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: governance_only_no_runtime_coverage_claim
+    night: governance_only_no_runtime_coverage_claim
+    cross_midnight: governance_only_no_runtime_coverage_claim
+  omission_check: passed
+  evidence:
+    - 本決定只修正治理證明的提交收斂性，不宣稱任何 Session Runtime Evidence 或 E2E。
+surfaces:
+  rules: checked_update_required
+  mandate_and_policies: checked_no_authority_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_independent_qa_role_separation_required
+  skills: checked_no_change
+  workflows: checked_version_control_and_operational_qa_intersection
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_report_cli_contract_and_read_only_verifier_required
+  templates_artifacts_and_reports: checked_terminal_bundle_schema_required
+  automations_hashes_and_schedules: checked_no_change_no_enablement
+  tests_audit_notifications_and_live_gates: checked_regression_scoped_audit_and_independent_qa_required
+updates_required:
+  - 建立 post-boundary QA Terminal Evidence 1.0.0 契約。
+  - 建立 Runtime Artifact Classification Policy 1.5.0，明確區分受測輸入與 QA／Release Manager 證明輸出。
+  - 先更新 Report CLI 契約，再實作 governance-bundle-verify 只讀命令及正反向測試。
+  - 建立新版 Inventory、Change Set 與 Scope，納入 v4 Terminal Evidence 與本次修正，重新執行 Scoped Audit。
+  - 由未參與修正的 Operational QA Agent驗收受測邊界。
+  - QA 後建立 Decision、最終影響掃描及 Terminal Bundle，執行只讀驗證後才可評估範圍化 commit。
+  - 更新既有 GitHub Issue #7，不建立重複 Issue。
+no_update_rationale: null
+immutable_artifacts_to_supersede:
+  - path: workspace/qa/runtime-artifact-classification-policy-1.4.0.yaml
+    action: 建立 1.5.0；保留 1.4.0 原文
+tool_gaps: []
+verification:
+  tests:
+    - pending_report_cli_unit_and_full_regression
+  audit: pending_release_scoped_schema3
+  hashes_recalculated: []
+rescan:
+  completed_at: null
+  newly_discovered_items: []
+  unresolved_items: 7
+impact_scan_status: in_progress
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  risk_or_broker_called: false
+  raw_protected_content_accessed: false

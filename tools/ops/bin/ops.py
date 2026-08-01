@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
@@ -146,6 +147,111 @@ def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str
     temp.write_bytes(encoded)
     os.replace(temp, path)
     return path, digest_bytes(encoded), False
+
+
+def validate_qa_evidence_tree(
+    root: Path,
+    *,
+    capability_material: list[str],
+) -> dict[str, int | bool]:
+    """Reject non-UTF-8 or capability-bearing native QA evidence before release use."""
+    if not root.is_dir():
+        raise CliError(4, "qa_evidence_root_missing", "QA Evidence目錄不存在")
+    file_count = 0
+    json_count = 0
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        file_count += 1
+        encoded = path.read_bytes()
+        if encoded.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")):
+            raise CliError(4, "qa_evidence_encoding_invalid", "QA Evidence不得使用UTF-16或BOM編碼")
+        if b"\x00" in encoded:
+            raise CliError(4, "qa_evidence_encoding_invalid", "QA Evidence不得包含NUL位元組")
+        try:
+            text = encoded.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CliError(4, "qa_evidence_encoding_invalid", "QA Evidence必須為UTF-8") from exc
+        if text.encode("utf-8") != encoded:
+            raise CliError(4, "qa_evidence_encoding_invalid", "QA Evidence UTF-8往返驗證失敗")
+        if any(
+            material and material.encode("utf-8") in encoded
+            for material in capability_material
+        ):
+            raise CliError(4, "qa_capability_material_persisted", "QA Evidence含原始Capability Material")
+        if path.suffix.lower() == ".json":
+            try:
+                json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise CliError(4, "qa_evidence_json_invalid", "QA Evidence JSON無法解析") from exc
+            json_count += 1
+    if file_count == 0:
+        raise CliError(4, "qa_evidence_missing", "QA Evidence目錄沒有原生Artifact")
+    return {
+        "utf8_verified": True,
+        "utf16_or_bom_detected": False,
+        "null_bytes_detected": False,
+        "file_count": file_count,
+        "json_count": json_count,
+    }
+
+
+def validate_formal_runtime_identity_receipt(
+    value: str | None,
+    *,
+    actor: str,
+    automation_id: str,
+    thread_id: str,
+    plan: dict[str, Any],
+) -> tuple[dict[str, Any], Path, str]:
+    if not value:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_required",
+            "Runtime Smoke必須提供正式Automation身分收據",
+        )
+    path = repository_path(value, "正式Automation身分收據")
+    receipt = load_document(path, "正式Automation身分收據")
+    if not isinstance(receipt, dict):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "正式Automation身分收據格式無效")
+    automation_binding = (plan.get("bindings") or {}).get("automation_definition")
+    if not isinstance(automation_binding, dict):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "QA Plan缺少Automation Definition Binding")
+    expected_definition = automation_binding.get("sha256")
+    receipt_definition = receipt.get("automation_definition")
+    expected_handler_hash = digest(Path(__file__).resolve())
+    try:
+        captured_at = parse_time(str(receipt.get("captured_at", "")))
+        frozen_at = parse_time(str(plan.get("frozen_at", "")))
+    except CliError as exc:
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "正式Automation身分收據時間無效") from exc
+    checks = {
+        "schema": receipt.get("runtime_identity_receipt_schema_version") == 1,
+        "control_plane": receipt.get("evidence_source") == "formal_automation_control_plane",
+        "formal_run_id": isinstance(receipt.get("formal_run_id"), str) and bool(receipt.get("formal_run_id")),
+        "automation_id": receipt.get("automation_id") == automation_id,
+        "actor": receipt.get("actor") == actor,
+        "thread_id": receipt.get("thread_id") == thread_id,
+        "project_id": isinstance(receipt.get("project_id"), str) and bool(receipt.get("project_id")),
+        "host_id": isinstance(receipt.get("host_id"), str) and bool(receipt.get("host_id")),
+        "cwd": receipt.get("cwd") == str(ROOT.resolve()),
+        "handler": receipt.get("handler") == "ops.qa.runtime-smoke",
+        "handler_sha256": receipt.get("handler_sha256") == expected_handler_hash,
+        "definition": isinstance(receipt_definition, dict)
+        and receipt_definition.get("sha256") == expected_definition,
+        "after_plan_freeze": captured_at >= frozen_at,
+        "no_privilege_expansion": receipt.get("risk_access") is False
+        and receipt.get("broker_access") is False
+        and receipt.get("new_risk") is False
+        and receipt.get("live_effect") == "none",
+    }
+    if not all(checks.values()):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation Run、Project、cwd、Handler或Definition身分無法驗證",
+        )
+    return receipt, path, digest(path)
 
 
 def write_yaml_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
@@ -3196,6 +3302,77 @@ def validate_prompt_bindings(bindings: Any) -> list[dict[str, str]]:
     return verified
 
 
+def validate_regression_inventory(
+    value: Any,
+) -> tuple[Path, dict[str, Any], str, dict[str, int]]:
+    if not isinstance(value, dict):
+        raise CliError(4, "regression_inventory_invalid", "Regression Inventory 引用格式無效")
+    path_value = value.get("path")
+    expected_hash = value.get("sha256")
+    if (
+        not isinstance(path_value, str)
+        or not path_value.strip()
+        or not isinstance(expected_hash, str)
+        or not SHA256_RE.fullmatch(expected_hash)
+    ):
+        raise CliError(4, "regression_inventory_invalid", "Regression Inventory 引用欄位無效")
+    path = repository_path(path_value, "Regression Inventory")
+    actual_hash = digest(path)
+    if actual_hash != expected_hash:
+        raise CliError(4, "regression_inventory_drift", "Regression Inventory SHA-256 漂移")
+    inventory = load_document(path, "Regression Inventory")
+    modules = inventory.get("test_modules") if isinstance(inventory, dict) else None
+    transition_history = (
+        inventory.get("transition_history") if isinstance(inventory, dict) else None
+    )
+    if (
+        not isinstance(inventory, dict)
+        or inventory.get("regression_inventory_schema_version") != 1
+        or not isinstance(inventory.get("inventory_id"), str)
+        or not isinstance(inventory.get("version"), str)
+        or not isinstance(modules, list)
+        or not modules
+        or not isinstance(inventory.get("expected_total_test_count"), int)
+        or not isinstance(transition_history, list)
+        or not transition_history
+    ):
+        raise CliError(4, "regression_inventory_invalid", "Regression Inventory 結構無效")
+    expected_counts: dict[str, int] = {}
+    for item in modules:
+        if not isinstance(item, dict):
+            raise CliError(4, "regression_inventory_invalid", "Regression Inventory 模組格式無效")
+        module = item.get("module")
+        expected_count = item.get("expected_test_count")
+        if (
+            not isinstance(module, str)
+            or not re.fullmatch(r"tools\.[A-Za-z0-9_.]+", module)
+            or ".." in module
+            or not isinstance(expected_count, int)
+            or isinstance(expected_count, bool)
+            or expected_count <= 0
+            or module in expected_counts
+        ):
+            raise CliError(4, "regression_inventory_invalid", "Regression Inventory 模組欄位無效")
+        expected_counts[module] = expected_count
+    if sum(expected_counts.values()) != inventory["expected_total_test_count"]:
+        raise CliError(4, "regression_inventory_invalid", "Regression Inventory 總測試數不一致")
+    has_96_to_95_explanation = any(
+        isinstance(item, dict)
+        and item.get("from_expected_test_count") == 96
+        and item.get("to_expected_test_count") == 95
+        and isinstance(item.get("explanation"), str)
+        and bool(item["explanation"].strip())
+        for item in transition_history
+    )
+    if not has_96_to_95_explanation:
+        raise CliError(
+            4,
+            "regression_inventory_transition_missing",
+            "Regression Inventory 必須說明 96→95 的版本轉換",
+        )
+    return path, inventory, actual_hash, expected_counts
+
+
 def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
     scenario_path = repository_path(args.scenario, "Replay Scenario")
     scenario = load_document(scenario_path, "Replay Scenario")
@@ -3203,6 +3380,17 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(4, "replay_scenario_invalid", "Replay Scenario版本無效")
     scenario_id = validate_identifier(str(scenario.get("scenario_id")), "Scenario ID")
     prompt_bindings = validate_prompt_bindings(scenario.get("automation_prompt_bindings"))
+    regression_inventory_path = None
+    regression_inventory = None
+    regression_inventory_hash = None
+    expected_test_counts: dict[str, int] = {}
+    if scenario.get("regression_inventory") is not None:
+        (
+            regression_inventory_path,
+            regression_inventory,
+            regression_inventory_hash,
+            expected_test_counts,
+        ) = validate_regression_inventory(scenario["regression_inventory"])
     steps = scenario.get("steps")
     if not isinstance(steps, list) or not steps:
         raise CliError(4, "replay_steps_missing", "Replay Steps不得為空")
@@ -3261,13 +3449,24 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
                         4, "replay_output_invalid", f"Replay Step {step_id}輸出非JSON"
                     ) from exc
             else:
+                count_match = re.search(
+                    r"Ran\s+(\d+)\s+tests?\s+in",
+                    f"{completed.stdout}\n{completed.stderr}",
+                )
                 payload = {
                     "status": "passed" if completed.returncode == 0 else "failed",
                     "test": resolved[0],
                     "stdout": stdout or None,
+                    "test_count": (
+                        int(count_match.group(1)) if count_match is not None else None
+                    ),
                 }
             results[step_id] = payload
             passed = completed.returncode == expected_exit
+            if step_type == "unittest" and expected_test_counts:
+                expected_count = expected_test_counts.get(resolved[0])
+                if expected_count is None or payload["test_count"] != expected_count:
+                    passed = False
             for assertion in step.get("assert") or []:
                 if not isinstance(assertion, dict):
                     raise CliError(4, "replay_assertion_invalid", "Replay Assertion格式無效")
@@ -3290,6 +3489,35 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
             if not passed:
                 break
     passed = len(trace_steps) == len(steps) and all(item["passed"] for item in trace_steps)
+    regression_inventory_result = None
+    if regression_inventory is not None:
+        observed_modules = {
+            str(item["argv"][0]): item["output"].get("test_count")
+            for item in trace_steps
+            if item["type"] == "unittest"
+        }
+        inventory_complete = (
+            set(observed_modules) == set(expected_test_counts)
+            and all(
+                observed_modules[module] == expected_count
+                for module, expected_count in expected_test_counts.items()
+            )
+        )
+        regression_inventory_result = {
+            "path": relative_repo_path(regression_inventory_path),
+            "sha256": regression_inventory_hash,
+            "inventory_id": regression_inventory["inventory_id"],
+            "version": regression_inventory["version"],
+            "expected_total_test_count": regression_inventory[
+                "expected_total_test_count"
+            ],
+            "observed_total_test_count": sum(
+                value for value in observed_modules.values() if isinstance(value, int)
+            ),
+            "module_counts": observed_modules,
+            "complete": inventory_complete,
+        }
+        passed = passed and inventory_complete
     created_at = now()
     execution_suffix = (
         datetime.fromisoformat(created_at).strftime("%Y%m%dT%H%M%S%f%z")
@@ -3311,6 +3539,7 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
         "virtual_time_only": True,
         "production_broker_access": False,
         "live_effect": "none",
+        "regression_inventory": regression_inventory_result,
         "steps": trace_steps,
         "decision": "passed" if passed else "failed",
         "created_at": created_at,
@@ -3681,6 +3910,15 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         args.qa_plan,
         expected_release_id=release_id,
     )
+    identity_receipt, identity_path, identity_hash = (
+        validate_formal_runtime_identity_receipt(
+            getattr(args, "runtime_identity_receipt", None),
+            actor=actor,
+            automation_id=automation_id,
+            thread_id=thread_id,
+            plan=plan,
+        )
+    )
     contract_path, contract, schedule_map = load_contract(args.contract)
     output_root = qa_evidence_output_root(args.output_root)
     run_id = f"ops-qa-runtime-smoke-{uuid.uuid4().hex}"
@@ -3735,20 +3973,57 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
                 lease_seconds=300,
                 at=claim_at.isoformat(),
             )
-            claim = command_schedule_claim(claim_args)
-            claim_tokens.append(claim["claim_token"])
-            try:
-                command_schedule_claim(claim_args)
-            except CliError as exc:
-                if exc.error_code != "schedule_claim_conflict":
-                    raise
-                duplicate_conflicts += 1
-            else:
+            claim_results: list[tuple[str, dict[str, Any] | str]] = []
+            claim_lock = threading.Lock()
+            claim_barrier = threading.Barrier(2)
+
+            def concurrent_claim() -> None:
+                try:
+                    claim_barrier.wait(timeout=5)
+                    result = command_schedule_claim(claim_args)
+                    outcome: tuple[str, dict[str, Any] | str] = ("won", result)
+                except CliError as exc:
+                    outcome = (exc.error_code, "")
+                except Exception:
+                    outcome = ("unexpected_claim_error", "")
+                with claim_lock:
+                    claim_results.append(outcome)
+
+            claim_threads = [
+                threading.Thread(target=concurrent_claim)
+                for _ in range(2)
+            ]
+            for claim_thread in claim_threads:
+                claim_thread.start()
+            for claim_thread in claim_threads:
+                claim_thread.join(timeout=10)
+            if any(claim_thread.is_alive() for claim_thread in claim_threads):
+                raise CliError(
+                    4,
+                    "qa_exclusive_lease_timeout",
+                    "並發 Schedule Claim 未在時限內完成",
+                )
+            winners = [result for status, result in claim_results if status == "won"]
+            conflicts = [
+                status
+                for status, _ in claim_results
+                if status == "schedule_claim_conflict"
+            ]
+            if len(winners) != 1 or len(conflicts) != 1:
                 raise CliError(
                     4,
                     "qa_exclusive_lease_failed",
-                    "相同Schedule Attempt建立了第二個Claim",
+                    "並發 Schedule Attempt 未產生唯一 Claim Winner",
                 )
+            claim = winners[0]
+            if not isinstance(claim, dict):
+                raise CliError(
+                    4,
+                    "qa_exclusive_lease_failed",
+                    "並發 Schedule Claim Winner 格式無效",
+                )
+            claim_tokens.append(claim["claim_token"])
+            duplicate_conflicts += len(conflicts)
             command_schedule_heartbeat(
                 argparse.Namespace(
                     **common,
@@ -3792,7 +4067,7 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
                     "outcome": outcome,
                     "transaction_state": transaction_state,
                     "late": terminal["late"],
-                    "duplicate_trigger": "schedule_claim_conflict",
+                    "duplicate_trigger": "concurrent_schedule_claim_conflict",
                 }
             )
             latest_terminal = max(latest_terminal, terminal_at)
@@ -3829,6 +4104,10 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         )
         evidence_verification = command_evidence_verify(
             argparse.Namespace(evidence_root=str(artifact_root))
+        )
+        event_evidence_encoding = validate_qa_evidence_tree(
+            artifact_root,
+            capability_material=claim_tokens,
         )
 
         for path in artifact_root.rglob("*.json"):
@@ -3867,6 +4146,16 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         "actor": actor,
         "automation_id": automation_id,
         "thread_id": thread_id,
+        "runtime_identity": {
+            "path": relative_repo_path(identity_path),
+            "sha256": identity_hash,
+            "formal_runtime_identity_verified": True,
+            "formal_run_id": identity_receipt["formal_run_id"],
+            "project_id": identity_receipt["project_id"],
+            "host_id": identity_receipt["host_id"],
+            "cwd": identity_receipt["cwd"],
+            "handler": identity_receipt["handler"],
+        },
         "runtime_mode": "rehearsal",
         "trading_date": trading_date,
         "decision": "passed" if passed else "failed",
@@ -3875,6 +4164,7 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         "coverage": coverage,
         "exclusive_lease": {
             "single_winner": duplicate_conflicts == len(schedule_map),
+            "concurrent_claimants_per_schedule": 2,
             "duplicate_conflicts": duplicate_conflicts,
             "duplicate_successes": 0,
         },
@@ -3882,6 +4172,7 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
             "event_count": export["exported_count"],
             "verified": evidence_verification["passed"],
         },
+        "evidence_encoding": event_evidence_encoding,
         "capability_material": {
             "claim_token_memory_only": True,
             "raw_claim_token_persisted": False,
@@ -3900,6 +4191,10 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
     }
     target = run_root / "runtime-smoke-summary.json"
     path, checksum, _ = write_json_immutable(target, artifact)
+    sealed_evidence_encoding = validate_qa_evidence_tree(
+        run_root,
+        capability_material=claim_tokens,
+    )
     return {
         "release_id": release_id,
         "decision": artifact["decision"],
@@ -3908,6 +4203,8 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         "event_count": export["exported_count"],
         "schedule_count": len(schedule_results),
         "claim_token_persisted": False,
+        "evidence_utf8_verified": sealed_evidence_encoding["utf8_verified"],
+        "formal_runtime_identity_verified": True,
         "canary_eligible": False,
         "new_risk": False,
         "live_effect": "none",
@@ -4003,27 +4300,136 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
             and terminal.get("risk_access") is False
             and terminal.get("broker_access") is False
         )
-        simulated_error = {
-            "report_unavailable": "report_cli_unavailable",
-            "audit_unavailable": "audit_timeout",
-            "artifact_sink_unavailable": "artifact_sink_write_failed",
-        }[scenario]
         terminal_hash_after = digest(terminal_path)
         terminal_reference = {
             "path": relative_repo_path(terminal_path),
             "sha256": terminal_hash_before,
         }
-        observations = {
-            "fault": simulated_error,
-            "fault_observed": True,
-            "safe_terminal_verified": terminal_safe,
-            "terminal_sha256_before": terminal_hash_before,
-            "terminal_sha256_after": terminal_hash_after,
-            "safe_terminal_unchanged": terminal_hash_before == terminal_hash_after,
-            "governance_state": "async_failed",
-            "new_risk_permitted": False,
-        }
-        passed = terminal_safe and terminal_hash_before == terminal_hash_after
+        if scenario == "report_unavailable":
+            with tempfile.TemporaryDirectory(
+                prefix="ai-quant-lab-report-unavailable-"
+            ) as temporary:
+                unavailable_cli = Path(temporary) / "missing-report-cli"
+                try:
+                    subprocess.run(
+                        [str(unavailable_cli), "health"],
+                        cwd=ROOT,
+                        text=True,
+                        encoding="utf-8",
+                        capture_output=True,
+                        check=False,
+                        timeout=5,
+                    )
+                except OSError as exc:
+                    fault_observed = isinstance(exc, FileNotFoundError)
+                    error_class = type(exc).__name__
+                else:
+                    fault_observed = False
+                    error_class = None
+            observations = {
+                "fault": "report_cli_spawn_failure",
+                "fault_observed": fault_observed,
+                "error_class": error_class,
+                "safe_terminal_verified": terminal_safe,
+                "terminal_sha256_before": terminal_hash_before,
+                "terminal_sha256_after": terminal_hash_after,
+                "safe_terminal_unchanged": terminal_hash_before == terminal_hash_after,
+                "governance_state": "async_failed",
+                "new_risk_permitted": False,
+            }
+        elif scenario == "audit_unavailable":
+            report_cli = (
+                Path(__file__).resolve().parents[2]
+                / "report"
+                / "bin"
+                / "report.py"
+            )
+            try:
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        str(report_cli),
+                        "audit",
+                        "--cycle",
+                        "2026-07-31",
+                        "--fault-inject-artifact-sink-unavailable",
+                    ],
+                    cwd=ROOT,
+                    text=True,
+                    encoding="utf-8",
+                    capture_output=True,
+                    check=False,
+                    timeout=10,
+                )
+                try:
+                    audit_payload = json.loads(completed.stdout)
+                except json.JSONDecodeError:
+                    audit_payload = {}
+                fault_observed = bool(
+                    completed.returncode == 6
+                    and audit_payload.get("tool") == "report"
+                    and audit_payload.get("command") == "audit"
+                    and audit_payload.get("status") == "error"
+                    and (audit_payload.get("error") or {}).get("code")
+                    == "audit_artifact_sink_unavailable"
+                    and (audit_payload.get("data") or {}).get("fault_observed")
+                    is True
+                    and (audit_payload.get("data") or {}).get("failed_closed")
+                    is True
+                )
+                execution_error = None
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                completed = None
+                fault_observed = False
+                execution_error = type(exc).__name__
+            observations = {
+                "fault": "audit_artifact_sink_unavailable",
+                "fault_observed": fault_observed,
+                "native_report_cli_invoked": completed is not None,
+                "report_cli_exit": (
+                    completed.returncode if completed is not None else None
+                ),
+                "execution_error": execution_error,
+                "safe_terminal_verified": terminal_safe,
+                "terminal_sha256_before": terminal_hash_before,
+                "terminal_sha256_after": terminal_hash_after,
+                "safe_terminal_unchanged": terminal_hash_before == terminal_hash_after,
+                "governance_state": "async_failed",
+                "new_risk_permitted": False,
+            }
+        else:
+            with tempfile.TemporaryDirectory(
+                prefix="ai-quant-lab-artifact-sink-unavailable-"
+            ) as temporary:
+                blocker = Path(temporary) / "artifact-sink-blocker"
+                blocker.write_text("blocked", encoding="utf-8")
+                try:
+                    write_json_immutable(
+                        blocker / "fault-probe-summary.json",
+                        {"fault": "artifact_sink_unavailable"},
+                    )
+                except OSError as exc:
+                    fault_observed = True
+                    error_class = type(exc).__name__
+                else:
+                    fault_observed = False
+                    error_class = None
+            observations = {
+                "fault": "artifact_sink_write_os_error",
+                "fault_observed": fault_observed,
+                "error_class": error_class,
+                "safe_terminal_verified": terminal_safe,
+                "terminal_sha256_before": terminal_hash_before,
+                "terminal_sha256_after": terminal_hash_after,
+                "safe_terminal_unchanged": terminal_hash_before == terminal_hash_after,
+                "governance_state": "async_failed",
+                "new_risk_permitted": False,
+            }
+        passed = (
+            fault_observed
+            and terminal_safe
+            and terminal_hash_before == terminal_hash_after
+        )
     elif scenario == "evidence_integrity":
         capability_token = uuid.uuid4().hex
         token_hash_value = token_hash(capability_token)
@@ -4281,6 +4687,7 @@ def build_parser() -> Parser:
     qa_runtime.add_argument("--actor", required=True)
     qa_runtime.add_argument("--automation-id", required=True)
     qa_runtime.add_argument("--thread-id", required=True)
+    qa_runtime.add_argument("--runtime-identity-receipt", required=True)
     qa_runtime.set_defaults(handler=command_qa_runtime_smoke)
     qa_fault = qa_commands.add_parser("fault-probe")
     qa_fault.add_argument(

@@ -13,13 +13,16 @@ source:
   result: null
 evidence:
   - path: workspace/tool-gaps/2026-07-31-report-heartbeat-automation-verification.md
-    sha256: 1215f18f51f02a0e0c583c8e0df26491722c0468690a7067eb85d1c0efc7c832
+    sha256: 6dea06d587836335c9fac7b2fe620bc8a0106a86c3a4b377276eb3819b7e157b
+  - path: workspace/automation/control-plane/heartbeat/2026-07-31/heartbeat-automation-configuration-ef8bf2eae0a59e410406.json
+    sha256: 2174489f78a86989fb9f3d40851c331476ff840fefc1f98f5f33c077db7bdc72
 github:
   repository: hauwei1108/ai-quant-lab
-  issue_number: null
-  issue_url: null
-  sync_status: pending_external_sync
-  last_verified_at: null
+  issue_number: 6
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/6
+  sync_status: synced
+  last_verified_at: 2026-07-31T17:31:05+08:00
+  last_sync_comment_id: 5141450455
 routing:
   owner_agent: notification-report
   independent_qa_agent: operational-qa
@@ -30,10 +33,10 @@ release_effect:
   blocks_live: false
   blocks_new_risk: false
 remediation:
-  stage: detected
+  stage: candidate_runtime_observation_rejected
   candidate_commit: null
   release_id: null
 verification:
   qa_decision: null
   audit: null
-status: pending_external_sync
+status: owner_routed

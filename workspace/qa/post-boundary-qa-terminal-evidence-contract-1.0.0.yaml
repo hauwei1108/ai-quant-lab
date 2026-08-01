@@ -1,0 +1,82 @@
+post_boundary_qa_terminal_evidence_contract_schema_version: 1
+contract_id: post-boundary-qa-terminal-evidence
+version: 1.0.0
+created_at: 2026-08-01T12:07:07.0963434+08:00
+owner: Governance / Release Manager
+status: candidate_pending_scoped_audit_and_independent_qa
+related_github_issue: 7
+purpose: >-
+  將受測候選輸入與其後生成的獨立 QA／Release Manager 證明輸出分離，
+  讓安全提交可在不把證明輸出重新塞回受測輸入的前提下確定性收斂。
+applicability:
+  governance_only: true
+  frozen_or_retired_release_may_be_used_as_audit_namespace: true
+  release_qa_or_runtime_readiness_effect: none
+  operational_release_activation: forbidden
+base_boundary_requirements:
+  versioned_change_set_required: true
+  exact_artifact_inventory_required: true
+  schema3_release_scoped_audit_required: true
+  scoped_audit_status_required: passed
+  scoped_audit_native_run_id_binding_required: true
+  scoped_audit_global_audit_not_run_must_be_explicit: true
+  scoped_audit_raw_protected_content_accessed: false
+  candidate_hashes_must_be_unchanged_after_audit: true
+  independent_qa_actor_must_not_be_builder: true
+allowed_post_boundary_outputs:
+  exact_roles:
+    - independent_operational_qa_handoff
+    - release_manager_decision
+    - final_decision_impact_scan
+    - terminal_bundle_manifest
+  extra_roles_permitted: false
+  outputs_must_not_be_base_change_set_members: true
+  outputs_must_be_created_after_base_scoped_audit: true
+  outputs_may_change_base_candidate_files: false
+  outputs_may_grant_authority: false
+terminal_bundle:
+  schema_version: 1
+  required_location_prefix: workspace/qa/terminal-evidence-bundles/
+  exact_hash_binding_required_for_external_outputs: true
+  self_hash_field: forbidden
+  base_candidate_list_source: change_set.declared_candidate_files
+  commit_allowlist_derivation:
+    - base_change_set_declared_candidate_files
+    - independent_operational_qa_handoff
+    - release_manager_decision
+    - final_decision_impact_scan
+    - terminal_bundle_manifest_itself
+  extra_paths_permitted: false
+verification_command:
+  cli: report governance-bundle-verify --bundle <post-boundary-governance-bundle.yaml>
+  repository_writes: false
+  validates:
+    - exact_references_and_sha256
+    - release_cycle_scope_and_audit_run_binding
+    - base_candidate_unchanged_after_audit
+    - independent_actor_and_created_at_ordering
+    - accepted_governance_boundary_without_release_qa_claim
+    - approved_zero_authority_release_manager_decision
+    - completed_final_impact_scan_with_zero_unresolved_items
+    - terminal_outputs_absent_from_base_change_set
+    - derived_commit_allowlist_and_no_extra_terminal_role
+  success_effect: governance_commit_bundle_verified_only
+  failure_effect: fail_closed_no_commit
+non_recursive_rule:
+  rationale: >-
+    QA Handoff、Decision、最終掃描與 Bundle 是對已凍結受測輸入的證明輸出，
+    不是被該份證明重新驗收的輸入；只讀驗證命令不再產生 Repository Artifact。
+  terminal_outputs_reopen_base_boundary: false
+  base_candidate_mutation_reopens_boundary: true
+  verifier_repository_artifact_would_reopen_boundary: true
+  git_commit_is_the_immutable_envelope: true
+safety:
+  authority_effect: none
+  automation_effect: none
+  risk_approval: false
+  broker_access: false
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none
+  raw_protected_content_access: forbidden
+  protected_path_output: forbidden

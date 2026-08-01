@@ -1,0 +1,61 @@
+impact_scan_schema_version: 1
+decision_id: rc11-release-candidate-and-paused-automation-definition-20260731
+scanned_at: 2026-07-31T21:23:54.9392856+08:00
+owner: Release Manager
+trigger: >-
+  已退役 tmf-paper-rc-20260731-10 後，依既有授權建立下一個不可重用舊 ID 的 Release 候選，
+  並建立未啟用、零交易的 Operational QA Automation Definition。
+decision_summary: >-
+  使用 tmf-paper-rc-20260731-11 與 Automation Contract 2.3.0 建立全新候選；正式 Codex
+  Automation Handler 在目前執行環境不可用，因此只建立 PAUSED 版本化 Definition 索引，
+  不直接修改 automation.toml、不啟用排程，也不授予 Risk、Broker、Canary、Paper 新風險或 Live 權限。
+scope_review:
+  architecture_scope_changed: false
+  required_sessions: [day, night, cross_midnight]
+  operating_scope_unchanged: true
+  paper_capital_baseline_twd: 200000
+  live_approved: false
+affected_surfaces:
+  context: unchanged
+  model_routing_policy: unchanged
+  ai_cost_policy: unchanged
+  risk: unchanged_fail_closed
+  broker: unchanged_single_exit
+  automation:
+    new_definition_required: true
+    formal_control_plane_creation_verified: false
+    desired_status: PAUSED
+  release:
+    new_release_id: tmf-paper-rc-20260731-11
+    previous_draft: tmf-paper-rc-20260731-10
+    previous_draft_state: retired
+  operational_qa:
+    independent_owner_required: true
+    zero_transaction_only: true
+required_updates:
+  - workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+  - workspace/automation/definitions/rc11-operational-qa-runtime-definition-1.0.0.yaml
+  - tools/REGISTRY.yaml
+  - workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+  - workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+  - workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+  - workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-11.yaml
+  - workspace/release-preflight/audit-scopes/tmf-paper-rc-20260731-11-20260731.yaml
+  - workspace/decisions/2026-07-31-rc10-candidate-remediation-contract.md
+  - workspace/decisions/2026-07-31-rc10-formal-automation-definition-and-independent-qa-authorization.md
+  - workspace/decision-impact-scans/rc11-release-candidate-and-paused-automation-definition-20260731-post-sync.yaml
+gates:
+  contract_derived_from_immutable_source: completed
+  formal_automation_control_plane: blocked_handler_unavailable
+  release_verify_zero_drift: pending
+  release_scoped_audit: pending
+  independent_operational_qa: pending
+  version_control_sync: pending
+unresolved_items: 4
+release_effect:
+  definition_created_in_formal_control_plane: false
+  automation_enabled: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+

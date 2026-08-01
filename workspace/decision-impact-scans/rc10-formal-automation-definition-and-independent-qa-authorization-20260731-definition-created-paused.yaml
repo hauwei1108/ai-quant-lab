@@ -1,0 +1,84 @@
+impact_scan_schema_version: 1
+decision_id: rc10-formal-automation-definition-and-independent-qa-authorization-20260731
+scanned_at: 2026-07-31T19:37:05.264169+08:00
+owner: AI Hedge Fund Manager / Release Manager
+trigger: RC10 Formal Automation Definition 已建立為 PAUSED 並完成本機設定與 Registry 雜湊驗證
+decision_summary: >-
+  建立 ai-quant-lab-rc10-qa-runtime，綁定 tmf-paper-rc-20260731-10，維持 PAUSED、零交易與
+  failed_closed；Definition 建立不代表 Runtime、QA、Audit 或 Release Gate 通過。
+risk_or_authority_change: false
+analysis_as_of: 2026-07-31T19:37:05.264169+08:00
+time_sequence:
+  definition_created_at: 2026-07-31T19:35:12.9169975+08:00
+  configuration_observed_at: 2026-07-31T19:37:05.264169+08:00
+  configured_status: PAUSED
+  state_transition_required: false
+  runtime_execution: not_started
+  future_scheduled_run: none_while_paused
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: definition_created_e2e_pending
+    night: definition_created_e2e_pending
+    cross_midnight: definition_created_e2e_pending
+  omission_check: failed_closed
+surfaces:
+  rules: checked
+  mandate_and_policies: checked_no_authority_expansion
+  contexts_and_selectors: no_change
+  agents: independent_operational_qa_reassigned_read_only_preplan_update
+  skills: openai_docs_informed_desktop_local_project_boundary
+  workflows: operational_release_preflight_and_qa_gate_remain_required
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: rc10_paused_definition_registry_binding_added
+  templates_artifacts_and_reports: safe_versioned_definition_and_decision_updated
+  automations_hashes_and_schedules: definition_created_paused_no_state_transition
+  tests_audit_notifications_and_live_gates: all_operational_gates_remain_closed
+updates_required:
+  - 建立 RC10 專屬新版 Automation Contract，固定 Release、Definition 與零交易權限。
+  - 更新 RC10 Draft Manifest，加入新版 Contract、Definition 與 Preflight Binding。
+  - 由獨立 QA 建立並凍結事前 QA Plan。
+  - 取得 Formal Run／Project／cwd／Handler Runtime Identity Receipt 與 Heartbeat Registry Receipt。
+  - 完成 Offline Preflight、release-scoped Audit 與日盤、夜盤、跨午夜 E2E。
+  - 完成 Runtime Artifact 分類與安全 commit 邊界；Issue #7 未解除前不得 commit／push。
+no_update_rationale: >-
+  本次只新增 RC10 PAUSED Definition 與安全 Registry Binding；Frozen RC8／RC9、Risk、Broker、
+  Paper／Live、Canary、Watchdog 與既有 Automation 狀態均未變更。
+immutable_artifacts_to_supersede:
+  - Frozen RC8 與 RC9 不得修改。
+  - quarantine、unsafe、raw token、non-qualifying Trace 僅可由安全索引引用。
+tool_gaps:
+  - github_issue: 2
+    state: open_runtime_identity_pending
+  - github_issue: 6
+    state: open
+  - github_issue: 7
+    state: open
+verification:
+  automation_id: ai-quant-lab-rc10-qa-runtime
+  configured_status: PAUSED
+  configuration_verified: true
+  runtime_verified: false
+  state_transition_required: false
+  new_risk_permitted: false
+  hashes_recalculated:
+    automation_config_sha256: 26e70c184485373022149ec201fe0be82cf701b12d37b5dcc7e5fc51dbd42737
+    automation_definition_sha256: d6b15a75d310794cab15dc3c3f5e0810cc09f87aaea90dea8e818535e0ce49f8
+    versioned_definition_sha256: 66fa1ab0e43e22333ab9ca52a7aa7d3bb20e1ed11e6f74039c559f66cd5b43b5
+  tests:
+    - TOML schema and binding assertions passed
+    - tools/REGISTRY.yaml YAML and hash assertions passed
+    - report automation-config-inspect passed with no state transition required
+    - scoped secret scan passed
+  audit:
+    global_report_audit: unknown_timeout_no_clean_terminal
+    release_scoped_audit: pending_new_scope_manifest
+rescan:
+  completed_at: 2026-07-31T19:37:05.264169+08:00
+  newly_resolved_items:
+    - RC10 Formal Automation Definition 已建立並驗證為 PAUSED。
+  unresolved_items: 6
+impact_scan_status: blocked

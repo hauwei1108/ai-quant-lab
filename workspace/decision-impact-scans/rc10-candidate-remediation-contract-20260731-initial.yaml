@@ -1,0 +1,70 @@
+impact_scan_schema_version: 1
+decision_id: rc10-candidate-remediation-contract-20260731
+scanned_at: 2026-07-31T17:19:20.0308727+08:00
+owner: Governance / Release Manager
+trigger: 新決策
+decision_summary: 建立全新RC10候選修復契約；所有營運放行維持failed_closed。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - tools.report.tests.test_operational_cycle_e2e
+    - workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - 新建RC10 Release Manifest並綁定候選Tool、CLI、Registry與Regression Inventory雜湊
+  - 新建RC10 Operational QA Plan與正式Automation Identity、Heartbeat Receipt驗證情境
+  - 以RC10安全Scope執行release-scoped Audit；不得將結果冒充全域Audit
+  - 由獨立Operational QA執行日盤、夜盤、跨午夜、故障告警與正式Automation Runtime
+  - 依GitHub Issue #7完成未分類Runtime Artifact的來源、保留與提交邊界處置
+  - 完成範圍明確的secret scan、commit、push與本機／遠端SHA核對
+no_update_rationale: >-
+  市場、商品、資金、策略、Risk、Broker、Paper／Live權限與Automation狀態均未變更；
+  本次僅建立下一Release的候選修復契約。
+immutable_artifacts_to_supersede:
+  - Frozen RC8與RC9不得修改；修復必須建立全新Release。
+tool_gaps: []
+verification:
+  tests:
+    - tools.ops.tests.test_ops_cli：27項已取得Terminal passed
+    - tools.report.tests.test_report_cli：需在Registry與CLI更新後重跑
+    - tools.report.tests.test_operational_cycle_e2e：6項已取得Terminal passed
+  audit:
+    global_report_audit: unknown_timeout_no_clean_terminal
+    release_scoped_audit: pending_new_release_scope
+  hashes_recalculated:
+    - tools/ops/bin/ops.py: 76785e26def997f429049d5c92de54fd7bb8da3ef01ce060b36e08dfefbe998f
+    - tools/report/bin/report.py: 46c4faadae99dcba297fa31e63bb4986ad63be7240e1db07f910140308ba05d3
+    - tools/ops/CLI.md: a67a7822d36689761965ac21c0203d8e06b68c35606839afd56d154199b14d15
+    - tools/report/CLI.md: 5ea1e27e1237f513be00eda12de5ad04191d2c25a2ab4562c9fc04973c231561
+    - tools/REGISTRY.yaml: 909df9574c954517c34cbaffa8c3243627e55d21cefb078984958d8e4c50ef10
+    - workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml: dead604f8311f8593569265a1a4abc848e61f64b4a08a939d10b723afd1f9a9c
+rescan:
+  completed_at: null
+  newly_discovered_items:
+    - Registry與CLI契約更新後必須重算候選Release Binding雜湊。
+  unresolved_items: 6
+impact_scan_status: blocked

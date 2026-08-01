@@ -1,0 +1,40 @@
+impact_scan_schema_version: 1
+decision_id: registry-release-bound-contract-resolution-20260731
+scanned_at: 2026-07-31T21:50:24.8778407+08:00
+owner: Platform Operations Owner
+trigger: RC11 獨立 Operational QA 發現一般 Report Automation Registry 與 Release 專屬 Contract 歧義
+decision_summary: >-
+  一般 Automation Validation 不再以單一固定 Contract 路徑充當目前 Release；所有候選與 Runtime
+  必須從同一個通過 ops release verify 的 Manifest Binding 解析 Contract。RC8／RC9 僅保留明確
+  historical 索引，RC10／RC11 保留退役紀錄。
+scope_review:
+  architecture_scope_changed: false
+  required_sessions: [day, night, cross_midnight]
+  task_context_sessions: [day]
+  omission_check: passed_platform_scope_preserved
+  risk_or_authority_change: false
+affected_surfaces:
+  tool_registry: update_required
+  report_cli_contract: no_change_registry_metadata_only
+  ops_release_manifest_resolution: existing_required_path
+  automation_definitions: historical_records_unchanged
+  frozen_releases: unchanged
+  github_issue_2: existing_issue_update_required_no_duplicate
+  release_candidate: none_rc11_retired
+verification_required:
+  - YAML parse
+  - Registry invariant scan
+  - Report regression
+  - Decision Impact post-sync scan
+unresolved:
+  - formal Automation Handler 仍不可用，Runtime Identity Receipt 仍無法取得。
+  - GitHub Issue #2 外部進度尚未同步本次修復結果。
+  - 新獨立 QA handoff 尚未納入安全提交 Change Set。
+unresolved_items: 3
+safety:
+  automation_enabled: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  raw_quarantine_accessed: false
+

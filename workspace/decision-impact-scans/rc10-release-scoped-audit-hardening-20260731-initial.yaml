@@ -1,0 +1,69 @@
+impact_scan_schema_version: 1
+scan_id: rc10-release-scoped-audit-hardening-20260731-initial
+decision_id: rc10-candidate-remediation-contract-20260731
+scanned_at: "2026-07-31T21:07:07.4648168+08:00"
+owner: Platform Operations Owner Agent
+trigger: RC10 release-scoped quarantine-aware Audit 契約安全審核
+risk_or_authority_change: false
+checkpoint:
+  path: workspace/checkpoints/history/2026-07-31-session-checkpoint-014.md
+  sha256: 7866cad29dbecd71b8c331e734018f6150172d7ff50a44c7487c7a45b15d6125
+  authority_effect: none
+active_context:
+  path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  mirror_sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+active_policies:
+  model_routing_sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  ai_cost_sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+findings:
+  - id: protected_trace_root_not_denied
+    severity: P1
+    status: confirmed
+    detail: 候選實作僅檢查路徑名稱標記，無法拒絕名稱看似安全但位於 Trace 根目錄的檔案。
+  - id: safe_index_location_not_constrained
+    severity: P1
+    status: confirmed
+    detail: 檔名含 index 即可能被接受，尚未拒絕 Trace 內的偽安全索引。
+  - id: release_id_output_path_not_constrained
+    severity: P1
+    status: confirmed
+    detail: release_id 尚未限制為安全識別字，Audit Artifact 輸出路徑存在跳脫風險。
+  - id: partial_change_set_scope_accepted
+    severity: P1
+    status: confirmed
+    detail: Scope 尚未強制完整覆蓋 Change Set 候選清單。
+  - id: quarantine_exclusion_not_inventory_bound
+    severity: P1
+    status: confirmed
+    detail: Inventory 已知存在隔離項目時，Scope 仍可能省略 quarantine exclusion。
+required_updates:
+  - tools/report/CLI.md
+  - tools/report/bin/report.py
+  - tools/report/tests/test_report_cli.py
+  - tools/REGISTRY.yaml
+  - workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+  - workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+  - workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-10.yaml
+  - workspace/qa/issue-links/tmf-paper-rc-20260731-8-regression-receipts-audit.yaml
+  - workspace/decisions/2026-07-31-rc10-candidate-remediation-contract.md
+  - workspace/decision-impact-scans/rc10-release-scoped-audit-hardening-20260731-post-sync.yaml
+verification_required:
+  - report_regression_exact_74
+  - combined_regression_exact_107
+  - native_fault_injection
+  - scoped_secret_scan
+  - release_verify
+  - independent_operational_qa
+safety:
+  raw_quarantine_accessed: false
+  protected_trace_accessed: false
+  risk_called: false
+  broker_called: false
+  automation_state_changed: false
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none
+rescan:
+  unresolved_items: 6
+  status: in_progress

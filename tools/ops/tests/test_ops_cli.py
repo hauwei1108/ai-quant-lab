@@ -276,6 +276,50 @@ class OpsCliTests(unittest.TestCase):
             "new_risk_prerequisites": [],
         }
 
+    def write_runtime_identity_receipt(
+        self,
+        *,
+        actor="qa-agent",
+        automation_id="qa-automation",
+        thread_id="qa-thread",
+    ):
+        plan = json.loads(self.qa_plan_artifact.read_text(encoding="utf-8"))
+        receipt = {
+            "runtime_identity_receipt_schema_version": 1,
+            "captured_at": "2026-07-29T00:06:00+08:00",
+            "evidence_source": "formal_automation_control_plane",
+            "formal_run_id": "formal-run-001",
+            "actor": actor,
+            "automation_id": automation_id,
+            "thread_id": thread_id,
+            "project_id": "project-test-001",
+            "host_id": "test-host",
+            "cwd": str(self.root.resolve()),
+            "handler": "ops.qa.runtime-smoke",
+            "handler_sha256": OPS.digest(Path(OPS.__file__).resolve()),
+            "automation_definition": {
+                "sha256": plan["bindings"]["automation_definition"]["sha256"],
+            },
+            "risk_access": False,
+            "broker_access": False,
+            "new_risk": False,
+            "live_effect": "none",
+        }
+        target = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "evidence"
+            / "runtime-identity-receipts"
+            / "formal-runtime-identity.json"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return target
+
     def write_qa_decision(
         self,
         target="canary_entry",
@@ -1189,6 +1233,103 @@ class OpsCliTests(unittest.TestCase):
         self.assertFalse(first["idempotent_replay"])
         self.assertFalse(second["idempotent_replay"])
 
+    def test_replay_regression_inventory_requires_exact_versioned_counts(self):
+        automation = OPS.AUTOMATION_ROOT / "inventory-automation"
+        automation.mkdir(parents=True)
+        config = automation / "automation.toml"
+        config.write_text(
+            'prompt = "執行 versioned regression inventory"\n',
+            encoding="utf-8",
+        )
+        inventory = (
+            self.root
+            / "workspace"
+            / "release-preflight"
+            / "inventories"
+            / "regression-inventory-1.0.0.yaml"
+        )
+        inventory.parent.mkdir(parents=True)
+        inventory.write_text(
+            yaml.safe_dump(
+                {
+                    "regression_inventory_schema_version": 1,
+                    "inventory_id": "test-regression-inventory",
+                    "version": "1.0.0",
+                    "expected_total_test_count": 2,
+                    "transition_history": [
+                        {
+                            "from_expected_test_count": 96,
+                            "to_expected_test_count": 95,
+                            "explanation": "E2E 曾被錯誤排除，後續由新版本重新納入。",
+                        }
+                    ],
+                    "test_modules": [
+                        {
+                            "module": "tools.example.tests.ExampleTests.test_pass",
+                            "expected_test_count": 2,
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        scenario = self.root / "inventory-scenario.yaml"
+        scenario.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "inventory-test",
+                    "automation_prompt_bindings": [
+                        {
+                            "automation_id": "inventory-automation",
+                            "config_sha256": OPS.digest(config),
+                            "required_prompt_fragment": "versioned regression",
+                        }
+                    ],
+                    "regression_inventory": {
+                        "path": inventory.relative_to(self.root).as_posix(),
+                        "sha256": OPS.digest(inventory),
+                    },
+                    "steps": [
+                        {
+                            "id": "inventory-test-module",
+                            "type": "unittest",
+                            "args": ["tools.example.tests.ExampleTests.test_pass"],
+                            "expected_exit": 0,
+                            "assert": [{"path": "status", "equals": "passed"}],
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        completed = type(
+            "Completed",
+            (),
+            {
+                "returncode": 0,
+                "stdout": "",
+                "stderr": "Ran 2 tests in 0.001s\n\nOK",
+            },
+        )()
+        with patch.object(OPS.subprocess, "run", return_value=completed):
+            result = OPS.command_replay_cycle(
+                Namespace(scenario=str(scenario), trace_output=None)
+            )
+        trace = OPS.load_document(
+            self.root / result["trace"]["path"],
+            "Regression Inventory Trace",
+        )
+        self.assertEqual(trace["decision"], "passed")
+        self.assertTrue(trace["regression_inventory"]["complete"])
+        self.assertEqual(
+            trace["regression_inventory"]["observed_total_test_count"], 2
+        )
+
     def test_qa_runtime_smoke_keeps_claim_tokens_in_memory(self):
         output_root = self.root / "workspace" / "qa" / "evidence" / "runtime-smoke"
         result = OPS.command_qa_runtime_smoke(
@@ -1201,11 +1342,16 @@ class OpsCliTests(unittest.TestCase):
                 actor="qa-agent",
                 automation_id="qa-automation",
                 thread_id="qa-thread",
+                runtime_identity_receipt=str(
+                    self.write_runtime_identity_receipt()
+                ),
             )
         )
         self.assertEqual(result["decision"], "passed")
         self.assertEqual(result["schedule_count"], 3)
         self.assertFalse(result["claim_token_persisted"])
+        self.assertTrue(result["evidence_utf8_verified"])
+        self.assertTrue(result["formal_runtime_identity_verified"])
         self.assertFalse(result["canary_eligible"])
         artifact_path = self.root / result["artifact"]
         artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
@@ -1214,8 +1360,77 @@ class OpsCliTests(unittest.TestCase):
         self.assertFalse(
             artifact["capability_material"]["raw_claim_token_persisted"]
         )
+        self.assertTrue(
+            artifact["runtime_identity"]["formal_runtime_identity_verified"]
+        )
+        self.assertEqual(
+            artifact["runtime_identity"]["formal_run_id"], "formal-run-001"
+        )
         for event_path in artifact_path.parent.joinpath("events").rglob("*.json"):
-            event_path.read_text(encoding="utf-8")
+            encoded = event_path.read_bytes()
+            self.assertFalse(encoded.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")))
+            self.assertNotIn(b"\x00", encoded)
+            json.loads(encoded.decode("utf-8"))
+
+    def test_qa_evidence_tree_rejects_utf16_and_capability_material(self):
+        evidence_root = self.root / "workspace" / "qa" / "evidence" / "encoding"
+        evidence_root.mkdir(parents=True)
+        utf16 = evidence_root / "utf16.json"
+        utf16.write_bytes('{"status":"invalid"}'.encode("utf-16"))
+        with self.assertRaises(OPS.CliError) as utf16_raised:
+            OPS.validate_qa_evidence_tree(utf16.parent, capability_material=[])
+        self.assertEqual(utf16_raised.exception.error_code, "qa_evidence_encoding_invalid")
+
+        utf16.unlink()
+        marker = "test-only-capability-material"
+        raw_material = evidence_root / "raw-material.json"
+        raw_material.write_text(
+            json.dumps({"material": marker}), encoding="utf-8"
+        )
+        with self.assertRaises(OPS.CliError) as material_raised:
+            OPS.validate_qa_evidence_tree(
+                raw_material.parent,
+                capability_material=[marker],
+            )
+        self.assertEqual(
+            material_raised.exception.error_code,
+            "qa_capability_material_persisted",
+        )
+
+    def test_qa_runtime_smoke_requires_valid_formal_identity_receipt(self):
+        output_root = self.root / "workspace" / "qa" / "evidence" / "runtime-smoke"
+        base = {
+            "manifest": str(self.manifest),
+            "qa_plan": str(self.qa_plan_artifact),
+            "contract": str(self.contract),
+            "output_root": str(output_root),
+            "trading_date": "2026-07-30",
+            "actor": "qa-agent",
+            "automation_id": "qa-automation",
+            "thread_id": "qa-thread",
+        }
+        with self.assertRaises(OPS.CliError) as missing_raised:
+            OPS.command_qa_runtime_smoke(Namespace(**base))
+        self.assertEqual(
+            missing_raised.exception.error_code,
+            "qa_formal_runtime_identity_required",
+        )
+
+        receipt_path = self.write_runtime_identity_receipt()
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt["cwd"] = str(self.root / "wrong-cwd")
+        receipt_path.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(OPS.CliError) as drift_raised:
+            OPS.command_qa_runtime_smoke(
+                Namespace(**base, runtime_identity_receipt=str(receipt_path))
+            )
+        self.assertEqual(
+            drift_raised.exception.error_code,
+            "qa_formal_runtime_identity_invalid",
+        )
 
     def test_contract_derive_creates_new_immutable_version_without_touching_source(self):
         contract_root = OPS.AUTOMATION_CONTRACT_ROOT
@@ -1445,6 +1660,9 @@ class OpsCliTests(unittest.TestCase):
                 actor="qa-agent",
                 automation_id="qa-automation",
                 thread_id="qa-thread",
+                runtime_identity_receipt=str(
+                    self.write_runtime_identity_receipt()
+                ),
             )
         )
         for scenario in (

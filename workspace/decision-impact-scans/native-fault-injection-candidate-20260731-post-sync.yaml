@@ -1,0 +1,54 @@
+impact_scan_schema_version: 1
+decision_id: native-fault-injection-candidate-post-sync-20260731
+scanned_at: 2026-07-31T23:19:47.1613136+08:00
+owner: Platform Operations / Release Manager
+trigger: GitHub Issue #4 原生故障注入候選修復聚焦驗證與進度同步
+decision_summary: >-
+  SQLite readonly、Report CLI unavailable、Report Audit Artifact Sink unavailable 與
+  Ops Artifact Sink unavailable 已具備真實 SQLite／程序啟動／作業系統寫入故障候選實作，
+  聚焦離線測試通過；這只建立 offline candidate evidence，不等於正式 Automation Runtime
+  故障驗證、Release QA passed 或 operational_ready。
+risk_or_authority_change: false
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 4
+  issue_state: open
+  progress_comment_id: 5144501999
+  issue_closed: false
+verification:
+  focused_tests:
+    result: 2/2 passed
+    cases:
+      - tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_fault_probes_are_native_utf8_and_fail_closed
+      - tools.report.tests.test_report_cli.OperationalReportTests.test_audit_artifact_sink_failure_is_native_and_fail_closed
+  full_candidate_regression: 107/107 passed
+  fault_mechanisms:
+    sqlite_readonly: sqlite_mode_ro_write_rejection
+    report_unavailable: missing_executable_spawn_failure
+    audit_unavailable: native_report_cli_artifact_sink_os_error
+    artifact_sink_unavailable: ops_artifact_sink_os_write_error
+  safe_terminal_hash_preserved_required: true
+  new_risk: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: offline_fault_candidate_applies
+    night: offline_fault_candidate_applies
+    cross_midnight: offline_fault_candidate_applies
+  formal_runtime_session_evidence_present: false
+  omission_check: passed
+unresolved:
+  - 正式 Automation Handler 與 Runtime Identity Receipt 仍不可驗證，無法建立合格的同身分故障探針 Runtime Evidence。
+  - 尚未由未參與修復的 Operational QA Agent 完成全量 Release Runtime Gate 與 GitHub #4 關閉判定。
+  - 本掃描與最新獨立 QA Handoff 尚未納入下一版安全 Inventory、Change Set、Scope 與 Scoped Audit。
+unresolved_items: 3
+impact_scan_status: blocking
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  risk_or_broker_called: false
+  raw_protected_content_accessed: false

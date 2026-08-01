@@ -1,0 +1,87 @@
+impact_scan_schema_version: 1
+scan_id: rc10-release-scoped-audit-hardening-20260731-post-sync
+decision_id: rc10-candidate-remediation-contract-20260731
+scanned_at: "2026-07-31T21:07:07.4648168+08:00"
+owner: Platform Operations Owner Agent
+trigger: RC10 release-scoped Audit Schema 2 同步後固定點重掃
+result:
+  status: blocked
+  unresolved_items: 3
+  contract_hardening: completed_schema_2
+  regression:
+    status: passed
+    tests_run: 107
+    expected_tests: 107
+    duration_seconds: 47.257
+  native_audit_artifact_sink_fault:
+    status: passed
+    exit_code: 6
+    fault_observed: true
+    failed_closed: true
+    new_risk: false
+  release_verify: failed_closed_draft_drift_then_retired
+  formal_release_scoped_audit: pending_new_release_workflow
+  independent_operational_qa: pending
+bindings:
+  report_cli_contract:
+    path: tools/report/CLI.md
+    sha256: fa0d04d8b984f244f0a043b88689bada455f13d546ae5098c216b93966cc8b31
+  report_implementation:
+    path: tools/report/bin/report.py
+    sha256: a936ded5532ca9f537d9e572999a2a3cb5199286f6fc0db7b2490f72a9c857a6
+  report_tests:
+    path: tools/report/tests/test_report_cli.py
+    sha256: 2700d5d1d6f0c0dcf001b63a3d1f608c2361d78318acae8c6c5dea54aae06619
+  tool_registry:
+    path: tools/REGISTRY.yaml
+    sha256: 6e6d1a72c32a3a004d26ce07f373a5fb630f8ca6d8c30bb67e587482bd0ab204
+  artifact_inventory:
+    path: workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+    sha256: 14b1313fc273241379fd55a8f5abfc38620d3b7398af86066410f6da020c8fdc
+  classification_policy:
+    path: workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+    sha256: ba5acfe94cd14d24c473214d3b707eed123c673a4ec9f173f66f549eb1a4a2fc
+  change_set:
+    path: workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+    sha256: f6f73392bfc4ac916497e45ca6c2d41085e23affb131cc4b9ffdae9df333fb68
+release_transition:
+  retired_draft_release_id: tmf-paper-rc-20260731-10
+  retired_at: "2026-07-31T21:14:58.127546+08:00"
+  retired_state: retired
+  next_release_id: pending_new_release_workflow
+operational_verification:
+  ops_db_verify:
+    status: passed
+    integrity_check: ok
+    foreign_key_failures: 0
+    event_chain_passed: true
+    event_count: 28
+  retired_release_diff:
+    state: retired
+    passed: false
+    drift_count: 4
+    disposition: historical_draft_not_reusable
+  unresolved_tool_gaps:
+    status: observed
+    count: 8
+  version_control:
+    head: de52c0539d9f59c859f19df5b1ce5776d58a3f14
+    origin_main: de52c0539d9f59c859f19df5b1ce5776d58a3f14
+    committed: false
+    pushed: false
+unresolved:
+  - id: release_verify_and_formal_scoped_audit
+    owner: Release Manager
+  - id: independent_operational_qa
+    owner: Operational QA Agent
+  - id: version_control_and_external_issue_sync
+    owner: Release Manager
+safety:
+  raw_quarantine_accessed: false
+  protected_trace_accessed: false
+  risk_called: false
+  broker_called: false
+  automation_state_changed: false
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none

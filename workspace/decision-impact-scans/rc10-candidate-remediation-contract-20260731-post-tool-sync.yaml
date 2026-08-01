@@ -1,0 +1,110 @@
+impact_scan_schema_version: 1
+decision_id: rc10-candidate-remediation-contract-20260731
+scanned_at: 2026-07-31T17:33:27.4178315+08:00
+owner: Governance / Release Manager
+trigger: RC10 候選 Tool、CLI、Registry、回歸清單與 Heartbeat 唯讀觀測同步後重掃
+decision_summary: >-
+  RC10 僅修復候選驗證邊界；沒有市場、商品、資金、Risk、Broker、Paper／Live 權限或任何
+  Automation 狀態變更。所有營運放行仍為 failed_closed。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: offline_directly_covered_runtime_qa_pending
+    night: offline_directly_covered_runtime_qa_pending
+    cross_midnight: offline_directly_covered_runtime_qa_pending
+  omission_check: passed_offline_only
+  evidence:
+    - tools.report.tests.test_operational_cycle_e2e: 6 passed
+    - workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: changed_candidate_only
+  templates_artifacts_and_reports: changed_candidate_only
+  automations_hashes_and_schedules: inspected_read_only_no_state_change
+  tests_audit_notifications_and_live_gates: changed_candidate_only
+changes_verified:
+  candidate_bindings:
+    - path: tools/ops/bin/ops.py
+      sha256: 76785e26def997f429049d5c92de54fd7bb8da3ef01ce060b36e08dfefbe998f
+    - path: tools/ops/tests/test_ops_cli.py
+      sha256: 96c90d27555eb0d5c9982c186188c39558e50fcb9546017c6a510407e693e816
+    - path: tools/ops/CLI.md
+      sha256: a67a7822d36689761965ac21c0203d8e06b68c35606839afd56d154199b14d15
+    - path: tools/report/bin/report.py
+      sha256: 1a15800f3d95284a14273742e92e7eab15432a6753337dd02cf444fad0f970b5
+    - path: tools/report/tests/test_report_cli.py
+      sha256: 5110777f7e36dd1add60e9c422296942ae84f193444461c9b7de5cab623f3785
+    - path: tools/report/CLI.md
+      sha256: fa55b7fae73dfd4d5026a7e26bf81ff52b93d89724693ec87aaee3d45d4d426a
+    - path: tools/REGISTRY.yaml
+      sha256: 616fd53f38442f8b312fdcf150d8213d8f593955ee313c363ae640b6fada0161
+    - path: workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml
+      sha256: 9cbca918b87b55681cba3511d05490b4feef2ba152b5613325b4f70cc66363c4
+  terminal_tests:
+    - module: tools.report.tests.test_report_cli
+      result: passed
+      count: 74
+    - module: tools.ops.tests.test_ops_cli
+      result: passed
+      count: 27
+    - module: tools.report.tests.test_operational_cycle_e2e
+      result: passed
+      count: 6
+  total_regression_tests: 107
+  quality_checks:
+    yaml_parse: passed
+    diff_check: passed
+    scoped_secret_scan: passed_no_matches
+    ops_health_and_db_verify: passed
+  heartbeat_configuration_observation:
+    observed_at: 2026-07-31T17:31:05.521196+08:00
+    result: rejected_failed_closed
+    safe_evidence:
+      path: workspace/automation/control-plane/heartbeat/2026-07-31/heartbeat-automation-configuration-ef8bf2eae0a59e410406.json
+      sha256: 2174489f78a86989fb9f3d40851c331476ff840fefc1f98f5f33c077db7bdc72
+    reason: registry_entry_absent_definition_and_status_unverifiable
+    authority_effect: none
+audit:
+  global_report_audit: unknown_timeout_no_clean_terminal
+  release_scoped_audit: pending_rc10_scope_manifest
+updates_required:
+  - 建立並驗證新的 RC10 Draft Release Manifest；不得修改 Frozen RC8 或 RC9
+  - 取得正式 Automation Control Plane Run、Project、cwd 與 Handler Identity Receipt，並由獨立 QA 驗證
+  - 為既有 Heartbeat 補足受治理的 Registry 綁定與正式零交易 Receipt；目前觀測必須維持 rejected
+  - 依新 Release 執行完整 Offline Preflight、原生 Fault Injection、版本化 Regression Inventory 與 release-scoped Audit
+  - 由未參與建置的 Operational QA 執行日盤、夜盤、跨午夜、故障告警與正式 Runtime 全量 QA
+  - 依 GitHub Issue #7 建立未分類 Runtime Artifact 的來源、保留與安全提交邊界
+  - 在所有驗證完成後，才進行範圍明確的 commit、push 與本機／遠端 SHA 核對
+no_update_rationale: >-
+  本次變更只在本機候選 Tool、測試、文件、Registry 命令宣告與治理清單；沒有呼叫 Risk 或 Broker，
+  沒有改變現有 Automation 設定、排程、Canary、Paper 新風險或 Live。
+immutable_artifacts_to_supersede:
+  - Frozen RC8 與 RC9 不得修改。
+  - quarantine、unsafe、raw token、non-qualifying Trace 僅能由安全索引引用。
+tool_gaps:
+  - github_issue: 6
+    state: open
+    disposition: existing_issue_updated_no_duplicate
+  - github_issue: 7
+    state: open
+    disposition: blocks_safe_commit_and_release_closure
+rescan:
+  completed_at: 2026-07-31T17:33:27.4178315+08:00
+  newly_discovered_items:
+    - 正式 Heartbeat 設定無 Registry 項目，唯讀檢查已拒絕且不建立任何 Runtime 放行。
+  unresolved_items: 7
+impact_scan_status: blocked

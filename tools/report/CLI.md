@@ -4,7 +4,7 @@ Report CLI 整理已存在的 Artifact，不自行補寫投資理由或績效。
 
 ```text
 report daily --cycle <date>
-report audit --cycle <date>
+report audit --cycle <date> [--release-id <id> --scope-manifest <release-scoped-audit.yaml>]
 report decisions --status pending
 report tool-gaps --status unresolved|resolved|all
 report agent-performance --from <date> --to <date>
@@ -22,16 +22,32 @@ report automation-gate --contract <automation-contract.yaml> --cycle <YYYY-MM-DD
 report automation-run --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --phase terminal --start-record <ledger.json> --outcome <outcome> --run-artifact <run.yaml> [--gate-record <ledger.json>] [--transaction-state safe_cash|flat_reconciled|risk_rejected_zero_order_reconciled|protected_exposure_monitored|unsafe_or_unknown] [--governance-state not_required|async_pending|async_completed|async_failed] [--control-plane-record <json>] [--new-risk-attempted --control-plane-status verified_active]
 report automation-watchdog --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --schedule-id <id> --scheduled-at <主要預定ISO-8601含時區>
 report automation-config-inspect --automation-id <id> --runtime-status not_queried|unknown_handler_unavailable|configuration_verified_state_transition_not_required
+report heartbeat-automation-inspect --automation-id <id>
+report heartbeat-automation-verify --automation-id <id> --contract <heartbeat-verification-contract.yaml> --heartbeat-receipt <formal-heartbeat-receipt.json>
 report automation-control-plane-confirm --automation-id <id> --expected-status ACTIVE|PAUSED --official-update-result succeeded --requested-at <ISO-8601含時區>
 report automation-readiness --contract <automation-contract.yaml> --cycle <YYYY-MM-DD> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...] --qa-decision <canary-entry-decision.json>
 report automation-canary --contract <automation-contract.yaml> --label <日盤或夜盤> --required <schedule-id> [--required <schedule-id> ...] --qa-decision <canary-entry-decision.json>
 report operational-qa-plan --plan <operational-qa-test-plan.yaml>
 report operational-qa --result <operational-qa-result.yaml>
+report governance-bundle-verify --bundle <post-boundary-governance-bundle.yaml>
 report operational-preflight --manifest <operational-preflight.yaml> --target offline_release|paper_runtime
 report operational-preflight-supersede --superseded-result <old-result.json> --corrected-result <new-result.json>
 ```
 
 輸出必須區分事實、Agent 判斷、Tool 結果、未知事項與待批准決策。
+
+RC10 補充：綁定 `--release-id` 與 `--scope-manifest` 的 Audit 使用
+`release_scoped_audit_manifest_schema_version: 2`。Scope 必須綁定同一 Release、cycle、Change Set 與
+Artifact Inventory；`safe_artifacts` 必須完整等於 Change Set 候選清單扣除 Scope Manifest 本身，不接受部分清單、
+重複路徑、絕對路徑、`..`、symlink、`.env`、Runtime／Automation Control Plane 或任何
+`workspace/release-preflight/traces/**` 路徑。quarantine 只能使用受控 selector 與已宣告
+`raw_paths_listed: false`、`raw_content_accessed: false`、`safe_index_only: true` 的安全索引，
+不得列出或雜湊隔離原文。Scope 另須固定零 Canary／零新風險／零 Live 權限；此結果不能冒充全域 Audit 通過。
+Release-scoped Audit Artifact 使用 schema 3，原生保存與 CLI envelope 完全相同的 `run_id`；缺少或不一致時不得
+將 stdout Run 與不可變 Audit Artifact 視為同一份合格 Receipt。
+`heartbeat-automation-inspect` 與 `heartbeat-automation-verify` 是獨立於 Cron 的零交易權限契約：它們驗證 Heartbeat Automation 的 Kind、
+Definition、Registry、正式 Runtime Receipt 與零投資／Risk／Broker／新風險／Live 權限；不會建立
+Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thread ID。
 
 全部契約命令均已實作：
 
@@ -66,6 +82,7 @@ report operational-preflight-supersede --superseded-result <old-result.json> --c
 - `automation-canary`：只彙整同一Contract、Release、QA Decision與required schedules的hash-bound Readiness Artifact，最近連續完整市場週期達到契約門檻時輸出`canary_passed`。它是後續`operational_ready` QA Result的Evidence，不會自行升級Release、不增加新風險、不擴大Paper、不影響Live。
 - `operational-qa-plan`：驗證事前QA Test Plan的Release／Scope／Contract／Definition／Context／Policy Binding、日盤／夜盤／跨午夜Coverage、不同Actor獨立性及零權限聲明，建立不可變Frozen Plan。相同Actor、跨Release Binding、缺層級或缺Session均拒絕。
 - `operational-qa`：讀取已凍結Plan及事後Result，確定性驗證情境集合、Evidence SHA-256、Evidence時間不得早於Plan、Exit Criteria與放行旗標，建立`passed`、`failed`或`unknown` Decision。只有`canary_entry: passed`可供Canary；真實週期完成後仍須`operational_ready: passed`。此命令不授予投資、Risk、Broker、Paper擴張或Live權限。
+- `governance-bundle-verify`：只讀驗證 post-boundary QA Terminal Bundle。它把已完成 Change Set／Inventory／Schema 3 Scoped Audit 視為受測輸入，並驗證其後生成的獨立 Operational QA Handoff、Release Manager Decision、最終 Decision Impact Scan 與 Bundle Manifest 的 SHA-256、時間順序、角色分離、零未解項目及零權限語意。這四類證明輸出不得出現在原受測 Change Set，且不得修改任何受測候選；命令不寫入 Repository Artifact，因此通過後不會再產生下一輪待驗證輸出。通過只代表治理提交封裝可驗證，不是 Release QA、Runtime、全域 Audit、Canary、Paper 新風險或 Live 放行。
 - `operational-preflight`：驗證已由基金經理人確認的Architecture Scope、完整且不多不少的離線情境矩陣、全部Evidence SHA-256及零權限擴張聲明。`offline_release_ready`只證明可提交離線變更；Paper Runtime另須同一Frozen Plan的`operational_ready: passed` QA Decision、正式控制面`verified_active`及至少三個不同完整週期的Schema 3 `operational_ready` Readiness，否則固定輸出`runtime_canary_pending`。它不驗證策略Edge、不擴張Paper、不啟用Live。
 - `operational-preflight-supersede`：只處理同一個`preflight_id`、`release_id`、Target與完全相同非雜湊內容，因來源檔在首次Result封存後才完成定稿而造成的Evidence SHA-256漂移。命令要求原Result目前僅因雜湊完整性失效、修正版Result目前完整有效，並建立唯一、不可變且同時綁定兩份Result SHA-256的Supersession；原Result、修正版與來源證據一律保留。任何情境、判定、權限、資金、Risk、Broker、Paper或Live內容差異都拒絕，Audit遇到缺少、竄改或多重更正鏈時仍失敗關閉。
 

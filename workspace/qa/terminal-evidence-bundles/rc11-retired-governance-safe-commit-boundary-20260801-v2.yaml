@@ -1,0 +1,57 @@
+post_boundary_terminal_evidence_bundle_schema_version: 1
+bundle_id: rc11-retired-governance-safe-commit-boundary-20260801-v2
+created_at: "2026-08-01T12:44:20.7019396+08:00"
+owner: Governance / Release Manager
+status: ready_for_precommit_verification
+related_github_issue: 7
+contract:
+  path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+base_boundary:
+  release_id: tmf-paper-rc-20260731-11
+  release_state: retired
+  cycle: '2026-08-01'
+  change_set:
+    path: workspace/qa/change-sets/rc11-retired-governance-safe-commit-boundary-20260801-1.0.0.yaml
+    sha256: 6227b2b29bb659561f3ae5db19c0a9a068a185d1822a2013c6feb4383c833122
+  artifact_inventory:
+    path: workspace/qa/artifact-lifecycle-inventory-20260801-1.5.0.yaml
+    sha256: d3844bd05cad1ed2a2af391051f1199cb9d1290ad40355e4e38970c6717880bf
+  scope_manifest:
+    path: workspace/release-preflight/audit-scopes/tmf-paper-rc-20260731-11-governance-terminal-evidence-v5-20260801.yaml
+    sha256: 14ea1218b7be1aec849bd573f7dd8d6bbc83a0c9c93bcab8c7852b5c6bb775c1
+  scoped_audit:
+    artifact:
+      path: reports/audit/release-scoped/tmf-paper-rc-20260731-11/2026-08-01/audit-1636cc3e576d.json
+      sha256: 5002b052097b1b4ef8a0df15c6ff85d58398200f46ace862e96885beff4dccb4
+    run_id: 20ba9592485e447c8a18a82b5f983abf
+    status: passed
+    global_audit_not_run: true
+terminal_outputs:
+  independent_operational_qa_handoff:
+    path: workspace/handoffs/2026-08-01-independent-operational-qa-post-boundary-terminal-evidence-governance-boundary-accepted-v2.md
+    sha256: 30222a3db5d2de0a0ea89dc4a4eb3023e8618bbf24eeb7ba4c843af988a8e1af
+  release_manager_decision:
+    path: workspace/decisions/2026-08-01-post-boundary-qa-terminal-evidence-contract-v2.md
+    sha256: 748252e1f92e5bf6f524fac1aeb634d5c1002f27577fa30ca3a55b9e606f62ce
+  final_decision_impact_scan:
+    path: workspace/decision-impact-scans/post-boundary-qa-terminal-evidence-contract-20260801-post-independent-qa-v2.yaml
+    sha256: e2fa3558798aeccdfcd60edb6cda60540152c52f2ca922e0f9e0ef3d1040b7c3
+commit_assembly:
+  base_candidate_source: change_set.declared_candidate_files
+  terminal_roles:
+    - independent_operational_qa_handoff
+    - release_manager_decision
+    - final_decision_impact_scan
+    - terminal_bundle_manifest
+  extra_paths_permitted: false
+  verifier_repository_writes: false
+safety:
+  authority_effect: none
+  automation_effect: none
+  risk_approval: false
+  broker_access: false
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none
+  raw_protected_content_accessed: false

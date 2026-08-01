@@ -1,0 +1,59 @@
+schema_version: 1
+scan_id: artifact-lifecycle-inventory-and-deprecation-governance-20260731-post-sync
+scan_type: decision_impact_post_sync
+recorded_at: "2026-07-31T20:24:57.3911567+08:00"
+updated_at: "2026-07-31T21:23:54.9392856+08:00"
+decision:
+  path: workspace/decisions/2026-07-31-artifact-lifecycle-inventory-and-deprecation-governance.md
+  sha256: 008e5f4accbf414b5a5dd0bf1ff1115efa7844bfe01f2b5249cfc34457cf2aa6
+scope:
+  artifact_inventory:
+    path: workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+    sha256: 699aafd361e9048086c0949cb4dc919dee7888054c02f817b3152a04afd52f63
+  classification_policy:
+    path: workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+    sha256: 746d91fdefde0648606d21ed8edd5b9ae4855611d45dd447da476a6a9d2475fa
+  change_set:
+    path: workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+    sha256: 569dff0755adf7d9ff54021affa780b6d5e8c0fc947bd8ca31dbc41a87cec257
+result:
+  status: blocked
+  classification_complete: true
+  unclassified_items: 0
+  snapshot_sha256: d8acfb6d88140a251be7b8d04eddcd6c67e875d4487999e2b87f1bb081db56b3
+  total_entries: 531
+  active_entries: 44
+  unresolved_items: 3
+verification:
+  yaml_and_source_parse: passed
+  utf8_no_bom: passed
+  trailing_whitespace: passed
+  scoped_secret_scan: passed
+  candidate_allowlist_matches_change_set: passed
+  ops_and_report_targeted_regression:
+    status: passed
+    tests_run: 107
+    duration_seconds: 47.257
+  audit:
+    status: passed
+    release_id: tmf-paper-rc-20260731-11
+    run_id: 4735e4966e7e4ed2a2eda112752e0932
+    raw_quarantine_read: false
+  independent_operational_qa: pending
+unresolved:
+  - id: independent_operational_qa
+    owner: Operational QA Agent
+    reason: 獨立 Operational QA 尚未接受本次分類、邊界與零原文存取證據。
+  - id: formal_automation_control_plane_identity
+    owner: Platform Operations / Release Manager
+    reason: 正式 Automation Handler 不可用；PAUSED Definition 目前僅是版本化候選，不能作為 Runtime 身分收據。
+  - id: version_control_sync
+    owner: Release Manager
+    reason: Audit 與獨立 QA 未通過前不得提交或推送本次候選變更。
+safety:
+  deletion_authorized: false
+  move_authorized: false
+  reset_authorized: false
+  quarantine_raw_accessed: false
+  automation_enabled: false
+  trading_capability_enabled: false

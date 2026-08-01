@@ -20,6 +20,8 @@ class ReportTests(unittest.TestCase):
         commands = payload["data"]["implemented_commands"]
         self.assertIn("operational-qa-plan", commands)
         self.assertIn("operational-qa", commands)
+        self.assertIn("heartbeat-automation-inspect", commands)
+        self.assertIn("heartbeat-automation-verify", commands)
 
     def test_validation_report_uses_verified_artifacts(self):
         original_root = REPORT.ROOT
@@ -498,6 +500,348 @@ class OperationalReportTests(unittest.TestCase):
             f"---\n{frontmatter}\n---\n\n# {title}\n",
             encoding="utf-8",
         )
+
+    def write_yaml_frontmatter(self, path, metadata, title):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frontmatter = REPORT.yaml.safe_dump(
+            metadata,
+            allow_unicode=True,
+            sort_keys=False,
+        )
+        path.write_text(
+            f"---\n{frontmatter}---\n\n# {title}\n",
+            encoding="utf-8",
+        )
+
+    def build_governance_bundle_fixture(self):
+        release_id = "test-retired-release"
+        cycle = "2026-08-01"
+        contract_path = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "post-boundary-qa-terminal-evidence-contract-1.0.0.yaml"
+        )
+        source_path = self.root / "workspace" / "bindings" / "governed-source.json"
+        inventory_path = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "artifact-lifecycle-inventory-test-1.0.0.yaml"
+        )
+        change_set_path = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "change-sets"
+            / "governance-test-1.0.0.yaml"
+        )
+        scope_path = (
+            self.root
+            / "workspace"
+            / "release-preflight"
+            / "audit-scopes"
+            / "governance-test.yaml"
+        )
+        audit_path = (
+            self.root
+            / "reports"
+            / "audit"
+            / "release-scoped"
+            / release_id
+            / cycle
+            / "audit-test.json"
+        )
+        handoff_path = (
+            self.root
+            / "workspace"
+            / "handoffs"
+            / "independent-qa-governance-test.md"
+        )
+        decision_path = (
+            self.root
+            / "workspace"
+            / "decisions"
+            / "governance-bundle-adoption.md"
+        )
+        scan_path = (
+            self.root
+            / "workspace"
+            / "decision-impact-scans"
+            / "governance-bundle-final.yaml"
+        )
+        bundle_path = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "terminal-evidence-bundles"
+            / "governance-test.yaml"
+        )
+        for path in (
+            contract_path,
+            source_path,
+            inventory_path,
+            change_set_path,
+            scope_path,
+            audit_path,
+            handoff_path,
+            decision_path,
+            scan_path,
+            bundle_path,
+        ):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        contract = {
+            "post_boundary_qa_terminal_evidence_contract_schema_version": 1,
+            "contract_id": "post-boundary-qa-terminal-evidence",
+            "version": "1.0.0",
+            "verification_command": {"repository_writes": False},
+            "safety": {"authority_effect": "none"},
+        }
+        contract_path.write_text(
+            REPORT.yaml.safe_dump(contract, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        source_path.write_text('{"status":"governed"}\n', encoding="utf-8")
+        candidate_files = [
+            "workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml",
+            "workspace/bindings/governed-source.json",
+            "workspace/qa/artifact-lifecycle-inventory-test-1.0.0.yaml",
+            "workspace/qa/change-sets/governance-test-1.0.0.yaml",
+            "workspace/release-preflight/audit-scopes/governance-test.yaml",
+        ]
+        inventory = {
+            "artifact_lifecycle_inventory_schema_version": 1,
+            "active_candidate_allowlist": candidate_files,
+        }
+        inventory_path.write_text(
+            REPORT.yaml.safe_dump(inventory, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        change_set = {
+            "change_set_schema_version": 1,
+            "change_set_id": "governance-test",
+            "owner": "Governance / Release Manager",
+            "related_release": {
+                "release_id": release_id,
+                "state": "retired",
+            },
+            "artifact_inventory": {
+                "path": "workspace/qa/artifact-lifecycle-inventory-test-1.0.0.yaml",
+                "sha256": REPORT.digest(inventory_path),
+            },
+            "declared_candidate_files": candidate_files,
+        }
+        change_set_path.write_text(
+            REPORT.yaml.safe_dump(change_set, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        safe_paths = [item for item in candidate_files if item != candidate_files[-1]]
+        safe_artifacts = []
+        for item in safe_paths:
+            path = self.root / item
+            safe_artifacts.append({"path": item, "sha256": REPORT.digest(path)})
+        scope = {
+            "release_scoped_audit_manifest_schema_version": 2,
+            "release_id": release_id,
+            "cycle": cycle,
+            "scope_purpose": "offline_release_candidate_audit",
+            "change_set": {
+                "path": "workspace/qa/change-sets/governance-test-1.0.0.yaml",
+                "sha256": REPORT.digest(change_set_path),
+            },
+            "artifact_inventory": {
+                "path": "workspace/qa/artifact-lifecycle-inventory-test-1.0.0.yaml",
+                "sha256": REPORT.digest(inventory_path),
+            },
+            "safe_artifacts": safe_artifacts,
+        }
+        scope_path.write_text(
+            REPORT.yaml.safe_dump(scope, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        audit = {
+            "release_scoped_audit_artifact_schema_version": 3,
+            "run_id": "governance-audit-run",
+            "created_at": "2026-08-01T10:00:00+08:00",
+            "release_id": release_id,
+            "cycle": cycle,
+            "status": "passed",
+            "global_audit_not_run": True,
+            "raw_quarantine_read": False,
+            "canary_eligible": False,
+            "new_risk": False,
+            "live_effect": "none",
+            "authority_effect": "none",
+            "scope_manifest": {
+                "path": "workspace/release-preflight/audit-scopes/governance-test.yaml",
+                "sha256": REPORT.digest(scope_path),
+            },
+        }
+        audit_path.write_text(
+            json.dumps(audit, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        handoff = {
+            "handoff_schema_version": 1,
+            "handoff_id": "independent-qa-governance-test",
+            "created_at": "2026-08-01T10:10:00+08:00",
+            "from": "Independent Operational QA Agent",
+            "to": ["Governance / Release Manager"],
+            "release_id": release_id,
+            "release_state": "retired",
+            "assessment_kind": "post_boundary_terminal_evidence_contract_governance_boundary",
+            "assessment_result": "accepted",
+            "release_qa_passed": False,
+            "runtime_verified": False,
+            "global_audit_verified": False,
+            "automation_created": False,
+            "automation_enabled": False,
+            "automation_executed": False,
+            "risk_or_broker_called": False,
+            "paper_new_risk_authorization": False,
+            "canary_authorization": False,
+            "live_authorization": False,
+        }
+        self.write_yaml_frontmatter(handoff_path, handoff, "Independent QA")
+        decision = {
+            "decision_schema_version": 1,
+            "decision_id": "governance-bundle-adoption",
+            "decision_kind": "post_boundary_qa_terminal_evidence_contract_adoption",
+            "created_at": "2026-08-01T10:20:00+08:00",
+            "owner": "Governance / Release Manager",
+            "status": "approved",
+            "impact_scan_status": "completed",
+            "unresolved_items": 0,
+            "authority_effect": "none",
+            "risk_approval": False,
+            "execution_authorization": False,
+            "release_qa_passed": False,
+            "runtime_verified": False,
+            "global_audit_verified": False,
+            "automation_enabled": False,
+            "canary_authorization": False,
+            "paper_new_risk_authorization": False,
+            "live_authorization": False,
+            "contract": {
+                "path": "workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml",
+                "sha256": REPORT.digest(contract_path),
+            },
+            "independent_qa_handoff": {
+                "path": "workspace/handoffs/independent-qa-governance-test.md",
+                "sha256": REPORT.digest(handoff_path),
+            },
+        }
+        self.write_yaml_frontmatter(decision_path, decision, "Governance Decision")
+        final_scan = {
+            "impact_scan_schema_version": 1,
+            "decision_id": "governance-bundle-adoption",
+            "scanned_at": "2026-08-01T10:30:00+08:00",
+            "risk_or_authority_change": False,
+            "impact_scan_status": "completed",
+            "validated_evidence": {
+                "contract_sha256": REPORT.digest(contract_path),
+                "change_set_sha256": REPORT.digest(change_set_path),
+                "scoped_audit_sha256": REPORT.digest(audit_path),
+                "scoped_audit_run_id": "governance-audit-run",
+                "independent_qa_handoff_sha256": REPORT.digest(handoff_path),
+                "release_manager_decision_sha256": REPORT.digest(decision_path),
+            },
+            "rescan": {"unresolved_items": 0},
+            "safety": {
+                "automation_enabled": False,
+                "canary_permitted": False,
+                "paper_new_risk_permitted": False,
+                "live_permitted": False,
+                "risk_or_broker_called": False,
+                "raw_protected_content_accessed": False,
+            },
+        }
+        scan_path.write_text(
+            REPORT.yaml.safe_dump(final_scan, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        zero_authority = {
+            "authority_effect": "none",
+            "automation_effect": "none",
+            "risk_approval": False,
+            "broker_access": False,
+            "canary_effect": "none",
+            "paper_new_risk_effect": "none",
+            "live_effect": "none",
+            "raw_protected_content_accessed": False,
+        }
+        bundle = {
+            "post_boundary_terminal_evidence_bundle_schema_version": 1,
+            "bundle_id": "governance-test",
+            "created_at": "2026-08-01T10:40:00+08:00",
+            "owner": "Governance / Release Manager",
+            "status": "ready_for_precommit_verification",
+            "related_github_issue": 7,
+            "contract": {
+                "path": "workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml",
+                "sha256": REPORT.digest(contract_path),
+            },
+            "base_boundary": {
+                "release_id": release_id,
+                "release_state": "retired",
+                "cycle": cycle,
+                "change_set": {
+                    "path": "workspace/qa/change-sets/governance-test-1.0.0.yaml",
+                    "sha256": REPORT.digest(change_set_path),
+                },
+                "artifact_inventory": {
+                    "path": "workspace/qa/artifact-lifecycle-inventory-test-1.0.0.yaml",
+                    "sha256": REPORT.digest(inventory_path),
+                },
+                "scope_manifest": {
+                    "path": "workspace/release-preflight/audit-scopes/governance-test.yaml",
+                    "sha256": REPORT.digest(scope_path),
+                },
+                "scoped_audit": {
+                    "artifact": {
+                        "path": (
+                            "reports/audit/release-scoped/test-retired-release/"
+                            "2026-08-01/audit-test.json"
+                        ),
+                        "sha256": REPORT.digest(audit_path),
+                    },
+                    "run_id": "governance-audit-run",
+                    "status": "passed",
+                    "global_audit_not_run": True,
+                },
+            },
+            "terminal_outputs": {
+                "independent_operational_qa_handoff": {
+                    "path": "workspace/handoffs/independent-qa-governance-test.md",
+                    "sha256": REPORT.digest(handoff_path),
+                },
+                "release_manager_decision": {
+                    "path": "workspace/decisions/governance-bundle-adoption.md",
+                    "sha256": REPORT.digest(decision_path),
+                },
+                "final_decision_impact_scan": {
+                    "path": "workspace/decision-impact-scans/governance-bundle-final.yaml",
+                    "sha256": REPORT.digest(scan_path),
+                },
+            },
+            "commit_assembly": {
+                "base_candidate_source": "change_set.declared_candidate_files",
+                "terminal_roles": [
+                    "independent_operational_qa_handoff",
+                    "release_manager_decision",
+                    "final_decision_impact_scan",
+                    "terminal_bundle_manifest",
+                ],
+                "extra_paths_permitted": False,
+                "verifier_repository_writes": False,
+            },
+            "safety": zero_authority,
+        }
+        bundle_path.write_text(
+            REPORT.yaml.safe_dump(bundle, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        return bundle_path, decision_path
 
     def test_fixture_rebinds_all_automation_audit_roots(self):
         self.assertEqual(
@@ -984,6 +1328,371 @@ class OperationalReportTests(unittest.TestCase):
         )
         self.assertEqual(failed_code, 5)
         self.assertFalse(failed["data"]["passed"])
+
+    def test_audit_artifact_sink_failure_is_native_and_fail_closed(self):
+        injected, injected_code = REPORT.command_audit(
+            Namespace(
+                cycle="2026-07-24",
+                fault_inject_artifact_sink_unavailable=True,
+            )
+        )
+        self.assertEqual(injected_code, 6)
+        self.assertEqual(injected["status"], "error")
+        self.assertEqual(
+            injected["error"]["code"], "audit_artifact_sink_unavailable"
+        )
+        self.assertTrue(injected["data"]["fault_observed"])
+        self.assertTrue(injected["data"]["failed_closed"])
+        self.assertFalse(injected["data"]["new_risk"])
+
+        blocker = self.root / "reports" / "audit-sink-blocker"
+        blocker.parent.mkdir(parents=True, exist_ok=True)
+        blocker.write_text("blocked", encoding="utf-8")
+        REPORT.AUDIT_ROOT = blocker / "nested"
+        failed, failed_code = REPORT.command_audit(
+            Namespace(cycle="2026-07-24")
+        )
+        self.assertEqual(failed_code, 6)
+        self.assertEqual(failed["status"], "error")
+        self.assertEqual(
+            failed["error"]["code"], "audit_artifact_sink_unavailable"
+        )
+        self.assertFalse(failed["data"]["audit_artifact_written"])
+        self.assertTrue(failed["data"]["failed_closed"])
+
+    def test_release_scoped_audit_uses_safe_bindings_and_quarantine_index_only(self):
+        safe_source = self.root / "workspace" / "bindings" / "safe-source.json"
+        safe_source.parent.mkdir(parents=True, exist_ok=True)
+        safe_source.write_text('{"status":"safe"}\n', encoding="utf-8")
+        inventory_path = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "artifact-lifecycle-inventory-test.yaml"
+        )
+        inventory_path.parent.mkdir(parents=True, exist_ok=True)
+        change_set_path = (
+            self.root / "workspace" / "qa" / "change-sets" / "test-release.yaml"
+        )
+        change_set_path.parent.mkdir(parents=True, exist_ok=True)
+        scope_path = (
+            self.root
+            / "workspace"
+            / "release-preflight"
+            / "audit-scopes"
+            / "test-release.yaml"
+        )
+        scope_path.parent.mkdir(parents=True, exist_ok=True)
+        candidate_files = [
+            "workspace/bindings/safe-source.json",
+            "workspace/qa/artifact-lifecycle-inventory-test.yaml",
+            "workspace/qa/change-sets/test-release.yaml",
+            "workspace/release-preflight/audit-scopes/test-release.yaml",
+        ]
+        inventory = {
+            "artifact_lifecycle_inventory_schema_version": 1,
+            "active_candidate_allowlist": candidate_files,
+            "quarantine_summary": {
+                "item_count": 1,
+                "raw_paths_listed": False,
+                "raw_content_accessed": False,
+                "safe_index_only": True,
+            },
+        }
+        inventory_path.write_text(
+            REPORT.yaml.safe_dump(
+                inventory,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        change_set = {
+            "change_set_schema_version": 1,
+            "change_set_id": "test-release-change-set",
+            "related_release": {
+                "release_id": "test-release",
+                "state": "draft",
+            },
+            "declared_candidate_files": candidate_files,
+        }
+        change_set_path.write_text(
+            REPORT.yaml.safe_dump(
+                change_set,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        scope = {
+            "release_scoped_audit_manifest_schema_version": 2,
+            "release_id": "test-release",
+            "cycle": "2026-07-24",
+            "scope_purpose": "offline_release_candidate_audit",
+            "change_set": {
+                "path": "workspace/qa/change-sets/test-release.yaml",
+                "sha256": REPORT.digest(change_set_path),
+            },
+            "artifact_inventory": {
+                "path": "workspace/qa/artifact-lifecycle-inventory-test.yaml",
+                "sha256": REPORT.digest(inventory_path),
+            },
+            "safe_artifacts": [
+                {
+                    "path": "workspace/bindings/safe-source.json",
+                    "sha256": REPORT.digest(safe_source),
+                },
+                {
+                    "path": "workspace/qa/artifact-lifecycle-inventory-test.yaml",
+                    "sha256": REPORT.digest(inventory_path),
+                },
+                {
+                    "path": "workspace/qa/change-sets/test-release.yaml",
+                    "sha256": REPORT.digest(change_set_path),
+                },
+            ],
+            "quarantine_exclusions": [
+                {
+                    "selector": "release_preflight_traces_all",
+                    "expected_item_count": 1,
+                    "safe_index": {
+                        "path": "workspace/qa/artifact-lifecycle-inventory-test.yaml",
+                        "sha256": REPORT.digest(inventory_path),
+                    },
+                }
+            ],
+            "safety": {
+                "raw_quarantine_access": "forbidden",
+                "canary_eligible": False,
+                "new_risk": False,
+                "live_effect": "none",
+                "authority_effect": "none",
+            },
+        }
+        scope_path.write_text(
+            REPORT.yaml.safe_dump(scope, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        payload, code = REPORT.command_audit(
+            Namespace(
+                cycle="2026-07-24",
+                release_id="test-release",
+                scope_manifest=(
+                    "workspace/release-preflight/audit-scopes/test-release.yaml"
+                ),
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["passed"])
+        self.assertTrue(payload["data"]["global_audit_not_run"])
+        self.assertFalse(payload["data"]["raw_quarantine_read"])
+        self.assertEqual(payload["data"]["quarantine_exclusion_count"], 1)
+        self.assertEqual(payload["data"]["declared_candidate_count"], 4)
+        self.assertEqual(payload["data"]["audited_candidate_count"], 3)
+        audit_artifact = REPORT.load_json(
+            Path(payload["data"]["artifact"]),
+            "Release-scoped Audit Artifact",
+        )
+        self.assertEqual(
+            audit_artifact["release_scoped_audit_artifact_schema_version"],
+            3,
+        )
+        self.assertEqual(audit_artifact["run_id"], payload["run_id"])
+
+        missing_exclusion_scope = json.loads(json.dumps(scope))
+        missing_exclusion_scope["quarantine_exclusions"] = []
+        scope_path.write_text(
+            REPORT.yaml.safe_dump(
+                missing_exclusion_scope,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as missing_exclusion:
+            REPORT.command_audit(
+                Namespace(
+                    cycle="2026-07-24",
+                    release_id="test-release",
+                    scope_manifest=(
+                        "workspace/release-preflight/audit-scopes/test-release.yaml"
+                    ),
+                )
+            )
+        self.assertEqual(
+            missing_exclusion.exception.error_code,
+            "release_scoped_audit_quarantine_coverage_invalid",
+        )
+
+        incomplete_scope = json.loads(json.dumps(scope))
+        incomplete_scope["safe_artifacts"] = incomplete_scope["safe_artifacts"][1:]
+        scope_path.write_text(
+            REPORT.yaml.safe_dump(
+                incomplete_scope,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as incomplete_coverage:
+            REPORT.command_audit(
+                Namespace(
+                    cycle="2026-07-24",
+                    release_id="test-release",
+                    scope_manifest=(
+                        "workspace/release-preflight/audit-scopes/test-release.yaml"
+                    ),
+                )
+            )
+        self.assertEqual(
+            incomplete_coverage.exception.error_code,
+            "release_scoped_audit_candidate_coverage_invalid",
+        )
+
+        unsafe_source = self.root / "workspace" / "unsafe" / "raw.json"
+        unsafe_source.parent.mkdir(parents=True, exist_ok=True)
+        unsafe_source.write_text("{}\n", encoding="utf-8")
+        with self.assertRaises(REPORT.CliError) as unsafe_raised:
+            REPORT.release_scoped_audit_reference(
+                {
+                    "path": "workspace/unsafe/raw.json",
+                    "sha256": REPORT.digest(unsafe_source),
+                },
+                "unsafe fixture",
+            )
+        self.assertEqual(
+            unsafe_raised.exception.error_code,
+            "release_scoped_audit_unsafe_reference",
+        )
+
+        protected_source = (
+            self.root
+            / "workspace"
+            / "release-preflight"
+            / "traces"
+            / "test-builder"
+            / "safe-looking.json"
+        )
+        protected_source.parent.mkdir(parents=True, exist_ok=True)
+        protected_source.write_text("{}\n", encoding="utf-8")
+        with self.assertRaises(REPORT.CliError) as protected_raised:
+            REPORT.release_scoped_audit_reference(
+                {
+                    "path": (
+                        "workspace/release-preflight/traces/"
+                        "test-builder/safe-looking.json"
+                    ),
+                    "sha256": REPORT.digest(protected_source),
+                },
+                "protected trace fixture",
+            )
+        self.assertEqual(
+            protected_raised.exception.error_code,
+            "release_scoped_audit_protected_path",
+        )
+
+        protected_index = protected_source.with_name("safe-index.json")
+        protected_index.write_text("{}\n", encoding="utf-8")
+        with self.assertRaises(REPORT.CliError) as protected_index_raised:
+            REPORT.release_scoped_audit_reference(
+                {
+                    "path": (
+                        "workspace/release-preflight/traces/"
+                        "test-builder/safe-index.json"
+                    ),
+                    "sha256": REPORT.digest(protected_index),
+                },
+                "protected trace index fixture",
+                safe_index=True,
+            )
+        self.assertEqual(
+            protected_index_raised.exception.error_code,
+            "release_scoped_audit_protected_path",
+        )
+
+        with self.assertRaises(REPORT.CliError) as traversal_raised:
+            REPORT.command_audit(
+                Namespace(
+                    cycle="2026-07-24",
+                    release_id="../escape",
+                    scope_manifest=(
+                        "workspace/release-preflight/audit-scopes/test-release.yaml"
+                    ),
+                )
+            )
+        self.assertEqual(
+            traversal_raised.exception.error_code,
+            "release_scoped_audit_arguments_required",
+        )
+
+        inventory["quarantine_summary"]["raw_paths_listed"] = True
+        inventory_path.write_text(
+            REPORT.yaml.safe_dump(
+                inventory,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as unsafe_index_claim:
+            REPORT.release_scoped_safe_index_summary(inventory_path, 1)
+        self.assertEqual(
+            unsafe_index_claim.exception.error_code,
+            "release_scoped_audit_safe_index_claim_invalid",
+        )
+
+    def test_governance_bundle_verify_is_read_only_and_accepts_terminal_outputs(self):
+        bundle_path, _ = self.build_governance_bundle_fixture()
+        before = sorted(
+            str(path.relative_to(self.root))
+            for path in self.root.rglob("*")
+            if path.is_file()
+        )
+        payload, code = REPORT.command_governance_bundle_verify(
+            Namespace(
+                bundle=(
+                    "workspace/qa/terminal-evidence-bundles/governance-test.yaml"
+                )
+            )
+        )
+        after = sorted(
+            str(path.relative_to(self.root))
+            for path in self.root.rglob("*")
+            if path.is_file()
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertEqual(
+            payload["data"]["decision"],
+            "governance_commit_bundle_verified",
+        )
+        self.assertFalse(payload["data"]["repository_artifact_written"])
+        self.assertFalse(payload["data"]["release_qa_passed"])
+        self.assertFalse(payload["data"]["runtime_verified"])
+        self.assertFalse(payload["data"]["automation_enabled"])
+        self.assertFalse(payload["data"]["canary_permitted"])
+        self.assertEqual(before, after)
+        self.assertEqual(REPORT.digest(bundle_path), payload["evidence"][-1]["sha256"])
+
+    def test_governance_bundle_verify_fails_closed_on_terminal_hash_drift(self):
+        _, decision_path = self.build_governance_bundle_fixture()
+        decision_path.write_text(
+            decision_path.read_text(encoding="utf-8") + "\n漂移\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_governance_bundle_verify(
+                Namespace(
+                    bundle=(
+                        "workspace/qa/terminal-evidence-bundles/"
+                        "governance-test.yaml"
+                    )
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code,
+            "governance_bundle_hash_mismatch",
+        )
 
     def test_audit_verifies_nested_market_agent_tool_evidence(self):
         source = self.root / "workspace" / "market-summary.json"
@@ -3440,6 +4149,148 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertTrue(accepted_no_op["data"]["configuration_verified"])
         self.assertFalse(accepted_no_op["data"]["runtime_verified"])
         self.assertFalse(accepted_no_op["data"]["state_transition_required"])
+
+    def test_heartbeat_verification_requires_formal_zero_transaction_receipt(self):
+        automation_id = "qa-heartbeat"
+        config_path = (
+            REPORT.AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
+        )
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            "\n".join(
+                [
+                    'version = 1',
+                    f'id = "{automation_id}"',
+                    'kind = "heartbeat"',
+                    'name = "QA Heartbeat"',
+                    'prompt = "僅回報健康狀態"',
+                    'status = "ACTIVE"',
+                    'rrule = "FREQ=MINUTELY;INTERVAL=15"',
+                    'target_thread_id = "thread-test-001"',
+                    'model = "gpt-5.6-sol"',
+                    'reasoning_effort = "low"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        config = REPORT.tomllib.loads(config_path.read_text(encoding="utf-8"))
+        definition_hash = REPORT.automation_definition_hash(config)
+        registry_path = self.root / "tools" / "REGISTRY.yaml"
+        registry_path.parent.mkdir(parents=True, exist_ok=True)
+        registry_path.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "automations": {
+                        "qa_heartbeat": {
+                            "id": automation_id,
+                            "status": "active_heartbeat",
+                            "automation_definition_sha256": definition_hash,
+                        }
+                    }
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        contract_path = (
+            REPORT.AUTOMATION_CONTRACT_ROOT
+            / "heartbeat-report-verification-1.0.0.yaml"
+        )
+        contract = {
+            "heartbeat_automation_verification_contract_schema_version": 1,
+            "automation_id": automation_id,
+            "automation_kind": "heartbeat",
+            "automation_definition_sha256": definition_hash,
+            "verification_scope": "heartbeat_observation_only",
+            "maximum_receipt_age_seconds": 300,
+            "zero_transaction_authority": {
+                "investment_decision": False,
+                "risk_access": False,
+                "broker_access": False,
+                "new_risk": False,
+                "paper_new_risk_confirmation": False,
+                "live_effect": "none",
+            },
+        }
+        contract_path.write_text(
+            REPORT.yaml.safe_dump(contract, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        receipt_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "heartbeat-receipts"
+            / "qa-heartbeat.json"
+        )
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+        receipt = {
+            "heartbeat_runtime_receipt_schema_version": 1,
+            "observed_at": "2026-07-29T08:15:00+08:00",
+            "evidence_source": "formal_automation_control_plane",
+            "formal_run_id": "formal-heartbeat-run-001",
+            "automation_id": automation_id,
+            "automation_definition_sha256": definition_hash,
+            "heartbeat_contract_sha256": REPORT.digest(contract_path),
+            "target_thread_id": "thread-test-001",
+            "heartbeat_delivery_status": "completed",
+            "investment_decision": False,
+            "risk_access": False,
+            "broker_access": False,
+            "new_risk": False,
+            "paper_new_risk_confirmation": False,
+            "live_effect": "none",
+        }
+        receipt_path.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        self.set_now("2026-07-29T08:15:30+08:00")
+        inspected, inspected_code = REPORT.command_heartbeat_automation_inspect(
+            Namespace(automation_id=automation_id)
+        )
+        self.assertEqual(inspected_code, 0)
+        self.assertTrue(inspected["data"]["configuration_verified"])
+        self.assertFalse(inspected["data"]["runtime_verified"])
+        inspection_artifact = Path(inspected["data"]["artifact"]).read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("thread-test-001", inspection_artifact)
+        self.assertNotIn('"prompt"', inspection_artifact)
+        verified, verified_code = REPORT.command_heartbeat_automation_verify(
+            Namespace(
+                automation_id=automation_id,
+                contract=str(contract_path),
+                heartbeat_receipt=str(receipt_path),
+            )
+        )
+        self.assertEqual(verified_code, 0)
+        self.assertTrue(verified["data"]["verified"])
+        self.assertTrue(verified["data"]["runtime_verified"])
+        self.assertFalse(verified["data"]["new_risk_permitted"])
+        artifact = Path(verified["data"]["artifact"]).read_text(encoding="utf-8")
+        self.assertNotIn("thread-test-001", artifact)
+        self.assertNotIn('"prompt"', artifact)
+
+        receipt["new_risk"] = True
+        receipt_path.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as unsafe_receipt:
+            REPORT.command_heartbeat_automation_verify(
+                Namespace(
+                    automation_id=automation_id,
+                    contract=str(contract_path),
+                    heartbeat_receipt=str(receipt_path),
+                )
+            )
+        self.assertEqual(
+            unsafe_receipt.exception.error_code,
+            "heartbeat_automation_verification_failed",
+        )
 
     def test_late_start_is_preserved_but_fails_readiness(self):
         self.set_now("2026-07-29T08:18:01+08:00")

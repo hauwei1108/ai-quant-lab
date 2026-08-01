@@ -1,0 +1,122 @@
+impact_scan_schema_version: 1
+decision_id: post-boundary-qa-terminal-evidence-contract-20260801-v2
+scanned_at: "2026-08-01T12:43:35.4758472+08:00"
+owner: Governance / Release Manager
+trigger: 獨立 Operational QA 已接受 post-boundary Terminal Evidence 治理邊界，Release Manager 採納零權限終端證明契約 v2
+decision_summary: >-
+  採納受測輸入與事後 QA／Release Manager 證明輸出分離的終端提交契約。
+  受測候選仍必須先完成 Change Set、Scoped Audit 與獨立 QA；只有三份事後外部證明
+  加 Terminal Bundle 可在精確 allowlist 下隨同提交。Report verifier 只讀、不寫 Repository，
+  因此終端證明不再無限遞迴成下一輪受測輸入。此決定不影響 Release、Runtime 或交易權限。
+risk_or_authority_change: false
+validated_evidence:
+  contract_sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+  classification_policy_sha256: e643e581af10af168b089e6fb3df27ff14e478554d4483d8442fd793d1265746
+  inventory_sha256: d3844bd05cad1ed2a2af391051f1199cb9d1290ad40355e4e38970c6717880bf
+  change_set_sha256: 6227b2b29bb659561f3ae5db19c0a9a068a185d1822a2013c6feb4383c833122
+  scope_sha256: 14ea1218b7be1aec849bd573f7dd8d6bbc83a0c9c93bcab8c7852b5c6bb775c1
+  scoped_audit_sha256: 5002b052097b1b4ef8a0df15c6ff85d58398200f46ace862e96885beff4dccb4
+  scoped_audit_run_id: 20ba9592485e447c8a18a82b5f983abf
+  scoped_audit_status: passed
+  global_audit_not_run: true
+  independent_qa_handoff_sha256: 30222a3db5d2de0a0ea89dc4a4eb3023e8618bbf24eeb7ba4c843af988a8e1af
+  independent_qa_result: accepted
+  release_manager_decision_sha256: 748252e1f92e5bf6f524fac1aeb634d5c1002f27577fa30ca3a55b9e606f62ce
+  offline_regression: 109/109 passed
+  snapshot_total: 618
+  snapshot_sha256: 186dc20092c737ce2b4fccee80034b1652d8590ba83747efe78430f19abab267
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: governance_only_no_runtime_coverage_claim
+    night: governance_only_no_runtime_coverage_claim
+    cross_midnight: governance_only_no_runtime_coverage_claim
+  omission_check: passed
+  runtime_coverage_claimed: false
+surfaces:
+  rules: checked_no_runtime_or_authority_relaxation
+  mandate_and_policies: checked_classification_policy_1_5_0_added
+  contexts_and_selectors: checked_unchanged_and_hash_verified
+  agents: checked_independent_qa_actor_separation_passed
+  skills: checked_no_change
+  workflows: checked_terminal_evidence_is_output_not_retested_input
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_report_1_26_0_and_registry_synced
+  templates_artifacts_and_reports: checked_terminal_bundle_schema_and_handoff_contract
+  automations_hashes_and_schedules: checked_no_definition_state_or_schedule_change_in_this_decision
+  tests_audit_notifications_and_live_gates: checked_109_tests_scoped_audit_and_independent_qa_passed
+updates_required: []
+no_update_rationale: >-
+  契約、Classification Policy、Report CLI、Registry、Inventory、Change Set、Scope、測試與
+  獨立 QA 已同步；Decision 與本掃描是契約允許的事後證明輸出。接下來的 Terminal Bundle
+  是 pre-commit 封裝而不是決策傳播項目，必須由只讀 verifier 通過才可提交。
+immutable_artifacts_to_supersede:
+  - path: workspace/qa/runtime-artifact-classification-policy-1.4.0.yaml
+    replacement: workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml
+    preserved: true
+  - path: workspace/qa/artifact-lifecycle-inventory-20260731-1.4.0.yaml
+    replacement: workspace/qa/artifact-lifecycle-inventory-20260801-1.5.0.yaml
+    preserved: true
+  - path: workspace/handoffs/2026-08-01-independent-operational-qa-post-boundary-terminal-evidence-governance-boundary-accepted.md
+    replacement: workspace/handoffs/2026-08-01-independent-operational-qa-post-boundary-terminal-evidence-governance-boundary-accepted-v2.md
+    preserved: true
+  - path: workspace/decisions/2026-08-01-post-boundary-qa-terminal-evidence-contract.md
+    replacement: workspace/decisions/2026-08-01-post-boundary-qa-terminal-evidence-contract-v2.md
+    preserved: true
+  - path: workspace/decision-impact-scans/post-boundary-qa-terminal-evidence-contract-20260801-post-independent-qa.yaml
+    replacement: workspace/decision-impact-scans/post-boundary-qa-terminal-evidence-contract-20260801-post-independent-qa-v2.yaml
+    preserved: true
+tool_gaps: []
+github_issue_lifecycle:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 7
+  issue_state: open
+  duplicate_issue_created: false
+  issue_closed: false
+  progress_comment: pending_external_sync
+  connector_status: unavailable_in_current_tool_inventory
+  browser_write: not_performed_action_time_confirmation_required
+  governance_decision_effect: none
+  release_effect: remains_blocking_until_full_issue_closure_conditions
+verification:
+  tests:
+    - Ops CLI 27/27 passed
+    - Report CLI 76/76 passed
+    - Operational Cycle offline E2E 6/6 passed
+  audit:
+    type: schema3_release_scoped
+    status: passed
+    global_audit_not_run: true
+  hashes_recalculated:
+    - contract
+    - policy
+    - inventory
+    - change_set
+    - scope
+    - scoped_audit
+    - independent_qa_handoff_v2
+    - release_manager_decision_v2
+rescan:
+  completed_at: "2026-08-01T12:43:35.4758472+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  risk_or_broker_called: false
+  raw_protected_content_accessed: false
+  release_qa_passed: false
+  runtime_verified: false
+  global_audit_verified: false

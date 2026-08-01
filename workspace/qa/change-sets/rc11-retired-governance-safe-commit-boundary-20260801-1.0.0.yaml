@@ -1,0 +1,130 @@
+change_set_schema_version: 1
+change_set_id: rc11-retired-governance-safe-commit-boundary-20260801
+version: 1.0.0
+created_at: 2026-08-01T12:18:31.9108202+08:00
+owner: Governance / Release Manager
+status: retired_release_governance_commit_boundary_pending_scoped_audit_and_independent_qa
+supersedes:
+  path: workspace/qa/change-sets/rc11-remediation-governance-consolidation-20260731-1.3.0.yaml
+  sha256: 5043c107bc508e144c3538c73d8270982ae33e2d2f417925090f77a22bf71cd1
+related_release:
+  release_id: tmf-paper-rc-20260731-11
+  state: retired
+  reuse_permitted: false
+  governance_audit_namespace_only: true
+classification_policy:
+  path: workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml
+  sha256: e643e581af10af168b089e6fb3df27ff14e478554d4483d8442fd793d1265746
+artifact_inventory:
+  path: workspace/qa/artifact-lifecycle-inventory-20260801-1.5.0.yaml
+  sha256: d3844bd05cad1ed2a2af391051f1199cb9d1290ad40355e4e38970c6717880bf
+inspection_contract:
+  path: workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml
+  sha256: 6a6b29cf2319c7f7b7b268cb3e993dbdc9f972b9c4a729a43c351fefb8c6b17e
+terminal_evidence_contract:
+  path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+declared_candidate_files:
+  - AGENTS.md
+  - tools/REGISTRY.yaml
+  - tools/ops/CLI.md
+  - tools/ops/bin/ops.py
+  - tools/ops/tests/test_ops_cli.py
+  - tools/report/CLI.md
+  - tools/report/bin/report.py
+  - tools/report/tests/test_report_cli.py
+  - workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+  - workspace/automation/definitions/rc11-operational-qa-runtime-definition-1.0.0.yaml
+  - workspace/decision-impact-scans/agent-self-execution-no-user-offloading-20260731-initial.yaml
+  - workspace/decision-impact-scans/agent-self-execution-no-user-offloading-20260731-post-sync.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-inventory-and-deprecation-governance-20260731-initial.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-inventory-and-deprecation-governance-20260731-post-sync.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-safe-change-set-consolidation-20260731-independent-qa-post-sync.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-safe-change-set-consolidation-20260731-initial.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-safe-change-set-consolidation-20260731-remediation-initial.yaml
+  - workspace/decision-impact-scans/artifact-lifecycle-safe-change-set-consolidation-20260731-safe-path-remediation.yaml
+  - workspace/decision-impact-scans/native-fault-injection-candidate-20260731-post-sync.yaml
+  - workspace/decision-impact-scans/rc10-release-scoped-audit-hardening-20260731-initial.yaml
+  - workspace/decision-impact-scans/rc10-release-scoped-audit-hardening-20260731-post-sync.yaml
+  - workspace/decision-impact-scans/rc10-candidate-remediation-contract-20260731-initial.yaml
+  - workspace/decision-impact-scans/rc10-candidate-remediation-contract-20260731-post-artifact-classification-policy.yaml
+  - workspace/decision-impact-scans/rc10-candidate-remediation-contract-20260731-post-release-draft.yaml
+  - workspace/decision-impact-scans/rc10-candidate-remediation-contract-20260731-post-tool-sync.yaml
+  - workspace/decision-impact-scans/rc10-candidate-remediation-contract-20260731-preflight-scenario-derivation-blocked.yaml
+  - workspace/decision-impact-scans/rc10-formal-automation-definition-and-independent-qa-authorization-20260731-definition-created-paused.yaml
+  - workspace/decision-impact-scans/rc10-formal-automation-definition-and-independent-qa-authorization-20260731-formal-control-plane-blocked.yaml
+  - workspace/decision-impact-scans/rc10-formal-automation-definition-and-independent-qa-authorization-20260731-independent-qa-post-definition.yaml
+  - workspace/decision-impact-scans/rc10-formal-automation-definition-and-independent-qa-authorization-20260731-initial.yaml
+  - workspace/decision-impact-scans/rc10-formal-automation-definition-and-independent-qa-authorization-20260731-schedule-skill-reclassification.yaml
+  - workspace/decision-impact-scans/rc11-release-candidate-and-paused-automation-definition-20260731-initial.yaml
+  - workspace/decision-impact-scans/rc11-release-candidate-and-paused-automation-definition-20260731-post-sync.yaml
+  - workspace/decision-impact-scans/registry-release-bound-contract-resolution-20260731-initial.yaml
+  - workspace/decision-impact-scans/registry-release-bound-contract-resolution-20260731-post-sync.yaml
+  - workspace/decisions/2026-07-31-agent-self-execution-no-user-offloading.md
+  - workspace/decisions/2026-07-31-artifact-lifecycle-inventory-and-deprecation-governance.md
+  - workspace/decisions/2026-07-31-rc10-candidate-remediation-contract.md
+  - workspace/decisions/2026-07-31-rc10-formal-automation-definition-and-independent-qa-authorization.md
+  - workspace/handoffs/2026-07-31-independent-operational-qa-rc11-governance-consolidation-boundary-accepted.md
+  - workspace/handoffs/2026-07-31-independent-operational-qa-rc11-governance-consolidation-failed-closed.md
+  - workspace/handoffs/2026-07-31-independent-operational-qa-rc11-preplan-failed-closed.md
+  - workspace/qa/artifact-lifecycle-inventory-20260731-1.3.0.yaml
+  - workspace/qa/artifact-lifecycle-inventory-20260731-1.4.0.yaml
+  - workspace/qa/change-sets/rc11-remediation-governance-consolidation-20260731-1.2.0.yaml
+  - workspace/qa/change-sets/rc11-remediation-governance-consolidation-20260731-1.3.0.yaml
+  - workspace/qa/issue-links/governance-20260731-report-heartbeat-verification.yaml
+  - workspace/qa/issue-links/governance-20260731-runtime-artifact-safe-commit-boundary.yaml
+  - workspace/qa/issue-links/index-20260731.yaml
+  - workspace/qa/issue-links/tmf-paper-rc-20260731-8-formal-automation-identity.yaml
+  - workspace/qa/issue-links/tmf-paper-rc-20260731-8-regression-receipts-audit.yaml
+  - workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml
+  - workspace/qa/runtime-artifact-classification-policy-1.4.0.yaml
+  - workspace/release-preflight/audit-scopes/tmf-paper-rc-20260731-11-governance-consolidation-v3-20260731.yaml
+  - workspace/release-preflight/audit-scopes/tmf-paper-rc-20260731-11-governance-consolidation-v4-20260731.yaml
+  - workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml
+  - workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-11.yaml
+  - workspace/handoffs/2026-07-31-independent-operational-qa-rc11-governance-consolidation-v4-boundary-accepted.md
+  - workspace/decision-impact-scans/artifact-lifecycle-safe-change-set-consolidation-20260731-v4-independent-qa-post-sync.yaml
+  - workspace/decision-impact-scans/post-boundary-qa-terminal-evidence-contract-20260801-initial.yaml
+  - workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  - workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml
+  - workspace/qa/artifact-lifecycle-inventory-20260801-1.5.0.yaml
+  - workspace/qa/change-sets/rc11-retired-governance-safe-commit-boundary-20260801-1.0.0.yaml
+  - workspace/release-preflight/audit-scopes/tmf-paper-rc-20260731-11-governance-terminal-evidence-v5-20260801.yaml
+excluded_classes:
+  - Retained
+  - Excluded
+  - Quarantined
+  - Superseded_without_replacement_in_this_change_set
+prohibited_commit_content:
+  - secrets_or_credentials
+  - env_files
+  - raw_capability_material
+  - generated_runtime_artifacts
+  - parallel_or_unproven_changes
+  - frozen_or_retired_release_mutations
+pre_commit_gates:
+  - Inventory Snapshot 與 Primary class 數量可由 Restricted Inspection Contract 重現。
+  - Release-scoped Audit schema 3 通過、run_id 原生綁定且未存取或輸出 protected path／content。
+  - Scoped secret scan 與完整離線回歸通過。
+  - Independent Operational QA 接受治理分類、Change Set、Scoped Audit 與 Terminal Evidence Contract 邊界。
+  - QA 後 Decision 與最終 Impact Scan unresolved_items 等於 0。
+  - governance-bundle-verify 對 Terminal Bundle 通過且 repository_artifact_written 為 false。
+  - staged paths 完全等於 Change Set 65 項加四類 Terminal Outputs，不得包含額外檔案。
+release_progression_gates_not_satisfied_by_this_change_set:
+  - 正式 Automation Handler、Project、cwd、Run／Thread 與 Runtime Identity Receipt。
+  - 全域 Audit、正式 Runtime Smoke、故障告警及日盤／夜盤／跨午夜 Release QA。
+  - 新 Release Freeze、Canary、Paper 新風險或 Live 放行。
+post_commit_gates:
+  - push_current_branch_without_force
+  - local_head_equals_tracking_branch
+  - git_ls_remote_equals_local_head
+safety:
+  raw_protected_content_access: forbidden
+  governance_only: true
+  release_qa_effect: none
+  runtime_effect: none
+  automation_effect: none
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none
+  authority_effect: none

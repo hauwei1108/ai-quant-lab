@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 import tomllib
 import uuid
 from collections import Counter
@@ -23,7 +24,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.23.0"
+TOOL_VERSION = "1.26.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -164,12 +165,20 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def output(command: str, *, status="ok", data=None, evidence=None, error=None):
+def output(
+    command: str,
+    *,
+    status="ok",
+    data=None,
+    evidence=None,
+    error=None,
+    run_id=None,
+):
     return {
         "schema_version": "1",
         "tool": TOOL_NAME,
         "command": command,
-        "run_id": uuid.uuid4().hex,
+        "run_id": run_id or uuid.uuid4().hex,
         "timestamp": now(),
         "status": status,
         "data": data or {},
@@ -679,6 +688,347 @@ def load_automation_config(
         registry_key,
         registry_entry,
     )
+
+
+def load_heartbeat_automation_config(
+    automation_id: str,
+) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
+    """Load a zero-transaction Heartbeat definition without treating it as Cron."""
+    if not isinstance(automation_id, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9-]{1,100}",
+        automation_id,
+    ):
+        raise CliError(2, "automation_id_invalid", "Automation ID 格式無效")
+    config_path = AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
+    if not config_path.is_file():
+        raise CliError(2, "automation_config_not_found", "Automation TOML 不存在")
+    try:
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliError(4, "heartbeat_automation_config_invalid", "Heartbeat Automation TOML 無法解析") from exc
+    if (
+        config.get("id") != automation_id
+        or not isinstance(config.get("kind"), str)
+        or not config["kind"].strip()
+        or config.get("status") not in {"ACTIVE", "PAUSED"}
+        or not isinstance(config.get("target_thread_id"), str)
+        or not config["target_thread_id"].strip()
+    ):
+        raise CliError(
+            4,
+            "heartbeat_automation_config_invalid",
+            "Heartbeat Automation 的 ID、kind、status 或 target_thread_id 無效",
+        )
+    registry_key, registry_entry = automation_registry_entry(automation_id)
+    return (
+        config_path,
+        config,
+        automation_definition_hash(config),
+        registry_key,
+        registry_entry,
+    )
+
+
+def heartbeat_zero_transaction_authority_valid(value: Any) -> bool:
+    return bool(
+        isinstance(value, dict)
+        and value.get("investment_decision") is False
+        and value.get("risk_access") is False
+        and value.get("broker_access") is False
+        and value.get("new_risk") is False
+        and value.get("paper_new_risk_confirmation") is False
+        and value.get("live_effect") == "none"
+    )
+
+
+def command_heartbeat_automation_inspect(
+    args: argparse.Namespace,
+) -> tuple[dict, int]:
+    """Create a sanitized, zero-transaction observation for a Heartbeat Automation."""
+    (
+        config_path,
+        config,
+        definition_hash,
+        registry_key,
+        registry_entry,
+    ) = load_heartbeat_automation_config(args.automation_id)
+    config_hash = digest(config_path)
+    registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
+    registry_definition_hash = (
+        registry_entry.get("automation_definition_sha256")
+        if registry_entry
+        else None
+    )
+    configured_status = (
+        "ACTIVE"
+        if registry_entry and str(registry_entry.get("status", "")).startswith("active")
+        else "PAUSED"
+        if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
+        else None
+    )
+    checks = [
+        {
+            "rule": "registry_entry_present",
+            "passed": registry_entry is not None,
+        },
+        {
+            "rule": "definition_matches_registry",
+            "passed": (
+                registry_definition_hash == definition_hash
+                if registry_definition_hash
+                else registry_hash == config_hash
+            ),
+        },
+        {
+            "rule": "configured_status_matches_registry",
+            "passed": configured_status == config.get("status"),
+        },
+        {
+            "rule": "target_thread_present_but_not_disclosed",
+            "passed": isinstance(config.get("target_thread_id"), str)
+            and bool(config["target_thread_id"].strip()),
+        },
+    ]
+    configuration_verified = all(item["passed"] for item in checks)
+    observed_at = current_report_time()
+    artifact = {
+        "heartbeat_automation_configuration_observation_schema_version": 1,
+        "observation_id": "heartbeat-automation-configuration-"
+        + hashlib.sha256(
+            f"{args.automation_id}|{config_hash}|{observed_at.isoformat()}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:20],
+        "observed_at": observed_at.isoformat(),
+        "automation_id": args.automation_id,
+        "registry_key": registry_key,
+        "configuration": {
+            "kind": config.get("kind"),
+            "status": config.get("status"),
+            "sha256": config_hash,
+            "definition_sha256": definition_hash,
+            "prompt_sha256": hashlib.sha256(
+                str(config.get("prompt", "")).encode("utf-8")
+            ).hexdigest(),
+            "target_thread_id_disclosed": False,
+        },
+        "checks": checks,
+        "configuration_verified": configuration_verified,
+        "runtime_verified": False,
+        "verification_scope": "heartbeat_observation_only",
+        "investment_decision": False,
+        "risk_access": False,
+        "broker_access": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+    target = (
+        AUTOMATION_CONTROL_PLANE_ROOT
+        / "heartbeat"
+        / observed_at.date().isoformat()
+        / f"{artifact['observation_id']}.json"
+    )
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    return output(
+        "heartbeat-automation-inspect",
+        status="ok" if configuration_verified else "rejected",
+        data={
+            "automation_id": args.automation_id,
+            "configuration_verified": configuration_verified,
+            "runtime_verified": False,
+            "verification_scope": "heartbeat_observation_only",
+            "new_risk_permitted": False,
+            "live_effect": "none",
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+    ), 0 if configuration_verified else 5
+
+
+def command_heartbeat_automation_verify(
+    args: argparse.Namespace,
+) -> tuple[dict, int]:
+    """Verify a formal Heartbeat receipt under an explicit zero-transaction contract."""
+    (
+        config_path,
+        config,
+        definition_hash,
+        registry_key,
+        registry_entry,
+    ) = load_heartbeat_automation_config(args.automation_id)
+    contract_path = repository_path(
+        args.contract,
+        "Heartbeat Automation Verification Contract",
+    )
+    contract = load_yaml(contract_path, "Heartbeat Automation Verification Contract")
+    contract_hash = digest(contract_path)
+    if (
+        contract.get("heartbeat_automation_verification_contract_schema_version")
+        != 1
+        or contract.get("automation_id") != args.automation_id
+        or contract.get("automation_kind") != config.get("kind")
+        or contract.get("automation_definition_sha256") != definition_hash
+        or contract.get("verification_scope") != "heartbeat_observation_only"
+        or not heartbeat_zero_transaction_authority_valid(
+            contract.get("zero_transaction_authority")
+        )
+        or not isinstance(contract.get("maximum_receipt_age_seconds"), int)
+        or not 0 < contract["maximum_receipt_age_seconds"] <= 86400
+    ):
+        raise CliError(
+            4,
+            "heartbeat_automation_contract_invalid",
+            "Heartbeat 驗證契約的版本、身分、Definition 或零交易權限無效",
+        )
+    receipt_path = repository_path(
+        args.heartbeat_receipt,
+        "Heartbeat Formal Runtime Receipt",
+    )
+    receipt = load_json(receipt_path, "Heartbeat Formal Runtime Receipt")
+    observed_at = parse_aware_timestamp(
+        str(receipt.get("observed_at", "")),
+        "Heartbeat Receipt observed_at",
+    )
+    age_seconds = (current_report_time() - observed_at).total_seconds()
+    configured_status = (
+        "ACTIVE"
+        if registry_entry and str(registry_entry.get("status", "")).startswith("active")
+        else "PAUSED"
+        if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
+        else None
+    )
+    registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
+    registry_definition_hash = (
+        registry_entry.get("automation_definition_sha256")
+        if registry_entry
+        else None
+    )
+    checks = [
+        {
+            "rule": "heartbeat_kind_and_target_configured",
+            "passed": isinstance(config.get("kind"), str)
+            and isinstance(config.get("target_thread_id"), str),
+        },
+        {
+            "rule": "registry_definition_matches",
+            "passed": (
+                registry_definition_hash == definition_hash
+                if registry_definition_hash
+                else registry_hash == digest(config_path)
+            ),
+        },
+        {
+            "rule": "configured_status_matches_registry",
+            "passed": configured_status == config.get("status"),
+        },
+        {
+            "rule": "formal_heartbeat_runtime_identity",
+            "passed": receipt.get("heartbeat_runtime_receipt_schema_version") == 1
+            and receipt.get("evidence_source") == "formal_automation_control_plane"
+            and isinstance(receipt.get("formal_run_id"), str)
+            and bool(receipt.get("formal_run_id")),
+        },
+        {
+            "rule": "heartbeat_receipt_binding",
+            "passed": receipt.get("automation_id") == args.automation_id
+            and receipt.get("automation_definition_sha256") == definition_hash
+            and receipt.get("heartbeat_contract_sha256") == contract_hash
+            and receipt.get("target_thread_id") == config.get("target_thread_id"),
+        },
+        {
+            "rule": "heartbeat_delivery_completed",
+            "passed": receipt.get("heartbeat_delivery_status") == "completed",
+        },
+        {
+            "rule": "heartbeat_receipt_fresh",
+            "passed": 0 <= age_seconds <= contract["maximum_receipt_age_seconds"],
+        },
+        {
+            "rule": "zero_transaction_authority_contract",
+            "passed": heartbeat_zero_transaction_authority_valid(
+                contract.get("zero_transaction_authority")
+            ),
+        },
+        {
+            "rule": "zero_transaction_authority_receipt",
+            "passed": heartbeat_zero_transaction_authority_valid(receipt),
+        },
+    ]
+    verified = all(item["passed"] for item in checks)
+    if not verified:
+        raise CliError(
+            4,
+            "heartbeat_automation_verification_failed",
+            "Heartbeat Automation 的正式身分、收據或零交易權限無法驗證",
+        )
+    identity = hashlib.sha256(
+        f"{args.automation_id}|{definition_hash}|{contract_hash}|{digest(receipt_path)}".encode(
+            "utf-8"
+        )
+    ).hexdigest()[:20]
+    target = (
+        AUTOMATION_CONTROL_PLANE_ROOT
+        / "heartbeat"
+        / current_report_time().date().isoformat()
+        / f"heartbeat-automation-verification-{identity}.json"
+    )
+    artifact = {
+        "heartbeat_automation_verification_artifact_schema_version": 1,
+        "verification_id": f"heartbeat-automation-verification-{identity}",
+        "created_at": current_report_time().isoformat(),
+        "automation_id": args.automation_id,
+        "registry_key": registry_key,
+        "configuration": {
+            "kind": config.get("kind"),
+            "status": config.get("status"),
+            "sha256": digest(config_path),
+            "definition_sha256": definition_hash,
+            "prompt_sha256": hashlib.sha256(
+                str(config.get("prompt", "")).encode("utf-8")
+            ).hexdigest(),
+            "target_thread_id_disclosed": False,
+        },
+        "contract": {
+            "path": relative_repository_path(contract_path),
+            "sha256": contract_hash,
+        },
+        "heartbeat_receipt": {
+            "path": relative_repository_path(receipt_path),
+            "sha256": digest(receipt_path),
+            "formal_runtime_identity_verified": True,
+        },
+        "checks": checks,
+        "runtime_verified": True,
+        "verification_scope": "heartbeat_observation_only",
+        "zero_transaction_authority": contract["zero_transaction_authority"],
+        "paper_transition_verified": False,
+        "canary_eligible": False,
+        "new_risk_permitted": False,
+        "live_effect": "none",
+        "capital_effect": "none",
+    }
+    immutable_write(
+        target,
+        json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+    return output(
+        "heartbeat-automation-verify",
+        data={
+            "automation_id": args.automation_id,
+            "verified": True,
+            "runtime_verified": True,
+            "verification_scope": "heartbeat_observation_only",
+            "paper_transition_verified": False,
+            "canary_eligible": False,
+            "new_risk_permitted": False,
+            "live_effect": "none",
+            "artifact": str(target),
+            "sha256": digest(target),
+        },
+    ), 0
 
 
 def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, int]:
@@ -5723,8 +6073,1079 @@ def audit_automation_canaries(
             )
 
 
+RELEASE_SCOPED_AUDIT_FORBIDDEN_PREFIXES = (
+    "workspace/release-preflight/traces/",
+    "workspace/runtime/",
+    "workspace/automation/control-plane/",
+    "reports/audit/",
+)
+RELEASE_SCOPED_AUDIT_SAFE_INDEX_PREFIXES = (
+    "workspace/qa/artifact-lifecycle-inventory-",
+    "workspace/qa/issue-links/",
+    "workspace/release-preflight/inventories/",
+)
+
+
+def release_scoped_audit_path(
+    value: Any,
+    label: str,
+    *,
+    safe_index: bool = False,
+) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 路徑無效")
+    normalized_value = value.replace("\\", "/")
+    candidate_value = Path(value)
+    path_parts = normalized_value.split("/")
+    if (
+        candidate_value.is_absolute()
+        or any(part in {"", ".", ".."} for part in path_parts)
+        or normalized_value != normalized_value.strip()
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_path_invalid",
+            f"{label} 必須是無跳脫片段的 Repository 相對路徑",
+        )
+    unresolved = ROOT
+    for part in candidate_value.parts:
+        unresolved = unresolved / part
+        if unresolved.is_symlink():
+            raise CliError(
+                4,
+                "release_scoped_audit_symlink_forbidden",
+                f"{label} 不得經過 symlink",
+            )
+    path = repository_path(value, label)
+    relative_path = relative_repository_path(path)
+    lowered = relative_path.lower()
+    lowered_parts = [part.lower() for part in Path(relative_path).parts]
+    unsafe_markers = (
+        "quarantine",
+        "unsafe",
+        "raw-token",
+        "raw_token",
+        "non-qualifying",
+        "non_qualifying",
+    )
+    if any(lowered.startswith(prefix) for prefix in RELEASE_SCOPED_AUDIT_FORBIDDEN_PREFIXES):
+        raise CliError(
+            4,
+            "release_scoped_audit_protected_path",
+            f"{label} 不得指向 Trace、Runtime、Control Plane 或 Audit 產物區",
+        )
+    if any(marker in part for marker in unsafe_markers for part in lowered_parts):
+        raise CliError(
+            4,
+            "release_scoped_audit_unsafe_reference",
+            f"{label} 不得指向 quarantine、unsafe 或 raw Evidence",
+        )
+    if Path(relative_path).name.lower().startswith(".env"):
+        raise CliError(
+            4,
+            "release_scoped_audit_env_reference_forbidden",
+            f"{label} 不得指向 .env",
+        )
+    if safe_index:
+        filename = Path(relative_path).name.lower()
+        if "index" not in filename and "inventory" not in filename:
+            raise CliError(
+                4,
+                "release_scoped_audit_safe_index_required",
+                f"{label} 必須是安全索引，不得是隔離原文",
+            )
+        if not any(
+            lowered.startswith(prefix)
+            for prefix in RELEASE_SCOPED_AUDIT_SAFE_INDEX_PREFIXES
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_safe_index_location_invalid",
+                f"{label} 不在允許的安全索引區",
+            )
+    return path
+
+
+def release_scoped_audit_reference(
+    value: Any,
+    label: str,
+    *,
+    safe_index: bool = False,
+) -> tuple[Path, str]:
+    if not isinstance(value, dict):
+        raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 格式無效")
+    path_value = value.get("path")
+    expected_hash = value.get("sha256")
+    if (
+        not isinstance(path_value, str)
+        or not path_value.strip()
+        or not isinstance(expected_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+    ):
+        raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 欄位無效")
+    path = release_scoped_audit_path(path_value, label, safe_index=safe_index)
+    return path, expected_hash
+
+
+def release_scoped_safe_index_summary(
+    path: Path,
+    expected_item_count: int,
+) -> dict[str, Any]:
+    if path.suffix.lower() in {".yaml", ".yml"}:
+        document = load_yaml(path, "Release-scoped quarantine 安全索引")
+    elif path.suffix.lower() == ".json":
+        document = load_json(path, "Release-scoped quarantine 安全索引")
+    else:
+        raise CliError(
+            4,
+            "release_scoped_audit_safe_index_format_invalid",
+            "quarantine 安全索引必須是 YAML 或 JSON",
+        )
+    summary = document.get("quarantine_summary")
+    if (
+        not isinstance(summary, dict)
+        or summary.get("raw_paths_listed") is not False
+        or summary.get("raw_content_accessed") is not False
+        or summary.get("safe_index_only") is not True
+        or summary.get("item_count") != expected_item_count
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_safe_index_claim_invalid",
+            "quarantine 安全索引缺少零原文存取聲明或項目計數不符",
+        )
+    return summary
+
+
+GOVERNANCE_BUNDLE_FORBIDDEN_PREFIXES = (
+    "workspace/release-preflight/traces/",
+    "workspace/runtime/",
+    "workspace/automation/control-plane/",
+)
+GOVERNANCE_BUNDLE_UNSAFE_MARKERS = (
+    "quarantine",
+    "unsafe",
+    "raw-token",
+    "raw_token",
+    "non-qualifying",
+    "non_qualifying",
+)
+
+
+def require_exact_mapping_keys(
+    value: Any,
+    expected: set[str],
+    label: str,
+) -> dict[str, Any]:
+    if not isinstance(value, dict) or set(value) != expected:
+        raise CliError(
+            4,
+            "governance_bundle_schema_invalid",
+            f"{label} 欄位集合無效",
+        )
+    return value
+
+
+def governance_bundle_path(
+    value: Any,
+    label: str,
+    *,
+    allowed_prefixes: tuple[str, ...],
+) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise CliError(4, "governance_bundle_reference_invalid", f"{label} 路徑無效")
+    normalized_value = value.replace("\\", "/")
+    candidate_value = Path(value)
+    parts = normalized_value.split("/")
+    if (
+        candidate_value.is_absolute()
+        or any(part in {"", ".", ".."} for part in parts)
+        or normalized_value != normalized_value.strip()
+    ):
+        raise CliError(
+            4,
+            "governance_bundle_path_invalid",
+            f"{label} 必須是無跳脫片段的 Repository 相對路徑",
+        )
+    unresolved = ROOT
+    for part in candidate_value.parts:
+        unresolved = unresolved / part
+        if unresolved.is_symlink():
+            raise CliError(
+                4,
+                "governance_bundle_symlink_forbidden",
+                f"{label} 不得經過 symlink",
+            )
+    path = repository_path(value, label)
+    relative_path = relative_repository_path(path)
+    lowered = relative_path.lower()
+    lowered_parts = [part.lower() for part in Path(relative_path).parts]
+    if any(lowered.startswith(prefix) for prefix in GOVERNANCE_BUNDLE_FORBIDDEN_PREFIXES):
+        raise CliError(
+            4,
+            "governance_bundle_protected_path",
+            f"{label} 不得指向 Trace、Runtime 或 Control Plane 區域",
+        )
+    if any(
+        marker in part
+        for marker in GOVERNANCE_BUNDLE_UNSAFE_MARKERS
+        for part in lowered_parts
+    ):
+        raise CliError(
+            4,
+            "governance_bundle_unsafe_reference",
+            f"{label} 不得指向隔離、unsafe 或 raw Evidence",
+        )
+    if Path(relative_path).name.lower().startswith(".env"):
+        raise CliError(
+            4,
+            "governance_bundle_env_reference_forbidden",
+            f"{label} 不得指向 .env",
+        )
+    if not any(lowered.startswith(prefix) for prefix in allowed_prefixes):
+        raise CliError(
+            4,
+            "governance_bundle_location_invalid",
+            f"{label} 不在允許的治理證據區",
+        )
+    return path
+
+
+def governance_bundle_reference(
+    value: Any,
+    label: str,
+    *,
+    allowed_prefixes: tuple[str, ...],
+) -> tuple[Path, str]:
+    reference = require_exact_mapping_keys(value, {"path", "sha256"}, label)
+    expected_hash = reference.get("sha256")
+    if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+        raise CliError(
+            4,
+            "governance_bundle_reference_invalid",
+            f"{label} SHA-256 無效",
+        )
+    path = governance_bundle_path(
+        reference.get("path"),
+        label,
+        allowed_prefixes=allowed_prefixes,
+    )
+    if digest(path) != expected_hash:
+        raise CliError(
+            4,
+            "governance_bundle_hash_mismatch",
+            f"{label} SHA-256 不符",
+        )
+    return path, expected_hash
+
+
+def governance_bundle_zero_authority(
+    value: Any,
+    label: str,
+) -> dict[str, Any]:
+    safety = require_exact_mapping_keys(
+        value,
+        {
+            "authority_effect",
+            "automation_effect",
+            "risk_approval",
+            "broker_access",
+            "canary_effect",
+            "paper_new_risk_effect",
+            "live_effect",
+            "raw_protected_content_accessed",
+        },
+        label,
+    )
+    if safety != {
+        "authority_effect": "none",
+        "automation_effect": "none",
+        "risk_approval": False,
+        "broker_access": False,
+        "canary_effect": "none",
+        "paper_new_risk_effect": "none",
+        "live_effect": "none",
+        "raw_protected_content_accessed": False,
+    }:
+        raise CliError(
+            4,
+            "governance_bundle_authority_invalid",
+            f"{label} 必須是零 Automation、Risk、Broker、Canary、Paper 新風險與 Live 權限",
+        )
+    return safety
+
+
+def command_governance_bundle_verify(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], int]:
+    bundle_path = governance_bundle_path(
+        getattr(args, "bundle", None),
+        "Post-boundary Terminal Bundle",
+        allowed_prefixes=("workspace/qa/terminal-evidence-bundles/",),
+    )
+    bundle = load_yaml(bundle_path, "Post-boundary Terminal Bundle")
+    require_exact_mapping_keys(
+        bundle,
+        {
+            "post_boundary_terminal_evidence_bundle_schema_version",
+            "bundle_id",
+            "created_at",
+            "owner",
+            "status",
+            "related_github_issue",
+            "contract",
+            "base_boundary",
+            "terminal_outputs",
+            "commit_assembly",
+            "safety",
+        },
+        "Terminal Bundle",
+    )
+    if (
+        bundle.get("post_boundary_terminal_evidence_bundle_schema_version") != 1
+        or not isinstance(bundle.get("bundle_id"), str)
+        or not bundle["bundle_id"].strip()
+        or bundle.get("owner") != "Governance / Release Manager"
+        or bundle.get("status") != "ready_for_precommit_verification"
+        or bundle.get("related_github_issue") != 7
+    ):
+        raise CliError(4, "governance_bundle_schema_invalid", "Terminal Bundle 身分或狀態無效")
+    bundle_created_at = parse_aware_timestamp(bundle.get("created_at"), "Terminal Bundle建立時間")
+    governance_bundle_zero_authority(bundle.get("safety"), "Terminal Bundle safety")
+
+    contract_path, contract_hash = governance_bundle_reference(
+        bundle.get("contract"),
+        "Post-boundary Terminal Evidence Contract",
+        allowed_prefixes=("workspace/qa/post-boundary-qa-terminal-evidence-contract-",),
+    )
+    contract = load_yaml(contract_path, "Post-boundary Terminal Evidence Contract")
+    if (
+        contract.get("post_boundary_qa_terminal_evidence_contract_schema_version") != 1
+        or contract.get("contract_id") != "post-boundary-qa-terminal-evidence"
+        or str(contract.get("version")) != "1.0.0"
+        or (contract.get("verification_command") or {}).get("repository_writes") is not False
+        or (contract.get("safety") or {}).get("authority_effect") != "none"
+    ):
+        raise CliError(4, "governance_bundle_contract_invalid", "Terminal Evidence Contract 無效")
+
+    base = require_exact_mapping_keys(
+        bundle.get("base_boundary"),
+        {
+            "release_id",
+            "release_state",
+            "cycle",
+            "change_set",
+            "artifact_inventory",
+            "scope_manifest",
+            "scoped_audit",
+        },
+        "Base Boundary",
+    )
+    release_id = base.get("release_id")
+    if (
+        not isinstance(release_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release_id)
+        or ".." in release_id
+        or base.get("release_state") not in {"frozen", "retired"}
+    ):
+        raise CliError(4, "governance_bundle_base_invalid", "Base Boundary Release 身分無效")
+    cycle = parse_cycle(str(base.get("cycle", "")))
+    change_set_path, change_set_hash = governance_bundle_reference(
+        base.get("change_set"),
+        "Base Change Set",
+        allowed_prefixes=("workspace/qa/change-sets/",),
+    )
+    inventory_path, inventory_hash = governance_bundle_reference(
+        base.get("artifact_inventory"),
+        "Base Artifact Inventory",
+        allowed_prefixes=("workspace/qa/artifact-lifecycle-inventory-",),
+    )
+    scope_path, scope_hash = governance_bundle_reference(
+        base.get("scope_manifest"),
+        "Base Scoped Audit Manifest",
+        allowed_prefixes=("workspace/release-preflight/audit-scopes/",),
+    )
+    scoped_audit = require_exact_mapping_keys(
+        base.get("scoped_audit"),
+        {"artifact", "run_id", "status", "global_audit_not_run"},
+        "Base Scoped Audit",
+    )
+    audit_path, audit_hash = governance_bundle_reference(
+        scoped_audit.get("artifact"),
+        "Base Scoped Audit Artifact",
+        allowed_prefixes=("reports/audit/release-scoped/",),
+    )
+    if (
+        not isinstance(scoped_audit.get("run_id"), str)
+        or not scoped_audit["run_id"].strip()
+        or scoped_audit.get("status") != "passed"
+        or scoped_audit.get("global_audit_not_run") is not True
+    ):
+        raise CliError(4, "governance_bundle_audit_invalid", "Base Scoped Audit 宣告無效")
+
+    change_set = load_yaml(change_set_path, "Base Change Set")
+    inventory = load_yaml(inventory_path, "Base Artifact Inventory")
+    scope = load_yaml(scope_path, "Base Scoped Audit Manifest")
+    audit = load_json(audit_path, "Base Scoped Audit Artifact")
+    candidate_files = change_set.get("declared_candidate_files")
+    active_allowlist = inventory.get("active_candidate_allowlist")
+    if (
+        change_set.get("change_set_schema_version") != 1
+        or not isinstance(candidate_files, list)
+        or not candidate_files
+        or not all(isinstance(item, str) and item.strip() for item in candidate_files)
+        or len(candidate_files) != len(set(candidate_files))
+        or active_allowlist != candidate_files
+        or (change_set.get("related_release") or {}).get("release_id") != release_id
+        or (change_set.get("related_release") or {}).get("state") != base.get("release_state")
+        or (change_set.get("artifact_inventory") or {}).get("path")
+        != relative_repository_path(inventory_path)
+        or (change_set.get("artifact_inventory") or {}).get("sha256") != inventory_hash
+        or relative_repository_path(contract_path) not in candidate_files
+    ):
+        raise CliError(4, "governance_bundle_change_set_invalid", "Base Change Set 或 Inventory 綁定無效")
+
+    if (
+        scope.get("release_scoped_audit_manifest_schema_version") != 2
+        or scope.get("release_id") != release_id
+        or str(scope.get("cycle")) != cycle
+        or (scope.get("change_set") or {}).get("path")
+        != relative_repository_path(change_set_path)
+        or (scope.get("change_set") or {}).get("sha256") != change_set_hash
+        or (scope.get("artifact_inventory") or {}).get("path")
+        != relative_repository_path(inventory_path)
+        or (scope.get("artifact_inventory") or {}).get("sha256") != inventory_hash
+    ):
+        raise CliError(4, "governance_bundle_scope_invalid", "Base Scope 綁定無效")
+    safe_artifacts = scope.get("safe_artifacts")
+    if not isinstance(safe_artifacts, list):
+        raise CliError(4, "governance_bundle_scope_invalid", "Base Scope 缺少 safe_artifacts")
+    safe_paths: list[str] = []
+    for item in safe_artifacts:
+        artifact_path, artifact_hash = release_scoped_audit_reference(
+            item,
+            "Base Scope Safe Artifact",
+        )
+        if digest(artifact_path) != artifact_hash:
+            raise CliError(4, "governance_bundle_hash_mismatch", "Base Scope Artifact SHA-256 不符")
+        safe_paths.append(relative_repository_path(artifact_path))
+    expected_safe_paths = [
+        item for item in candidate_files if item != relative_repository_path(scope_path)
+    ]
+    if (
+        len(safe_paths) != len(set(safe_paths))
+        or set(safe_paths) != set(expected_safe_paths)
+    ):
+        raise CliError(4, "governance_bundle_scope_invalid", "Base Scope coverage 與 Change Set 不一致")
+
+    audit_created_at = parse_aware_timestamp(audit.get("created_at"), "Base Scoped Audit建立時間")
+    if (
+        audit.get("release_scoped_audit_artifact_schema_version") != 3
+        or audit.get("release_id") != release_id
+        or str(audit.get("cycle")) != cycle
+        or audit.get("status") != "passed"
+        or audit.get("run_id") != scoped_audit.get("run_id")
+        or audit.get("global_audit_not_run") is not True
+        or audit.get("raw_quarantine_read") is not False
+        or audit.get("canary_eligible") is not False
+        or audit.get("new_risk") is not False
+        or audit.get("live_effect") != "none"
+        or audit.get("authority_effect") != "none"
+        or (audit.get("scope_manifest") or {}).get("path")
+        != relative_repository_path(scope_path)
+        or (audit.get("scope_manifest") or {}).get("sha256") != scope_hash
+        or scoped_audit.get("run_id") != audit.get("run_id")
+    ):
+        raise CliError(4, "governance_bundle_audit_invalid", "Base Scoped Audit Artifact 無效")
+
+    terminal = require_exact_mapping_keys(
+        bundle.get("terminal_outputs"),
+        {
+            "independent_operational_qa_handoff",
+            "release_manager_decision",
+            "final_decision_impact_scan",
+        },
+        "Terminal Outputs",
+    )
+    handoff_path, handoff_hash = governance_bundle_reference(
+        terminal.get("independent_operational_qa_handoff"),
+        "Independent Operational QA Handoff",
+        allowed_prefixes=("workspace/handoffs/",),
+    )
+    decision_path, decision_hash = governance_bundle_reference(
+        terminal.get("release_manager_decision"),
+        "Release Manager Decision",
+        allowed_prefixes=("workspace/decisions/",),
+    )
+    scan_path, scan_hash = governance_bundle_reference(
+        terminal.get("final_decision_impact_scan"),
+        "Final Decision Impact Scan",
+        allowed_prefixes=("workspace/decision-impact-scans/",),
+    )
+    terminal_paths = {
+        relative_repository_path(handoff_path),
+        relative_repository_path(decision_path),
+        relative_repository_path(scan_path),
+        relative_repository_path(bundle_path),
+    }
+    if len(terminal_paths) != 4 or terminal_paths.intersection(candidate_files):
+        raise CliError(
+            4,
+            "governance_bundle_terminal_boundary_invalid",
+            "Terminal 證明必須彼此唯一且不得出現在 Base Change Set",
+        )
+
+    handoff = markdown_frontmatter(handoff_path)
+    handoff_created_at = parse_aware_timestamp(handoff.get("created_at"), "Independent QA Handoff建立時間")
+    if (
+        handoff.get("from") != "Independent Operational QA Agent"
+        or handoff.get("release_id") != release_id
+        or handoff.get("release_state") != base.get("release_state")
+        or handoff.get("assessment_kind")
+        != "post_boundary_terminal_evidence_contract_governance_boundary"
+        or handoff.get("assessment_result") != "accepted"
+        or handoff.get("release_qa_passed") is not False
+        or handoff.get("runtime_verified") is not False
+        or handoff.get("global_audit_verified") is not False
+        or handoff.get("automation_created") is not False
+        or handoff.get("automation_enabled") is not False
+        or handoff.get("automation_executed") is not False
+        or handoff.get("risk_or_broker_called") is not False
+        or handoff.get("paper_new_risk_authorization") is not False
+        or handoff.get("canary_authorization") is not False
+        or handoff.get("live_authorization") is not False
+        or handoff.get("from") == change_set.get("owner")
+        or handoff_created_at <= audit_created_at
+    ):
+        raise CliError(4, "governance_bundle_qa_handoff_invalid", "Independent QA Handoff 無效")
+
+    decision = markdown_frontmatter(decision_path)
+    decision_created_at = parse_aware_timestamp(decision.get("created_at"), "Release Manager Decision建立時間")
+    if (
+        decision.get("decision_kind")
+        != "post_boundary_qa_terminal_evidence_contract_adoption"
+        or decision.get("owner") != "Governance / Release Manager"
+        or decision.get("status") != "approved"
+        or decision.get("impact_scan_status") != "completed"
+        or decision.get("unresolved_items") != 0
+        or decision.get("authority_effect") != "none"
+        or decision.get("risk_approval") is not False
+        or decision.get("execution_authorization") is not False
+        or decision.get("release_qa_passed") is not False
+        or decision.get("runtime_verified") is not False
+        or decision.get("global_audit_verified") is not False
+        or decision.get("automation_enabled") is not False
+        or decision.get("canary_authorization") is not False
+        or decision.get("paper_new_risk_authorization") is not False
+        or decision.get("live_authorization") is not False
+        or (decision.get("contract") or {}).get("path")
+        != relative_repository_path(contract_path)
+        or (decision.get("contract") or {}).get("sha256") != contract_hash
+        or (decision.get("independent_qa_handoff") or {}).get("path")
+        != relative_repository_path(handoff_path)
+        or (decision.get("independent_qa_handoff") or {}).get("sha256") != handoff_hash
+        or decision_created_at < handoff_created_at
+    ):
+        raise CliError(4, "governance_bundle_decision_invalid", "Release Manager Decision 無效")
+
+    final_scan = load_yaml(scan_path, "Final Decision Impact Scan")
+    final_scan_created_at = parse_aware_timestamp(final_scan.get("scanned_at"), "Final Impact Scan建立時間")
+    validated = final_scan.get("validated_evidence") or {}
+    if (
+        final_scan.get("decision_id") != decision.get("decision_id")
+        or final_scan.get("risk_or_authority_change") is not False
+        or final_scan.get("impact_scan_status") != "completed"
+        or (final_scan.get("rescan") or {}).get("unresolved_items") != 0
+        or validated.get("contract_sha256") != contract_hash
+        or validated.get("change_set_sha256") != change_set_hash
+        or validated.get("scoped_audit_sha256") != audit_hash
+        or validated.get("scoped_audit_run_id") != audit.get("run_id")
+        or validated.get("independent_qa_handoff_sha256") != handoff_hash
+        or validated.get("release_manager_decision_sha256") != decision_hash
+        or (final_scan.get("safety") or {}).get("automation_enabled") is not False
+        or (final_scan.get("safety") or {}).get("canary_permitted") is not False
+        or (final_scan.get("safety") or {}).get("paper_new_risk_permitted") is not False
+        or (final_scan.get("safety") or {}).get("live_permitted") is not False
+        or (final_scan.get("safety") or {}).get("risk_or_broker_called") is not False
+        or (final_scan.get("safety") or {}).get("raw_protected_content_accessed") is not False
+        or final_scan_created_at < decision_created_at
+        or bundle_created_at < final_scan_created_at
+    ):
+        raise CliError(4, "governance_bundle_impact_scan_invalid", "Final Decision Impact Scan 無效")
+
+    assembly = require_exact_mapping_keys(
+        bundle.get("commit_assembly"),
+        {
+            "base_candidate_source",
+            "terminal_roles",
+            "extra_paths_permitted",
+            "verifier_repository_writes",
+        },
+        "Commit Assembly",
+    )
+    expected_roles = [
+        "independent_operational_qa_handoff",
+        "release_manager_decision",
+        "final_decision_impact_scan",
+        "terminal_bundle_manifest",
+    ]
+    if (
+        assembly.get("base_candidate_source") != "change_set.declared_candidate_files"
+        or assembly.get("terminal_roles") != expected_roles
+        or assembly.get("extra_paths_permitted") is not False
+        or assembly.get("verifier_repository_writes") is not False
+    ):
+        raise CliError(4, "governance_bundle_assembly_invalid", "Commit Assembly 規則無效")
+
+    evidence = [
+        {
+            "type": "post_boundary_terminal_evidence_contract",
+            "path": relative_repository_path(contract_path),
+            "sha256": contract_hash,
+        },
+        {
+            "type": "base_change_set",
+            "path": relative_repository_path(change_set_path),
+            "sha256": change_set_hash,
+        },
+        {
+            "type": "base_scoped_audit",
+            "path": relative_repository_path(audit_path),
+            "sha256": audit_hash,
+        },
+        {
+            "type": "independent_operational_qa_handoff",
+            "path": relative_repository_path(handoff_path),
+            "sha256": handoff_hash,
+        },
+        {
+            "type": "release_manager_decision",
+            "path": relative_repository_path(decision_path),
+            "sha256": decision_hash,
+        },
+        {
+            "type": "final_decision_impact_scan",
+            "path": relative_repository_path(scan_path),
+            "sha256": scan_hash,
+        },
+        {
+            "type": "terminal_bundle_manifest",
+            "path": relative_repository_path(bundle_path),
+            "sha256": digest(bundle_path),
+        },
+    ]
+    return output(
+        "governance-bundle-verify",
+        data={
+            "decision": "governance_commit_bundle_verified",
+            "verified": True,
+            "release_id": release_id,
+            "release_state": base.get("release_state"),
+            "cycle": cycle,
+            "base_candidate_count": len(candidate_files),
+            "terminal_output_count": 4,
+            "repository_artifact_written": False,
+            "release_qa_passed": False,
+            "runtime_verified": False,
+            "global_audit_verified": False,
+            "automation_enabled": False,
+            "canary_permitted": False,
+            "paper_new_risk_permitted": False,
+            "live_permitted": False,
+            "authority_effect": "none",
+        },
+        evidence=evidence,
+    ), 0
+
+
+def command_release_scoped_audit(
+    args: argparse.Namespace,
+    cycle: str,
+) -> tuple[dict[str, Any], int]:
+    audit_run_id = uuid.uuid4().hex
+    release_id = getattr(args, "release_id", None)
+    scope_manifest_value = getattr(args, "scope_manifest", None)
+    if (
+        not isinstance(release_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release_id)
+        or ".." in release_id
+        or not scope_manifest_value
+    ):
+        raise CliError(
+            2,
+            "release_scoped_audit_arguments_required",
+            "Release-scoped Audit 必須同時提供 --release-id 與 --scope-manifest",
+        )
+    if getattr(args, "fault_inject_artifact_sink_unavailable", False):
+        raise CliError(
+            2,
+            "release_scoped_audit_argument_conflict",
+            "Release-scoped Audit 不得與全域 Audit Fault Injection 混用",
+        )
+    scope_path = release_scoped_audit_path(
+        scope_manifest_value,
+        "Release-scoped Audit Scope",
+    )
+    scope_relative_path = relative_repository_path(scope_path)
+    if not scope_relative_path.lower().startswith(
+        "workspace/release-preflight/audit-scopes/"
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_scope_location_invalid",
+            "Release-scoped Audit Scope 必須位於版本化 audit-scopes 目錄",
+        )
+    scope = load_yaml(scope_path, "Release-scoped Audit Scope")
+    expected_scope_fields = {
+        "release_scoped_audit_manifest_schema_version",
+        "release_id",
+        "cycle",
+        "scope_purpose",
+        "change_set",
+        "artifact_inventory",
+        "safe_artifacts",
+        "quarantine_exclusions",
+        "safety",
+    }
+    if (
+        set(scope) != expected_scope_fields
+        or
+        scope.get("release_scoped_audit_manifest_schema_version") != 2
+        or scope.get("release_id") != release_id
+        or scope.get("cycle") != cycle
+        or scope.get("scope_purpose") != "offline_release_candidate_audit"
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_scope_invalid",
+            "Release-scoped Audit Scope 版本或 Release Binding 無效",
+        )
+    required_safety = {
+        "raw_quarantine_access": "forbidden",
+        "canary_eligible": False,
+        "new_risk": False,
+        "live_effect": "none",
+        "authority_effect": "none",
+    }
+    if scope.get("safety") != required_safety:
+        raise CliError(
+            4,
+            "release_scoped_audit_scope_invalid",
+            "Release-scoped Audit Scope 缺少完整零權限安全聲明",
+        )
+
+    change_set_path, change_set_hash = release_scoped_audit_reference(
+        scope.get("change_set"),
+        "Release-scoped Change Set",
+    )
+    if digest(change_set_path) != change_set_hash:
+        raise CliError(
+            4,
+            "release_scoped_audit_binding_mismatch",
+            "Release-scoped Change Set 雜湊不符",
+        )
+    change_set = load_yaml(change_set_path, "Release-scoped Change Set")
+    declared_candidates = change_set.get("declared_candidate_files")
+    related_release = change_set.get("related_release")
+    if (
+        not isinstance(declared_candidates, list)
+        or not declared_candidates
+        or not all(
+            isinstance(item, str) and item.strip()
+            for item in declared_candidates
+        )
+        or len(declared_candidates) != len(set(declared_candidates))
+        or not isinstance(related_release, dict)
+        or related_release.get("release_id") != release_id
+        or scope_relative_path not in declared_candidates
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_change_set_invalid",
+            "Change Set 候選清單、Release Binding 或 Scope 自身綁定無效",
+        )
+
+    inventory_path, inventory_hash = release_scoped_audit_reference(
+        scope.get("artifact_inventory"),
+        "Release-scoped Artifact Inventory",
+    )
+    if digest(inventory_path) != inventory_hash:
+        raise CliError(
+            4,
+            "release_scoped_audit_binding_mismatch",
+            "Release-scoped Artifact Inventory 雜湊不符",
+        )
+    inventory = load_yaml(inventory_path, "Release-scoped Artifact Inventory")
+    if inventory.get("active_candidate_allowlist") != declared_candidates:
+        raise CliError(
+            4,
+            "release_scoped_audit_candidate_inventory_mismatch",
+            "Artifact Inventory 與 Change Set 候選清單不一致",
+        )
+
+    safe_artifacts = scope.get("safe_artifacts")
+    exclusions = scope.get("quarantine_exclusions", [])
+    if not isinstance(safe_artifacts, list) or not safe_artifacts:
+        raise CliError(
+            4,
+            "release_scoped_audit_scope_invalid",
+            "Release-scoped Audit Scope 必須列出至少一項安全 Artifact",
+        )
+    if not isinstance(exclusions, list):
+        raise CliError(
+            4,
+            "release_scoped_audit_scope_invalid",
+            "quarantine_exclusions 必須是清單",
+        )
+    quarantine_summary = inventory.get("quarantine_summary")
+    if (
+        not isinstance(quarantine_summary, dict)
+        or not isinstance(quarantine_summary.get("item_count"), int)
+        or isinstance(quarantine_summary.get("item_count"), bool)
+        or quarantine_summary.get("item_count") < 0
+        or quarantine_summary.get("raw_paths_listed") is not False
+        or quarantine_summary.get("raw_content_accessed") is not False
+        or quarantine_summary.get("safe_index_only") is not True
+        or (
+            quarantine_summary.get("item_count") == 0
+            and exclusions
+        )
+        or (
+            quarantine_summary.get("item_count") > 0
+            and len(exclusions) != 1
+        )
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_quarantine_coverage_invalid",
+            "Artifact Inventory 的 quarantine 摘要或 exclusion 覆蓋不完整",
+        )
+
+    checked_artifacts: list[tuple[Path, str]] = []
+    checked_paths: list[str] = []
+    for item in safe_artifacts:
+        path, expected_hash = release_scoped_audit_reference(
+            item,
+            "Release-scoped 安全 Artifact",
+        )
+        relative_path = relative_repository_path(path)
+        if relative_path in checked_paths:
+            raise CliError(
+                4,
+                "release_scoped_audit_duplicate_reference",
+                "Release-scoped 安全 Artifact 不得重複",
+            )
+        checked_paths.append(relative_path)
+        checked_artifacts.append((path, expected_hash))
+    expected_paths = set(declared_candidates) - {scope_relative_path}
+    if set(checked_paths) != expected_paths:
+        raise CliError(
+            4,
+            "release_scoped_audit_candidate_coverage_invalid",
+            "safe_artifacts 必須完整涵蓋 Change Set，且只能排除 Scope Manifest 本身",
+        )
+
+    checks: list[dict[str, Any]] = [
+        {
+            "rule": "release_scoped_candidate_coverage",
+            "declared_candidate_count": len(declared_candidates),
+            "audited_candidate_count": len(checked_artifacts),
+            "scope_manifest_self_excluded": True,
+            "passed": True,
+        }
+    ]
+    for path, expected_hash in checked_artifacts:
+        actual_hash = digest(path)
+        checks.append(
+            {
+                "rule": "release_scoped_safe_artifact_sha256",
+                "path": relative_repository_path(path),
+                "passed": actual_hash == expected_hash,
+            }
+        )
+    for item in exclusions:
+        if not isinstance(item, dict):
+            raise CliError(
+                4,
+                "release_scoped_audit_scope_invalid",
+                "quarantine exclusion 格式無效",
+            )
+        if set(item) != {"selector", "expected_item_count", "safe_index"}:
+            raise CliError(
+                4,
+                "release_scoped_audit_scope_invalid",
+                "quarantine exclusion 欄位不完整或包含未授權欄位",
+            )
+        selector = item.get("selector")
+        expected_item_count = item.get("expected_item_count")
+        if (
+            selector != "release_preflight_traces_all"
+            or not isinstance(expected_item_count, int)
+            or isinstance(expected_item_count, bool)
+            or expected_item_count < 0
+            or expected_item_count != quarantine_summary.get("item_count")
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_scope_invalid",
+                "quarantine exclusion selector 或項目計數無效",
+            )
+        index_path, expected_hash = release_scoped_audit_reference(
+            item.get("safe_index"),
+            "quarantine 安全索引",
+            safe_index=True,
+        )
+        actual_hash = digest(index_path)
+        if actual_hash != expected_hash:
+            raise CliError(
+                4,
+                "release_scoped_audit_binding_mismatch",
+                "quarantine 安全索引雜湊不符",
+            )
+        release_scoped_safe_index_summary(index_path, expected_item_count)
+        checks.append(
+            {
+                "rule": "release_scoped_quarantine_safe_index_sha256",
+                "path": relative_repository_path(index_path),
+                "selector": selector,
+                "expected_item_count": expected_item_count,
+                "raw_quarantine_read": False,
+                "passed": True,
+            }
+        )
+    passed = all(item["passed"] for item in checks)
+    identity = hashlib.sha256(
+        json.dumps(
+            {
+                "release_id": release_id,
+                "cycle": cycle,
+                "scope_sha256": digest(scope_path),
+                "checks": checks,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    artifact = {
+        "release_scoped_audit_artifact_schema_version": 3,
+        "audit_id": f"release-scoped-audit-{release_id}-{identity[:12]}",
+        "run_id": audit_run_id,
+        "release_id": release_id,
+        "cycle": cycle,
+        "created_at": now(),
+        "status": "passed" if passed else "failed",
+        "scope_manifest": {
+            "path": relative_repository_path(scope_path),
+            "sha256": digest(scope_path),
+        },
+        "global_audit_not_run": True,
+        "raw_quarantine_read": False,
+        "declared_candidate_count": len(declared_candidates),
+        "audited_candidate_count": len(checked_artifacts),
+        "checks": checks,
+        "canary_eligible": False,
+        "new_risk": False,
+        "live_effect": "none",
+        "authority_effect": "none",
+    }
+    target = (
+        AUDIT_ROOT
+        / "release-scoped"
+        / release_id
+        / cycle
+        / f"audit-{identity[:12]}.json"
+    )
+    try:
+        immutable_write(
+            target,
+            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n",
+        )
+    except OSError:
+        return output(
+            "audit",
+            status="error",
+            data={
+                "release_id": release_id,
+                "cycle": cycle,
+                "passed": False,
+                "failed_closed": True,
+                "audit_artifact_written": False,
+                "canary_eligible": False,
+                "new_risk": False,
+                "live_effect": "none",
+            },
+            error={
+                "code": "audit_artifact_sink_unavailable",
+                "message": "Release-scoped Audit Artifact Sink 無法寫入，已 fail closed",
+                "details": {},
+            },
+            run_id=audit_run_id,
+        ), 6
+    return output(
+        "audit",
+        status="ok" if passed else "failed",
+        data={
+            "release_id": release_id,
+            "cycle": cycle,
+            "passed": passed,
+            "scope_manifest": relative_repository_path(scope_path),
+            "global_audit_not_run": True,
+            "raw_quarantine_read": False,
+            "quarantine_exclusion_count": len(exclusions),
+            "declared_candidate_count": len(declared_candidates),
+            "audited_candidate_count": len(checked_artifacts),
+            "artifact": str(target),
+            "sha256": digest(target),
+            "canary_eligible": False,
+            "new_risk": False,
+            "live_effect": "none",
+            "authority_effect": "none",
+        },
+        run_id=audit_run_id,
+    ), 0 if passed else 5
+
+
 def command_audit(args: argparse.Namespace):
     cycle = parse_cycle(args.cycle)
+    if getattr(args, "release_id", None) or getattr(args, "scope_manifest", None):
+        return command_release_scoped_audit(args, cycle)
+    if getattr(args, "fault_inject_artifact_sink_unavailable", False):
+        with tempfile.TemporaryDirectory(
+            prefix="ai-quant-lab-audit-sink-fault-"
+        ) as temporary:
+            blocker = Path(temporary) / "audit-artifact-sink-blocker"
+            blocker.write_text("blocked", encoding="utf-8")
+            try:
+                immutable_write(
+                    blocker / "fault-injection-audit.json",
+                    '{"fault_injection":"audit_artifact_sink_unavailable"}\n',
+                )
+            except OSError:
+                return output(
+                    "audit",
+                    status="error",
+                    data={
+                        "cycle": cycle,
+                        "fault_injection": "audit_artifact_sink_unavailable",
+                        "fault_observed": True,
+                        "audit_artifact_written": False,
+                        "failed_closed": True,
+                        "canary_eligible": False,
+                        "new_risk": False,
+                        "live_effect": "none",
+                    },
+                    error={
+                        "code": "audit_artifact_sink_unavailable",
+                        "message": "Audit Artifact Sink 無法寫入，已 fail closed",
+                        "details": {},
+                    },
+                ), 6
+        raise CliError(
+            6,
+            "audit_fault_injection_invalid",
+            "Audit Artifact Sink 故障注入未產生預期的作業系統錯誤",
+        )
     checks: list[dict[str, Any]] = []
     yaml_paths = []
     for base in (RUN_ROOT, ROOT / "workspace" / "context" / "tasks"):
@@ -5800,17 +7221,38 @@ def command_audit(args: argparse.Namespace):
         "checks": checks,
     }
     target = AUDIT_ROOT / cycle / f"audit-{identity[:12]}.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        existing = load_json(target, "Audit Artifact")
-        artifact["created_at"] = existing.get("created_at")
-        if existing != artifact:
-            raise CliError(7, "report_conflict", "既有 Audit 不可覆寫")
-    else:
-        target.write_text(
-            json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            existing = load_json(target, "Audit Artifact")
+            artifact["created_at"] = existing.get("created_at")
+            if existing != artifact:
+                raise CliError(7, "report_conflict", "既有 Audit 不可覆寫")
+        else:
+            immutable_write(
+                target,
+                json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True)
+                + "\n",
+            )
+    except OSError:
+        return output(
+            "audit",
+            status="error",
+            data={
+                "cycle": cycle,
+                "passed": False,
+                "audit_artifact_written": False,
+                "failed_closed": True,
+                "canary_eligible": False,
+                "new_risk": False,
+                "live_effect": "none",
+            },
+            error={
+                "code": "audit_artifact_sink_unavailable",
+                "message": "Audit Artifact Sink 無法寫入，已 fail closed",
+                "details": {},
+            },
+        ), 6
     failures = blocking_failures
     return output(
         "audit",
@@ -6428,6 +7870,8 @@ def command_health(_: argparse.Namespace):
                 "automation-gate",
                 "automation-watchdog",
                 "automation-config-inspect",
+                "heartbeat-automation-inspect",
+                "heartbeat-automation-verify",
                 "automation-control-plane-confirm",
                 "automation-readiness",
                 "automation-canary",
@@ -7743,6 +9187,9 @@ def parser():
     daily.set_defaults(handler=command_daily, label="daily")
     audit = commands.add_parser("audit")
     audit.add_argument("--cycle", required=True)
+    audit.add_argument("--release-id")
+    audit.add_argument("--scope-manifest")
+    audit.add_argument("--fault-inject-artifact-sink-unavailable", action="store_true")
     audit.set_defaults(handler=command_audit, label="audit")
     decisions = commands.add_parser("decisions")
     decisions.add_argument("--status", required=True)
@@ -7867,6 +9314,24 @@ def parser():
         handler=command_automation_config_inspect,
         label="automation-config-inspect",
     )
+    heartbeat_automation_inspect = commands.add_parser(
+        "heartbeat-automation-inspect"
+    )
+    heartbeat_automation_inspect.add_argument("--automation-id", required=True)
+    heartbeat_automation_inspect.set_defaults(
+        handler=command_heartbeat_automation_inspect,
+        label="heartbeat-automation-inspect",
+    )
+    heartbeat_automation_verify = commands.add_parser(
+        "heartbeat-automation-verify"
+    )
+    heartbeat_automation_verify.add_argument("--automation-id", required=True)
+    heartbeat_automation_verify.add_argument("--contract", required=True)
+    heartbeat_automation_verify.add_argument("--heartbeat-receipt", required=True)
+    heartbeat_automation_verify.set_defaults(
+        handler=command_heartbeat_automation_verify,
+        label="heartbeat-automation-verify",
+    )
     automation_control_plane_confirm = commands.add_parser(
         "automation-control-plane-confirm"
     )
@@ -7910,6 +9375,12 @@ def parser():
     operational_qa.set_defaults(
         handler=command_operational_qa,
         label="operational-qa",
+    )
+    governance_bundle_verify = commands.add_parser("governance-bundle-verify")
+    governance_bundle_verify.add_argument("--bundle", required=True)
+    governance_bundle_verify.set_defaults(
+        handler=command_governance_bundle_verify,
+        label="governance-bundle-verify",
     )
     operational_preflight = commands.add_parser("operational-preflight")
     operational_preflight.add_argument("--manifest", required=True)

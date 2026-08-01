@@ -1,0 +1,59 @@
+automation_definition_record_schema_version: 1
+record_id: rc11-operational-qa-runtime-definition-1.0.0
+created_at: 2026-07-31T21:23:54.9392856+08:00
+release_id: tmf-paper-rc-20260731-11
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+  sha256: 2cf02618810d7acc57e77d738b6921decfc03ff15fcce17e72ffb98ec1e57148
+automation:
+  id: ai-quant-lab-rc11-qa-runtime
+  name: AI Quant Lab RC11 QA Runtime 零交易驗收
+  kind: cron
+  desired_status: PAUSED
+  rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+  timezone: Asia/Taipei
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+  notification_policy: failed_runs_only
+  execution_environment: local
+  target_type: project
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  cwd: C:\repos\AI Quant Lab
+  handler: ops qa runtime-smoke
+  prompt_binding:
+    release_id: tmf-paper-rc-20260731-11
+    contract_sha256: 2cf02618810d7acc57e77d738b6921decfc03ff15fcce17e72ffb98ec1e57148
+    prompt_sha256: null
+authority:
+  operational_qa_independent_only: true
+  investment_decision: false
+  risk_access: false
+  broker_access: false
+  new_risk: false
+  paper_new_risk_confirmation: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none
+required_sessions: [day, night, cross_midnight]
+formal_control_plane:
+  project_resolved: true
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  project_path: C:\repos\AI Quant Lab
+  automation_handler_available_in_current_runtime: false
+  creation_verified: false
+  configured_status_verified: false
+  runtime_verified: false
+  result: formal_control_plane_unavailable_failed_closed
+  direct_toml_fallback_used: false
+release_gates:
+  frozen_qa_plan_required: true
+  formal_runtime_identity_receipt_required: true
+  release_scoped_audit_required: true
+  operational_qa_decision_required: true
+  operational_ready: false
+  failed_closed: true
+notes:
+  - 本檔是版本化 Definition 候選與安全邊界，不是正式 Scheduler 建立或 Runtime 收據。
+  - 目前沒有正式 Automation Handler；不得以本檔、TOML 或雜湊一致宣稱排程已建立、已執行或已通過 QA。
+  - 正式控制面可用前維持未啟用、零交易與 failed_closed。
+  - 不保存 Prompt 原文、Target Credential、秘密或 Capability Material。

@@ -1,0 +1,131 @@
+impact_scan_schema_version: 1
+decision_id: rc10-formal-automation-definition-and-independent-qa-authorization-20260731
+scanned_at: 2026-07-31T19:44:17.6261291+08:00
+owner: AI Hedge Fund Manager / Release Manager
+trigger: 獨立 Operational QA 完成 RC10 PAUSED Definition 事前複核，且唯讀 Release 驗證確認 Draft 漂移
+decision_summary: >-
+  RC10 零交易 Automation Definition 已建立並維持 PAUSED；設定層已驗證，但 Runtime 尚未啟動。
+  獨立 QA 確認 RC10 Draft 的 tool_registry Binding 漂移，且 Contract 仍綁定 RC8、Manifest
+  尚未綁定新 Definition，因此 QA Plan、Runtime、Heartbeat、Preflight、Audit 與 Session E2E 全部維持 failed_closed。
+risk_or_authority_change: false
+analysis_as_of: 2026-07-31T19:44:17.6261291+08:00
+time_sequence:
+  definition_created_at: 2026-07-31T19:35:12.9169975+08:00
+  independent_qa_handoff_updated_at: 2026-07-31T19:39:40.939760+08:00
+  release_diff_observed_at: 2026-07-31T19:43:45.351973+08:00
+  release_verify_observed_at: 2026-07-31T19:43:45.660549+08:00
+  rc9_current_state_observed_at: 2026-07-31T19:48:33.342928+08:00
+  configured_status: PAUSED
+  runtime_execution: not_started
+  future_scheduled_run: none_while_paused
+  classification:
+    definition_and_configuration: historical_verified
+    runtime_and_qa: unknown_not_started
+    release_verification: historical_failed_closed
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: blocked_no_frozen_plan_or_runtime_receipt
+    night: blocked_no_frozen_plan_or_runtime_receipt
+    cross_midnight: blocked_no_frozen_plan_or_runtime_receipt
+  omission_check: failed_closed
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_authority_expansion
+  contexts_and_selectors: no_change
+  agents: independent_operational_qa_preplan_handoff_completed
+  workflows: release_binding_and_plan_freeze_blocked
+  cli_tools_and_registry: registry_binding_added_definition_paused
+  templates_artifacts_and_reports: safe_definition_and_handoff_recorded
+  automations_hashes_and_schedules: configuration_verified_runtime_not_verified
+  tests_audit_notifications_and_live_gates: all_operational_gates_remain_closed
+verification:
+  automation:
+    automation_id: ai-quant-lab-rc10-qa-runtime
+    configured_status: PAUSED
+    configuration_verified: true
+    runtime_verified: false
+    state_transition_required: false
+    new_risk_permitted: false
+  independent_qa_handoff:
+    path: workspace/handoffs/2026-07-31-independent-operational-qa-rc10-preplan-blockers.md
+    sha256: c94701a1b887fa72de6ac839200d295f96b8c7eea73324f213b08f466e081fad
+  release:
+    release_id: tmf-paper-rc-20260731-10
+    state: draft
+    manifest:
+      path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260731-10.yaml
+      sha256: 0bfa22eeb445a72c329b73469a475ee2b98e1fe29a17de06dc1bda2c300a31d0
+    diff_run_id: d4111df26f5c499db36057bfcace8b42
+    diff_passed: false
+    verify_run_id: c9ebc00ad9844976b94553900962f5a9
+    verify_result: release_verification_failed
+    drift:
+      - binding_name: tool_registry
+        path: tools/REGISTRY.yaml
+        expected_sha256: 616fd53f38442f8b312fdcf150d8213d8f593955ee313c363ae640b6fada0161
+        actual_sha256: 26cf8681dde03cd22b9aaf27460d1d0662f5c87a06f00d244de42210f2c33ef6
+        status: hash_mismatch
+  previous_release_current_state:
+    release_id: tmf-paper-rc-20260731-9
+    state: frozen
+    diff_run_id: 018cf22a25694fe3a1c43487a12e930c
+    diff_passed: false
+    verify_run_id: a61734d83644401ea93c97c937c2ab3d
+    verify_result: release_verification_failed
+    drift_count: 6
+    drift_bindings:
+      - tool.ops
+      - tool.ops_cli_contract
+      - tool.ops_tests
+      - tool.report
+      - tool.report_cli_contract
+      - tool.report_tests
+    tool_registry_listed_as_drift: false
+    interpretation: >-
+      RC9 先前零漂移驗證為歷史結果；目前唯讀驗證已 failed closed。回傳清單沒有 tool_registry，
+      因此不得把六項漂移歸因於本次 Definition 建立；未另行完成根因判定。
+  automation_contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.1.0.yaml
+    sha256: 30e07305ef8b6fb637a970ba87dda9c0fcbcd072ced891b2b94d3408852b019b
+    bound_release_id: tmf-paper-rc-20260731-8
+    required_release_id: tmf-paper-rc-20260731-10
+    result: binding_mismatch
+  manifest_definition_binding:
+    expected_path: workspace/automation/definitions/rc10-operational-qa-runtime-definition-1.0.0.yaml
+    expected_sha256: 66fa1ab0e43e22333ab9ca52a7aa7d3bb20e1ed11e6f74039c559f66cd5b43b5
+    present: false
+    result: blocked
+  handler_identity:
+    configured_command: ops qa runtime-smoke
+    canonical_receipt_handler: ops.qa.runtime-smoke
+    normalization_binding_verified: false
+    result: unknown_failed_closed
+updates_required:
+  - 建立 RC10 專屬新版 Automation Contract，固定 Release、Definition、Handler 正規化與零交易權限。
+  - 由 Release Workflow 產生可綁定新 Contract、Definition、Registry 與 Preflight 的新 Release Manifest；不得修改 Frozen RC8／RC9。
+  - 由獨立 QA 在零漂移 Release 上建立並凍結事前 QA Plan。
+  - 取得 Formal Run／Project／cwd／Handler Runtime Identity Receipt 與 Heartbeat Registry Receipt。
+  - 完成 Offline Preflight、release-scoped Audit 與日盤、夜盤、跨午夜 E2E。
+  - 完成 Runtime Artifact 分類與安全 commit 邊界；Issue #7 未解除前不得整批 commit／push。
+immutable_artifacts_to_supersede:
+  - Frozen RC8 與 RC9 不得修改。
+  - quarantine、unsafe、raw token、non-qualifying Trace 僅可由安全索引引用。
+tool_gaps:
+  - github_issue: 2
+    state: open_runtime_identity_and_manifest_binding_pending
+  - github_issue: 6
+    state: open_heartbeat_verification_pending
+  - github_issue: 7
+    state: open_runtime_artifact_commit_boundary_pending
+rescan:
+  completed_at: 2026-07-31T19:44:17.6261291+08:00
+  newly_resolved_items:
+    - RC10 Formal Automation Definition 已建立、維持 PAUSED，並由獨立 QA 確認設定層狀態。
+  newly_identified_items:
+    - RC10 Draft 的 tool_registry Binding 因新增 Definition Registry Entry 而漂移。
+    - 現行 Contract 綁定 RC8，且 Manifest 尚未綁定 RC10 Definition。
+    - Handler 命令與 canonical Receipt ID 的正規化對應尚未驗證。
+    - RC9 目前有六個 Ops／Report Binding 漂移；先前零漂移結果不得再當成現行狀態。
+  unresolved_items: 6
+impact_scan_status: blocked

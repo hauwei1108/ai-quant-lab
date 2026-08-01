@@ -55,7 +55,7 @@ ops preflight run --manifest <manifest.yaml>
 ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
 ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml> --release-fragment <release-id>
 
-ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id>
+ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id> --runtime-identity-receipt <formal-runtime-identity.json>
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 ```
 
@@ -98,6 +98,13 @@ Terminal與截止時間；只指定`--release-id`時，還會檢查應開市交�
 不得自行開Cycle、啟動投資Agent、呼叫Risk／Broker或增加風險。
 
 需要虛擬時間的離線測試命令可傳`--at <ISO-8601含時區>`；正式Automation不得偽造目前時間。
+
+RC10 補充：`ops qa runtime-smoke` 必須驗證正式 Automation Control Plane 的 Run、Project、cwd、
+Handler 與 Definition 身分收據；收據必須晚於 QA Plan Freeze，且不授予 Risk、Broker、新風險或
+Live 權限。每個排程由兩個同時 Claimant 競爭，僅接受一個 Winner 與一個
+`schedule_claim_conflict`。若 Replay Scenario 綁定 `regression_inventory`，工具會驗證其 SHA-256、
+96→95 轉換說明、完整模組集合及各模組精確 Test Count。故障探針會以真實 Report CLI 缺失、
+Report Audit Artifact Sink 與 Ops Artifact Sink 作業系統故障驗證 fail closed，而非模擬錯誤字串。
 
 ## Release Manifest
 

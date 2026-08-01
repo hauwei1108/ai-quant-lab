@@ -625,7 +625,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_and_hash_bound_ai_cost_remediation_mutable_source_versioning_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_trace_root_denied_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -647,11 +647,14 @@ tools:
       - automation-gate
       - automation-watchdog
       - automation-config-inspect
+      - heartbeat-automation-inspect
+      - heartbeat-automation-verify
       - automation-control-plane-confirm
       - automation-readiness
       - automation-canary
       - operational-qa-plan
       - operational-qa
+      - governance-bundle-verify
       - operational-preflight
       - operational-preflight-supersede
     decision_reporting:
@@ -664,6 +667,19 @@ tools:
       immutable_source_status: preserved
       effective_resolution: exact_source_path_and_sha256_required
       multiple_valid_resolutions: fail_closed_as_resolution_ambiguous
+    release_scoped_audit:
+      tool_version: 1.26.0
+      manifest_schema_version: 2
+      artifact_schema_version: 3
+      native_run_id_binding_required: true
+      full_change_set_coverage_required: true
+      scope_manifest_self_exclusion_only: true
+      trace_root_access: forbidden
+      runtime_and_control_plane_access: forbidden
+      quarantine_safe_index_claim_required: true
+      raw_quarantine_read: false
+      release_id_path_traversal: rejected
+      authority_effect: none
     failed_validation_reporting:
       integrity_short_circuit: true
       invents_performance: false
@@ -761,15 +777,31 @@ tools:
       legacy_gap_disclosure: enforced
       automation_contract_run_ledger_and_readiness_integrity: enforced
       operational_qa_plan_and_decision_integrity: enforced
+      release_scoped_quarantine_index_only_mode: implemented
       tests: 11_passed_2026-07-25
     automation_validation:
-      contract: workspace/automation/contracts/tmf-experimental-paper-2.1.0.yaml
+      contract_resolution: same_release_verified_manifest_binding_required
+      release_verification_command: ops release verify
+      release_manifest_binding_name: automation_contract
+      static_default_contract: forbidden
+      cross_release_contract_selection: rejected
+      historical_contracts:
+        rc8:
+          path: workspace/automation/contracts/tmf-experimental-paper-2.1.0.yaml
+          sha256: 30e07305ef8b6fb637a970ba87dda9c0fcbcd072ced891b2b94d3408852b019b
+          runtime_selection_permitted: false
+        rc9:
+          path: workspace/automation/contracts/tmf-experimental-paper-2.2.0.yaml
+          sha256: d17dcac0e6c4b090f1da78c3212844b755dd78ec9d687459cf64065964483df7
+          runtime_selection_permitted: same_verified_release_only
       run_ledger: immutable_hash_bound
       commands:
         - automation-run
         - automation-gate
         - automation-watchdog
         - automation-config-inspect
+        - heartbeat-automation-inspect
+        - heartbeat-automation-verify
         - automation-control-plane-confirm
         - automation-readiness
         - automation-canary
@@ -781,6 +813,8 @@ tools:
       paper_control_plane_confirmation_live_effect: none
       zero_exposure_paused_no_op: configuration_verified_state_transition_not_required
       zero_exposure_paused_no_op_runtime_effect: none
+      heartbeat_verification: formal_runtime_receipt_definition_registry_and_zero_transaction_authority_only
+      heartbeat_configuration_observation: sanitized_definition_registry_and_target_presence_only
       active_or_risk_increasing_state_transition: official_tool_confirmation_required
       late_start_effect: operational_not_ready_fail_closed
       missing_pre_session_effect: new_risk_blocked
@@ -838,6 +872,23 @@ tools:
       evidence_hash_drift: rejected
       authority_expansion: forbidden
       live_effect: none
+    post_boundary_governance_bundle:
+      command: governance-bundle-verify
+      tool_version: 1.26.0
+      contract_schema_version: 1
+      bundle_schema_version: 1
+      base_change_set_and_schema3_scoped_audit_required: true
+      independent_qa_and_release_manager_actor_separation: required
+      terminal_outputs_absent_from_base_change_set: required
+      terminal_output_sha256_and_time_order: enforced
+      final_decision_impact_scan_unresolved_items: 0_required
+      repository_artifact_written: false
+      release_qa_effect: none
+      runtime_effect: none
+      automation_effect: none
+      canary_effect: none
+      paper_new_risk_effect: none
+      live_effect: none
   ops:
     contract: tools/ops/CLI.md
     status: implemented_qa_gate_active_new_release_required
@@ -881,9 +932,65 @@ tools:
       new_release_required: true
       tests: 19_passed_2026-07-31
 automations:
+  tmf_experimental_paper_operational_qa_rc11:
+    id: ai-quant-lab-rc11-qa-runtime
+    status: retired_failed_closed_candidate_preserved_unactivated
+    desired_control_plane_status: PAUSED
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    formal_control_plane_result: handler_unavailable_failed_closed
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260731-11，不執行投資、Risk、Broker或Live
+    activation_gate: none_retired_release_must_not_be_reused
+    run_policy: 已退役且不得啟用；未來須以全新 Release、正式控制面與新 QA Plan 重建
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    execution_environment: local
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+    contract_sha256: 2cf02618810d7acc57e77d738b6921decfc03ff15fcce17e72ffb98ec1e57148
+    native_handlers:
+      - ops qa runtime-smoke
+      - ops qa fault-probe
+      - report operational-qa
+    versioned_definition: workspace/automation/definitions/rc11-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 1da4bc9712d7023541e1b4240c86a88d232e114e4e55badf45fa7c9f1fc7e11c
+    runtime_verified: false
+    zero_transaction_only: true
+    canary_permitted: false
+    new_risk_permitted: false
+    live_effect: none
+  tmf_experimental_paper_operational_qa_rc10:
+    id: ai-quant-lab-rc10-qa-runtime
+    status: retired_release_bound_candidate_preserved_unactivated
+    control_plane_creation: local_candidate_configuration_only
+    formal_control_plane_verified: false
+    formal_control_plane_result: pending_handler_unavailable_failed_closed
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260731-10，不執行投資、Risk、Broker或Live
+    activation_gate: rc10_manifest_and_pre_execution_qa_plan_frozen_and_release_manager_explicit_run_authorization
+    run_policy: PAUSED；QA Plan凍結後僅能由Release Manager正式控制面單次啟動，Terminal後立即恢復PAUSED
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    execution_environment: local
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    native_handlers:
+      - ops qa runtime-smoke
+      - ops qa fault-probe
+      - report operational-qa
+    automation_config_sha256: 26e70c184485373022149ec201fe0be82cf701b12d37b5dcc7e5fc51dbd42737
+    automation_definition_sha256: d6b15a75d310794cab15dc3c3f5e0810cc09f87aaea90dea8e818535e0ce49f8
+    versioned_definition: workspace/automation/definitions/rc10-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 4b3898e3846a5d92ffae44c430ccbc74633e526e53f2401929507c9b20f9db60
+    runtime_verified: false
+    zero_transaction_only: true
+    canary_permitted: false
+    new_risk_permitted: false
+    live_effect: none
   tmf_experimental_paper_operational_qa_rc9:
     id: ai-quant-lab-rc9-qa-runtime
-    status: active_rc9_frozen_plan_waiting_2355_formal_run
+    status: paused_terminal_failed_closed
     role: 獨立Operational QA；只驗收tmf-paper-rc-20260731-9，不執行投資、Risk、Broker或Live
     activation_gate: rc9_manifest_and_pre_execution_qa_plan_frozen
     run_policy: frozen_plan後由Release Manager正式控制面單次啟動，Terminal後立即恢復PAUSED
@@ -896,22 +1003,23 @@ automations:
       - ops qa runtime-smoke
       - ops qa fault-probe
       - report operational-qa
-    automation_config_sha256: a8bb344c84830e56d891063088914017dbc450b4340472c31f1a53a22927c81a
+    automation_config_sha256: fdecec139930b15961ee551e7fff76e8c12b926943203817c15a9728286a0e9e
     automation_definition_sha256: 59ad3cd6b405ad11cabb773080bce63d0f1a8535dac2b8fd2ad2f16654f29f81
     runtime_verified: false
     canary_permitted: false
     new_risk_permitted: false
     live_effect: none
   tmf_experimental_paper_operational_validation:
-    contract: workspace/automation/contracts/tmf-experimental-paper-2.2.0.yaml
-    contract_sha256: d17dcac0e6c4b090f1da78c3212844b755dd78ec9d687459cf64065964483df7
+    contract_resolution: same_release_verified_manifest_binding_required
+    current_frozen_release_contract: workspace/automation/contracts/tmf-experimental-paper-2.2.0.yaml
+    current_frozen_release_contract_sha256: d17dcac0e6c4b090f1da78c3212844b755dd78ec9d687459cf64065964483df7
     run_ledger: workspace/automation/run-ledger/
     readiness: workspace/automation/readiness/
-    operational_status: rc8_independent_qa_failed_closed_rc9_pre_execution_build_in_progress
-    target_release: tmf-paper-rc-20260731-8
+    operational_status: rc8_independent_qa_failed_closed_rc9_independent_qa_failed_closed_rc10_and_rc11_retired
+    target_release: tmf-paper-rc-20260731-9
     release_state: frozen
-    release_manifest: workspace/releases/tmf-paper-rc-20260731-8.yaml
-    release_manifest_sha256: 372d26261e7dabef1d75b5845e24ca7614ae41168a15394e9b665bf3520c3e47
+    release_manifest: workspace/releases/tmf-paper-rc-20260731-9.yaml
+    release_manifest_sha256: 790977973eea04a65900e6effc6515937005f0d8706bd36d0b553bea0b45d67a
     prior_release: tmf-paper-rc-20260731-7
     prior_release_qa_status: independent_qa_failed_closed
     prior_release_qa:
@@ -958,11 +1066,17 @@ automations:
       qa_owner: operational-qa-independent-rc9
       release_builder: release-manager-rc9-builder
       formal_automation_id: ai-quant-lab-rc9-qa-runtime
-      formal_automation_status: active_waiting_scheduled_runtime
+      formal_automation_status: paused_terminal_failed_closed
       native_utf8_evidence_required: true
       claim_token_persistence: forbidden
       required_sessions: [day, night, cross_midnight]
-      status: frozen_plan_post_plan_replay_passed_waiting_formal_runtime
+      status: unknown_failed_closed
+      decision: workspace/qa/decisions/operational-qa-decision-eec99437d6c15e2e986d.json
+      decision_sha256: 7c39dadfc255964d011253954762edecd79a36d1a9875dbde936230e38ed81f8
+      result: workspace/qa/results/tmf-paper-rc-20260731-9-canary-entry-unknown.yaml
+      result_sha256: f458be58a3c636fed7e8990a050165d6f574ce668cafe1e82ea5697ce5513b0c
+      control_plane_confirmation: workspace/automation/control-plane/2026-08-01/automation-control-plane-confirmation-8b8229c29cbf330f6f8b.json
+      control_plane_confirmation_sha256: 6211715675c3e4cad778dadbe23bb2b082aaec34957f49c3b2acebcc8038c0fc
       canary_permitted: false
       new_risk_permitted: false
       live_effect: none

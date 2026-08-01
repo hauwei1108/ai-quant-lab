@@ -1,0 +1,86 @@
+qa_issue_record_schema_version: 1
+record_id: qa-issue-runtime-artifact-safe-commit-boundary
+created_at: "2026-07-31T16:46:55+08:00"
+updated_at: "2026-08-01T00:20:12.8418897+08:00"
+release_id: tmf-paper-rc-20260731-11
+root_cause_key: unclassified-runtime-artifacts-block-safe-commit-and-release-closure
+title: "[QA][P1] 未分類 Runtime Artifact 阻擋安全 commit 與 Release 收尾"
+severity: P1
+category: governance
+sessions: [day, night, cross_midnight, non_trading_governance]
+source:
+  qa_decision: null
+  incident: null
+  result: null
+evidence:
+  - path: reports/2026-07-31-runtime-artifact-classification-and-safe-commit-boundary.md
+    sha256: ddd4c526aa3f4e9a95c689668f5001a28f27924f01191f339b6e2a5cc9f95fd6
+  - path: workspace/qa/runtime-artifact-classification-policy-1.0.0.yaml
+    sha256: 739a87dfc67438d4eeeb8dc4f32c4f4b1e1d31e28e1131e6e434dff34467b8c5
+  - path: workspace/qa/change-sets/rc10-remediation-candidate-20260731.yaml
+    sha256: 48f326b6b2c682ef543b3239c3daa742a1687c98d97a249d9f31916274718e7b
+  - path: workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+    sha256: 699aafd361e9048086c0949cb4dc919dee7888054c02f817b3152a04afd52f63
+  - path: workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+    sha256: 746d91fdefde0648606d21ed8edd5b9ae4855611d45dd447da476a6a9d2475fa
+  - path: workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+    sha256: 569dff0755adf7d9ff54021affa780b6d5e8c0fc947bd8ca31dbc41a87cec257
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 7
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/7
+  sync_status: synced
+  last_verified_at: "2026-08-01T00:20:12.8418897+08:00"
+  last_sync_comment_id: 5145067508
+routing:
+  owner_agent: governance-release-manager
+  independent_qa_agent: operational-qa
+  labels: [qa-finding, "severity:P1", "agent:governance-release"]
+release_effect:
+  blocks_canary: true
+  blocks_paper: true
+  blocks_live: true
+  blocks_new_risk: true
+remediation:
+  stage: lifecycle_inventory_and_scoped_audit_passed_pending_independent_qa
+  candidate_commit: null
+  release_id: tmf-paper-rc-20260731-11
+verification:
+  qa_decision: null
+  audit:
+    release_id: tmf-paper-rc-20260731-11
+    run_id: 4735e4966e7e4ed2a2eda112752e0932
+    status: passed
+    artifact: reports/audit/release-scoped/tmf-paper-rc-20260731-11/2026-07-31/audit-0ce842c1aeeb.json
+    artifact_sha256: c6c7768152b10a6e733d71820d3a576fa08ca0659c8194c45c8b2e4ea101a49e
+    raw_quarantine_read: false
+  artifact_lifecycle_inventory:
+    path: workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+    sha256: 699aafd361e9048086c0949cb4dc919dee7888054c02f817b3152a04afd52f63
+  classification_policy:
+    path: workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+    sha256: 746d91fdefde0648606d21ed8edd5b9ae4855611d45dd447da476a6a9d2475fa
+  change_set:
+    path: workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+    sha256: 569dff0755adf7d9ff54021affa780b6d5e8c0fc947bd8ca31dbc41a87cec257
+  classification_snapshot:
+    sha256: d8acfb6d88140a251be7b8d04eddcd6c67e875d4487999e2b87f1bb081db56b3
+    total_entries: 531
+    active_entries: 44
+    retained_entries: 278
+    excluded_entries: 208
+    quarantined_safe_index_only_entries: 1
+    unclassified_entries: 0
+    quarantine_raw_accessed: false
+  offline_validation:
+    yaml_and_source_parse: passed
+    utf8_no_bom: passed
+    trailing_whitespace: passed
+    scoped_secret_scan: passed
+    candidate_allowlist_matches_change_set: passed
+    ops_and_report_targeted_regression:
+      status: passed
+      tests_run: 107
+      duration_seconds: 47.257
+  safe_commit_permitted: false
+status: owner_routed

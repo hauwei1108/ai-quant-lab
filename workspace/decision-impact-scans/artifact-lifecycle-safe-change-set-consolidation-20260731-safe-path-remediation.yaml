@@ -1,0 +1,36 @@
+impact_scan_schema_version: 1
+decision_id: artifact-lifecycle-safe-path-remediation-20260731
+scanned_at: 2026-07-31T22:56:45.624975+08:00
+owner: Governance / Release Manager
+trigger: Report CLI 拒絕含保護標記的安全契約檔名
+decision_summary: >-
+  保留被拒絕的候選契約與 Scope，不放寬 Report CLI 的 unsafe marker 規則；建立不含保護標記的新契約路徑，
+  並以全新 Inventory、Policy、Change Set 與 Scope 重新綁定。
+risk_or_authority_change: false
+deduplication:
+  github_issue: 7
+  new_issue_required: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  task_context_sessions: [day]
+  coverage_matrix:
+    day: governance_fix_applies
+    night: governance_fix_applies
+    cross_midnight: governance_fix_applies
+  omission_check: passed
+updates_required:
+  - 建立 Restricted Evidence Inspection Contract 1.0.0。
+  - 建立 Inventory 1.3.0、Policy 1.4.0、Change Set 1.2.0 與新 Scope。
+  - 重新執行完整驗證、107 項回歸、Schema 3 Scoped Audit 與獨立 QA。
+unresolved:
+  - 新版邊界尚待建立與驗證。
+  - 正式 Automation Handler 與 Runtime Identity Receipt 仍不可驗證。
+  - GitHub Issues #5、#7 尚待同步。
+unresolved_items: 3
+impact_scan_status: in_progress
+safety:
+  automation_enabled: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  raw_protected_content_accessed: false

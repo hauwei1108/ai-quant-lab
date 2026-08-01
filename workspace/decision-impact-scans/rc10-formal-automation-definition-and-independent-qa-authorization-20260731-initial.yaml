@@ -1,0 +1,69 @@
+impact_scan_schema_version: 1
+decision_id: rc10-formal-automation-definition-and-independent-qa-authorization-20260731
+scanned_at: 2026-07-31T17:55:51.1152130+08:00
+owner: AI Hedge Fund Manager / Release Manager
+trigger: 基金經理人明確授權未啟用 RC10 Formal Automation Definition 與獨立零交易 Operational QA
+decision_summary: >-
+  建立新的未啟用 RC10 Definition，並由未參與建置者執行零交易 QA；不改變市場、商品、資金、
+  Risk、Broker、Paper／Live 權限或任何既有 Automation 狀態。
+risk_or_authority_change: false
+analysis_as_of: 2026-07-31T17:55:51.1152130+08:00
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: definition_and_qa_plan_pending
+    night: definition_and_qa_plan_pending
+    cross_midnight: definition_and_qa_plan_pending
+  omission_check: failed_closed
+  evidence: []
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: independent_operational_qa_assigned
+  skills: checked
+  workflows: operational_release_preflight_and_qa_gate_required
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: new_definition_and_registry_binding_pending
+  templates_artifacts_and_reports: new_decision_and_qa_handoff_pending
+  automations_hashes_and_schedules: new_definition_only_unactivated
+  tests_audit_notifications_and_live_gates: all_operational_gates_remain_closed
+updates_required:
+  - 識別正式控制面可用的未啟用 Definition 建立操作；不得以手動文字取代正式 Receipt。
+  - 建立新 RC10 Definition，綁定 Release Fragment 與零交易權限，並取得去識別身分收據。
+  - 補足 Heartbeat Registry Binding 與正式零交易 Receipt。
+  - 重新派生日盤、夜盤與跨午夜 Scenario Matrix，再建立新 Operational Preflight Manifest。
+  - 由獨立 QA 建立並凍結事前 QA Plan，之後才可開始正式 Runtime Smoke。
+  - 執行 release-scoped Audit、完整 QA 與 Runtime Artifact 分類；不得用全域 Audit unknown 冒充通過。
+  - 完成範圍明確驗證後才可評估 commit、push 與 SHA 核對。
+no_update_rationale: >-
+  授權限定於未啟用、零交易的正式 Definition 與獨立 QA；所有既有 Automation、交易、Risk、Broker、
+  Canary、Paper 新風險與 Live 狀態均不可變更。
+immutable_artifacts_to_supersede:
+  - Frozen RC8 與 RC9 不得修改。
+  - quarantine、unsafe、raw token、non-qualifying Trace 僅可由安全索引引用。
+tool_gaps:
+  - github_issue: 2
+    state: open
+  - github_issue: 6
+    state: open
+  - github_issue: 7
+    state: open
+verification:
+  tests: []
+  audit:
+    global_report_audit: unknown_timeout_no_clean_terminal
+    release_scoped_audit: pending_new_scope_manifest
+  hashes_recalculated: []
+rescan:
+  completed_at: 2026-07-31T17:55:51.1152130+08:00
+  newly_discovered_items: []
+  unresolved_items: 7
+impact_scan_status: blocked

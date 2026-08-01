@@ -1,6 +1,7 @@
 qa_issue_record_schema_version: 1
 record_id: qa-issue-rc8-regression-receipts-audit
 created_at: 2026-07-31T15:25:41.9071169+08:00
+updated_at: "2026-08-01T00:26:16.7296937+08:00"
 release_id: tmf-paper-rc-20260731-8
 root_cause_key: qualifying-regression-receipts-and-audit-missing
 title: "[QA][RC8][P1] 缺少合格回歸收據且 post-execution Audit 失敗"
@@ -22,10 +23,11 @@ evidence:
     sha256: 4ec25db5839ac8010848759b484c1ca1b370d2154b959e2e7babbb507e72eef1
 github:
   repository: hauwei1108/ai-quant-lab
-  issue_number: null
-  issue_url: null
-  sync_status: pending_external_sync
-  last_verified_at: null
+  issue_number: 5
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/5
+  sync_status: synced
+  last_verified_at: 2026-08-01T00:20:12.8418897+08:00
+  last_sync_comment_id: 5145067384
 routing:
   owner_agent: platform-operations
   independent_qa_agent: operational-qa
@@ -36,10 +38,51 @@ release_effect:
   blocks_live: true
   blocks_new_risk: true
 remediation:
-  stage: fix_ready
-  candidate_commit: df38142b43fd19ad31e17eeb9eafbf90ee220230
-  release_id: tmf-paper-rc-20260731-9
+  stage: new_release_post_plan_regression_and_scoped_audit_required
+  candidate_commit: null
+  release_id: tmf-paper-rc-20260731-11
+  retired_draft_release_id: tmf-paper-rc-20260731-10
+  historical_candidate_retired: true
+  next_release_required: true
 verification:
   qa_decision: null
-  audit: null
-status: pending_external_sync
+  audit:
+    contract_schema_version: 2
+    full_change_set_coverage_required: true
+    protected_trace_root_access: forbidden
+    quarantine_safe_index_claim_required: true
+    raw_quarantine_accessed: false
+    formal_release_scoped_terminal: passed
+    run_id: 4735e4966e7e4ed2a2eda112752e0932
+    artifact: reports/audit/release-scoped/tmf-paper-rc-20260731-11/2026-07-31/audit-0ce842c1aeeb.json
+    artifact_sha256: c6c7768152b10a6e733d71820d3a576fa08ca0659c8194c45c8b2e4ea101a49e
+    declared_candidate_count: 44
+    audited_candidate_count: 43
+    raw_quarantine_read: false
+    canary_eligible: false
+    new_risk: false
+    live_effect: none
+  report_regression:
+    status: passed
+    tests_run: 74
+  combined_regression:
+    status: passed
+    expected_tests: 107
+    tests_run: 107
+    duration_seconds: 47.257
+  native_audit_artifact_sink_fault:
+    status: passed
+    exit_code: 6
+    fault_observed: true
+    audit_artifact_written: false
+    failed_closed: true
+    new_risk: false
+  release_verify:
+    release_id: tmf-paper-rc-20260731-11
+    state: draft
+    run_id: 1570286aba874af2a5e0a019c105e2f3
+    passed: true
+    drift_count: 0
+    operational_qa_plan: null
+    operational_qa_decisions: []
+status: owner_routed

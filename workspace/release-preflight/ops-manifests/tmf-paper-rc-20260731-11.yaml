@@ -1,0 +1,61 @@
+operational_release_manifest_schema_version: 1
+release_id: tmf-paper-rc-20260731-11
+version: 1.0.0-rc11
+bindings:
+  - name: operating_scope
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  - name: active_task_context
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  - name: model_routing_policy
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  - name: ai_cost_policy
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+  - name: operational_qa_evidence_integrity
+    path: rules/operational-qa-evidence-integrity-1.0.0.md
+    sha256: c96f7e283db4f2e21bb625c8b454075d99ada25272973c729d1873aa1b1b7995
+  - name: automation_contract
+    path: workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+    sha256: 2cf02618810d7acc57e77d738b6921decfc03ff15fcce17e72ffb98ec1e57148
+  - name: paused_automation_definition_candidate
+    path: workspace/automation/definitions/rc11-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 1da4bc9712d7023541e1b4240c86a88d232e114e4e55badf45fa7c9f1fc7e11c
+  - name: ops_implementation
+    path: tools/ops/bin/ops.py
+    sha256: 76785e26def997f429049d5c92de54fd7bb8da3ef01ce060b36e08dfefbe998f
+  - name: ops_cli_contract
+    path: tools/ops/CLI.md
+    sha256: a67a7822d36689761965ac21c0203d8e06b68c35606839afd56d154199b14d15
+  - name: ops_regression_tests
+    path: tools/ops/tests/test_ops_cli.py
+    sha256: 96c90d27555eb0d5c9982c186188c39558e50fcb9546017c6a510407e693e816
+  - name: report_implementation
+    path: tools/report/bin/report.py
+    sha256: a936ded5532ca9f537d9e572999a2a3cb5199286f6fc0db7b2490f72a9c857a6
+  - name: report_cli_contract
+    path: tools/report/CLI.md
+    sha256: fa0d04d8b984f244f0a043b88689bada455f13d546ae5098c216b93966cc8b31
+  - name: report_regression_tests
+    path: tools/report/tests/test_report_cli.py
+    sha256: 2700d5d1d6f0c0dcf001b63a3d1f608c2361d78318acae8c6c5dea54aae06619
+  - name: operational_cycle_e2e_tests
+    path: tools/report/tests/test_operational_cycle_e2e.py
+    sha256: 3206c6311d766455efc167a18e56fde150de41be7973f9d5f926a21319838b76
+  - name: tool_registry
+    path: tools/REGISTRY.yaml
+    sha256: c3020785d8ac4bacc15587393d6440e0a5c8e34adf9eece7ba1ecea3178551f7
+  - name: operational_regression_inventory
+    path: workspace/release-preflight/inventories/operational-regression-inventory-1.0.0.yaml
+    sha256: 9cbca918b87b55681cba3511d05490b4feef2ba152b5613325b4f70cc66363c4
+  - name: artifact_lifecycle_inventory
+    path: workspace/qa/artifact-lifecycle-inventory-20260731-1.0.0.yaml
+    sha256: 699aafd361e9048086c0949cb4dc919dee7888054c02f817b3152a04afd52f63
+  - name: artifact_classification_policy
+    path: workspace/qa/runtime-artifact-classification-policy-1.1.0.yaml
+    sha256: 746d91fdefde0648606d21ed8edd5b9ae4855611d45dd447da476a6a9d2475fa
+  - name: governed_change_set
+    path: workspace/qa/change-sets/rc10-remediation-candidate-20260731-1.1.0.yaml
+    sha256: 569dff0755adf7d9ff54021affa780b6d5e8c0fc947bd8ca31dbc41a87cec257
