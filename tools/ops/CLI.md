@@ -132,6 +132,13 @@ bindings:
 
 Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Frozen Release不可原地修改。
 
+`ops release amend-draft-bindings`是唯一受控的Draft例外：它只可在同一個尚未Freeze的
+Release、同一路徑Manifest、同一版本下，重新驗證全部Binding後原子更新既有Binding的SHA-256。
+呼叫端必須以重複的`--allow-binding <名稱>`列出且只列出本次實際變動的Binding；新增、移除、
+改路徑、改版本、空白修訂、Frozen或後續狀態全部拒絕。每次成功修訂均寫入不可變
+`release.draft_bindings_amended`事件；此命令不啟用Automation，不授予Canary、Risk、Broker、
+新風險或Live權限。
+
 `freeze`只接受由`report operational-qa-plan`建立、早於任何執行結果且Release建置者與
 QA Owner不同的Frozen Plan。缺少Plan的既有Frozen／Canary Release不得回填。
 

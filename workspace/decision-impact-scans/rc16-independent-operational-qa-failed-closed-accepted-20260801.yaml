@@ -1,0 +1,68 @@
+impact_scan_schema_version: 1
+scan_id: rc16-independent-operational-qa-failed-closed-accepted-20260801
+decision_id: rc16-independent-operational-qa-failed-closed-accepted-20260801
+scanned_at: "2026-08-01T22:47:04.2292341+08:00"
+owner: Governance Release Manager Agent
+trigger: 接受獨立 Operational QA 的 unknown／failed_closed 結論，並完成 GitHub 重複 Issue 的唯註記去重收據。
+decision_summary: RC16 維持 Frozen 與 PAUSED；未取得正式 Runtime 同身分收據前，所有後續 Gate 維持 failed closed。
+risk_or_authority_change: false
+analysis_as_of: "2026-08-01T22:47:04.2292341+08:00"
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: runtime_e2e_unknown_failed_closed
+    night: runtime_e2e_unknown_failed_closed
+    cross_midnight: runtime_e2e_unknown_failed_closed
+  omission_check: passed_no_session_omitted_or_reclassified
+surfaces:
+  rules_and_policies: unchanged
+  contexts_and_selectors: unchanged
+  agents_and_skills: independent_qa_decision_accepted_owner_builder_separation_preserved
+  workflows: qa_failed_closed_and_issue_lifecycle_preserved
+  cli_tools_and_registry: unchanged_after_frozen_release
+  formal_automation: paused_no_run_no_update
+  release_manifest_and_hashes: frozen_release_preserved_zero_drift
+  tests_preflight_audit_notifications: qa_evidence_preserved_runtime_unknown_not_overstated
+  protected_evidence: no_raw_quarantine_or_capability_material_accessed
+  canary_paper_live_gates: all_closed
+updates_required: []
+no_update_rationale: QA Decision、結果、Handoff、正式控制面觀測與權威 P1 已各自有版本化證據；本次僅接受 fail-closed 結論及保存 GitHub #9 去重收據，未改變 Frozen Release 的任何 Binding。
+immutable_artifacts_to_preserve:
+  - path: workspace/qa/decisions/operational-qa-decision-24b9f5455ceb16cdf5a7.json
+    treatment: preserve_as_independent_qa_decision
+  - path: workspace/qa/results/tmf-paper-rc-20260801-16-canary-entry-unknown-1.0.0.yaml
+    treatment: preserve_as_failed_closed_result
+  - path: workspace/handoffs/2026-08-01-rc16-independent-operational-qa-failed-closed.md
+    treatment: preserve_as_qa_handoff
+verification:
+  qa_decision:
+    path: workspace/qa/decisions/operational-qa-decision-24b9f5455ceb16cdf5a7.json
+    sha256: 6055439bed264de712f87028d447276f744dde5cf0c37a1def322fd31a0a28c4
+    result: unknown
+  qa_result:
+    path: workspace/qa/results/tmf-paper-rc-20260801-16-canary-entry-unknown-1.0.0.yaml
+    sha256: 8bb4a92db2807448384f151a51aab85b2d95f44b03351e0acc4579f168c78745
+    can_enter_canary: false
+  github_dedup_receipt:
+    path: workspace/qa/issue-links/tmf-paper-rc-20260801-16-formal-automation-runtime-receipt-issue-9-dedup.yaml
+    canonical_issue: https://github.com/hauwei1108/ai-quant-lab/issues/2
+    duplicate_issue: https://github.com/hauwei1108/ai-quant-lab/issues/9
+    comment_id: 5151907405
+    action: comment_only_deduplication_no_close
+  frozen_release:
+    path: workspace/releases/tmf-paper-rc-20260801-16.yaml
+    release_state: frozen
+    zero_drift_required: true
+rescan:
+  completed_at: "2026-08-01T22:47:04.2292341+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
+safety:
+  automation_enabled: false
+  automation_executed: false
+  runtime_verified: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  protected_content_accessed: false

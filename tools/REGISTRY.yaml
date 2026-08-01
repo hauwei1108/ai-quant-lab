@@ -958,12 +958,12 @@ tools:
 automations:
   tmf_experimental_paper_operational_qa_rc16:
     id: ai-quant-lab-rc16-qa-runtime
-    status: draft_formal_control_plane_not_created_handler_unavailable_failed_closed
+    status: paused_formal_control_plane_created_pending_post_sync_configuration_observation
     release_state: draft
     desired_control_plane_status: PAUSED
-    control_plane_creation: not_created
+    control_plane_creation: created_via_codex_app_automation_update
     formal_control_plane_verified: false
-    formal_control_plane_result: handler_unavailable_failed_closed
+    formal_control_plane_result: local_configuration_verified_paused_structured_view_identity_pending_runtime_receipt
     direct_toml_fallback_used: false
     role: 獨立Operational QA；只驗收tmf-paper-rc-20260801-16，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
     activation_gate: RC16 draft建立後由正式Automation Tool建立為PAUSED；Frozen QA Plan前不得執行
@@ -980,13 +980,15 @@ automations:
     prompt: workspace/automation/prompts/rc16-operational-qa-runtime-prompt-1.0.0.md
     prompt_sha256: 45f39fffef144d4d6cbed792733d2e9b83d3a8597bb0974fd6a141f6e86d0b89
     versioned_definition: workspace/automation/definitions/rc16-operational-qa-runtime-definition-1.0.0.yaml
-    versioned_definition_sha256: c9adc7bfb097bc649c57d203ccd2a6b735ff0d02b76cf62ca17c7bc4400008a2
+    versioned_definition_sha256: 7777457a21e6b66651542cc9524ebdbaf32434aa563caee32a629e9200b37ecc
+    automation_config_sha256: 5979dc6b793e0a63e81adab87a2788ac3a9b9896348ae3cc2c59a10233d78807
+    automation_definition_sha256: 89b2ad6f03c9d0b55f3e226ca142e8fa479b0af866b4ed1770735d9ecbc2c49d
     candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
     candidate_definition_bundle_sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
     candidate_definition_verified: true
-    configuration_verified: false
+    configuration_verified: true
     runtime_verified: false
-    formal_control_plane_modified: false
+    formal_control_plane_modified: true
     automation_executed: false
     required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_run_or_task_and_prompt_sha256
     zero_transaction_only: true

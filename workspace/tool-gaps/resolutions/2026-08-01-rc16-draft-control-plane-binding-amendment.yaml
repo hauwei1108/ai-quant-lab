@@ -1,0 +1,36 @@
+tool_gap_resolution_schema_version: 1
+resolution_id: rc16-draft-control-plane-binding-amendment-resolution-20260801
+resolved_at: "2026-08-01T22:18:54.402740+08:00"
+owner: Governance Release Manager Agent
+status: resolved
+authority_effect: none
+original_tool_gap:
+  path: workspace/tool-gaps/2026-08-01-rc16-draft-control-plane-binding-amendment.md
+  sha256: 945ae03997303647759409d22995a2962b03925463483386faec4c9b86039b85
+resolution:
+  tool: ops
+  command: release amend-draft-bindings
+  capabilities:
+    - 僅接受尚未Freeze的Draft Release。
+    - 完整重驗同一路徑Manifest與全部Binding SHA-256。
+    - 僅接受呼叫端明確列出且與實際變動完全一致的既有Binding名稱。
+    - 拒絕新增、移除或改路徑Binding、改版本、空白修訂及所有非Draft狀態。
+    - 以原子更新及不可變release.draft_bindings_amended事件保留修訂鏈。
+  verification:
+    focused_tests: 2
+    full_ops_tests: 31
+    formal_release_id: tmf-paper-rc-20260801-16
+    amendment_event_ids:
+      - ops-event-f15a0cfa276848e1a887a9324e93f1cb
+      - ops-event-090d58bd5ffe4ca28994f73575eebc64
+    release_verify: passed_zero_drift
+    automation_configuration_verified: true
+    runtime_verified: false
+  prohibited_effects:
+    automation_enabled: false
+    automation_executed: false
+    risk_access: false
+    broker_access: false
+    canary_permitted: false
+    paper_new_risk_permitted: false
+    live_effect: none

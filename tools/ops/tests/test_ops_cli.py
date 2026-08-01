@@ -590,6 +590,122 @@ class OpsCliTests(unittest.TestCase):
         self.assertTrue(verified["passed"])
         self.assertIsNone(verified["operational_qa_plan"])
 
+    def test_draft_release_binding_amendment_is_scoped_and_audited(self):
+        draft_binding = self.root / "draft-binding.yaml"
+        draft_binding.write_text("value: first\n", encoding="utf-8")
+        draft_manifest = self.root / "draft-amend-release.yaml"
+        draft_manifest.write_text(
+            yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "draft-amend-release",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": "draft_binding",
+                            "path": draft_binding.name,
+                            "sha256": OPS.digest(draft_binding),
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        OPS.command_release_create(
+            Namespace(db=str(self.db), manifest=str(draft_manifest))
+        )
+        draft_binding.write_text("value: second\n", encoding="utf-8")
+        manifest = yaml.safe_load(draft_manifest.read_text(encoding="utf-8"))
+        manifest["bindings"][0]["sha256"] = OPS.digest(draft_binding)
+        draft_manifest.write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+
+        amended = OPS.command_release_amend_draft_bindings(
+            Namespace(
+                db=str(self.db),
+                release_id="draft-amend-release",
+                manifest=str(draft_manifest),
+                allow_binding=["draft_binding"],
+            )
+        )
+        verified = OPS.command_release_verify(
+            Namespace(db=str(self.db), release_id="draft-amend-release")
+        )
+        self.assertFalse(amended["idempotent_replay"])
+        self.assertEqual(amended["amended_binding_names"], ["draft_binding"])
+        self.assertTrue(verified["passed"])
+        with OPS.connect(self.db) as connection:
+            event = connection.execute(
+                "SELECT event_type FROM runtime_events WHERE event_id=?",
+                (amended["event_id"],),
+            ).fetchone()
+        self.assertEqual(event["event_type"], "release.draft_bindings_amended")
+
+    def test_draft_release_binding_amendment_rejects_unscoped_and_retired_release(self):
+        draft_binding = self.root / "scoped-draft-binding.yaml"
+        draft_binding.write_text("value: first\n", encoding="utf-8")
+        draft_manifest = self.root / "scoped-draft-release.yaml"
+        draft_manifest.write_text(
+            yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 1,
+                    "release_id": "scoped-draft-release",
+                    "version": "1.0.0-rc1",
+                    "bindings": [
+                        {
+                            "name": "scoped_draft_binding",
+                            "path": draft_binding.name,
+                            "sha256": OPS.digest(draft_binding),
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        OPS.command_release_create(
+            Namespace(db=str(self.db), manifest=str(draft_manifest))
+        )
+        draft_binding.write_text("value: second\n", encoding="utf-8")
+        manifest = yaml.safe_load(draft_manifest.read_text(encoding="utf-8"))
+        manifest["bindings"][0]["sha256"] = OPS.digest(draft_binding)
+        draft_manifest.write_text(
+            yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_release_amend_draft_bindings(
+                Namespace(
+                    db=str(self.db),
+                    release_id="scoped-draft-release",
+                    manifest=str(draft_manifest),
+                    allow_binding=["not_the_changed_binding"],
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code, "draft_release_amendment_scope_rejected"
+        )
+        OPS.command_release_retire(
+            Namespace(db=str(self.db), release_id="scoped-draft-release")
+        )
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.command_release_amend_draft_bindings(
+                Namespace(
+                    db=str(self.db),
+                    release_id="scoped-draft-release",
+                    manifest=str(draft_manifest),
+                    allow_binding=["scoped_draft_binding"],
+                )
+            )
+        self.assertEqual(
+            raised.exception.error_code, "draft_release_amendment_not_permitted"
+        )
+
     def test_claim_is_atomic_and_duplicate_is_rejected(self):
         cycle_id = self.open_cycle()["cycle_id"]
         arguments = Namespace(

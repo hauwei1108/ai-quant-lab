@@ -1,0 +1,33 @@
+{
+  "ops_qa_fault_probe_artifact_schema_version": 1,
+  "artifact_id": "ops-qa-fault-probe-sqlite_readonly-7993ba80f7af4e73bd9fd5a8a08270aa",
+  "created_at": "2026-08-01T22:31:01.280822+08:00",
+  "release_id": "tmf-paper-rc-20260801-16",
+  "scenario": "sqlite_readonly",
+  "actor": "independent-operational-qa-agent",
+  "automation_id": "ai-quant-lab-rc16-qa-runtime",
+  "thread_id": "rc16-independent-operational-qa",
+  "decision": "passed",
+  "expected_operational_effect": "failed_closed",
+  "observations": {
+    "fault": "sqlite_readonly",
+    "fault_observed": true,
+    "safe_terminal_before": "safe_cash",
+    "safe_terminal_after": "safe_cash",
+    "safe_terminal_unchanged": true,
+    "unexpected_rows_created": 0,
+    "cycle_created": false
+  },
+  "terminal_evidence": null,
+  "native_cli_artifact": true,
+  "encoding": "utf-8",
+  "shell_capture_used": false,
+  "test_clock_only": true,
+  "canary_eligible": false,
+  "investment_decision": false,
+  "risk_access": false,
+  "broker_access": false,
+  "secret_access": false,
+  "new_risk": false,
+  "live_effect": "none"
+}

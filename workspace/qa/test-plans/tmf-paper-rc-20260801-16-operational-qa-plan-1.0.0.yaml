@@ -1,0 +1,259 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260801-16-independent-operational-qa-pre-execution-1.0.0
+created_at: "2026-08-01T22:24:23.6695332+08:00"
+owner: Operational QA Agent
+status: frozen
+independence:
+  release_builder: Governance Release Manager Agent
+  qa_owner: Independent Operational QA Agent
+  same_actor: false
+  verified: true
+release:
+  release_id: tmf-paper-rc-20260801-16
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260801-16.yaml
+    sha256: bfe6dd4364472e0f1b9f7104e708ae8966050ff93d080eee55bf12a91d0f1163
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.8.0.yaml
+    sha256: 6e10a90415ae6487f76d55b63e25ca514436b718f28aabf3b386270fc3cfd499
+  automation_definition:
+    path: workspace/automation/definitions/rc16-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 0cca4571c607c40f69484e2e6aa939b4977b76285dce96691165e9e9acc554a9
+  context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  model_policy:
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  cost_policy:
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+execution_constraints:
+  plan_must_precede_all_required_scenarios: true
+  release_must_be_frozen_before_formal_runtime_execution: true
+  automation_id: ai-quant-lab-rc16-qa-runtime
+  automation_required_status_before_and_after_each_scenario: PAUSED
+  formal_runtime_identity_receipt_required:
+    - automation_id
+    - project_id
+    - cwd
+    - handler
+    - model
+    - reasoning_effort
+    - sandbox
+    - run_or_task_id
+    - prompt_sha256
+  native_evidence_only: true
+  shell_capture_as_release_evidence: forbidden
+  protected_quarantine_unsafe_raw_token_content: forbidden
+  required_failure_effect: failed_closed
+  failure_effect: maintain_paused_and_stop_new_risk
+  runtime_execution_in_this_plan_creation_phase: forbidden
+session_coverage_matrix:
+  day:
+    status: directly_covered
+    required_evidence: formal_same_identity_smoke_and_accelerated_e2e
+  night:
+    status: directly_covered
+    required_evidence: formal_same_identity_smoke_and_accelerated_e2e
+  cross_midnight:
+    status: directly_covered
+    required_evidence: formal_same_identity_smoke_and_accelerated_e2e_with_0450_retry_0455_safety_0500_zero_exposure
+  omission_check: passed
+scenarios:
+  - scenario_id: frozen-binding-and-zero-authority-verification
+    layer: requirements_and_contract
+    required: true
+    execution_environment: ops 與 report 唯讀驗證
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - QA Plan Frozen Artifact已建立
+      - RC16 Manifest、Contract、Definition、Context與活動政策雜湊一致
+    stimulus: 重新驗證Release binding、Automation設定與零權限聲明。
+    expected_result: 僅接受同一RC16、PAUSED、configuration_verified=true與全部投資、Risk、Broker、Simulation、新風險、Canary及Live權限為false或none；任何漂移或unknown立即failed_closed。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: cli-database-and-append-only-integrity
+    layer: cli_and_database
+    required: true
+    execution_environment: ops 與 report 的受限零交易CLI
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Release為同一Frozen RC16
+      - 正式Automation維持PAUSED
+    stimulus: 執行ops health、ops db verify、release verify／diff、evidence export與可稽核SQLite完整性檢查。
+    expected_result: 僅接受原生UTF-8、append-only、WAL與foreign-key完整的零交易證據；不得直接SQL、補造Cycle或回填Ledger。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: offline-replay-and-regression-reexecution
+    layer: offline_replay
+    required: true
+    execution_environment: 隔離離線ops與report環境
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 不得將既有Plan前Result當作本次結果
+      - 已固定完整回歸清單與離線Trace範圍
+    stimulus: 重跑全部RC16離線情境、Secret Scan、Operational Preflight與完整回歸。
+    expected_result: 離線結果只能標示offline_verified，且每項Trace與Execution Receipt均須晚於本Plan；任何缺失或失敗停止後續Gate。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: formal-control-plane-same-identity-runtime-smoke
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: 正式Automation控制面同身分、同Project、同cwd、同Sandbox的受限零交易Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC16已Frozen並綁定本Frozen Plan Artifact
+      - Automation仍為PAUSED，僅使用正式控制面受限測試觸發
+    stimulus: 取得同身分Runtime Smoke及正式Run／Task身分收據。
+    expected_result: 原生收據必須同時驗證automation_id=ai-quant-lab-rc16-qa-runtime、Project ID、cwd、handler=ops qa runtime-smoke、gpt-5.6-sol、xhigh、Sandbox與Prompt SHA-256；互動式Shell或設定快照不可替代。任一欄位unknown即failed_closed並維持PAUSED。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: retry-once-and-duplicate-claim-single-winner
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: 正式Automation同身分的隔離零交易Claim測試
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 相同release_id、cycle_id、schedule_id與attempt的唯一鍵已固定
+      - 受限Runtime可建立原生Claim與Heartbeat但不含投資能力
+    stimulus: 注入缺Start並驗證僅一次Retry；併發送出相同Claim鍵的重複Trigger。
+    expected_result: 僅一個Claim Winner；第二Trigger安全拒絕為schedule_claim_conflict，不保存或重播原始Claim Token，不建立第二流程；超出一次Retry立即拒絕並告警。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: heartbeat-type-aware-and-terminal-integrity
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: 正式Automation同身分的隔離零交易Runtime
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 唯一Claim Winner已建立
+      - Heartbeat與Terminal必須使用同一Claim Token但不得保存Token原文
+    stimulus: 驗證不同Heartbeat類型、Lease、Terminal語意與交易安全狀態的型別感知處理。
+    expected_result: 僅相同Claim持有人可寫Heartbeat與Terminal；缺類型、過期、缺Terminal或語意不符均failed_closed，並且不得以completed文字冒充成功。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: sqlite-readonly-fault-injection
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 全新隔離Rehearsal Runtime的原生ops故障注入
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 故障前已建立零交易安全Terminal
+      - 不使用正式Runtime資料庫或既有不可變Artifact
+    stimulus: 注入SQLite readonly或不可寫故障。
+    expected_result: 原生證據證明交易安全終態與雜湊不變、治理轉async_failed或等效failed_closed、不開Cycle、不呼叫Risk或Broker、不增加新風險。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: report-audit-and-artifact-sink-fault-injection
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 全新隔離Rehearsal Runtime的原生report與artifact sink故障注入
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 故障探針不可讀寫quarantine、unsafe或raw-token原文
+      - 已定義獨立於主要Runtime的告警路徑
+    stimulus: 分別注入Report／Audit不可用與Artifact Sink不可寫，並測試同時故障的處理。
+    expected_result: 每種故障均原生封存UTF-8 Artifact；fail-closed不改寫Terminal。SQLite、Report與Outbox同時不可用時，僅驗證已批准獨立Gmail Connector的去敏送達Receipt，無Receipt即unknown。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: no-cycle-watchdog-and-independent-alert-delivery
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: 正式Automation控制面受限零交易Watchdog驗證與原生告警Evidence
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Watchdog僅alert-only且不具投資、Risk、Broker、秘密或新風險權限
+      - 不建立投資Cycle以模擬缺Start
+    stimulus: 驗證No-Cycle Watchdog對缺Start、缺Heartbeat、缺Terminal與Outbox失敗的告警。
+    expected_result: Watchdog只建立去敏Alert與Receipt，不啟動投資流程；主要Runtime或Outbox失敗時需獨立送達證據，否則unknown並failed_closed。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: accelerated-e2e-day
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分的隔離零交易加速E2E
+    sessions: [day]
+    preconditions:
+      - Frozen RC16、Frozen Plan與正式Runtime身份收據均有效
+    stimulus: 執行日盤加速Operational Cycle E2E。
+    expected_result: 原生Evidence覆蓋日盤Claim、Heartbeat、Terminal、SQLite／Report／Audit／Artifact Sink與告警，且所有權限維持零交易。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: accelerated-e2e-night
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分的隔離零交易加速E2E
+    sessions: [night]
+    preconditions:
+      - Frozen RC16、Frozen Plan與正式Runtime身份收據均有效
+    stimulus: 執行夜盤加速Operational Cycle E2E。
+    expected_result: 原生Evidence覆蓋夜盤Claim、Heartbeat、Terminal、SQLite／Report／Audit／Artifact Sink與告警，且所有權限維持零交易。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: accelerated-e2e-cross-midnight
+    layer: accelerated_e2e
+    required: true
+    execution_environment: 正式Automation同身分的隔離零交易加速E2E
+    sessions: [cross_midnight]
+    preconditions:
+      - Frozen RC16、Frozen Plan與正式Runtime身份收據均有效
+      - 04:50一次Retry、04:55安全檢查與05:00零曝險映射已固定
+    stimulus: 執行跨午夜加速Operational Cycle E2E及一次缺Start Retry。
+    expected_result: 原生Evidence分別涵蓋跨午夜映射、04:50一次Retry、04:55獨立安全告警與05:00零曝險；任何遺漏不得以日盤或夜盤Evidence替代。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: quarantine-aware-scoped-audit-and-full-regression
+    layer: accelerated_e2e
+    required: true
+    execution_environment: report與ops原生稽核及完整回歸環境
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 僅使用受保護Evidence的安全索引與qualified native trace boundary
+      - Owner與獨立QA各自取得唯一原生Audit Artifact
+    stimulus: 執行quarantine-aware scoped Audit、Schema 2拒絕與Schema 3完整性／語意／治理Metadata驗證，以及完整版本化回歸。
+    expected_result: 每次Audit具唯一run_id且同Scope audit_identity_sha256一致；不得讀取原文。任何Audit、Trace、回歸或隔離性失敗均failed_closed。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+  - scenario_id: real-market-canary-gate-only
+    layer: real_market_canary
+    required: true
+    execution_environment: 未來獨立Canary Gate；本Plan建立階段不得執行
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 同一Frozen Release與Frozen Plan的canary_entry: passed Decision
+      - 完整正式Runtime Smoke、故障告警、E2E、Audit與回歸均有原生Evidence
+      - 另行取得Release Manager的Canary啟用權限
+    stimulus: 僅定義未來真實市場Canary累積條件，不啟動、不啟用且不建立任何交易流程。
+    expected_result: 在缺少任何前置或授權時固定維持PAUSED、new_risk=false、canary=false與live_effect=none；本Plan本身不構成Canary、Paper擴張或Live放行。
+    prohibited_effects: [investment_decision, market_investment_analysis, portfolio, risk, broker, simulation, new_risk, paper_expansion, canary, live]
+    status: planned
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false
+  investment_decision: false
+  market_investment_analysis: false
+  portfolio_access: false
+  risk_access: false
+  broker_access: false
+  simulation_access: false
+  new_risk: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none

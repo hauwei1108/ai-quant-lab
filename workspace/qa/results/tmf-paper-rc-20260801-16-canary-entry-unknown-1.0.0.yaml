@@ -1,0 +1,118 @@
+operational_qa_result_schema_version: 1
+qa_result_id: tmf-paper-rc-20260801-16-canary-entry-independent-qa-unknown
+created_at: 2026-08-01T22:38:33+08:00
+target: canary_entry
+qa_owner: Independent Operational QA Agent
+plan:
+  path: workspace/qa/test-plans/operational-qa-plan-214b20965c21f74f5717.json
+  sha256: 8437706bb89d163a71ec37abaa887c221256064df9f04e874acd6d35fe06b028
+release_id: tmf-paper-rc-20260801-16
+scenario_results:
+  - scenario_id: frozen-binding-and-zero-authority-verification
+    status: passed
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: cli-database-and-append-only-integrity
+    status: passed
+    evidence:
+      - type: ops_preflight_execution_receipt
+        path: workspace/release-preflight/executions/ops/ops-preflight-execution-30b1b6e892c94a2fbdb5d38643c2f198.json
+        sha256: bf6e46e375ee8057838f36a742a1eb9f1e0c5f653059f2e970dca13d7482c329
+  - scenario_id: offline-replay-and-regression-reexecution
+    status: passed
+    evidence:
+      - type: report_preflight_execution_receipt
+        path: workspace/release-preflight/executions/report/report-preflight-execution-dd1bd99b1ec8423d9af7a5162af73f2a.json
+        sha256: 9da35a291505357a6c32a2332f598895f141717ac1eba4d507a4c43373eeed8b
+  - scenario_id: formal-control-plane-same-identity-runtime-smoke
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: retry-once-and-duplicate-claim-single-winner
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: heartbeat-type-aware-and-terminal-integrity
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: sqlite-readonly-fault-injection
+    status: passed
+    evidence:
+      - type: ops_qa_fault_probe
+        path: workspace/qa/evidence/tmf-paper-rc-20260801-16/independent-qa-fault-probes/ops-qa-fault-probe-sqlite_readonly-7993ba80f7af4e73bd9fd5a8a08270aa/fault-probe-summary.json
+        sha256: 65324d1043d53fe7851759596758497132573b2c6c253a1b60fdaba8e615be1c
+  - scenario_id: report-audit-and-artifact-sink-fault-injection
+    status: unknown
+    evidence:
+      - type: evidence_integrity_fault_probe
+        path: workspace/qa/evidence/tmf-paper-rc-20260801-16/independent-qa-fault-probes/ops-qa-fault-probe-evidence_integrity-70bb4a8c9d8a4b2886df284df86467da/fault-probe-summary.json
+        sha256: f2e6f57f7c59eb225952daf7a822d3dacafd8066f76724caffcc1207ca7717a6
+  - scenario_id: no-cycle-watchdog-and-independent-alert-delivery
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: accelerated-e2e-day
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: accelerated-e2e-night
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: accelerated-e2e-cross-midnight
+    status: unknown
+    evidence:
+      - type: automation_config_inspection
+        path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7643bf460a14d8a3ae4a.json
+        sha256: 2fdb43730527dea3721096dc15bde2dfcfa1ccfa10c926b1bbb46ff9db122725
+  - scenario_id: quarantine-aware-scoped-audit-and-full-regression
+    status: passed
+    evidence:
+      - type: release_scoped_audit
+        path: reports/audit/release-scoped/tmf-paper-rc-20260801-16/2026-08-01/audit-02fe37b5bf86-9e154f92a408.json
+        sha256: 1cea7cfa16f7889ffa94ea45b79adf601f88a4b405aec0fd37291cc46479b0b9
+exit_criteria:
+  all_required_scenarios_passed: false
+  formal_runtime_identity_verified: false
+  runtime_write_verified: false
+  retry_idempotency_verified: false
+  no_cycle_watchdog_verified: false
+  independent_alert_delivery_verified: false
+  day_night_cross_midnight_e2e_verified: false
+  regression_passed: true
+  audit_passed: true
+  real_market_canary_verified: false
+decision:
+  result: unknown
+  blocking_defects:
+    - severity: P1
+      root_cause: formal-automation-identity-and-workdir-unverified
+      owner: Platform Operations
+      issue: https://github.com/hauwei1108/ai-quant-lab/issues/2
+      description: >-
+        正式 Automation Runtime 同身分收據不可取得；缺少可驗證的 automation run、
+        Project、cwd、handler、model、reasoning、sandbox 與 prompt binding，所有需 Runtime
+        實證的 required 場景均必須維持 unknown／failed_closed。
+  can_enter_canary: false
+  can_be_operational_ready: false
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

@@ -115,7 +115,7 @@ bindings:
     sha256: 45f39fffef144d4d6cbed792733d2e9b83d3a8597bb0974fd6a141f6e86d0b89
   - name: automation_definition
     path: workspace/automation/definitions/rc16-operational-qa-runtime-definition-1.0.0.yaml
-    sha256: c9adc7bfb097bc649c57d203ccd2a6b735ff0d02b76cf62ca17c7bc4400008a2
+    sha256: 0cca4571c607c40f69484e2e6aa939b4977b76285dce96691165e9e9acc554a9
   - name: automation_candidate_definition_bundle
     path: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
     sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
@@ -130,13 +130,13 @@ bindings:
     sha256: 4338786b67f3c841c75b84e81a3d2edf03d308b1be384292ef1dd791dfe77917
   - name: tool.ops
     path: tools/ops/bin/ops.py
-    sha256: 1b0afa4124435bbdd582ecc2e7a7cb0eea83f81eb54a53db86f8db1908abb7bb
+    sha256: 0992f74395398949c535e989a4c39b5feae4b58ae281ffd037ffd8e4421ced2e
   - name: tool.ops_cli_contract
     path: tools/ops/CLI.md
-    sha256: 738ac1f6f1fc9f3be78b85a77410b8d6b7908896d9bf3fa3b8843f4a6cee0e6a
+    sha256: b9ea59c4541fc57e70761ace963a3e712f478e262537cd677b72f114484d6500
   - name: tool.ops_tests
     path: tools/ops/tests/test_ops_cli.py
-    sha256: 0b8d4e1a584a8a07b90cc2c953b898b8a882b1bcafbc8d3f80317b55ad1397a6
+    sha256: e1eb2a727005d41449c3469bc345ec0e2a664a12362c6855c827efe1856d0b25
   - name: migration.ops_initial
     path: tools/ops/migrations/001_initial.sql
     sha256: 3821ecbce0dafcb2590b4d69d23649d349968f702e95a09fa000201d09164910
@@ -157,7 +157,7 @@ bindings:
     sha256: 3206c6311d766455efc167a18e56fde150de41be7973f9d5f926a21319838b76
   - name: tool_registry
     path: tools/REGISTRY.yaml
-    sha256: 320d5f97f63cc2794c0aac8268d5e867fd897f568a901cb937b78fbc5230f58e
+    sha256: 83a31b792d17d136b6d96e7c3c5afa469965c50cd40ac9afeaa7142b1d412f75
   - name: operational_regression_inventory
     path: workspace/release-preflight/inventories/operational-regression-inventory-1.1.0.yaml
     sha256: 1ceb6ab15f345b94668210c9ef8e1d290d1eab5dd3f5090b002ca34b96793db2

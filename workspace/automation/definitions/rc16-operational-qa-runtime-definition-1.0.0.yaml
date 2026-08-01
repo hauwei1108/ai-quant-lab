@@ -45,9 +45,23 @@ formal_control_plane:
   project_resolved: true
   project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
   project_path: C:\repos\AI Quant Lab
-  creation_status: planned_paused_not_created
-  creation_verified: false
-  configured_status_verified: false
+  creation_status: created_paused_via_formal_automation_handler
+  creation_verified: true
+  configured_status_verified: true
+  formal_view_structured_identity_verified: false
+  formal_view_limitation: official_view_returns_rendered_card_without_machine_readable_fields
+  locally_observed_automation_definition_sha256: 89b2ad6f03c9d0b55f3e226ca142e8fa479b0af866b4ed1770735d9ecbc2c49d
+  locally_observed_automation_config_sha256: 5979dc6b793e0a63e81adab87a2788ac3a9b9896348ae3cc2c59a10233d78807
+  pre_registry_sync_observation:
+    path: workspace/automation/control-plane/2026-08-01/automation-control-plane-7ea33d4fe8020e10b9ec.json
+    sha256: e329d2fc9247764f1bb0723d938bb7df4fab21d14d3cd100c42f14870a787061
+    configuration_verified: false
+    reason: registry_was_not_yet_synchronized_to_formal_control_plane_definition
+  post_registry_sync_observation:
+    path: workspace/automation/control-plane/2026-08-01/automation-control-plane-fafd43f8e57dd2f3f61a.json
+    sha256: 748a4efc2f420e49b6e97e13b90005db4e7d420d4826f2016d34f07754df6911
+    configuration_verified: true
+    runtime_verified: false
   runtime_verified: false
   direct_toml_fallback_used: false
   execution_permitted_before_frozen_qa_plan: false
@@ -70,8 +84,9 @@ release_gates:
   operational_ready: false
   failed_closed: true
 notes:
-  - 本檔是版本化 Definition 候選，不是 Scheduler 建立、啟用或 Runtime 收據。
+  - 本檔記錄RC16 draft階段的正式Handler建立與暫停結果；它不是啟用或Runtime收據。
   - 正式控制面只能在 RC16 draft 階段建立為 PAUSED；QA Plan 凍結前不得執行。
+  - 設定驗證只證明去敏本機設定與Registry一致；Project、cwd、Handler及Run身分仍須由正式Runtime Identity Receipt驗證。
   - 互動式 Shell、Definition、Registry、TOML 或雜湊一致都不能替代正式 Runtime Identity Receipt。
   - Owner 與獨立 QA 的 scoped Audit 必須各自取得唯一不可變收據，且 audit_identity_sha256 必須相同。
   - 不保存秘密、Target Credential、Capability Material 或原始 Claim Token。

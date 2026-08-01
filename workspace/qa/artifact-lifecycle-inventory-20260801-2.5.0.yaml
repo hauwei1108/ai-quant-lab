@@ -1,0 +1,113 @@
+artifact_lifecycle_inventory_schema_version: 1
+inventory_id: ai-quant-lab-rc16-draft-owner-preflight
+version: 2.5.0
+created_at: "2026-08-01T22:18:00+08:00"
+owner: Governance / Release Manager
+status: draft_release_formal_control_plane_configuration_verified_scoped_audit
+supersedes:
+  path: workspace/qa/artifact-lifecycle-inventory-20260801-2.4.0.yaml
+  sha256: 947fc7006ce9c493829bcb9877c5013af446e699837cbaf5ef975474ce53d64a
+inspection_contract:
+  path: workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml
+  sha256: 6a6b29cf2319c7f7b7b268cb3e993dbdc9f972b9c4a729a43c351fefb8c6b17e
+terminal_evidence_contract:
+  path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+scope:
+  repository: AI Quant Lab
+  branch: main
+  baseline_head: 4e0adc225556ffecee2f6940f7a495ac3deafd18
+  release_id: tmf-paper-rc-20260801-16
+  release_state: draft
+  declared_candidate_count: 36
+classification_order:
+  - class: Qualified_release_bound_native_trace
+    match: exact_rc16_release_and_builder_manifest_trace_allowlist
+    source: native_ops_builder_preflight
+    purpose: immutable_draft_release_offline_audit
+    retention: retain_and_version
+    submittable: only_after_schema_3_scoped_audit
+    qualifying_conditions:
+      release_manifest_binding: required
+      builder_manifest_binding: required
+      candidate_definition_bundle_binding: required
+      decision: passed
+      candidate_definition_verified: true
+      configuration_verified: false
+      runtime_identity_verified: false
+      claim_token_persistence: forbidden
+  - class: Active
+    match: explicit_active_candidate_allowlist
+    source: rc16_draft_governance_candidate
+    purpose: governed_draft_release_offline_candidate
+    retention: retain_and_version
+    submittable: only_after_scoped_audit
+  - class: Quarantined_safe_index_only
+    match: protected_unsafe_raw_token_or_non_qualifying_evidence
+    source: prior_failed_runtime_evidence
+    purpose: preserve_failure_without_raw_access
+    retention: preserve_in_place
+    submittable: false
+    evidence_access: safe_index_only
+  - class: Excluded_generated_runtime
+    match: generated_runtime_not_explicitly_allowlisted
+    source: runtime_or_prebuilder_replay
+    purpose: not_current_change_set
+    retention: preserve_in_place
+    submittable: false
+  - class: Excluded_parallel_or_unproven
+    match: default_catch_all
+    source: user_parallel_or_unproven
+    purpose: not_authorized_for_current_change_set
+    retention: preserve_in_place
+    submittable: false
+active_candidate_allowlist:
+  - workspace/release-preflight/audit-scopes/tmf-paper-rc-20260801-16-draft-owner-control-plane-sync-v3-20260801.yaml
+  - workspace/releases/tmf-paper-rc-20260801-16.yaml
+  - workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-16-builder-preflight.yaml
+  - workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
+  - workspace/release-preflight/traces/ops-replay-agent-crash-event-rebuild-817ca9cd235d-20260801T202927939285+0800-d79b3227.json
+  - workspace/release-preflight/traces/ops-replay-automation_dependency_missing-9aadfc3efa49-20260801T202928605582+0800-602e254b.json
+  - workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-993d83f57ab9-20260801T202930477111+0800-1055303e.json
+  - workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-5dcc514020d1-20260801T202931122542+0800-b759de8f.json
+  - workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-fa53260c1e60-20260801T202932193381+0800-8c14c228.json
+  - workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-01e7f8078ff3-20260801T202932838228+0800-07f820e5.json
+  - workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-f9874765b51f-20260801T202933586560+0800-65002c27.json
+  - workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-3e232a315f11-20260801T202934148721+0800-180eb5ee.json
+  - workspace/release-preflight/traces/ops-replay-day_cash-c287eb4e14c1-20260801T202934676697+0800-abbed70d.json
+  - workspace/release-preflight/traces/ops-replay-day_trade_round_trip-1f31584c1f6a-20260801T202935607259+0800-59f78770.json
+  - workspace/release-preflight/traces/ops-replay-draft-retire-3eec872cd670-20260801T202936466759+0800-a8f74a62.json
+  - workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-5e21de012106-20260801T202937098943+0800-9c3540e2.json
+  - workspace/release-preflight/traces/ops-replay-duplicate-trigger-atomic-claim-252c56dd449c-20260801T202937840494+0800-9db540b1.json
+  - workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-57e81f17c824-20260801T202938621568+0800-42f101cf.json
+  - workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-9ee99f2e0d7c-20260801T202939104053+0800-63a04665.json
+  - workspace/release-preflight/traces/ops-replay-forced_flat-499c9587e6f1-20260801T202940232942+0800-4fe9cefb.json
+  - workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-6f289f485f21-20260801T202941036366+0800-fc0599ea.json
+  - workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-a8f24b93d1c4-20260801T202941986004+0800-ab8b1076.json
+  - workspace/release-preflight/traces/ops-replay-night_cash-559a8e84f3c7-20260801T202942591413+0800-04546749.json
+  - workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-051d2ba64e22-20260801T203007826783+0800-11147659.json
+  - workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-f0306544341b-20260801T203008393144+0800-fb34a615.json
+  - workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-94606b75d23e-20260801T203028848744+0800-32a91283.json
+  - workspace/release-preflight/traces/ops-replay-night_trade_round_trip-337c516de475-20260801T203029800618+0800-4e30a3f6.json
+  - workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-6d72591ed38c-20260801T203030419170+0800-577ff771.json
+  - workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-446dae10657d-20260801T203030921455+0800-a598c242.json
+  - workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-08ff7d69d322-20260801T203031315440+0800-a2e21691.json
+  - workspace/release-preflight/traces/ops-replay-qa-native-evidence-handlers-bb35c2759487-20260801T203036805327+0800-5a54fa3c.json
+  - workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-37cd5d9781b1-20260801T203038429341+0800-99c16525.json
+  - workspace/release-preflight/traces/ops-replay-regression-95-aa94f42e83d8-20260801T203109349731+0800-6e968a56.json
+  - workspace/release-preflight/traces/ops-replay-secret_scan-a5838ad364d6-20260801T203110688309+0800-e58ccb8a.json
+  - workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-7aa76f940f67-20260801T203112496248+0800-758effaa.json
+  - workspace/release-preflight/traces/ops-replay-unsupported-partial-fill-a83e954207b6-20260801T203113331817+0800-19c667e8.json
+quarantine_summary:
+  item_count: 1
+  raw_paths_listed: false
+  raw_content_accessed: false
+  safe_index_only: true
+workspace_observation:
+  unrelated_dirty_artifacts_preserved: true
+  prior_release_native_traces_excluded_from_rc16_boundary: true
+  prebuilder_native_traces_excluded: true
+  report_preflight_rejected_attempt_preserved_but_excluded: true
+  bulk_cleanup_performed: false
+  protected_trace_accessed: false
+

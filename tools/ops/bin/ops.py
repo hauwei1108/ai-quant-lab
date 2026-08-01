@@ -1418,6 +1418,157 @@ def command_release_create(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, Any]:
+    """受控修訂尚未凍結 Release 的既有 Binding 雜湊。
+
+    此命令刻意不接受新增、移除或改路徑；呼叫端還必須逐一列出
+    本次實際變動的 Binding 名稱。它只存在於 Draft 階段，用來把正式
+    控制面的可驗證設定收據納入既有 Release，不能用來繞過 Freeze。
+    """
+    release_id = validate_identifier(args.release_id, "Release ID")
+    manifest_path = repository_path(args.manifest, "Release Manifest")
+    manifest, bindings = validate_release_manifest(manifest_path)
+    if manifest["release_id"] != release_id:
+        raise CliError(4, "release_manifest_release_mismatch", "Release Manifest ID不一致")
+    requested = args.allow_binding or []
+    if not requested:
+        raise CliError(4, "draft_release_amendment_scope_invalid", "必須明確指定允許修訂的Binding")
+    allowed: set[str] = set()
+    for binding_name in requested:
+        validate_identifier(binding_name, "允許修訂的Binding名稱")
+        if binding_name in allowed:
+            raise CliError(4, "draft_release_amendment_scope_invalid", "允許修訂的Binding名稱重複")
+        allowed.add(binding_name)
+
+    manifest_hash = digest(manifest_path)
+    fingerprint = digest_bytes(canonical(bindings).encode("utf-8"))
+    timestamp = now()
+    with connect(db_path(args)) as connection, immediate(connection):
+        release = get_release(connection, release_id)
+        if release["state"] != "draft":
+            raise CliError(
+                5,
+                "draft_release_amendment_not_permitted",
+                "只有尚未Freeze的Draft Release可以修訂Binding",
+            )
+        if release["manifest_path"] != relative_repo_path(manifest_path):
+            raise CliError(
+                5,
+                "draft_release_amendment_manifest_rejected",
+                "Draft Release不得更換Manifest路徑",
+            )
+        if release["version"] != str(manifest["version"]):
+            raise CliError(
+                5,
+                "draft_release_amendment_manifest_rejected",
+                "Draft Release不得變更版本",
+            )
+
+        existing_bindings = [
+            {
+                "binding_name": row["binding_name"],
+                "path": row["path"],
+                "sha256": row["sha256"],
+            }
+            for row in connection.execute(
+                "SELECT binding_name,path,sha256 FROM release_bindings "
+                "WHERE release_id=? ORDER BY binding_name",
+                (release_id,),
+            ).fetchall()
+        ]
+        existing_by_name = {item["binding_name"]: item for item in existing_bindings}
+        proposed_by_name = {item["binding_name"]: item for item in bindings}
+        if set(existing_by_name) != set(proposed_by_name):
+            raise CliError(
+                5,
+                "draft_release_amendment_binding_set_rejected",
+                "Draft Release不得新增或移除Binding",
+            )
+        path_changed = sorted(
+            name
+            for name in existing_by_name
+            if existing_by_name[name]["path"] != proposed_by_name[name]["path"]
+        )
+        if path_changed:
+            raise CliError(
+                5,
+                "draft_release_amendment_path_rejected",
+                "Draft Release不得變更Binding路徑",
+            )
+        amended_names = sorted(
+            name
+            for name in existing_by_name
+            if existing_by_name[name]["sha256"] != proposed_by_name[name]["sha256"]
+        )
+        if not amended_names:
+            if (
+                release["manifest_sha256"] == manifest_hash
+                and release["fingerprint"] == fingerprint
+            ):
+                return {
+                    "release_id": release_id,
+                    "state": "draft",
+                    "fingerprint": fingerprint,
+                    "amended_binding_names": [],
+                    "idempotent_replay": True,
+                }
+            raise CliError(
+                5,
+                "draft_release_amendment_no_binding_change",
+                "Draft Release僅可修訂明確Binding雜湊",
+            )
+        if set(amended_names) != allowed:
+            raise CliError(
+                5,
+                "draft_release_amendment_scope_rejected",
+                "實際變動Binding必須與明確授權範圍完全一致",
+            )
+
+        connection.execute(
+            "UPDATE releases SET manifest_sha256=?,fingerprint=?,updated_at=? "
+            "WHERE release_id=?",
+            (manifest_hash, fingerprint, timestamp, release_id),
+        )
+        connection.execute("DELETE FROM release_bindings WHERE release_id=?", (release_id,))
+        connection.executemany(
+            "INSERT INTO release_bindings(release_id,binding_name,path,sha256) VALUES(?,?,?,?)",
+            [
+                (release_id, item["binding_name"], item["path"], item["sha256"])
+                for item in bindings
+            ],
+        )
+        amended_bindings = [
+            {
+                "binding_name": name,
+                "previous_sha256": existing_by_name[name]["sha256"],
+                "current_sha256": proposed_by_name[name]["sha256"],
+            }
+            for name in amended_names
+        ]
+        event = record_event(
+            connection,
+            event_type="release.draft_bindings_amended",
+            release_id=release_id,
+            payload={
+                "previous_manifest_sha256": release["manifest_sha256"],
+                "current_manifest_sha256": manifest_hash,
+                "previous_fingerprint": release["fingerprint"],
+                "current_fingerprint": fingerprint,
+                "amended_bindings": amended_bindings,
+                "snapshot": release_snapshot(connection, release_id),
+            },
+            created_at=timestamp,
+        )
+    return {
+        "release_id": release_id,
+        "state": "draft",
+        "fingerprint": fingerprint,
+        "amended_binding_names": amended_names,
+        "event_id": event["event_id"],
+        "idempotent_replay": False,
+    }
+
+
 def command_release_diff(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
     with connect(db_path(args)) as connection:
@@ -5000,6 +5151,11 @@ def build_parser() -> Parser:
     create = release_commands.add_parser("create")
     create.add_argument("--manifest", required=True)
     create.set_defaults(handler=command_release_create)
+    amend = release_commands.add_parser("amend-draft-bindings")
+    amend.add_argument("--release-id", required=True)
+    amend.add_argument("--manifest", required=True)
+    amend.add_argument("--allow-binding", action="append", required=True)
+    amend.set_defaults(handler=command_release_amend_draft_bindings)
     diff = release_commands.add_parser("diff")
     diff.add_argument("--release-id", required=True)
     diff.set_defaults(handler=command_release_diff)
