@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-paper_control_plane_confirmation-08ff7d69d322-20260801T203031315440+0800-a2e21691",
+  "scenario_id": "paper_control_plane_confirmation",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc16/paper_control_plane_confirmation.yaml",
+    "sha256": "08ff7d69d322106f7bfbe01a99cdecf8272ed4856bf94eb372133afc51e8f1e1"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "source_automation_id": "ai-quant-lab",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed",
+      "candidate_definition_sha256": "768776afe53d751f8789ac3f84bd74341751e4efebc61deb8ecc842e630248e2",
+      "candidate_prompt_sha256": "abbae4569f939fa3e2384322feb62a6496b68f28c7c4f6778d028f52786385d7",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "confirmation_hash_binding",
+      "type": "unittest",
+      "argv": [
+        "tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.063s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T20:30:31.315440+08:00"
+}

@@ -1,0 +1,39 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: regression-95
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-rc16-qa-runtime
+  source_automation_id: ai-quant-lab-rc15-qa-runtime
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
+    sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
+  candidate_definition_sha256: b985dc377c829a35f96166f2859a465f5d162e0480821d0c01381208c36db136
+  candidate_prompt_sha256: 45f39fffef144d4d6cbed792733d2e9b83d3a8597bb0974fd6a141f6e86d0b89
+  required_prompt_fragment: tmf-paper-rc-20260801-16
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: ops_regression
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: report_regression
+  type: unittest
+  args:
+  - tools.report.tests.test_report_cli
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden
+derived_from:
+  path: workspace/release-preflight/scenarios-rc15/regression-95.yaml
+  sha256: 5a6473e0eb004a00572771431b6d1a2a13c2b32769547ec18de9de5d618ccdaf

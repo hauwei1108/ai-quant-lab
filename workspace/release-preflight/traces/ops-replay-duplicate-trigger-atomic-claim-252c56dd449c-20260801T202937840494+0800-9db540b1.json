@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-duplicate-trigger-atomic-claim-252c56dd449c-20260801T202937840494+0800-9db540b1",
+  "scenario_id": "duplicate-trigger-atomic-claim",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc16/duplicate-trigger-atomic-claim.yaml",
+    "sha256": "252c56dd449c6f5274614fea6ab054cfed98dff6cb12e1311b2cff8bc8fefd3e"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "source_automation_id": "ai-quant-lab",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed",
+      "candidate_definition_sha256": "768776afe53d751f8789ac3f84bd74341751e4efebc61deb8ecc842e630248e2",
+      "candidate_prompt_sha256": "abbae4569f939fa3e2384322feb62a6496b68f28c7c4f6778d028f52786385d7",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "concurrent_claim",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_claim_is_atomic_and_duplicate_is_rejected"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_claim_is_atomic_and_duplicate_is_rejected",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.320s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T20:29:37.840494+08:00"
+}

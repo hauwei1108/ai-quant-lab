@@ -1,0 +1,67 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-regression-95-aa94f42e83d8-20260801T203109349731+0800-6e968a56",
+  "scenario_id": "regression-95",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc16/regression-95.yaml",
+    "sha256": "aa94f42e83d8b0fdebfb597c3fb12d5752d4529cfa667e090428b66f650c2e82"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-rc16-qa-runtime",
+      "source_automation_id": "ai-quant-lab-rc15-qa-runtime",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed",
+      "candidate_definition_sha256": "b985dc377c829a35f96166f2859a465f5d162e0480821d0c01381208c36db136",
+      "candidate_prompt_sha256": "45f39fffef144d4d6cbed792733d2e9b83d3a8597bb0974fd6a141f6e86d0b89",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "ops_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli",
+        "stdout": null,
+        "test_count": 29
+      },
+      "stderr": ".............................\n----------------------------------------------------------------------\nRan 29 tests in 15.700s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "report_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli",
+        "stdout": null,
+        "test_count": 78
+      },
+      "stderr": "..............................................................................\n----------------------------------------------------------------------\nRan 78 tests in 14.479s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T20:31:09.349731+08:00"
+}

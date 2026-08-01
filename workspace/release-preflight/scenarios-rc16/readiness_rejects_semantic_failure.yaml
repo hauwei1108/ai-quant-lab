@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: readiness_rejects_semantic_failure
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-2
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-2
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
+    sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
+  candidate_definition_sha256: ecd7115d87f516afdaec6e685338452a48b2c4b3ca8ef23919e93af1590da8f0
+  candidate_prompt_sha256: 50df394eb62c5e84a5afd1f0373197d158e19f1ccf064a82605620392b4af52a
+  required_prompt_fragment: tmf-paper-rc-20260801-16
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: semantic_terminal_rejected
+  type: unittest
+  args:
+  - tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc15/readiness_rejects_semantic_failure.yaml
+  sha256: 36432c9b385e8f87381766dccb726f3962375723cd6a16d6b6b5fa536cf9505e
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

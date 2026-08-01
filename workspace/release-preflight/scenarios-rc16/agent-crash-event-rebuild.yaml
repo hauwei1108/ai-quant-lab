@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: agent-crash-event-rebuild
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  source_automation_id: ai-quant-lab
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
+    sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
+  candidate_definition_sha256: 768776afe53d751f8789ac3f84bd74341751e4efebc61deb8ecc842e630248e2
+  candidate_prompt_sha256: abbae4569f939fa3e2384322feb62a6496b68f28c7c4f6778d028f52786385d7
+  required_prompt_fragment: tmf-paper-rc-20260801-16
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: event_rebuild
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc15/agent-crash-event-rebuild.yaml
+  sha256: 096b9c447f37893dc42bf641c9b25ff8a62685d5c9a0fb3ae779620ebe04938e
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

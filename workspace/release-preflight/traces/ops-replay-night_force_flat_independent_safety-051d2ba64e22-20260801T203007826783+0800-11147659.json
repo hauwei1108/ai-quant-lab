@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_force_flat_independent_safety-051d2ba64e22-20260801T203007826783+0800-11147659",
+  "scenario_id": "night_force_flat_independent_safety",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc16/night_force_flat_independent_safety.yaml",
+    "sha256": "051d2ba64e223668032809e88b05a86f1e9e67f43629cf10189d8dbd388bb2c1"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-8",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper-8",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed",
+      "candidate_definition_sha256": "d690e49a7542d77501b5eb47c946ca49f0c72aa9887e06b700521f6b36e42aef",
+      "candidate_prompt_sha256": "6cdc02e9ddbc7ad3d66543c4b15b813a92676c793eb48f386e7d57fbeebda86b",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "independent_safety_contract",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 24.877s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T20:30:07.826783+08:00"
+}

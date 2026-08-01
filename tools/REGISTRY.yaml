@@ -956,6 +956,43 @@ tools:
       new_release_required: true
       tests: 29_passed_2026-08-01
 automations:
+  tmf_experimental_paper_operational_qa_rc16:
+    id: ai-quant-lab-rc16-qa-runtime
+    status: draft_formal_control_plane_not_created_handler_unavailable_failed_closed
+    release_state: draft
+    desired_control_plane_status: PAUSED
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    formal_control_plane_result: handler_unavailable_failed_closed
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260801-16，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    activation_gate: RC16 draft建立後由正式Automation Tool建立為PAUSED；Frozen QA Plan前不得執行
+    run_policy: 只可在RC16 draft階段建立為PAUSED；QA Plan凍結且Release Frozen後，才可由獨立Operational QA執行零交易Runtime驗證
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    execution_environment: local
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.8.0.yaml
+    contract_sha256: 6e10a90415ae6487f76d55b63e25ca514436b718f28aabf3b386270fc3cfd499
+    prompt: workspace/automation/prompts/rc16-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 45f39fffef144d4d6cbed792733d2e9b83d3a8597bb0974fd6a141f6e86d0b89
+    versioned_definition: workspace/automation/definitions/rc16-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: c9adc7bfb097bc649c57d203ccd2a6b735ff0d02b76cf62ca17c7bc4400008a2
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260801-16-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: 073f795e325edfa77b3fc5bace08a6df0a3fdb806a429945c44f121c5f6750ed
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_run_or_task_and_prompt_sha256
+    zero_transaction_only: true
+    canary_permitted: false
+    new_risk_permitted: false
+    live_effect: none
   tmf_experimental_paper_operational_qa_rc13:
     id: ai-quant-lab-rc13-qa-runtime
     status: release_retired_after_release_scoped_audit_blocked_control_plane_never_created
