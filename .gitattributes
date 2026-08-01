@@ -70,7 +70,12 @@ workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-pre-control-pl
 workspace/qa/artifact-lifecycle-inventory-20260802-2.9.0.yaml -text -diff
 workspace/qa/change-sets/rc18-pre-control-plane-git-submission-20260802-2.9.0.yaml -text -diff
 workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-pre-control-plane-git-submission-v3-20260802.yaml -text -diff
+workspace/qa/artifact-lifecycle-inventory-20260802-3.0.0.yaml -text -diff
+workspace/qa/change-sets/rc18-pre-control-plane-git-submission-20260802-3.0.0.yaml -text -diff
+workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-pre-control-plane-git-submission-v4-20260802.yaml -text -diff
+workspace/release-preflight/results/rc18-git-byte-reproducibility-20260802.yaml -text -diff
 workspace/incidents/rc17-protected-path-read-scope-violation-20260802.yaml -text -diff
+workspace/incidents/rc18-clean-checkout-protected-scope-copy-attempt-20260802.yaml -text -diff
 
 # RC18 inherited bindings also require raw-byte stability on Windows checkouts.
 AGENTS.md -text
