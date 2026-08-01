@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-exposure_stale_quote_fail_closed-6719fcd667d6-20260801T145047265993+0800-3175225e",
+  "scenario_id": "exposure_stale_quote_fail_closed",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc13/exposure_stale_quote_fail_closed.yaml",
+    "sha256": "6719fcd667d62db455866ab73b67cf3951417185bfb72fed5c74caf6073247f3"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1",
+      "candidate_definition_sha256": "d276046b099b1f4b30ce3273d56fd267564a48e72fc4f859a277f3787884cef4",
+      "candidate_prompt_sha256": "bce6fbb43e77a4a5a096606073c97354c434cef2d0270f426b89bdc1be14e9a4",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "stale_exposure_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_realtime_quote_rejects_stale_evidence"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_realtime_quote_rejects_stale_evidence",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.038s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T14:50:47.265993+08:00"
+}

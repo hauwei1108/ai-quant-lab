@@ -1641,6 +1641,349 @@ class OperationalReportTests(unittest.TestCase):
             "release_scoped_audit_safe_index_claim_invalid",
         )
 
+    def test_release_scoped_audit_accepts_only_fully_bound_native_traces(self):
+        release_id = "test-native-trace-release"
+        cycle = "2026-08-01"
+
+        def write_yaml(path, value):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                encoding="utf-8",
+            )
+
+        release_relative = f"workspace/releases/{release_id}.yaml"
+        builder_relative = (
+            "workspace/release-preflight/ops-manifests/"
+            f"{release_id}-builder-preflight.yaml"
+        )
+        bundle_relative = (
+            "workspace/automation/definitions/"
+            f"{release_id}-candidate-definitions-1.0.0.yaml"
+        )
+        trace_relative = (
+            "workspace/release-preflight/traces/"
+            "ops-replay-day-cash-test-20260801T000000+0800-abc123.json"
+        )
+        inventory_relative = (
+            "workspace/qa/artifact-lifecycle-inventory-native-trace-test.yaml"
+        )
+        change_set_relative = (
+            "workspace/qa/change-sets/native-trace-test-release.yaml"
+        )
+        scope_relative = (
+            "workspace/release-preflight/audit-scopes/"
+            "native-trace-test-release.yaml"
+        )
+        inspection_relative = (
+            "workspace/qa/restricted-evidence-inspection-contract-test.yaml"
+        )
+        terminal_relative = (
+            "workspace/qa/post-boundary-qa-terminal-evidence-contract-test.yaml"
+        )
+        classification_relative = (
+            "workspace/qa/runtime-artifact-classification-policy-test.yaml"
+        )
+        release_path = self.root / release_relative
+        builder_path = self.root / builder_relative
+        bundle_path = self.root / bundle_relative
+        trace_path = self.root / trace_relative
+        inventory_path = self.root / inventory_relative
+        change_set_path = self.root / change_set_relative
+        scope_path = self.root / scope_relative
+        inspection_path = self.root / inspection_relative
+        terminal_path = self.root / terminal_relative
+        classification_path = self.root / classification_relative
+        write_yaml(inspection_path, {"schema_version": 1, "authority_effect": "none"})
+        write_yaml(terminal_path, {"schema_version": 1, "authority_effect": "none"})
+        write_yaml(
+            classification_path,
+            {"schema_version": 1, "raw_protected_content_access": "forbidden"},
+        )
+        inspection_reference = {
+            "path": inspection_relative,
+            "sha256": REPORT.digest(inspection_path),
+        }
+        terminal_reference = {
+            "path": terminal_relative,
+            "sha256": REPORT.digest(terminal_path),
+        }
+
+        bundle = {
+            "automation_candidate_definition_bundle_schema_version": 1,
+            "source_release_fragment": "source-release",
+            "target_release_fragment": release_id,
+            "contract": {
+                "path": "workspace/automation/contracts/test.yaml",
+                "sha256": "1" * 64,
+            },
+            "entries": [
+                {
+                    "automation_id": "test-automation",
+                    "binding_aliases": ["test-automation"],
+                    "candidate_prompt_sha256": "2" * 64,
+                    "candidate_definition_sha256": "3" * 64,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            ],
+            "candidate_definition_verified": True,
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+            "formal_control_plane_modified": False,
+            "automation_executed": False,
+            "risk_access": False,
+            "broker_access": False,
+            "live_effect": "none",
+        }
+        write_yaml(bundle_path, bundle)
+        bundle_hash = REPORT.digest(bundle_path)
+
+        trace = {
+            "runtime_replay_trace_schema_version": 1,
+            "trace_id": "native-trace-test",
+            "scenario_id": "day_cash",
+            "scenario": {
+                "path": "workspace/release-preflight/scenarios/day-cash.yaml",
+                "sha256": "4" * 64,
+            },
+            "automation_prompt_bindings": [
+                {
+                    "automation_id": "test-automation",
+                    "binding_source": "versioned_candidate_definition",
+                    "candidate_definition_bundle_path": bundle_relative,
+                    "candidate_definition_bundle_sha256": bundle_hash,
+                    "candidate_definition_sha256": "3" * 64,
+                    "candidate_prompt_sha256": "2" * 64,
+                    "candidate_definition_verified": True,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            ],
+            "virtual_time_only": True,
+            "production_broker_access": False,
+            "live_effect": "none",
+            "steps": [{"step_id": "fixture", "passed": True}],
+            "decision": "passed",
+            "created_at": "2026-08-01T10:00:00+08:00",
+        }
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        trace_path.write_text(
+            json.dumps(trace, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        trace_hash = REPORT.digest(trace_path)
+
+        builder = {
+            "ops_preflight_manifest_schema_version": 1,
+            "release_id": release_id,
+            "required_scenarios": ["day_cash"],
+            "scenarios": [
+                {
+                    "scenario_id": "day_cash",
+                    "trace_path": trace_relative,
+                    "trace_sha256": trace_hash,
+                }
+            ],
+            "evidence_integrity": {
+                "native_ops_trace_only": True,
+                "claim_token_persistence": "forbidden",
+                "shell_capture": "forbidden",
+            },
+        }
+        write_yaml(builder_path, builder)
+        builder_hash = REPORT.digest(builder_path)
+
+        release = {
+            "operational_release_manifest_schema_version": 1,
+            "release_id": release_id,
+            "version": "1.0.0-test",
+            "bindings": [
+                {
+                    "name": "preflight.ops_manifest",
+                    "path": builder_relative,
+                    "sha256": builder_hash,
+                },
+                {
+                    "name": "automation_candidate_definition_bundle",
+                    "path": bundle_relative,
+                    "sha256": bundle_hash,
+                },
+                {
+                    "name": "preflight.trace.01",
+                    "path": trace_relative,
+                    "sha256": trace_hash,
+                },
+            ],
+        }
+        write_yaml(release_path, release)
+
+        candidate_files = [
+            release_relative,
+            builder_relative,
+            bundle_relative,
+            trace_relative,
+            inspection_relative,
+            terminal_relative,
+            classification_relative,
+            inventory_relative,
+            change_set_relative,
+            scope_relative,
+        ]
+        inventory = {
+            "artifact_lifecycle_inventory_schema_version": 1,
+            "inspection_contract": inspection_reference,
+            "terminal_evidence_contract": terminal_reference,
+            "active_candidate_allowlist": candidate_files,
+            "quarantine_summary": {
+                "item_count": 0,
+                "raw_paths_listed": False,
+                "raw_content_accessed": False,
+                "safe_index_only": True,
+            },
+        }
+        write_yaml(inventory_path, inventory)
+        change_set = {
+            "change_set_schema_version": 1,
+            "change_set_id": "native-trace-test-release-change-set",
+            "related_release": {"release_id": release_id, "state": "draft"},
+            "classification_policy": {
+                "path": classification_relative,
+                "sha256": REPORT.digest(classification_path),
+            },
+            "artifact_inventory": {
+                "path": inventory_relative,
+                "sha256": REPORT.digest(inventory_path),
+            },
+            "inspection_contract": inspection_reference,
+            "terminal_evidence_contract": terminal_reference,
+            "declared_candidate_files": candidate_files,
+        }
+        write_yaml(change_set_path, change_set)
+
+        safe_paths = candidate_files[:-1]
+        scope = {
+            "release_scoped_audit_manifest_schema_version": 3,
+            "release_id": release_id,
+            "cycle": cycle,
+            "scope_purpose": "offline_release_candidate_audit",
+            "change_set": {
+                "path": change_set_relative,
+                "sha256": REPORT.digest(change_set_path),
+            },
+            "artifact_inventory": {
+                "path": inventory_relative,
+                "sha256": REPORT.digest(inventory_path),
+            },
+            "safe_artifacts": [
+                {"path": item, "sha256": REPORT.digest(self.root / item)}
+                for item in safe_paths
+            ],
+            "quarantine_exclusions": [],
+            "qualified_native_trace_boundary": {
+                "release_manifest": {
+                    "path": release_relative,
+                    "sha256": REPORT.digest(release_path),
+                },
+                "builder_preflight_manifest": {
+                    "path": builder_relative,
+                    "sha256": builder_hash,
+                },
+                "candidate_definition_bundle": {
+                    "path": bundle_relative,
+                    "sha256": bundle_hash,
+                },
+                "required_trace_count": 1,
+            },
+            "safety": {
+                "raw_quarantine_access": "forbidden",
+                "canary_eligible": False,
+                "new_risk": False,
+                "live_effect": "none",
+                "authority_effect": "none",
+            },
+        }
+        write_yaml(scope_path, scope)
+        payload, code = REPORT.command_audit(
+            Namespace(
+                cycle=cycle,
+                release_id=release_id,
+                scope_manifest=scope_relative,
+            )
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["passed"])
+        self.assertEqual(payload["data"]["qualified_native_trace_count"], 1)
+        artifact = REPORT.load_json(
+            Path(payload["data"]["artifact"]),
+            "Release-scoped Audit Artifact",
+        )
+        self.assertEqual(artifact["qualified_native_trace_count"], 1)
+        self.assertEqual(
+            len(
+                [
+                    check
+                    for check in artifact["checks"]
+                    if check["rule"] == "release_scoped_qualified_native_trace"
+                ]
+            ),
+            1,
+        )
+
+        invalid_inventory = json.loads(json.dumps(inventory))
+        invalid_inventory["inspection_contract"]["sha256"] = "0" * 64
+        with self.assertRaises(REPORT.CliError) as governance_metadata_failure:
+            REPORT.release_scoped_audit_validate_governance_metadata(
+                change_set,
+                invalid_inventory,
+                inventory_path,
+                REPORT.digest(inventory_path),
+            )
+        self.assertEqual(
+            governance_metadata_failure.exception.error_code,
+            "release_scoped_audit_governance_metadata_invalid",
+        )
+
+        trace["automation_prompt_bindings"][0]["configuration_verified"] = True
+        trace_path.write_text(
+            json.dumps(trace, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        trace_hash = REPORT.digest(trace_path)
+        builder["scenarios"][0]["trace_sha256"] = trace_hash
+        write_yaml(builder_path, builder)
+        builder_hash = REPORT.digest(builder_path)
+        release["bindings"][0]["sha256"] = builder_hash
+        release["bindings"][2]["sha256"] = trace_hash
+        write_yaml(release_path, release)
+        changed_hashes = {
+            release_relative: REPORT.digest(release_path),
+            builder_relative: builder_hash,
+            trace_relative: trace_hash,
+        }
+        for item in scope["safe_artifacts"]:
+            if item["path"] in changed_hashes:
+                item["sha256"] = changed_hashes[item["path"]]
+        scope["qualified_native_trace_boundary"]["release_manifest"][
+            "sha256"
+        ] = changed_hashes[release_relative]
+        scope["qualified_native_trace_boundary"]["builder_preflight_manifest"][
+            "sha256"
+        ] = builder_hash
+        write_yaml(scope_path, scope)
+        with self.assertRaises(REPORT.CliError) as semantic_failure:
+            REPORT.command_audit(
+                Namespace(
+                    cycle=cycle,
+                    release_id=release_id,
+                    scope_manifest=scope_relative,
+                )
+            )
+        self.assertEqual(
+            semantic_failure.exception.error_code,
+            "release_scoped_audit_native_trace_invalid",
+        )
+
     def test_governance_bundle_verify_is_read_only_and_accepts_terminal_outputs(self):
         bundle_path, _ = self.build_governance_bundle_fixture()
         before = sorted(
@@ -1672,6 +2015,285 @@ class OperationalReportTests(unittest.TestCase):
         self.assertFalse(payload["data"]["automation_enabled"])
         self.assertFalse(payload["data"]["canary_permitted"])
         self.assertEqual(before, after)
+
+    def test_governance_bundle_verify_accepts_schema3_bound_native_trace(self):
+        bundle_path, _ = self.build_governance_bundle_fixture()
+        release_id = "test-retired-release"
+        release_relative = "workspace/releases/test-retired-release.yaml"
+        builder_relative = (
+            "workspace/release-preflight/ops-manifests/"
+            "test-retired-release-builder.yaml"
+        )
+        definitions_relative = (
+            "workspace/automation/definitions/"
+            "test-retired-release-candidate-definitions.yaml"
+        )
+        trace_relative = (
+            "workspace/release-preflight/traces/"
+            "ops-replay-governance-test-20260801T000000+0800-abc123.json"
+        )
+        release_path = self.root / release_relative
+        builder_path = self.root / builder_relative
+        definitions_path = self.root / definitions_relative
+        trace_path = self.root / trace_relative
+        for path in (release_path, builder_path, definitions_path, trace_path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+
+        definitions = {
+            "automation_candidate_definition_bundle_schema_version": 1,
+            "target_release_fragment": release_id,
+            "entries": [
+                {
+                    "automation_id": "governance-test-automation",
+                    "binding_aliases": ["governance-test-automation"],
+                    "candidate_prompt_sha256": "1" * 64,
+                    "candidate_definition_sha256": "2" * 64,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            ],
+            "candidate_definition_verified": True,
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+            "formal_control_plane_modified": False,
+            "automation_executed": False,
+            "risk_access": False,
+            "broker_access": False,
+            "live_effect": "none",
+        }
+        definitions_path.write_text(
+            REPORT.yaml.safe_dump(definitions, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        definitions_hash = REPORT.digest(definitions_path)
+        trace = {
+            "runtime_replay_trace_schema_version": 1,
+            "trace_id": "governance-test-trace",
+            "scenario_id": "governance-test",
+            "automation_prompt_bindings": [
+                {
+                    "automation_id": "governance-test-automation",
+                    "binding_source": "versioned_candidate_definition",
+                    "candidate_definition_bundle_path": definitions_relative,
+                    "candidate_definition_bundle_sha256": definitions_hash,
+                    "candidate_definition_sha256": "2" * 64,
+                    "candidate_prompt_sha256": "1" * 64,
+                    "candidate_definition_verified": True,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            ],
+            "virtual_time_only": True,
+            "production_broker_access": False,
+            "live_effect": "none",
+            "steps": [{"step_id": "fixture", "passed": True}],
+            "decision": "passed",
+        }
+        trace_path.write_text(
+            json.dumps(trace, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        trace_hash = REPORT.digest(trace_path)
+        builder = {
+            "ops_preflight_manifest_schema_version": 1,
+            "release_id": release_id,
+            "required_scenarios": ["governance-test"],
+            "scenarios": [
+                {
+                    "scenario_id": "governance-test",
+                    "trace_path": trace_relative,
+                    "trace_sha256": trace_hash,
+                }
+            ],
+            "evidence_integrity": {
+                "native_ops_trace_only": True,
+                "claim_token_persistence": "forbidden",
+                "shell_capture": "forbidden",
+            },
+        }
+        builder_path.write_text(
+            REPORT.yaml.safe_dump(builder, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        builder_hash = REPORT.digest(builder_path)
+        release = {
+            "operational_release_manifest_schema_version": 1,
+            "release_id": release_id,
+            "bindings": [
+                {"name": "builder", "path": builder_relative, "sha256": builder_hash},
+                {
+                    "name": "definitions",
+                    "path": definitions_relative,
+                    "sha256": definitions_hash,
+                },
+                {"name": "trace", "path": trace_relative, "sha256": trace_hash},
+            ],
+        }
+        release_path.write_text(
+            REPORT.yaml.safe_dump(release, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+
+        inventory_path = (
+            self.root / "workspace/qa/artifact-lifecycle-inventory-test-1.0.0.yaml"
+        )
+        change_set_path = (
+            self.root / "workspace/qa/change-sets/governance-test-1.0.0.yaml"
+        )
+        scope_path = (
+            self.root / "workspace/release-preflight/audit-scopes/governance-test.yaml"
+        )
+        audit_path = (
+            self.root
+            / "reports/audit/release-scoped/test-retired-release/2026-08-01/audit-test.json"
+        )
+        scan_path = (
+            self.root / "workspace/decision-impact-scans/governance-bundle-final.yaml"
+        )
+        inspection_relative = (
+            "workspace/qa/restricted-evidence-inspection-contract-governance-test.yaml"
+        )
+        classification_relative = (
+            "workspace/qa/runtime-artifact-classification-policy-governance-test.yaml"
+        )
+        terminal_relative = (
+            "workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml"
+        )
+        inspection_path = self.root / inspection_relative
+        classification_path = self.root / classification_relative
+        terminal_path = self.root / terminal_relative
+        inspection_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"schema_version": 1, "authority_effect": "none"},
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        classification_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"schema_version": 1, "raw_protected_content_access": "forbidden"},
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        inspection_reference = {
+            "path": inspection_relative,
+            "sha256": REPORT.digest(inspection_path),
+        }
+        terminal_reference = {
+            "path": terminal_relative,
+            "sha256": REPORT.digest(terminal_path),
+        }
+        inventory = REPORT.load_yaml(inventory_path, "Inventory")
+        candidate_files = inventory["active_candidate_allowlist"]
+        candidate_files.extend(
+            [
+                release_relative,
+                builder_relative,
+                definitions_relative,
+                trace_relative,
+                inspection_relative,
+                classification_relative,
+            ]
+        )
+        inventory["inspection_contract"] = inspection_reference
+        inventory["terminal_evidence_contract"] = terminal_reference
+        inventory_path.write_text(
+            REPORT.yaml.safe_dump(inventory, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        change_set = REPORT.load_yaml(change_set_path, "Change Set")
+        change_set["declared_candidate_files"] = candidate_files
+        change_set["artifact_inventory"]["sha256"] = REPORT.digest(inventory_path)
+        change_set["inspection_contract"] = inspection_reference
+        change_set["terminal_evidence_contract"] = terminal_reference
+        change_set["classification_policy"] = {
+            "path": classification_relative,
+            "sha256": REPORT.digest(classification_path),
+        }
+        change_set_path.write_text(
+            REPORT.yaml.safe_dump(change_set, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        scope = REPORT.load_yaml(scope_path, "Scope")
+        scope["release_scoped_audit_manifest_schema_version"] = 3
+        scope["change_set"]["sha256"] = REPORT.digest(change_set_path)
+        scope["artifact_inventory"]["sha256"] = REPORT.digest(inventory_path)
+        scope["safe_artifacts"] = [
+            {"path": item, "sha256": REPORT.digest(self.root / item)}
+            for item in candidate_files
+            if item != "workspace/release-preflight/audit-scopes/governance-test.yaml"
+        ]
+        scope["qualified_native_trace_boundary"] = {
+            "release_manifest": {
+                "path": release_relative,
+                "sha256": REPORT.digest(release_path),
+            },
+            "builder_preflight_manifest": {
+                "path": builder_relative,
+                "sha256": builder_hash,
+            },
+            "candidate_definition_bundle": {
+                "path": definitions_relative,
+                "sha256": definitions_hash,
+            },
+            "required_trace_count": 1,
+        }
+        scope_path.write_text(
+            REPORT.yaml.safe_dump(scope, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        audit = REPORT.load_json(audit_path, "Audit")
+        audit["scope_manifest"]["sha256"] = REPORT.digest(scope_path)
+        audit["qualified_native_trace_count"] = 1
+        audit["checks"] = [
+            {
+                "rule": "release_scoped_qualified_native_trace",
+                "path": trace_relative,
+                "passed": True,
+            }
+        ]
+        audit_path.write_text(
+            json.dumps(audit, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        final_scan = REPORT.load_yaml(scan_path, "Final Scan")
+        final_scan["validated_evidence"]["change_set_sha256"] = REPORT.digest(
+            change_set_path
+        )
+        final_scan["validated_evidence"]["scoped_audit_sha256"] = REPORT.digest(
+            audit_path
+        )
+        scan_path.write_text(
+            REPORT.yaml.safe_dump(final_scan, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        bundle = REPORT.load_yaml(bundle_path, "Bundle")
+        bundle["base_boundary"]["change_set"]["sha256"] = REPORT.digest(
+            change_set_path
+        )
+        bundle["base_boundary"]["artifact_inventory"]["sha256"] = REPORT.digest(
+            inventory_path
+        )
+        bundle["base_boundary"]["scope_manifest"]["sha256"] = REPORT.digest(
+            scope_path
+        )
+        bundle["base_boundary"]["scoped_audit"]["artifact"][
+            "sha256"
+        ] = REPORT.digest(audit_path)
+        bundle["terminal_outputs"]["final_decision_impact_scan"][
+            "sha256"
+        ] = REPORT.digest(scan_path)
+        bundle_path.write_text(
+            REPORT.yaml.safe_dump(bundle, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        payload, code = REPORT.command_governance_bundle_verify(
+            Namespace(bundle="workspace/qa/terminal-evidence-bundles/governance-test.yaml")
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["verified"])
+        self.assertFalse(payload["data"]["release_qa_passed"])
         self.assertEqual(REPORT.digest(bundle_path), payload["evidence"][-1]["sha256"])
 
     def test_governance_bundle_verify_fails_closed_on_terminal_hash_drift(self):

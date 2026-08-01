@@ -53,7 +53,8 @@ ops evidence rebuild --evidence-root <directory> --target-db <path>
 ops preflight build --release-id <id> --output <manifest.yaml> --scenario <scenario.yaml> [...]
 ops preflight run --manifest <manifest.yaml>
 ops replay cycle --scenario <scenario.yaml> [--trace-output <path>]
-ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml> --release-fragment <release-id>
+ops replay definition-derive --source-release-fragment <old-release-id> --target-release-fragment <new-release-id> --contract <contract.yaml> --target <candidate-definitions.yaml> [--automation-id <existing-id>] [...] [--versioned-definition <definition.yaml>] [...] [--source-alias <old-id>=<new-id>] [...]
+ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml> --release-fragment <release-id> [--candidate-definition-bundle <candidate-definitions.yaml>]
 
 ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id> --runtime-identity-receipt <formal-runtime-identity.json>
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
@@ -72,8 +73,19 @@ ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailab
 另產生不可變 Execution Receipt，記錄實際執行時間與 Result SHA-256。QA 必須引用
 Plan 凍結後的 Receipt，不得把 Plan 前的 canonical Result 建立時間當成重跑證據。
 
-`ops replay scenario-derive`刷新正式 Automation Prompt Binding 與設定雜湊，並拒絕
-任何直接 Claim／Claim Token 流程，避免 Capability Material 被寫入 Replay Trace。
+`ops replay definition-derive`只建立版本化、不可變的離線候選 Definition Bundle。既有
+Automation 以目前正式控制面的 Prompt 作為來源，在記憶體中將舊 Release 片段確定性替換為
+新片段；新 Operational QA Automation 則引用版本化 Prompt／Definition。Bundle 不保存 Prompt
+原文、秘密、Target Credential、Capability Material 或原始 Claim Token，也不建立、修改、啟用
+或執行正式 Automation。`--source-alias old=new`只可把舊 Scenario Binding 映射到 Bundle 中已
+存在的新 Automation ID。
+
+`ops replay scenario-derive`未指定 Bundle 時，維持既有行為，刷新正式 Automation Prompt
+Binding 與設定雜湊。指定`--candidate-definition-bundle`時，改綁版本化候選 Definition；每個
+Binding 都必須可由正式設定的確定性記憶體轉換，或由版本化零交易、PAUSED Definition 重新驗證。
+派生 Scenario 與後續 Trace 必須明確標記`candidate_definition_verified: true`及
+`configuration_verified: false`，不得冒充正式控制面或 Runtime Identity Receipt。兩種模式都
+拒絕任何直接 Claim／Claim Token 流程，避免 Capability Material 被寫入 Replay Trace。
 `ops preflight build`只接受版本化 Scenario，逐一呼叫原生 Replay 並自動建立不可變
 Manifest；不得使用 Shell Tee、Redirect 或聊天內容組裝 Preflight Evidence。
 

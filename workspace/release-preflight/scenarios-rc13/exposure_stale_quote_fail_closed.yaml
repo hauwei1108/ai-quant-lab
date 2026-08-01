@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: exposure_stale_quote_fail_closed
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper
+  source_automation_id: ai-quant-lab-tmf-experimental-paper
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml
+    sha256: 101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1
+  candidate_definition_sha256: d276046b099b1f4b30ce3273d56fd267564a48e72fc4f859a277f3787884cef4
+  candidate_prompt_sha256: bce6fbb43e77a4a5a096606073c97354c434cef2d0270f426b89bdc1be14e9a4
+  required_prompt_fragment: tmf-paper-rc-20260801-13
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: stale_exposure_rejected
+  type: unittest
+  args:
+  - tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_realtime_quote_rejects_stale_evidence
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc9/exposure_stale_quote_fail_closed.yaml
+  sha256: 1147b93460b6e9c9162c11fba5172e8ec3330688a588874071bf9edc2c238b67
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

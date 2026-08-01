@@ -1573,6 +1573,228 @@ class OpsCliTests(unittest.TestCase):
             "replay_capability_material_persistence_risk",
         )
 
+    def test_candidate_definition_bundle_derives_offline_without_control_plane_change(self):
+        automation = OPS.AUTOMATION_ROOT / "paper-automation"
+        automation.mkdir(parents=True)
+        config = automation / "automation.toml"
+        source_prompt = "執行 old-release 的離線驗證"
+        config.write_text(
+            'id = "paper-automation"\nname = "Paper"\nkind = "cron"\nstatus = "ACTIVE"\n'
+            'rrule = "FREQ=DAILY;BYHOUR=8"\ncwds = ["C:/repo"]\n'
+            'execution_environment = "local"\nmodel = "gpt-test"\nreasoning_effort = "high"\n'
+            'notification_policy = "failed_runs_only"\ntarget = "project-test"\n'
+            f'prompt = "{source_prompt}"\n',
+            encoding="utf-8",
+        )
+        contract = self.root / "workspace" / "automation" / "contracts" / "candidate.yaml"
+        contract.parent.mkdir(parents=True)
+        contract.write_text(
+            yaml.safe_dump(
+                {
+                    "automation_validation_contract_schema_version": 2,
+                    "runtime_release": {"release_id": "new-release"},
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        definition_root = self.root / "workspace" / "automation" / "definitions"
+        bundle_path = definition_root / "candidate-bundle.yaml"
+        bundle_result = OPS.command_replay_definition_derive(
+            Namespace(
+                source_release_fragment="old-release",
+                target_release_fragment="new-release",
+                contract=str(contract),
+                target=str(bundle_path),
+                automation_id=["paper-automation"],
+                versioned_definition=None,
+                source_alias=None,
+            )
+        )
+        self.assertFalse(bundle_result["configuration_verified"])
+        self.assertFalse(bundle_result["formal_control_plane_modified"])
+        self.assertEqual(config.read_text(encoding="utf-8").split('prompt = "', 1)[1][:-2], source_prompt)
+        self.assertNotIn(source_prompt, bundle_path.read_text(encoding="utf-8"))
+
+        source_root = self.root / "workspace" / "release-preflight" / "scenarios-old"
+        target_root = self.root / "workspace" / "release-preflight" / "scenarios-new"
+        source_root.mkdir(parents=True)
+        scenario = source_root / "safe.yaml"
+        scenario.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "candidate-safe",
+                    "automation_prompt_bindings": [
+                        {
+                            "automation_id": "paper-automation",
+                            "config_sha256": OPS.digest(config),
+                            "required_prompt_fragment": "old-release",
+                        }
+                    ],
+                    "steps": [
+                        {
+                            "id": "test",
+                            "type": "unittest",
+                            "args": ["tools.ops.tests.test_ops_cli"],
+                            "expected_exit": 0,
+                        }
+                    ],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        scenario_result = OPS.command_replay_scenario_derive(
+            Namespace(
+                source=str(scenario),
+                target=str(target_root / "safe.yaml"),
+                release_fragment="new-release",
+                candidate_definition_bundle=str(bundle_path),
+            )
+        )
+        derived = OPS.load_document(self.root / scenario_result["scenario"]["path"], "Derived")
+        binding = derived["automation_prompt_bindings"][0]
+        self.assertEqual(binding["binding_source"], "versioned_candidate_definition")
+        self.assertTrue(binding["candidate_definition_verified"])
+        self.assertFalse(binding["configuration_verified"])
+        verified = OPS.validate_prompt_bindings(derived["automation_prompt_bindings"])
+        self.assertTrue(verified[0]["candidate_definition_verified"])
+        self.assertFalse(verified[0]["configuration_verified"])
+        config.write_text(config.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaises(OPS.CliError) as raised:
+            OPS.validate_prompt_bindings(derived["automation_prompt_bindings"])
+        self.assertEqual(raised.exception.error_code, "automation_config_drift")
+
+    def test_candidate_versioned_qa_definition_maps_old_scenario_identity(self):
+        contract = self.root / "workspace" / "automation" / "contracts" / "candidate.yaml"
+        contract.parent.mkdir(parents=True)
+        contract.write_text(
+            yaml.safe_dump(
+                {
+                    "automation_validation_contract_schema_version": 2,
+                    "runtime_release": {"release_id": "new-release"},
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        prompt = self.root / "workspace" / "automation" / "prompts" / "qa.md"
+        prompt.parent.mkdir(parents=True)
+        prompt.write_text("驗證 new-release；不得交易。\n", encoding="utf-8")
+        definition_root = self.root / "workspace" / "automation" / "definitions"
+        definition_root.mkdir(parents=True)
+        definition = definition_root / "qa-definition.yaml"
+        definition.write_text(
+            yaml.safe_dump(
+                {
+                    "automation_definition_record_schema_version": 1,
+                    "release_id": "new-release",
+                    "contract": {
+                        "path": OPS.relative_repo_path(contract),
+                        "sha256": OPS.digest(contract),
+                    },
+                    "prompt": {
+                        "path": OPS.relative_repo_path(prompt),
+                        "sha256": OPS.digest(prompt),
+                    },
+                    "automation": {
+                        "id": "new-qa-runtime",
+                        "name": "QA Runtime",
+                        "kind": "cron",
+                        "desired_status": "PAUSED",
+                        "rrule": "FREQ=DAILY;BYHOUR=23",
+                        "timezone": "Asia/Taipei",
+                        "model": "gpt-test",
+                        "reasoning_effort": "xhigh",
+                        "notification_policy": "failed_runs_only",
+                        "execution_environment": "local",
+                        "target_type": "project",
+                        "project_id": "project-test",
+                        "cwd": "C:/repo",
+                        "handler": "ops qa runtime-smoke",
+                    },
+                    "authority": {
+                        "operational_qa_independent_only": True,
+                        "investment_decision": False,
+                        "market_investment_analysis": False,
+                        "portfolio_access": False,
+                        "risk_access": False,
+                        "broker_access": False,
+                        "simulation_access": False,
+                        "new_risk": False,
+                        "paper_new_risk_confirmation": False,
+                        "canary_permitted": False,
+                        "watchdog_permitted": False,
+                        "live_effect": "none",
+                    },
+                    "formal_control_plane": {
+                        "creation_verified": False,
+                        "configured_status_verified": False,
+                        "runtime_verified": False,
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        bundle_path = definition_root / "candidate-bundle.yaml"
+        OPS.command_replay_definition_derive(
+            Namespace(
+                source_release_fragment="old-release",
+                target_release_fragment="new-release",
+                contract=str(contract),
+                target=str(bundle_path),
+                automation_id=None,
+                versioned_definition=[str(definition)],
+                source_alias=["old-qa-runtime=new-qa-runtime"],
+            )
+        )
+        source = self.root / "workspace" / "release-preflight" / "scenarios-old" / "qa.yaml"
+        source.parent.mkdir(parents=True)
+        source.write_text(
+            yaml.safe_dump(
+                {
+                    "runtime_replay_scenario_schema_version": 1,
+                    "scenario_id": "qa-identity-map",
+                    "automation_prompt_bindings": [
+                        {
+                            "automation_id": "old-qa-runtime",
+                            "config_sha256": "0" * 64,
+                            "required_prompt_fragment": "old-release",
+                        }
+                    ],
+                    "steps": [
+                        {
+                            "id": "test",
+                            "type": "unittest",
+                            "args": ["tools.ops.tests.test_ops_cli"],
+                            "expected_exit": 0,
+                        }
+                    ],
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        result = OPS.command_replay_scenario_derive(
+            Namespace(
+                source=str(source),
+                target=str(self.root / "workspace" / "release-preflight" / "scenarios-new" / "qa.yaml"),
+                release_fragment="new-release",
+                candidate_definition_bundle=str(bundle_path),
+            )
+        )
+        derived = OPS.load_document(self.root / result["scenario"]["path"], "Derived")
+        binding = derived["automation_prompt_bindings"][0]
+        self.assertEqual(binding["source_automation_id"], "old-qa-runtime")
+        self.assertEqual(binding["automation_id"], "new-qa-runtime")
+        verified = OPS.validate_prompt_bindings(derived["automation_prompt_bindings"])
+        self.assertEqual(verified[0]["automation_id"], "new-qa-runtime")
+        self.assertFalse(verified[0]["runtime_identity_verified"])
+
     def test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios(self):
         scenario_root = self.root / "workspace" / "release-preflight" / "scenarios-rc9"
         scenario_root.mkdir(parents=True)

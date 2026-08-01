@@ -24,7 +24,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.26.0"
+TOOL_VERSION = "1.27.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -6079,6 +6079,11 @@ RELEASE_SCOPED_AUDIT_FORBIDDEN_PREFIXES = (
     "workspace/automation/control-plane/",
     "reports/audit/",
 )
+RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX = "workspace/release-preflight/traces/"
+RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PATTERN = re.compile(
+    r"workspace/release-preflight/traces/ops-replay-[A-Za-z0-9._+-]+\.json",
+    re.IGNORECASE,
+)
 RELEASE_SCOPED_AUDIT_SAFE_INDEX_PREFIXES = (
     "workspace/qa/artifact-lifecycle-inventory-",
     "workspace/qa/issue-links/",
@@ -6091,7 +6096,14 @@ def release_scoped_audit_path(
     label: str,
     *,
     safe_index: bool = False,
+    qualified_native_trace: bool = False,
 ) -> Path:
+    if safe_index and qualified_native_trace:
+        raise CliError(
+            4,
+            "release_scoped_audit_reference_invalid",
+            f"{label} 不得同時宣告為安全索引與合格原生 Trace",
+        )
     if not isinstance(value, str) or not value.strip():
         raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 路徑無效")
     normalized_value = value.replace("\\", "/")
@@ -6128,7 +6140,17 @@ def release_scoped_audit_path(
         "non-qualifying",
         "non_qualifying",
     )
-    if any(lowered.startswith(prefix) for prefix in RELEASE_SCOPED_AUDIT_FORBIDDEN_PREFIXES):
+    protected_path = any(
+        lowered.startswith(prefix)
+        for prefix in RELEASE_SCOPED_AUDIT_FORBIDDEN_PREFIXES
+    )
+    qualified_trace_path = (
+        qualified_native_trace
+        and lowered.startswith(RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX)
+        and RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PATTERN.fullmatch(relative_path)
+        is not None
+    )
+    if protected_path and not qualified_trace_path:
         raise CliError(
             4,
             "release_scoped_audit_protected_path",
@@ -6171,6 +6193,7 @@ def release_scoped_audit_reference(
     label: str,
     *,
     safe_index: bool = False,
+    qualified_native_trace: bool = False,
 ) -> tuple[Path, str]:
     if not isinstance(value, dict):
         raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 格式無效")
@@ -6183,8 +6206,469 @@ def release_scoped_audit_reference(
         or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
     ):
         raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 欄位無效")
-    path = release_scoped_audit_path(path_value, label, safe_index=safe_index)
+    path = release_scoped_audit_path(
+        path_value,
+        label,
+        safe_index=safe_index,
+        qualified_native_trace=qualified_native_trace,
+    )
     return path, expected_hash
+
+
+def release_scoped_audit_native_trace_boundary(
+    value: Any,
+    release_id: str,
+) -> dict[str, Any]:
+    expected_boundary_fields = {
+        "release_manifest",
+        "builder_preflight_manifest",
+        "candidate_definition_bundle",
+        "required_trace_count",
+    }
+    if not isinstance(value, dict) or set(value) != expected_boundary_fields:
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "qualified_native_trace_boundary 欄位不完整或包含未授權欄位",
+        )
+    required_trace_count = value.get("required_trace_count")
+    if (
+        not isinstance(required_trace_count, int)
+        or isinstance(required_trace_count, bool)
+        or required_trace_count <= 0
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "qualified_native_trace_boundary 的 required_trace_count 必須為正整數",
+        )
+
+    references: dict[str, tuple[Path, str]] = {}
+    for field, label in (
+        ("release_manifest", "合格原生 Trace Release Manifest"),
+        ("builder_preflight_manifest", "合格原生 Trace Builder Preflight Manifest"),
+        ("candidate_definition_bundle", "合格原生 Trace Candidate Definition Bundle"),
+    ):
+        reference = value.get(field)
+        if not isinstance(reference, dict) or set(reference) != {"path", "sha256"}:
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                f"{label} Reference 欄位無效",
+            )
+        path, expected_hash = release_scoped_audit_reference(reference, label)
+        if digest(path) != expected_hash:
+            raise CliError(
+                4,
+                "release_scoped_audit_binding_mismatch",
+                f"{label} 雜湊不符",
+            )
+        references[field] = (path, expected_hash)
+
+    release_path, release_hash = references["release_manifest"]
+    builder_path, builder_hash = references["builder_preflight_manifest"]
+    bundle_path, bundle_hash = references["candidate_definition_bundle"]
+    if not relative_repository_path(release_path).lower().startswith("workspace/releases/"):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Release Manifest 不在版本化 Releases 目錄",
+        )
+    if not relative_repository_path(builder_path).lower().startswith(
+        "workspace/release-preflight/ops-manifests/"
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Builder Preflight Manifest 不在版本化 Ops Manifests 目錄",
+        )
+    if not relative_repository_path(bundle_path).lower().startswith(
+        "workspace/automation/definitions/"
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Candidate Definition Bundle 不在版本化 Definitions 目錄",
+        )
+
+    release = load_yaml(release_path, "合格原生 Trace Release Manifest")
+    bindings = release.get("bindings")
+    if (
+        release.get("operational_release_manifest_schema_version") != 1
+        or release.get("release_id") != release_id
+        or not isinstance(bindings, list)
+        or not bindings
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Release Manifest Schema、Release ID 或 Bindings 無效",
+        )
+    release_bindings: dict[str, str] = {}
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Release Manifest Binding 格式無效",
+            )
+        path_value = binding.get("path")
+        hash_value = binding.get("sha256")
+        if (
+            not isinstance(path_value, str)
+            or not path_value.strip()
+            or not isinstance(hash_value, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", hash_value)
+            or path_value in release_bindings
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Release Manifest Binding 路徑、雜湊或唯一性無效",
+            )
+        release_bindings[path_value] = hash_value
+    for path, expected_hash, label in (
+        (builder_path, builder_hash, "Builder Preflight Manifest"),
+        (bundle_path, bundle_hash, "Candidate Definition Bundle"),
+    ):
+        if release_bindings.get(relative_repository_path(path)) != expected_hash:
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                f"Release Manifest 未精確綁定 {label}",
+            )
+
+    builder = load_yaml(builder_path, "合格原生 Trace Builder Preflight Manifest")
+    required_scenarios = builder.get("required_scenarios")
+    scenarios = builder.get("scenarios")
+    if (
+        builder.get("ops_preflight_manifest_schema_version") != 1
+        or builder.get("release_id") != release_id
+        or builder.get("evidence_integrity")
+        != {
+            "native_ops_trace_only": True,
+            "claim_token_persistence": "forbidden",
+            "shell_capture": "forbidden",
+        }
+        or not isinstance(required_scenarios, list)
+        or not isinstance(scenarios, list)
+        or len(scenarios) != required_trace_count
+        or len(required_scenarios) != required_trace_count
+        or len(required_scenarios) != len(set(required_scenarios))
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Builder Preflight Manifest 的 Release、Scenario 或 Evidence Integrity 無效",
+        )
+    trace_bindings: dict[str, dict[str, str]] = {}
+    scenario_ids: list[str] = []
+    for scenario in scenarios:
+        if not isinstance(scenario, dict) or set(scenario) != {
+            "scenario_id",
+            "trace_path",
+            "trace_sha256",
+        }:
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Builder Scenario Binding 欄位無效",
+            )
+        scenario_id = scenario.get("scenario_id")
+        trace_path_value = scenario.get("trace_path")
+        trace_hash = scenario.get("trace_sha256")
+        if (
+            not isinstance(scenario_id, str)
+            or not scenario_id.strip()
+            or not isinstance(trace_path_value, str)
+            or not isinstance(trace_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", trace_hash)
+            or trace_path_value in trace_bindings
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Builder Scenario 的 ID、Trace 路徑、雜湊或唯一性無效",
+            )
+        release_scoped_audit_path(
+            trace_path_value,
+            "Builder 合格原生 Trace",
+            qualified_native_trace=True,
+        )
+        if release_bindings.get(trace_path_value) != trace_hash:
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Release Manifest 與 Builder Manifest 的 Trace Binding 不一致",
+            )
+        scenario_ids.append(scenario_id)
+        trace_bindings[trace_path_value] = {
+            "sha256": trace_hash,
+            "scenario_id": scenario_id,
+        }
+    if len(scenario_ids) != len(set(scenario_ids)) or set(scenario_ids) != set(
+        required_scenarios
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Builder required_scenarios 與 Trace Scenario Bindings 不一致",
+        )
+
+    bundle = load_yaml(bundle_path, "合格原生 Trace Candidate Definition Bundle")
+    entries = bundle.get("entries")
+    if (
+        bundle.get("automation_candidate_definition_bundle_schema_version") != 1
+        or bundle.get("target_release_fragment") != release_id
+        or bundle.get("candidate_definition_verified") is not True
+        or bundle.get("configuration_verified") is not False
+        or bundle.get("runtime_identity_verified") is not False
+        or bundle.get("formal_control_plane_modified") is not False
+        or bundle.get("automation_executed") is not False
+        or bundle.get("risk_access") is not False
+        or bundle.get("broker_access") is not False
+        or bundle.get("live_effect") != "none"
+        or not isinstance(entries, list)
+        or not entries
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_boundary_invalid",
+            "Candidate Definition Bundle 的 Release、驗證狀態或零權限聲明無效",
+        )
+    candidate_definitions: dict[str, dict[str, str]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Candidate Definition Entry 格式無效",
+            )
+        automation_id = entry.get("automation_id")
+        aliases = entry.get("binding_aliases")
+        definition_hash = entry.get("candidate_definition_sha256")
+        prompt_hash = entry.get("candidate_prompt_sha256")
+        if (
+            not isinstance(automation_id, str)
+            or not automation_id.strip()
+            or not isinstance(aliases, list)
+            or not aliases
+            or not all(isinstance(alias, str) and alias.strip() for alias in aliases)
+            or not isinstance(definition_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", definition_hash)
+            or not isinstance(prompt_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", prompt_hash)
+            or entry.get("configuration_verified") is not False
+            or entry.get("runtime_identity_verified") is not False
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                "Candidate Definition Entry 的 Alias、雜湊或未驗證狀態無效",
+            )
+        for alias in set([automation_id, *aliases]):
+            candidate = {
+                "candidate_definition_sha256": definition_hash,
+                "candidate_prompt_sha256": prompt_hash,
+            }
+            if alias in candidate_definitions and candidate_definitions[alias] != candidate:
+                raise CliError(
+                    4,
+                    "release_scoped_audit_native_trace_boundary_invalid",
+                    "Candidate Definition Alias 發生衝突",
+                )
+            candidate_definitions[alias] = candidate
+
+    return {
+        "control_paths": {
+            relative_repository_path(release_path),
+            relative_repository_path(builder_path),
+            relative_repository_path(bundle_path),
+        },
+        "bundle_path": relative_repository_path(bundle_path),
+        "bundle_sha256": bundle_hash,
+        "trace_bindings": trace_bindings,
+        "candidate_definitions": candidate_definitions,
+        "required_trace_count": required_trace_count,
+        "release_manifest_sha256": release_hash,
+    }
+
+
+def release_scoped_audit_validate_governance_metadata(
+    change_set: dict[str, Any],
+    inventory: dict[str, Any],
+    inventory_path: Path,
+    inventory_hash: str,
+) -> None:
+    if (
+        change_set.get("change_set_schema_version") != 1
+        or inventory.get("artifact_lifecycle_inventory_schema_version") != 1
+        or change_set.get("artifact_inventory")
+        != {
+            "path": relative_repository_path(inventory_path),
+            "sha256": inventory_hash,
+        }
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_governance_metadata_invalid",
+            "Schema 3 Change Set 與 Artifact Inventory Binding 無效",
+        )
+    for field, label, allowed_prefixes in (
+        (
+            "inspection_contract",
+            "Restricted Evidence Inspection Contract",
+            ("workspace/qa/restricted-evidence-inspection-contract-",),
+        ),
+        (
+            "terminal_evidence_contract",
+            "Post-boundary Terminal Evidence Contract",
+            ("workspace/qa/post-boundary-qa-terminal-evidence-contract-",),
+        ),
+    ):
+        change_reference = change_set.get(field)
+        inventory_reference = inventory.get(field)
+        if (
+            not isinstance(change_reference, dict)
+            or set(change_reference) != {"path", "sha256"}
+            or change_reference != inventory_reference
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_governance_metadata_invalid",
+                f"Schema 3 {label} 在 Change Set 與 Inventory 間綁定不一致",
+            )
+        contract_path, contract_hash = release_scoped_audit_reference(
+            change_reference,
+            f"Schema 3 {label}",
+        )
+        relative_path = relative_repository_path(contract_path).lower()
+        if (
+            not any(relative_path.startswith(prefix) for prefix in allowed_prefixes)
+            or digest(contract_path) != contract_hash
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_governance_metadata_invalid",
+                f"Schema 3 {label} 路徑或 SHA-256 無效",
+            )
+    classification_reference = change_set.get("classification_policy")
+    if not isinstance(classification_reference, dict) or set(
+        classification_reference
+    ) != {"path", "sha256"}:
+        raise CliError(
+            4,
+            "release_scoped_audit_governance_metadata_invalid",
+            "Schema 3 Runtime Artifact Classification Policy Binding 無效",
+        )
+    classification_path, classification_hash = release_scoped_audit_reference(
+        classification_reference,
+        "Schema 3 Runtime Artifact Classification Policy",
+    )
+    if (
+        not relative_repository_path(classification_path).lower().startswith(
+            "workspace/qa/runtime-artifact-classification-policy-"
+        )
+        or digest(classification_path) != classification_hash
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_governance_metadata_invalid",
+            "Schema 3 Runtime Artifact Classification Policy 路徑或 SHA-256 無效",
+        )
+
+
+def release_scoped_audit_validate_native_trace(
+    path: Path,
+    expected: dict[str, str],
+    boundary: dict[str, Any],
+) -> None:
+    text = path.read_text(encoding="utf-8")
+    if re.search(
+        r'"claim_token"\s*:\s*"(?!redacted"|not_persisted")',
+        text,
+        flags=re.IGNORECASE,
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_raw_claim_token_forbidden",
+            "合格原生 Trace 含未去識別 claim token",
+        )
+    trace = load_json(path, "Release-scoped 合格原生 Trace")
+
+    def contains_unredacted_claim_token(value: Any) -> bool:
+        if isinstance(value, dict):
+            for key, nested in value.items():
+                if (
+                    isinstance(key, str)
+                    and key.lower() == "claim_token"
+                    and nested not in {"redacted", "not_persisted"}
+                ):
+                    return True
+                if contains_unredacted_claim_token(nested):
+                    return True
+        elif isinstance(value, list):
+            return any(contains_unredacted_claim_token(item) for item in value)
+        return False
+
+    if contains_unredacted_claim_token(trace):
+        raise CliError(
+            4,
+            "release_scoped_audit_raw_claim_token_forbidden",
+            "合格原生 Trace 含未去識別 claim token",
+        )
+    bindings = trace.get("automation_prompt_bindings")
+    steps = trace.get("steps")
+    if (
+        trace.get("runtime_replay_trace_schema_version") != 1
+        or trace.get("scenario_id") != expected.get("scenario_id")
+        or trace.get("decision") != "passed"
+        or trace.get("virtual_time_only") is not True
+        or trace.get("production_broker_access") is not False
+        or trace.get("live_effect") != "none"
+        or not isinstance(bindings, list)
+        or not bindings
+        or not isinstance(steps, list)
+        or not steps
+        or not all(
+            isinstance(step, dict) and step.get("passed") is True
+            for step in steps
+        )
+    ):
+        raise CliError(
+            4,
+            "release_scoped_audit_native_trace_invalid",
+            "合格原生 Trace 的 Schema、Scenario、決策或零交易聲明無效",
+        )
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_invalid",
+                "合格原生 Trace 的 Automation Binding 格式無效",
+            )
+        automation_id = binding.get("automation_id")
+        candidate = boundary["candidate_definitions"].get(automation_id)
+        if (
+            binding.get("binding_source") != "versioned_candidate_definition"
+            or binding.get("candidate_definition_bundle_path")
+            != boundary["bundle_path"]
+            or binding.get("candidate_definition_bundle_sha256")
+            != boundary["bundle_sha256"]
+            or binding.get("candidate_definition_verified") is not True
+            or binding.get("configuration_verified") is not False
+            or binding.get("runtime_identity_verified") is not False
+            or candidate is None
+            or binding.get("candidate_definition_sha256")
+            != candidate["candidate_definition_sha256"]
+            or binding.get("candidate_prompt_sha256")
+            != candidate["candidate_prompt_sha256"]
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_invalid",
+                "合格原生 Trace 的 Candidate Definition Binding 無效",
+            )
 
 
 def release_scoped_safe_index_summary(
@@ -6504,9 +6988,17 @@ def command_governance_bundle_verify(
         or relative_repository_path(contract_path) not in candidate_files
     ):
         raise CliError(4, "governance_bundle_change_set_invalid", "Base Change Set 或 Inventory 綁定無效")
+    if scope.get("release_scoped_audit_manifest_schema_version") == 3:
+        release_scoped_audit_validate_governance_metadata(
+            change_set,
+            inventory,
+            inventory_path,
+            inventory_hash,
+        )
 
+    scope_schema = scope.get("release_scoped_audit_manifest_schema_version")
     if (
-        scope.get("release_scoped_audit_manifest_schema_version") != 2
+        scope_schema not in {2, 3}
         or scope.get("release_id") != release_id
         or str(scope.get("cycle")) != cycle
         or (scope.get("change_set") or {}).get("path")
@@ -6517,18 +7009,55 @@ def command_governance_bundle_verify(
         or (scope.get("artifact_inventory") or {}).get("sha256") != inventory_hash
     ):
         raise CliError(4, "governance_bundle_scope_invalid", "Base Scope 綁定無效")
+    native_trace_boundary = None
+    if scope_schema == 3:
+        native_trace_boundary = release_scoped_audit_native_trace_boundary(
+            scope.get("qualified_native_trace_boundary"),
+            release_id,
+        )
     safe_artifacts = scope.get("safe_artifacts")
     if not isinstance(safe_artifacts, list):
         raise CliError(4, "governance_bundle_scope_invalid", "Base Scope 缺少 safe_artifacts")
     safe_paths: list[str] = []
     for item in safe_artifacts:
+        item_path_value = item.get("path") if isinstance(item, dict) else None
+        native_trace_requested = (
+            isinstance(item_path_value, str)
+            and item_path_value.replace("\\", "/").lower().startswith(
+                RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX
+            )
+        )
         artifact_path, artifact_hash = release_scoped_audit_reference(
             item,
             "Base Scope Safe Artifact",
+            qualified_native_trace=(
+                scope_schema == 3 and native_trace_requested
+            ),
         )
+        relative_artifact_path = relative_repository_path(artifact_path)
+        expected_trace = (
+            native_trace_boundary["trace_bindings"].get(relative_artifact_path)
+            if native_trace_boundary is not None and native_trace_requested
+            else None
+        )
+        if native_trace_requested and (
+            expected_trace is None
+            or expected_trace.get("sha256") != artifact_hash
+        ):
+            raise CliError(
+                4,
+                "governance_bundle_scope_invalid",
+                "Base Scope Trace 未被 Schema 3 Boundary 精確綁定",
+            )
         if digest(artifact_path) != artifact_hash:
             raise CliError(4, "governance_bundle_hash_mismatch", "Base Scope Artifact SHA-256 不符")
-        safe_paths.append(relative_repository_path(artifact_path))
+        if expected_trace is not None:
+            release_scoped_audit_validate_native_trace(
+                artifact_path,
+                expected_trace,
+                native_trace_boundary,
+            )
+        safe_paths.append(relative_artifact_path)
     expected_safe_paths = [
         item for item in candidate_files if item != relative_repository_path(scope_path)
     ]
@@ -6537,6 +7066,21 @@ def command_governance_bundle_verify(
         or set(safe_paths) != set(expected_safe_paths)
     ):
         raise CliError(4, "governance_bundle_scope_invalid", "Base Scope coverage 與 Change Set 不一致")
+    if native_trace_boundary is not None:
+        safe_trace_paths = {
+            path
+            for path in safe_paths
+            if path.lower().startswith(RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX)
+        }
+        if (
+            safe_trace_paths != set(native_trace_boundary["trace_bindings"])
+            or not native_trace_boundary["control_paths"].issubset(safe_paths)
+        ):
+            raise CliError(
+                4,
+                "governance_bundle_scope_invalid",
+                "Base Scope 未完整涵蓋 Schema 3 Boundary 控制檔與合格原生 Trace",
+            )
 
     audit_created_at = parse_aware_timestamp(audit.get("created_at"), "Base Scoped Audit建立時間")
     if (
@@ -6557,6 +7101,26 @@ def command_governance_bundle_verify(
         or scoped_audit.get("run_id") != audit.get("run_id")
     ):
         raise CliError(4, "governance_bundle_audit_invalid", "Base Scoped Audit Artifact 無效")
+    if native_trace_boundary is not None:
+        qualified_checks = [
+            check
+            for check in audit.get("checks", [])
+            if isinstance(check, dict)
+            and check.get("rule") == "release_scoped_qualified_native_trace"
+        ]
+        if (
+            audit.get("qualified_native_trace_count")
+            != native_trace_boundary["required_trace_count"]
+            or len(qualified_checks) != native_trace_boundary["required_trace_count"]
+            or {check.get("path") for check in qualified_checks}
+            != set(native_trace_boundary["trace_bindings"])
+            or not all(check.get("passed") is True for check in qualified_checks)
+        ):
+            raise CliError(
+                4,
+                "governance_bundle_audit_invalid",
+                "Base Scoped Audit 未完整證明 Schema 3 合格原生 Trace",
+            )
 
     terminal = require_exact_mapping_keys(
         bundle.get("terminal_outputs"),
@@ -6796,6 +7360,7 @@ def command_release_scoped_audit(
             "Release-scoped Audit Scope 必須位於版本化 audit-scopes 目錄",
         )
     scope = load_yaml(scope_path, "Release-scoped Audit Scope")
+    scope_schema = scope.get("release_scoped_audit_manifest_schema_version")
     expected_scope_fields = {
         "release_scoped_audit_manifest_schema_version",
         "release_id",
@@ -6807,10 +7372,12 @@ def command_release_scoped_audit(
         "quarantine_exclusions",
         "safety",
     }
+    if scope_schema == 3:
+        expected_scope_fields.add("qualified_native_trace_boundary")
     if (
         set(scope) != expected_scope_fields
         or
-        scope.get("release_scoped_audit_manifest_schema_version") != 2
+        scope_schema not in {2, 3}
         or scope.get("release_id") != release_id
         or scope.get("cycle") != cycle
         or scope.get("scope_purpose") != "offline_release_candidate_audit"
@@ -6832,6 +7399,13 @@ def command_release_scoped_audit(
             4,
             "release_scoped_audit_scope_invalid",
             "Release-scoped Audit Scope 缺少完整零權限安全聲明",
+        )
+
+    native_trace_boundary = None
+    if scope_schema == 3:
+        native_trace_boundary = release_scoped_audit_native_trace_boundary(
+            scope.get("qualified_native_trace_boundary"),
+            release_id,
         )
 
     change_set_path, change_set_hash = release_scoped_audit_reference(
@@ -6882,6 +7456,13 @@ def command_release_scoped_audit(
             "release_scoped_audit_candidate_inventory_mismatch",
             "Artifact Inventory 與 Change Set 候選清單不一致",
         )
+    if scope_schema == 3:
+        release_scoped_audit_validate_governance_metadata(
+            change_set,
+            inventory,
+            inventory_path,
+            inventory_hash,
+        )
 
     safe_artifacts = scope.get("safe_artifacts")
     exclusions = scope.get("quarantine_exclusions", [])
@@ -6924,11 +7505,33 @@ def command_release_scoped_audit(
     checked_artifacts: list[tuple[Path, str]] = []
     checked_paths: list[str] = []
     for item in safe_artifacts:
+        item_path_value = item.get("path") if isinstance(item, dict) else None
+        native_trace_requested = (
+            isinstance(item_path_value, str)
+            and item_path_value.replace("\\", "/").lower().startswith(
+                RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX
+            )
+        )
         path, expected_hash = release_scoped_audit_reference(
             item,
             "Release-scoped 安全 Artifact",
+            qualified_native_trace=(
+                scope_schema == 3 and native_trace_requested
+            ),
         )
         relative_path = relative_repository_path(path)
+        if native_trace_requested:
+            expected_trace = (
+                native_trace_boundary["trace_bindings"].get(relative_path)
+                if native_trace_boundary is not None
+                else None
+            )
+            if expected_trace is None or expected_trace.get("sha256") != expected_hash:
+                raise CliError(
+                    4,
+                    "release_scoped_audit_native_trace_boundary_invalid",
+                    "safe_artifacts 的 Trace 未被 Builder 與 Release Manifest 精確綁定",
+                )
         if relative_path in checked_paths:
             raise CliError(
                 4,
@@ -6944,6 +7547,21 @@ def command_release_scoped_audit(
             "release_scoped_audit_candidate_coverage_invalid",
             "safe_artifacts 必須完整涵蓋 Change Set，且只能排除 Scope Manifest 本身",
         )
+    if native_trace_boundary is not None:
+        checked_trace_paths = {
+            path
+            for path in checked_paths
+            if path.lower().startswith(RELEASE_SCOPED_AUDIT_NATIVE_TRACE_PREFIX)
+        }
+        if (
+            checked_trace_paths != set(native_trace_boundary["trace_bindings"])
+            or not native_trace_boundary["control_paths"].issubset(expected_paths)
+        ):
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_coverage_invalid",
+                "Change Set 必須完整涵蓋 Boundary 控制檔與全部合格原生 Trace",
+            )
 
     checks: list[dict[str, Any]] = [
         {
@@ -6963,6 +7581,32 @@ def command_release_scoped_audit(
                 "passed": actual_hash == expected_hash,
             }
         )
+        relative_path = relative_repository_path(path)
+        if (
+            native_trace_boundary is not None
+            and relative_path in native_trace_boundary["trace_bindings"]
+            and actual_hash == expected_hash
+        ):
+            release_scoped_audit_validate_native_trace(
+                path,
+                native_trace_boundary["trace_bindings"][relative_path],
+                native_trace_boundary,
+            )
+            checks.append(
+                {
+                    "rule": "release_scoped_qualified_native_trace",
+                    "path": relative_path,
+                    "scenario_id": native_trace_boundary["trace_bindings"][
+                        relative_path
+                    ]["scenario_id"],
+                    "candidate_definition_verified": True,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                    "production_broker_access": False,
+                    "live_effect": "none",
+                    "passed": True,
+                }
+            )
     for item in exclusions:
         if not isinstance(item, dict):
             raise CliError(
@@ -7042,6 +7686,11 @@ def command_release_scoped_audit(
         "raw_quarantine_read": False,
         "declared_candidate_count": len(declared_candidates),
         "audited_candidate_count": len(checked_artifacts),
+        "qualified_native_trace_count": (
+            native_trace_boundary["required_trace_count"]
+            if native_trace_boundary is not None
+            else 0
+        ),
         "checks": checks,
         "canary_eligible": False,
         "new_risk": False,
@@ -7095,6 +7744,11 @@ def command_release_scoped_audit(
             "quarantine_exclusion_count": len(exclusions),
             "declared_candidate_count": len(declared_candidates),
             "audited_candidate_count": len(checked_artifacts),
+            "qualified_native_trace_count": (
+                native_trace_boundary["required_trace_count"]
+                if native_trace_boundary is not None
+                else 0
+            ),
             "artifact": str(target),
             "sha256": digest(target),
             "canary_eligible": False,

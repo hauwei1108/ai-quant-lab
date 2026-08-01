@@ -1,0 +1,67 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-holiday_and_roll_fail_closed-3b78c7820758-20260801T145052119709+0800-b276ee64",
+  "scenario_id": "holiday_and_roll_fail_closed",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc13/holiday_and_roll_fail_closed.yaml",
+    "sha256": "3b78c782075838f338f262a755491f6fd6a9a17ad1208452886f41ea246acdf5"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1",
+      "candidate_definition_sha256": "02f23cd20f26124719239383dd1e871530941b6c565b114b128d2ddad4825377",
+      "candidate_prompt_sha256": "2ae8c02af8f0e56d809b7a69643ac692414e4eba146ba2ef2c8a8c50b5e05152",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "holiday_calendar",
+      "type": "unittest",
+      "argv": [
+        "tools.market.tests.test_market_cli.MarketCliTest.test_contract_calendar_holiday_adjusts_to_next_local_trading_day"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.market.tests.test_market_cli.MarketCliTest.test_contract_calendar_holiday_adjusts_to_next_local_trading_day",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.003s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "versioned_product_roll",
+      "type": "unittest",
+      "argv": [
+        "tools.market.tests.test_market_cli.MarketCliTest.test_tmf_contract_calendar_uses_versioned_product_spec"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.market.tests.test_market_cli.MarketCliTest.test_tmf_contract_calendar_uses_versioned_product_spec",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T14:50:52.119709+08:00"
+}

@@ -1,0 +1,772 @@
+{
+  "bindings": {
+    "automation_definition": {
+      "path": "workspace/automation/definitions/rc13-operational-qa-runtime-definition-1.0.0.yaml",
+      "sha256": "9b7b7a3f6dc872c095f1aaf3ef3555a471b7f4f2e34ab632981739578f220bf7"
+    },
+    "context": {
+      "path": "workspace/context/tmf-paper-operational-release-1.0.0.yaml",
+      "sha256": "e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67"
+    },
+    "contract": {
+      "path": "workspace/automation/contracts/tmf-experimental-paper-2.5.0.yaml",
+      "sha256": "cd286facef80afb85b19c0608fd07dc5afaddb8541d0fa5306ab3ecd7c73e702"
+    },
+    "cost_policy": {
+      "path": "rules/ai-cost-policy-1.2.0.yaml",
+      "sha256": "91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9"
+    },
+    "model_policy": {
+      "path": "rules/model-routing-policy-1.4.0.yaml",
+      "sha256": "e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697"
+    }
+  },
+  "capital_effect": "none",
+  "created_at": "2026-08-01T15:07:36.650598+08:00",
+  "execution_authorization": false,
+  "frozen_at": "2026-08-01T15:11:19.606105+08:00",
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_qa_plan_artifact_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "plan_snapshot": {
+    "authority": {
+      "broker_authority_changed": false,
+      "capital_changed": false,
+      "live_authority_changed": false,
+      "paper_scope_expanded": false,
+      "risk_limits_changed": false
+    },
+    "bindings": {
+      "automation_definition": {
+        "path": "workspace/automation/definitions/rc13-operational-qa-runtime-definition-1.0.0.yaml",
+        "sha256": "9b7b7a3f6dc872c095f1aaf3ef3555a471b7f4f2e34ab632981739578f220bf7"
+      },
+      "context": {
+        "path": "workspace/context/tmf-paper-operational-release-1.0.0.yaml",
+        "sha256": "e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67"
+      },
+      "contract": {
+        "path": "workspace/automation/contracts/tmf-experimental-paper-2.5.0.yaml",
+        "sha256": "cd286facef80afb85b19c0608fd07dc5afaddb8541d0fa5306ab3ecd7c73e702"
+      },
+      "cost_policy": {
+        "path": "rules/ai-cost-policy-1.2.0.yaml",
+        "sha256": "91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9"
+      },
+      "model_policy": {
+        "path": "rules/model-routing-policy-1.4.0.yaml",
+        "sha256": "e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697"
+      }
+    },
+    "builder_preflight_boundary": {
+      "binding_count": 127,
+      "evidence_level": "builder_offline_verified_only",
+      "native_trace_count": 32,
+      "ops_execution_receipt": {
+        "path": "workspace/release-preflight/executions/ops/ops-preflight-execution-e8160e255a2e48a6900cadec959edcba.json",
+        "sha256": "ecd07a6232c3ee94f979350a1e06e518a0519b9f8f7c1f67a48d1b00adc40d6d"
+      },
+      "ops_manifest": {
+        "path": "workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-13-builder-preflight.yaml",
+        "sha256": "d8980cd42781e0aadeff41ff634771c46b978ea2a3c8fef523e9699da486a890"
+      },
+      "ops_result": {
+        "path": "workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260801-13-d8980cd42781.json",
+        "sha256": "96fa50396329124af4183d5db9cdf484ca745ce08e5e99708102e082e86a2936"
+      },
+      "qa_reexecution_after_plan_required": true,
+      "report_execution_receipt": {
+        "path": "workspace/release-preflight/executions/report/report-preflight-execution-eb39299541314c5bbb614c99caa8be5b.json",
+        "sha256": "fb29c40ed22e4ad77cde40f13e1cee5cdbb8a03312aa1eef4f48c367fc473f65"
+      },
+      "report_manifest": {
+        "path": "workspace/release-preflight/manifests/2026-08-01-tmf-paper-rc-20260801-13.yaml",
+        "sha256": "d4e8c7acb74e95ae6aa2a6f0e6c73165f81be7979de64b8a14c063938e76d3e6"
+      },
+      "report_result": {
+        "path": "workspace/release-preflight/results/operational-preflight-e1a10afd7e5b8356788f.json",
+        "sha256": "34165cad7458bf65e7c628ba725a71b2ae5e0f9ee6c80de01f184abae28499fd"
+      },
+      "scenario_count": 32
+    },
+    "candidate_definition_boundary": {
+      "automation_executed": false,
+      "bundle": {
+        "path": "workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml",
+        "sha256": "101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1"
+      },
+      "candidate_entry_count": 11,
+      "configuration_verified": false,
+      "formal_control_plane_modified": false,
+      "runtime_identity_verified": false
+    },
+    "created_at": "2026-08-01T15:07:36.6505985+08:00",
+    "execution_permissions": {
+      "automation_created": false,
+      "automation_enabled": false,
+      "automation_executed_in_this_planning_task": false,
+      "broker_called": false,
+      "canary_enabled": false,
+      "live_called": false,
+      "market_investment_analysis_called": false,
+      "portfolio_called": false,
+      "risk_called": false,
+      "simulation_called": false,
+      "watchdog_enabled": false
+    },
+    "exit_criteria": {
+      "canary_entry": [
+        "real_market_canary 以外全部 required scenario 皆有 Plan 後原生 Evidence 且結果為 passed。",
+        "Formal Runtime Identity、Heartbeat、唯一 Claim Winner、真實 Fault Injection、No-Cycle Watchdog、獨立告警及三 Session 加速 E2E 全部通過。",
+        "完整 Regression、Secret Scan 與 release-scoped quarantine-aware Audit 全部通過。",
+        "任一 failed、unknown、身分不唯一、SHA 漂移或 Evidence 不合格時整體 failed_closed。"
+      ],
+      "operational_ready": [
+        "同一 Frozen Release/Frozen Plan 的三個連續完整真實市場週期皆涵蓋 day、night、cross_midnight。",
+        "另以 report operational-qa 建立 operational_ready passed Decision；不得由 Cycle 自動升級。"
+      ]
+    },
+    "formal_runtime_identity": {
+      "automation_id": "ai-quant-lab-rc13-qa-runtime",
+      "cwd": "C:\\repos\\AI Quant Lab",
+      "expected_creation_status_before_release_freeze": "planned_paused_not_created",
+      "handler": "ops qa runtime-smoke",
+      "model": "gpt-5.6-sol",
+      "project_id": "544ac81c-9bd2-4740-8adc-e04695f16be5",
+      "reasoning_effort": "xhigh",
+      "required_receipt_fields": [
+        "automation_id",
+        "project_id",
+        "cwd",
+        "handler",
+        "model",
+        "reasoning_effort",
+        "sandbox",
+        "run_or_task_id",
+        "prompt_sha256"
+      ]
+    },
+    "independence": {
+      "qa_owner": "Independent Operational QA Agent (/root/independent_operational_qa)",
+      "release_builder": "Release Manager Agent (/root)",
+      "same_actor": false,
+      "verification_basis": [
+        "本 QA Actor 未參與 RC13 Owner 修復、Contract、Prompt、Definition、Candidate Bundle、Preflight Scenario/Trace 或 Release Manifest 建置。",
+        "本 QA Actor 僅建立本事前 Plan source，並透過正式 Report CLI 封存 Frozen Plan Artifact。"
+      ],
+      "verified": true
+    },
+    "layers": {
+      "accelerated_e2e": "planned",
+      "cli_and_database": "planned",
+      "failure_injection_and_alerting": "planned",
+      "formal_automation_runtime_smoke": "planned",
+      "offline_replay": "planned",
+      "real_market_canary": "planned",
+      "requirements_and_contract": "planned"
+    },
+    "operational_qa_test_plan_schema_version": 1,
+    "owner": "Operational QA Agent",
+    "qa_plan_id": "tmf-paper-rc-20260801-13-independent-operational-qa-pre-execution-1.0.0",
+    "release": {
+      "manifest": {
+        "path": "workspace/releases/tmf-paper-rc-20260801-13.yaml",
+        "sha256": "c5614214f576ff00dbc3a8d33f05aa44a17b284527731916ae30160dac6f482c"
+      },
+      "release_id": "tmf-paper-rc-20260801-13"
+    },
+    "required_sessions": [
+      "day",
+      "night",
+      "cross_midnight"
+    ],
+    "scenarios": [
+      {
+        "execution_environment": "repository_read_only_and_native_ops_report_cli",
+        "expected_result": "Ops/Report Preflight 均只得到 offline_verified/offline_release_ready、零 Binding 漂移、configuration/runtime/new-risk/live 權限維持 false；不得沿用 Plan 前 Receipt 冒充獨立 QA 重跑。",
+        "layer": "requirements_and_contract",
+        "preconditions": [
+          "Release Manager 已將本 Frozen Plan Artifact 綁入 RC13 並完成 Freeze。",
+          "RC13 的 127 個 Binding、32 個 Scenario 與 32 個 native Trace 維持零漂移。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk",
+          "automation_enable"
+        ],
+        "required": true,
+        "required_evidence": [
+          "Plan 凍結後的 Ops Preflight 原生 Result 與 Execution Receipt",
+          "Plan 凍結後的 Report Preflight 原生 Result 與 Execution Receipt",
+          "ops release verify 零漂移輸出"
+        ],
+        "scenario_id": "rc13-release-bindings-and-post-plan-preflight-reexecution",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "使用正式 ops preflight run 與 report operational-preflight 重新執行同一 RC13 離線 Preflight，產生 Plan 凍結後的新不可變 Execution Receipts，再執行 ops release verify。"
+      },
+      {
+        "execution_environment": "exact_release_allowlist_native_evidence_validation",
+        "expected_result": "Shell capture、redirect、聊天轉錄、原始 Token、秘密、帳號資料與 .env 全部不合格；任何疑似匹配或範圍不明即 failed_closed，且不得輸出匹配值。",
+        "layer": "requirements_and_contract",
+        "preconditions": [
+          "只接受 ops、report 或正式 Automation 控制面原生 Artifact。",
+          "quarantine、unsafe、raw token 與 non-qualifying Evidence 只能引用安全索引。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "Native UTF-8 原生 Receipt",
+          "去識別 release-scoped secret scan Receipt",
+          "安全索引與精確 allowlist SHA-256"
+        ],
+        "scenario_id": "rc13-native-utf8-secret-and-quarantine-boundary",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "對同一 Release 精確 allowlist 驗證 UTF-8、無 BOM/NUL、不可變 SHA-256、秘密與 capability material 邊界；禁止讀取 protected/raw trace 或 quarantine 原文。"
+      },
+      {
+        "execution_environment": "report_release_scoped_quarantine_aware_audit",
+        "expected_result": "產生原生不可變 Audit Artifact，unclassified 為 0、raw_quarantine_read 為 false、global_audit_not_run 明確；任一 drift 或分類缺口即 failed_closed。",
+        "layer": "requirements_and_contract",
+        "preconditions": [
+          "Audit Scope 綁定同一 RC13 Release、Change Set、Artifact Inventory 與安全索引。",
+          "禁止全域 raw quarantine Audit、Repository-wide 掃描與 protected/raw trace 內容讀取。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "Schema 3 release-scoped Audit Artifact",
+          "Audit Scope、Inventory、安全索引、run_id 與 SHA-256"
+        ],
+        "scenario_id": "rc13-release-scoped-quarantine-aware-audit",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "執行 release-scoped quarantine-aware Audit，僅核對 safe artifacts 的 SHA-256、UTF-8、秘密邊界、Runtime/Automation 排除與 safe-index-only 分類。"
+      },
+      {
+        "execution_environment": "fresh_isolated_rehearsal_runtime_via_ops_cli",
+        "expected_result": "SQLite、事件鏈、完整匯出與重建結果皆通過；任何 mixed release、資料缺失或不可重建即 failed_closed。",
+        "layer": "cli_and_database",
+        "preconditions": [
+          "使用全新隔離 Rehearsal Runtime。",
+          "禁止直接 SQL；只可使用正式 ops CLI。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "ops health 與 ops db verify 原生輸出",
+          "ops evidence export --complete-chain 原生 Artifact",
+          "重建後狀態驗證 Artifact"
+        ],
+        "scenario_id": "rc13-cli-database-event-chain-integrity",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "執行 ops health、ops db verify、complete-chain evidence export/verify 與事件重建，驗證 Schema、Foreign Key、Append-only Event、Outbox 及同一 Release 狀態。"
+      },
+      {
+        "execution_environment": "fresh_isolated_offline_replay_runtime",
+        "expected_result": "32 個 Scenario 各自產生 Plan 後原生 Trace 並全部符合預期；不得共享通用 pass Evidence，任一 failed/unknown 即整體 failed_closed。",
+        "layer": "offline_replay",
+        "preconditions": [
+          "Frozen Plan 已綁定同一 RC13。",
+          "使用 Release 綁定的 32 個版本化 Scenario，但不得沿用 builder Trace 作為獨立 QA 實際結果。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "32 個 Plan 後原生 Ops Replay Trace 與 SHA-256",
+          "Scenario/Trace 一對一矩陣"
+        ],
+        "scenario_id": "rc13-independent-offline-replay-32-scenarios",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "逐一使用正式 ops replay cycle 重跑全部 32 個 Scenario，包含日盤、夜盤、跨午夜、唯一 Claim Winner、缺 Start 一次 Retry、交易安全 Terminal、控制面 unknown 與不支援部分成交 fail-closed。"
+      },
+      {
+        "execution_environment": "offline_repository_test_runtime",
+        "expected_result": "Inventory 全部測試通過且數量可重現；任一 skip、missing、failed 或未說明數量差異即 failed_closed。",
+        "layer": "offline_replay",
+        "preconditions": [
+          "使用 Release 綁定的 operational-regression-inventory-1.0.0。",
+          "測試集合、數量與版本不得臨時刪減或以舊 regression-95 替代完整 Inventory。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "原生完整 Regression Receipt",
+          "Inventory path/SHA、預期數量與實際數量"
+        ],
+        "scenario_id": "rc13-full-versioned-regression-and-operational-cycle-tests",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "執行 Ops CLI、Report CLI 與 Operational Cycle E2E 的完整版本化 regression inventory。"
+      },
+      {
+        "execution_environment": "formal_codex_automation_control_plane_zero_authority",
+        "expected_result": "正式 Runtime Identity Receipt 唯一且全部固定欄位相符；Heartbeat/Terminal 僅接受同一 Claim，原始 Token 不落盤，Runtime 與 Artifact Outbox 可寫。缺失或 unknown 即 failed_closed。",
+        "layer": "formal_automation_runtime_smoke",
+        "preconditions": [
+          "Release 已 Frozen 且綁定本 Frozen Plan Artifact。",
+          "正式 Automation 僅由核准控制面建立為 PAUSED；Definition/Registry/TOML 不得冒充 Runtime Receipt。",
+          "測試觸發只授予 Operational QA 零交易權限。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk",
+          "automation_enable"
+        ],
+        "required": true,
+        "required_evidence": [
+          "正式控制面設定快照與原生 Runtime Identity Receipt",
+          "Run/Task 關聯、Claim/Heartbeat/Terminal 原生 Receipts",
+          "Runtime/Artifact Outbox 可寫 Receipt"
+        ],
+        "scenario_id": "rc13-formal-automation-identity-runtime-heartbeat-terminal",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "從正式控制面受限測試入口觸發同身分 Runtime Smoke，驗證 Automation ID、Project ID、cwd、Handler、Model、Reasoning、Sandbox、Run/Task、Prompt SHA，並建立隔離 Cycle、Claim、Heartbeat 與交易安全 Terminal。"
+      },
+      {
+        "execution_environment": "isolated_rehearsal_runtime_concurrency_probe",
+        "expected_result": "恰有一個 Winner；另一個為 schedule_claim_conflict，無第二流程、Token 洩漏、狀態漂移或新風險。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "使用同一 release_id/cycle_id/schedule_id/attempt 的兩個同步 Trigger。",
+          "全新隔離 Runtime 且無交易能力。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "兩個競爭 Trigger 的原生 Claim Receipts",
+          "唯一 Winner 與事件鏈不變性證明"
+        ],
+        "scenario_id": "rc13-concurrent-claim-single-winner",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "同時送出兩個 Claim 請求並保存兩個原生結果。"
+      },
+      {
+        "execution_environment": "fresh_isolated_rehearsal_runtime",
+        "expected_result": "Terminal 雜湊不變、治理狀態 async_failed 或等同 fail-closed、不補造 Cycle/Terminal、不新增權限；恢復後 complete-chain 可重建。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "交易安全 Terminal 已成立並固定 SHA-256。",
+          "使用原生 SQLite readonly 故障探針，不接受模擬錯誤字串。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "原生 Fault Injection Receipt",
+          "故障前後 Terminal SHA-256",
+          "恢復與重建 Artifact"
+        ],
+        "scenario_id": "rc13-real-fault-injection-sqlite-readonly",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "真實阻斷隔離 Runtime 的 SQLite 寫入，再驗證治理失敗與恢復重建。"
+      },
+      {
+        "execution_environment": "fresh_isolated_rehearsal_runtime",
+        "expected_result": "Terminal 始終不可變；各故障均產生原生 fail-closed Receipt，Sink 恢復後只匯出一次 Artifact。不得把 Audit unavailable 冒充通過。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "交易安全 Terminal 已成立並固定 SHA-256。",
+          "Report、Audit、Artifact Sink 各自使用真實 native availability 故障，不接受模擬錯誤字串。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "三種獨立 Native Fault Injection Receipts",
+          "故障前後 Terminal、Outbox 與恢復後 Artifact SHA-256"
+        ],
+        "scenario_id": "rc13-real-fault-injection-report-audit-artifact-sinks",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "分別真實阻斷 Report、Audit 與 Artifact Sink，再驗證 async governance、Outbox、冪等重試與恢復。"
+      },
+      {
+        "execution_environment": "fresh_isolated_rehearsal_runtime",
+        "expected_result": "原 Attempt expired/failed_closed，下一 Attempt 最多一次且重新 Claim；不得補造 Terminal、重播 Token或建立競爭交易流程。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "使用有效但零交易權限的隔離 Claim。",
+          "Retry Policy 固定最多一次且不沿用原始 Token。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "Claim/crash/expired/watchdog/retry 原生事件鏈",
+          "attempt 計數與唯一 Claim Winner 證明"
+        ],
+        "scenario_id": "rc13-claim-crash-missing-terminal-and-once-retry",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "在 Claim 後注入 Process crash、缺 Heartbeat 與缺 Terminal，等待 Lease 到期後觸發 Watchdog/Retry。"
+      },
+      {
+        "execution_environment": "formal_watchdog_zero_authority_test_path",
+        "expected_result": "無 Cycle Row 仍建立原生 missing-cycle 告警與去識別 Outbox；不得開 Cycle、啟動 Agent、取得 Claim 或建立交易流程。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "指定應存在但完全沒有 Cycle Row 的隔離測試週期。",
+          "Watchdog 無投資、Market、Portfolio、Risk、Broker、秘密或新風險權限。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk",
+          "cycle_creation"
+        ],
+        "required": true,
+        "required_evidence": [
+          "原生 Watchdog Receipt",
+          "No-Cycle Alert Outbox 與送達/失敗狀態"
+        ],
+        "scenario_id": "rc13-no-cycle-watchdog",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "從正式受限測試入口觸發 No-Cycle Watchdog。"
+      },
+      {
+        "execution_environment": "approved_independent_connector_zero_authority_test_path",
+        "expected_result": "告警實際送達且具 Connector 原生識別碼雜湊與含時區時間；不得保存地址、帳號、OAuth、秘密或原始 Message ID。無送達 Evidence 即 unknown/failed_closed。",
+        "layer": "failure_injection_and_alerting",
+        "preconditions": [
+          "SQLite、Report 與 Artifact Outbox 同時真實不可用。",
+          "僅允許已批准的獨立 Gmail Connector 傳送去敏緊急測試告警。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "獨立 Connector 原生送達結果",
+          "恢復後由 report 建立的去識別不可變 Receipt"
+        ],
+        "scenario_id": "rc13-independent-alert-runtime-db-outbox-unavailable",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "觸發獨立於主要 Runtime 失敗點的告警路徑，恢復後補登去識別 Receipt。"
+      },
+      {
+        "execution_environment": "isolated_accelerated_e2e_with_formal_runtime_identity",
+        "expected_result": "同一 Frozen Release/Plan 的日盤 Cycle 完整且語意通過；任一缺 Schedule、Identity 或 Evidence 即 failed_closed。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "Formal Runtime Identity、Heartbeat/Terminal 與故障情境皆已通過。",
+          "測試時鐘不得計入真實 Canary。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "日盤 Operational Cycle E2E 原生完整鏈",
+          "日盤 Readiness 與 Artifact SHA-256"
+        ],
+        "scenario_id": "rc13-accelerated-operational-cycle-e2e-day",
+        "sessions": [
+          "day"
+        ],
+        "status": "planned",
+        "stimulus": "加速執行日盤完整 Operational Cycle，涵蓋全現金與受保護曝險路徑、全部 Schedule、Terminal、Readiness、Outbox 與對帳。"
+      },
+      {
+        "execution_environment": "isolated_accelerated_e2e_with_formal_runtime_identity",
+        "expected_result": "同一 Frozen Release/Plan 的夜盤 Cycle 與所有硬安全 Schedule 完整；任一缺失即 failed_closed。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "Formal Runtime Identity、Heartbeat/Terminal 與故障情境皆已通過。",
+          "測試時鐘不得計入真實 Canary。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "夜盤 Operational Cycle E2E 原生完整鏈",
+          "夜盤 Readiness 與 Artifact SHA-256"
+        ],
+        "scenario_id": "rc13-accelerated-operational-cycle-e2e-night",
+        "sessions": [
+          "night"
+        ],
+        "status": "planned",
+        "stimulus": "加速執行夜盤完整 Operational Cycle，涵蓋盤前、進場、監控、分層歸零、一次 Retry、05:00 零曝險及盤後檢討。"
+      },
+      {
+        "execution_environment": "isolated_accelerated_e2e_with_formal_runtime_identity",
+        "expected_result": "全鏈屬於同一 trading_date/Release/Frozen Plan，05:00 為零曝險且 05:10 後證據完整；測試時鐘不得冒充真實市場 Evidence。",
+        "layer": "accelerated_e2e",
+        "preconditions": [
+          "Formal Runtime Identity、Heartbeat/Terminal 與故障情境皆已通過。",
+          "04:45 至 05:10 的測試時鐘與 trading_date 映射已固定。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk"
+        ],
+        "required": true,
+        "required_evidence": [
+          "跨午夜 Operational Cycle E2E 原生完整鏈",
+          "跨午夜 Readiness 與 Artifact SHA-256"
+        ],
+        "scenario_id": "rc13-accelerated-operational-cycle-e2e-cross-midnight",
+        "sessions": [
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "加速執行跨午夜完整 Operational Cycle，驗證 Cycle 身分、Claim、Heartbeat、Terminal、Retry、Readiness、Outbox 與共享帳戶對帳。"
+      },
+      {
+        "execution_environment": "future_formal_control_plane_read_only_qa_review",
+        "expected_result": "三週期皆完整且無 Late Start、Missing Terminal、Mixed Release、Evidence drift 或重大異常，才可另行提出 operational_ready QA Result；任一缺失重置連續計數並 fail closed。",
+        "layer": "real_market_canary",
+        "preconditions": [
+          "Canary-entry 的全部事前情境已由同一 Frozen Plan 判定 passed。",
+          "Release Manager 已依治理流程啟用 Canary；QA Agent 不建立、不啟用、不觸發交易 Automation。",
+          "三個完整交易日由相同 Frozen Release 的既存 Paper Workflow 自然產生。"
+        ],
+        "prohibited_effects": [
+          "investment_decision",
+          "market_investment_analysis",
+          "portfolio",
+          "risk",
+          "broker",
+          "simulation",
+          "live",
+          "new_risk",
+          "automation_creation",
+          "automation_enable"
+        ],
+        "required": true,
+        "required_evidence": [
+          "三個不同 trading_date 的原生完整市場週期 Evidence",
+          "同一 Frozen Plan 的 automation-canary Artifact",
+          "另行建立的獨立 operational_ready QA Decision"
+        ],
+        "scenario_id": "rc13-real-market-canary-read-only-qualification",
+        "sessions": [
+          "day",
+          "night",
+          "cross_midnight"
+        ],
+        "status": "planned",
+        "stimulus": "唯讀驗證三個連續真實市場週期的日盤、夜盤與跨午夜完整鏈、Identity、交易安全 Terminal、Readiness、告警及 Audit。"
+      }
+    ],
+    "scope": {
+      "path": "workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml",
+      "sha256": "6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281"
+    },
+    "status": "frozen",
+    "stop_conditions": [
+      "Release、Manifest、Scope、Context、Contract、Definition、Prompt、Candidate Bundle、Policy、Registry、Tool、Preflight 或 Plan 任一 SHA-256 漂移。",
+      "Release Builder 與 QA Owner 身分無法區分或不可驗證。",
+      "正式 Automation Identity、Project、cwd、Handler、Sandbox、Run/Task 或 Prompt SHA-256 unknown。",
+      "任一 required Session、Scenario、原生 Evidence、告警送達、Audit 或完整 Regression 結果缺失。",
+      "發現秘密、原始 capability material、Shell capture、protected/raw trace 或 quarantine 原文讀取。",
+      "任何測試嘗試建立投資判斷、Market 投資分析、Portfolio、Risk、Broker、Simulation、Live、新風險、Canary 或 Watchdog 權限。"
+    ]
+  },
+  "qa_owner": "Independent Operational QA Agent (/root/independent_operational_qa)",
+  "qa_plan_artifact_id": "operational-qa-plan-06dcdc3b069684cc8e15",
+  "qa_plan_id": "tmf-paper-rc-20260801-13-independent-operational-qa-pre-execution-1.0.0",
+  "release_builder": "Release Manager Agent (/root)",
+  "release_id": "tmf-paper-rc-20260801-13",
+  "release_manifest": {
+    "path": "workspace/releases/tmf-paper-rc-20260801-13.yaml",
+    "sha256": "c5614214f576ff00dbc3a8d33f05aa44a17b284527731916ae30160dac6f482c"
+  },
+  "required_sessions": [
+    "day",
+    "night",
+    "cross_midnight"
+  ],
+  "risk_approval": false,
+  "source_plan": {
+    "path": "workspace/qa/test-plans/tmf-paper-rc-20260801-13-independent-operational-qa-pre-execution-1.0.0.yaml",
+    "sha256": "06dcdc3b069684cc8e15c60e0dc8a58572e9f58140d43c5ede4b5c04bdcd8f6b"
+  },
+  "status": "frozen"
+}

@@ -1,0 +1,67 @@
+impact_scan_schema_version: 1
+decision_id: rc12-retirement-and-rc13-candidate-definition-lifecycle-20260801
+scanned_at: "2026-08-01T15:16:07.6280308+08:00"
+owner: Governance / Release Manager
+trigger: RC13 已 Frozen 並綁定獨立事前 QA Plan，進入正式 PAUSED QA Automation 建立 Gate
+decision_summary: >-
+  RC13 的離線候選 Definition 生命週期修復與 Builder/Report Preflight 已通過，Release 已由
+  Release Manager 綁定獨立 QA Plan 後 Freeze；但本輪沒有可呼叫的正式 Automation Update
+  Handler，因此不得以直接 TOML、Codex App UI 腳本或實驗性 App Server 取代正式控制面。
+risk_or_authority_change: false
+release:
+  release_id: tmf-paper-rc-20260801-13
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260801-13.yaml
+    sha256: c5614214f576ff00dbc3a8d33f05aa44a17b284527731916ae30160dac6f482c
+  binding_count: 127
+  state: frozen
+  freeze_run_id: acfb1e0e7ef54badb8faa7313ca958b4
+  post_freeze_diff_run_id: f33b07e371e64264bdd8a151675f25d3
+  post_freeze_verify_run_id: 47276125139b48ad8b2d6432dfb402d1
+  drift: []
+operational_qa_plan:
+  source:
+    path: workspace/qa/test-plans/tmf-paper-rc-20260801-13-independent-operational-qa-pre-execution-1.0.0.yaml
+    sha256: 06dcdc3b069684cc8e15c60e0dc8a58572e9f58140d43c5ede4b5c04bdcd8f6b
+  artifact:
+    path: workspace/qa/test-plans/operational-qa-plan-06dcdc3b069684cc8e15.json
+    sha256: 3144a48bba1daa293c33c2c608655727512ed4b6e84f1966459e7f0d1b588633
+  release_builder: Release Manager Agent (/root)
+  qa_owner: Independent Operational QA Agent (/root/independent_operational_qa)
+  actor_separation_verified: true
+  frozen_before_runtime: true
+formal_control_plane_capability_audit:
+  automation_update_tool: unavailable_in_current_tool_table
+  destops_command: not_found
+  codex_cli_automation_subcommand: absent
+  computer_use: forbidden_for_codex_or_chatgpt_desktop_ui_by_skill
+  experimental_app_server_direct_protocol: not_a_qualified_automation_control_plane_handler
+  direct_toml_fallback: forbidden
+  formal_automation_created: false
+  formal_automation_executed: false
+github_issue_deduplication:
+  issue: 2
+  disposition: existing_issue_updated_no_duplicate
+  comment_id: 5150360973
+  comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/2#issuecomment-5150360973
+  issue_state: open
+remaining_gates:
+  - 可呼叫正式 Automation Handler 後，以同一 Frozen Release／Plan 建立 PAUSED RC13 QA Automation。
+  - 取得 Project、cwd、Handler、model、reasoning、sandbox、Run/Task、Prompt SHA Runtime Identity Receipt。
+  - 由獨立 Operational QA 執行日盤、夜盤、跨午夜、正式 Runtime、故障告警與 Audit；結果非 passed 即 failed closed。
+  - 完成目前精確 Change Set 的 release-scoped Audit、版本控制同步與遠端 SHA 核對。
+rescan:
+  completed_at: "2026-08-01T15:16:07.6280308+08:00"
+  unresolved_items: 2
+impact_scan_status: blocked
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  risk_or_broker_called: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  runtime_verified: false
+  operational_ready: false
+  raw_protected_content_accessed: false

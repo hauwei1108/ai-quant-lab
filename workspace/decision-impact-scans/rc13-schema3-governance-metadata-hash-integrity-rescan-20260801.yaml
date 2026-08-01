@@ -1,0 +1,59 @@
+impact_scan_schema_version: 1
+decision_id: rc13-schema3-governance-metadata-hash-integrity-rescan-20260801
+scanned_at: "2026-08-01T16:01:33.3730698+08:00"
+owner: Governance / Release Manager
+trigger: 獨立 Operational QA 發現 Inventory 的 Inspection Contract SHA 少兩個字元且既有 Schema 3 Audit 未驗證
+decision_summary: >-
+  將治理 Metadata Hash Chain 納入 Schema 3 scoped Audit 與 Terminal Governance Bundle 的共同安全邊界；
+  Change Set 與 Inventory 必須互相精確綁定，Restricted Evidence Inspection Contract、Post-boundary
+  Terminal Evidence Contract 與 Runtime Artifact Classification Policy 必須以目前檔案 SHA-256 驗證。
+  錯誤 Inventory 與其 Audit Receipt 保留作失敗 Evidence，不得原地改寫或用於簽收。
+risk_or_authority_change: false
+independent_qa:
+  actor: Independent Operational QA Agent
+  finding_confirmed: true
+  handoff_created: false
+  interrupted_before_signoff: true
+  invalid_inventory_version: 1.8.0
+  invalid_declared_sha_length: 62
+  correct_contract_sha256: 6a6b29cf2319c7f7b7b268cb3e993dbdc9f972b9c4a729a43c351fefb8c6b17e
+github_issue_deduplication:
+  issue: 7
+  disposition: existing_issue_updated_no_duplicate
+  comment_id: 5150525934
+  comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/7#issuecomment-5150525934
+  issue_state: open
+owner_repair:
+  report_tool_version: 1.27.0
+  change_set_inventory_binding_required: true
+  inspection_contract_sha256_required: true
+  terminal_evidence_contract_sha256_required: true
+  runtime_artifact_policy_sha256_required: true
+  targeted_tests: 3_of_3_passed
+required_revalidation:
+  - 建立全新 Inventory、Change Set 與 Scope 版本，保留錯誤版本
+  - 重新執行 113 項完整回歸、秘密掃描與 Schema 3 scoped Audit
+  - 從零重新指派未參與修復的 Operational QA
+  - 只在 Terminal Governance Bundle 唯讀驗證通過後進行精確 commit
+rescan:
+  synchronized_surfaces:
+    report_contract: true
+    report_implementation: true
+    report_tests: true
+    tools_registry: true
+    github_issue_7: true
+    local_issue_record: true
+    independent_qa_boundary: true
+  unresolved_items: 0
+impact_scan_status: completed
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  risk_or_broker_called: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  runtime_verified: false
+  operational_ready: false
+  raw_protected_content_accessed: false

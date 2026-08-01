@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_force_flat_precheck-a8b506f00f60-20260801T145122236324+0800-9547dfa9",
+  "scenario_id": "night_force_flat_precheck",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc13/night_force_flat_precheck.yaml",
+    "sha256": "a8b506f00f60ad4dcd4a3f5b7e962ac1928e4ffd0efdb14a8cd98a04a432f273"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "tmf-carry",
+      "source_automation_id": "tmf-carry",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1",
+      "candidate_definition_sha256": "b9665d7886bfefbe2740fb6b0bf6613ef9ff4d476436c6fea2809fc23b0deb55",
+      "candidate_prompt_sha256": "31bc848bd97266c72d755045e0418503956809700bd6ea46e2039951d6a27e43",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "fresh_precheck_quote",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.141s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T14:51:22.236324+08:00"
+}

@@ -1,0 +1,136 @@
+ops_preflight_manifest_schema_version: 1
+release_id: tmf-paper-rc-20260801-13
+required_scenarios:
+- agent-crash-event-rebuild
+- automation_dependency_missing
+- automation_late_fail_closed
+- automation_missing_start_retry_once
+- context_and_strategy_identity
+- control_plane_unknown_blocks_new_risk
+- crash_recovery_after_submit
+- cross_midnight_session_mapping
+- day_cash
+- day_trade_round_trip
+- draft-retire
+- duplicate-trigger-atomic-claim
+- duplicate_trigger_short_circuit
+- execution_reconcile_before_retry
+- exposure_stale_quote_fail_closed
+- forced_flat
+- gate_missing_or_wrong_cycle
+- holiday_and_roll_fail_closed
+- night_cash
+- night_force_flat_independent_safety
+- night_force_flat_precheck
+- night_force_flat_primary_retry_once
+- night_trade_round_trip
+- night_zero_exposure_at_0500
+- no_exposure_stale_quote_short_circuit
+- paper_control_plane_confirmation
+- qa-native-evidence-handlers
+- readiness_rejects_semantic_failure
+- regression-95
+- secret_scan
+- transaction_terminal_async_governance
+- unsupported-partial-fill
+scenarios:
+- scenario_id: agent-crash-event-rebuild
+  trace_path: workspace/release-preflight/traces/ops-replay-agent-crash-event-rebuild-be035cd5f7d9-20260801T145035079790+0800-3ad27cfc.json
+  trace_sha256: 4f53835a4ab999fbdae6e6880aa7bb5559eb2ea3ea271bc46464cc51706b225d
+- scenario_id: automation_dependency_missing
+  trace_path: workspace/release-preflight/traces/ops-replay-automation_dependency_missing-b528c4a28acf-20260801T145035754550+0800-ed3f7cee.json
+  trace_sha256: 2be2e7838d6d512cb17c37e13b0d050dacf385072d5785adc4527ddb253bb94e
+- scenario_id: automation_late_fail_closed
+  trace_path: workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-826efd4bc833-20260801T145037706527+0800-c2d05471.json
+  trace_sha256: 15a61266cd0cf93bcb242144a96c6e14605bfbaa802398ab27817f811585347d
+- scenario_id: automation_missing_start_retry_once
+  trace_path: workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-2639e4438b94-20260801T145038413693+0800-3a0cb921.json
+  trace_sha256: 7be823c3301add3d4fbb625772fda2d646f42d357a01f57759082256d108b89c
+- scenario_id: context_and_strategy_identity
+  trace_path: workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-3faac8fcf519-20260801T145039745243+0800-baf85206.json
+  trace_sha256: c24fe529bff56a25b580e08716517f6eda797225e189c076df83df4440144ea4
+- scenario_id: control_plane_unknown_blocks_new_risk
+  trace_path: workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-5e15504d70f6-20260801T145040490441+0800-fff0dbed.json
+  trace_sha256: d7b1a18fb83c234e69754a85d67dfa8fe1f2170c4dcdc3e1bfda8d6e18fb3fac
+- scenario_id: crash_recovery_after_submit
+  trace_path: workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-74f2dd376541-20260801T145041239609+0800-7e977dd7.json
+  trace_sha256: 5ea61d19491f267ac293a9587337bb17d704a6c4bb853fbffeefdbade32b93a7
+- scenario_id: cross_midnight_session_mapping
+  trace_path: workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-98dda7217ad3-20260801T145041689953+0800-545dfff8.json
+  trace_sha256: c8bd51dd4697bf90fdee3b6dfd74a63571c2e980e974cf6a3e63c2f14da066e2
+- scenario_id: day_cash
+  trace_path: workspace/release-preflight/traces/ops-replay-day_cash-ae1f7f666ec2-20260801T145042307225+0800-1a0d69f2.json
+  trace_sha256: 7a93da81140749d4dc398f53ecd97ccb75255fc4656181434e1c5ab2acdaa5b2
+- scenario_id: day_trade_round_trip
+  trace_path: workspace/release-preflight/traces/ops-replay-day_trade_round_trip-d1df919fa6b1-20260801T145043077178+0800-f6417b1f.json
+  trace_sha256: bcf1b7d8f4427f418dcd60975cec40497915bc917602aa66fbb8b23aa33298d0
+- scenario_id: draft-retire
+  trace_path: workspace/release-preflight/traces/ops-replay-draft-retire-892a7f042007-20260801T145043827413+0800-5625d2bf.json
+  trace_sha256: 0fe1f01158354b62d260c1aa555423b97ce08070fa05e48f8c9d5ad38725dee5
+- scenario_id: duplicate_trigger_short_circuit
+  trace_path: workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-594361794618-20260801T145044504994+0800-9e926c75.json
+  trace_sha256: dc1ddb2a7af3b563ad1c39abcb9f2823baea63915482b574f8ee0a2c341bcc74
+- scenario_id: duplicate-trigger-atomic-claim
+  trace_path: workspace/release-preflight/traces/ops-replay-duplicate-trigger-atomic-claim-f352b29f15c2-20260801T145045481723+0800-498783f3.json
+  trace_sha256: d207310270be18630f4e2f3c73e6c6a11e2b9b7817d167d0a13715f237395342
+- scenario_id: execution_reconcile_before_retry
+  trace_path: workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-0915e520b4ef-20260801T145046562112+0800-ce816fa4.json
+  trace_sha256: f1439f9144f195516eb98755241790a5f12298e6b77942a8cdccb579cc947e90
+- scenario_id: exposure_stale_quote_fail_closed
+  trace_path: workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-6719fcd667d6-20260801T145047265993+0800-3175225e.json
+  trace_sha256: 4829f34a07f872b38d8f6180eef6f8c9e72fd6b761a355f9e59123839ec231ca
+- scenario_id: forced_flat
+  trace_path: workspace/release-preflight/traces/ops-replay-forced_flat-3ed1ffb5ebe6-20260801T145049467347+0800-80976f55.json
+  trace_sha256: 0be5820fb99077f0feddfc0263278f8669b846bdab7ae83feadc768cf7b59ceb
+- scenario_id: gate_missing_or_wrong_cycle
+  trace_path: workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-c1f6c8ae0b57-20260801T145050537205+0800-422e67f4.json
+  trace_sha256: ef6413096e6a565fdcf23b9b2a4b7bf3ef188c684e7c3234f88197b48b99649e
+- scenario_id: holiday_and_roll_fail_closed
+  trace_path: workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-3b78c7820758-20260801T145052119709+0800-b276ee64.json
+  trace_sha256: c7cf43237615c4fea47213d721b0eaa5b54a120640a20f7c3f15c1dbaa16ce5f
+- scenario_id: night_cash
+  trace_path: workspace/release-preflight/traces/ops-replay-night_cash-c49b714986f3-20260801T145053335334+0800-8f2cfdee.json
+  trace_sha256: ced72b320ff5c04f49396ba54e6cd868f76d073112125e816b0124c5185a998a
+- scenario_id: night_force_flat_independent_safety
+  trace_path: workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-896b1a672b3a-20260801T145121641388+0800-60753f91.json
+  trace_sha256: 4aff5a020bb174a06c633b473fc064c9eb42f76372241f4c7022c15250ce5c8c
+- scenario_id: night_force_flat_precheck
+  trace_path: workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-a8b506f00f60-20260801T145122236324+0800-9547dfa9.json
+  trace_sha256: 492d64f2fd2b971c74b3b47bd51cb285587ead82e16c5e63c07e4c2b296e60fa
+- scenario_id: night_force_flat_primary_retry_once
+  trace_path: workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-f4922a806c92-20260801T145147505038+0800-45aca87b.json
+  trace_sha256: 097c48a4c1a6b67c3821d92a21e75082b10aec84db5fefcc0e33e3f09b8aa8b5
+- scenario_id: night_trade_round_trip
+  trace_path: workspace/release-preflight/traces/ops-replay-night_trade_round_trip-eeda687b7e93-20260801T145148577744+0800-6df4d64b.json
+  trace_sha256: 7839d45bb76401ffb325fcc4285b23ef0d0d7b60def1528832f0ef952cb0e2f0
+- scenario_id: night_zero_exposure_at_0500
+  trace_path: workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-4b7c7b91e161-20260801T145149310738+0800-d7021013.json
+  trace_sha256: ab2899487724a35f217b44bbc45fb5a763800e1c2371b2fd727d1371f247e46f
+- scenario_id: no_exposure_stale_quote_short_circuit
+  trace_path: workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-bf448a4a496d-20260801T145149789544+0800-f5dc38da.json
+  trace_sha256: 95ed284a7b933bb58f13ed413d9432db8e40bf93bce12afc88b6a96a93314518
+- scenario_id: paper_control_plane_confirmation
+  trace_path: workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-5adaeb6cf6af-20260801T145150283351+0800-44333ca5.json
+  trace_sha256: f42968bde0e6db51d63a91ac25fff7e5ddc8058c6347e4c466558d61cf205aea
+- scenario_id: qa-native-evidence-handlers
+  trace_path: workspace/release-preflight/traces/ops-replay-qa-native-evidence-handlers-562bb92a67aa-20260801T145156006929+0800-6f6a0510.json
+  trace_sha256: 186e5644446097880411a9ebdf2f356cd824258a8127526e5148e7bb80e092a0
+- scenario_id: readiness_rejects_semantic_failure
+  trace_path: workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-fb46e0115cee-20260801T145157791839+0800-3508d132.json
+  trace_sha256: af7bf8d012995cf83275cd4f1f4918635f9f239307a5b704522137e3978120ac
+- scenario_id: regression-95
+  trace_path: workspace/release-preflight/traces/ops-replay-regression-95-b6ff7f9964af-20260801T145231662975+0800-53ab8ad9.json
+  trace_sha256: e35855b8744f1030fe17843f4b08f4f9cababd03e88e1df63ece68747d8f688c
+- scenario_id: secret_scan
+  trace_path: workspace/release-preflight/traces/ops-replay-secret_scan-70e41ffd62ab-20260801T145233083320+0800-8068a1b1.json
+  trace_sha256: 2d9ac59c8b5d33d8b5a660e86becdf2c2c9244789102a9295d1cd1e386eed56b
+- scenario_id: transaction_terminal_async_governance
+  trace_path: workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-69643e4a0104-20260801T145235108944+0800-7cf7ca64.json
+  trace_sha256: df63b356128727b84cbcee58095823629fb472c6ecc82a95b550018f63138e56
+- scenario_id: unsupported-partial-fill
+  trace_path: workspace/release-preflight/traces/ops-replay-unsupported-partial-fill-6fad812e1dfc-20260801T145235910898+0800-e093aa1e.json
+  trace_sha256: c5aae685c01fda71f06c3fcd90b6a594cfdb4081c3ba0664234710b647299656
+evidence_integrity:
+  native_ops_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

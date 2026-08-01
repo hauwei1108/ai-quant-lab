@@ -1,0 +1,98 @@
+impact_scan_schema_version: 1
+decision_id: rc12-release-candidate-and-paused-automation-definition-20260801
+scanned_at: "2026-08-01T14:21:33.4799973+08:00"
+owner: Governance / Release Manager
+trigger: >-
+  RC9 Frozen Release 已確認相對現行 Ops／Report Tool 有六項 Binding 漂移，RC10 與 RC11
+  均已 retired；依既有 RC10 修復授權與 GitHub Issue #8 的去重紀錄，建立不可重用舊 ID 的
+  下一個 Release 候選與未啟用、零交易的獨立 Operational QA Automation Definition。
+decision_summary: >-
+  使用本日單調遞增的新 ID tmf-paper-rc-20260801-12，從不可變 Contract 2.3.0 派生
+  Contract 2.4.0，建立完整 Prompt／Definition／Registry 身分候選後，再由 ops release create
+  建立 draft。不得修改 RC9、RC10 或 RC11；不得啟用 Automation、Canary、Watchdog、Paper
+  新風險或 Live，也不得呼叫 Risk 或 Broker。
+risk_or_authority_change: false
+scope_review:
+  architecture_scope_changed: false
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  paper_capital_baseline_twd: 200000
+  market_or_product_change: false
+  risk_limit_change: false
+  broker_authority_change: false
+  live_approved: false
+validated_inputs:
+  checkpoint:
+    path: workspace/checkpoints/history/2026-07-31-session-checkpoint-014.md
+    sha256: 7866cad29dbecd71b8c331e734018f6150172d7ff50a44c7487c7a45b15d6125
+    authority: navigation_only
+  active_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+  night_context:
+    path: workspace/context/experimental-paper-tmf-night-1.3.0.yaml
+    sha256: 2a9e69273b557469a253ec04a202db3843dc579cd83c399aff0ef2b604482506
+  model_policy:
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  cost_policy:
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+  prior_release_states:
+    rc9: frozen_with_six_binding_drift_failed_closed
+    rc10: retired
+    rc11: retired
+  github_issue_8:
+    local_record: workspace/qa/issue-links/tmf-paper-rc-20260731-9-frozen-release-binding-drift.yaml
+    suggested_next_release_id: tmf-paper-rc-20260801-12
+affected_surfaces:
+  context_and_scope: unchanged
+  model_and_cost_policy: unchanged
+  risk_and_broker: unchanged_fail_closed
+  workflow:
+    stale_static_contract_pointer_remove: required
+    same_release_manifest_contract_resolution: required
+  automation:
+    versioned_prompt_required: true
+    versioned_definition_required: true
+    desired_status: PAUSED
+    formal_control_plane_execution_permitted: false
+  release:
+    new_release_id: tmf-paper-rc-20260801-12
+    initial_state: draft
+  operational_qa:
+    independent_owner_required: true
+    zero_transaction_only: true
+required_updates:
+  - workflows/governance/automation-validation.md
+  - workspace/automation/contracts/tmf-experimental-paper-2.4.0.yaml
+  - workspace/automation/prompts/rc12-operational-qa-runtime-prompt-1.0.0.md
+  - workspace/automation/definitions/rc12-operational-qa-runtime-definition-1.0.0.yaml
+  - tools/REGISTRY.yaml
+  - workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-12.yaml
+  - workspace/decision-impact-scans/rc12-release-candidate-and-paused-automation-definition-20260801-post-sync.yaml
+gates:
+  ops_health_and_db_verify: completed
+  contract_derivation: pending
+  prompt_definition_registry_binding: pending
+  release_create_draft: pending
+  release_diff_and_verify_zero_drift: pending
+  pre_execution_operational_qa_plan: pending
+  formal_automation_control_plane: pending_not_authorized_to_run
+  release_scoped_audit: pending
+  independent_operational_qa: pending
+  version_control_sync: pending
+unresolved_items: 8
+safety:
+  automation_created_in_control_plane: false
+  automation_enabled: false
+  automation_executed: false
+  risk_or_broker_called: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  runtime_verified: false
+  operational_ready: false
+  raw_protected_content_accessed: false

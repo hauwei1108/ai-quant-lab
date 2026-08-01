@@ -7,7 +7,9 @@
 本 Workflow 只建立驗證 Artifact，不呼叫券商、不變更排程，也不授予 Paper 或
 Live 交易權限。
 
-活動契約：`workspace/automation/contracts/tmf-experimental-paper-1.7.0.yaml`。
+活動契約不得由本 Workflow 靜態指定；必須由 `ops release verify` 驗證後，解析同一
+Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重複、跨 Release
+或雜湊漂移時一律 fail closed。
 
 每個固定排程在既有 Report Ledger 前，必須先驗證 Frozen Operational Release，
 再透過`ops schedule claim`取得同一 Release／Cycle／Schedule／Attempt 的唯一執行權。

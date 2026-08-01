@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-07-30
+updated_at: 2026-08-01
 tools:
   market:
     contract: tools/market/CLI.md
@@ -625,7 +625,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_trace_root_denied_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
     launcher: report.cmd
     implemented_commands:
       - health
@@ -668,18 +668,31 @@ tools:
       effective_resolution: exact_source_path_and_sha256_required
       multiple_valid_resolutions: fail_closed_as_resolution_ambiguous
     release_scoped_audit:
-      tool_version: 1.26.0
-      manifest_schema_version: 2
+      tool_version: 1.27.0
+      manifest_schema_versions: [2, 3]
       artifact_schema_version: 3
       native_run_id_binding_required: true
       full_change_set_coverage_required: true
       scope_manifest_self_exclusion_only: true
-      trace_root_access: forbidden
+      trace_root_access: schema_2_forbidden_schema_3_manifest_bound_native_ops_replay_only
+      qualified_native_trace_release_manifest_binding_required: true
+      qualified_native_trace_builder_manifest_binding_required: true
+      qualified_native_trace_candidate_definition_binding_required: true
+      qualified_native_trace_configuration_verified: false_required
+      qualified_native_trace_runtime_identity_verified: false_required
+      qualified_native_trace_raw_claim_token: forbidden
+      governance_bundle_schema3_revalidation: required
+      schema3_change_set_inventory_binding: required
+      schema3_inspection_contract_sha256: required
+      schema3_terminal_evidence_contract_sha256: required
+      schema3_runtime_artifact_policy_sha256: required
       runtime_and_control_plane_access: forbidden
       quarantine_safe_index_claim_required: true
       raw_quarantine_read: false
       release_id_path_traversal: rejected
       authority_effect: none
+      targeted_tests: 3_passed_2026-08-01
+      report_module_tests: 78_passed_2026-08-01
     failed_validation_reporting:
       integrity_short_circuit: true
       invents_performance: false
@@ -778,6 +791,7 @@ tools:
       automation_contract_run_ledger_and_readiness_integrity: enforced
       operational_qa_plan_and_decision_integrity: enforced
       release_scoped_quarantine_index_only_mode: implemented
+      release_scoped_qualified_native_trace_boundary: implemented
       tests: 11_passed_2026-07-25
     automation_validation:
       contract_resolution: same_release_verified_manifest_binding_required
@@ -794,6 +808,14 @@ tools:
           path: workspace/automation/contracts/tmf-experimental-paper-2.2.0.yaml
           sha256: d17dcac0e6c4b090f1da78c3212844b755dd78ec9d687459cf64065964483df7
           runtime_selection_permitted: same_verified_release_only
+        rc11:
+          path: workspace/automation/contracts/tmf-experimental-paper-2.3.0.yaml
+          sha256: 2cf02618810d7acc57e77d738b6921decfc03ff15fcce17e72ffb98ec1e57148
+          runtime_selection_permitted: false_retired_release
+        rc12:
+          path: workspace/automation/contracts/tmf-experimental-paper-2.4.0.yaml
+          sha256: 9030495e65c2ac0da2c6a7eb8ae51c4743d671fe57bfbcd168060e18ba2e6ebd
+          runtime_selection_permitted: false_retired_release
       run_ledger: immutable_hash_bound
       commands:
         - automation-run
@@ -891,8 +913,8 @@ tools:
       live_effect: none
   ops:
     contract: tools/ops/CLI.md
-    status: implemented_qa_gate_active_new_release_required
-    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_complete_event_chain_export_rebuild_no_cycle_watchdog_immutable_operational_qa_plan_decision_gate_preflight_execution_receipts_and_native_token_redacted_qa_runtime_fault_probes
+    status: implemented_candidate_definition_lifecycle_repaired_rc13_retired_new_release_pending
+    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_complete_event_chain_export_rebuild_no_cycle_watchdog_immutable_operational_qa_plan_decision_gate_candidate_definition_preflight_execution_receipts_and_native_token_redacted_qa_runtime_fault_probes
     launcher: ops.cmd
     database:
       path: workspace/runtime/ai-quant-lab.sqlite3
@@ -912,7 +934,7 @@ tools:
       - dependency observe|status
       - evidence export [--complete-chain]|verify|rebuild
       - preflight build|run
-      - replay cycle|scenario-derive
+      - replay cycle|definition-derive|scenario-derive
       - qa runtime-smoke
       - qa fault-probe
     authority:
@@ -930,8 +952,79 @@ tools:
       operational_ready_requires_second_passed_decision: true
       existing_rc4_backfill: forbidden
       new_release_required: true
-      tests: 19_passed_2026-07-31
+      tests: 29_passed_2026-08-01
 automations:
+  tmf_experimental_paper_operational_qa_rc13:
+    id: ai-quant-lab-rc13-qa-runtime
+    status: release_retired_after_release_scoped_audit_blocked_control_plane_never_created
+    release_state: retired
+    retirement_run_id: 7e16118206594c88b283833234eb1bd4
+    retirement_reason: schema_2_release_scoped_audit_rejected_all_native_trace_paths_issue_5
+    desired_control_plane_status: PAUSED
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260801-13，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    activation_gate: permanently_ineligible_release_retired
+    run_policy: RC13已退役且正式控制面從未建立；不得執行、啟用或重用
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    execution_environment: local
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.5.0.yaml
+    contract_sha256: cd286facef80afb85b19c0608fd07dc5afaddb8541d0fa5306ab3ecd7c73e702
+    prompt: workspace/automation/prompts/rc13-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 445c56542da8c644648ac61c8a130a3224fa1c148ee3e751de38f211d0cc677b
+    versioned_definition: workspace/automation/definitions/rc13-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 9b7b7a3f6dc872c095f1aaf3ef3555a471b7f4f2e34ab632981739578f220bf7
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: 101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_run_or_task_and_prompt_sha256
+    zero_transaction_only: true
+    canary_permitted: false
+    new_risk_permitted: false
+    live_effect: none
+  tmf_experimental_paper_operational_qa_rc12:
+    id: ai-quant-lab-rc12-qa-runtime
+    status: retired_failed_closed_candidate_preserved_unactivated
+    desired_control_plane_status: PAUSED
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260801-12，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    activation_gate: none_retired_release_must_not_be_reused
+    run_policy: 已退役且不得建立或執行；後續修復必須使用全新 Release、Definition 與 QA Plan
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    execution_environment: local
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.4.0.yaml
+    contract_sha256: 9030495e65c2ac0da2c6a7eb8ae51c4743d671fe57bfbcd168060e18ba2e6ebd
+    prompt: workspace/automation/prompts/rc12-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 44c07a990df690149590e27f6ff1f1a9eab74a81357ac20f396ae3fe819a73e4
+    native_handlers:
+      - ops qa runtime-smoke
+      - ops qa fault-probe
+      - report operational-qa
+    versioned_definition: workspace/automation/definitions/rc12-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: eee5a079ee4147d42fd34eb39acbeb4969d6687608e1de4489525d0ee5dbe3c0
+    required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_run_or_task_and_prompt_sha256
+    runtime_verified: false
+    zero_transaction_only: true
+    canary_permitted: false
+    new_risk_permitted: false
+    live_effect: none
   tmf_experimental_paper_operational_qa_rc11:
     id: ai-quant-lab-rc11-qa-runtime
     status: retired_failed_closed_candidate_preserved_unactivated
@@ -1015,11 +1108,22 @@ automations:
     current_frozen_release_contract_sha256: d17dcac0e6c4b090f1da78c3212844b755dd78ec9d687459cf64065964483df7
     run_ledger: workspace/automation/run-ledger/
     readiness: workspace/automation/readiness/
-    operational_status: rc8_independent_qa_failed_closed_rc9_independent_qa_failed_closed_rc10_and_rc11_retired
+    operational_status: rc8_independent_qa_failed_closed_rc9_binding_drift_failed_closed_rc10_rc11_rc12_rc13_retired_new_release_required
     target_release: tmf-paper-rc-20260731-9
     release_state: frozen
+    target_release_binding_status: drift_failed_closed
     release_manifest: workspace/releases/tmf-paper-rc-20260731-9.yaml
     release_manifest_sha256: 790977973eea04a65900e6effc6515937005f0d8706bd36d0b553bea0b45d67a
+    latest_retired_candidate: tmf-paper-rc-20260801-13
+    latest_retired_candidate_reason: release_scoped_audit_native_trace_boundary_missing_issue_5
+    next_release_candidate: pending_release_workflow_generated_id
+    next_release_candidate_state: report_audit_boundary_owner_tests_passed_release_not_created
+    next_release_candidate_contract: pending_new_release
+    next_release_candidate_contract_sha256: null
+    next_release_candidate_builder_preflight: pending_new_release
+    next_release_candidate_builder_preflight_sha256: null
+    next_release_candidate_report_preflight_decision: pending
+    next_release_candidate_runtime_verified: false
     prior_release: tmf-paper-rc-20260731-7
     prior_release_qa_status: independent_qa_failed_closed
     prior_release_qa:

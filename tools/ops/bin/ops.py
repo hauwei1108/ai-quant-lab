@@ -3267,7 +3267,249 @@ def resolve_replay_arg(value: str, results: dict[str, dict[str, Any]]) -> str:
     return str(resolved)
 
 
-def validate_prompt_bindings(bindings: Any) -> list[dict[str, str]]:
+def candidate_definition_hash(identity: dict[str, Any]) -> str:
+    return digest_bytes(canonical(identity).encode("utf-8"))
+
+
+def control_plane_candidate_identity(
+    config: dict[str, Any], automation_id: str, prompt_sha256: str
+) -> dict[str, Any]:
+    if config.get("id") != automation_id or not isinstance(config.get("prompt"), str):
+        raise CliError(4, "automation_config_invalid", f"Automation設定身分無效：{automation_id}")
+    required = [
+        "name",
+        "kind",
+        "rrule",
+        "cwds",
+        "execution_environment",
+        "model",
+        "reasoning_effort",
+        "notification_policy",
+        "target",
+    ]
+    if any(config.get(key) in (None, "", []) for key in required):
+        raise CliError(4, "automation_config_invalid", f"Automation設定欄位不完整：{automation_id}")
+    return {
+        "automation_id": automation_id,
+        "name": config["name"],
+        "kind": config["kind"],
+        "rrule": config["rrule"],
+        "cwds": config["cwds"],
+        "execution_environment": config["execution_environment"],
+        "model": config["model"],
+        "reasoning_effort": config["reasoning_effort"],
+        "notification_policy": config["notification_policy"],
+        "target": config["target"],
+        "desired_status": "PAUSED",
+        "prompt_sha256": prompt_sha256,
+    }
+
+
+def versioned_candidate_identity(
+    definition: dict[str, Any], target_release_fragment: str, contract_sha256: str
+) -> tuple[dict[str, Any], Path, str]:
+    if definition.get("automation_definition_record_schema_version") != 1:
+        raise CliError(4, "candidate_definition_invalid", "版本化Automation Definition版本無效")
+    if definition.get("release_id") != target_release_fragment:
+        raise CliError(4, "candidate_definition_release_mismatch", "版本化Definition Release不符")
+    contract = definition.get("contract")
+    if not isinstance(contract, dict) or contract.get("sha256") != contract_sha256:
+        raise CliError(4, "candidate_definition_contract_mismatch", "版本化Definition Contract不符")
+    prompt_binding = definition.get("prompt")
+    if not isinstance(prompt_binding, dict):
+        raise CliError(4, "candidate_definition_prompt_invalid", "版本化Definition缺少Prompt Binding")
+    prompt_path_value = prompt_binding.get("path")
+    prompt_sha256 = prompt_binding.get("sha256")
+    if (
+        not isinstance(prompt_path_value, str)
+        or not isinstance(prompt_sha256, str)
+        or not SHA256_RE.fullmatch(prompt_sha256)
+    ):
+        raise CliError(4, "candidate_definition_prompt_invalid", "版本化Definition Prompt欄位無效")
+    prompt_path = repository_path(prompt_path_value, "版本化Automation Prompt")
+    if digest(prompt_path) != prompt_sha256:
+        raise CliError(4, "candidate_definition_prompt_drift", "版本化Automation Prompt漂移")
+    prompt_text = prompt_path.read_text(encoding="utf-8-sig")
+    if target_release_fragment not in prompt_text:
+        raise CliError(4, "automation_prompt_contract_missing", "版本化Prompt缺少指定Release片段")
+    automation = definition.get("automation")
+    if not isinstance(automation, dict):
+        raise CliError(4, "candidate_definition_invalid", "版本化Definition缺少Automation身分")
+    automation_id = validate_identifier(str(automation.get("id")), "Automation ID")
+    required = [
+        "name",
+        "kind",
+        "rrule",
+        "timezone",
+        "model",
+        "reasoning_effort",
+        "notification_policy",
+        "execution_environment",
+        "target_type",
+        "project_id",
+        "cwd",
+        "handler",
+    ]
+    if any(automation.get(key) in (None, "", []) for key in required):
+        raise CliError(4, "candidate_definition_invalid", "版本化Definition身分欄位不完整")
+    if automation.get("desired_status") != "PAUSED":
+        raise CliError(4, "candidate_definition_not_paused", "候選Automation必須為PAUSED")
+    authority = definition.get("authority")
+    forbidden_authority = [
+        "investment_decision",
+        "market_investment_analysis",
+        "portfolio_access",
+        "risk_access",
+        "broker_access",
+        "simulation_access",
+        "new_risk",
+        "paper_new_risk_confirmation",
+        "canary_permitted",
+        "watchdog_permitted",
+    ]
+    if (
+        not isinstance(authority, dict)
+        or authority.get("operational_qa_independent_only") is not True
+        or any(authority.get(key) is not False for key in forbidden_authority)
+        or authority.get("live_effect") != "none"
+    ):
+        raise CliError(4, "candidate_definition_authority_invalid", "候選Definition不是零交易權限")
+    control_plane = definition.get("formal_control_plane")
+    if (
+        not isinstance(control_plane, dict)
+        or control_plane.get("creation_verified") is not False
+        or control_plane.get("configured_status_verified") is not False
+        or control_plane.get("runtime_verified") is not False
+    ):
+        raise CliError(4, "candidate_definition_control_plane_invalid", "候選Definition不得冒充正式控制面")
+    identity = {
+        "automation_id": automation_id,
+        "name": automation["name"],
+        "kind": automation["kind"],
+        "rrule": automation["rrule"],
+        "timezone": automation["timezone"],
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "notification_policy": automation["notification_policy"],
+        "execution_environment": automation["execution_environment"],
+        "target_type": automation["target_type"],
+        "project_id": automation["project_id"],
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "desired_status": "PAUSED",
+        "prompt_sha256": prompt_sha256,
+    }
+    return identity, prompt_path, prompt_sha256
+
+
+def load_candidate_definition_bundle(
+    path_value: str, expected_hash: str, required_fragment: str
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]], Path, str]:
+    bundle_path = repository_path(path_value, "候選Automation Definition Bundle")
+    actual_hash = digest(bundle_path)
+    if not SHA256_RE.fullmatch(expected_hash) or actual_hash != expected_hash:
+        raise CliError(4, "candidate_definition_bundle_drift", "候選Definition Bundle漂移")
+    bundle = load_document(bundle_path, "候選Automation Definition Bundle")
+    if (
+        not isinstance(bundle, dict)
+        or bundle.get("automation_candidate_definition_bundle_schema_version") != 1
+        or bundle.get("target_release_fragment") != required_fragment
+        or bundle.get("configuration_verified") is not False
+        or bundle.get("live_effect") != "none"
+    ):
+        raise CliError(4, "candidate_definition_bundle_invalid", "候選Definition Bundle無效")
+    contract_binding = bundle.get("contract")
+    if not isinstance(contract_binding, dict):
+        raise CliError(4, "candidate_definition_bundle_invalid", "候選Definition Bundle缺少Contract")
+    contract_path_value = contract_binding.get("path")
+    contract_sha256 = contract_binding.get("sha256")
+    if (
+        not isinstance(contract_path_value, str)
+        or not isinstance(contract_sha256, str)
+        or not SHA256_RE.fullmatch(contract_sha256)
+    ):
+        raise CliError(4, "candidate_definition_contract_invalid", "候選Definition Contract欄位無效")
+    contract_path = repository_path(contract_path_value, "候選Definition Contract")
+    if digest(contract_path) != contract_sha256:
+        raise CliError(4, "candidate_definition_contract_drift", "候選Definition Contract漂移")
+    contract = load_document(contract_path, "候選Definition Contract")
+    if not isinstance(contract, dict) or nested_value(contract, "runtime_release.release_id") != required_fragment:
+        raise CliError(4, "candidate_definition_contract_mismatch", "候選Definition Contract Release不符")
+    entries = bundle.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise CliError(4, "candidate_definition_entries_missing", "候選Definition Entry不得為空")
+    lookup: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise CliError(4, "candidate_definition_entry_invalid", "候選Definition Entry無效")
+        automation_id = validate_identifier(str(entry.get("automation_id")), "Automation ID")
+        aliases = entry.get("binding_aliases")
+        if not isinstance(aliases, list) or not aliases:
+            raise CliError(4, "candidate_definition_alias_invalid", "候選Definition Alias不得為空")
+        source_type = entry.get("source_type")
+        if source_type == "control_plane_transform":
+            source_id = validate_identifier(str(entry.get("source_automation_id")), "來源Automation ID")
+            config_path = AUTOMATION_ROOT / source_id / "automation.toml"
+            expected_config = entry.get("source_config_sha256")
+            if (
+                not config_path.is_file()
+                or not isinstance(expected_config, str)
+                or digest(config_path) != expected_config
+            ):
+                raise CliError(4, "automation_config_drift", f"Automation設定漂移：{source_id}")
+            import tomllib
+
+            config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            prompt = config.get("prompt")
+            source_fragment = bundle.get("source_release_fragment")
+            if not isinstance(prompt, str) or not isinstance(source_fragment, str):
+                raise CliError(4, "candidate_definition_entry_invalid", "候選Prompt來源無效")
+            replacement_count = prompt.count(source_fragment)
+            if replacement_count < 1 or replacement_count != entry.get("prompt_replacement_count"):
+                raise CliError(4, "candidate_definition_transform_drift", f"候選Prompt轉換漂移：{source_id}")
+            candidate_prompt = prompt.replace(source_fragment, required_fragment)
+            candidate_prompt_sha256 = digest_bytes(candidate_prompt.encode("utf-8"))
+            identity = control_plane_candidate_identity(config, automation_id, candidate_prompt_sha256)
+        elif source_type == "versioned_definition":
+            definition_binding = entry.get("definition")
+            if not isinstance(definition_binding, dict):
+                raise CliError(4, "candidate_definition_entry_invalid", "版本化Definition引用無效")
+            definition_path_value = definition_binding.get("path")
+            definition_sha256 = definition_binding.get("sha256")
+            if (
+                not isinstance(definition_path_value, str)
+                or not isinstance(definition_sha256, str)
+                or not SHA256_RE.fullmatch(definition_sha256)
+            ):
+                raise CliError(4, "candidate_definition_entry_invalid", "版本化Definition引用欄位無效")
+            definition_path = repository_path(definition_path_value, "版本化Automation Definition")
+            if digest(definition_path) != definition_sha256:
+                raise CliError(4, "candidate_definition_drift", "版本化Automation Definition漂移")
+            definition = load_document(definition_path, "版本化Automation Definition")
+            if not isinstance(definition, dict):
+                raise CliError(4, "candidate_definition_invalid", "版本化Automation Definition無效")
+            identity, _, candidate_prompt_sha256 = versioned_candidate_identity(
+                definition, required_fragment, contract_sha256
+            )
+            if identity["automation_id"] != automation_id:
+                raise CliError(4, "candidate_definition_identity_mismatch", "版本化Definition身分不符")
+        else:
+            raise CliError(4, "candidate_definition_source_invalid", "候選Definition來源無效")
+        if entry.get("candidate_prompt_sha256") != candidate_prompt_sha256:
+            raise CliError(4, "candidate_definition_prompt_drift", f"候選Prompt漂移：{automation_id}")
+        if entry.get("candidate_identity") != identity:
+            raise CliError(4, "candidate_definition_identity_drift", f"候選Definition身分漂移：{automation_id}")
+        if entry.get("candidate_definition_sha256") != candidate_definition_hash(identity):
+            raise CliError(4, "candidate_definition_digest_drift", f"候選Definition雜湊漂移：{automation_id}")
+        for alias in aliases:
+            alias_id = validate_identifier(str(alias), "Automation Binding Alias")
+            if alias_id in lookup:
+                raise CliError(4, "candidate_definition_alias_conflict", f"候選Definition Alias衝突：{alias_id}")
+            lookup[alias_id] = entry
+    return bundle, lookup, bundle_path, actual_hash
+
+
+def validate_prompt_bindings(bindings: Any) -> list[dict[str, Any]]:
     if not isinstance(bindings, list) or not bindings:
         raise CliError(4, "prompt_bindings_missing", "Replay缺少Automation Prompt Binding")
     verified: list[dict[str, str]] = []
@@ -3275,15 +3517,48 @@ def validate_prompt_bindings(bindings: Any) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             raise CliError(4, "prompt_binding_invalid", "Prompt Binding格式無效")
         automation_id = item.get("automation_id")
-        expected_config = item.get("config_sha256")
         required_fragment = item.get("required_prompt_fragment")
-        if (
-            not isinstance(automation_id, str)
-            or not isinstance(expected_config, str)
-            or not SHA256_RE.fullmatch(expected_config)
-            or not isinstance(required_fragment, str)
-        ):
+        if not isinstance(automation_id, str) or not isinstance(required_fragment, str):
             raise CliError(4, "prompt_binding_invalid", "Prompt Binding欄位無效")
+        if item.get("binding_source") == "versioned_candidate_definition":
+            bundle_binding = item.get("candidate_definition_bundle")
+            if not isinstance(bundle_binding, dict):
+                raise CliError(4, "prompt_binding_invalid", "候選Definition Bundle引用無效")
+            bundle_path_value = bundle_binding.get("path")
+            bundle_sha256 = bundle_binding.get("sha256")
+            if not isinstance(bundle_path_value, str) or not isinstance(bundle_sha256, str):
+                raise CliError(4, "prompt_binding_invalid", "候選Definition Bundle欄位無效")
+            _, lookup, bundle_path, actual_bundle_hash = load_candidate_definition_bundle(
+                bundle_path_value, bundle_sha256, required_fragment
+            )
+            source_binding_id = item.get("source_automation_id", automation_id)
+            entry = lookup.get(str(source_binding_id))
+            if entry is None or entry.get("automation_id") != automation_id:
+                raise CliError(4, "candidate_definition_binding_missing", f"候選Definition Binding不存在：{source_binding_id}")
+            if (
+                item.get("candidate_prompt_sha256") != entry.get("candidate_prompt_sha256")
+                or item.get("candidate_definition_sha256") != entry.get("candidate_definition_sha256")
+                or item.get("configuration_verified") is not False
+            ):
+                raise CliError(4, "candidate_definition_binding_drift", f"候選Definition Binding漂移：{automation_id}")
+            verified.append(
+                {
+                    "automation_id": automation_id,
+                    "source_automation_id": str(source_binding_id),
+                    "binding_source": "versioned_candidate_definition",
+                    "candidate_definition_bundle_path": relative_repo_path(bundle_path),
+                    "candidate_definition_bundle_sha256": actual_bundle_hash,
+                    "candidate_definition_sha256": entry["candidate_definition_sha256"],
+                    "candidate_prompt_sha256": entry["candidate_prompt_sha256"],
+                    "candidate_definition_verified": True,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            )
+            continue
+        expected_config = item.get("config_sha256")
+        if not isinstance(expected_config, str) or not SHA256_RE.fullmatch(expected_config):
+            raise CliError(4, "prompt_binding_invalid", "Prompt Binding設定雜湊無效")
         config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
         if not config_path.is_file() or digest(config_path) != expected_config:
             raise CliError(4, "automation_config_drift", f"Automation設定漂移：{automation_id}")
@@ -3297,6 +3572,9 @@ def validate_prompt_bindings(bindings: Any) -> list[dict[str, str]]:
                 "automation_id": automation_id,
                 "config_path": str(config_path),
                 "config_sha256": expected_config,
+                "candidate_definition_verified": False,
+                "configuration_verified": True,
+                "runtime_identity_verified": False,
             }
         )
     return verified
@@ -3566,6 +3844,156 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
     return data
 
 
+def command_replay_definition_derive(args: argparse.Namespace) -> dict[str, Any]:
+    source_fragment = str(args.source_release_fragment).strip()
+    target_fragment = str(args.target_release_fragment).strip()
+    if not source_fragment or not target_fragment or source_fragment == target_fragment:
+        raise CliError(2, "release_fragment_invalid", "來源與目標Release片段必須存在且不同")
+    contract_path = repository_path(args.contract, "Automation Contract")
+    contract = load_document(contract_path, "Automation Contract")
+    if (
+        not isinstance(contract, dict)
+        or contract.get("automation_validation_contract_schema_version") != 2
+        or nested_value(contract, "runtime_release.release_id") != target_fragment
+    ):
+        raise CliError(4, "candidate_definition_contract_mismatch", "Automation Contract未綁定目標Release")
+    contract_sha256 = digest(contract_path)
+    target_path = repository_path(args.target, "候選Definition Bundle", must_exist=False)
+    definition_root = (ROOT / "workspace" / "automation" / "definitions").resolve()
+    try:
+        target_path.relative_to(definition_root)
+    except ValueError as exc:
+        raise CliError(2, "candidate_definition_location_invalid", "候選Definition Bundle必須位於版本化Definition目錄") from exc
+
+    entries: list[dict[str, Any]] = []
+    entry_by_id: dict[str, dict[str, Any]] = {}
+    import tomllib
+
+    for automation_value in getattr(args, "automation_id", None) or []:
+        automation_id = validate_identifier(str(automation_value), "Automation ID")
+        if automation_id in entry_by_id:
+            raise CliError(2, "candidate_definition_duplicate", f"候選Definition重複：{automation_id}")
+        config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
+        if not config_path.is_file():
+            raise CliError(4, "automation_config_missing", f"Automation設定不存在：{automation_id}")
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        prompt = config.get("prompt")
+        if not isinstance(prompt, str) or source_fragment not in prompt:
+            raise CliError(4, "automation_prompt_contract_missing", f"Prompt缺少來源Release片段：{automation_id}")
+        if target_fragment in prompt:
+            raise CliError(4, "automation_prompt_mixed_release", f"Prompt已含目標Release片段：{automation_id}")
+        replacement_count = prompt.count(source_fragment)
+        candidate_prompt = prompt.replace(source_fragment, target_fragment)
+        candidate_prompt_sha256 = digest_bytes(candidate_prompt.encode("utf-8"))
+        identity = control_plane_candidate_identity(config, automation_id, candidate_prompt_sha256)
+        entry = {
+            "automation_id": automation_id,
+            "binding_aliases": [automation_id],
+            "source_type": "control_plane_transform",
+            "source_automation_id": automation_id,
+            "source_config_sha256": digest(config_path),
+            "source_prompt_sha256": digest_bytes(prompt.encode("utf-8")),
+            "prompt_replacement_count": replacement_count,
+            "candidate_prompt_sha256": candidate_prompt_sha256,
+            "candidate_identity": identity,
+            "candidate_definition_sha256": candidate_definition_hash(identity),
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+        }
+        entries.append(entry)
+        entry_by_id[automation_id] = entry
+
+    for definition_value in getattr(args, "versioned_definition", None) or []:
+        definition_path = repository_path(str(definition_value), "版本化Automation Definition")
+        try:
+            definition_path.relative_to(definition_root)
+        except ValueError as exc:
+            raise CliError(2, "candidate_definition_location_invalid", "版本化Definition必須位於Definition目錄") from exc
+        definition = load_document(definition_path, "版本化Automation Definition")
+        if not isinstance(definition, dict):
+            raise CliError(4, "candidate_definition_invalid", "版本化Automation Definition無效")
+        identity, prompt_path, prompt_sha256 = versioned_candidate_identity(
+            definition, target_fragment, contract_sha256
+        )
+        automation_id = identity["automation_id"]
+        if automation_id in entry_by_id:
+            raise CliError(2, "candidate_definition_duplicate", f"候選Definition重複：{automation_id}")
+        entry = {
+            "automation_id": automation_id,
+            "binding_aliases": [automation_id],
+            "source_type": "versioned_definition",
+            "definition": {
+                "path": relative_repo_path(definition_path),
+                "sha256": digest(definition_path),
+            },
+            "prompt": {
+                "path": relative_repo_path(prompt_path),
+                "sha256": prompt_sha256,
+            },
+            "candidate_prompt_sha256": prompt_sha256,
+            "candidate_identity": identity,
+            "candidate_definition_sha256": candidate_definition_hash(identity),
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+        }
+        entries.append(entry)
+        entry_by_id[automation_id] = entry
+
+    if not entries:
+        raise CliError(2, "candidate_definition_entries_missing", "至少需要一個候選Automation Definition")
+    aliases_seen = {entry["automation_id"] for entry in entries}
+    for alias_value in getattr(args, "source_alias", None) or []:
+        if not isinstance(alias_value, str) or alias_value.count("=") != 1:
+            raise CliError(2, "candidate_definition_alias_invalid", "Alias必須是old-id=new-id")
+        source_alias, target_id = (part.strip() for part in alias_value.split("=", 1))
+        source_alias = validate_identifier(source_alias, "來源Automation Alias")
+        target_id = validate_identifier(target_id, "目標Automation ID")
+        if target_id not in entry_by_id:
+            raise CliError(2, "candidate_definition_alias_target_missing", f"Alias目標不存在：{target_id}")
+        if source_alias in aliases_seen:
+            raise CliError(2, "candidate_definition_alias_conflict", f"Alias衝突：{source_alias}")
+        entry_by_id[target_id]["binding_aliases"].append(source_alias)
+        aliases_seen.add(source_alias)
+
+    bundle = {
+        "automation_candidate_definition_bundle_schema_version": 1,
+        "source_release_fragment": source_fragment,
+        "target_release_fragment": target_fragment,
+        "contract": {
+            "path": relative_repo_path(contract_path),
+            "sha256": contract_sha256,
+        },
+        "entries": entries,
+        "candidate_definition_verified": True,
+        "configuration_verified": False,
+        "runtime_identity_verified": False,
+        "formal_control_plane_modified": False,
+        "automation_executed": False,
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+    target, target_hash, replayed = write_yaml_immutable(target_path, bundle)
+    load_candidate_definition_bundle(relative_repo_path(target), target_hash, target_fragment)
+    return {
+        "candidate_definition_bundle": {
+            "path": relative_repo_path(target),
+            "sha256": target_hash,
+        },
+        "entry_count": len(entries),
+        "binding_alias_count": len(aliases_seen),
+        "candidate_definition_verified": True,
+        "configuration_verified": False,
+        "runtime_identity_verified": False,
+        "formal_control_plane_modified": False,
+        "automation_executed": False,
+        "idempotent_replay": replayed,
+        "risk_access": False,
+        "broker_access": False,
+        "live_effect": "none",
+    }
+
+
 def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
     source_path = repository_path(args.source, "來源Replay Scenario")
     source = load_document(source_path, "來源Replay Scenario")
@@ -3611,13 +4039,45 @@ def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
     if not release_fragment:
         raise CliError(2, "release_fragment_missing", "Release Prompt片段不得為空")
     derived = copy.deepcopy(source)
-    refreshed: list[dict[str, str]] = []
+    refreshed: list[dict[str, Any]] = []
+    bundle_path_value = getattr(args, "candidate_definition_bundle", None)
+    bundle_lookup: dict[str, dict[str, Any]] | None = None
+    bundle_path: Path | None = None
+    bundle_hash: str | None = None
+    if bundle_path_value:
+        bundle_candidate = repository_path(str(bundle_path_value), "候選Definition Bundle")
+        bundle_hash = digest(bundle_candidate)
+        _, bundle_lookup, bundle_path, _ = load_candidate_definition_bundle(
+            relative_repo_path(bundle_candidate), bundle_hash, release_fragment
+        )
     for binding in source.get("automation_prompt_bindings") or []:
         if not isinstance(binding, dict):
             raise CliError(4, "automation_prompt_binding_invalid", "Automation Prompt Binding無效")
         automation_id = validate_identifier(
             str(binding.get("automation_id")), "Automation ID"
         )
+        if bundle_lookup is not None:
+            entry = bundle_lookup.get(automation_id)
+            if entry is None or bundle_path is None or bundle_hash is None:
+                raise CliError(4, "candidate_definition_binding_missing", f"候選Definition Binding不存在：{automation_id}")
+            refreshed.append(
+                {
+                    "automation_id": entry["automation_id"],
+                    "source_automation_id": automation_id,
+                    "binding_source": "versioned_candidate_definition",
+                    "candidate_definition_bundle": {
+                        "path": relative_repo_path(bundle_path),
+                        "sha256": bundle_hash,
+                    },
+                    "candidate_definition_sha256": entry["candidate_definition_sha256"],
+                    "candidate_prompt_sha256": entry["candidate_prompt_sha256"],
+                    "required_prompt_fragment": release_fragment,
+                    "candidate_definition_verified": True,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+            )
+            continue
         config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
         if not config_path.is_file():
             raise CliError(4, "automation_config_missing", f"Automation設定不存在：{automation_id}")
@@ -3635,6 +4095,9 @@ def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
                 "automation_id": automation_id,
                 "config_sha256": digest(config_path),
                 "required_prompt_fragment": release_fragment,
+                "candidate_definition_verified": False,
+                "configuration_verified": True,
+                "runtime_identity_verified": False,
             }
         )
     derived["automation_prompt_bindings"] = refreshed
@@ -3652,6 +4115,11 @@ def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
         "scenario_id": derived.get("scenario_id"),
         "scenario": {"path": relative_repo_path(target), "sha256": target_hash},
         "binding_count": len(refreshed),
+        "candidate_definition_verified": bundle_lookup is not None,
+        "configuration_verified": bundle_lookup is None,
+        "runtime_identity_verified": False,
+        "formal_control_plane_modified": False,
+        "automation_executed": False,
         "capability_material_persistence": False,
         "idempotent_replay": replayed,
         "risk_access": False,
@@ -4670,10 +5138,20 @@ def build_parser() -> Parser:
     replay_cycle.add_argument("--scenario", required=True)
     replay_cycle.add_argument("--trace-output")
     replay_cycle.set_defaults(handler=command_replay_cycle)
+    replay_definition_derive = replay_commands.add_parser("definition-derive")
+    replay_definition_derive.add_argument("--source-release-fragment", required=True)
+    replay_definition_derive.add_argument("--target-release-fragment", required=True)
+    replay_definition_derive.add_argument("--contract", required=True)
+    replay_definition_derive.add_argument("--target", required=True)
+    replay_definition_derive.add_argument("--automation-id", action="append")
+    replay_definition_derive.add_argument("--versioned-definition", action="append")
+    replay_definition_derive.add_argument("--source-alias", action="append")
+    replay_definition_derive.set_defaults(handler=command_replay_definition_derive)
     replay_derive = replay_commands.add_parser("scenario-derive")
     replay_derive.add_argument("--source", required=True)
     replay_derive.add_argument("--target", required=True)
     replay_derive.add_argument("--release-fragment", required=True)
+    replay_derive.add_argument("--candidate-definition-bundle")
     replay_derive.set_defaults(handler=command_replay_scenario_derive)
 
     qa = commands.add_parser("qa")

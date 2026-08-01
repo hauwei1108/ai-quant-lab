@@ -1,7 +1,7 @@
 qa_issue_record_schema_version: 1
 record_id: qa-issue-rc8-formal-automation-identity
 created_at: 2026-07-31T15:25:41.9071169+08:00
-updated_at: 2026-08-01T00:26:16.7296937+08:00
+updated_at: 2026-08-01T14:38:27.8906174+08:00
 release_id: tmf-paper-rc-20260731-8
 root_cause_key: formal-automation-identity-and-workdir-unverified
 title: "[QA][RC8][P1] 正式 Automation 身分、Registry 與工作目錄不可驗證"
@@ -26,8 +26,11 @@ github:
   issue_number: 2
   issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/2
   sync_status: synced
-  last_verified_at: 2026-08-01T00:20:12.8418897+08:00
-  last_sync_comment_id: 5145067217
+  last_verified_at: 2026-08-01T14:38:27.8906174+08:00
+  last_sync_comment_id: 5150218106
+  last_sync_comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/2#issuecomment-5150218106
+  last_sync_comment_created_at: null
+  last_sync_comment_created_at_status: unknown_connector_reread_returned_null
 routing:
   owner_agent: platform-operations
   independent_qa_agent: operational-qa
@@ -38,9 +41,9 @@ release_effect:
   blocks_live: true
   blocks_new_risk: true
 remediation:
-  stage: new_release_runtime_identity_receipt_required
+  stage: owner_repair_versioned_candidate_prompt_identity_required
   candidate_commit: df38142b43fd19ad31e17eeb9eafbf90ee220230
-  release_id: tmf-paper-rc-20260731-11
+  release_id: tmf-paper-rc-20260801-12
   historical_candidate_retired: true
   next_release_required: true
 verification:
@@ -168,4 +171,30 @@ verification:
     github_issue_state_verified: open
     github_progress_sync: pending_comment
     result: registry_ambiguity_candidate_fixed_formal_runtime_identity_still_failed_closed
+  rc12_preflight_prompt_identity_lifecycle:
+    observed_at: 2026-08-01T14:34:32.9553207+08:00
+    release_id: tmf-paper-rc-20260801-12
+    release_state_after_owner_action: retired
+    release_binding_count: 54
+    release_diff_before_retirement: passed_zero_drift
+    release_verify_before_retirement: passed_zero_drift_draft_without_qa_plan
+    scenario_sources: 32
+    scenario_derivation_passed: 0
+    scenario_derivation_rejected: 32
+    common_error_code: automation_prompt_contract_missing
+    target_directory_created: false
+    target_scenarios_created: 0
+    independent_qa_plan_result: not_created_failed_closed_missing_builder_preflight_and_trace_bindings
+    impact_scan:
+      path: workspace/decision-impact-scans/rc12-release-candidate-preflight-scenario-derivation-blocked-20260801.yaml
+      sha256: 7f32244ba671f2b15bc0311a1b963159332667d946f9e5371c901155649b4cbd
+    github_comment:
+      id: 5150218106
+      url: https://github.com/hauwei1108/ai-quant-lab/issues/2#issuecomment-5150218106
+      created_at: null
+      created_at_status: unknown_connector_reread_returned_null
+      post_write_comment_count: 4
+      exact_content_occurrences: 1
+    duplicate_issue_created: false
+    result: same_root_cause_reproduced_new_release_required
 status: owner_routed

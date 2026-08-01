@@ -1,0 +1,250 @@
+release_scoped_audit_manifest_schema_version: 3
+release_id: tmf-paper-rc-20260801-13
+cycle: "2026-08-01"
+scope_purpose: offline_release_candidate_audit
+change_set:
+  path: workspace/qa/change-sets/rc13-retired-audit-and-terminal-verifier-owner-repair-20260801-1.2.0.yaml
+  sha256: 819b707b873b9f78f159e0820ea8b0cb122ab10099d7ef0aba22d25a67e9a14b
+artifact_inventory:
+  path: workspace/qa/artifact-lifecycle-inventory-20260801-1.8.0.yaml
+  sha256: 09db06d381597cf248743a573d647a7c4c347d878e6af90c4d4f655e8ac86ad7
+safe_artifacts:
+  - path: tools/REGISTRY.yaml
+    sha256: 5ec68e805aeeaddb73dc189eb9045b9ebbb7aa60b59ea789cc2f077840658e2a
+  - path: tools/ops/CLI.md
+    sha256: 738ac1f6f1fc9f3be78b85a77410b8d6b7908896d9bf3fa3b8843f4a6cee0e6a
+  - path: tools/ops/bin/ops.py
+    sha256: 1b0afa4124435bbdd582ecc2e7a7cb0eea83f81eb54a53db86f8db1908abb7bb
+  - path: tools/ops/tests/test_ops_cli.py
+    sha256: 0b8d4e1a584a8a07b90cc2c953b898b8a882b1bcafbc8d3f80317b55ad1397a6
+  - path: workflows/governance/automation-validation.md
+    sha256: c5818ba513e973236fb4e9c90c8693f47cbda69061c2c5d17888eccb66e27309
+  - path: workspace/automation/contracts/tmf-experimental-paper-2.4.0.yaml
+    sha256: 9030495e65c2ac0da2c6a7eb8ae51c4743d671fe57bfbcd168060e18ba2e6ebd
+  - path: workspace/automation/contracts/tmf-experimental-paper-2.5.0.yaml
+    sha256: cd286facef80afb85b19c0608fd07dc5afaddb8541d0fa5306ab3ecd7c73e702
+  - path: workspace/automation/definitions/rc12-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: eee5a079ee4147d42fd34eb39acbeb4969d6687608e1de4489525d0ee5dbe3c0
+  - path: workspace/automation/definitions/rc13-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 9b7b7a3f6dc872c095f1aaf3ef3555a471b7f4f2e34ab632981739578f220bf7
+  - path: workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml
+    sha256: 101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1
+  - path: workspace/automation/prompts/rc12-operational-qa-runtime-prompt-1.0.0.md
+    sha256: 44c07a990df690149590e27f6ff1f1a9eab74a81357ac20f396ae3fe819a73e4
+  - path: workspace/automation/prompts/rc13-operational-qa-runtime-prompt-1.0.0.md
+    sha256: 445c56542da8c644648ac61c8a130a3224fa1c148ee3e751de38f211d0cc677b
+  - path: workspace/decision-impact-scans/rc12-release-candidate-and-paused-automation-definition-20260801-initial.yaml
+    sha256: 8618eb84937b7481559d3f28b607583085abbbdee2f0448c812cd6ece4d3c179
+  - path: workspace/decision-impact-scans/rc12-release-candidate-preflight-scenario-derivation-blocked-20260801.yaml
+    sha256: 7f32244ba671f2b15bc0311a1b963159332667d946f9e5371c901155649b4cbd
+  - path: workspace/decision-impact-scans/rc13-candidate-definition-lifecycle-and-builder-preflight-20260801-initial.yaml
+    sha256: 0f4c325e55002474e265e92fb2d0c15c0c02b94b9c30a690e106e8f5b80891e6
+  - path: workspace/decision-impact-scans/rc13-frozen-plan-and-formal-automation-control-plane-blocked-20260801.yaml
+    sha256: d6c8180097eb82adc47459f6d872f7daa73295bc86cc15ff5289a474113c78f7
+  - path: workspace/decisions/2026-08-01-rc12-retirement-and-rc13-candidate-definition-lifecycle.md
+    sha256: d9342bfebe334949bc2e1f2f1a87b8096ab1ef37cda227fff2f6cda1e0e6372f
+  - path: workspace/qa/artifact-lifecycle-inventory-20260801-1.6.0.yaml
+    sha256: b2a9a3d02326cbc3181e549be588e2c80b0ed85e6f6e4985a7a618eb1a61c0fe
+  - path: workspace/qa/change-sets/rc13-frozen-owner-repair-and-offline-preflight-20260801-1.0.0.yaml
+    sha256: b2eefab779d9614b5153f33b28ca293ef6154ba235e9020ee17e1af3f26ebe73
+  - path: workspace/qa/issue-links/tmf-paper-rc-20260731-8-formal-automation-identity.yaml
+    sha256: cf70b57166005232cbeaf2949f8bf89df08113c56e32f4f2219cb3be295d2b23
+  - path: workspace/qa/issue-links/tmf-paper-rc-20260801-13-formal-automation-identity-update.yaml
+    sha256: 2b358fbc940e7682ec36c1da10a9a24ff6218872d935359b045b29d22b14376c
+  - path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+    sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+  - path: workspace/qa/test-plans/operational-qa-plan-06dcdc3b069684cc8e15.json
+    sha256: 3144a48bba1daa293c33c2c608655727512ed4b6e84f1966459e7f0d1b588633
+  - path: workspace/qa/test-plans/tmf-paper-rc-20260801-13-independent-operational-qa-pre-execution-1.0.0.yaml
+    sha256: 06dcdc3b069684cc8e15c60e0dc8a58572e9f58140d43c5ede4b5c04bdcd8f6b
+  - path: workspace/release-preflight/audit-scopes/tmf-paper-rc-20260801-13-owner-repair-20260801.yaml
+    sha256: ba3c77b12b467310856d8968510d0594dd9544893962ba9eb4af6680994503e8
+  - path: workspace/release-preflight/executions/ops/ops-preflight-execution-e8160e255a2e48a6900cadec959edcba.json
+    sha256: ecd07a6232c3ee94f979350a1e06e518a0519b9f8f7c1f67a48d1b00adc40d6d
+  - path: workspace/release-preflight/executions/report/report-preflight-execution-eb39299541314c5bbb614c99caa8be5b.json
+    sha256: fb29c40ed22e4ad77cde40f13e1cee5cdbb8a03312aa1eef4f48c367fc473f65
+  - path: workspace/release-preflight/manifests/2026-08-01-tmf-paper-rc-20260801-13.yaml
+    sha256: d4e8c7acb74e95ae6aa2a6f0e6c73165f81be7979de64b8a14c063938e76d3e6
+  - path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-12.yaml
+    sha256: 88bd88026832873f7f906e11490609b801055044a79d46e8659d20edcb260517
+  - path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-13-builder-preflight.yaml
+    sha256: d8980cd42781e0aadeff41ff634771c46b978ea2a3c8fef523e9699da486a890
+  - path: workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260801-13-d8980cd42781.json
+    sha256: 96fa50396329124af4183d5db9cdf484ca745ce08e5e99708102e082e86a2936
+  - path: workspace/release-preflight/results/operational-preflight-e1a10afd7e5b8356788f.json
+    sha256: 34165cad7458bf65e7c628ba725a71b2ae5e0f9ee6c80de01f184abae28499fd
+  - path: workspace/release-preflight/scenarios-rc13/agent-crash-event-rebuild.yaml
+    sha256: be035cd5f7d9c2a6221dff4026073b06203d233386828c31116605e3b6c95e02
+  - path: workspace/release-preflight/scenarios-rc13/automation_dependency_missing.yaml
+    sha256: b528c4a28acf06ad5a2459cd791cf987d36b6f16d078e7265664f8694b8be8c9
+  - path: workspace/release-preflight/scenarios-rc13/automation_late_fail_closed.yaml
+    sha256: 826efd4bc8337db5b4fa27a1ad6c78cbc9c79f4de7ace137e0537adfcd58c348
+  - path: workspace/release-preflight/scenarios-rc13/automation_missing_start_retry_once.yaml
+    sha256: 2639e4438b94291b85c1ce01f7123c95dee913bef1bb2cd14f77bcf6c6408ef6
+  - path: workspace/release-preflight/scenarios-rc13/context_and_strategy_identity.yaml
+    sha256: 3faac8fcf519eda742801d87d8cd69c243e7c486bada130804d0a619bb5c8c92
+  - path: workspace/release-preflight/scenarios-rc13/control_plane_unknown_blocks_new_risk.yaml
+    sha256: 5e15504d70f6182f0c821b0b62cedda4b88d68b4b25af8747c9d3eded993d00a
+  - path: workspace/release-preflight/scenarios-rc13/crash_recovery_after_submit.yaml
+    sha256: 74f2dd376541bd4547de7c491855ea3d44df09ec67d20ce202c63340999ff75b
+  - path: workspace/release-preflight/scenarios-rc13/cross_midnight_session_mapping.yaml
+    sha256: 98dda7217ad3d921bb25f3ade7198328e2312b6b2566aad10c2f3645019e23aa
+  - path: workspace/release-preflight/scenarios-rc13/day_cash.yaml
+    sha256: ae1f7f666ec27fb001427159a7f66e9246c14af1689b791b1e935257c75b55a8
+  - path: workspace/release-preflight/scenarios-rc13/day_trade_round_trip.yaml
+    sha256: d1df919fa6b1212c46076bee1462d088ff2204590f0c70b314fbb780db16337d
+  - path: workspace/release-preflight/scenarios-rc13/draft-retire.yaml
+    sha256: 892a7f042007bb9faacf7ee8db22cdc862a767e3e05dfe5d7b7d7922f7311b1b
+  - path: workspace/release-preflight/scenarios-rc13/duplicate-trigger-atomic-claim.yaml
+    sha256: f352b29f15c278c4732618662b939da65b07468bb8ceffa0264023b2f7e5d012
+  - path: workspace/release-preflight/scenarios-rc13/duplicate_trigger_short_circuit.yaml
+    sha256: 594361794618b3afd6592db2a97cfc04d6b5e994c88c7eb1eab48c1f8a510939
+  - path: workspace/release-preflight/scenarios-rc13/execution_reconcile_before_retry.yaml
+    sha256: 0915e520b4efa9e32ae8e4a4c80af516958fe42fd066de0f8fdc35a6362b4373
+  - path: workspace/release-preflight/scenarios-rc13/exposure_stale_quote_fail_closed.yaml
+    sha256: 6719fcd667d62db455866ab73b67cf3951417185bfb72fed5c74caf6073247f3
+  - path: workspace/release-preflight/scenarios-rc13/forced_flat.yaml
+    sha256: 3ed1ffb5ebe65458cda1a695fb8211e6bcce7e77fc39517ea1c5f2025ef9db9e
+  - path: workspace/release-preflight/scenarios-rc13/gate_missing_or_wrong_cycle.yaml
+    sha256: c1f6c8ae0b573f10ec34af1318d4d2f0fc4e752025de99a25b174452920f3acd
+  - path: workspace/release-preflight/scenarios-rc13/holiday_and_roll_fail_closed.yaml
+    sha256: 3b78c782075838f338f262a755491f6fd6a9a17ad1208452886f41ea246acdf5
+  - path: workspace/release-preflight/scenarios-rc13/night_cash.yaml
+    sha256: c49b714986f35efdc66cd05aeb1a294ce3899b5f49d3eaa1b572c3ff729b952c
+  - path: workspace/release-preflight/scenarios-rc13/night_force_flat_independent_safety.yaml
+    sha256: 896b1a672b3ac7c814caeb7ed31074d7427cbae5468480cb83ccf1f58651579d
+  - path: workspace/release-preflight/scenarios-rc13/night_force_flat_precheck.yaml
+    sha256: a8b506f00f60ad4dcd4a3f5b7e962ac1928e4ffd0efdb14a8cd98a04a432f273
+  - path: workspace/release-preflight/scenarios-rc13/night_force_flat_primary_retry_once.yaml
+    sha256: f4922a806c92b9258286b8b91b3bc5861d346a6542b641f72cb2648988be7720
+  - path: workspace/release-preflight/scenarios-rc13/night_trade_round_trip.yaml
+    sha256: eeda687b7e93d746b4c81c5d14197eec27e554f0b7ed86629914356ead8a1e5d
+  - path: workspace/release-preflight/scenarios-rc13/night_zero_exposure_at_0500.yaml
+    sha256: 4b7c7b91e16197930fcac13ca894d975701af01a1432b85dceb9226ca93c6927
+  - path: workspace/release-preflight/scenarios-rc13/no_exposure_stale_quote_short_circuit.yaml
+    sha256: bf448a4a496db7777b9afa666cb69d567965d4f5ed9102c403fe01d9df13e632
+  - path: workspace/release-preflight/scenarios-rc13/paper_control_plane_confirmation.yaml
+    sha256: 5adaeb6cf6afa918573a7fd2470ab705b92c375658d159dde7159f94b4fd5406
+  - path: workspace/release-preflight/scenarios-rc13/qa-native-evidence-handlers.yaml
+    sha256: 562bb92a67aa2228c4f40796af69fc8b875dc11e3b483957a14d39d460e32a85
+  - path: workspace/release-preflight/scenarios-rc13/readiness_rejects_semantic_failure.yaml
+    sha256: fb46e0115ceea9227c8adb7db819164931634080c0cea8e8281048edbe258859
+  - path: workspace/release-preflight/scenarios-rc13/regression-95.yaml
+    sha256: b6ff7f9964af72493254fb6bcf76bb3a333820048565b28b2ab2d607644099e7
+  - path: workspace/release-preflight/scenarios-rc13/secret_scan.yaml
+    sha256: 70e41ffd62ab5740026a3d4c8d882e1eb2d5b4e9fa857e3ae9dc645dbb73dc66
+  - path: workspace/release-preflight/scenarios-rc13/transaction_terminal_async_governance.yaml
+    sha256: 69643e4a0104b1bcdbe1bd5645fd7015d0ccf1e0e23e0d6f3f550902f880de0c
+  - path: workspace/release-preflight/scenarios-rc13/unsupported-partial-fill.yaml
+    sha256: 6fad812e1dfceb1e1b14a1d5ceaecef8e4db71ffff8c4377a907d90ca4dd0db4
+  - path: workspace/release-preflight/traces/ops-replay-agent-crash-event-rebuild-be035cd5f7d9-20260801T145035079790+0800-3ad27cfc.json
+    sha256: 4f53835a4ab999fbdae6e6880aa7bb5559eb2ea3ea271bc46464cc51706b225d
+  - path: workspace/release-preflight/traces/ops-replay-automation_dependency_missing-b528c4a28acf-20260801T145035754550+0800-ed3f7cee.json
+    sha256: 2be2e7838d6d512cb17c37e13b0d050dacf385072d5785adc4527ddb253bb94e
+  - path: workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-826efd4bc833-20260801T145037706527+0800-c2d05471.json
+    sha256: 15a61266cd0cf93bcb242144a96c6e14605bfbaa802398ab27817f811585347d
+  - path: workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-2639e4438b94-20260801T145038413693+0800-3a0cb921.json
+    sha256: 7be823c3301add3d4fbb625772fda2d646f42d357a01f57759082256d108b89c
+  - path: workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-3faac8fcf519-20260801T145039745243+0800-baf85206.json
+    sha256: c24fe529bff56a25b580e08716517f6eda797225e189c076df83df4440144ea4
+  - path: workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-5e15504d70f6-20260801T145040490441+0800-fff0dbed.json
+    sha256: d7b1a18fb83c234e69754a85d67dfa8fe1f2170c4dcdc3e1bfda8d6e18fb3fac
+  - path: workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-74f2dd376541-20260801T145041239609+0800-7e977dd7.json
+    sha256: 5ea61d19491f267ac293a9587337bb17d704a6c4bb853fbffeefdbade32b93a7
+  - path: workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-98dda7217ad3-20260801T145041689953+0800-545dfff8.json
+    sha256: c8bd51dd4697bf90fdee3b6dfd74a63571c2e980e974cf6a3e63c2f14da066e2
+  - path: workspace/release-preflight/traces/ops-replay-day_cash-ae1f7f666ec2-20260801T145042307225+0800-1a0d69f2.json
+    sha256: 7a93da81140749d4dc398f53ecd97ccb75255fc4656181434e1c5ab2acdaa5b2
+  - path: workspace/release-preflight/traces/ops-replay-day_trade_round_trip-d1df919fa6b1-20260801T145043077178+0800-f6417b1f.json
+    sha256: bcf1b7d8f4427f418dcd60975cec40497915bc917602aa66fbb8b23aa33298d0
+  - path: workspace/release-preflight/traces/ops-replay-draft-retire-892a7f042007-20260801T145043827413+0800-5625d2bf.json
+    sha256: 0fe1f01158354b62d260c1aa555423b97ce08070fa05e48f8c9d5ad38725dee5
+  - path: workspace/release-preflight/traces/ops-replay-duplicate-trigger-atomic-claim-f352b29f15c2-20260801T145045481723+0800-498783f3.json
+    sha256: d207310270be18630f4e2f3c73e6c6a11e2b9b7817d167d0a13715f237395342
+  - path: workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-594361794618-20260801T145044504994+0800-9e926c75.json
+    sha256: dc1ddb2a7af3b563ad1c39abcb9f2823baea63915482b574f8ee0a2c341bcc74
+  - path: workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-0915e520b4ef-20260801T145046562112+0800-ce816fa4.json
+    sha256: f1439f9144f195516eb98755241790a5f12298e6b77942a8cdccb579cc947e90
+  - path: workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-6719fcd667d6-20260801T145047265993+0800-3175225e.json
+    sha256: 4829f34a07f872b38d8f6180eef6f8c9e72fd6b761a355f9e59123839ec231ca
+  - path: workspace/release-preflight/traces/ops-replay-forced_flat-3ed1ffb5ebe6-20260801T145049467347+0800-80976f55.json
+    sha256: 0be5820fb99077f0feddfc0263278f8669b846bdab7ae83feadc768cf7b59ceb
+  - path: workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-c1f6c8ae0b57-20260801T145050537205+0800-422e67f4.json
+    sha256: ef6413096e6a565fdcf23b9b2a4b7bf3ef188c684e7c3234f88197b48b99649e
+  - path: workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-3b78c7820758-20260801T145052119709+0800-b276ee64.json
+    sha256: c7cf43237615c4fea47213d721b0eaa5b54a120640a20f7c3f15c1dbaa16ce5f
+  - path: workspace/release-preflight/traces/ops-replay-night_cash-c49b714986f3-20260801T145053335334+0800-8f2cfdee.json
+    sha256: ced72b320ff5c04f49396ba54e6cd868f76d073112125e816b0124c5185a998a
+  - path: workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-896b1a672b3a-20260801T145121641388+0800-60753f91.json
+    sha256: 4aff5a020bb174a06c633b473fc064c9eb42f76372241f4c7022c15250ce5c8c
+  - path: workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-a8b506f00f60-20260801T145122236324+0800-9547dfa9.json
+    sha256: 492d64f2fd2b971c74b3b47bd51cb285587ead82e16c5e63c07e4c2b296e60fa
+  - path: workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-f4922a806c92-20260801T145147505038+0800-45aca87b.json
+    sha256: 097c48a4c1a6b67c3821d92a21e75082b10aec84db5fefcc0e33e3f09b8aa8b5
+  - path: workspace/release-preflight/traces/ops-replay-night_trade_round_trip-eeda687b7e93-20260801T145148577744+0800-6df4d64b.json
+    sha256: 7839d45bb76401ffb325fcc4285b23ef0d0d7b60def1528832f0ef952cb0e2f0
+  - path: workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-4b7c7b91e161-20260801T145149310738+0800-d7021013.json
+    sha256: ab2899487724a35f217b44bbc45fb5a763800e1c2371b2fd727d1371f247e46f
+  - path: workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-bf448a4a496d-20260801T145149789544+0800-f5dc38da.json
+    sha256: 95ed284a7b933bb58f13ed413d9432db8e40bf93bce12afc88b6a96a93314518
+  - path: workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-5adaeb6cf6af-20260801T145150283351+0800-44333ca5.json
+    sha256: f42968bde0e6db51d63a91ac25fff7e5ddc8058c6347e4c466558d61cf205aea
+  - path: workspace/release-preflight/traces/ops-replay-qa-native-evidence-handlers-562bb92a67aa-20260801T145156006929+0800-6f6a0510.json
+    sha256: 186e5644446097880411a9ebdf2f356cd824258a8127526e5148e7bb80e092a0
+  - path: workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-fb46e0115cee-20260801T145157791839+0800-3508d132.json
+    sha256: af7bf8d012995cf83275cd4f1f4918635f9f239307a5b704522137e3978120ac
+  - path: workspace/release-preflight/traces/ops-replay-regression-95-b6ff7f9964af-20260801T145231662975+0800-53ab8ad9.json
+    sha256: e35855b8744f1030fe17843f4b08f4f9cababd03e88e1df63ece68747d8f688c
+  - path: workspace/release-preflight/traces/ops-replay-secret_scan-70e41ffd62ab-20260801T145233083320+0800-8068a1b1.json
+    sha256: 2d9ac59c8b5d33d8b5a660e86becdf2c2c9244789102a9295d1cd1e386eed56b
+  - path: workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-69643e4a0104-20260801T145235108944+0800-7cf7ca64.json
+    sha256: df63b356128727b84cbcee58095823629fb472c6ecc82a95b550018f63138e56
+  - path: workspace/release-preflight/traces/ops-replay-unsupported-partial-fill-6fad812e1dfc-20260801T145235910898+0800-e093aa1e.json
+    sha256: c5aae685c01fda71f06c3fcd90b6a594cfdb4081c3ba0664234710b647299656
+  - path: workspace/releases/tmf-paper-rc-20260801-13.yaml
+    sha256: c5614214f576ff00dbc3a8d33f05aa44a17b284527731916ae30160dac6f482c
+  - path: tools/report/CLI.md
+    sha256: 95f3cbbb35bf3146f83eb2a6db4f77246ae2a91c8b828e20479945659a46d299
+  - path: tools/report/bin/report.py
+    sha256: 28a236e801ed6bb165af85150fa93ac57b96ab476de9d2f69eb78a70df14e0a1
+  - path: tools/report/tests/test_report_cli.py
+    sha256: 3680127b61f530fac5b7db7cf20e2e969d304278a97fc1740a73f64ef2fe33c9
+  - path: workspace/decision-impact-scans/rc13-release-scoped-audit-failure-retirement-and-owner-repair-20260801.yaml
+    sha256: 2540b92f51bf8ed328e386a02ebba751aa61d491852fe427fef63ac7a2d7df50
+  - path: workspace/qa/issue-links/tmf-paper-rc-20260801-13-release-scoped-audit-native-trace-update.yaml
+    sha256: 58711955e105cd4ef9d16aa6c425d5de00c0b8fbe13ad2082a70defe94d8ded7
+  - path: workspace/qa/artifact-lifecycle-inventory-20260801-1.7.0.yaml
+    sha256: 3536c1361bc8e1278cc9c8482ba9c4131d872858799e7ccf203793d6716287b7
+  - path: workspace/qa/change-sets/rc13-retired-audit-boundary-owner-repair-20260801-1.1.0.yaml
+    sha256: 485a8fbce1a0d6b69c7817e8fc7d73f3dd549f2922ae176935fa90d227d58955
+  - path: workspace/release-preflight/audit-scopes/tmf-paper-rc-20260801-13-retired-owner-repair-v3-20260801.yaml
+    sha256: 90559ac39f42fbed4221da9d772ba2ec167097ceba5588d2038443e5965d547d
+  - path: workspace/decision-impact-scans/rc13-schema3-governance-bundle-verifier-rescan-20260801.yaml
+    sha256: 7cc98d4583612df571c331da2d3a37d69d78f187532e20f4f81ea0a5763fa8fa
+  - path: workspace/qa/artifact-lifecycle-inventory-20260801-1.8.0.yaml
+    sha256: 09db06d381597cf248743a573d647a7c4c347d878e6af90c4d4f655e8ac86ad7
+  - path: workspace/qa/change-sets/rc13-retired-audit-and-terminal-verifier-owner-repair-20260801-1.2.0.yaml
+    sha256: 819b707b873b9f78f159e0820ea8b0cb122ab10099d7ef0aba22d25a67e9a14b
+quarantine_exclusions:
+  - selector: release_preflight_traces_all
+    expected_item_count: 1
+    safe_index:
+      path: workspace/qa/artifact-lifecycle-inventory-20260801-1.8.0.yaml
+      sha256: 09db06d381597cf248743a573d647a7c4c347d878e6af90c4d4f655e8ac86ad7
+qualified_native_trace_boundary:
+  release_manifest:
+    path: workspace/releases/tmf-paper-rc-20260801-13.yaml
+    sha256: c5614214f576ff00dbc3a8d33f05aa44a17b284527731916ae30160dac6f482c
+  builder_preflight_manifest:
+    path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-13-builder-preflight.yaml
+    sha256: d8980cd42781e0aadeff41ff634771c46b978ea2a3c8fef523e9699da486a890
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-13-candidate-definitions-1.0.0.yaml
+    sha256: 101fe7f1458059a28724002ea073d35833b0aa9aedc5f4a19c385ee2ad1fa2a1
+  required_trace_count: 32
+safety:
+  raw_quarantine_access: forbidden
+  canary_eligible: false
+  new_risk: false
+  live_effect: none
+  authority_effect: none
