@@ -1,0 +1,52 @@
+{
+  "ops_preflight_execution_receipt_schema_version": 1,
+  "receipt_id": "ops-preflight-execution-caac386302d4415baec7f11f67afd56c",
+  "created_at": "2026-08-02T04:20:21.915433+08:00",
+  "release_id": "tmf-paper-rc-20260802-18",
+  "decision": "offline_verified",
+  "manifest": {
+    "path": "workspace/release-preflight/ops-manifests/tmf-paper-rc-20260802-18-builder-preflight.yaml",
+    "sha256": "02dbdf114e0a15e179ff895e90ea357af1e7ad1506aef9e626a3ce31ce30fffb"
+  },
+  "result": {
+    "path": "workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260802-18-02dbdf114e0a.json",
+    "sha256": "d08cdd105d3cb1533ce041860db3785377cc0fa59d90ead199f2934e870456c9"
+  },
+  "required_scenarios": [
+    "agent-crash-event-rebuild",
+    "automation_dependency_missing",
+    "automation_late_fail_closed",
+    "automation_missing_start_retry_once",
+    "context_and_strategy_identity",
+    "control_plane_unknown_blocks_new_risk",
+    "crash_recovery_after_submit",
+    "cross_midnight_session_mapping",
+    "day_cash",
+    "day_trade_round_trip",
+    "draft-retire",
+    "duplicate-trigger-atomic-claim",
+    "duplicate_trigger_short_circuit",
+    "execution_reconcile_before_retry",
+    "exposure_stale_quote_fail_closed",
+    "forced_flat",
+    "gate_missing_or_wrong_cycle",
+    "holiday_and_roll_fail_closed",
+    "night_cash",
+    "night_force_flat_independent_safety",
+    "night_force_flat_precheck",
+    "night_force_flat_primary_retry_once",
+    "night_trade_round_trip",
+    "night_zero_exposure_at_0500",
+    "no_exposure_stale_quote_short_circuit",
+    "paper_control_plane_confirmation",
+    "qa-native-evidence-handlers",
+    "readiness_rejects_semantic_failure",
+    "regression-95",
+    "secret_scan",
+    "transaction_terminal_async_governance",
+    "unsupported-partial-fill"
+  ],
+  "checks_passed": true,
+  "production_broker_access": false,
+  "live_effect": "none"
+}

@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_force_flat_precheck
+automation_prompt_bindings:
+- automation_id: tmf-carry
+  source_automation_id: tmf-carry
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml
+    sha256: c696d5f07239e1b9c493c3163295a7959c68a16328d6ba54de0ed63f6e96f8ad
+  candidate_definition_sha256: c63180ce629b64c9961efccd4c5b97f850ed66352ab742176ccec6cdefea0b75
+  candidate_prompt_sha256: 76816dd046ba63942d6ded15052ba7f4e6757a8a8c1c56dc3f14d05e10cf16b9
+  required_prompt_fragment: tmf-paper-rc-20260802-18
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: fresh_precheck_quote
+  type: unittest
+  args:
+  - tools.broker.tests.test_broker_cli.BrokerCliTest.test_tmf_night_force_flat_accepts_fresh_0455_quote
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc17/night_force_flat_precheck.yaml
+  sha256: 2391958b215e8c9b9fd768860784e1932d7629742ca8ca460b0d455daaf67421
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

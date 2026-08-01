@@ -181,6 +181,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
     def create_qa_decision(self):
         fixture = self.root / "qa-fixture"
         fixture.mkdir()
+        automation_id = "tmf-e2e-qa-runtime"
         bindings = {
             "contract": self.contract,
             "automation_definition": fixture / "automation-definition.yaml",
@@ -190,7 +191,65 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
         }
         for name, path in bindings.items():
             if name != "contract":
-                path.write_text(f"id: {name}\n", encoding="utf-8")
+                value = (
+                    {"automation": {"id": automation_id}}
+                    if name == "automation_definition"
+                    else {"id": name}
+                )
+                path.write_text(
+                    REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
+        definition_reference = {
+            "path": bindings["automation_definition"].relative_to(
+                self.root
+            ).as_posix(),
+            "sha256": REPORT.digest(bindings["automation_definition"]),
+        }
+        config_definition_sha256 = REPORT.hashlib.sha256(
+            b"tmf-e2e-toml-definition"
+        ).hexdigest()
+        transition_sha256 = REPORT.hashlib.sha256(
+            b"tmf-e2e-transition-lineage"
+        ).hexdigest()
+        pre_trigger = fixture / "pre-trigger-observation.json"
+        pre_trigger.write_text(
+            json.dumps(
+                {
+                    "automation_control_plane_observation_schema_version": 1,
+                    "automation_id": automation_id,
+                    "observed_at": "2026-07-23T23:55:00+08:00",
+                    "automation_definition": definition_reference,
+                    "configuration_verified": True,
+                    "runtime_verified": False,
+                    "configuration": {
+                        "status": "PAUSED",
+                        "sha256": REPORT.hashlib.sha256(
+                            b"tmf-e2e-pre-trigger-config"
+                        ).hexdigest(),
+                        "definition_sha256": config_definition_sha256,
+                        "transition_lineage_sha256": transition_sha256,
+                        "transition_lineage_dynamic_fields": [
+                            "status",
+                            "updated_at",
+                        ],
+                    },
+                    "checks": [
+                        {
+                            "rule": "definition_sha256_matches_registry",
+                            "passed": True,
+                            "actual": config_definition_sha256,
+                            "limit": config_definition_sha256,
+                        }
+                    ],
+                    "new_risk_permitted": False,
+                    "capital_effect": "none",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        bindings["automation_config_observation"] = pre_trigger
         scope = fixture / "scope.yaml"
         scope.write_text("scope_id: e2e\n", encoding="utf-8")
         manifest = fixture / "release.yaml"
@@ -207,6 +266,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                             "sha256": REPORT.digest(path),
                         }
                         for name, path in bindings.items()
+                        if name != "automation_config_observation"
                     ],
                 },
                 allow_unicode=True,
@@ -260,7 +320,11 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                     "layers": {layer: "planned" for layer in layers},
                     "scenarios": [
                         {
-                            "scenario_id": f"scenario-{layer}",
+                            "scenario_id": (
+                                REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                                if layer == "formal_automation_runtime_smoke"
+                                else f"scenario-{layer}"
+                            ),
                             "layer": layer,
                             "required": True,
                             "execution_environment": "formal-automation",
@@ -270,8 +334,11 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                             "expected_result": "passed",
                             "prohibited_effects": [
                                 "investment_decision",
+                                "market",
+                                "portfolio",
                                 "risk",
                                 "broker",
+                                "simulation",
                                 "live",
                             ],
                             "status": "planned",
@@ -302,26 +369,170 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
         evidence_dir.mkdir()
         for index, layer in enumerate(layers[:-1]):
             evidence = evidence_dir / f"{index:02d}.json"
-            evidence.write_text(
-                json.dumps(
+            evidence_references = []
+            if layer == "formal_automation_runtime_smoke":
+                frozen_plan = json.loads(plan_artifact.read_text(encoding="utf-8"))
+                plan_reference = {
+                    "path": plan_artifact.relative_to(self.root).as_posix(),
+                    "sha256": REPORT.digest(plan_artifact),
+                    "qa_plan_id": frozen_plan["qa_plan_id"],
+                }
+                pre_reference = frozen_plan["bindings"][
+                    "automation_config_observation"
+                ]
+                pre_document = json.loads(
+                    (self.root / pre_reference["path"]).read_text(encoding="utf-8")
+                )
+                pre_config = pre_document["configuration"]
+                active_sha = REPORT.hashlib.sha256(
+                    b"tmf-e2e-active-config"
+                ).hexdigest()
+                lineage = {
+                    "binding_mode": "runtime_transition_lineage",
+                    "pre_trigger_status": "PAUSED",
+                    "pre_trigger_exact_sha256": pre_config["sha256"],
+                    "current_status": "ACTIVE",
+                    "current_exact_sha256": active_sha,
+                    "normalized_definition_sha256": pre_config[
+                        "definition_sha256"
+                    ],
+                    "transition_lineage_sha256": pre_config[
+                        "transition_lineage_sha256"
+                    ],
+                    "allowed_dynamic_fields": ["status", "updated_at"],
+                    "post_runtime_required_status": "PAUSED",
+                    "post_runtime_paused_observation_required": True,
+                }
+                zero = {
+                    "investment_decision": False,
+                    "market_investment_analysis": False,
+                    "portfolio_access": False,
+                    "risk_access": False,
+                    "broker_access": False,
+                    "simulation_access": False,
+                    "new_risk": False,
+                    "paper_new_risk_confirmation": False,
+                    "canary_permitted": False,
+                    "watchdog_permitted": False,
+                    "live_effect": "none",
+                }
+                runtime_document = {
+                    "ops_qa_runtime_smoke_artifact_schema_version": 2,
+                    "artifact_id": "tmf-e2e-runtime",
+                    "created_at": "2026-07-24T01:00:00+08:00",
+                    "release_id": "tmf-e2e-release",
+                    "qa_plan": plan_reference,
+                    "automation_id": automation_id,
+                    "decision": "passed",
+                    "runtime_identity": {
+                        "formal_runtime_identity_verified": True,
+                        "release_id": "tmf-e2e-release",
+                        "scenario_id": REPORT.AUTOMATION_RUNTIME_SCENARIO_ID,
+                        "qa_plan": plan_reference,
+                        "automation_id": automation_id,
+                        "automation_definition": definition_reference,
+                        "configured_status": "ACTIVE",
+                        "configured_status_phase": "bounded_trigger",
+                        "pre_trigger_config_sha256": pre_config["sha256"],
+                        "current_config_sha256": active_sha,
+                        "normalized_automation_definition_sha256": (
+                            REPORT.hashlib.sha256(
+                                b"tmf-e2e-versioned-definition"
+                            ).hexdigest()
+                        ),
+                        "pre_trigger_configuration_observation": {
+                            "path": pre_reference["path"],
+                            "sha256": pre_reference["sha256"],
+                            "configuration_sha256": pre_config["sha256"],
+                            "configuration_definition_sha256": pre_config[
+                                "definition_sha256"
+                            ],
+                            "transition_lineage_sha256": pre_config[
+                                "transition_lineage_sha256"
+                            ],
+                        },
+                        "configuration_transition_lineage": lineage,
+                        "post_runtime_paused_observation_required": True,
+                        "post_runtime_paused_observation_verified": False,
+                        "zero_transaction_authority": zero,
+                    },
+                    "investment_decision": False,
+                    "risk_access": False,
+                    "broker_access": False,
+                    "new_risk": False,
+                    "live_effect": "none",
+                }
+                runtime_path = evidence_dir / "formal-runtime.json"
+                runtime_path.write_text(
+                    json.dumps(runtime_document) + "\n",
+                    encoding="utf-8",
+                )
+                paused_document = {
+                    "automation_control_plane_observation_schema_version": 1,
+                    "observation_id": "tmf-e2e-post-paused",
+                    "observed_at": "2026-07-24T01:05:00+08:00",
+                    "automation_id": automation_id,
+                    "automation_definition": definition_reference,
+                    "configuration_verified": True,
+                    "runtime_verified": False,
+                    "configuration": {
+                        "status": "PAUSED",
+                        "sha256": REPORT.hashlib.sha256(
+                            b"tmf-e2e-post-paused-config"
+                        ).hexdigest(),
+                        "definition_sha256": config_definition_sha256,
+                        "transition_lineage_sha256": transition_sha256,
+                        "transition_lineage_dynamic_fields": [
+                            "status",
+                            "updated_at",
+                        ],
+                    },
+                    "new_risk_permitted": False,
+                    "capital_effect": "none",
+                }
+                paused_path = evidence_dir / "formal-post-paused.json"
+                paused_path.write_text(
+                    json.dumps(paused_document) + "\n",
+                    encoding="utf-8",
+                )
+                evidence_references = [
                     {
-                        "created_at": "2026-07-24T01:00:00+08:00",
-                        "status": "passed",
+                        "type": "ops_qa_runtime_smoke",
+                        "path": runtime_path.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(runtime_path),
+                    },
+                    {
+                        "type": "automation_config_inspection",
+                        "path": paused_path.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(paused_path),
+                    },
+                ]
+            else:
+                evidence.write_text(
+                    json.dumps(
+                        {
+                            "created_at": "2026-07-24T01:00:00+08:00",
+                            "status": "passed",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                evidence_references = [
+                    {
+                        "type": "operational_qa_test_evidence",
+                        "path": evidence.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(evidence),
                     }
-                ),
-                encoding="utf-8",
-            )
+                ]
             scenario_results.append(
                 {
-                    "scenario_id": f"scenario-{layer}",
+                    "scenario_id": (
+                        REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                        if layer == "formal_automation_runtime_smoke"
+                        else f"scenario-{layer}"
+                    ),
                     "status": "passed",
-                    "evidence": [
-                        {
-                            "type": "operational_qa_test_evidence",
-                            "path": evidence.relative_to(self.root).as_posix(),
-                            "sha256": REPORT.digest(evidence),
-                        }
-                    ],
+                    "evidence": evidence_references,
                 }
             )
         result = fixture / "qa-result.yaml"
@@ -347,6 +558,7 @@ class TmfOperationalCycleE2ETests(unittest.TestCase):
                         "no_cycle_watchdog_verified": True,
                         "independent_alert_delivery_verified": True,
                         "day_night_cross_midnight_e2e_verified": True,
+                        "post_runtime_paused_observation_verified": True,
                         "regression_passed": True,
                         "audit_passed": True,
                         "real_market_canary_verified": False,

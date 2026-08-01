@@ -625,7 +625,15 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
+    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_formal_runtime_identity_inspection_transition_lineage_single_snapshot_procedural_native_provenance_atomic_exclusive_immutable_publish_post_runtime_paused_semantic_gate_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
+    immutable_output_publish:
+      mode: same_directory_complete_temp_then_atomic_exclusive_link
+      existing_identical_bytes: idempotent
+      existing_different_bytes: report_conflict
+      partial_target_on_write_failure: forbidden
+      validation_command_covered: true
+      validation_and_backtest_evidence_single_snapshot: required
+      alert_mutable_source_exact_bytes_preserved: true
     launcher: report.cmd
     implemented_commands:
       - health
@@ -647,6 +655,7 @@ tools:
       - automation-gate
       - automation-watchdog
       - automation-config-inspect
+      - automation-runtime-inspect
       - heartbeat-automation-inspect
       - heartbeat-automation-verify
       - automation-control-plane-confirm
@@ -695,6 +704,49 @@ tools:
       authority_effect: none
       targeted_tests: 3_passed_2026-08-01
       report_module_tests: 78_passed_2026-08-01
+    runtime_identity_inspection:
+      command: automation-runtime-inspect
+      tool_version: 1.29.0
+      official_control_plane_source: codex_app_server_same_connection_read_only
+      app_server_commands:
+        - thread/list_navigation_only
+        - thread/read_include_turns_authoritative
+        - config/read_include_layers
+        - remoteControl/status/read
+      release_manifest_schema: 2_semantic_cross_binding_gate_required
+      frozen_input_loading: single_read_bytes_hash_and_parse_snapshot
+      configuration_observation_binding: frozen_qa_plan_optional_plan_only
+      configuration_observation_versioned_definition_reference: exact_frozen_yaml_path_and_byte_sha256
+      configuration_observation_cli_argument: optional_exact_match_if_supplied
+      registry_binding: normalized_definition_required_exact_config_optional_if_present
+      runtime_transition_lineage:
+        binding_mode: runtime_transition_lineage
+        pre_trigger_status: PAUSED
+        frozen_plan_allowed_current_statuses: [ACTIVE, PAUSED]
+        receipt_emission_current_status: ACTIVE_only
+        paused_without_formal_activation_history: fail_closed_no_receipt
+        active_current_exact_sha_must_differ_from_pre_trigger: true
+        allowed_dynamic_fields: [status, updated_at]
+        post_runtime_status: PAUSED_required_by_separate_observation
+        post_runtime_exact_sha_must_differ_from: [pre_trigger, active_current]
+      project_host_id: local
+      host_installation_fingerprint: separate_redacted_sha256
+      runtime_identity_receipt_schema_version: 2
+      source_evidence_schema_version: 1
+      source_and_receipt_naming: content_derived_immutable
+      report_producer_path_and_sha256: required
+      protocol_request_response_projection_sha256: required
+      cryptographic_issuer_signature: unavailable
+      provenance_assurance: procedural_native_evidence_not_cryptographically_unforgeable
+      provider_actual_model_and_reasoning: unavailable_null_when_formal_source_omits
+      activation_history: unavailable_from_formal_control_plane_null_count
+      handler_execution_claimed: false
+      runtime_qa_passed_claimed: false
+      complete_zero_transaction_authority: required
+      focused_tests: 12_passed_2026-08-02
+      report_module_tests: 102_passed_2026-08-02
+      operational_cycle_e2e: 6_passed_2026-08-02
+      live_effect: none
     failed_validation_reporting:
       integrity_short_circuit: true
       invents_performance: false
@@ -824,6 +876,7 @@ tools:
         - automation-gate
         - automation-watchdog
         - automation-config-inspect
+        - automation-runtime-inspect
         - heartbeat-automation-inspect
         - heartbeat-automation-verify
         - automation-control-plane-confirm
@@ -839,6 +892,8 @@ tools:
       zero_exposure_paused_no_op_runtime_effect: none
       heartbeat_verification: formal_runtime_receipt_definition_registry_and_zero_transaction_authority_only
       heartbeat_configuration_observation: sanitized_definition_registry_and_target_presence_only
+      heartbeat_config_contract_receipt_loading: single_bytes_snapshot_parse_and_sha256
+      automation_config_observation_versioned_definition: top_level_path_and_byte_sha256_required
       active_or_risk_increasing_state_transition: official_tool_confirmation_required
       late_start_effect: operational_not_ready_fail_closed
       missing_pre_session_effect: new_risk_blocked
@@ -851,7 +906,7 @@ tools:
       automatic_operational_ready_promotion: forbidden
       live_effect: none
       tests: 20_passed_2026-07-31
-      current_release_report_module: 77_passed_2026-07-31
+      current_release_report_module: 102_passed_2026-08-02
       exact_active_contract_e2e:
         module: tools.report.tests.test_operational_cycle_e2e
         schedules_covered: all_13_day_and_night_schedules
@@ -865,6 +920,11 @@ tools:
     operational_preflight:
       command: operational-preflight
       supersession_command: operational-preflight-supersede
+      governed_input_snapshot: single_read_bytes_hash_and_parse
+      manifest_hash_reused_through_result_and_receipt: true
+      architecture_scope_reference_single_snapshot: required
+      dedicated_runtime_trace_reference_single_snapshot: required
+      runtime_readiness_reference_single_snapshot: required
       architecture_scope_confirmation: required
       exact_offline_scenario_matrix: required
       all_evidence_sha256: required
@@ -882,7 +942,8 @@ tools:
       supersession_chain: unique_hash_bound_zero_authority
       supersession_failure_behavior: fail_closed
       live_effect: none
-      focused_tests: 7_passed_2026-07-31
+      focused_tests: 10_passed_2026-08-02
+      report_module_tests: 102_passed_2026-08-02
       complete_tool_suite: 333_passed_2026-07-31
     operational_qa:
       plan_command: operational-qa-plan
@@ -890,6 +951,21 @@ tools:
       frozen_plan_before_execution: required
       independent_actor: required
       required_sessions: [day, night, cross_midnight]
+      formal_runtime_scenario_id: formal-control-plane-same-identity-runtime-smoke
+      scenario_prohibited_effects_required:
+        - investment_decision
+        - market
+        - portfolio
+        - risk
+        - broker
+        - simulation
+        - live
+      governed_input_loading: single_bytes_snapshot_parse_and_sha256
+      canary_entry_post_runtime_evidence:
+        runtime: ops_qa_runtime_smoke_schema2_same_release_plan_automation_identity_lineage_passed
+        paused: automation_config_inspection_schema1_later_same_definition_and_lineage_paused
+        exact_config_sha_reuse: forbidden_for_pre_active_and_post
+        self_claimed_boolean: rejected
       canary_entry_decision: passed_required
       operational_ready_decision: passed_required_after_real_canary
       evidence_backfill: rejected
@@ -915,8 +991,8 @@ tools:
       live_effect: none
   ops:
     contract: tools/ops/CLI.md
-    status: implemented_candidate_definition_lifecycle_repaired_rc13_retired_new_release_pending
-    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_complete_event_chain_export_rebuild_no_cycle_watchdog_immutable_operational_qa_plan_decision_gate_candidate_definition_preflight_execution_receipts_and_native_token_redacted_qa_runtime_fault_probes
+    status: implemented_rc18_release_candidate_schema2_runtime_evidence_hardening
+    implementation: sqlite_atomic_release_cycle_schedule_runtime_with_schema2_semantic_cross_binding_single_snapshot_regression_inventory_complete_event_chain_export_rebuild_no_cycle_watchdog_atomic_immutable_operational_qa_plan_decision_gate_candidate_definition_preflight_execution_receipts_and_native_token_redacted_qa_runtime_fault_probes
     launcher: ops.cmd
     database:
       path: workspace/runtime/ai-quant-lab.sqlite3
@@ -954,8 +1030,117 @@ tools:
       operational_ready_requires_second_passed_decision: true
       existing_rc4_backfill: forbidden
       new_release_required: true
-      tests: 29_passed_2026-08-01
+      manifest_schema_1_new_release_and_draft_freeze: rejected
+      manifest_schema_2_semantic_cross_binding: required
+      runtime_configuration_transition: pre_paused_active_post_paused_all_exact_sha_distinct
+      native_runtime_evidence_encoding: strict_utf8_without_bom_or_nul
+      regression_inventory_loading: single_bytes_snapshot_parse_and_sha256
+      immutable_json_yaml_publish: exclusive_atomic_no_replace
+      preflight_manifest_trace_loading: single_bytes_snapshot_parse_and_sha256
+      preflight_scenario_source_drift: fail_closed_before_execution
+      preflight_trace_scenario_path_sha_identity: exact
+      tests: 70_passed_2026-08-02
 automations:
+  tmf_experimental_paper_operational_qa_rc18:
+    id: ai-quant-lab-rc18-qa-runtime
+    name: AI Quant Lab RC18 QA Runtime 零交易驗收
+    status: candidate_not_created_pending_exact_human_approval
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260802-18，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    activation_gate: 正式Automation只可建立為PAUSED；QA Plan凍結且Release Frozen後才可執行一次最多300秒的零交易驗證
+    run_policy: 正式create前須精確批准Schedule與sandbox；Runtime完成後必須立刻恢復PAUSED並產生較晚的原生設定觀測
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.10.0.yaml
+    contract_sha256: b90c8c0d9935ec37c23752e9f177830e924203d71b3fb4a9a9ec2d6fc98dfd82
+    prompt: workspace/automation/prompts/rc18-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 37b649d905f39bdfc40de2af39a47c567176c03572879cbb9d51269fd8118515
+    versioned_definition: workspace/automation/definitions/rc18-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 20025b109ccc057ad1046b496440a4a64ea97c8eb2a10fc525cdf298ec046447
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: c696d5f07239e1b9c493c3163295a7959c68a16328d6ba54de0ed63f6e96f8ad
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields: [status, updated_at]
+    normalized_automation_definition_sha256: 366e86a656227ab31518aebb9536ef5f402009b588b81446612a7fdc88149163
+    desired_control_plane_status: PAUSED
+    required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_host_task_prompt_release_plan_source_and_transition_lineage
+    zero_transaction_only: true
+    canary_permitted: false
+    watchdog_permitted: false
+    new_risk_permitted: false
+    live_effect: none
+  tmf_experimental_paper_operational_qa_rc17:
+    id: ai-quant-lab-rc17-qa-runtime
+    name: AI Quant Lab RC17 QA Runtime 零交易驗收
+    status: candidate_not_created_pending_exact_human_approval
+    control_plane_creation: not_created
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260802-17，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    activation_gate: 正式Automation只可建立為PAUSED；QA Plan凍結且Release Frozen後才可執行一次最多300秒的零交易驗證
+    run_policy: 正式create前須精確批准Schedule與sandbox；Runtime完成後必須立刻恢復PAUSED並產生較晚的原生設定觀測
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.9.0.yaml
+    contract_sha256: b87cc8a378e2a18e495022d2d972dd1bf0e633b888ebffc9a8359a376c90888c
+    prompt: workspace/automation/prompts/rc17-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: cd1824608d5cf326f68cac4143529e3d7ca57bc9dd25a5fe3db22211f67d3b3a
+    versioned_definition: workspace/automation/definitions/rc17-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: bcb70b4af1f6e9138f08cfd3f9e6d17f61296ef85b96919d81b68db518da2969
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260802-17-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: 24db3f807b5adb4b782492ef2349800e20d676560b9ca8857ee4b285895a404f
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields: [status, updated_at]
+    normalized_automation_definition_sha256: 0e51cee9bd8ddd76d3b64685bb9eb41eb37568e1431d49abf92bad3b19eee979
+    desired_control_plane_status: PAUSED
+    required_identity_receipt: automation_id_project_cwd_handler_model_reasoning_sandbox_host_task_prompt_release_plan_source_and_transition_lineage
+    zero_transaction_only: true
+    canary_permitted: false
+    watchdog_permitted: false
+    new_risk_permitted: false
+    live_effect: none
   tmf_experimental_paper_operational_qa_rc16:
     id: ai-quant-lab-rc16-qa-runtime
     status: paused_formal_control_plane_created_pending_post_sync_configuration_observation

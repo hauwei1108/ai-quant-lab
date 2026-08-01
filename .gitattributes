@@ -42,3 +42,76 @@ workspace/release-preflight/results/operational-preflight-2537f361d67ba962d8bb.j
 workspace/release-preflight/executions/ops/ops-preflight-execution-5b45428c6d37417792a42cc22d9f8728.json -text -diff
 workspace/release-preflight/executions/report/report-preflight-execution-0ae83b5b32364ff9820b3fb50435275a.json -text -diff
 workspace/releases/tmf-paper-rc-20260731-9.yaml -text -diff
+
+# RC18 source and immutable evidence use raw-byte SHA-256; disable EOL normalization.
+.gitattributes -text
+tools/report/CLI.md -text
+tools/report/bin/report.py -text
+tools/report/tests/test_operational_cycle_e2e.py -text
+tools/report/tests/test_report_cli.py -text
+workspace/automation/contracts/tmf-experimental-paper-2.10.0.yaml -text -diff
+workspace/automation/definitions/rc18-operational-qa-runtime-definition-1.0.0.yaml -text -diff
+workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml -text -diff
+workspace/automation/prompts/rc18-operational-qa-runtime-prompt-1.0.0.md -text -diff
+workspace/decisions/2026-08-02-rc18-clean-release-after-rc17-failed-closed.md -text -diff
+workspace/decision-impact-scans/rc18-clean-release-after-rc17-failed-closed-20260802-initial.yaml -text -diff
+workspace/release-preflight/inventories/operational-regression-inventory-1.3.0.yaml -text -diff
+workspace/release-preflight/scenarios-rc18/*.yaml -text -diff
+workspace/release-preflight/ops-manifests/tmf-paper-rc-20260802-18-builder-preflight.yaml -text -diff
+workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260802-18-*.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-caac386302d4415baec7f11f67afd56c.json -text -diff
+workspace/release-preflight/manifests/2026-08-02-tmf-paper-rc-20260802-18.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-8cb608aa8686ba5cc2d9.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-7c2aa777dba14f199dfa6a5c723fdd74.json -text -diff
+workspace/releases/tmf-paper-rc-20260802-18.yaml -text -diff
+workspace/qa/artifact-lifecycle-inventory-20260802-2.8.0.yaml -text -diff
+workspace/qa/change-sets/rc18-pre-control-plane-git-submission-20260802-2.8.0.yaml -text -diff
+workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-pre-control-plane-git-submission-v2-20260802.yaml -text -diff
+workspace/qa/artifact-lifecycle-inventory-20260802-2.9.0.yaml -text -diff
+workspace/qa/change-sets/rc18-pre-control-plane-git-submission-20260802-2.9.0.yaml -text -diff
+workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-pre-control-plane-git-submission-v3-20260802.yaml -text -diff
+workspace/incidents/rc17-protected-path-read-scope-violation-20260802.yaml -text -diff
+
+# RC18 inherited bindings also require raw-byte stability on Windows checkouts.
+AGENTS.md -text
+workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml -text
+workspace/context/tmf-paper-operational-release-1.0.0.yaml -text
+workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml -text
+workspace/context/experimental-paper-tmf-night-1.3.0.yaml -text
+workspace/context/active-task.yaml -text
+workspace/context/current-task.yaml -text
+rules/risk-policy-1.3.0.yaml -text
+rules/automation-risk-gate-bindings-1.7.0.yaml -text
+rules/model-routing-policy-1.4.0.yaml -text
+rules/ai-cost-policy-1.2.0.yaml -text
+workspace/context/investment-mandate-2.0.1.yaml -text
+rules/product-specs/tmf-1.0.0.json -text
+rules/calendars/taifex-2026.json -text
+rules/market-source-reconciliation-policy-1.0.0.yaml -text
+rules/operational-release-freeze.md -text
+rules/runtime-cycle-integrity.md -text
+rules/transaction-safety-and-async-governance.md -text
+rules/architecture-and-operational-release-gates.md -text
+rules/session-scope-integrity.md -text
+rules/automation-change-control.md -text
+rules/decision-change-control.md -text
+rules/version-control.md -text
+workflows/governance/automation-validation.md -text
+workflows/governance/operational-qa-release-gate.md -text
+workflows/governance/operational-release-preflight.md -text
+workflows/governance/session-coverage-gate.md -text
+workflows/governance/decision-impact-scan.md -text
+workflows/governance/version-control-sync.md -text
+agents/governance-release-manager/AGENT.md -text
+agents/operational-qa/AGENT.md -text
+skills/manage-operational-release/SKILL.md -text
+skills/qualify-operational-release/SKILL.md -text
+skills/validate-runtime-cycle/SKILL.md -text
+rules/active-model-routing-policy.yaml -text
+rules/active-ai-cost-policy.yaml -text
+tools/ops/migrations/001_initial.sql -text
+tools/ops/migrations/002_operational_qa_gate.sql -text
+workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml -text
+workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml -text
+workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml -text
+workspace/qa/artifact-lifecycle-inventory-20260801-2.3.0.yaml -text

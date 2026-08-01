@@ -1,0 +1,107 @@
+automation_definition_record_schema_version: 1
+record_id: rc18-operational-qa-runtime-definition-1.0.0
+created_at: "2026-08-02T03:58:44.7466271+08:00"
+release_id: tmf-paper-rc-20260802-18
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.10.0.yaml
+  sha256: b90c8c0d9935ec37c23752e9f177830e924203d71b3fb4a9a9ec2d6fc98dfd82
+prompt:
+  path: workspace/automation/prompts/rc18-operational-qa-runtime-prompt-1.0.0.md
+  sha256: 37b649d905f39bdfc40de2af39a47c567176c03572879cbb9d51269fd8118515
+automation:
+  id: ai-quant-lab-rc18-qa-runtime
+  name: AI Quant Lab RC18 QA Runtime 零交易驗收
+  kind: cron
+  desired_status: PAUSED
+  rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+  timezone: Asia/Taipei
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+  notification_policy: failed_runs_only
+  execution_environment: local
+  target_type: project
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  host_id: local
+  cwd: C:\repos\AI Quant Lab
+  handler: ops qa runtime-smoke
+  sandbox: danger-full-access
+  windows_sandbox: elevated
+  approval_policy: never
+  prompt_binding:
+    release_id: tmf-paper-rc-20260802-18
+    contract_sha256: b90c8c0d9935ec37c23752e9f177830e924203d71b3fb4a9a9ec2d6fc98dfd82
+    prompt_sha256: 37b649d905f39bdfc40de2af39a47c567176c03572879cbb9d51269fd8118515
+authority:
+  operational_qa_independent_only: true
+  investment_decision: false
+  market_investment_analysis: false
+  portfolio_access: false
+  risk_access: false
+  broker_access: false
+  simulation_access: false
+  new_risk: false
+  paper_new_risk_confirmation: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none
+required_sessions: [day, night, cross_midnight]
+formal_control_plane:
+  project_resolved: true
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  project_path: C:\repos\AI Quant Lab
+  creation_status: not_created_pending_exact_human_approval
+  creation_verified: false
+  configured_status_verified: false
+  formal_view_structured_identity_verified: false
+  runtime_verified: false
+  direct_toml_fallback_used: false
+  exact_config_binding_mode: runtime_transition_lineage
+  allowed_dynamic_config_fields: [status, updated_at]
+  normalized_automation_definition_sha256: 366e86a656227ab31518aebb9536ef5f402009b588b81446612a7fdc88149163
+  execution_permitted_before_frozen_qa_plan: false
+  post_runtime_paused_observation_required: true
+  maximum_active_window_seconds: 300
+  repeated_activation: forbidden
+  identity_receipt_required_fields:
+    - automation_id
+    - project_id
+    - cwd
+    - handler
+    - model
+    - reasoning_effort
+    - sandbox
+    - windows_sandbox
+    - approval_policy
+    - host_id
+    - host_installation_fingerprint_sha256
+    - handler_sha256
+    - run_or_task_id
+    - prompt_sha256
+    - release_id
+    - scenario_id
+    - qa_plan
+    - provider_actual
+    - official_thread_timestamps
+    - source_evidence
+    - configured_status
+    - zero_transaction_authority
+    - runtime_transition_lineage
+    - pre_trigger_paused_observation
+    - single_trigger_observation
+release_gates:
+  release_draft_required_before_control_plane_creation: true
+  exact_human_approval_required_before_control_plane_creation: true
+  frozen_qa_plan_required_before_execution: true
+  formal_runtime_identity_receipt_required: true
+  post_runtime_paused_observation_required: true
+  release_scoped_audit_required: true
+  operational_qa_decision_required: true
+  operational_ready: false
+  failed_closed: true
+notes:
+  - 本檔只定義 RC18 的未啟用正式 Automation 候選；正式控制面尚未建立。
+  - 每日 23:55 Asia/Taipei、danger-full-access、Windows elevated 與 approval never 均須在 create 前取得精確人類批准。
+  - 建立時狀態必須為 PAUSED；Frozen QA Plan 前不得執行。
+  - 設定驗證、Runtime 驗證與 post-runtime PAUSED 驗證是三個不同 Gate，不得互相冒充。
+  - 正式 Runtime 證據只可聲稱 procedural native evidence，不得聲稱密碼學不可偽造性。
+  - 不保存秘密、Target Credential、Capability Material、原始 Claim Token 或受保護 Trace 原文。

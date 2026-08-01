@@ -38,6 +38,32 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 REQUIRED_SESSIONS = ["day", "night", "cross_midnight"]
 LATEST_SCHEMA_VERSION = 2
+RUNTIME_RECEIPT_MAX_CLOCK_SKEW_SECONDS = 60
+RUNTIME_RECEIPT_MAX_SOURCE_AGE_SECONDS = 900
+FORMAL_RUNTIME_SCENARIO_ID = "formal-control-plane-same-identity-runtime-smoke"
+FORMAL_RUNTIME_SOURCE_PREFIX = "formal-runtime-source-"
+FORMAL_RUNTIME_RECEIPT_PREFIX = "formal-runtime-identity-"
+REPORT_RUNTIME_INSPECTOR_PATH = "tools/report/bin/report.py"
+RUNTIME_TOOL_BINDING_PATHS = {
+    "tool.ops": "tools/ops/bin/ops.py",
+    "tool.ops_cli_contract": "tools/ops/CLI.md",
+    "tool.ops_tests": "tools/ops/tests/test_ops_cli.py",
+    "tool.report": REPORT_RUNTIME_INSPECTOR_PATH,
+    "tool.report_cli_contract": "tools/report/CLI.md",
+    "tool.report_tests": "tools/report/tests/test_report_cli.py",
+}
+ZERO_TRANSACTION_AUTHORITY_FIELDS = (
+    "investment_decision",
+    "market_investment_analysis",
+    "portfolio_access",
+    "risk_access",
+    "broker_access",
+    "simulation_access",
+    "new_risk",
+    "paper_new_risk_confirmation",
+    "canary_permitted",
+    "watchdog_permitted",
+)
 
 
 class CliError(Exception):
@@ -105,6 +131,16 @@ def digest(path: Path) -> str:
     return digest_bytes(path.read_bytes())
 
 
+def normalized_automation_definition_hash(automation: dict[str, Any]) -> str:
+    """Hash immutable Automation identity while excluding permitted runtime transitions."""
+    normalized = {
+        key: value
+        for key, value in automation.items()
+        if key not in {"desired_status", "status", "updated_at"}
+    }
+    return digest_bytes(canonical(normalized).encode("utf-8"))
+
+
 def relative_repo_path(path: Path) -> str:
     try:
         return path.resolve().relative_to(ROOT.resolve()).as_posix()
@@ -136,17 +172,93 @@ def load_document(path: Path, label: str) -> Any:
         raise CliError(4, "document_invalid", f"{label}無法解析") from exc
 
 
+def load_document_snapshot(path: Path, label: str) -> tuple[Any, bytes, str]:
+    """Parse and hash one immutable byte snapshot instead of reading a path twice."""
+    try:
+        encoded = path.read_bytes()
+        text = encoded.decode("utf-8-sig")
+        document = (
+            json.loads(text)
+            if path.suffix.lower() == ".json"
+            else yaml.safe_load(text)
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, yaml.YAMLError) as exc:
+        raise CliError(4, "document_invalid", f"{label}無法解析") from exc
+    return document, encoded, digest_bytes(encoded)
+
+
+def require_strict_utf8_snapshot(
+    encoded: bytes,
+    label: str,
+    *,
+    error_code: str,
+) -> None:
+    """Reject BOM, NUL and non-UTF-8 bytes at native QA evidence boundaries."""
+    if encoded.startswith((b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")) or b"\x00" in encoded:
+        raise CliError(4, error_code, f"{label}必須為無BOM、無NUL的原生UTF-8")
+    try:
+        encoded.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CliError(4, error_code, f"{label}不是有效UTF-8") from exc
+
+
+def publish_immutable_bytes(path: Path, encoded: bytes) -> tuple[Path, str, bool]:
+    """Publish complete bytes without ever replacing an existing artifact."""
+    checksum = digest_bytes(encoded)
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        descriptor = os.open(temp, flags, 0o600)
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = -1
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        try:
+            os.link(temp, path)
+            replayed = False
+        except FileExistsError:
+            try:
+                existing = path.read_bytes()
+            except OSError as exc:
+                raise CliError(
+                    4,
+                    "immutable_artifact_publish_failed",
+                    f"既有不可變Artifact無法驗證：{path}",
+                ) from exc
+            if existing != encoded:
+                raise CliError(
+                    4,
+                    "immutable_artifact_conflict",
+                    f"不可變Artifact衝突：{path}",
+                )
+            replayed = True
+        return path, checksum, replayed
+    except CliError:
+        raise
+    except OSError as exc:
+        raise CliError(
+            4,
+            "immutable_artifact_publish_failed",
+            f"不可變Artifact原子發布失敗：{path}",
+        ) from exc
+    finally:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
     encoded = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        if path.read_bytes() != encoded:
-            raise CliError(4, "immutable_artifact_conflict", f"不可變Artifact衝突：{path}")
-        return path, digest_bytes(encoded), True
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    temp.write_bytes(encoded)
-    os.replace(temp, path)
-    return path, digest_bytes(encoded), False
+    return publish_immutable_bytes(path, encoded)
 
 
 def validate_qa_evidence_tree(
@@ -203,7 +315,11 @@ def validate_formal_runtime_identity_receipt(
     automation_id: str,
     thread_id: str,
     plan: dict[str, Any],
-) -> tuple[dict[str, Any], Path, str]:
+    plan_path: Path,
+    plan_hash: str,
+    authoritative_plan_bound_at: str | None = None,
+    authoritative_release_frozen_at: str | None = None,
+) -> tuple[dict[str, Any], Path, str, dict[str, Any]]:
     if not value:
         raise CliError(
             4,
@@ -211,47 +327,771 @@ def validate_formal_runtime_identity_receipt(
             "Runtime Smoke必須提供正式Automation身分收據",
         )
     path = repository_path(value, "正式Automation身分收據")
-    receipt = load_document(path, "正式Automation身分收據")
+    qa_evidence_root = (ROOT / "workspace" / "qa" / "evidence").resolve()
+    if qa_evidence_root not in path.resolve().parents:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation身分收據必須位於Operational QA Evidence目錄",
+        )
+    receipt, receipt_bytes, receipt_hash = load_document_snapshot(
+        path, "正式Automation身分收據"
+    )
+    require_strict_utf8_snapshot(
+        receipt_bytes,
+        "正式Automation身分收據",
+        error_code="qa_formal_runtime_identity_invalid",
+    )
     if not isinstance(receipt, dict):
         raise CliError(4, "qa_formal_runtime_identity_invalid", "正式Automation身分收據格式無效")
     automation_binding = (plan.get("bindings") or {}).get("automation_definition")
     if not isinstance(automation_binding, dict):
         raise CliError(4, "qa_formal_runtime_identity_invalid", "QA Plan缺少Automation Definition Binding")
+    definition_path_value = automation_binding.get("path")
     expected_definition = automation_binding.get("sha256")
+    if (
+        not isinstance(definition_path_value, str)
+        or not definition_path_value.strip()
+        or not isinstance(expected_definition, str)
+        or not SHA256_RE.fullmatch(expected_definition)
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "QA Plan Automation Definition Binding無效")
+    definition_path = repository_path(
+        definition_path_value, "QA Plan Automation Definition"
+    )
+    definition, _, definition_hash = load_document_snapshot(
+        definition_path, "QA Plan Automation Definition"
+    )
+    if (
+        definition_hash != expected_definition
+        or not isinstance(definition, dict)
+        or definition.get("automation_definition_record_schema_version") != 1
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "QA Plan Automation Definition漂移或格式無效")
+    automation = definition.get("automation")
+    definition_prompt = definition.get("prompt")
+    if not isinstance(automation, dict) or not isinstance(definition_prompt, dict):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Automation Definition身分或Prompt Binding缺失")
+    prompt_path_value = definition_prompt.get("path")
+    expected_prompt_hash = definition_prompt.get("sha256")
+    if (
+        not isinstance(prompt_path_value, str)
+        or not prompt_path_value.strip()
+        or not isinstance(expected_prompt_hash, str)
+        or not SHA256_RE.fullmatch(expected_prompt_hash)
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Automation Definition Prompt Binding無效")
+    prompt_path = repository_path(prompt_path_value, "Automation Definition Prompt")
+    try:
+        prompt_bytes = prompt_path.read_bytes()
+    except OSError as exc:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "Automation Definition Prompt無法讀取",
+        ) from exc
+    if digest_bytes(prompt_bytes) != expected_prompt_hash:
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Automation Definition Prompt漂移")
+
+    pre_trigger_observation_binding = (plan.get("bindings") or {}).get(
+        "automation_config_observation"
+    )
+    if not isinstance(pre_trigger_observation_binding, dict):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "Frozen QA Plan缺少觸發前PAUSED Automation Config Observation",
+        )
+    (
+        pre_trigger_observation_path,
+        pre_trigger_observation,
+        pre_trigger_observation_hash,
+    ) = qa_reference(
+        pre_trigger_observation_binding,
+        "觸發前Automation Config Observation",
+        strict_native_utf8=True,
+    )
+    pre_trigger_configuration = pre_trigger_observation.get("configuration")
+    if not isinstance(pre_trigger_configuration, dict):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "觸發前Automation Config Observation缺少configuration",
+        )
+    try:
+        pre_trigger_observed_at = parse_time(
+            str(pre_trigger_observation.get("observed_at", "")),
+            "觸發前Automation Config Observation時間",
+        )
+        plan_frozen_at = parse_time(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
+    except CliError as exc:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "觸發前Automation Config Observation時間無效",
+        ) from exc
+    if pre_trigger_observed_at > plan_frozen_at:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "觸發前Automation Config Observation必須早於Frozen QA Plan",
+        )
+
+    required_definition_fields = (
+        "id",
+        "project_id",
+        "host_id",
+        "cwd",
+        "handler",
+        "model",
+        "reasoning_effort",
+        "sandbox",
+        "windows_sandbox",
+        "approval_policy",
+        "desired_status",
+    )
+    if (
+        any(automation.get(key) in (None, "", []) for key in required_definition_fields)
+        or automation.get("desired_status") != "PAUSED"
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Automation Definition Runtime身分欄位不完整")
+    prompt_binding = automation.get("prompt_binding")
+    definition_contract = definition.get("contract")
+    if (
+        not isinstance(prompt_binding, dict)
+        or not isinstance(definition_contract, dict)
+        or prompt_binding.get("release_id") != definition.get("release_id")
+        or prompt_binding.get("prompt_sha256") != expected_prompt_hash
+        or prompt_binding.get("contract_sha256")
+        != definition_contract.get("sha256")
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Automation Definition內部Prompt Binding不一致")
+
+    plan_snapshot = plan.get("plan_snapshot")
+    execution_constraints = (
+        plan_snapshot.get("execution_constraints")
+        if isinstance(plan_snapshot, dict)
+        and isinstance(plan_snapshot.get("execution_constraints"), dict)
+        else {}
+    )
+    required_receipt_fields = execution_constraints.get(
+        "formal_runtime_identity_receipt_required"
+    )
+    governed_receipt_fields = {
+        "automation_id",
+        "project_id",
+        "cwd",
+        "handler",
+        "model",
+        "reasoning_effort",
+        "sandbox",
+        "windows_sandbox",
+        "approval_policy",
+        "host_id",
+        "host_installation_fingerprint_sha256",
+        "handler_sha256",
+        "run_or_task_id",
+        "prompt_sha256",
+        "release_id",
+        "scenario_id",
+        "qa_plan",
+        "provider_actual",
+        "official_thread_timestamps",
+        "source_evidence",
+        "configured_status",
+        "zero_transaction_authority",
+        "runtime_transition_lineage",
+        "pre_trigger_paused_observation",
+        "single_trigger_observation",
+    }
+    trigger_window = execution_constraints.get("formal_runtime_trigger_window")
+    required_trigger_window = {
+        "mode": "bounded_single_schedule_trigger",
+        "status_before_activation": "PAUSED",
+        "trigger_status": "ACTIVE",
+        "allowed_status_at_runtime_inspector": ["ACTIVE", "PAUSED"],
+        "maximum_active_window_seconds": 300,
+        "exactly_one_automation_thread_required": True,
+        "exact_config_binding_mode": "runtime_transition_lineage",
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "normalized_definition_sha256_must_remain_equal": True,
+        "required_status_after_runtime": "PAUSED",
+        "post_runtime_paused_observation_required": True,
+        "repeated_activation": "forbidden",
+    }
+    if (
+        not isinstance(required_receipt_fields, list)
+        or any(not isinstance(item, str) for item in required_receipt_fields)
+        or not governed_receipt_fields.issubset(set(required_receipt_fields))
+        or execution_constraints.get("automation_id") != automation.get("id")
+        or trigger_window != required_trigger_window
+    ):
+        raise CliError(4, "qa_formal_runtime_identity_invalid", "Frozen QA Plan Runtime身分約束不完整或漂移")
+
+    formal_runtime_scenarios = [
+        item
+        for item in (
+            plan_snapshot.get("scenarios")
+            if isinstance(plan_snapshot, dict)
+            and isinstance(plan_snapshot.get("scenarios"), list)
+            else []
+        )
+        if isinstance(item, dict)
+        and item.get("scenario_id") == FORMAL_RUNTIME_SCENARIO_ID
+        and item.get("required") is True
+        and item.get("layer") == "formal_automation_runtime_smoke"
+    ]
+    if len(formal_runtime_scenarios) != 1:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "Frozen QA Plan必須有唯一正式Automation身分Runtime Smoke情境",
+        )
+    scenario_id = FORMAL_RUNTIME_SCENARIO_ID
+
     receipt_definition = receipt.get("automation_definition")
-    expected_handler_hash = digest(Path(__file__).resolve())
+    receipt_plan = receipt.get("qa_plan")
+    producer = receipt.get("producer")
+    source_reference = receipt.get("source_evidence")
+    if not isinstance(source_reference, dict):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation身分收據缺少原生來源Evidence",
+        )
+    source_path_value = source_reference.get("path")
+    source_expected_hash = source_reference.get("sha256")
+    if (
+        not isinstance(source_path_value, str)
+        or not source_path_value.strip()
+        or not isinstance(source_expected_hash, str)
+        or not SHA256_RE.fullmatch(source_expected_hash)
+        or source_reference.get("type") != "codex_app_server_thread_read"
+    ):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation身分收據原生來源Binding無效",
+        )
+    source_path = repository_path(
+        source_path_value, "正式Automation Runtime原生來源Evidence"
+    )
+    if qa_evidence_root not in source_path.resolve().parents:
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation Runtime原生來源Evidence位置無效",
+        )
+    if source_path.resolve() == path.resolve():
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation身分收據不得把自身冒充原生來源Evidence",
+        )
+    source, source_bytes, source_hash = load_document_snapshot(
+        source_path, "正式Automation Runtime原生來源Evidence"
+    )
+    require_strict_utf8_snapshot(
+        source_bytes,
+        "正式Automation Runtime原生來源Evidence",
+        error_code="qa_formal_runtime_identity_invalid",
+    )
+    if source_hash != source_expected_hash or not isinstance(source, dict):
+        raise CliError(
+            4,
+            "qa_formal_runtime_identity_invalid",
+            "正式Automation Runtime原生來源Evidence漂移或格式無效",
+        )
+
+    source_thread = (
+        source.get("thread") if isinstance(source.get("thread"), dict) else {}
+    )
+    expected_handler_hash = digest(
+        repository_path(RUNTIME_TOOL_BINDING_PATHS["tool.ops"], "Ops Runtime Handler")
+    )
+    expected_normalized_definition_hash = normalized_automation_definition_hash(
+        automation
+    )
+    report_inspector_path = repository_path(
+        REPORT_RUNTIME_INSPECTOR_PATH, "Automation Runtime Inspector"
+    )
+    report_inspector_hash = digest(report_inspector_path)
+    source_producer = source.get("producer")
+    protocol_evidence = source.get("app_server_protocol")
+    protocol_request = (
+        protocol_evidence.get("request")
+        if isinstance(protocol_evidence, dict)
+        and isinstance(protocol_evidence.get("request"), dict)
+        else {}
+    )
+    protocol_projection = (
+        protocol_evidence.get("projection")
+        if isinstance(protocol_evidence, dict)
+        and isinstance(protocol_evidence.get("projection"), dict)
+        else {}
+    )
+    protocol_response_hash = (
+        protocol_evidence.get("response_sha256")
+        if isinstance(protocol_evidence, dict)
+        else None
+    )
     try:
         captured_at = parse_time(str(receipt.get("captured_at", "")))
         frozen_at = parse_time(str(plan.get("frozen_at", "")))
+        thread_created_at = parse_time(str(receipt.get("thread_created_at", "")))
+        thread_updated_at = parse_time(str(receipt.get("thread_updated_at", "")))
+        source_captured_at = parse_time(str(source.get("captured_at", "")))
+        source_thread_created_at = parse_time(
+            str(source_thread.get("created_at", ""))
+        )
+        source_thread_updated_at = parse_time(
+            str(source_thread.get("updated_at", ""))
+        )
+        plan_bound_at = parse_time(
+            authoritative_plan_bound_at or str(plan.get("frozen_at", "")),
+            "權威QA Plan綁定時間",
+        )
+        release_frozen_at = parse_time(
+            authoritative_release_frozen_at or str(plan.get("frozen_at", "")),
+            "權威Release凍結時間",
+        )
     except CliError as exc:
         raise CliError(4, "qa_formal_runtime_identity_invalid", "正式Automation身分收據時間無效") from exc
+    current_time = datetime.now(TAIPEI)
+    receipt_official_identifiers = {
+        key: receipt.get(key)
+        for key in ("formal_run_id", "task_id", "thread_id")
+        if isinstance(receipt.get(key), str) and bool(receipt.get(key).strip())
+    }
+    source_official_identifiers = source.get("official_identifiers")
+    official_identifiers = (
+        dict(source_official_identifiers)
+        if isinstance(source_official_identifiers, dict)
+        else {}
+    )
+    provider_actual_status = receipt.get("provider_actual_status")
+    if provider_actual_status == "verified":
+        provider_actual_valid = (
+            source.get("provider_actual_status") == "verified"
+            and receipt.get("provider_actual_model") == automation.get("model")
+            and receipt.get("provider_actual_reasoning_effort")
+            == automation.get("reasoning_effort")
+            and source.get("provider_actual_model") == automation.get("model")
+            and source.get("provider_actual_reasoning_effort")
+            == automation.get("reasoning_effort")
+        )
+    elif provider_actual_status == "unavailable_from_formal_control_plane":
+        provider_actual_valid = (
+            source.get("provider_actual_status")
+            == "unavailable_from_formal_control_plane"
+            and receipt.get("provider_actual_model") in (None, "")
+            and receipt.get("provider_actual_reasoning_effort") in (None, "")
+            and source.get("provider_actual_model") in (None, "")
+            and source.get("provider_actual_reasoning_effort") in (None, "")
+        )
+    else:
+        provider_actual_valid = False
+    inspector_checks = receipt.get("inspector_checks")
+    source_inspector_checks = source.get("inspector_checks")
+    required_inspector_checks = {
+        "thread_source_automation",
+        "automation_id_matches_scheduler_header",
+        "project_matches_definition",
+        "cwd_matches_definition",
+        "host_present",
+        "prompt_matches_definition",
+        "handler_matches_definition",
+        "model_routing_matches_definition",
+        "sandbox_matches_definition",
+        "windows_sandbox_matches_definition",
+        "approval_policy_matches_definition",
+        "configured_status_phase_verified",
+        "runtime_transition_lineage_verified",
+        "zero_transaction_authority_verified",
+        "report_producer_verified",
+        "app_server_protocol_projection_verified",
+        "official_timestamps_verified",
+    }
+    observed_inspector_checks = {
+        item.get("rule")
+        for item in inspector_checks or []
+        if isinstance(item, dict) and item.get("passed") is True
+    }
+    receipt_plan_expected = {
+        "path": relative_repo_path(plan_path),
+        "sha256": plan_hash,
+        "qa_plan_id": plan.get("qa_plan_id"),
+    }
+    configured_status = source.get("configured_status")
+    configured_status_phase = source.get("configured_status_phase")
+    configured_status_valid = (
+        configured_status == "ACTIVE"
+        and configured_status_phase == "bounded_trigger"
+    )
+    source_authority = {
+        key: source.get(key) for key in ZERO_TRANSACTION_AUTHORITY_FIELDS
+    }
+    source_authority["live_effect"] = source.get("live_effect")
+    expected_protocol_projection = {
+        "thread": source_thread,
+        "official_identifiers": official_identifiers,
+        "automation_id": source.get("automation_id"),
+        "project_id": source.get("project_id"),
+        "host_id": source.get("host_id"),
+        "host_installation_fingerprint_sha256": source.get(
+            "host_installation_fingerprint_sha256"
+        ),
+        "cwd": source.get("cwd"),
+        "handler": source.get("handler"),
+        "model": source.get("model"),
+        "reasoning_effort": source.get("reasoning_effort"),
+        "sandbox": source.get("sandbox"),
+        "windows_sandbox": source.get("windows_sandbox"),
+        "approval_policy": source.get("approval_policy"),
+        "prompt_sha256": source.get("prompt_sha256"),
+        "configured_status": configured_status,
+        "configured_status_phase": configured_status_phase,
+        "exact_config_binding_mode": source.get("exact_config_binding_mode"),
+        "allowed_dynamic_config_fields": source.get(
+            "allowed_dynamic_config_fields"
+        ),
+        "pre_trigger_configured_status": source.get(
+            "pre_trigger_configured_status"
+        ),
+        "pre_trigger_config_sha256": source.get("pre_trigger_config_sha256"),
+        "current_config_sha256": source.get("current_config_sha256"),
+        "normalized_automation_definition_sha256": source.get(
+            "normalized_automation_definition_sha256"
+        ),
+        "provider_actual_status": source.get("provider_actual_status"),
+        "provider_actual_model": source.get("provider_actual_model"),
+        "provider_actual_reasoning_effort": source.get(
+            "provider_actual_reasoning_effort"
+        ),
+        "automation_thread_count": source.get("automation_thread_count"),
+        "qualifying_automation_thread_count": source.get(
+            "qualifying_automation_thread_count"
+        ),
+        "activation_history_status": source.get("activation_history_status"),
+        "activation_count": source.get("activation_count"),
+        "active_window_seconds": source.get("active_window_seconds"),
+        "authority": source_authority,
+    }
+    request_hash_valid = (
+        isinstance(protocol_evidence, dict)
+        and protocol_evidence.get("request_sha256")
+        == digest_bytes(canonical(protocol_request).encode("utf-8"))
+    )
+    projection_hash_valid = (
+        isinstance(protocol_evidence, dict)
+        and protocol_evidence.get("projection_sha256")
+        == digest_bytes(canonical(protocol_projection).encode("utf-8"))
+    )
+    response_hash_valid = isinstance(protocol_response_hash, str) and bool(
+        SHA256_RE.fullmatch(protocol_response_hash)
+    )
+    expected_configuration_transition_lineage = {
+        "binding_mode": "runtime_transition_lineage",
+        "pre_trigger_status": "PAUSED",
+        "pre_trigger_exact_sha256": pre_trigger_configuration.get("sha256"),
+        "current_status": "ACTIVE",
+        "current_exact_sha256": source.get("current_config_sha256"),
+        "normalized_definition_sha256": pre_trigger_configuration.get(
+            "definition_sha256"
+        ),
+        "transition_lineage_sha256": pre_trigger_configuration.get(
+            "transition_lineage_sha256"
+        ),
+        "allowed_dynamic_fields": ["status", "updated_at"],
+        "post_runtime_required_status": "PAUSED",
+        "post_runtime_paused_observation_required": True,
+    }
+    lineage_valid = (
+        receipt.get("exact_config_binding_mode")
+        == source.get("exact_config_binding_mode")
+        == trigger_window.get("exact_config_binding_mode")
+        == "runtime_transition_lineage"
+        and receipt.get("allowed_dynamic_config_fields")
+        == source.get("allowed_dynamic_config_fields")
+        == trigger_window.get("allowed_dynamic_config_fields")
+        == ["status", "updated_at"]
+        and receipt.get("pre_trigger_configured_status")
+        == source.get("pre_trigger_configured_status")
+        == trigger_window.get("status_before_activation")
+        == "PAUSED"
+        and isinstance(source.get("pre_trigger_config_sha256"), str)
+        and bool(SHA256_RE.fullmatch(source["pre_trigger_config_sha256"]))
+        and isinstance(source.get("current_config_sha256"), str)
+        and bool(SHA256_RE.fullmatch(source["current_config_sha256"]))
+        and source.get("pre_trigger_config_sha256")
+        == pre_trigger_configuration.get("sha256")
+        and source.get("current_config_sha256")
+        != source.get("pre_trigger_config_sha256")
+        and receipt.get("pre_trigger_config_sha256")
+        == source.get("pre_trigger_config_sha256")
+        and receipt.get("current_config_sha256")
+        == source.get("current_config_sha256")
+        and receipt.get("normalized_automation_definition_sha256")
+        == source.get("normalized_automation_definition_sha256")
+        == expected_normalized_definition_hash
+        and source.get("configuration_transition_lineage")
+        == expected_configuration_transition_lineage
+        and receipt.get("configuration_transition_lineage")
+        == expected_configuration_transition_lineage
+    )
+    single_trigger_valid = (
+        receipt.get("automation_thread_count")
+        == source.get("automation_thread_count")
+        == 1
+        and receipt.get("qualifying_automation_thread_count")
+        == source.get("qualifying_automation_thread_count")
+        == 1
+        and receipt.get("activation_history_status")
+        == source.get("activation_history_status")
+        == "unavailable_from_formal_control_plane"
+        and receipt.get("activation_count") is None
+        and source.get("activation_count") is None
+        and isinstance(source.get("active_window_seconds"), int)
+        and not isinstance(source.get("active_window_seconds"), bool)
+        and 0
+        <= source["active_window_seconds"]
+        <= trigger_window.get("maximum_active_window_seconds")
+        and receipt.get("active_window_seconds")
+        == source.get("active_window_seconds")
+    )
     checks = {
-        "schema": receipt.get("runtime_identity_receipt_schema_version") == 1,
+        "schema": receipt.get("runtime_identity_receipt_schema_version") == 2,
         "control_plane": receipt.get("evidence_source") == "formal_automation_control_plane",
-        "formal_run_id": isinstance(receipt.get("formal_run_id"), str) and bool(receipt.get("formal_run_id")),
-        "automation_id": receipt.get("automation_id") == automation_id,
-        "actor": receipt.get("actor") == actor,
-        "thread_id": receipt.get("thread_id") == thread_id,
-        "project_id": isinstance(receipt.get("project_id"), str) and bool(receipt.get("project_id")),
-        "host_id": isinstance(receipt.get("host_id"), str) and bool(receipt.get("host_id")),
-        "cwd": receipt.get("cwd") == str(ROOT.resolve()),
-        "handler": receipt.get("handler") == "ops.qa.runtime-smoke",
+        "native_report_inspector": isinstance(producer, dict)
+        and producer.get("tool") == "report"
+        and producer.get("command") == "automation-runtime-inspect"
+        and producer.get("artifact_schema_version") == 1,
+        "native_source_schema": source.get(
+            "formal_automation_runtime_source_evidence_schema_version"
+        )
+        == 1
+        and source.get("source_type") == "codex_app_server_thread_read"
+        and source.get("immutable") is True,
+        "source_immutable_path": response_hash_valid
+        and source_path.name
+        == f"{FORMAL_RUNTIME_SOURCE_PREFIX}{protocol_response_hash[:20]}.json"
+        and path.name == f"{FORMAL_RUNTIME_RECEIPT_PREFIX}{source_hash[:20]}.json",
+        "source_producer": isinstance(source_producer, dict)
+        and source_producer.get("tool") == "report"
+        and source_producer.get("command") == "automation-runtime-inspect"
+        and source_producer.get("path") == REPORT_RUNTIME_INSPECTOR_PATH
+        and source_producer.get("sha256") == report_inspector_hash,
+        "app_server_protocol": isinstance(protocol_evidence, dict)
+        and protocol_evidence.get("protocol") == "codex-app-server-jsonrpc"
+        and protocol_request.get("method") == "thread/read"
+        and protocol_request.get("thread_id") == thread_id
+        and request_hash_valid
+        and response_hash_valid
+        and protocol_projection == expected_protocol_projection
+        and projection_hash_valid
+        and protocol_evidence.get("issuer_signature_status")
+        == "unavailable_from_formal_control_plane"
+        and protocol_evidence.get("cryptographic_issuer_signature_verified")
+        is False
+        and protocol_evidence.get("provenance_assurance")
+        == "procedural_native_cli"
+        and protocol_evidence.get("cryptographically_unforgeable") is False,
+        "inspector_checks": isinstance(inspector_checks, list)
+        and inspector_checks == source_inspector_checks
+        and required_inspector_checks.issubset(observed_inspector_checks)
+        and all(
+            isinstance(item, dict) and item.get("passed") is True
+            for item in inspector_checks
+        ),
+        "run_or_task_id": bool(official_identifiers)
+        and receipt_official_identifiers == official_identifiers
+        and set(official_identifiers).issubset(
+            {"formal_run_id", "task_id", "thread_id"}
+        )
+        and all(value == source_thread.get("id") for value in official_identifiers.values())
+        and thread_id == source_thread.get("id")
+        and thread_id in official_identifiers.values(),
+        "automation_id": receipt.get("automation_id") == automation_id
+        and automation_id == automation.get("id")
+        and source.get("automation_id") == automation_id,
+        "actor": receipt.get("actor") == actor == plan.get("qa_owner"),
+        "source_actor": source.get("actor") == actor,
+        "release": receipt.get("release_id") == plan.get("release_id")
+        and plan.get("release_id") == definition.get("release_id")
+        and source.get("release_id") == plan.get("release_id"),
+        "scenario": receipt.get("scenario_id") == scenario_id
+        and source.get("scenario_id") == scenario_id,
+        "qa_plan": receipt_plan == receipt_plan_expected
+        and source.get("qa_plan") == receipt_plan_expected,
+        "project_id": receipt.get("project_id") == automation.get("project_id")
+        and source.get("project_id") == automation.get("project_id"),
+        "host_id": receipt.get("host_id")
+        == source.get("host_id")
+        == automation.get("host_id")
+        == "local",
+        "host_installation_fingerprint": isinstance(
+            source.get("host_installation_fingerprint_sha256"), str
+        )
+        and bool(
+            SHA256_RE.fullmatch(source["host_installation_fingerprint_sha256"])
+        )
+        and receipt.get("host_installation_fingerprint_sha256")
+        == source.get("host_installation_fingerprint_sha256"),
+        "cwd": receipt.get("cwd") == automation.get("cwd")
+        and source.get("cwd") == automation.get("cwd"),
+        "handler": receipt.get("handler") == automation.get("handler"),
+        "source_handler": source.get("handler") == automation.get("handler"),
         "handler_sha256": receipt.get("handler_sha256") == expected_handler_hash,
+        "model": receipt.get("model") == automation.get("model"),
+        "source_model": source.get("model") == automation.get("model"),
+        "reasoning_effort": receipt.get("reasoning_effort")
+        == automation.get("reasoning_effort"),
+        "source_reasoning_effort": source.get("reasoning_effort")
+        == automation.get("reasoning_effort"),
+        "sandbox": receipt.get("sandbox") == automation.get("sandbox"),
+        "source_sandbox": source.get("sandbox") == automation.get("sandbox"),
+        "windows_sandbox": receipt.get("windows_sandbox")
+        == automation.get("windows_sandbox")
+        and source.get("windows_sandbox") == automation.get("windows_sandbox"),
+        "approval_policy": receipt.get("approval_policy")
+        == automation.get("approval_policy")
+        and source.get("approval_policy") == automation.get("approval_policy"),
+        "configured_status": configured_status_valid
+        and configured_status
+        in trigger_window.get("allowed_status_at_runtime_inspector", [])
+        and receipt.get("configured_status") == configured_status
+        and receipt.get("configured_status_phase") == configured_status_phase,
+        "runtime_transition_lineage": lineage_valid,
+        "bounded_single_trigger": single_trigger_valid,
+        "prompt_sha256": receipt.get("prompt_sha256") == expected_prompt_hash
+        and source.get("prompt_sha256") == expected_prompt_hash,
+        "provider_actual": provider_actual_valid,
         "definition": isinstance(receipt_definition, dict)
+        and receipt_definition.get("path") == relative_repo_path(definition_path)
         and receipt_definition.get("sha256") == expected_definition,
-        "after_plan_freeze": captured_at >= frozen_at,
-        "no_privilege_expansion": receipt.get("risk_access") is False
-        and receipt.get("broker_access") is False
-        and receipt.get("new_risk") is False
-        and receipt.get("live_effect") == "none",
+        "official_thread_source": source_thread.get("source") == "automation",
+        "official_thread_timestamps": thread_created_at == source_thread_created_at
+        and thread_updated_at == source_thread_updated_at
+        and source_captured_at == captured_at
+        and frozen_at <= thread_created_at <= thread_updated_at <= captured_at,
+        "authoritative_freeze_timeline": frozen_at
+        <= plan_bound_at
+        <= release_frozen_at
+        <= thread_created_at
+        <= captured_at,
+        "freshness": timedelta(0)
+        <= captured_at - thread_updated_at
+        <= timedelta(seconds=RUNTIME_RECEIPT_MAX_SOURCE_AGE_SECONDS)
+        and captured_at
+        >= current_time - timedelta(seconds=RUNTIME_RECEIPT_MAX_SOURCE_AGE_SECONDS)
+        and captured_at
+        <= current_time
+        + timedelta(seconds=RUNTIME_RECEIPT_MAX_CLOCK_SKEW_SECONDS),
+        "no_privilege_expansion": all(
+            receipt.get(key) is False and source.get(key) is False
+            for key in ZERO_TRANSACTION_AUTHORITY_FIELDS
+        )
+        and receipt.get("live_effect") == source.get("live_effect") == "none",
     }
     if not all(checks.values()):
         raise CliError(
             4,
             "qa_formal_runtime_identity_invalid",
-            "正式Automation Run、Project、cwd、Handler或Definition身分無法驗證",
+            "正式Automation Runtime身分欄位缺失或與Frozen Definition漂移："
+            + ",".join(name for name, passed in checks.items() if not passed),
         )
-    return receipt, path, digest(path)
+    verification = {
+        "automation_id": automation["id"],
+        "automation_definition": {
+            "path": relative_repo_path(definition_path),
+            "sha256": definition_hash,
+        },
+        "prompt": {
+            "path": relative_repo_path(prompt_path),
+            "sha256": expected_prompt_hash,
+        },
+        "official_identifiers": official_identifiers,
+        "release_id": plan["release_id"],
+        "scenario_id": scenario_id,
+        "qa_plan": receipt_plan_expected,
+        "source_evidence": {
+            "path": relative_repo_path(source_path),
+            "sha256": source_hash,
+            "type": "codex_app_server_thread_read",
+            "producer": {
+                "path": REPORT_RUNTIME_INSPECTOR_PATH,
+                "sha256": report_inspector_hash,
+            },
+            "request_sha256": protocol_evidence["request_sha256"],
+            "response_sha256": protocol_response_hash,
+            "projection_sha256": protocol_evidence["projection_sha256"],
+            "cryptographic_issuer_signature_verified": False,
+            "provenance_assurance": "procedural_native_cli",
+        },
+        "project_id": automation["project_id"],
+        "host_id": receipt["host_id"],
+        "host_installation_fingerprint_sha256": source[
+            "host_installation_fingerprint_sha256"
+        ],
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "handler_sha256": expected_handler_hash,
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "sandbox": automation["sandbox"],
+        "windows_sandbox": automation["windows_sandbox"],
+        "approval_policy": automation["approval_policy"],
+        "configured_status": configured_status,
+        "configured_status_phase": configured_status_phase,
+        "exact_config_binding_mode": "runtime_transition_lineage",
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "pre_trigger_configured_status": "PAUSED",
+        "pre_trigger_config_sha256": source["pre_trigger_config_sha256"],
+        "current_config_sha256": source["current_config_sha256"],
+        "pre_trigger_configuration_observation": {
+            "path": relative_repo_path(pre_trigger_observation_path),
+            "sha256": pre_trigger_observation_hash,
+            "configuration_sha256": pre_trigger_configuration["sha256"],
+            "configuration_definition_sha256": pre_trigger_configuration[
+                "definition_sha256"
+            ],
+            "transition_lineage_sha256": pre_trigger_configuration[
+                "transition_lineage_sha256"
+            ],
+        },
+        "configuration_transition_lineage": (
+            expected_configuration_transition_lineage
+        ),
+        "normalized_automation_definition_sha256": (
+            expected_normalized_definition_hash
+        ),
+        "automation_thread_count": 1,
+        "qualifying_automation_thread_count": 1,
+        "activation_history_status": "unavailable_from_formal_control_plane",
+        "activation_count": None,
+        "active_window_seconds": source["active_window_seconds"],
+        "post_runtime_paused_observation_required": True,
+        "post_runtime_paused_observation_verified": False,
+        "prompt_sha256": expected_prompt_hash,
+        "provider_actual_status": provider_actual_status,
+        "provider_actual_model": receipt.get("provider_actual_model"),
+        "provider_actual_reasoning_effort": receipt.get(
+            "provider_actual_reasoning_effort"
+        ),
+        "thread_created_at": thread_created_at.isoformat(),
+        "thread_updated_at": thread_updated_at.isoformat(),
+        "captured_at": captured_at.isoformat(),
+        "authoritative_plan_bound_at": plan_bound_at.isoformat(),
+        "authoritative_release_frozen_at": release_frozen_at.isoformat(),
+        "zero_transaction_authority": {
+            **{key: False for key in ZERO_TRANSACTION_AUTHORITY_FIELDS},
+            "live_effect": "none",
+        },
+        "single_use_enforced": False,
+        "replay_scope": "exact_release_plan_scenario_thread_and_timestamp_only",
+        "checks": checks,
+    }
+    return receipt, path, receipt_hash, verification
 
 
 def write_yaml_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
@@ -260,18 +1100,15 @@ def write_yaml_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str
         allow_unicode=True,
         sort_keys=False,
     ).encode("utf-8")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        if path.read_bytes() != encoded:
-            raise CliError(4, "immutable_artifact_conflict", f"不可變Artifact衝突：{path}")
-        return path, digest_bytes(encoded), True
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    temp.write_bytes(encoded)
-    os.replace(temp, path)
-    return path, digest_bytes(encoded), False
+    return publish_immutable_bytes(path, encoded)
 
 
-def qa_reference(reference: Any, label: str) -> tuple[Path, dict[str, Any], str]:
+def qa_reference(
+    reference: Any,
+    label: str,
+    *,
+    strict_native_utf8: bool = False,
+) -> tuple[Path, dict[str, Any], str]:
     if not isinstance(reference, dict):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
     path_value = reference.get("path")
@@ -284,10 +1121,15 @@ def qa_reference(reference: Any, label: str) -> tuple[Path, dict[str, Any], str]
     ):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
     path = repository_path(path_value, label)
-    actual_hash = digest(path)
+    document, encoded, actual_hash = load_document_snapshot(path, label)
+    if strict_native_utf8:
+        require_strict_utf8_snapshot(
+            encoded,
+            label,
+            error_code="operational_qa_evidence_encoding_invalid",
+        )
     if actual_hash != expected_hash:
         raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
-    document = load_document(path, label)
     if not isinstance(document, dict):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}必須是物件")
     return path, document, actual_hash
@@ -319,7 +1161,11 @@ def validate_qa_plan_artifact(
     path = repository_path(path_value, "Operational QA Plan Artifact")
     if OPERATIONAL_QA_PLAN_ROOT.resolve() not in path.resolve().parents:
         raise CliError(4, "operational_qa_plan_location_invalid", "QA Plan Artifact位置無效")
-    artifact = load_document(path, "Operational QA Plan Artifact")
+    artifact, _, artifact_hash = load_document_snapshot(
+        path, "Operational QA Plan Artifact"
+    )
+    if not isinstance(artifact, dict):
+        raise CliError(4, "operational_qa_plan_artifact_invalid", "QA Plan Artifact格式無效")
     source_path, source, source_hash = qa_reference(
         artifact.get("source_plan"), "Operational QA Plan來源"
     )
@@ -361,18 +1207,24 @@ def validate_qa_plan_artifact(
         if isinstance(source.get("bindings"), dict)
         else {}
     )
-    expected_binding_names = {
+    required_binding_names = {
         "contract",
         "automation_definition",
         "context",
         "model_policy",
         "cost_policy",
     }
+    optional_binding_names = {"automation_config_observation"}
+    allowed_binding_names = required_binding_names | optional_binding_names
+    observed_binding_names = set(bindings)
+    observed_source_binding_names = set(source_bindings)
     binding_valid = (
-        set(bindings) == expected_binding_names
-        and set(source_bindings) == expected_binding_names
+        required_binding_names.issubset(observed_binding_names)
+        and observed_binding_names.issubset(allowed_binding_names)
+        and observed_binding_names == observed_source_binding_names
     )
     normalized_source_bindings: dict[str, dict[str, str]] = {}
+    binding_documents: dict[str, dict[str, Any]] = {}
     if binding_valid:
         manifest_bindings = {
             (item.get("path"), item.get("sha256"))
@@ -381,20 +1233,21 @@ def validate_qa_plan_artifact(
         }
         for name, reference in source_bindings.items():
             try:
-                binding_path, _, binding_hash = qa_reference(
+                binding_path, binding_document, binding_hash = qa_reference(
                     reference, f"Operational QA Binding {name}"
                 )
                 normalized = {
                     "path": relative_repo_path(binding_path),
                     "sha256": binding_hash,
                 }
-                if (
+                if name in required_binding_names and (
                     normalized["path"],
                     normalized["sha256"],
                 ) not in manifest_bindings:
                     binding_valid = False
                     break
                 normalized_source_bindings[name] = normalized
+                binding_documents[name] = binding_document
             except CliError:
                 binding_valid = False
                 break
@@ -402,6 +1255,57 @@ def validate_qa_plan_artifact(
         binding_valid
         and bindings == normalized_source_bindings
     )
+    optional_observation = binding_documents.get("automation_config_observation")
+    if optional_observation is not None:
+        definition = binding_documents.get("automation_definition")
+        automation = (
+            definition.get("automation") if isinstance(definition, dict) else None
+        )
+        observation_config = optional_observation.get("configuration")
+        observation_checks = optional_observation.get("checks")
+        checks_by_rule = {
+            item.get("rule"): item
+            for item in observation_checks
+            if isinstance(item, dict) and isinstance(item.get("rule"), str)
+        } if isinstance(observation_checks, list) else {}
+        definition_registry_check = checks_by_rule.get(
+            "definition_sha256_matches_registry", {}
+        )
+        binding_valid = binding_valid and (
+            optional_observation.get(
+                "automation_control_plane_observation_schema_version"
+            )
+            == 1
+            and optional_observation.get("automation_definition")
+            == normalized_source_bindings.get("automation_definition")
+            and isinstance(automation, dict)
+            and optional_observation.get("automation_id") == automation.get("id")
+            and optional_observation.get("configuration_verified") is True
+            and optional_observation.get("runtime_verified") is False
+            and isinstance(observation_config, dict)
+            and observation_config.get("status") == "PAUSED"
+            and isinstance(observation_config.get("sha256"), str)
+            and bool(SHA256_RE.fullmatch(observation_config["sha256"]))
+            and isinstance(observation_config.get("definition_sha256"), str)
+            and bool(
+                SHA256_RE.fullmatch(observation_config["definition_sha256"])
+            )
+            and isinstance(
+                observation_config.get("transition_lineage_sha256"), str
+            )
+            and bool(
+                SHA256_RE.fullmatch(
+                    observation_config["transition_lineage_sha256"]
+                )
+            )
+            and observation_config.get("transition_lineage_dynamic_fields")
+            == ["status", "updated_at"]
+            and definition_registry_check.get("passed") is True
+            and definition_registry_check.get("actual")
+            == observation_config.get("definition_sha256")
+            and definition_registry_check.get("limit")
+            == observation_config.get("definition_sha256")
+        )
     layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
     required_layers = {
         "requirements_and_contract",
@@ -442,8 +1346,11 @@ def validate_qa_plan_artifact(
                 or not isinstance(item.get("prohibited_effects"), list)
                 or not {
                     "investment_decision",
+                    "market",
+                    "portfolio",
                     "risk",
                     "broker",
+                    "simulation",
                     "live",
                 }.issubset(set(item["prohibited_effects"]))
             ):
@@ -466,6 +1373,22 @@ def validate_qa_plan_artifact(
     expected_id = f"operational-qa-plan-{source_hash[:20]}"
     frozen_at = parse_time(str(artifact.get("frozen_at", "")), "QA Plan凍結時間")
     source_created_at = parse_time(str(source.get("created_at", "")), "QA Plan建立時間")
+    manifest_schema_version = manifest.get(
+        "operational_release_manifest_schema_version"
+    )
+    manifest_semantic_gate = manifest.get(
+        "semantic_cross_binding_validation"
+    )
+    manifest_schema_valid = (
+        type(manifest_schema_version) is int and manifest_schema_version == 1
+    ) or (
+        type(manifest_schema_version) is int
+        and manifest_schema_version == 2
+        and isinstance(manifest_semantic_gate, dict)
+        and type(manifest_semantic_gate.get("schema_version")) is int
+        and manifest_semantic_gate.get("schema_version") == 1
+        and manifest_semantic_gate.get("required") is True
+    )
     valid = (
         artifact.get("operational_qa_plan_artifact_schema_version") == 1
         and artifact.get("qa_plan_artifact_id") == expected_id
@@ -475,7 +1398,7 @@ def validate_qa_plan_artifact(
         and source.get("operational_qa_test_plan_schema_version") == 1
         and source.get("status") == "frozen"
         and artifact.get("release_id") == release.get("release_id")
-        and manifest.get("operational_release_manifest_schema_version") == 1
+        and manifest_schema_valid
         and manifest.get("release_id") == artifact.get("release_id")
         and source_manifest_reference
         == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
@@ -528,7 +1451,7 @@ def validate_qa_plan_artifact(
             "operational_qa_plan_artifact_invalid",
             "QA Plan Artifact身分、獨立性、Binding或權限欄位無效",
         )
-    return artifact, path, digest(path)
+    return artifact, path, artifact_hash
 
 
 def validate_qa_decision_artifact(
@@ -544,7 +1467,11 @@ def validate_qa_decision_artifact(
             "operational_qa_decision_location_invalid",
             "QA Decision Artifact位置無效",
         )
-    artifact = load_document(path, "Operational QA Decision Artifact")
+    artifact, _, artifact_hash = load_document_snapshot(
+        path, "Operational QA Decision Artifact"
+    )
+    if not isinstance(artifact, dict):
+        raise CliError(4, "operational_qa_decision_invalid", "QA Decision格式無效")
     source_path, source, source_hash = qa_reference(
         artifact.get("source_result"), "Operational QA Result來源"
     )
@@ -571,6 +1498,7 @@ def validate_qa_decision_artifact(
         "no_cycle_watchdog_verified",
         "independent_alert_delivery_verified",
         "day_night_cross_midnight_e2e_verified",
+        "post_runtime_paused_observation_verified",
         "regression_passed",
         "audit_passed",
     }
@@ -619,6 +1547,10 @@ def validate_qa_decision_artifact(
     normalized_scenarios: list[dict[str, Any]] = []
     normalized_evidence: list[dict[str, str]] = []
     has_canary_evidence = False
+    formal_runtime_artifacts: list[tuple[dict[str, Any], dict[str, str]]] = []
+    post_runtime_paused_observations: list[
+        tuple[dict[str, Any], dict[str, str]]
+    ] = []
     if source_scenarios_valid:
         for scenario in source_scenarios:
             scenario_id = scenario["scenario_id"]
@@ -636,6 +1568,9 @@ def validate_qa_decision_artifact(
                     evidence_path, document, evidence_hash = qa_reference(
                         reference,
                         f"Operational QA情境 {scenario_id} Evidence",
+                        strict_native_utf8=(
+                            scenario_id == FORMAL_RUNTIME_SCENARIO_ID
+                        ),
                     )
                     if qa_evidence_timestamp(
                         document,
@@ -652,6 +1587,18 @@ def validate_qa_decision_artifact(
                     }
                     scenario_evidence.append(normalized_reference)
                     normalized_evidence.append(normalized_reference)
+                    if scenario_id == FORMAL_RUNTIME_SCENARIO_ID:
+                        if reference.get("type") == "ops_qa_runtime_smoke":
+                            formal_runtime_artifacts.append(
+                                (document, normalized_reference)
+                            )
+                        elif (
+                            reference.get("type")
+                            == "automation_config_inspection"
+                        ):
+                            post_runtime_paused_observations.append(
+                                (document, normalized_reference)
+                            )
                     if reference.get("type") == "automation_canary":
                         canary_qa_path, _, canary_qa_hash = qa_reference(
                             document.get("operational_qa_decision"),
@@ -689,6 +1636,187 @@ def validate_qa_decision_artifact(
         and bool(normalized_scenarios)
         and artifact.get("scenario_results") == normalized_scenarios
     )
+    formal_runtime_evidence_valid = False
+    if (
+        len(formal_runtime_artifacts) == 1
+        and len(post_runtime_paused_observations) == 1
+    ):
+        runtime_artifact, runtime_reference = formal_runtime_artifacts[0]
+        post_observation, _ = post_runtime_paused_observations[0]
+        runtime_identity = (
+            runtime_artifact.get("runtime_identity")
+            if isinstance(runtime_artifact.get("runtime_identity"), dict)
+            else {}
+        )
+        runtime_lineage = (
+            runtime_identity.get("configuration_transition_lineage")
+            if isinstance(
+                runtime_identity.get("configuration_transition_lineage"), dict
+            )
+            else {}
+        )
+        runtime_pre_observation = (
+            runtime_identity.get("pre_trigger_configuration_observation")
+            if isinstance(
+                runtime_identity.get("pre_trigger_configuration_observation"),
+                dict,
+            )
+            else {}
+        )
+        post_configuration = (
+            post_observation.get("configuration")
+            if isinstance(post_observation.get("configuration"), dict)
+            else {}
+        )
+        post_checks = post_observation.get("checks")
+        post_checks_by_rule = {
+            item.get("rule"): item
+            for item in post_checks
+            if isinstance(item, dict) and isinstance(item.get("rule"), str)
+        } if isinstance(post_checks, list) else {}
+        post_definition_registry_check = post_checks_by_rule.get(
+            "definition_sha256_matches_registry", {}
+        )
+        plan_bindings = plan.get("bindings")
+        pre_observation_reference = (
+            plan_bindings.get("automation_config_observation")
+            if isinstance(plan_bindings, dict)
+            else None
+        )
+        definition_reference = (
+            plan_bindings.get("automation_definition")
+            if isinstance(plan_bindings, dict)
+            else None
+        )
+        try:
+            _, runtime_definition, _ = qa_reference(
+                definition_reference,
+                "Final QA Runtime Automation Definition",
+            )
+            runtime_automation = runtime_definition.get("automation")
+            runtime_created_at = qa_evidence_timestamp(
+                runtime_artifact,
+                "Ops QA Runtime Smoke",
+            )
+            runtime_captured_at = parse_time(
+                str(runtime_identity.get("captured_at", "")),
+                "Ops QA Runtime Identity captured_at",
+            )
+            post_observed_at = qa_evidence_timestamp(
+                post_observation,
+                "Post-runtime PAUSED Automation Observation",
+            )
+        except CliError:
+            runtime_automation = None
+            runtime_created_at = None
+            runtime_captured_at = None
+            post_observed_at = None
+        runtime_checks = runtime_identity.get("checks")
+        expected_plan_reference = {
+            "path": relative_repo_path(plan_path),
+            "sha256": plan_hash,
+            "qa_plan_id": plan.get("qa_plan_id"),
+        }
+        formal_runtime_evidence_valid = (
+            runtime_artifact.get("ops_qa_runtime_smoke_artifact_schema_version")
+            == 2
+            and runtime_artifact.get("release_id") == expected_release_id
+            and runtime_artifact.get("qa_plan") == expected_plan_reference
+            and runtime_artifact.get("decision") == "passed"
+            and runtime_artifact.get("decision_scope")
+            == "runtime_smoke_scenario_only"
+            and runtime_artifact.get("final_operational_qa_gate")
+            == "pending_post_runtime_paused_observation"
+            and runtime_artifact.get("final_operational_qa_gate_passed") is False
+            and runtime_artifact.get("canary_eligible") is False
+            and isinstance(runtime_automation, dict)
+            and runtime_artifact.get("automation_id")
+            == runtime_automation.get("id")
+            and runtime_identity.get("formal_runtime_identity_verified") is True
+            and runtime_identity.get("automation_id") == runtime_automation.get("id")
+            and runtime_identity.get("qa_plan") == expected_plan_reference
+            and runtime_identity.get(
+                "normalized_automation_definition_sha256"
+            )
+            == normalized_automation_definition_hash(runtime_automation)
+            and runtime_identity.get(
+                "post_runtime_paused_observation_required"
+            )
+            is True
+            and runtime_identity.get(
+                "post_runtime_paused_observation_verified"
+            )
+            is False
+            and isinstance(runtime_checks, dict)
+            and runtime_checks
+            and runtime_checks.get("authoritative_freeze_timeline") is True
+            and runtime_checks.get("runtime_transition_lineage") is True
+            and all(value is True for value in runtime_checks.values())
+            and runtime_pre_observation.get("path")
+            == (
+                pre_observation_reference.get("path")
+                if isinstance(pre_observation_reference, dict)
+                else None
+            )
+            and runtime_pre_observation.get("sha256")
+            == (
+                pre_observation_reference.get("sha256")
+                if isinstance(pre_observation_reference, dict)
+                else None
+            )
+            and runtime_pre_observation.get("configuration_sha256")
+            == runtime_lineage.get("pre_trigger_exact_sha256")
+            and runtime_pre_observation.get("configuration_definition_sha256")
+            == runtime_lineage.get("normalized_definition_sha256")
+            and runtime_pre_observation.get("transition_lineage_sha256")
+            == runtime_lineage.get("transition_lineage_sha256")
+            and runtime_lineage.get("binding_mode")
+            == "runtime_transition_lineage"
+            and runtime_lineage.get("pre_trigger_status") == "PAUSED"
+            and runtime_lineage.get("current_status") == "ACTIVE"
+            and runtime_lineage.get("current_exact_sha256")
+            != runtime_lineage.get("pre_trigger_exact_sha256")
+            and runtime_lineage.get("allowed_dynamic_fields")
+            == ["status", "updated_at"]
+            and runtime_lineage.get("post_runtime_required_status") == "PAUSED"
+            and runtime_lineage.get(
+                "post_runtime_paused_observation_required"
+            )
+            is True
+            and post_observation.get(
+                "automation_control_plane_observation_schema_version"
+            )
+            == 1
+            and post_observation.get("automation_id")
+            == runtime_automation.get("id")
+            and post_observation.get("automation_definition")
+            == definition_reference
+            and post_observation.get("configuration_verified") is True
+            and post_observation.get("runtime_verified") is False
+            and post_configuration.get("status") == "PAUSED"
+            and post_configuration.get("definition_sha256")
+            == runtime_lineage.get("normalized_definition_sha256")
+            and post_configuration.get("transition_lineage_sha256")
+            == runtime_lineage.get("transition_lineage_sha256")
+            and post_configuration.get("transition_lineage_dynamic_fields")
+            == ["status", "updated_at"]
+            and isinstance(post_configuration.get("sha256"), str)
+            and bool(SHA256_RE.fullmatch(post_configuration["sha256"]))
+            and post_configuration.get("sha256")
+            != runtime_lineage.get("pre_trigger_exact_sha256")
+            and post_configuration.get("sha256")
+            != runtime_lineage.get("current_exact_sha256")
+            and post_definition_registry_check.get("passed") is True
+            and post_definition_registry_check.get("actual")
+            == post_configuration.get("definition_sha256")
+            and post_definition_registry_check.get("limit")
+            == post_configuration.get("definition_sha256")
+            and post_observation.get("new_risk_permitted") is False
+            and runtime_created_at is not None
+            and runtime_captured_at is not None
+            and post_observed_at is not None
+            and runtime_captured_at <= runtime_created_at < post_observed_at
+        )
     expected_artifact_evidence = [
         {
             "type": "operational_qa_result",
@@ -737,6 +1865,7 @@ def validate_qa_decision_artifact(
         == {"path": relative_repo_path(source_path), "sha256": source_hash}
         and created_at >= frozen_at
         and scenarios_passed
+        and formal_runtime_evidence_valid
         and evidence_valid
         and all(exit_criteria.get(name) is True for name in required_criteria)
         and artifact.get("can_enter_canary") is True
@@ -756,7 +1885,7 @@ def validate_qa_decision_artifact(
             "operational_qa_decision_rejected",
             "QA Decision不是同一Release的有效獨立passed證據",
         )
-    return artifact, path, digest(path)
+    return artifact, path, artifact_hash
 
 
 def db_path(args: argparse.Namespace) -> Path:
@@ -1157,6 +2286,375 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
     return drift
 
 
+def validate_release_semantic_cross_bindings(
+    connection: sqlite3.Connection,
+    release_id: str,
+) -> dict[str, Any]:
+    """Validate an opt-in Release semantic graph without changing historical releases."""
+    release = get_release(connection, release_id)
+    manifest_path = repository_path(release["manifest_path"], "Release Manifest")
+    manifest, _, manifest_hash = load_document_snapshot(
+        manifest_path, "Release Manifest"
+    )
+    if not isinstance(manifest, dict):
+        raise CliError(4, "release_semantic_cross_binding_invalid", "Release Manifest格式無效")
+    manifest_schema_version = manifest.get("operational_release_manifest_schema_version")
+    if manifest_hash != release["manifest_sha256"]:
+        raise CliError(
+            4,
+            "release_semantic_cross_binding_invalid",
+            "Release Manifest SHA-256漂移",
+        )
+    gate = manifest.get("semantic_cross_binding_validation")
+    if type(manifest_schema_version) is int and manifest_schema_version == 1:
+        return {
+            "required": False,
+            "schema_version": 1,
+            "status": "not_required_for_historical_manifest_schema_1",
+            "passed": True,
+            "checks": [],
+        }
+    if (
+        type(manifest_schema_version) is not int
+        or manifest_schema_version != 2
+        or not isinstance(gate, dict)
+        or type(gate.get("schema_version")) is not int
+        or gate.get("schema_version") != 1
+        or gate.get("required") is not True
+    ):
+        raise CliError(
+            4,
+            "release_semantic_cross_binding_invalid",
+            "Release Semantic Cross-binding Gate設定無效",
+        )
+
+    checks: list[dict[str, Any]] = []
+
+    def require(rule: str, condition: bool, message: str) -> None:
+        if not condition:
+            raise CliError(
+                4,
+                "release_semantic_cross_binding_invalid",
+                f"Release Semantic Cross-binding失敗（{rule}）：{message}",
+            )
+        checks.append({"rule": rule, "passed": True})
+
+    rows = {
+        row["binding_name"]: dict(row)
+        for row in connection.execute(
+            "SELECT * FROM release_bindings WHERE release_id=?",
+            (release_id,),
+        ).fetchall()
+    }
+    required_bindings = {
+        "automation_contract",
+        "automation_prompt",
+        "automation_definition",
+        "automation_candidate_definition_bundle",
+        "tool_registry",
+        *RUNTIME_TOOL_BINDING_PATHS,
+    }
+    require(
+        "required_release_bindings",
+        required_bindings.issubset(rows),
+        "Release缺少Definition、Prompt、Contract、Registry、Candidate Bundle或必要Ops／Report Tool Binding",
+    )
+
+    resolved: dict[str, Path] = {}
+    snapshots: dict[str, tuple[Any, bytes, str]] = {}
+    for name in sorted(required_bindings):
+        row = rows[name]
+        path = repository_path(row["path"], f"Semantic Binding {name}")
+        if name == "automation_prompt" or name in RUNTIME_TOOL_BINDING_PATHS:
+            try:
+                encoded = path.read_bytes()
+            except OSError as exc:
+                raise CliError(
+                    4,
+                    "release_semantic_cross_binding_invalid",
+                    "Automation Prompt無法讀取",
+                ) from exc
+            snapshot = (None, encoded, digest_bytes(encoded))
+        else:
+            snapshot = load_document_snapshot(path, f"Semantic Binding {name}")
+        require(
+            f"release_binding_sha256:{name}",
+            snapshot[2] == row["sha256"],
+            f"{name} SHA-256漂移",
+        )
+        resolved[name] = path
+        snapshots[name] = snapshot
+
+    require(
+        "runtime_tool_binding_paths",
+        all(
+            rows[name]["path"] == expected_path
+            for name, expected_path in RUNTIME_TOOL_BINDING_PATHS.items()
+        ),
+        "Ops／Report Tool Binding路徑與權威Runtime元件不一致",
+    )
+
+    definition = snapshots["automation_definition"][0]
+    contract = snapshots["automation_contract"][0]
+    registry = snapshots["tool_registry"][0]
+    candidate_bundle = snapshots["automation_candidate_definition_bundle"][0]
+    require(
+        "semantic_documents",
+        all(isinstance(item, dict) for item in (definition, contract, registry, candidate_bundle)),
+        "Semantic Binding文件格式無效",
+    )
+    assert isinstance(definition, dict)
+    assert isinstance(contract, dict)
+    assert isinstance(registry, dict)
+    assert isinstance(candidate_bundle, dict)
+
+    require(
+        "definition_schema_and_release",
+        definition.get("automation_definition_record_schema_version") == 1
+        and definition.get("release_id") == release_id,
+        "Automation Definition版本或Release不符",
+    )
+    definition_contract = definition.get("contract")
+    definition_prompt = definition.get("prompt")
+    require(
+        "definition_contract_reference",
+        isinstance(definition_contract, dict)
+        and definition_contract.get("path") == rows["automation_contract"]["path"]
+        and definition_contract.get("sha256")
+        == rows["automation_contract"]["sha256"],
+        "Definition→Contract path/SHA不一致",
+    )
+    require(
+        "definition_prompt_reference",
+        isinstance(definition_prompt, dict)
+        and definition_prompt.get("path") == rows["automation_prompt"]["path"]
+        and definition_prompt.get("sha256") == rows["automation_prompt"]["sha256"],
+        "Definition→Prompt path/SHA不一致",
+    )
+    runtime_release = contract.get("runtime_release")
+    require(
+        "contract_release",
+        isinstance(runtime_release, dict)
+        and runtime_release.get("release_id") == release_id,
+        "Contract→Release不一致",
+    )
+
+    automation = definition.get("automation")
+    identity_fields = (
+        "id",
+        "name",
+        "kind",
+        "rrule",
+        "timezone",
+        "model",
+        "reasoning_effort",
+        "notification_policy",
+        "execution_environment",
+        "target_type",
+        "project_id",
+        "host_id",
+        "cwd",
+        "handler",
+        "sandbox",
+        "windows_sandbox",
+        "approval_policy",
+        "desired_status",
+    )
+    require(
+        "definition_runtime_identity",
+        isinstance(automation, dict)
+        and all(automation.get(key) not in (None, "", []) for key in identity_fields),
+        "Definition Runtime身分欄位不完整",
+    )
+    assert isinstance(automation, dict)
+    automation_id = str(automation["id"])
+    normalized_definition_sha256 = normalized_automation_definition_hash(automation)
+    authority = definition.get("authority")
+    require(
+        "definition_paused_zero_transaction_authority",
+        automation.get("desired_status") == "PAUSED"
+        and automation.get("host_id") == "local"
+        and isinstance(authority, dict)
+        and authority.get("operational_qa_independent_only") is True
+        and all(authority.get(key) is False for key in ZERO_TRANSACTION_AUTHORITY_FIELDS)
+        and authority.get("live_effect") == "none",
+        "Definition必須為PAUSED且具完整零交易權限",
+    )
+    formal_control_plane = definition.get("formal_control_plane")
+    require(
+        "definition_formal_control_plane_runtime_unverified",
+        isinstance(formal_control_plane, dict)
+        and formal_control_plane.get("runtime_verified") is False
+        and formal_control_plane.get("exact_config_binding_mode")
+        == "runtime_transition_lineage"
+        and formal_control_plane.get("allowed_dynamic_config_fields")
+        == ["status", "updated_at"]
+        and formal_control_plane.get("normalized_automation_definition_sha256")
+        == normalized_definition_sha256,
+        "Definition不得冒充正式Runtime已驗證",
+    )
+    prompt_binding = automation.get("prompt_binding")
+    require(
+        "definition_prompt_contract_binding",
+        isinstance(prompt_binding, dict)
+        and prompt_binding.get("release_id") == release_id
+        and prompt_binding.get("contract_sha256")
+        == rows["automation_contract"]["sha256"]
+        and prompt_binding.get("prompt_sha256") == rows["automation_prompt"]["sha256"],
+        "Definition內部Prompt／Contract Binding不一致",
+    )
+
+    automations = registry.get("automations")
+    registry_matches = []
+    if isinstance(automations, dict):
+        registry_matches = [
+            item
+            for item in automations.values()
+            if isinstance(item, dict) and item.get("id") == automation_id
+        ]
+    require(
+        "registry_unique_automation",
+        len(registry_matches) == 1,
+        "Registry沒有唯一Automation ID",
+    )
+    registry_entry = registry_matches[0]
+    registry_references = {
+        "contract": rows["automation_contract"]["path"],
+        "contract_sha256": rows["automation_contract"]["sha256"],
+        "prompt": rows["automation_prompt"]["path"],
+        "prompt_sha256": rows["automation_prompt"]["sha256"],
+        "versioned_definition": rows["automation_definition"]["path"],
+        "versioned_definition_sha256": rows["automation_definition"]["sha256"],
+        "candidate_definition_bundle": rows[
+            "automation_candidate_definition_bundle"
+        ]["path"],
+        "candidate_definition_bundle_sha256": rows[
+            "automation_candidate_definition_bundle"
+        ]["sha256"],
+    }
+    require(
+        "registry_references",
+        all(registry_entry.get(key) == value for key, value in registry_references.items()),
+        "Registry→Contract／Prompt／Definition／Candidate Bundle path/SHA不一致",
+    )
+    registry_identity = {
+        "name": automation["name"],
+        "kind": automation["kind"],
+        "rrule": automation["rrule"],
+        "timezone": automation["timezone"],
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "notification_policy": automation["notification_policy"],
+        "project_id": automation["project_id"],
+        "host_id": automation["host_id"],
+        "execution_environment": automation["execution_environment"],
+        "target_type": automation["target_type"],
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "sandbox": automation["sandbox"],
+        "windows_sandbox": automation["windows_sandbox"],
+        "approval_policy": automation["approval_policy"],
+    }
+    require(
+        "registry_runtime_identity",
+        all(registry_entry.get(key) == value for key, value in registry_identity.items()),
+        "Registry Runtime身分與Definition不一致",
+    )
+    require(
+        "registry_immutable_release_intent",
+        registry_entry.get("release_lifecycle_intent")
+        == "freeze_then_independent_operational_qa"
+        and registry_entry.get("desired_control_plane_status") == "PAUSED"
+        and registry_entry.get("zero_transaction_only") is True
+        and registry_entry.get("new_risk_permitted") is False
+        and registry_entry.get("runtime_verified") is False
+        and registry_entry.get("exact_config_binding_mode")
+        == "runtime_transition_lineage"
+        and registry_entry.get("allowed_dynamic_config_fields")
+        == ["status", "updated_at"]
+        and registry_entry.get("normalized_automation_definition_sha256")
+        == normalized_definition_sha256
+        and registry_entry.get("live_effect") == "none",
+        "Registry缺少不可變Release生命週期與零交易意圖",
+    )
+
+    bundle_contract = candidate_bundle.get("contract")
+    require(
+        "candidate_bundle_contract",
+        candidate_bundle.get("automation_candidate_definition_bundle_schema_version")
+        == 1
+        and candidate_bundle.get("target_release_fragment") == release_id
+        and isinstance(bundle_contract, dict)
+        and bundle_contract.get("path") == rows["automation_contract"]["path"]
+        and bundle_contract.get("sha256") == rows["automation_contract"]["sha256"]
+        and candidate_bundle.get("configuration_verified") is False
+        and candidate_bundle.get("runtime_identity_verified") is False
+        and candidate_bundle.get("live_effect") == "none",
+        "Candidate Bundle→Release／Contract不一致",
+    )
+    entries = candidate_bundle.get("entries")
+    candidate_matches = []
+    if isinstance(entries, list):
+        candidate_matches = [
+            item
+            for item in entries
+            if isinstance(item, dict) and item.get("automation_id") == automation_id
+        ]
+    require(
+        "candidate_bundle_unique_automation",
+        len(candidate_matches) == 1,
+        "Candidate Bundle沒有唯一Automation ID",
+    )
+    candidate = candidate_matches[0]
+    candidate_definition = candidate.get("definition")
+    candidate_prompt = candidate.get("prompt")
+    require(
+        "candidate_bundle_definition_reference",
+        candidate.get("source_type") == "versioned_definition"
+        and isinstance(candidate_definition, dict)
+        and candidate_definition.get("path") == rows["automation_definition"]["path"]
+        and candidate_definition.get("sha256") == rows["automation_definition"]["sha256"],
+        "Candidate Bundle→Definition path/SHA不一致",
+    )
+    require(
+        "candidate_bundle_prompt_reference",
+        isinstance(candidate_prompt, dict)
+        and candidate_prompt.get("path") == rows["automation_prompt"]["path"]
+        and candidate_prompt.get("sha256") == rows["automation_prompt"]["sha256"]
+        and candidate.get("candidate_prompt_sha256")
+        == rows["automation_prompt"]["sha256"],
+        "Candidate Bundle→Prompt path/SHA不一致",
+    )
+    expected_candidate_identity = {
+        "automation_id": automation_id,
+        **{key: automation[key] for key in identity_fields if key != "id"},
+        "prompt_sha256": rows["automation_prompt"]["sha256"],
+    }
+    require(
+        "candidate_bundle_runtime_identity",
+        candidate.get("candidate_identity") == expected_candidate_identity
+        and candidate.get("candidate_definition_sha256")
+        == candidate_definition_hash(expected_candidate_identity)
+        and candidate.get("configuration_verified") is False
+        and candidate.get("runtime_identity_verified") is False
+        and candidate.get("exact_config_binding_mode")
+        == "runtime_transition_lineage"
+        and candidate.get("allowed_dynamic_config_fields")
+        == ["status", "updated_at"]
+        and candidate.get("normalized_automation_definition_sha256")
+        == normalized_definition_sha256,
+        "Candidate Bundle Runtime身分或Digest與Definition不一致",
+    )
+    return {
+        "required": True,
+        "schema_version": 1,
+        "status": "verified",
+        "passed": True,
+        "automation_id": automation_id,
+        "checks": checks,
+    }
+
+
 def release_snapshot(connection: sqlite3.Connection, release_id: str) -> dict[str, Any]:
     release = row_dict(get_release(connection, release_id))
     bindings = [
@@ -1308,12 +2806,32 @@ def command_db_verify(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def validate_release_manifest(path: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    manifest = load_document(path, "Release Manifest")
-    if not isinstance(manifest, dict) or manifest.get(
-        "operational_release_manifest_schema_version"
-    ) != 1:
+def validate_release_manifest(
+    path: Path,
+) -> tuple[dict[str, Any], list[dict[str, str]], str]:
+    manifest, _, manifest_hash = load_document_snapshot(path, "Release Manifest")
+    manifest_schema_version = (
+        manifest.get("operational_release_manifest_schema_version")
+        if isinstance(manifest, dict)
+        else None
+    )
+    if (
+        type(manifest_schema_version) is not int
+        or manifest_schema_version not in {1, 2}
+    ):
         raise CliError(4, "release_manifest_invalid", "Release Manifest版本無效")
+    semantic_gate = manifest.get("semantic_cross_binding_validation")
+    if manifest_schema_version == 2 and (
+        not isinstance(semantic_gate, dict)
+        or type(semantic_gate.get("schema_version")) is not int
+        or semantic_gate.get("schema_version") != 1
+        or semantic_gate.get("required") is not True
+    ):
+        raise CliError(
+            4,
+            "release_manifest_invalid",
+            "Release Manifest schema 2必須啟用Semantic Cross-binding Gate",
+        )
     release_id = manifest.get("release_id")
     version = manifest.get("version")
     bindings = manifest.get("bindings")
@@ -1340,21 +2858,32 @@ def validate_release_manifest(path: Path) -> tuple[dict[str, Any], list[dict[str
             raise CliError(4, "release_binding_duplicate", "Release Binding名稱重複")
         names.add(name)
         resolved = repository_path(rel_path, f"Binding {name}")
-        actual = digest(resolved)
+        try:
+            encoded = resolved.read_bytes()
+        except OSError as exc:
+            raise CliError(
+                4,
+                "release_binding_invalid",
+                f"Binding {name}無法讀取",
+            ) from exc
+        actual = digest_bytes(encoded)
         if actual != expected:
             raise CliError(4, "release_binding_hash_mismatch", f"Binding {name}雜湊不符")
         normalized.append(
             {"binding_name": name, "path": relative_repo_path(resolved), "sha256": expected}
         )
-    return manifest, sorted(normalized, key=lambda item: item["binding_name"])
+    return (
+        manifest,
+        sorted(normalized, key=lambda item: item["binding_name"]),
+        manifest_hash,
+    )
 
 
 def command_release_create(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = repository_path(args.manifest, "Release Manifest")
-    manifest, bindings = validate_release_manifest(manifest_path)
+    manifest, bindings, manifest_hash = validate_release_manifest(manifest_path)
     release_id = manifest["release_id"]
     timestamp = now()
-    manifest_hash = digest(manifest_path)
     fingerprint = digest_bytes(canonical(bindings).encode("utf-8"))
     path = db_path(args)
     with connect(path) as connection, immediate(connection):
@@ -1373,6 +2902,12 @@ def command_release_create(args: argparse.Namespace) -> dict[str, Any]:
                     "fingerprint": fingerprint,
                 }
             raise CliError(5, "release_conflict", "相同Release ID已有不同內容")
+        if manifest.get("operational_release_manifest_schema_version") != 2:
+            raise CliError(
+                4,
+                "release_manifest_schema_1_historical_only",
+                "新Release必須使用Manifest schema 2；schema 1僅允許既存Release完全相同的冪等重放",
+            )
         connection.execute(
             """
             INSERT INTO releases(
@@ -1427,7 +2962,13 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
     """
     release_id = validate_identifier(args.release_id, "Release ID")
     manifest_path = repository_path(args.manifest, "Release Manifest")
-    manifest, bindings = validate_release_manifest(manifest_path)
+    manifest, bindings, manifest_hash = validate_release_manifest(manifest_path)
+    if manifest.get("operational_release_manifest_schema_version") != 2:
+        raise CliError(
+            4,
+            "draft_release_amendment_schema_1_rejected",
+            "Draft Binding修訂只接受Manifest schema 2；歷史schema 1僅允許完全相同的冪等重放",
+        )
     if manifest["release_id"] != release_id:
         raise CliError(4, "release_manifest_release_mismatch", "Release Manifest ID不一致")
     requested = args.allow_binding or []
@@ -1440,7 +2981,6 @@ def command_release_amend_draft_bindings(args: argparse.Namespace) -> dict[str, 
             raise CliError(4, "draft_release_amendment_scope_invalid", "允許修訂的Binding名稱重複")
         allowed.add(binding_name)
 
-    manifest_hash = digest(manifest_path)
     fingerprint = digest_bytes(canonical(bindings).encode("utf-8"))
     timestamp = now()
     with connect(db_path(args)) as connection, immediate(connection):
@@ -1590,13 +3130,14 @@ def update_release_state(
     to_state: str,
     event_type: str,
     extra_payload: dict[str, Any] | None = None,
+    transition_at: str | None = None,
 ) -> dict[str, Any]:
     release = get_release(connection, release_id)
     if release["state"] == to_state:
         return {"idempotent_replay": True, "state": to_state}
     if release["state"] not in from_states:
         raise CliError(5, "release_state_transition_rejected", "Release狀態轉移不允許")
-    timestamp = now()
+    timestamp = transition_at or now()
     connection.execute(
         "UPDATE releases SET state=?,updated_at=? WHERE release_id=?",
         (to_state, timestamp, release_id),
@@ -1622,6 +3163,24 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
     )
     with connect(db_path(args)) as connection, immediate(connection):
         release = get_release(connection, release_id)
+        release_manifest_path = repository_path(
+            release["manifest_path"], "Release Manifest"
+        )
+        release_manifest, _, release_manifest_hash = validate_release_manifest(
+            release_manifest_path
+        )
+        if release_manifest_hash != release["manifest_sha256"]:
+            raise CliError(4, "release_binding_drift", "Release Manifest漂移，禁止凍結")
+        if (
+            release["state"] == "draft"
+            and release_manifest.get("operational_release_manifest_schema_version")
+            != 2
+        ):
+            raise CliError(
+                5,
+                "release_freeze_schema_1_rejected",
+                "任何draft→frozen轉移都必須使用Manifest schema 2與Semantic Gate",
+            )
         if (
             plan["release_manifest"]["path"] != release["manifest_path"]
             or plan["release_manifest"]["sha256"] != release["manifest_sha256"]
@@ -1631,6 +3190,9 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
                 "operational_qa_release_mismatch",
                 "QA Plan不是此Release Manifest的事前計畫",
             )
+        semantic_cross_bindings = validate_release_semantic_cross_bindings(
+            connection, release_id
+        )
         existing_plan = connection.execute(
             "SELECT * FROM release_qa_plans WHERE release_id=?",
             (release_id,),
@@ -1647,6 +3209,7 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
                     "state": "frozen",
                     "qa_plan_id": plan["qa_plan_id"],
                     "qa_plan_sha256": plan_hash,
+                    "semantic_cross_bindings": semantic_cross_bindings,
                     "idempotent_replay": True,
                 }
             raise CliError(
@@ -1657,8 +3220,12 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
         drift = release_drift(connection, release_id)
         if drift:
             raise CliError(4, "release_binding_drift", "Release Binding漂移，禁止凍結")
+        semantic_cross_bindings = validate_release_semantic_cross_bindings(
+            connection, release_id
+        )
         if existing_plan:
             raise CliError(5, "operational_qa_plan_conflict", "Draft Release已有不同QA Plan")
+        freeze_timestamp = now()
         connection.execute(
             """
             INSERT INTO release_qa_plans(
@@ -1673,7 +3240,7 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
                 plan_hash,
                 plan["release_builder"],
                 plan["qa_owner"],
-                now(),
+                freeze_timestamp,
             ),
         )
         result = update_release_state(
@@ -1682,6 +3249,7 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
             from_states={"draft"},
             to_state="frozen",
             event_type="release.frozen",
+            transition_at=freeze_timestamp,
             extra_payload={
                 "operational_qa_plan": {
                     "path": relative_repo_path(plan_path),
@@ -1695,6 +3263,7 @@ def command_release_freeze(args: argparse.Namespace) -> dict[str, Any]:
         **result,
         "qa_plan_id": plan["qa_plan_id"],
         "qa_plan_sha256": plan_hash,
+        "semantic_cross_bindings": semantic_cross_bindings,
     }
 
 
@@ -1722,7 +3291,15 @@ def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
             ).encode("utf-8")
         )
         fingerprint_match = fingerprint == release["fingerprint"]
-    passed = not drift and manifest_match and fingerprint_match
+        semantic_cross_bindings = validate_release_semantic_cross_bindings(
+            connection, release_id
+        )
+    passed = (
+        not drift
+        and manifest_match
+        and fingerprint_match
+        and semantic_cross_bindings["passed"]
+    )
     if not passed:
         raise CliError(4, "release_verification_failed", "Release驗證失敗")
     return {
@@ -1731,6 +3308,7 @@ def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
         "passed": True,
         "manifest_match": manifest_match,
         "fingerprint_match": fingerprint_match,
+        "semantic_cross_bindings": semantic_cross_bindings,
         "drift": [],
         "operational_qa_plan": snapshot["operational_qa_plan"],
         "operational_qa_decisions": snapshot["operational_qa_decisions"],
@@ -1984,9 +3562,11 @@ def command_cycle_status(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def load_contract(path_value: str) -> tuple[Path, dict[str, Any], dict[str, dict[str, Any]]]:
+def load_contract(
+    path_value: str,
+) -> tuple[Path, dict[str, Any], dict[str, dict[str, Any]], str]:
     path = repository_path(path_value, "Automation Contract")
-    contract = load_document(path, "Automation Contract")
+    contract, _, contract_hash = load_document_snapshot(path, "Automation Contract")
     if not isinstance(contract, dict) or not isinstance(contract.get("schedules"), list):
         raise CliError(4, "automation_contract_invalid", "Automation Contract格式無效")
     schedule_map: dict[str, dict[str, Any]] = {}
@@ -1994,11 +3574,11 @@ def load_contract(path_value: str) -> tuple[Path, dict[str, Any], dict[str, dict
         if not isinstance(item, dict) or not isinstance(item.get("schedule_id"), str):
             raise CliError(4, "automation_contract_invalid", "Schedule定義無效")
         schedule_map[item["schedule_id"]] = item
-    return path, contract, schedule_map
+    return path, contract, schedule_map, contract_hash
 
 
 def command_contract_derive(args: argparse.Namespace) -> dict[str, Any]:
-    source_path, source, _ = load_contract(args.source)
+    source_path, source, _, source_hash = load_contract(args.source)
     source_root = AUTOMATION_CONTRACT_ROOT.resolve()
     try:
         source_path.relative_to(source_root)
@@ -2034,7 +3614,7 @@ def command_contract_derive(args: argparse.Namespace) -> dict[str, Any]:
     derived["status"] = "active"
     derived["supersedes"] = {
         "path": relative_repo_path(source_path),
-        "sha256": digest(source_path),
+        "sha256": source_hash,
     }
     runtime_release = derived.get("runtime_release")
     if not isinstance(runtime_release, dict):
@@ -2100,7 +3680,7 @@ def readiness_result(
     record: bool,
 ) -> dict[str, Any]:
     cycle = get_cycle(connection, cycle_id)
-    contract_path, contract, schedule_map = load_contract(contract_path_value)
+    contract_path, contract, schedule_map, _ = load_contract(contract_path_value)
     if not required:
         raise CliError(2, "required_schedules_missing", "至少需要一個required Schedule")
     unknown = sorted(set(required) - set(schedule_map))
@@ -2940,7 +4520,7 @@ def observe_missing_cycle(
 
 def command_schedule_watchdog(args: argparse.Namespace) -> dict[str, Any]:
     at = parse_time(args.at)
-    _, _, schedule_map = load_contract(args.contract)
+    _, _, schedule_map, _ = load_contract(args.contract)
     observations: list[dict[str, Any]] = []
     new_alerts: list[str] = []
     with connect(db_path(args)) as connection, immediate(connection):
@@ -3500,39 +5080,61 @@ def versioned_candidate_identity(
         "project_id",
         "cwd",
         "handler",
+        "sandbox",
+        "host_id",
+        "windows_sandbox",
+        "approval_policy",
     ]
     if any(automation.get(key) in (None, "", []) for key in required):
         raise CliError(4, "candidate_definition_invalid", "版本化Definition身分欄位不完整")
-    if automation.get("desired_status") != "PAUSED":
+    if (
+        automation.get("desired_status") != "PAUSED"
+        or automation.get("host_id") != "local"
+    ):
         raise CliError(4, "candidate_definition_not_paused", "候選Automation必須為PAUSED")
     authority = definition.get("authority")
-    forbidden_authority = [
-        "investment_decision",
-        "market_investment_analysis",
-        "portfolio_access",
-        "risk_access",
-        "broker_access",
-        "simulation_access",
-        "new_risk",
-        "paper_new_risk_confirmation",
-        "canary_permitted",
-        "watchdog_permitted",
-    ]
     if (
         not isinstance(authority, dict)
         or authority.get("operational_qa_independent_only") is not True
-        or any(authority.get(key) is not False for key in forbidden_authority)
+        or any(
+            authority.get(key) is not False
+            for key in ZERO_TRANSACTION_AUTHORITY_FIELDS
+        )
         or authority.get("live_effect") != "none"
     ):
         raise CliError(4, "candidate_definition_authority_invalid", "候選Definition不是零交易權限")
     control_plane = definition.get("formal_control_plane")
+    creation_verified = (
+        control_plane.get("creation_verified")
+        if isinstance(control_plane, dict)
+        else None
+    )
+    configured_status_verified = (
+        control_plane.get("configured_status_verified")
+        if isinstance(control_plane, dict)
+        else None
+    )
     if (
         not isinstance(control_plane, dict)
-        or control_plane.get("creation_verified") is not False
-        or control_plane.get("configured_status_verified") is not False
+        or creation_verified not in {False, True}
+        or configured_status_verified not in {False, True}
+        or (
+            configured_status_verified is True
+            and creation_verified is not True
+        )
         or control_plane.get("runtime_verified") is not False
+        or control_plane.get("exact_config_binding_mode")
+        != "runtime_transition_lineage"
+        or control_plane.get("allowed_dynamic_config_fields")
+        != ["status", "updated_at"]
+        or control_plane.get("normalized_automation_definition_sha256")
+        != normalized_automation_definition_hash(automation)
     ):
-        raise CliError(4, "candidate_definition_control_plane_invalid", "候選Definition不得冒充正式控制面")
+        raise CliError(
+            4,
+            "candidate_definition_control_plane_invalid",
+            "候選Definition正式控制面狀態不一致或冒充Runtime驗證",
+        )
     identity = {
         "automation_id": automation_id,
         "name": automation["name"],
@@ -3547,9 +5149,16 @@ def versioned_candidate_identity(
         "project_id": automation["project_id"],
         "cwd": automation["cwd"],
         "handler": automation["handler"],
+        "sandbox": automation["sandbox"],
         "desired_status": "PAUSED",
         "prompt_sha256": prompt_sha256,
     }
+    if automation.get("host_id") not in (None, ""):
+        identity["host_id"] = automation["host_id"]
+    if automation.get("windows_sandbox") not in (None, ""):
+        identity["windows_sandbox"] = automation["windows_sandbox"]
+    if automation.get("approval_policy") not in (None, ""):
+        identity["approval_policy"] = automation["approval_policy"]
     return identity, prompt_path, prompt_sha256
 
 
@@ -3746,10 +5355,9 @@ def validate_regression_inventory(
     ):
         raise CliError(4, "regression_inventory_invalid", "Regression Inventory 引用欄位無效")
     path = repository_path(path_value, "Regression Inventory")
-    actual_hash = digest(path)
+    inventory, _, actual_hash = load_document_snapshot(path, "Regression Inventory")
     if actual_hash != expected_hash:
         raise CliError(4, "regression_inventory_drift", "Regression Inventory SHA-256 漂移")
-    inventory = load_document(path, "Regression Inventory")
     modules = inventory.get("test_modules") if isinstance(inventory, dict) else None
     transition_history = (
         inventory.get("transition_history") if isinstance(inventory, dict) else None
@@ -3804,7 +5412,24 @@ def validate_regression_inventory(
 
 def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
     scenario_path = repository_path(args.scenario, "Replay Scenario")
-    scenario = load_document(scenario_path, "Replay Scenario")
+    scenario, _, scenario_hash = load_document_snapshot(
+        scenario_path,
+        "Replay Scenario",
+    )
+    expected_scenario_hash = getattr(args, "scenario_expected_sha256", None)
+    if (
+        expected_scenario_hash is not None
+        and (
+            not isinstance(expected_scenario_hash, str)
+            or not SHA256_RE.fullmatch(expected_scenario_hash)
+            or scenario_hash != expected_scenario_hash
+        )
+    ):
+        raise CliError(
+            4,
+            "replay_scenario_source_drift",
+            "Replay Scenario與Preflight Build首次快照不一致",
+        )
     if not isinstance(scenario, dict) or scenario.get("runtime_replay_scenario_schema_version") != 1:
         raise CliError(4, "replay_scenario_invalid", "Replay Scenario版本無效")
     scenario_id = validate_identifier(str(scenario.get("scenario_id")), "Scenario ID")
@@ -3956,13 +5581,13 @@ def command_replay_cycle(args: argparse.Namespace) -> dict[str, Any]:
     trace = {
         "runtime_replay_trace_schema_version": 1,
         "trace_id": (
-            f"ops-replay-{scenario_id}-{digest(scenario_path)[:12]}-"
+            f"ops-replay-{scenario_id}-{scenario_hash[:12]}-"
             f"{execution_suffix}"
         ),
         "scenario_id": scenario_id,
         "scenario": {
             "path": relative_repo_path(scenario_path),
-            "sha256": digest(scenario_path),
+            "sha256": scenario_hash,
         },
         "automation_prompt_bindings": prompt_bindings,
         "virtual_time_only": True,
@@ -4084,6 +5709,15 @@ def command_replay_definition_derive(args: argparse.Namespace) -> dict[str, Any]
             "candidate_prompt_sha256": prompt_sha256,
             "candidate_identity": identity,
             "candidate_definition_sha256": candidate_definition_hash(identity),
+            "exact_config_binding_mode": definition["formal_control_plane"][
+                "exact_config_binding_mode"
+            ],
+            "allowed_dynamic_config_fields": definition["formal_control_plane"][
+                "allowed_dynamic_config_fields"
+            ],
+            "normalized_automation_definition_sha256": definition[
+                "formal_control_plane"
+            ]["normalized_automation_definition_sha256"],
             "configuration_verified": False,
             "runtime_identity_verified": False,
         }
@@ -4295,28 +5929,46 @@ def command_preflight_build(args: argparse.Namespace) -> dict[str, Any]:
     if not scenario_paths:
         raise CliError(2, "preflight_scenarios_missing", "至少需要一個Replay Scenario")
     scenario_ids: set[str] = set()
-    normalized_scenarios: list[tuple[str, Path]] = []
+    normalized_scenarios: list[tuple[str, Path, str]] = []
     for value in scenario_paths:
         source_path = repository_path(value, "Replay Scenario")
-        source = load_document(source_path, "Replay Scenario")
+        source, _, source_hash = load_document_snapshot(
+            source_path,
+            "Replay Scenario",
+        )
         if not isinstance(source, dict):
             raise CliError(4, "replay_scenario_invalid", "Replay Scenario格式無效")
         scenario_id = validate_identifier(str(source.get("scenario_id")), "Scenario ID")
         if scenario_id in scenario_ids:
             raise CliError(4, "preflight_scenario_duplicate", f"Scenario重複：{scenario_id}")
         scenario_ids.add(scenario_id)
-        normalized_scenarios.append((scenario_id, source_path))
+        normalized_scenarios.append((scenario_id, source_path, source_hash))
 
     traces: list[dict[str, str]] = []
-    for scenario_id, source_path in normalized_scenarios:
+    for scenario_id, source_path, source_hash in normalized_scenarios:
         result = command_replay_cycle(
-            argparse.Namespace(scenario=str(source_path), trace_output=None)
+            argparse.Namespace(
+                scenario=str(source_path),
+                trace_output=None,
+                scenario_expected_sha256=source_hash,
+            )
         )
         trace_path = repository_path(result["trace"]["path"], "Replay Trace")
-        trace_document = load_document(trace_path, "Replay Trace")
+        trace_document, _, trace_hash = load_document_snapshot(
+            trace_path,
+            "Replay Trace",
+        )
         if (
             not isinstance(trace_document, dict)
             or trace_document.get("decision") != "passed"
+            or result.get("scenario_id") != scenario_id
+            or trace_document.get("scenario_id") != scenario_id
+            or trace_document.get("scenario")
+            != {
+                "path": relative_repo_path(source_path),
+                "sha256": source_hash,
+            }
+            or result.get("trace", {}).get("sha256") != trace_hash
             or re.search(
                 r'"claim_token"\s*:\s*"(?!redacted|not_persisted)',
                 canonical(trace_document),
@@ -4332,7 +5984,7 @@ def command_preflight_build(args: argparse.Namespace) -> dict[str, Any]:
             {
                 "scenario_id": scenario_id,
                 "trace_path": result["trace"]["path"],
-                "trace_sha256": result["trace"]["sha256"],
+                "trace_sha256": trace_hash,
             }
         )
     manifest = {
@@ -4362,7 +6014,10 @@ def command_preflight_build(args: argparse.Namespace) -> dict[str, Any]:
 
 def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = repository_path(args.manifest, "Ops Preflight Manifest")
-    manifest = load_document(manifest_path, "Ops Preflight Manifest")
+    manifest, _, manifest_hash = load_document_snapshot(
+        manifest_path,
+        "Ops Preflight Manifest",
+    )
     if not isinstance(manifest, dict) or manifest.get("ops_preflight_manifest_schema_version") != 1:
         raise CliError(4, "ops_preflight_manifest_invalid", "Ops Preflight Manifest版本無效")
     release_id = manifest.get("release_id")
@@ -4371,6 +6026,7 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(4, "ops_preflight_manifest_invalid", "Ops Preflight欄位無效")
     seen: set[str] = set()
     used_trace_paths: set[Path] = set()
+    trace_snapshots: dict[Path, tuple[Any, str]] = {}
     checks: list[dict[str, Any]] = []
     for item in scenarios:
         if not isinstance(item, dict):
@@ -4378,13 +6034,20 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         scenario_id = item.get("scenario_id")
         trace_path = repository_path(str(item.get("trace_path")), "Scenario Trace")
         expected = item.get("trace_sha256")
-        trace = load_document(trace_path, "Scenario Trace")
+        if trace_path not in trace_snapshots:
+            trace, _, trace_hash = load_document_snapshot(
+                trace_path,
+                "Scenario Trace",
+            )
+            trace_snapshots[trace_path] = (trace, trace_hash)
+        else:
+            trace, trace_hash = trace_snapshots[trace_path]
         passed = (
             isinstance(scenario_id, str)
             and scenario_id not in seen
             and trace_path not in used_trace_paths
             and isinstance(expected, str)
-            and digest(trace_path) == expected
+            and trace_hash == expected
             and isinstance(trace, dict)
             and trace.get("runtime_replay_trace_schema_version") == 1
             and trace.get("scenario_id") == scenario_id
@@ -4408,11 +6071,11 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
     executed_at = now()
     result = {
         "ops_preflight_result_schema_version": 1,
-        "result_id": f"ops-preflight-{release_id}-{digest(manifest_path)[:12]}",
+        "result_id": f"ops-preflight-{release_id}-{manifest_hash[:12]}",
         "release_id": release_id,
         "manifest": {
             "path": relative_repo_path(manifest_path),
-            "sha256": digest(manifest_path),
+            "sha256": manifest_hash,
         },
         "checks": checks,
         "required_scenarios": sorted(required),
@@ -4430,7 +6093,7 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         / f"{result['result_id']}.json"
     )
     if target.exists():
-        existing = load_document(target, "Ops Preflight Result")
+        existing, _, _ = load_document_snapshot(target, "Ops Preflight Result")
         if (
             not isinstance(existing, dict)
             or existing.get("ops_preflight_result_schema_version") != 1
@@ -4448,7 +6111,7 @@ def command_preflight_run(args: argparse.Namespace) -> dict[str, Any]:
         "decision": result["decision"],
         "manifest": {
             "path": relative_repo_path(manifest_path),
-            "sha256": digest(manifest_path),
+            "sha256": manifest_hash,
         },
         "result": {
             "path": relative_repo_path(path),
@@ -4516,6 +6179,120 @@ def qa_schedule_time(
     return datetime.combine(day, fallback, tzinfo=TAIPEI)
 
 
+def validate_authoritative_runtime_release(
+    args: argparse.Namespace,
+    *,
+    release_id: str,
+    manifest_path: Path,
+    manifest_hash: str,
+    plan: dict[str, Any],
+    plan_path: Path,
+    plan_hash: str,
+    contract_path: Path,
+    contract_hash: str,
+) -> dict[str, Any]:
+    """Read-only proof that Runtime Smoke targets the already-frozen authority DB."""
+    with connect(db_path(args)) as connection:
+        release = get_release(connection, release_id)
+        binding_rows = connection.execute(
+            "SELECT binding_name,path,sha256 FROM release_bindings "
+            "WHERE release_id=? ORDER BY binding_name",
+            (release_id,),
+        ).fetchall()
+        binding_map = {
+            row["binding_name"]: {
+                "path": row["path"],
+                "sha256": row["sha256"],
+            }
+            for row in binding_rows
+        }
+        fingerprint = digest_bytes(
+            canonical([dict(row) for row in binding_rows]).encode("utf-8")
+        )
+        drift = release_drift(connection, release_id)
+        semantic = validate_release_semantic_cross_bindings(connection, release_id)
+        runtime_binding_names = {
+            "automation_contract",
+            "tool.ops",
+            "tool.report",
+        }
+        if not runtime_binding_names.issubset(binding_map):
+            raise CliError(
+                5,
+                "qa_runtime_tool_provenance_invalid",
+                "權威Release缺少Runtime Contract、Ops Handler或Report Inspector Binding",
+            )
+        plan_row = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        frozen_event_row = connection.execute(
+            "SELECT created_at FROM runtime_events "
+            "WHERE release_id=? AND event_type='release.frozen' "
+            "ORDER BY event_sequence DESC LIMIT 1",
+            (release_id,),
+        ).fetchone()
+        contract_reference = {
+            "path": relative_repo_path(contract_path),
+            "sha256": contract_hash,
+        }
+        plan_contract_reference = (
+            plan.get("bindings", {}).get("contract")
+            if isinstance(plan.get("bindings"), dict)
+            else None
+        )
+        if (
+            binding_map.get("automation_contract") != contract_reference
+            or plan_contract_reference != contract_reference
+        ):
+            raise CliError(
+                5,
+                "qa_authoritative_contract_binding_invalid",
+                "Runtime Smoke Contract path／SHA必須與權威Release及Frozen QA Plan完全一致",
+            )
+        verified = (
+            release["state"] == "frozen"
+            and release["manifest_path"] == relative_repo_path(manifest_path)
+            and release["manifest_sha256"] == manifest_hash
+            and release["fingerprint"] == fingerprint
+            and not drift
+            and semantic.get("passed") is True
+            and plan_row is not None
+            and frozen_event_row is not None
+            and plan_row["plan_path"] == relative_repo_path(plan_path)
+            and plan_row["plan_sha256"] == plan_hash
+            and plan_row["qa_plan_id"] == plan.get("qa_plan_id")
+            and plan_row["qa_owner"] == plan.get("qa_owner")
+            and plan_row["release_builder"] == plan.get("release_builder")
+        )
+        if not verified:
+            raise CliError(
+                5,
+                "qa_authoritative_release_not_frozen",
+                "Runtime Smoke只接受權威SQLite中同Manifest、同Frozen Plan且Release verify通過的frozen Release",
+            )
+        return {
+            "database": str(db_path(args)),
+            "release_id": release_id,
+            "state": "frozen",
+            "manifest_sha256": manifest_hash,
+            "qa_plan_sha256": plan_hash,
+            "qa_plan_bound_at": plan_row["bound_at"],
+            "release_frozen_at": frozen_event_row["created_at"],
+            "fingerprint": fingerprint,
+            "semantic_cross_bindings": semantic,
+            "bindings": {
+                name: binding_map[name]
+                for name in (
+                    "automation_contract",
+                    "tool.ops",
+                    "tool.report",
+                )
+            },
+            "drift": [],
+        }
+
+
 def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
     """Run a zero-trade rehearsal while keeping capability tokens in memory only."""
     actor = validate_identifier(args.actor, "QA Actor")
@@ -4523,22 +6300,66 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
     thread_id = validate_identifier(args.thread_id, "Thread ID")
     trading_date = parse_date(args.trading_date).isoformat()
     manifest_path = repository_path(args.manifest, "Release Manifest")
-    manifest, _ = validate_release_manifest(manifest_path)
+    manifest, _, manifest_hash = validate_release_manifest(manifest_path)
     release_id = manifest["release_id"]
     plan, plan_path, plan_hash = validate_qa_plan_artifact(
         args.qa_plan,
         expected_release_id=release_id,
     )
-    identity_receipt, identity_path, identity_hash = (
+    contract_path, contract, schedule_map, contract_hash = load_contract(
+        args.contract
+    )
+    authoritative_release = validate_authoritative_runtime_release(
+        args,
+        release_id=release_id,
+        manifest_path=manifest_path,
+        manifest_hash=manifest_hash,
+        plan=plan,
+        plan_path=plan_path,
+        plan_hash=plan_hash,
+        contract_path=contract_path,
+        contract_hash=contract_hash,
+    )
+    identity_receipt, identity_path, identity_hash, identity_verification = (
         validate_formal_runtime_identity_receipt(
             getattr(args, "runtime_identity_receipt", None),
             actor=actor,
             automation_id=automation_id,
             thread_id=thread_id,
             plan=plan,
+            plan_path=plan_path,
+            plan_hash=plan_hash,
+            authoritative_plan_bound_at=authoritative_release[
+                "qa_plan_bound_at"
+            ],
+            authoritative_release_frozen_at=authoritative_release[
+                "release_frozen_at"
+            ],
         )
     )
-    contract_path, contract, schedule_map = load_contract(args.contract)
+    authoritative_bindings = authoritative_release["bindings"]
+    runtime_tool_provenance = {
+        "handler": {
+            "path": RUNTIME_TOOL_BINDING_PATHS["tool.ops"],
+            "sha256": identity_verification["handler_sha256"],
+        },
+        "inspector": identity_verification["source_evidence"]["producer"],
+    }
+    if (
+        authoritative_bindings["tool.ops"]
+        != runtime_tool_provenance["handler"]
+        or authoritative_bindings["tool.report"]
+        != runtime_tool_provenance["inspector"]
+    ):
+        raise CliError(
+            5,
+            "qa_runtime_tool_provenance_invalid",
+            "Runtime Receipt Handler或原生Inspector Producer未由權威Release Tool Binding佐證",
+        )
+    authoritative_release["runtime_tool_provenance"] = {
+        **runtime_tool_provenance,
+        "verified": True,
+    }
     output_root = qa_evidence_output_root(args.output_root)
     run_id = f"ops-qa-runtime-smoke-{uuid.uuid4().hex}"
     run_root = output_root / run_id
@@ -4748,7 +6569,7 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         and export["exported_count"] > 0
     )
     artifact = {
-        "ops_qa_runtime_smoke_artifact_schema_version": 1,
+        "ops_qa_runtime_smoke_artifact_schema_version": 2,
         "artifact_id": run_id,
         "created_at": now(),
         "release_id": release_id,
@@ -4757,9 +6578,10 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
             "sha256": plan_hash,
             "qa_plan_id": plan["qa_plan_id"],
         },
+        "authoritative_release": authoritative_release,
         "contract": {
             "path": relative_repo_path(contract_path),
-            "sha256": digest(contract_path),
+            "sha256": contract_hash,
             "version": contract.get("version"),
         },
         "actor": actor,
@@ -4769,15 +6591,110 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
             "path": relative_repo_path(identity_path),
             "sha256": identity_hash,
             "formal_runtime_identity_verified": True,
-            "formal_run_id": identity_receipt["formal_run_id"],
-            "project_id": identity_receipt["project_id"],
-            "host_id": identity_receipt["host_id"],
-            "cwd": identity_receipt["cwd"],
-            "handler": identity_receipt["handler"],
+            "automation_id": identity_verification["automation_id"],
+            "official_identifiers": identity_verification["official_identifiers"],
+            "release_id": identity_verification["release_id"],
+            "scenario_id": identity_verification["scenario_id"],
+            "qa_plan": identity_verification["qa_plan"],
+            "source_evidence": identity_verification["source_evidence"],
+            "automation_definition": identity_verification[
+                "automation_definition"
+            ],
+            "prompt": identity_verification["prompt"],
+            "project_id": identity_verification["project_id"],
+            "host_id": identity_verification["host_id"],
+            "host_installation_fingerprint_sha256": identity_verification[
+                "host_installation_fingerprint_sha256"
+            ],
+            "cwd": identity_verification["cwd"],
+            "handler": identity_verification["handler"],
+            "handler_sha256": identity_verification["handler_sha256"],
+            "model": identity_verification["model"],
+            "reasoning_effort": identity_verification["reasoning_effort"],
+            "sandbox": identity_verification["sandbox"],
+            "windows_sandbox": identity_verification["windows_sandbox"],
+            "approval_policy": identity_verification["approval_policy"],
+            "configured_status": identity_verification["configured_status"],
+            "configured_status_phase": identity_verification[
+                "configured_status_phase"
+            ],
+            "exact_config_binding_mode": identity_verification[
+                "exact_config_binding_mode"
+            ],
+            "allowed_dynamic_config_fields": identity_verification[
+                "allowed_dynamic_config_fields"
+            ],
+            "pre_trigger_configured_status": identity_verification[
+                "pre_trigger_configured_status"
+            ],
+            "pre_trigger_config_sha256": identity_verification[
+                "pre_trigger_config_sha256"
+            ],
+            "current_config_sha256": identity_verification[
+                "current_config_sha256"
+            ],
+            "pre_trigger_configuration_observation": identity_verification[
+                "pre_trigger_configuration_observation"
+            ],
+            "configuration_transition_lineage": identity_verification[
+                "configuration_transition_lineage"
+            ],
+            "normalized_automation_definition_sha256": identity_verification[
+                "normalized_automation_definition_sha256"
+            ],
+            "automation_thread_count": identity_verification[
+                "automation_thread_count"
+            ],
+            "qualifying_automation_thread_count": identity_verification[
+                "qualifying_automation_thread_count"
+            ],
+            "activation_history_status": identity_verification[
+                "activation_history_status"
+            ],
+            "activation_count": identity_verification["activation_count"],
+            "active_window_seconds": identity_verification[
+                "active_window_seconds"
+            ],
+            "post_runtime_paused_observation_required": identity_verification[
+                "post_runtime_paused_observation_required"
+            ],
+            "post_runtime_paused_observation_verified": identity_verification[
+                "post_runtime_paused_observation_verified"
+            ],
+            "prompt_sha256": identity_verification["prompt_sha256"],
+            "provider_actual_status": identity_verification[
+                "provider_actual_status"
+            ],
+            "provider_actual_model": identity_verification[
+                "provider_actual_model"
+            ],
+            "provider_actual_reasoning_effort": identity_verification[
+                "provider_actual_reasoning_effort"
+            ],
+            "thread_created_at": identity_verification["thread_created_at"],
+            "thread_updated_at": identity_verification["thread_updated_at"],
+            "captured_at": identity_verification["captured_at"],
+            "authoritative_plan_bound_at": identity_verification[
+                "authoritative_plan_bound_at"
+            ],
+            "authoritative_release_frozen_at": identity_verification[
+                "authoritative_release_frozen_at"
+            ],
+            "zero_transaction_authority": identity_verification[
+                "zero_transaction_authority"
+            ],
+            "single_use_enforced": identity_verification["single_use_enforced"],
+            "replay_scope": identity_verification["replay_scope"],
+            "checks": identity_verification["checks"],
         },
         "runtime_mode": "rehearsal",
         "trading_date": trading_date,
         "decision": "passed" if passed else "failed",
+        "decision_scope": "runtime_smoke_scenario_only",
+        "final_operational_qa_gate": (
+            "pending_post_runtime_paused_observation"
+        ),
+        "final_operational_qa_gate_passed": False,
         "schedule_count": len(schedule_results),
         "schedules": schedule_results,
         "coverage": coverage,
@@ -4824,6 +6741,9 @@ def command_qa_runtime_smoke(args: argparse.Namespace) -> dict[str, Any]:
         "claim_token_persisted": False,
         "evidence_utf8_verified": sealed_evidence_encoding["utf8_verified"],
         "formal_runtime_identity_verified": True,
+        "decision_scope": artifact["decision_scope"],
+        "final_operational_qa_gate": artifact["final_operational_qa_gate"],
+        "final_operational_qa_gate_passed": False,
         "canary_eligible": False,
         "new_risk": False,
         "live_effect": "none",
@@ -5027,9 +6947,15 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
                         blocker / "fault-probe-summary.json",
                         {"fault": "artifact_sink_unavailable"},
                     )
-                except OSError as exc:
+                except CliError as exc:
+                    if exc.error_code != "immutable_artifact_publish_failed":
+                        raise
                     fault_observed = True
-                    error_class = type(exc).__name__
+                    error_class = (
+                        type(exc.__cause__).__name__
+                        if isinstance(exc.__cause__, OSError)
+                        else type(exc).__name__
+                    )
                 else:
                     fault_observed = False
                     error_class = None

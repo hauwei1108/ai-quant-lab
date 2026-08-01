@@ -1,0 +1,88 @@
+impact_scan_schema_version: 1
+decision_id: rc18-clean-release-after-rc17-failed-closed-20260802
+scanned_at: "2026-08-02T04:14:09.7262451+08:00"
+owner: Governance Release Manager Agent
+trigger: 更新決定
+decision_summary: >-
+  RC17 draft 因既有 Tool／Trace Binding 不可安全 amendment 固定 failed_closed；不修改 RC17，
+  以鎖定且經兩個獨立 reviewer 通過的 Tool bytes 建立全新 schema 2 RC18 離線候選。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+    sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - workspace/automation/contracts/tmf-experimental-paper-2.10.0.yaml
+    - workspace/release-preflight/scenarios-rc18/day_cash.yaml
+    - workspace/release-preflight/scenarios-rc18/night_cash.yaml
+    - workspace/release-preflight/scenarios-rc18/cross_midnight_session_mapping.yaml
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked_no_strategy_change
+  cli_tools_and_registry: update_in_progress
+  templates_artifacts_and_reports: update_in_progress
+  automations_hashes_and_schedules: pending_exact_human_approval
+  tests_audit_notifications_and_live_gates: update_in_progress
+updates_required:
+  - id: rc18_locked_tool_chain
+    action: 固定兩個獨立 reviewer 已通過的 Ops／Report source、CLI、tests 與 Registry
+    status: in_progress
+  - id: rc18_static_automation_chain
+    action: 建立 Contract 2.10.0、Prompt、Definition、Candidate Bundle 與 Registry 靜態身分
+    status: in_progress
+  - id: rc18_regression_and_scenarios
+    action: 建立 178-test Regression Inventory、32 Scenario 與 fresh native Trace
+    status: pending
+  - id: rc18_offline_preflight
+    action: 以鎖定 Tool 重建 Builder 與 Report Offline Preflight，全部必須 passed
+    status: pending
+  - id: rc18_release_manifest
+    action: 由主 Release Manager 建立 schema 2 Release Manifest 並以 ops release create 產生 draft
+    status: pending
+  - id: rc18_formal_automation
+    action: 精確批准後才可由正式控制面建立 PAUSED Automation；本次 Builder 不得建立或修改
+    status: pending_human_approval
+  - id: rc18_freeze_and_runtime_qa
+    action: 後續由身分分離的獨立 QA 建立事前 Plan、Freeze 與一次 bounded Runtime QA
+    status: pending
+  - id: rc18_fixed_point_audit_git_issue_sync
+    action: 完成固定點重掃、Secret Scan、release-scoped Audit、明確 Git 同步與 Issue 驗收
+    status: pending
+no_update_rationale: >-
+  Operating Scope、活動 Context、Model Policy、AI Cost Policy、投資策略、資金、Risk、Broker、
+  Canary、Watchdog、Paper 新風險與 Live 權限均不變。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: formal_automation_run_now_and_structured_view_receipt
+    status: known_control_plane_limitation_with_app_server_runtime_evidence_route
+verification:
+  source_lock:
+    independent_reviews: 2_passed
+    ops_tests: 70_passed
+    report_tests: 102_passed
+    operational_cycle_e2e: 6_passed
+    total_tests: 178_passed
+  audit: pending_independent_safe_index_only_release_scoped_audit
+  hashes_recalculated:
+    - active_context_and_policy_selectors_verified
+    - rc18_contract_prompt_definition_candidate_bundle_and_regression_inventory
+rescan:
+  completed_at: pending
+  newly_discovered_items: []
+  unresolved_items: 8
+impact_scan_status: in_progress

@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-agent-crash-event-rebuild-70e6b5dce177-20260802T041631873405+0800-f39f057c",
+  "scenario_id": "agent-crash-event-rebuild",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc18/agent-crash-event-rebuild.yaml",
+    "sha256": "70e6b5dce1771bb90d882cfa1ae5a750448e296df235dc795f72e7790f71a8ed"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "source_automation_id": "ai-quant-lab",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "c696d5f07239e1b9c493c3163295a7959c68a16328d6ba54de0ed63f6e96f8ad",
+      "candidate_definition_sha256": "94e0cb73a702c00b64ce63be38e3c5d741ada561227845152d6c7a8742dd9875",
+      "candidate_prompt_sha256": "b25a1de1e639658aea7e3955d427a080cb859f02fd09e9f35d3833d1f0acf9b7",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "event_rebuild",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.097s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-02T04:16:31.873405+08:00"
+}

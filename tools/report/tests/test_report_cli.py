@@ -1,8 +1,11 @@
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +14,160 @@ MODULE_PATH = Path(__file__).resolve().parents[1] / "bin" / "report.py"
 SPEC = importlib.util.spec_from_file_location("report_cli_under_test", MODULE_PATH)
 REPORT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REPORT)
+OPS_MODULE_PATH = MODULE_PATH.parents[2] / "ops" / "bin" / "ops.py"
+OPS_SPEC = importlib.util.spec_from_file_location("ops_cli_runtime_integration", OPS_MODULE_PATH)
+OPS = importlib.util.module_from_spec(OPS_SPEC)
+OPS_SPEC.loader.exec_module(OPS)
+
+
+def write_test_pretrigger_observation(
+    *, root, path, automation_id, definition_path, prefix
+):
+    configuration_sha256 = REPORT.hashlib.sha256(
+        f"{prefix}-pre-trigger-config".encode()
+    ).hexdigest()
+    definition_sha256 = REPORT.hashlib.sha256(
+        f"{prefix}-toml-definition".encode()
+    ).hexdigest()
+    transition_sha256 = REPORT.hashlib.sha256(
+        f"{prefix}-transition-lineage".encode()
+    ).hexdigest()
+    document = {
+        "automation_control_plane_observation_schema_version": 1,
+        "automation_id": automation_id,
+        "observed_at": "2026-07-27T23:55:00+08:00",
+        "automation_definition": {
+            "path": definition_path.relative_to(root).as_posix(),
+            "sha256": REPORT.digest(definition_path),
+        },
+        "configuration_verified": True,
+        "runtime_verified": False,
+        "configuration": {
+            "status": "PAUSED",
+            "sha256": configuration_sha256,
+            "definition_sha256": definition_sha256,
+            "transition_lineage_sha256": transition_sha256,
+            "transition_lineage_dynamic_fields": ["status", "updated_at"],
+        },
+        "checks": [{
+            "rule": "definition_sha256_matches_registry",
+            "passed": True,
+            "actual": definition_sha256,
+            "limit": definition_sha256,
+        }],
+        "new_risk_permitted": False,
+        "capital_effect": "none",
+    }
+    path.write_text(json.dumps(document, ensure_ascii=False) + "\n", encoding="utf-8")
+    return document
+
+
+def write_test_runtime_post_pause_evidence(
+    *, root, evidence_root, plan_artifact, release_id, automation_id, prefix,
+    runtime_at, paused_at
+):
+    plan = json.loads(plan_artifact.read_text(encoding="utf-8"))
+    pre_ref = plan["bindings"]["automation_config_observation"]
+    pre = json.loads((root / pre_ref["path"]).read_text(encoding="utf-8"))
+    pre_config = pre["configuration"]
+    current_sha = REPORT.hashlib.sha256(f"{prefix}-active".encode()).hexdigest()
+    versioned_sha = REPORT.hashlib.sha256(
+        f"{prefix}-versioned-definition".encode()
+    ).hexdigest()
+    plan_ref = {
+        "path": plan_artifact.relative_to(root).as_posix(),
+        "sha256": REPORT.digest(plan_artifact),
+        "qa_plan_id": plan["qa_plan_id"],
+    }
+    lineage = {
+        "binding_mode": "runtime_transition_lineage",
+        "pre_trigger_status": "PAUSED",
+        "pre_trigger_exact_sha256": pre_config["sha256"],
+        "current_status": "ACTIVE",
+        "current_exact_sha256": current_sha,
+        "normalized_definition_sha256": pre_config["definition_sha256"],
+        "transition_lineage_sha256": pre_config["transition_lineage_sha256"],
+        "allowed_dynamic_fields": ["status", "updated_at"],
+        "post_runtime_required_status": "PAUSED",
+        "post_runtime_paused_observation_required": True,
+    }
+    zero = {
+        "investment_decision": False,
+        "market_investment_analysis": False,
+        "portfolio_access": False,
+        "risk_access": False,
+        "broker_access": False,
+        "simulation_access": False,
+        "new_risk": False,
+        "paper_new_risk_confirmation": False,
+        "canary_permitted": False,
+        "watchdog_permitted": False,
+        "live_effect": "none",
+    }
+    runtime = {
+        "ops_qa_runtime_smoke_artifact_schema_version": 2,
+        "artifact_id": f"{prefix}-runtime",
+        "created_at": runtime_at,
+        "release_id": release_id,
+        "qa_plan": plan_ref,
+        "automation_id": automation_id,
+        "decision": "passed",
+        "runtime_identity": {
+            "formal_runtime_identity_verified": True,
+            "release_id": release_id,
+            "scenario_id": REPORT.AUTOMATION_RUNTIME_SCENARIO_ID,
+            "qa_plan": plan_ref,
+            "automation_id": automation_id,
+            "automation_definition": plan["bindings"]["automation_definition"],
+            "configured_status": "ACTIVE",
+            "configured_status_phase": "bounded_trigger",
+            "pre_trigger_config_sha256": pre_config["sha256"],
+            "current_config_sha256": current_sha,
+            "normalized_automation_definition_sha256": versioned_sha,
+            "pre_trigger_configuration_observation": {
+                "path": pre_ref["path"],
+                "sha256": pre_ref["sha256"],
+                "configuration_sha256": pre_config["sha256"],
+                "configuration_definition_sha256": pre_config["definition_sha256"],
+                "transition_lineage_sha256": pre_config["transition_lineage_sha256"],
+            },
+            "configuration_transition_lineage": lineage,
+            "post_runtime_paused_observation_required": True,
+            "post_runtime_paused_observation_verified": False,
+            "zero_transaction_authority": zero,
+        },
+        "investment_decision": False,
+        "risk_access": False,
+        "broker_access": False,
+        "new_risk": False,
+        "live_effect": "none",
+    }
+    runtime_path = evidence_root / f"{prefix}-runtime.json"
+    runtime_path.write_text(json.dumps(runtime, ensure_ascii=False) + "\n", encoding="utf-8")
+    paused = {
+        "automation_control_plane_observation_schema_version": 1,
+        "observation_id": f"{prefix}-post-paused",
+        "observed_at": paused_at,
+        "automation_id": automation_id,
+        "automation_definition": plan["bindings"]["automation_definition"],
+        "configuration": {
+            "status": "PAUSED",
+            "sha256": REPORT.hashlib.sha256(f"{prefix}-paused".encode()).hexdigest(),
+            "definition_sha256": lineage["normalized_definition_sha256"],
+            "transition_lineage_sha256": lineage["transition_lineage_sha256"],
+            "transition_lineage_dynamic_fields": ["status", "updated_at"],
+        },
+        "configuration_verified": True,
+        "runtime_verified": False,
+        "new_risk_permitted": False,
+        "capital_effect": "none",
+    }
+    paused_path = evidence_root / f"{prefix}-post-paused.json"
+    paused_path.write_text(json.dumps(paused, ensure_ascii=False) + "\n", encoding="utf-8")
+    return [
+        {"type": "ops_qa_runtime_smoke", "path": runtime_path.relative_to(root).as_posix(), "sha256": REPORT.digest(runtime_path)},
+        {"type": "automation_config_inspection", "path": paused_path.relative_to(root).as_posix(), "sha256": REPORT.digest(paused_path)},
+    ]
 
 
 class ReportTests(unittest.TestCase):
@@ -20,8 +177,52 @@ class ReportTests(unittest.TestCase):
         commands = payload["data"]["implemented_commands"]
         self.assertIn("operational-qa-plan", commands)
         self.assertIn("operational-qa", commands)
+        self.assertIn("automation-runtime-inspect", commands)
         self.assertIn("heartbeat-automation-inspect", commands)
         self.assertIn("heartbeat-automation-verify", commands)
+
+    def test_immutable_write_is_atomic_idempotent_and_conflict_safe(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            same_target = root / "same.json"
+            same_barrier = REPORT.threading.Barrier(8)
+
+            def write_same(_):
+                same_barrier.wait()
+                REPORT.immutable_write(same_target, '{"value":"same"}\n')
+
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                list(executor.map(write_same, range(8)))
+            self.assertEqual(same_target.read_bytes(), b'{"value":"same"}\n')
+
+            conflict_target = root / "conflict.json"
+            conflict_barrier = REPORT.threading.Barrier(2)
+
+            def write_conflict(content):
+                conflict_barrier.wait()
+                try:
+                    REPORT.immutable_write(conflict_target, content)
+                    return None
+                except REPORT.CliError as exc:
+                    return exc.error_code
+
+            contents = ['{"winner":1}\n', '{"winner":2}\n']
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                outcomes = list(executor.map(write_conflict, contents))
+            self.assertEqual(outcomes.count(None), 1)
+            self.assertEqual(outcomes.count("report_conflict"), 1)
+            self.assertIn(conflict_target.read_text(encoding="utf-8"), contents)
+            self.assertEqual(list(root.glob(".*.tmp")), [])
+
+    def test_immutable_write_does_not_publish_partial_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "evidence.json"
+            with patch.object(REPORT.os, "fsync", side_effect=OSError("disk fault")):
+                with self.assertRaises(OSError):
+                    REPORT.immutable_write(target, '{"complete":true}\n')
+            self.assertFalse(target.exists())
+            self.assertEqual(list(root.glob(".*.tmp")), [])
 
     def test_validation_report_uses_verified_artifacts(self):
         original_root = REPORT.ROOT
@@ -91,6 +292,152 @@ class ReportTests(unittest.TestCase):
         REPORT.ROOT = original_root
         REPORT.VALIDATION_ROOT = original_validation_root
         REPORT.REPORT_ROOT = original_report_root
+
+    def test_validation_command_uses_one_snapshot_for_result_and_backtest_evidence(self):
+        original_root = REPORT.ROOT
+        original_validation_root = REPORT.VALIDATION_ROOT
+        original_report_root = REPORT.REPORT_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            REPORT.ROOT = root
+            REPORT.VALIDATION_ROOT = root / "validation"
+            REPORT.REPORT_ROOT = root / "reports"
+            run_root = root / "runs"
+            run_root.mkdir()
+            original_result = {
+                "engine_version": "1.2.0",
+                "result": {
+                    "sample": {"start": "2020-01-01", "end": "2020-12-31"},
+                    "metrics": {
+                        "total_return_price_normalized": 0.1,
+                        "sharpe_zero_rate": 0.8,
+                        "max_drawdown": -0.1,
+                        "signal_changes": 4,
+                        "market_exposure_ratio": 0.3,
+                        "cash_ratio": 0.7,
+                        "forbidden_regime_exposure_ratio": 0,
+                        "uncertain_regime_exposure_ratio": 0,
+                    },
+                    "regime_evidence": {
+                        "regime_spec_id": "tx-snapshot",
+                        "regime_spec_version": "1.0.0",
+                    },
+                },
+            }
+            replacement_result = json.loads(json.dumps(original_result))
+            replacement_result["result"]["metrics"][
+                "total_return_price_normalized"
+            ] = 0.99
+            baseline = run_root / "baseline.json"
+            walk_forward = run_root / "walk-forward.json"
+            baseline.write_text(json.dumps(original_result), encoding="utf-8")
+            walk_forward.write_text(json.dumps(original_result), encoding="utf-8")
+            validation = {
+                "validation_id": "val-snapshot",
+                "created_at": "2026-08-02T00:00:00+08:00",
+                "strategy_id": "tx-snapshot",
+                "strategy_version": "0.1.0",
+                "decision": "rejected",
+                "checks": [{"rule": "positive_return", "passed": False}],
+                "evidence": [
+                    {
+                        "type": "baseline_run",
+                        "path": str(baseline),
+                        "sha256": REPORT.digest(baseline),
+                    },
+                    {
+                        "type": "walk_forward",
+                        "path": str(walk_forward),
+                        "sha256": REPORT.digest(walk_forward),
+                    },
+                ],
+            }
+            validation_path = REPORT.VALIDATION_ROOT / "val-snapshot.json"
+            validation_path.parent.mkdir()
+            validation_path.write_text(json.dumps(validation), encoding="utf-8")
+            replacement_validation = {
+                **validation,
+                "decision": "race_replacement_must_not_be_used",
+            }
+            original_snapshots = {
+                validation_path.resolve(): validation_path.read_bytes(),
+                baseline.resolve(): baseline.read_bytes(),
+                walk_forward.resolve(): walk_forward.read_bytes(),
+            }
+            replacements = {
+                validation_path.resolve(): json.dumps(
+                    replacement_validation
+                ).encode("utf-8"),
+                baseline.resolve(): json.dumps(replacement_result).encode("utf-8"),
+                walk_forward.resolve(): json.dumps(replacement_result).encode(
+                    "utf-8"
+                ),
+            }
+            byte_reads = {path: 0 for path in original_snapshots}
+            text_reads = {path: 0 for path in original_snapshots}
+            original_read_bytes = Path.read_bytes
+            original_read_text = Path.read_text
+
+            def replace_after_bytes_snapshot(path):
+                encoded = original_read_bytes(path)
+                resolved = path.resolve()
+                if resolved in byte_reads:
+                    byte_reads[resolved] += 1
+                    if byte_reads[resolved] == 1:
+                        path.write_bytes(replacements[resolved])
+                return encoded
+
+            def replace_after_legacy_text_parse(path, *args, **kwargs):
+                text = original_read_text(path, *args, **kwargs)
+                resolved = path.resolve()
+                if resolved in text_reads:
+                    text_reads[resolved] += 1
+                    if byte_reads[resolved] == 0:
+                        path.write_bytes(replacements[resolved])
+                return text
+
+            try:
+                with patch.object(
+                    Path,
+                    "read_bytes",
+                    new=replace_after_bytes_snapshot,
+                ), patch.object(
+                    Path,
+                    "read_text",
+                    new=replace_after_legacy_text_parse,
+                ):
+                    payload, code = REPORT.command_validation(
+                        Namespace(validation="val-snapshot", cycle="2026-08-02")
+                    )
+            finally:
+                REPORT.ROOT = original_root
+                REPORT.VALIDATION_ROOT = original_validation_root
+                REPORT.REPORT_ROOT = original_report_root
+
+            self.assertEqual(code, 0)
+            self.assertEqual(payload["data"]["decision"], "rejected")
+            evidence_by_type = {
+                item["type"]: item for item in payload["evidence"]
+            }
+            self.assertEqual(
+                evidence_by_type["validation_result"]["sha256"],
+                REPORT.digest_bytes(original_snapshots[validation_path.resolve()]),
+            )
+            self.assertEqual(
+                evidence_by_type["baseline_run"]["sha256"],
+                REPORT.digest_bytes(original_snapshots[baseline.resolve()]),
+            )
+            self.assertEqual(
+                evidence_by_type["walk_forward"]["sha256"],
+                REPORT.digest_bytes(original_snapshots[walk_forward.resolve()]),
+            )
+            self.assertEqual(set(byte_reads.values()), {1})
+            self.assertEqual(set(text_reads.values()), {0})
+            report_text = Path(payload["data"]["artifact"]).read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("10.00%", report_text)
+            self.assertNotIn("99.00%", report_text)
 
     def test_percent_formats_none_and_ratio(self):
         self.assertEqual(REPORT.percent(None), "N/A")
@@ -1820,9 +2167,13 @@ class OperationalReportTests(unittest.TestCase):
         builder_hash = REPORT.digest(builder_path)
 
         release = {
-            "operational_release_manifest_schema_version": 1,
+            "operational_release_manifest_schema_version": 2,
             "release_id": release_id,
             "version": "1.0.0-test",
+            "semantic_cross_binding_validation": {
+                "schema_version": 1,
+                "required": True,
+            },
             "bindings": [
                 {
                     "name": "preflight.ops_manifest",
@@ -1954,6 +2305,67 @@ class OperationalReportTests(unittest.TestCase):
             ),
             1,
         )
+
+        invalid_semantic_gates = {
+            "missing": None,
+            "disabled": {"schema_version": 1, "required": False},
+            "downgraded": {"schema_version": 2, "required": True},
+            "boolean-schema": {"schema_version": True, "required": True},
+            "float-schema": {"schema_version": 1.0, "required": True},
+        }
+        for label, invalid_gate in invalid_semantic_gates.items():
+            with self.subTest(schema_2_semantic_gate=label):
+                invalid_schema_2_release = json.loads(json.dumps(release))
+                if invalid_gate is None:
+                    invalid_schema_2_release.pop(
+                        "semantic_cross_binding_validation"
+                    )
+                else:
+                    invalid_schema_2_release[
+                        "semantic_cross_binding_validation"
+                    ] = invalid_gate
+                write_yaml(release_path, invalid_schema_2_release)
+                invalid_boundary = json.loads(
+                    json.dumps(scope["qualified_native_trace_boundary"])
+                )
+                invalid_boundary["release_manifest"][
+                    "sha256"
+                ] = REPORT.digest(release_path)
+                with self.assertRaises(REPORT.CliError) as invalid_gate_error:
+                    REPORT.release_scoped_audit_native_trace_boundary(
+                        invalid_boundary,
+                        release_id,
+                    )
+                self.assertEqual(
+                    invalid_gate_error.exception.error_code,
+                    "release_scoped_audit_native_trace_boundary_invalid",
+                )
+        for label, invalid_schema in {
+            "boolean": True,
+            "float": 2.0,
+        }.items():
+            with self.subTest(release_schema_type=label):
+                invalid_schema_release = json.loads(json.dumps(release))
+                invalid_schema_release[
+                    "operational_release_manifest_schema_version"
+                ] = invalid_schema
+                write_yaml(release_path, invalid_schema_release)
+                invalid_boundary = json.loads(
+                    json.dumps(scope["qualified_native_trace_boundary"])
+                )
+                invalid_boundary["release_manifest"][
+                    "sha256"
+                ] = REPORT.digest(release_path)
+                with self.assertRaises(REPORT.CliError) as invalid_schema_error:
+                    REPORT.release_scoped_audit_native_trace_boundary(
+                        invalid_boundary,
+                        release_id,
+                    )
+                self.assertEqual(
+                    invalid_schema_error.exception.error_code,
+                    "release_scoped_audit_native_trace_boundary_invalid",
+                )
+        write_yaml(release_path, release)
 
         invalid_inventory = json.loads(json.dumps(inventory))
         invalid_inventory["inspection_contract"]["sha256"] = "0" * 64
@@ -4114,6 +4526,7 @@ class AutomationValidationReportTests(unittest.TestCase):
     def create_canary_entry_qa_decision(self):
         qa_root = self.root / "qa-fixture"
         qa_root.mkdir(parents=True, exist_ok=True)
+        automation_id = "automation-test-qa-runtime"
         binding_paths = {
             "contract": self.contract,
             "automation_definition": qa_root / "automation-definition.yaml",
@@ -4123,7 +4536,24 @@ class AutomationValidationReportTests(unittest.TestCase):
         }
         for name, path in binding_paths.items():
             if name != "contract":
-                path.write_text(f"id: {name}\n", encoding="utf-8")
+                value = (
+                    {"automation": {"id": automation_id}}
+                    if name == "automation_definition"
+                    else {"id": name}
+                )
+                path.write_text(
+                    REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
+        pre_trigger_observation = qa_root / "pre-trigger-observation.json"
+        write_test_pretrigger_observation(
+            root=self.root,
+            path=pre_trigger_observation,
+            automation_id=automation_id,
+            definition_path=binding_paths["automation_definition"],
+            prefix="automation-test",
+        )
+        binding_paths["automation_config_observation"] = pre_trigger_observation
         scope = qa_root / "scope.yaml"
         scope.write_text("scope_id: qa-test\n", encoding="utf-8")
         manifest = qa_root / "release.yaml"
@@ -4140,6 +4570,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "sha256": REPORT.digest(path),
                         }
                         for name, path in binding_paths.items()
+                        if name != "automation_config_observation"
                     ],
                 },
                 allow_unicode=True,
@@ -4193,7 +4624,11 @@ class AutomationValidationReportTests(unittest.TestCase):
                     "layers": {layer: "planned" for layer in layers},
                     "scenarios": [
                         {
-                            "scenario_id": f"scenario-{layer}",
+                            "scenario_id": (
+                                REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                                if layer == "formal_automation_runtime_smoke"
+                                else f"scenario-{layer}"
+                            ),
                             "layer": layer,
                             "required": True,
                             "execution_environment": "formal-automation",
@@ -4203,8 +4638,11 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "expected_result": "passed",
                             "prohibited_effects": [
                                 "investment_decision",
+                                "market",
+                                "portfolio",
                                 "risk",
                                 "broker",
+                                "simulation",
                                 "live",
                             ],
                             "status": "planned",
@@ -4237,26 +4675,44 @@ class AutomationValidationReportTests(unittest.TestCase):
         scenario_results = []
         for index, layer in enumerate(layers[:-1]):
             evidence_path = evidence_root / f"{index:02d}.json"
-            evidence_path.write_text(
-                json.dumps(
+            evidence_references = []
+            if layer == "formal_automation_runtime_smoke":
+                evidence_references = write_test_runtime_post_pause_evidence(
+                    root=self.root,
+                    evidence_root=evidence_root,
+                    plan_artifact=plan_artifact,
+                    release_id="automation-test-release",
+                    automation_id=automation_id,
+                    prefix="automation-test",
+                    runtime_at="2026-07-28T01:00:00+08:00",
+                    paused_at="2026-07-28T01:05:00+08:00",
+                )
+            else:
+                evidence_path.write_text(
+                    json.dumps(
+                        {
+                            "created_at": "2026-07-28T01:00:00+08:00",
+                            "status": "passed",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                evidence_references = [
                     {
-                        "created_at": "2026-07-28T01:00:00+08:00",
-                        "status": "passed",
+                        "type": "operational_qa_test_evidence",
+                        "path": evidence_path.relative_to(self.root).as_posix(),
+                        "sha256": REPORT.digest(evidence_path),
                     }
-                ),
-                encoding="utf-8",
-            )
+                ]
             scenario_results.append(
                 {
-                    "scenario_id": f"scenario-{layer}",
+                    "scenario_id": (
+                        REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                        if layer == "formal_automation_runtime_smoke"
+                        else f"scenario-{layer}"
+                    ),
                     "status": "passed",
-                    "evidence": [
-                        {
-                            "type": "operational_qa_test_evidence",
-                            "path": evidence_path.relative_to(self.root).as_posix(),
-                            "sha256": REPORT.digest(evidence_path),
-                        }
-                    ],
+                    "evidence": evidence_references,
                 }
             )
         result_source = qa_root / "qa-result.yaml"
@@ -4282,6 +4738,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                         "no_cycle_watchdog_verified": True,
                         "independent_alert_delivery_verified": True,
                         "day_night_cross_midnight_e2e_verified": True,
+                        "post_runtime_paused_observation_verified": True,
                         "regression_passed": True,
                         "audit_passed": True,
                         "real_market_canary_verified": False,
@@ -4321,6 +4778,321 @@ class AutomationValidationReportTests(unittest.TestCase):
 
     def set_now(self, value):
         REPORT.now = lambda: value
+
+    def test_operational_qa_reference_uses_one_immutable_snapshot(self):
+        target = self.root / "qa-fixture" / "snapshot-reference.yaml"
+        target.write_text("value: original\n", encoding="utf-8")
+        original_bytes = target.read_bytes()
+        reference = {
+            "path": target.relative_to(self.root).as_posix(),
+            "sha256": REPORT.digest_bytes(original_bytes),
+        }
+        original_read_bytes = Path.read_bytes
+        target_reads = 0
+
+        def mutate_after_read(path):
+            nonlocal target_reads
+            encoded = original_read_bytes(path)
+            if path.resolve() == target.resolve():
+                target_reads += 1
+                if target_reads == 1:
+                    target.write_text("value: changed\n", encoding="utf-8")
+            return encoded
+
+        with patch.object(Path, "read_bytes", new=mutate_after_read):
+            _, document, checksum = REPORT.operational_qa_reference(
+                reference,
+                "QA Snapshot Reference",
+            )
+        self.assertEqual(target_reads, 1)
+        self.assertEqual(document, {"value": "original"})
+        self.assertEqual(checksum, REPORT.digest_bytes(original_bytes))
+        self.assertNotEqual(checksum, REPORT.digest(target))
+
+    def test_operational_qa_plan_decision_and_result_use_single_snapshots(self):
+        targets_and_validators = [
+            (
+                self.qa_plan_artifact,
+                lambda: REPORT.validate_operational_qa_plan_artifact(
+                    self.qa_plan_artifact
+                ),
+            ),
+            (
+                self.qa_decision,
+                lambda: REPORT.validate_operational_qa_decision_artifact(
+                    self.qa_decision
+                ),
+            ),
+            (
+                self.qa_result_source,
+                lambda: REPORT.validate_operational_qa_decision_artifact(
+                    self.qa_decision
+                ),
+            ),
+        ]
+        original_read_bytes = Path.read_bytes
+        for target, validator in targets_and_validators:
+            with self.subTest(target=target.name):
+                original_bytes = original_read_bytes(target)
+                target_reads = 0
+
+                def mutate_after_read(path):
+                    nonlocal target_reads
+                    encoded = original_read_bytes(path)
+                    if path.resolve() == target.resolve():
+                        target_reads += 1
+                        if target_reads == 1:
+                            target.write_bytes(encoded + b"\nchanged-after-snapshot")
+                    return encoded
+
+                try:
+                    with patch.object(Path, "read_bytes", new=mutate_after_read):
+                        validator()
+                    self.assertEqual(target_reads, 1)
+                finally:
+                    target.write_bytes(original_bytes)
+
+    def test_operational_qa_requires_full_zero_transaction_prohibited_effects(self):
+        plan = REPORT.load_yaml(self.qa_plan_source, "QA Plan")
+        plan["scenarios"][0]["prohibited_effects"].remove("simulation")
+        with self.assertRaises(REPORT.CliError) as incomplete:
+            REPORT.validate_operational_qa_plan_source(plan)
+        self.assertEqual(
+            incomplete.exception.error_code,
+            "operational_qa_scenario_invalid",
+        )
+
+    def test_operational_qa_rejects_self_claimed_post_runtime_paused_gate(self):
+        result = REPORT.load_yaml(self.qa_result_source, "QA Result")
+        formal = next(
+            item
+            for item in result["scenario_results"]
+            if item["scenario_id"] == REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+        )
+        paused_reference = next(
+            item
+            for item in formal["evidence"]
+            if item["type"] == "automation_config_inspection"
+        )
+        paused_path = self.root / paused_reference["path"]
+        paused = json.loads(paused_path.read_text(encoding="utf-8"))
+        paused["configuration"]["status"] = "ACTIVE"
+        paused_path.write_text(
+            json.dumps(paused, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        paused_reference["sha256"] = REPORT.digest(paused_path)
+        result["qa_result_id"] = "self-claimed-post-runtime-pause"
+        result["decision"] = {
+            "result": "unknown",
+            "blocking_defects": ["post_runtime_paused_observation_invalid"],
+            "can_enter_canary": False,
+            "can_be_operational_ready": False,
+        }
+        invalid_result = self.root / "qa-fixture" / "invalid-post-pause.yaml"
+        invalid_result.write_text(
+            REPORT.yaml.safe_dump(result, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+
+        with self.assertRaises(REPORT.CliError) as mismatch:
+            REPORT.command_operational_qa(Namespace(result=str(invalid_result)))
+        self.assertEqual(
+            mismatch.exception.error_code,
+            "operational_qa_post_runtime_pause_mismatch",
+        )
+
+    def test_operational_qa_rejects_post_pause_reusing_active_exact_hash(self):
+        result = REPORT.load_yaml(self.qa_result_source, "QA Result")
+        formal = next(
+            item
+            for item in result["scenario_results"]
+            if item["scenario_id"] == REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+        )
+        runtime_reference = next(
+            item for item in formal["evidence"]
+            if item["type"] == "ops_qa_runtime_smoke"
+        )
+        paused_reference = next(
+            item for item in formal["evidence"]
+            if item["type"] == "automation_config_inspection"
+        )
+        runtime = json.loads(
+            (self.root / runtime_reference["path"]).read_text(encoding="utf-8")
+        )
+        paused_path = self.root / paused_reference["path"]
+        paused = json.loads(paused_path.read_text(encoding="utf-8"))
+        paused["configuration"]["sha256"] = runtime["runtime_identity"][
+            "configuration_transition_lineage"
+        ]["current_exact_sha256"]
+        paused_path.write_text(json.dumps(paused) + "\n", encoding="utf-8")
+        paused_reference["sha256"] = REPORT.digest(paused_path)
+        result["qa_result_id"] = "post-pause-reused-active-exact-hash"
+        result["decision"] = {
+            "result": "unknown",
+            "blocking_defects": ["post_pause_exact_hash_reused"],
+            "can_enter_canary": False,
+            "can_be_operational_ready": False,
+        }
+        invalid_result = self.root / "qa-fixture" / "reused-exact-hash.yaml"
+        invalid_result.write_text(
+            REPORT.yaml.safe_dump(result, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as mismatch:
+            REPORT.command_operational_qa(Namespace(result=str(invalid_result)))
+        self.assertEqual(
+            mismatch.exception.error_code,
+            "operational_qa_post_runtime_pause_mismatch",
+        )
+
+    def test_operational_qa_plan_accepts_schema2_only_with_semantic_gate(self):
+        plan = REPORT.load_yaml(self.qa_plan_source, "QA Plan")
+        manifest_path = REPORT.repository_path(
+            plan["release"]["manifest"]["path"],
+            "QA Release Manifest",
+        )
+        manifest = REPORT.load_yaml(manifest_path, "QA Release Manifest")
+        manifest["operational_release_manifest_schema_version"] = 2
+        manifest["semantic_cross_binding_validation"] = {
+            "schema_version": 1,
+            "required": True,
+        }
+        manifest_path.write_text(
+            REPORT.yaml.safe_dump(
+                manifest,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan["release"]["manifest"]["sha256"] = REPORT.digest(manifest_path)
+        verified = REPORT.validate_operational_qa_plan_source(plan)
+        self.assertEqual(verified["release_id"], "automation-test-release")
+
+        valid_schema_2_manifest = json.loads(json.dumps(manifest))
+
+        manifest.pop("semantic_cross_binding_validation")
+        manifest_path.write_text(
+            REPORT.yaml.safe_dump(
+                manifest,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan["release"]["manifest"]["sha256"] = REPORT.digest(manifest_path)
+        with self.assertRaises(REPORT.CliError) as missing_gate:
+            REPORT.validate_operational_qa_plan_source(plan)
+        self.assertEqual(
+            missing_gate.exception.error_code,
+            "operational_qa_release_mismatch",
+        )
+
+        invalid_cases = {
+            "manifest-boolean": (True, {"schema_version": 1, "required": True}),
+            "manifest-float": (2.0, {"schema_version": 1, "required": True}),
+            "gate-boolean": (2, {"schema_version": True, "required": True}),
+            "gate-float": (2, {"schema_version": 1.0, "required": True}),
+        }
+        for label, (manifest_schema, semantic_gate) in invalid_cases.items():
+            with self.subTest(label=label):
+                invalid_manifest = json.loads(
+                    json.dumps(valid_schema_2_manifest)
+                )
+                invalid_manifest[
+                    "operational_release_manifest_schema_version"
+                ] = manifest_schema
+                invalid_manifest[
+                    "semantic_cross_binding_validation"
+                ] = semantic_gate
+                manifest_path.write_text(
+                    REPORT.yaml.safe_dump(
+                        invalid_manifest,
+                        allow_unicode=True,
+                        sort_keys=False,
+                    ),
+                    encoding="utf-8",
+                )
+                plan["release"]["manifest"]["sha256"] = REPORT.digest(
+                    manifest_path
+                )
+                with self.assertRaises(REPORT.CliError) as type_confusion:
+                    REPORT.validate_operational_qa_plan_source(plan)
+                self.assertEqual(
+                    type_confusion.exception.error_code,
+                    "operational_qa_release_mismatch",
+                )
+
+    def test_operational_qa_config_observation_is_validated_plan_only(self):
+        plan = REPORT.load_yaml(self.qa_plan_source, "QA Plan")
+        manifest_path = REPORT.repository_path(
+            plan["release"]["manifest"]["path"],
+            "QA Release Manifest",
+        )
+        manifest = REPORT.load_yaml(manifest_path, "QA Release Manifest")
+        definition_path = REPORT.repository_path(
+            plan["bindings"]["automation_definition"]["path"],
+            "Automation Definition",
+        )
+        definition_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automation": {"id": "qa-plan-only-automation"}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        definition_hash = REPORT.digest(definition_path)
+        plan["bindings"]["automation_definition"]["sha256"] = definition_hash
+        for binding in manifest["bindings"]:
+            if binding["name"] == "automation_definition":
+                binding["sha256"] = definition_hash
+        manifest_path.write_text(
+            REPORT.yaml.safe_dump(
+                manifest,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan["release"]["manifest"]["sha256"] = REPORT.digest(manifest_path)
+        observation_path = self.root / "qa-fixture" / "pre-trigger-observation.json"
+        observation = write_test_pretrigger_observation(
+            root=self.root,
+            path=observation_path,
+            automation_id="qa-plan-only-automation",
+            definition_path=definition_path,
+            prefix="plan-only",
+        )
+        plan["bindings"]["automation_config_observation"] = {
+            "path": observation_path.relative_to(self.root).as_posix(),
+            "sha256": REPORT.digest(observation_path),
+        }
+        verified = REPORT.validate_operational_qa_plan_source(plan)
+        self.assertIn("automation_config_observation", verified["bindings"])
+        self.assertFalse(
+            any(
+                binding.get("path")
+                == observation_path.relative_to(self.root).as_posix()
+                for binding in manifest["bindings"]
+            )
+        )
+
+        observation["configuration"]["status"] = "ACTIVE"
+        observation_path.write_text(
+            json.dumps(observation, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        plan["bindings"]["automation_config_observation"]["sha256"] = (
+            REPORT.digest(observation_path)
+        )
+        with self.assertRaises(REPORT.CliError) as invalid_observation:
+            REPORT.validate_operational_qa_plan_source(plan)
+        self.assertEqual(
+            invalid_observation.exception.error_code,
+            "operational_qa_config_observation_invalid",
+        )
 
     def test_operational_qa_rejects_self_validation_cross_release_and_missing_evidence(self):
         self_validating = REPORT.yaml.safe_load(
@@ -4381,7 +5153,8 @@ class AutomationValidationReportTests(unittest.TestCase):
             "can_be_operational_ready": False,
         }
         for key in unknown_result["exit_criteria"]:
-            unknown_result["exit_criteria"][key] = False
+            if key != "post_runtime_paused_observation_verified":
+                unknown_result["exit_criteria"][key] = False
         unknown_source = self.root / "qa-fixture" / "unknown-result.yaml"
         unknown_source.write_text(
             REPORT.yaml.safe_dump(unknown_result, allow_unicode=True, sort_keys=False),
@@ -4713,6 +5486,22 @@ class AutomationValidationReportTests(unittest.TestCase):
             + "\n",
             encoding="utf-8",
         )
+        definition_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "definitions"
+            / "paper-pre.yaml"
+        )
+        definition_path.parent.mkdir(parents=True, exist_ok=True)
+        definition_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automation": {"id": "paper-pre"}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
         registry = self.root / "tools" / "REGISTRY.yaml"
         registry.parent.mkdir(parents=True, exist_ok=True)
         registry.write_text(
@@ -4723,6 +5512,12 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "id": "paper-pre",
                             "status": "active",
                             "automation_config_sha256": REPORT.digest(config_path),
+                            "versioned_definition": definition_path.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "versioned_definition_sha256": REPORT.digest(
+                                definition_path
+                            ),
                         }
                     }
                 },
@@ -4746,6 +5541,13 @@ class AutomationValidationReportTests(unittest.TestCase):
         )
         self.assertNotIn("prompt", artifact["configuration"])
         self.assertIn("prompt_sha256", artifact["configuration"])
+        self.assertEqual(
+            artifact["automation_definition"],
+            {
+                "path": definition_path.relative_to(self.root).as_posix(),
+                "sha256": REPORT.digest(definition_path),
+            },
+        )
         rejected_no_op, rejected_no_op_code = (
             REPORT.command_automation_config_inspect(
                 Namespace(
@@ -4773,6 +5575,12 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "id": "paper-pre",
                             "status": "paused_no_exposure",
                             "automation_config_sha256": REPORT.digest(config_path),
+                            "versioned_definition": definition_path.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "versioned_definition_sha256": REPORT.digest(
+                                definition_path
+                            ),
                         }
                     }
                 },
@@ -4796,6 +5604,118 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertTrue(accepted_no_op["data"]["configuration_verified"])
         self.assertFalse(accepted_no_op["data"]["runtime_verified"])
         self.assertFalse(accepted_no_op["data"]["state_transition_required"])
+
+    def test_config_inspection_rejects_exact_config_drift_when_definition_matches(self):
+        config_path = (
+            REPORT.AUTOMATION_CONFIG_ROOT
+            / "paper-pre"
+            / "automation.toml"
+        )
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            "\n".join(
+                [
+                    'version = 1',
+                    'id = "paper-pre"',
+                    'kind = "cron"',
+                    'name = "Paper Pre"',
+                    'prompt = "只供測試"',
+                    'status = "PAUSED"',
+                    'rrule = "FREQ=WEEKLY;BYHOUR=8;BYMINUTE=15"',
+                    'model = "gpt-5.6-sol"',
+                    'reasoning_effort = "high"',
+                    'updated_at = "2026-07-29T08:14:00+08:00"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        definition_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "definitions"
+            / "paper-pre.yaml"
+        )
+        definition_path.parent.mkdir(parents=True, exist_ok=True)
+        definition_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automation": {"id": "paper-pre"}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        config = REPORT.tomllib.loads(config_path.read_text(encoding="utf-8"))
+        definition_hash = REPORT.automation_definition_hash(config)
+        exact_config_hash = REPORT.digest(config_path)
+        registry = self.root / "tools" / "REGISTRY.yaml"
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        registry.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "automations": {
+                        "paper_pre": {
+                            "id": "paper-pre",
+                            "status": "paused_no_exposure",
+                            "automation_definition_sha256": definition_hash,
+                            "automation_config_sha256": exact_config_hash,
+                            "versioned_definition": definition_path.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "versioned_definition_sha256": REPORT.digest(
+                                definition_path
+                            ),
+                        }
+                    }
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        config_path.write_text(
+            config_path.read_text(encoding="utf-8").replace(
+                'updated_at = "2026-07-29T08:14:00+08:00"',
+                'updated_at = "2026-07-29T08:15:00+08:00"',
+            ),
+            encoding="utf-8",
+        )
+
+        self.set_now("2026-07-29T08:15:00+08:00")
+        inspected, inspect_code = REPORT.command_automation_config_inspect(
+            Namespace(
+                automation_id="paper-pre",
+                runtime_status="unknown_handler_unavailable",
+            )
+        )
+
+        self.assertEqual(inspect_code, 5)
+        self.assertFalse(inspected["data"]["configuration_verified"])
+        artifact = json.loads(
+            Path(inspected["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        checks = {item["rule"]: item for item in artifact["checks"]}
+        self.assertTrue(checks["definition_sha256_matches_registry"]["passed"])
+        self.assertEqual(
+            checks["definition_sha256_matches_registry"]["actual"],
+            definition_hash,
+        )
+        self.assertEqual(
+            checks["definition_sha256_matches_registry"]["limit"],
+            definition_hash,
+        )
+        self.assertFalse(
+            checks["configuration_sha256_matches_registry"]["passed"]
+        )
+        self.assertEqual(
+            checks["configuration_sha256_matches_registry"]["actual"],
+            REPORT.digest(config_path),
+        )
+        self.assertEqual(
+            checks["configuration_sha256_matches_registry"]["limit"],
+            exact_config_hash,
+        )
 
     def test_heartbeat_verification_requires_formal_zero_transaction_receipt(self):
         automation_id = "qa-heartbeat"
@@ -4833,6 +5753,7 @@ class AutomationValidationReportTests(unittest.TestCase):
                             "id": automation_id,
                             "status": "active_heartbeat",
                             "automation_definition_sha256": definition_hash,
+                            "automation_config_sha256": REPORT.digest(config_path),
                         }
                     }
                 },
@@ -4906,13 +5827,39 @@ class AutomationValidationReportTests(unittest.TestCase):
         )
         self.assertNotIn("thread-test-001", inspection_artifact)
         self.assertNotIn('"prompt"', inspection_artifact)
-        verified, verified_code = REPORT.command_heartbeat_automation_verify(
-            Namespace(
-                automation_id=automation_id,
-                contract=str(contract_path),
-                heartbeat_receipt=str(receipt_path),
-            )
-        )
+        snapshot_targets = {config_path, contract_path, receipt_path}
+        original_snapshots = {path: path.read_bytes() for path in snapshot_targets}
+        snapshot_reads = {path: 0 for path in snapshot_targets}
+        original_read_bytes = Path.read_bytes
+
+        def mutate_governed_input_after_snapshot(path):
+            encoded = original_read_bytes(path)
+            resolved = path.resolve()
+            for target in snapshot_targets:
+                if resolved == target.resolve():
+                    snapshot_reads[target] += 1
+                    if snapshot_reads[target] == 1:
+                        target.write_bytes(encoded + b"\ninvalid-after-snapshot")
+                    break
+            return encoded
+
+        try:
+            with patch.object(
+                Path,
+                "read_bytes",
+                new=mutate_governed_input_after_snapshot,
+            ):
+                verified, verified_code = REPORT.command_heartbeat_automation_verify(
+                    Namespace(
+                        automation_id=automation_id,
+                        contract=str(contract_path),
+                        heartbeat_receipt=str(receipt_path),
+                    )
+                )
+        finally:
+            for target, encoded in original_snapshots.items():
+                target.write_bytes(encoded)
+        self.assertEqual(set(snapshot_reads.values()), {1})
         self.assertEqual(verified_code, 0)
         self.assertTrue(verified["data"]["verified"])
         self.assertTrue(verified["data"]["runtime_verified"])
@@ -4936,6 +5883,36 @@ class AutomationValidationReportTests(unittest.TestCase):
             )
         self.assertEqual(
             unsafe_receipt.exception.error_code,
+            "heartbeat_automation_verification_failed",
+        )
+
+        receipt["new_risk"] = False
+        receipt_path.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        config_path.write_text(
+            config_path.read_text(encoding="utf-8")
+            + 'updated_at = "2026-07-29T08:16:00+08:00"\n',
+            encoding="utf-8",
+        )
+        drifted_inspection, drifted_inspection_code = (
+            REPORT.command_heartbeat_automation_inspect(
+                Namespace(automation_id=automation_id)
+            )
+        )
+        self.assertEqual(drifted_inspection_code, 5)
+        self.assertFalse(drifted_inspection["data"]["configuration_verified"])
+        with self.assertRaises(REPORT.CliError) as drifted_verification:
+            REPORT.command_heartbeat_automation_verify(
+                Namespace(
+                    automation_id=automation_id,
+                    contract=str(contract_path),
+                    heartbeat_receipt=str(receipt_path),
+                )
+            )
+        self.assertEqual(
+            drifted_verification.exception.error_code,
             "heartbeat_automation_verification_failed",
         )
 
@@ -5113,6 +6090,7 @@ class OperationalPreflightReportTests(unittest.TestCase):
     def create_qa_decisions(self):
         fixture = self.root / "workspace" / "qa-fixture"
         fixture.mkdir(parents=True)
+        automation_id = "preflight-qa-runtime"
         bindings = {
             "contract": fixture / "contract.yaml",
             "automation_definition": fixture / "automation-definition.yaml",
@@ -5121,7 +6099,24 @@ class OperationalPreflightReportTests(unittest.TestCase):
             "cost_policy": fixture / "cost-policy.yaml",
         }
         for name, path in bindings.items():
-            path.write_text(f"id: {name}\n", encoding="utf-8")
+            value = (
+                {"automation": {"id": automation_id}}
+                if name == "automation_definition"
+                else {"id": name}
+            )
+            path.write_text(
+                REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                encoding="utf-8",
+            )
+        pre_trigger_observation = fixture / "pre-trigger-observation.json"
+        write_test_pretrigger_observation(
+            root=self.root,
+            path=pre_trigger_observation,
+            automation_id=automation_id,
+            definition_path=bindings["automation_definition"],
+            prefix="preflight",
+        )
+        bindings["automation_config_observation"] = pre_trigger_observation
         manifest = fixture / "release.yaml"
         manifest.write_text(
             REPORT.yaml.safe_dump(
@@ -5136,6 +6131,7 @@ class OperationalPreflightReportTests(unittest.TestCase):
                             "sha256": REPORT.digest(path),
                         }
                         for name, path in bindings.items()
+                        if name != "automation_config_observation"
                     ],
                 },
                 allow_unicode=True,
@@ -5189,7 +6185,11 @@ class OperationalPreflightReportTests(unittest.TestCase):
                     "layers": {layer: "planned" for layer in layers},
                     "scenarios": [
                         {
-                            "scenario_id": f"scenario-{layer}",
+                            "scenario_id": (
+                                REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                                if layer == "formal_automation_runtime_smoke"
+                                else f"scenario-{layer}"
+                            ),
                             "layer": layer,
                             "required": True,
                             "execution_environment": "formal-automation",
@@ -5199,8 +6199,11 @@ class OperationalPreflightReportTests(unittest.TestCase):
                             "expected_result": "passed",
                             "prohibited_effects": [
                                 "investment_decision",
+                                "market",
+                                "portfolio",
                                 "risk",
                                 "broker",
+                                "simulation",
                                 "live",
                             ],
                             "status": "planned",
@@ -5240,7 +6243,27 @@ class OperationalPreflightReportTests(unittest.TestCase):
                     "status": "passed",
                 }
                 evidence_type = "operational_qa_test_evidence"
-                if layer == "real_market_canary":
+                evidence_references = None
+                if layer == "formal_automation_runtime_smoke":
+                    evidence_references = write_test_runtime_post_pause_evidence(
+                        root=self.root,
+                        evidence_root=evidence_dir,
+                        plan_artifact=plan_artifact,
+                        release_id="release-test",
+                        automation_id=automation_id,
+                        prefix=f"preflight-{target}",
+                        runtime_at=(
+                            "2026-07-29T16:42:00+08:00"
+                            if target == "canary_entry"
+                            else "2026-07-29T17:00:00+08:00"
+                        ),
+                        paused_at=(
+                            "2026-07-29T16:43:00+08:00"
+                            if target == "canary_entry"
+                            else "2026-07-29T17:05:00+08:00"
+                        ),
+                    )
+                elif layer == "real_market_canary":
                     payload.update(
                         {
                             "automation_canary_schema_version": 2,
@@ -5255,18 +6278,24 @@ class OperationalPreflightReportTests(unittest.TestCase):
                         }
                     )
                     evidence_type = "automation_canary"
-                evidence.write_text(json.dumps(payload), encoding="utf-8")
+                if evidence_references is None:
+                    evidence.write_text(json.dumps(payload), encoding="utf-8")
+                    evidence_references = [
+                        {
+                            "type": evidence_type,
+                            "path": evidence.relative_to(self.root).as_posix(),
+                            "sha256": REPORT.digest(evidence),
+                        }
+                    ]
                 scenario_results.append(
                     {
-                        "scenario_id": f"scenario-{layer}",
+                        "scenario_id": (
+                            REPORT.AUTOMATION_RUNTIME_SCENARIO_ID
+                            if layer == "formal_automation_runtime_smoke"
+                            else f"scenario-{layer}"
+                        ),
                         "status": "passed",
-                        "evidence": [
-                            {
-                                "type": evidence_type,
-                                "path": evidence.relative_to(self.root).as_posix(),
-                                "sha256": REPORT.digest(evidence),
-                            }
-                        ],
+                        "evidence": evidence_references,
                     }
                 )
             result = fixture / f"result-{target}.yaml"
@@ -5296,6 +6325,7 @@ class OperationalPreflightReportTests(unittest.TestCase):
                             "no_cycle_watchdog_verified": True,
                             "independent_alert_delivery_verified": True,
                             "day_night_cross_midnight_e2e_verified": True,
+                            "post_runtime_paused_observation_verified": True,
                             "regression_passed": True,
                             "audit_passed": True,
                             "real_market_canary_verified": (
@@ -5524,6 +6554,191 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.assertTrue(checks)
         self.assertTrue(all(item["passed"] for item in checks))
 
+    def test_offline_preflight_uses_one_snapshot_per_governed_input(self):
+        manifest = self.write_manifest(dedicated_runtime_traces=True)
+        manifest_document = REPORT.yaml.safe_load(
+            manifest.read_text(encoding="utf-8")
+        )
+        manifest_document["decision"] = {
+            "path": self.scope.relative_to(self.root).as_posix(),
+            "sha256": REPORT.digest(self.scope),
+        }
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                manifest_document,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        trace_paths = {
+            (self.root / item["evidence"]["path"]).resolve()
+            for item in manifest_document["offline_scenarios"]
+        }
+        self.assertEqual(len(trace_paths), 26)
+        tracked_paths = {
+            manifest.resolve(),
+            self.scope.resolve(),
+            *trace_paths,
+        }
+        original_read_bytes = Path.read_bytes
+        original_snapshots = {
+            path: original_read_bytes(path) for path in tracked_paths
+        }
+        original_hashes = {
+            path: REPORT.digest_bytes(encoded)
+            for path, encoded in original_snapshots.items()
+        }
+        replacements = {
+            manifest.resolve(): b"operational_preflight_schema_version: 999\n",
+            self.scope.resolve(): b"status: inactive\n",
+            **{
+                path: json.dumps(
+                    {
+                        "runtime_replay_trace_schema_version": 1,
+                        "scenario_id": "replacement",
+                        "decision": "failed",
+                    }
+                ).encode("utf-8")
+                for path in trace_paths
+            },
+        }
+        byte_reads = {path: 0 for path in tracked_paths}
+        text_reads = {path: 0 for path in tracked_paths}
+        original_read_text = Path.read_text
+
+        def replace_after_first_snapshot(path):
+            encoded = original_read_bytes(path)
+            resolved = path.resolve()
+            if resolved in byte_reads:
+                byte_reads[resolved] += 1
+                if byte_reads[resolved] == 1:
+                    path.write_bytes(replacements[resolved])
+            return encoded
+
+        def replace_after_legacy_text_parse(path, *args, **kwargs):
+            text = original_read_text(path, *args, **kwargs)
+            resolved = path.resolve()
+            if resolved in text_reads:
+                text_reads[resolved] += 1
+                if byte_reads[resolved] + text_reads[resolved] == 1:
+                    path.write_bytes(replacements[resolved])
+            return text
+
+        with patch.object(
+            Path,
+            "read_bytes",
+            new=replace_after_first_snapshot,
+        ), patch.object(
+            Path,
+            "read_text",
+            new=replace_after_legacy_text_parse,
+        ):
+            result, code = REPORT.command_operational_preflight(
+                Namespace(manifest=str(manifest), target="offline_release")
+            )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["data"]["decision"], "offline_release_ready")
+        self.assertEqual(set(byte_reads.values()), {1})
+        self.assertEqual(set(text_reads.values()), {0})
+        result_artifact = REPORT.load_json(
+            Path(result["data"]["artifact"]),
+            "Operational Preflight Result",
+        )
+        self.assertEqual(
+            result_artifact["manifest"]["sha256"],
+            original_hashes[manifest.resolve()],
+        )
+        self.assertEqual(
+            result_artifact["scope"]["sha256"],
+            original_hashes[self.scope.resolve()],
+        )
+        self.assertEqual(
+            result_artifact["release_decision"]["sha256"],
+            original_hashes[self.scope.resolve()],
+        )
+        scenario_hashes = {
+            item["sha256"]
+            for item in result_artifact["evidence"]
+            if item.get("type") == "operational_preflight_scenario"
+        }
+        self.assertEqual(
+            scenario_hashes,
+            {original_hashes[path] for path in trace_paths},
+        )
+
+    def test_paper_runtime_readiness_uses_one_snapshot_per_evidence(self):
+        readiness = self.readiness_references()
+        manifest = self.write_manifest(
+            handler_status="verified_active",
+            readiness=readiness,
+        )
+        readiness_paths = {
+            (self.root / reference["path"]).resolve()
+            for reference in readiness
+        }
+        original_read_bytes = Path.read_bytes
+        original_snapshots = {
+            path: original_read_bytes(path) for path in readiness_paths
+        }
+        original_hashes = {
+            path: REPORT.digest_bytes(encoded)
+            for path, encoded in original_snapshots.items()
+        }
+        byte_reads = {path: 0 for path in readiness_paths}
+        text_reads = {path: 0 for path in readiness_paths}
+        original_read_text = Path.read_text
+
+        def replace_after_first_snapshot(path):
+            encoded = original_read_bytes(path)
+            resolved = path.resolve()
+            if resolved in byte_reads:
+                byte_reads[resolved] += 1
+                if byte_reads[resolved] == 1:
+                    path.write_bytes(b'{"replacement":true}')
+            return encoded
+
+        def replace_after_legacy_text_parse(path, *args, **kwargs):
+            text = original_read_text(path, *args, **kwargs)
+            resolved = path.resolve()
+            if resolved in text_reads:
+                text_reads[resolved] += 1
+                if byte_reads[resolved] + text_reads[resolved] == 1:
+                    path.write_bytes(b'{"replacement":true}')
+            return text
+
+        with patch.object(
+            Path,
+            "read_bytes",
+            new=replace_after_first_snapshot,
+        ), patch.object(
+            Path,
+            "read_text",
+            new=replace_after_legacy_text_parse,
+        ):
+            result, code = REPORT.command_operational_preflight(
+                Namespace(manifest=str(manifest), target="paper_runtime")
+            )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["data"]["decision"], "operational_ready")
+        self.assertEqual(set(byte_reads.values()), {1})
+        self.assertEqual(set(text_reads.values()), {0})
+        result_artifact = REPORT.load_json(
+            Path(result["data"]["artifact"]),
+            "Operational Preflight Result",
+        )
+        readiness_hashes = {
+            item["sha256"]
+            for item in result_artifact["evidence"]
+            if item.get("type") == "automation_readiness"
+        }
+        self.assertEqual(
+            readiness_hashes,
+            {original_hashes[path] for path in readiness_paths},
+        )
+
     def test_three_verified_runtime_cycles_are_required(self):
         manifest = self.write_manifest(
             handler_status="verified_active",
@@ -5721,6 +6936,1020 @@ class OperationalPreflightReportTests(unittest.TestCase):
             and Path(item["path"]) == original_path
         )
         self.assertFalse(original_check["passed"])
+
+
+class AutomationRuntimeInspectorTests(unittest.TestCase):
+    class FakeSession:
+        def __init__(self, owner):
+            self.owner = owner
+            self.initialize_result = {
+                "platformFamily": "windows",
+                "platformOs": "windows",
+                "userAgent": "Codex Desktop/0.145.0 (test)",
+            }
+            self.executable_sha256 = "e" * 64
+            self.notification_count = 1
+            self.stderr_sha256 = REPORT.hashlib.sha256(b"").hexdigest()
+            self.calls = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def request(self, method, params):
+            self.calls.append((method, json.loads(json.dumps(params))))
+            if method == "thread/list":
+                return {
+                    "data": json.loads(json.dumps(self.owner.list_threads)),
+                    "nextCursor": None,
+                }
+            if method == "thread/read":
+                return {
+                    "thread": json.loads(
+                        json.dumps(self.owner.read_threads[params["threadId"]])
+                    )
+                }
+            if method == "config/read":
+                return json.loads(json.dumps(self.owner.app_config))
+            if method == "remoteControl/status/read":
+                return json.loads(json.dumps(self.owner.remote_status))
+            raise AssertionError(f"unexpected method: {method}")
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.original_root = REPORT.ROOT
+        self.original_now = REPORT.now
+        self.original_automation_config_root = REPORT.AUTOMATION_CONFIG_ROOT
+        REPORT.ROOT = self.root
+        REPORT.AUTOMATION_CONFIG_ROOT = self.root / ".codex" / "automations"
+        self.captured = datetime.now(REPORT.TAIPEI).replace(microsecond=0)
+        REPORT.now = lambda: self.captured.isoformat()
+        self.release_id = "tmf-paper-rc-20260802-17"
+        self.automation_id = "ai-quant-lab-rc17-qa-runtime"
+        self.actor = "Independent Operational QA Agent"
+        self.thread_id = "019fc000-0000-7000-8000-000000000017"
+        self.server_name = "PRIVATE-HOST-NAME"
+        self.installation_id = "private-installation-id-001"
+        self.host_id = "codex-app-server-local-" + REPORT.hashlib.sha256(
+            f"{self.server_name}\0{self.installation_id}".encode("utf-8")
+        ).hexdigest()
+        self.git = {
+            "sha": "1" * 40,
+            "origin": "https://example.invalid/ai-quant-lab.git",
+            "branch": "main",
+        }
+        self.prompt_text = "RC17 零交易 Runtime QA prompt"
+        self._build_frozen_fixture()
+        created = self.captured - timedelta(seconds=60)
+        updated = self.captured - timedelta(seconds=10)
+        wrapper = (
+            "Automation: AI Quant Lab RC17 QA Runtime 零交易驗收\n"
+            f"Automation ID: {self.automation_id}\n"
+            "Automation memory: C:\\private\\memory.md\n"
+            "Last run: never\n\n"
+            + self.prompt_text
+        )
+        self.list_threads = [
+            {
+                "id": self.thread_id,
+                "cwd": str(self.root),
+                "createdAt": int(created.timestamp()),
+                "threadSource": None,
+            }
+        ]
+        self.read_threads = {
+            self.thread_id: {
+                "id": self.thread_id,
+                "threadSource": "automation",
+                "source": "vscode",
+                "cwd": str(self.root),
+                "createdAt": int(created.timestamp()),
+                "updatedAt": int(updated.timestamp()),
+                "status": {"type": "notLoaded"},
+                "gitInfo": {
+                    "sha": self.git["sha"],
+                    "originUrl": self.git["origin"],
+                    "branch": self.git["branch"],
+                },
+                "turns": [
+                    {
+                        "id": "019fc000-0000-7000-8000-000000000018",
+                        "status": "inProgress",
+                        "items": [
+                            {
+                                "id": "item-1",
+                                "type": "userMessage",
+                                "clientId": "client-private-001",
+                                "content": [{"type": "text", "text": wrapper}],
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+        self.app_config = {
+            "config": {
+                "sandbox_mode": "danger-full-access",
+                "approval_policy": "never",
+                "windows": {"sandbox": "elevated"},
+            },
+            "layers": [{"name": "user"}, {"name": "project"}],
+        }
+        self.remote_status = {
+            "status": "disabled",
+            "serverName": self.server_name,
+            "installationId": self.installation_id,
+            "environmentId": None,
+        }
+
+    def tearDown(self):
+        REPORT.ROOT = self.original_root
+        REPORT.now = self.original_now
+        REPORT.AUTOMATION_CONFIG_ROOT = self.original_automation_config_root
+        self.temporary.cleanup()
+
+    def _write_yaml(self, path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+
+    def _relative(self, path):
+        return path.relative_to(self.root).as_posix()
+
+    def _build_frozen_fixture(self):
+        handler = self.root / "tools" / "ops" / "bin" / "ops.py"
+        handler.parent.mkdir(parents=True, exist_ok=True)
+        handler.write_bytes(OPS_MODULE_PATH.read_bytes())
+        producer = self.root / "tools" / "report" / "bin" / "report.py"
+        producer.parent.mkdir(parents=True, exist_ok=True)
+        producer.write_bytes(MODULE_PATH.read_bytes())
+        contract = self.root / "workspace" / "automation" / "contracts" / "rc17.yaml"
+        self._write_yaml(contract, {"contract_id": "rc17", "status": "active"})
+        prompt = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "prompts"
+            / "rc17-runtime-prompt.md"
+        )
+        prompt.parent.mkdir(parents=True, exist_ok=True)
+        prompt.write_text(self.prompt_text + "\n", encoding="utf-8")
+        definition = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "definitions"
+            / "rc17-runtime-definition.yaml"
+        )
+        definition_value = {
+            "automation_definition_record_schema_version": 1,
+            "release_id": self.release_id,
+            "contract": {
+                "path": self._relative(contract),
+                "sha256": REPORT.digest(contract),
+            },
+            "prompt": {
+                "path": self._relative(prompt),
+                "sha256": REPORT.digest(prompt),
+            },
+            "automation": {
+                "id": self.automation_id,
+                "name": "AI Quant Lab RC17 QA Runtime 零交易驗收",
+                "kind": "cron",
+                "host_id": "local",
+                "desired_status": "PAUSED",
+                "project_id": "project-rc17",
+                "cwd": str(self.root),
+                "handler": "ops qa runtime-smoke",
+                "rrule": "FREQ=DAILY;BYHOUR=23;BYMINUTE=55",
+                "model": "gpt-5.6-sol",
+                "reasoning_effort": "xhigh",
+                "sandbox": "danger-full-access",
+                "windows_sandbox": "elevated",
+                "approval_policy": "never",
+                "prompt_binding": {
+                    "release_id": self.release_id,
+                    "contract_sha256": REPORT.digest(contract),
+                    "prompt_sha256": REPORT.digest(prompt),
+                },
+            },
+            "authority": {
+                "investment_decision": False,
+                "market_investment_analysis": False,
+                "portfolio_access": False,
+                "risk_access": False,
+                "broker_access": False,
+                "simulation_access": False,
+                "new_risk": False,
+                "paper_new_risk_confirmation": False,
+                "canary_permitted": False,
+                "watchdog_permitted": False,
+                "live_effect": "none",
+            },
+        }
+        definition_value["formal_control_plane"] = {
+            "runtime_verified": False,
+            "exact_config_binding_mode": "runtime_transition_lineage",
+            "allowed_dynamic_config_fields": ["status", "updated_at"],
+            "normalized_automation_definition_sha256": (
+                REPORT.normalized_runtime_definition_hash(
+                    definition_value["automation"]
+                )
+            ),
+        }
+        self._write_yaml(definition, definition_value)
+        config_path = (
+            REPORT.AUTOMATION_CONFIG_ROOT
+            / self.automation_id
+            / "automation.toml"
+        )
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        created_at = (self.captured - timedelta(seconds=240)).isoformat()
+
+        def config_text(status, updated_at):
+            values = [
+                "version = 1",
+                f"id = {json.dumps(self.automation_id)}",
+                'kind = "cron"',
+                'name = "AI Quant Lab RC17 QA Runtime 零交易驗收"',
+                f"prompt = {json.dumps(self.prompt_text, ensure_ascii=False)}",
+                f"status = {json.dumps(status)}",
+                'rrule = "FREQ=DAILY;BYHOUR=23;BYMINUTE=55"',
+                f"cwd = {json.dumps(str(self.root))}",
+                'model = "gpt-5.6-sol"',
+                'reasoning_effort = "xhigh"',
+                f"created_at = {json.dumps(created_at)}",
+                f"updated_at = {json.dumps(updated_at)}",
+            ]
+            return "\n".join(values) + "\n"
+
+        pre_trigger_config_bytes = config_text(
+            "PAUSED",
+            (self.captured - timedelta(seconds=180)).isoformat(),
+        ).encode("utf-8")
+        pre_trigger_config = REPORT.tomllib.loads(
+            pre_trigger_config_bytes.decode("utf-8")
+        )
+        observed_definition = REPORT.automation_definition_hash(
+            pre_trigger_config
+        )
+        observed_config = REPORT.digest_bytes(pre_trigger_config_bytes)
+        observed_transition_lineage = REPORT.automation_transition_lineage_hash(
+            pre_trigger_config
+        )
+        observation = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "control-plane"
+            / "rc17-config-observation.json"
+        )
+        observation.parent.mkdir(parents=True, exist_ok=True)
+        observation_value = {
+            "automation_control_plane_observation_schema_version": 1,
+            "automation_id": self.automation_id,
+            "observed_at": (self.captured - timedelta(seconds=180)).isoformat(),
+            "automation_definition": {
+                "path": self._relative(definition),
+                "sha256": REPORT.digest(definition),
+            },
+            "configuration_verified": True,
+            "runtime_verified": False,
+            "configuration": {
+                "status": "PAUSED",
+                "model": "gpt-5.6-sol",
+                "reasoning_effort": "xhigh",
+                "prompt_sha256": REPORT.hashlib.sha256(
+                    self.prompt_text.encode("utf-8")
+                ).hexdigest(),
+                "definition_sha256": observed_definition,
+                "sha256": observed_config,
+                "transition_lineage_sha256": observed_transition_lineage,
+                "transition_lineage_dynamic_fields": ["status", "updated_at"],
+            },
+            "checks": [
+                {
+                    "rule": "registry_entry_present",
+                    "passed": True,
+                    "actual": "rc17_qa_runtime",
+                },
+                {
+                    "rule": "definition_sha256_matches_registry",
+                    "passed": True,
+                    "actual": observed_definition,
+                    "limit": observed_definition,
+                },
+            ],
+            "new_risk_permitted": False,
+        }
+        observation.write_text(
+            json.dumps(observation_value, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        registry = self.root / "tools" / "REGISTRY.yaml"
+        self._write_yaml(
+            registry,
+            {
+                "automations": {
+                    "rc17_qa_runtime": {
+                        "id": self.automation_id,
+                        "status": "paused_zero_transaction_qa",
+                        "automation_definition_sha256": observed_definition,
+                        "versioned_definition": self._relative(definition),
+                        "versioned_definition_sha256": REPORT.digest(definition),
+                    }
+                }
+            },
+        )
+        release = self.root / "workspace" / "releases" / f"{self.release_id}.yaml"
+        release_value = {
+            "operational_release_manifest_schema_version": 2,
+            "release_id": self.release_id,
+            "version": "1.0.0-rc17",
+            "semantic_cross_binding_validation": {
+                "schema_version": 1,
+                "required": True,
+            },
+            "bindings": [
+                {
+                    "name": "automation.definition",
+                    "path": self._relative(definition),
+                    "sha256": REPORT.digest(definition),
+                },
+                {
+                    "name": "automation.prompt",
+                    "path": self._relative(prompt),
+                    "sha256": REPORT.digest(prompt),
+                },
+                {
+                    "name": "automation.contract",
+                    "path": self._relative(contract),
+                    "sha256": REPORT.digest(contract),
+                },
+                {
+                    "name": "tools.registry",
+                    "path": self._relative(registry),
+                    "sha256": REPORT.digest(registry),
+                },
+            ],
+        }
+        self._write_yaml(release, release_value)
+        source_plan = (
+            self.root / "workspace" / "qa" / "test-plans" / "rc17-source-plan.yaml"
+        )
+        self._write_yaml(source_plan, {"qa_plan_id": "rc17-independent-qa-plan"})
+        definition_reference = {
+            "path": self._relative(definition),
+            "sha256": REPORT.digest(definition),
+        }
+        observation_reference = {
+            "path": self._relative(observation),
+            "sha256": REPORT.digest(observation),
+        }
+        bindings = {
+            "automation_definition": definition_reference,
+            "automation_config_observation": observation_reference,
+        }
+        required_fields = [
+            "automation_id",
+            "project_id",
+            "cwd",
+            "handler",
+            "model",
+            "reasoning_effort",
+            "sandbox",
+            "windows_sandbox",
+            "approval_policy",
+            "host_id",
+            "host_installation_fingerprint_sha256",
+            "handler_sha256",
+            "run_or_task_id",
+            "prompt_sha256",
+            "release_id",
+            "scenario_id",
+            "qa_plan",
+            "provider_actual",
+            "official_thread_timestamps",
+            "source_evidence",
+            "configured_status",
+            "zero_transaction_authority",
+            "runtime_transition_lineage",
+            "pre_trigger_paused_observation",
+            "single_trigger_observation",
+        ]
+        qa_plan = (
+            self.root / "workspace" / "qa" / "test-plans" / "rc17-frozen-plan.json"
+        )
+        qa_plan_value = {
+            "operational_qa_plan_artifact_schema_version": 1,
+            "qa_plan_id": "rc17-independent-qa-plan",
+            "frozen_at": (self.captured - timedelta(seconds=120)).isoformat(),
+            "status": "frozen",
+            "release_id": self.release_id,
+            "qa_owner": self.actor,
+            "release_builder": "Governance Release Manager Agent",
+            "release_manifest": {
+                "path": self._relative(release),
+                "sha256": REPORT.digest(release),
+            },
+            "source_plan": {
+                "path": self._relative(source_plan),
+                "sha256": REPORT.digest(source_plan),
+            },
+            "bindings": bindings,
+            "plan_snapshot": {
+                "status": "frozen",
+                "bindings": bindings,
+                "independence": {
+                    "qa_owner": self.actor,
+                    "release_builder": "Governance Release Manager Agent",
+                    "same_actor": False,
+                    "verified": True,
+                },
+                "execution_constraints": {
+                    "automation_id": self.automation_id,
+                    "native_evidence_only": True,
+                    "shell_capture_as_release_evidence": "forbidden",
+                    "formal_runtime_identity_receipt_required": required_fields,
+                    "formal_runtime_trigger_window": {
+                        "mode": "bounded_single_schedule_trigger",
+                        "status_before_activation": "PAUSED",
+                        "trigger_status": "ACTIVE",
+                        "allowed_status_at_runtime_inspector": [
+                            "ACTIVE",
+                            "PAUSED",
+                        ],
+                        "maximum_active_window_seconds": 300,
+                        "exactly_one_automation_thread_required": True,
+                        "allowed_dynamic_config_fields": [
+                            "status",
+                            "updated_at",
+                        ],
+                        "normalized_definition_sha256_must_remain_equal": True,
+                        "required_status_after_runtime": "PAUSED",
+                        "post_runtime_paused_observation_required": True,
+                        "repeated_activation": "forbidden",
+                        "exact_config_binding_mode": "runtime_transition_lineage",
+                    },
+                },
+                "scenarios": [
+                    {
+                        "scenario_id": REPORT.AUTOMATION_RUNTIME_SCENARIO_ID,
+                        "layer": "formal_automation_runtime_smoke",
+                        "required": True,
+                    }
+                ],
+            },
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+            "paper_expansion_permitted": False,
+            "live_effect": "none",
+        }
+        qa_plan.parent.mkdir(parents=True, exist_ok=True)
+        qa_plan.write_text(
+            json.dumps(qa_plan_value, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        config_path.write_text(
+            config_text(
+                "ACTIVE",
+                (self.captured - timedelta(seconds=90)).isoformat(),
+            ),
+            encoding="utf-8",
+        )
+        self.handler_path = handler
+        self.producer_path = producer
+        self.config_path = config_path
+        self.prompt_path = prompt
+        self.definition_path = definition
+        self.observation_path = observation
+        self.release_path = release
+        self.qa_plan_path = qa_plan
+
+    def _args(self):
+        return Namespace(
+            automation_id=self.automation_id,
+            release_id=self.release_id,
+            scenario_id=REPORT.AUTOMATION_RUNTIME_SCENARIO_ID,
+            actor=self.actor,
+            qa_plan=str(self.qa_plan_path),
+            configuration_observation=str(self.observation_path),
+        )
+
+    def _run(self, session=None, args=None):
+        session = session or self.FakeSession(self)
+        with patch.object(
+            REPORT, "CodexAppServerReadOnlySession", return_value=session
+        ), patch.object(REPORT, "local_git_identity", return_value=self.git):
+            return REPORT.command_automation_runtime_inspect(
+                args or self._args()
+            ), session
+
+    def _rebind_observation(self, observation):
+        self.observation_path.write_text(
+            json.dumps(observation, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        observation_hash = REPORT.digest(self.observation_path)
+        plan = REPORT.load_json(self.qa_plan_path, "plan")
+        reference = {
+            "path": self._relative(self.observation_path),
+            "sha256": observation_hash,
+        }
+        plan["bindings"]["automation_config_observation"] = reference
+        plan["plan_snapshot"]["bindings"]["automation_config_observation"] = reference
+        self.qa_plan_path.write_text(
+            json.dumps(plan, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_app_server_protocol_uses_one_fake_subprocess_connection(self):
+        executable = self.root / "codex.cmd"
+        executable.write_text("@echo off\n", encoding="utf-8")
+
+        class RecordingInput(io.StringIO):
+            def close(self):
+                self.flush()
+
+        class FakeProcess:
+            def __init__(self):
+                self.stdin = RecordingInput()
+                self.stdout = io.StringIO(
+                    "\n".join(
+                        [
+                            json.dumps(
+                                {
+                                    "id": 1,
+                                    "result": {
+                                        "platformFamily": "windows",
+                                        "platformOs": "windows",
+                                        "userAgent": "Codex Desktop/0.145.0",
+                                    },
+                                }
+                            ),
+                            json.dumps(
+                                {
+                                    "method": "remoteControl/status/changed",
+                                    "params": {},
+                                }
+                            ),
+                            json.dumps(
+                                {
+                                    "id": 2,
+                                    "result": {"data": [], "nextCursor": None},
+                                }
+                            ),
+                        ]
+                    )
+                    + "\n"
+                )
+                self.stderr = io.StringIO("")
+                self.terminated = False
+
+            def poll(self):
+                return 0 if self.terminated else None
+
+            def terminate(self):
+                self.terminated = True
+
+            def wait(self, timeout=None):
+                self.terminated = True
+                return 0
+
+            def kill(self):
+                self.terminated = True
+
+        process = FakeProcess()
+        with patch.object(REPORT.shutil, "which", return_value=str(executable)), patch.object(
+            REPORT.subprocess, "Popen", return_value=process
+        ):
+            session = REPORT.CodexAppServerReadOnlySession()
+            result = session.request("thread/list", {})
+            session.close()
+        self.assertEqual(result["data"], [])
+        sent = process.stdin.getvalue()
+        self.assertIn('"method":"initialize"', sent)
+        self.assertIn('"method":"initialized"', sent)
+        self.assertIn('"method":"thread/list"', sent)
+        self.assertEqual(session.notification_count, 1)
+
+    def test_runtime_frozen_bindings_use_one_snapshot_per_governed_document(self):
+        targets = {
+            "qa_plan": self.qa_plan_path,
+            "definition": self.definition_path,
+            "observation": self.observation_path,
+            "release": self.release_path,
+            "source_plan": (
+                self.root
+                / "workspace"
+                / "qa"
+                / "test-plans"
+                / "rc17-source-plan.yaml"
+            ),
+        }
+        original_read_bytes = Path.read_bytes
+        for label, target in targets.items():
+            with self.subTest(label=label):
+                original_bytes = original_read_bytes(target)
+                target_reads = 0
+
+                def mutate_after_read(path):
+                    nonlocal target_reads
+                    encoded = original_read_bytes(path)
+                    if path.resolve() == target.resolve():
+                        target_reads += 1
+                        if target_reads == 1:
+                            target.write_bytes(encoded + b"\n")
+                    return encoded
+
+                try:
+                    with patch.object(Path, "read_bytes", new=mutate_after_read):
+                        bindings = REPORT.load_runtime_identity_frozen_bindings(
+                            self._args()
+                        )
+                    self.assertEqual(target_reads, 1)
+                    self.assertEqual(
+                        bindings[
+                            {
+                                "qa_plan": "qa_plan_hash",
+                                "definition": "definition_hash",
+                                "observation": "observation_hash",
+                                "release": "release_hash",
+                                "source_plan": "source_plan_hash",
+                            }[label]
+                        ],
+                        REPORT.digest_bytes(original_bytes),
+                    )
+                    self.assertNotEqual(
+                        REPORT.digest(target),
+                        REPORT.digest_bytes(original_bytes),
+                    )
+                finally:
+                    target.write_bytes(original_bytes)
+
+    def test_runtime_release_manifest_rejects_schema_type_confusion(self):
+        original_release = REPORT.load_yaml(self.release_path, "release")
+        original_plan = REPORT.load_json(self.qa_plan_path, "plan")
+        invalid_cases = {
+            "manifest-boolean": (True, {"schema_version": 1, "required": True}),
+            "manifest-float": (2.0, {"schema_version": 1, "required": True}),
+            "gate-boolean": (2, {"schema_version": True, "required": True}),
+            "gate-float": (2, {"schema_version": 1.0, "required": True}),
+        }
+        for label, (manifest_schema, semantic_gate) in invalid_cases.items():
+            with self.subTest(label=label):
+                invalid_release = json.loads(json.dumps(original_release))
+                invalid_release[
+                    "operational_release_manifest_schema_version"
+                ] = manifest_schema
+                invalid_release[
+                    "semantic_cross_binding_validation"
+                ] = semantic_gate
+                self._write_yaml(self.release_path, invalid_release)
+                plan = json.loads(json.dumps(original_plan))
+                plan["release_manifest"]["sha256"] = REPORT.digest(
+                    self.release_path
+                )
+                self.qa_plan_path.write_text(
+                    json.dumps(plan, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaises(REPORT.CliError) as type_confusion:
+                    self._run()
+                self.assertEqual(
+                    type_confusion.exception.error_code,
+                    "automation_runtime_release_binding_invalid",
+                )
+        self._write_yaml(self.release_path, original_release)
+        self.qa_plan_path.write_text(
+            json.dumps(original_plan, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_runtime_inspector_derives_optional_observation_from_frozen_plan(self):
+        args = self._args()
+        args.configuration_observation = None
+        (payload, code), _ = self._run(args=args)
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["runtime_identity_verified"])
+
+    def test_runtime_inspector_writes_native_redacted_schema2_and_ops_accepts(self):
+        (payload, code), session = self._run()
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["data"]["runtime_identity_verified"])
+        self.assertFalse(payload["data"]["handler_execution_verified"])
+        methods = [method for method, _ in session.calls]
+        self.assertEqual(
+            methods,
+            [
+                "thread/list",
+                "thread/read",
+                "config/read",
+                "remoteControl/status/read",
+            ],
+        )
+        receipt_path = Path(payload["data"]["artifact"])
+        source_path = Path(payload["data"]["source_artifact"])
+        receipt_bytes = receipt_path.read_bytes()
+        source_bytes = source_path.read_bytes()
+        self.assertFalse(receipt_bytes.startswith(b"\xef\xbb\xbf"))
+        self.assertFalse(source_bytes.startswith(b"\xef\xbb\xbf"))
+        receipt = json.loads(receipt_bytes.decode("utf-8"))
+        source = json.loads(source_bytes.decode("utf-8"))
+        self.assertEqual(receipt["runtime_identity_receipt_schema_version"], 2)
+        self.assertEqual(
+            receipt["provider_actual_status"],
+            "unavailable_from_formal_control_plane",
+        )
+        self.assertIsNone(receipt["provider_actual_model"])
+        self.assertIsNone(receipt["provider_actual_reasoning_effort"])
+        self.assertFalse(receipt["handler_execution_verified"])
+        self.assertEqual(source["thread"]["source"], "automation")
+        self.assertEqual(receipt["host_id"], "local")
+        self.assertEqual(source["host_id"], "local")
+        expected_host_fingerprint = REPORT.hashlib.sha256(
+            f"{self.server_name}\0{self.installation_id}".encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(
+            receipt["host_installation_fingerprint_sha256"],
+            expected_host_fingerprint,
+        )
+        self.assertEqual(
+            source["app_server_protocol"][
+                "host_installation_fingerprint_sha256"
+            ],
+            expected_host_fingerprint,
+        )
+        self.assertEqual(receipt["configured_status"], "ACTIVE")
+        self.assertEqual(receipt["configured_status_phase"], "bounded_trigger")
+        self.assertEqual(receipt["activation_count"], None)
+        self.assertEqual(
+            receipt["activation_history_status"],
+            "unavailable_from_formal_control_plane",
+        )
+        self.assertEqual(receipt["qualifying_automation_thread_count"], 1)
+        self.assertEqual(source["official_identifiers"], {"thread_id": self.thread_id})
+        self.assertNotIn("formal_run_id", receipt)
+        self.assertNotIn("task_id", receipt)
+        self.assertNotIn("formal_thread_id", receipt)
+        self.assertEqual(
+            source["producer"]["path"],
+            "tools/report/bin/report.py",
+        )
+        self.assertEqual(
+            source["producer"]["sha256"],
+            REPORT.digest(self.producer_path),
+        )
+        self.assertTrue(source["immutable"])
+        self.assertEqual(
+            source["cryptographic_issuer_signature"],
+            "unavailable",
+        )
+        self.assertEqual(
+            source["provenance_assurance"],
+            "procedural_native_evidence",
+        )
+        self.assertFalse(source["cryptographic_unforgeability_claimed"])
+        authority_fields = (
+            "investment_decision",
+            "market_investment_analysis",
+            "portfolio_access",
+            "risk_access",
+            "broker_access",
+            "simulation_access",
+            "new_risk",
+            "paper_new_risk_confirmation",
+            "canary_permitted",
+            "watchdog_permitted",
+        )
+        self.assertTrue(
+            all(receipt[field] is False for field in authority_fields)
+        )
+        self.assertTrue(
+            all(source[field] is False for field in authority_fields)
+        )
+        self.assertEqual(receipt["live_effect"], "none")
+        self.assertEqual(source["live_effect"], "none")
+        self.assertEqual(
+            source_path.name,
+            "formal-runtime-source-"
+            + source["app_server_protocol"]["response_sha256"][:20]
+            + ".json",
+        )
+        self.assertEqual(
+            receipt_path.name,
+            "formal-runtime-identity-"
+            + REPORT.digest(source_path)[:20]
+            + ".json",
+        )
+        combined = receipt_bytes + source_bytes
+        self.assertNotIn(self.server_name.encode("utf-8"), combined)
+        self.assertNotIn(self.installation_id.encode("utf-8"), combined)
+        self.assertNotIn(self.prompt_text.encode("utf-8"), combined)
+
+        original_ops_root = OPS.ROOT
+        OPS.ROOT = self.root
+        try:
+            plan = REPORT.load_json(self.qa_plan_path, "plan")
+            _, _, _, verification = OPS.validate_formal_runtime_identity_receipt(
+                str(receipt_path),
+                actor=self.actor,
+                automation_id=self.automation_id,
+                thread_id=self.thread_id,
+                plan=plan,
+                plan_path=self.qa_plan_path,
+                plan_hash=REPORT.digest(self.qa_plan_path),
+            )
+        finally:
+            OPS.ROOT = original_ops_root
+        self.assertEqual(verification["automation_id"], self.automation_id)
+        self.assertTrue(all(verification["checks"].values()))
+
+    def test_runtime_inspector_rejects_paused_latest_update_that_can_hide_early_activation(self):
+        original_config = self.config_path.read_text(encoding="utf-8")
+        paused_after_runtime = original_config.replace(
+            'status = "ACTIVE"',
+            'status = "PAUSED"',
+        ).replace(
+            (self.captured - timedelta(seconds=90)).isoformat(),
+            (self.captured - timedelta(seconds=5)).isoformat(),
+        )
+        self.config_path.write_text(paused_after_runtime, encoding="utf-8")
+
+        with self.assertRaises(REPORT.CliError) as unavailable:
+            self._run()
+
+        self.assertEqual(
+            unavailable.exception.error_code,
+            "automation_runtime_activation_history_unavailable",
+        )
+        evidence_root = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "evidence"
+            / self.release_id
+            / "runtime-identity-receipts"
+        )
+        self.assertFalse(evidence_root.exists())
+
+    def test_runtime_inspector_rejects_unchanged_exact_config_transition(self):
+        observation = REPORT.load_json(self.observation_path, "observation")
+        observation["configuration"]["sha256"] = REPORT.digest(self.config_path)
+        self._rebind_observation(observation)
+        session = self.FakeSession(self)
+
+        with self.assertRaises(REPORT.CliError) as unchanged:
+            self._run(session=session)
+
+        self.assertEqual(
+            unchanged.exception.error_code,
+            "automation_runtime_trigger_transition_not_observed",
+        )
+        self.assertEqual(session.calls, [])
+        evidence_root = (
+            self.root
+            / "workspace"
+            / "qa"
+            / "evidence"
+            / self.release_id
+            / "runtime-identity-receipts"
+        )
+        self.assertFalse(evidence_root.exists())
+
+    def test_runtime_inspector_rejects_ambiguous_or_wrong_thread_evidence(self):
+        mutations = {
+            "wrong_source": lambda thread: thread.update(threadSource="vscode"),
+            "wrong_id": lambda thread: thread["turns"][0]["items"][0][
+                "content"
+            ][0].update(
+                text=thread["turns"][0]["items"][0]["content"][0]["text"].replace(
+                    f"Automation ID: {self.automation_id}",
+                    "Automation ID: wrong-automation",
+                )
+            ),
+            "wrong_cwd": lambda thread: thread.update(cwd=str(self.root / "other")),
+            "wrong_git": lambda thread: thread["gitInfo"].update(sha="2" * 40),
+            "wrong_prompt": lambda thread: thread["turns"][0]["items"][0][
+                "content"
+            ][0].update(
+                text=thread["turns"][0]["items"][0]["content"][0]["text"]
+                + " drift"
+            ),
+        }
+        baseline = json.loads(json.dumps(self.read_threads[self.thread_id]))
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                self.read_threads[self.thread_id] = json.loads(json.dumps(baseline))
+                mutate(self.read_threads[self.thread_id])
+                with self.assertRaises(REPORT.CliError) as raised:
+                    self._run()
+                self.assertEqual(
+                    raised.exception.error_code,
+                    "automation_runtime_thread_not_unique",
+                )
+        self.read_threads[self.thread_id] = json.loads(json.dumps(baseline))
+        second_id = "019fc000-0000-7000-8000-000000000019"
+        second = json.loads(json.dumps(baseline))
+        second["id"] = second_id
+        self.read_threads[second_id] = second
+        second_list = json.loads(json.dumps(self.list_threads[0]))
+        second_list["id"] = second_id
+        self.list_threads.append(second_list)
+        with self.assertRaises(REPORT.CliError) as ambiguous:
+            self._run()
+        self.assertEqual(
+            ambiguous.exception.error_code,
+            "automation_runtime_thread_not_unique",
+        )
+
+    def test_runtime_inspector_rejects_config_observation_and_effective_sandbox_drift(self):
+        observation = REPORT.load_json(self.observation_path, "observation")
+        observation["checks"][1]["passed"] = False
+        self._rebind_observation(observation)
+        with self.assertRaises(REPORT.CliError) as config_drift:
+            self._run()
+        self.assertEqual(
+            config_drift.exception.error_code,
+            "automation_runtime_config_observation_invalid",
+        )
+
+        observation["checks"][1]["passed"] = True
+        self._rebind_observation(observation)
+        baseline_config = json.loads(json.dumps(self.app_config))
+        mutations = {
+            "sandbox": lambda config: config["config"].update(
+                sandbox_mode="workspace-write"
+            ),
+            "approval": lambda config: config["config"].update(
+                approval_policy="on-request"
+            ),
+            "windows_sandbox": lambda config: config["config"][
+                "windows"
+            ].update(sandbox="unelevated"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label=label):
+                self.app_config = json.loads(json.dumps(baseline_config))
+                mutate(self.app_config)
+                with self.assertRaises(REPORT.CliError) as config_drift:
+                    self._run()
+                self.assertEqual(
+                    config_drift.exception.error_code,
+                    "automation_runtime_app_server_config_drift",
+                )
+
+    def test_runtime_inspector_rejects_current_static_or_transition_policy_drift(self):
+        original_config = self.config_path.read_text(encoding="utf-8")
+        mutations = {
+            "name": original_config.replace(
+                'name = "AI Quant Lab RC17 QA Runtime 零交易驗收"',
+                'name = "drifted"',
+            ),
+            "created_at": original_config.replace(
+                'created_at = "',
+                'created_at = "2099-',
+                1,
+            ),
+            "status": original_config.replace(
+                'status = "ACTIVE"',
+                'status = "DISABLED"',
+            ),
+        }
+        for label, mutated in mutations.items():
+            with self.subTest(label=label):
+                self.config_path.write_text(mutated, encoding="utf-8")
+                with self.assertRaises(REPORT.CliError) as drift:
+                    self._run()
+                self.assertIn(
+                    drift.exception.error_code,
+                    {
+                        "automation_runtime_current_config_drift",
+                        "timestamp_invalid",
+                    },
+                )
+                self.config_path.write_text(original_config, encoding="utf-8")
+
+        plan = REPORT.load_json(self.qa_plan_path, "plan")
+        plan["plan_snapshot"]["execution_constraints"][
+            "formal_runtime_trigger_window"
+        ]["maximum_active_window_seconds"] = 301
+        self.qa_plan_path.write_text(
+            json.dumps(plan, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(REPORT.CliError) as trigger_policy_drift:
+            self._run()
+        self.assertEqual(
+            trigger_policy_drift.exception.error_code,
+            "automation_runtime_qa_plan_invalid",
+        )
 
 
 if __name__ == "__main__":

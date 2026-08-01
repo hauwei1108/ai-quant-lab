@@ -72,12 +72,17 @@ ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailab
 `ops preflight run`的 canonical Result 以 Manifest 身分固定並保持冪等；每次實際執行
 另產生不可變 Execution Receipt，記錄實際執行時間與 Result SHA-256。QA 必須引用
 Plan 凍結後的 Receipt，不得把 Plan 前的 canonical Result 建立時間當成重跑證據。
+Manifest與每份唯一Trace都必須各由單一bytes snapshot同時完成解析及SHA-256；`result_id`、Result
+Manifest reference與Execution Receipt全程沿用同一份Manifest hash。既有canonical Result若影響
+冪等輸出，其`created_at`也只能從單一Result snapshot取得，不得以解析／雜湊雙讀混鏈。
 
 `ops replay definition-derive`只建立版本化、不可變的離線候選 Definition Bundle。既有
 Automation 以目前正式控制面的 Prompt 作為來源，在記憶體中將舊 Release 片段確定性替換為
 新片段；新 Operational QA Automation 則引用版本化 Prompt／Definition。Bundle 不保存 Prompt
 原文、秘密、Target Credential、Capability Material 或原始 Claim Token，也不建立、修改、啟用
-或執行正式 Automation。`--source-alias old=new`只可把舊 Scenario Binding 映射到 Bundle 中已
+或執行正式 Automation。版本化Definition可如實記錄已由正式Handler建立且設定已驗證的PAUSED
+狀態，但`runtime_verified`必須仍為false；Bundle自身的`configuration_verified`仍為false，不得
+把引用既有正式設定誤寫成這次離線派生已驗證Runtime。`--source-alias old=new`只可把舊 Scenario Binding 映射到 Bundle 中已
 存在的新 Automation ID。
 
 `ops replay scenario-derive`未指定 Bundle 時，維持既有行為，刷新正式 Automation Prompt
@@ -87,22 +92,90 @@ Binding 都必須可由正式設定的確定性記憶體轉換，或由版本化
 `configuration_verified: false`，不得冒充正式控制面或 Runtime Identity Receipt。兩種模式都
 拒絕任何直接 Claim／Claim Token 流程，避免 Capability Material 被寫入 Replay Trace。
 `ops preflight build`只接受版本化 Scenario，逐一呼叫原生 Replay 並自動建立不可變
-Manifest；不得使用 Shell Tee、Redirect 或聊天內容組裝 Preflight Evidence。
+Manifest；Scenario首次解析與Replay皆使用單一snapshot，兩者SHA不同即fail closed。發布Manifest
+前必須核對Replay回傳、Trace內容及首次Scenario的`scenario_id`完全一致，並核對Trace內嵌的
+Scenario path／SHA及Trace實際SHA。不得使用 Shell Tee、Redirect 或聊天內容組裝Preflight Evidence。
+Ops所有JSON／YAML不可變Artifact均先以`O_EXCL`建立同目錄完整暫存快照，再以exclusive hard-link
+原子發布；既有同位元內容只算冪等重放，異內容固定衝突，並行Writer不得覆寫Winner，發布失敗不得
+留下目標或暫存Artifact。禁止使用會取代既有路徑的發布語意。
 
 `ops contract derive`從版本化既有 Contract 建立完整新版本，固定來源與 Evidence Rule
 SHA-256、更新 Release ID，且拒絕原地修改。相同參數重跑只接受位元完全一致的既有
 Artifact；此命令不啟用排程、不授予 Canary、Risk、Broker 或 Live 權限。
 
-`ops qa runtime-smoke`只在全新暫存 SQLite 執行零交易 Rehearsal，依 Frozen Release、
-Frozen QA Plan 與 Contract 完成所有 Required Schedule 的 Claim、Heartbeat、安全
+`ops qa runtime-smoke`先以`--db`唯讀驗證權威 SQLite 中的 Release 已為`frozen`、Manifest、
+Semantic Cross-binding、零漂移及Frozen Plan資料列 path／SHA／ID／Owner完全一致，才會在
+全新暫存 SQLite 執行零交易 Rehearsal。`--contract`的path／SHA-256必須與權威Release的
+`automation_contract` Binding及Frozen QA Plan的`contract` Binding完全相同；同Release ID但未被
+兩者綁定的替代Contract固定拒絕。它依 Frozen Release、Frozen QA Plan 與 Contract 完成
+所有 Required Schedule 的 Claim、Heartbeat、安全
 Terminal、Readiness、Event Export 與 Hash Chain 驗證。Claim Token 只留在程序記憶體；
 Repository Evidence 只保存雜湊與去敏狀態。每個相同 Attempt 的第二次 Claim 必須回傳
 `schedule_claim_conflict`，並證明沒有第二條流程。
+Runtime驗證另以權威SQLite的`release_qa_plans.bound_at`及`release.frozen`事件時間建立凍結時序；
+Plan Artifact的`frozen_at`不得晚於Plan Binding，Plan Binding不得晚於Release Freeze，且兩者都必須
+早於正式Thread。Freeze寫入以同一交易、同一時點綁定Plan與產生Release Freeze事件，不能由聊天
+時間或Artifact自填時間取代。
+
+Runtime Identity Receipt schema 2 必須由`report automation-runtime-inspect`直接建立於
+`workspace/qa/evidence/`，並綁定同目錄內的去敏 Codex App Server Thread Read 原生來源
+path／SHA-256、完整通過的Inspector checks，以及Frozen Plan的Release、唯一正式Runtime
+Scenario、QA Plan path／SHA-256／ID與QA Owner。收據必須逐欄符合 Frozen QA Plan 綁定的
+版本化 Definition：Automation ID、Project、`host_id: local`、cwd、Handler、Ops Handler SHA-256、model、
+reasoning effort、sandbox、Windows effective sandbox、approval policy、Prompt SHA-256及
+Definition path／SHA-256；Actor必須就是Frozen
+Plan的獨立QA Owner。Ops通用驗證器不硬碼特定sandbox、Windows sandbox或approval policy；
+三欄必須非空，並與版本化Definition、Registry、Candidate、source及receipt逐欄完全一致。App
+Server installation的去敏fingerprint必須另存為`host_installation_fingerprint_sha256`並在source與
+receipt完全一致，不得拿fingerprint取代`host_id: local`。
+RC17的實際值與風險接受由該版本Definition及人類批准固定，不能由通用Tool擴張。收據至少要有
+一個可與本次`--thread-id`及原生Thread Evidence關聯的正式
+`formal_run_id`、`task_id`或`thread_id`，並驗證官方Thread created／updated、收據captured時間
+皆晚於Plan Freeze、順序一致、距目前不超過900秒且最多只容許60秒時鐘偏差。額外自填且未與
+原生Thread ID相同的Run／Task ID會直接拒絕，不會保存為已驗證身分。Provider
+實際模型欄位可標示`provider_actual_status: unavailable_from_formal_control_plane`，但此時不得
+補造 actual model／reasoning；仍須以 Frozen 設定與官方Run／Task關聯證明配置路由。任何缺欄、
+漂移或無法關聯都固定`qa_formal_runtime_identity_invalid`。`verified` provider actual也必須由
+source保存相同actual值；不能只修改receipt。Runtime Smoke Summary schema 2會
+保存全部已驗證身分欄位與逐項checks，不只保存Run ID。現行隔離Rehearsal不使用正式Runtime
+SQLite作Receipt consumption ledger，因此不得宣稱同一Receipt具全域single-use；它只允許完全
+相同Release／Plan／Scenario／Thread／新鮮時間身分重驗，任何跨Plan、跨Thread、過期或跨時間
+重放都拒絕。收據的Ops Handler與source的Report Inspector path／SHA也必須分別由同一權威
+Release的`tool.ops`與`tool.report` Binding佐證。
+Receipt與原生source必須各自由單一位元快照解析與雜湊，且只接受無BOM、無NUL的嚴格UTF-8；
+不得以重讀路徑、UTF-8 BOM或UTF-16內容製造解析值與SHA不一致。
+
+Frozen Plan必須以`formal_runtime_trigger_window`明確限制一次、最長300秒的排程觸發：啟用前
+PAUSED、觸發期間ACTIVE；現行Receipt schema 2只接受Inspector直接觀測到
+`configured_status: ACTIVE`與`configured_status_phase: bounded_trigger`。即使Plan列出PAUSED為
+可能觀測狀態，若正式控制面未提供activation history，PAUSED觀測不得推算或偽造active window，
+必須fail closed且不得產生合格Receipt。只允許正式設定的
+`status`與`updated_at`動態改變。Definition／Registry／Candidate、觸發前與目前設定都以
+`runtime_transition_lineage`保存相同normalized Definition SHA-256，並保存前後exact config SHA。
+觸發前exact config SHA必須等於Frozen Plan之PAUSED Config Observation，Runtime目前exact SHA
+必須不同且狀態為ACTIVE；lineage中的config `definition_sha256`與
+`transition_lineage_sha256`必須逐欄等於該Observation。這組正式設定／TOML雜湊域不可冒充版本化
+Automation Definition YAML雜湊域；後者另以Plan綁定的Definition path／SHA及
+`normalized_automation_definition_sha256`驗證。
+Source及receipt還必須證明只有一個qualifying Automation Thread及完整零交易權限。正式控制面
+未提供完整activation history時，必須標示`unavailable_from_formal_control_plane`且
+`activation_count: null`；不得用硬填`1`冒充重複啟用已被實證排除。
+`repeated_activation: forbidden`是Frozen Plan政策，不是觀測結果。
+Runtime Smoke只記錄本次Inspector觀測，不得把尚未取得的post-run PAUSED冒充已驗證；最終QA
+仍必須另取得post-run PAUSED Observation。
+
+原生source會綁定實際`tools/report/bin/report.py` path／SHA、App Server JSON-RPC的request、
+response及projection SHA與內容定址檔名。正式控制面目前不提供cryptographic issuer signature，
+因此Evidence必須如實標示`unavailable_from_formal_control_plane`、
+`cryptographic_issuer_signature_verified: false`及`procedural_native_cli`；不得宣稱不可偽造。
+此程序性來源只能由獨立QA、權威Frozen Release與最終語意Evidence Gate共同採信，不能單獨證明
+Release可放行、Canary可啟用或Runtime不可偽造。
 
 `ops qa fault-probe`只接受`workspace/qa/evidence/`內的輸出路徑，並直接產生 UTF-8
 不可變 Artifact。SQLite readonly 使用暫存資料庫；Report、Audit 與 Artifact Sink
 故障必須引用已通過的原生 Runtime Smoke 安全 Terminal，驗證故障前後 SHA-256 不變。
-所有探針均為測試時鐘、不可計入 Canary，且禁止投資決策、Risk、Broker、秘密與新風險。
+所有探針均為測試時鐘、不可計入 Canary，且禁止投資決策、Market、Portfolio、Risk、Broker、
+Simulation、秘密、新風險與Live效果。
 
 `ops schedule watchdog`指定`--cycle-id`時檢查該Cycle的必要Schedule、Claim、Lease、
 Terminal與截止時間；只指定`--release-id`時，還會檢查應開市交易日的Cycle Opener。
@@ -115,15 +188,19 @@ RC10 補充：`ops qa runtime-smoke` 必須驗證正式 Automation Control Plane
 Handler 與 Definition 身分收據；收據必須晚於 QA Plan Freeze，且不授予 Risk、Broker、新風險或
 Live 權限。每個排程由兩個同時 Claimant 競爭，僅接受一個 Winner 與一個
 `schedule_claim_conflict`。若 Replay Scenario 綁定 `regression_inventory`，工具會驗證其 SHA-256、
-96→95 轉換說明、完整模組集合及各模組精確 Test Count。故障探針會以真實 Report CLI 缺失、
+96→95 轉換說明、完整模組集合及各模組精確 Test Count；Inventory必須由同一份bytes snapshot完成
+解析與SHA-256，禁止驗證雜湊後重讀路徑形成TOCTOU混鏈。故障探針會以真實 Report CLI 缺失、
 Report Audit Artifact Sink 與 Ops Artifact Sink 作業系統故障驗證 fail closed，而非模擬錯誤字串。
 
 ## Release Manifest
 
 ```yaml
-operational_release_manifest_schema_version: 1
+operational_release_manifest_schema_version: 2
 release_id: tmf-paper-rc-1
 version: 1.0.0-rc1
+semantic_cross_binding_validation:
+  schema_version: 1
+  required: true
 bindings:
   - name: operating_scope
     path: workspace/governance/operating-scope/example.yaml
@@ -131,26 +208,62 @@ bindings:
 ```
 
 Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Frozen Release不可原地修改。
+Release Manifest與Semantic Gate的`schema_version`都必須是精確整數型別；YAML布林值或浮點數即使與`1`／`2`比較相等也一律拒絕。
+新Release必須使用Manifest schema 2並加入`semantic_cross_binding_validation`；`release verify`
+與`release freeze`會進一步
+驗證`automation_definition`、`automation_prompt`、`automation_contract`、`tool_registry`、
+`automation_candidate_definition_bundle`及`tool.ops`、`tool.ops_cli_contract`、`tool.ops_tests`、
+`tool.report`、`tool.report_cli_contract`、`tool.report_tests`共十一個必要Binding，並核對六個Tool
+Binding的權威Repository路徑，以及Definition、Registry與Candidate Bundle內部的path／SHA、
+PAUSED、完整靜態Runtime身分（含name、kind、rrule、timezone、notification policy與target type）、
+Host、sandbox、Windows effective sandbox、approval policy、
+Runtime身分、零交易權限、不可變Release生命週期意圖
+及`runtime_verified: false`完全一致。Registry使用`runtime_transition_lineage`與normalized
+Definition SHA，不能把合法ACTIVE／PAUSED轉換後會改變的exact config SHA當成不可變Binding。
+歷史Manifest schema 1只允許DB內已存在且Manifest／Fingerprint完全相同的冪等重放，維持原驗證
+語意並回傳`not_required_for_historical_manifest_schema_1`；任何新Release使用schema 1、或schema 2
+省略／關閉Gate，都會在Release建立時直接拒絕。任何`draft → frozen`轉移也一律要求schema 2；
+schema 1只保留已經Frozen之歷史Release的完全相同冪等重放，不得用歷史格式建立新凍結。
 
-`ops release amend-draft-bindings`是唯一受控的Draft例外：它只可在同一個尚未Freeze的
-Release、同一路徑Manifest、同一版本下，重新驗證全部Binding後原子更新既有Binding的SHA-256。
+`ops release amend-draft-bindings`是唯一受控的Draft例外：它只接受Manifest schema 2，且只可在
+同一個尚未Freeze的Release、同一路徑Manifest、同一版本下，重新驗證全部Binding後原子更新既有
+Binding的SHA-256；歷史schema 1即使仍為Draft也不得修訂。
 呼叫端必須以重複的`--allow-binding <名稱>`列出且只列出本次實際變動的Binding；新增、移除、
 改路徑、改版本、空白修訂、Frozen或後續狀態全部拒絕。每次成功修訂均寫入不可變
 `release.draft_bindings_amended`事件；此命令不啟用Automation，不授予Canary、Risk、Broker、
 新風險或Live權限。
 
 `freeze`只接受由`report operational-qa-plan`建立、早於任何執行結果且Release建置者與
-QA Owner不同的Frozen Plan。缺少Plan的既有Frozen／Canary Release不得回填。
+QA Owner不同的Frozen Plan。Plan必須有五個必要Release Binding；另可有且只能有plan-only
+`automation_config_observation`，其source與Artifact正規化reference必須完全一致，且內容必須是
+同一Automation、`configuration_verified: true`、`runtime_verified: false`與`status: PAUSED`。
+Observation頂層`automation_definition`的path／SHA必須與Plan之版本化Definition綁定完全相同；
+設定exact SHA、config definition SHA及transition-lineage SHA都必須是有效SHA-256，動態欄位只能是
+`status`與`updated_at`，且`definition_sha256_matches_registry`檢查的actual／limit必須同時等於config
+definition SHA。每個required scenario的`prohibited_effects`都必須完整包含investment decision、
+Market、Portfolio、Risk、Broker、Simulation與Live。
+此optional observation不要求成為Release Manifest Binding。缺少Plan的既有Frozen／Canary
+Release不得回填。
 
 尚未Freeze的Draft可以直接`retire`，且不要求不存在的Pre-Freeze QA Plan；曾經進入
 Frozen後才退役的Release仍必須保留並驗證原QA Plan，不能藉由退役移除歷史驗收綁定。
 
 `activate-canary`只接受由`report operational-qa`建立、Target為`canary_entry`、
 結果為`passed`且與Frozen Plan、Release、Contract完全一致的Decision。
+Decision的`post_runtime_paused_observation_verified: true`不能只信布林值：正式Runtime Scenario必須
+恰有一份schema 2 `ops_qa_runtime_smoke`與一份其後產生的schema 1
+`automation_config_inspection`。前者必須證明ACTIVE bounded trigger、權威凍結時序、雙雜湊域與
+完整lineage；後者必須回到PAUSED、綁定同一Definition與lineage，post exact SHA須同時不同於
+pre-trigger PAUSED exact SHA及Runtime ACTIVE current SHA，且觀測時間晚於Runtime
+captured／Artifact created時間。即使重算並重綁全部外層Evidence SHA，也不得把舊pre-trigger
+snapshot冒充post-runtime Observation。兩份Evidence都只接受嚴格
+UTF-8，任一required scenario為failed／unknown、缺件、重複、漂移或時序錯誤都fail closed。
+Decision本身以單一位元快照解析並計算SHA，防止驗證後重讀路徑造成TOCTOU；Runtime Scenario
+通過仍只代表該Scenario，最終Gate在post-run PAUSED語意證據完成前固定pending。
 Cycle Readiness及Canary累積會重新驗證此Decision與全部Evidence SHA-256。
 
-`release verify`成功時同時輸出該Release已綁定的`operational_qa_plan`與
-`operational_qa_decisions`資料列。正式Automation只可從此已驗證輸出取得`canary_entry`
+`release verify`成功時同時輸出`semantic_cross_bindings`、該Release已綁定的
+`operational_qa_plan`與`operational_qa_decisions`資料列。正式Automation只可從此已驗證輸出取得`canary_entry`
 Decision的Repository相對路徑，再傳給`report automation-readiness`或
 `report automation-canary`；不得使用全域Selector、猜測檔名或寫死其他Release的Decision。
 

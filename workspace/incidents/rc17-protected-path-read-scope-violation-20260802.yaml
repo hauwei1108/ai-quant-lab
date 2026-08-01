@@ -1,0 +1,51 @@
+alert_schema_version: 1
+task_id: rc17-release-repair
+occurred_at: unknown
+observed_at: "2026-08-02T01:17:23.0212616+08:00"
+analysis_as_of: "2026-08-02T02:13:07.3255575+08:00"
+severity: high
+category: protected_path_read_scope_violation
+summary: >-
+  RC17 修復期間的一次唯讀搜尋因 PowerShell 引號解析錯誤，意外掃描到明令禁止的
+  rc8-builder protected artifact；只顯示一行不含原始 capability material 的 QA Plan
+  雜湊，未修改、複製、刪除或提交該檔。
+details:
+  - >-
+    2026-08-02T02:13:07.3255575+08:00 再次發生搜尋範圍偏差：原本指定單一 Report
+    測試檔的複合 rg 正規式實際掃到 Repository 其他一般路徑；輸出未顯示秘密、Token、
+    capability material 或 protected 原文，但無法證明搜尋引擎未讀取 protected Trace，
+    因此本次輸出同樣標記 non_qualifying，且不作為任何 Release／Audit／QA Evidence。
+  - 本次偏差不是正式 Automation、Paper 或 Live Runtime，也未呼叫 Market、Portfolio、Risk、Broker 或 Simulation。
+  - 未顯示原始 Claim Token、秘密、憑證、帳號、持倉或委託內容。
+  - 觸發偏差的廣域搜尋結果一律標記 non_qualifying，不得作為 RC17 Release、Preflight、Audit 或 Operational QA Evidence。
+  - 後續搜尋只允許明確 LiteralPath 或明確檔案 allowlist；禁止 workspace 廣域搜尋及 protected path。
+  - RC17 Release-scoped Audit 與 Operational QA 必須由未存取 protected 原文的獨立 invocation 重新產生，並採 safe-index-only 範圍。
+recommended_action: >-
+  保留本 Incident，完成 RC17 Decision Impact Scan；由獨立 Agent 重新執行 scoped Secret Scan、
+  Release-scoped Audit 與 Operational QA，不沿用本次搜尋輸出。
+dedup_key: rc17-protected-path-read-scope-violation-20260802
+recipient_alias: fund_manager
+channel: repository_governance_record
+timeline:
+  historical:
+    - at: unknown
+      event: 唯讀搜尋意外掃描 protected artifact，精確發生時間未由原生工具提供。
+  current:
+    at: "2026-08-02T02:13:07.3255575+08:00"
+    release_state: rc17_not_created
+    evidence_effect: both_triggering_search_outputs_non_qualifying
+    trading_effect: none
+    new_risk_permitted: false
+  future_scheduled:
+    - RC17 正式 Automation 尚未建立；RC16 維持 PAUSED，沒有已驗證為 in_progress 的正式 Runtime。
+  unknown:
+    - 偏差的原生 occurred_at 時間戳；不得以聊天或工具顯示順序補造。
+    - RC17 最終 Release 與獨立 Operational QA 結論。
+authority_effect:
+  investment_decision: false
+  risk_approval: false
+  broker_authority: false
+  paper_expansion: false
+  canary: false
+  watchdog: false
+  live_effect: none

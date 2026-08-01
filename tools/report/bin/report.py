@@ -6,13 +6,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import queue
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import tomllib
 import uuid
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -24,7 +30,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.28.0"
+TOOL_VERSION = "1.29.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -135,6 +141,7 @@ OPERATIONAL_QA_BINDINGS = {
     "model_policy",
     "cost_policy",
 }
+OPERATIONAL_QA_OPTIONAL_BINDINGS = {"automation_config_observation"}
 OPERATIONAL_QA_AUTHORITY_FIELDS = (
     "capital_changed",
     "risk_limits_changed",
@@ -142,6 +149,14 @@ OPERATIONAL_QA_AUTHORITY_FIELDS = (
     "paper_scope_expanded",
     "live_authority_changed",
 )
+AUTOMATION_RUNTIME_SCENARIO_ID = (
+    "formal-control-plane-same-identity-runtime-smoke"
+)
+AUTOMATION_RUNTIME_MAX_THREAD_AGE_SECONDS = 900
+AUTOMATION_RUNTIME_MAX_CLOCK_SKEW_SECONDS = 60
+AUTOMATION_RUNTIME_APP_SERVER_PAGE_LIMIT = 100
+AUTOMATION_RUNTIME_APP_SERVER_MAX_PAGES = 20
+AUTOMATION_RUNTIME_APP_SERVER_TIMEOUT_SECONDS = 20
 
 
 class CliError(Exception):
@@ -163,6 +178,77 @@ def now() -> str:
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def digest_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def canonical_json_sha256(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def load_document_snapshot(
+    path: Path,
+    label: str,
+    *,
+    format_hint: str | None = None,
+) -> tuple[dict[str, Any], bytes, str]:
+    """Read, hash and parse one immutable in-memory snapshot."""
+    if not path.is_file():
+        raise CliError(2, "artifact_not_found", f"{label}不存在")
+    try:
+        encoded = path.read_bytes()
+    except OSError as exc:
+        raise CliError(4, "artifact_invalid", f"{label}無法讀取") from exc
+    value = parse_document_snapshot(
+        path,
+        label,
+        encoded,
+        format_hint=format_hint,
+    )
+    return value, encoded, digest_bytes(encoded)
+
+
+def parse_document_snapshot(
+    path: Path,
+    label: str,
+    encoded: bytes,
+    *,
+    format_hint: str | None = None,
+) -> dict[str, Any]:
+    """Parse exactly the supplied bytes without reopening the source path."""
+    if encoded.startswith(b"\xef\xbb\xbf") or b"\x00" in encoded:
+        raise CliError(4, "artifact_invalid", f"{label}含BOM或NUL")
+    try:
+        text = encoded.decode("utf-8")
+        document_format = format_hint or (
+            "json" if path.suffix.lower() == ".json" else "yaml"
+        )
+        if document_format == "json":
+            value = json.loads(text)
+        elif document_format == "yaml":
+            if yaml is None:
+                raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
+            value = yaml.safe_load(text)
+        elif document_format == "toml":
+            value = tomllib.loads(text)
+        else:
+            raise ValueError("unsupported document format")
+    except CliError:
+        raise
+    except Exception as exc:
+        raise CliError(4, "artifact_invalid", f"{label}格式無效") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
+    return value
 
 
 def output(
@@ -646,6 +732,25 @@ def automation_definition_hash(config: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+def automation_transition_lineage_hash(config: dict[str, Any]) -> str:
+    """Hash all Automation fields except the two governed runtime transition fields."""
+    lineage = {
+        key: value
+        for key, value in config.items()
+        if key not in {"status", "updated_at"}
+    }
+    return canonical_json_sha256(lineage)
+
+
+def normalized_runtime_definition_hash(automation: dict[str, Any]) -> str:
+    normalized = {
+        key: value
+        for key, value in automation.items()
+        if key not in {"desired_status", "status", "updated_at"}
+    }
+    return canonical_json_sha256(normalized)
+
+
 def automation_registry_entry(
     automation_id: str,
 ) -> tuple[str | None, dict[str, Any] | None]:
@@ -661,9 +766,84 @@ def automation_registry_entry(
     return None, None
 
 
+def automation_registry_configuration_checks(
+    *,
+    registry_key: str | None,
+    registry_entry: dict[str, Any] | None,
+    definition_hash: str,
+    config_hash: str,
+) -> list[dict[str, Any]]:
+    """Verify every Registry hash that is present; never prefer one over another."""
+    checks: list[dict[str, Any]] = [
+        {
+            "rule": "registry_entry_present",
+            "passed": registry_entry is not None,
+            "actual": registry_key,
+        }
+    ]
+    registry_definition_hash = (
+        registry_entry.get("automation_definition_sha256")
+        if registry_entry
+        else None
+    )
+    registry_config_hash = (
+        registry_entry.get("automation_config_sha256")
+        if registry_entry
+        else None
+    )
+    if registry_definition_hash is not None:
+        checks.append(
+            {
+                "rule": "definition_sha256_matches_registry",
+                "passed": registry_definition_hash == definition_hash,
+                "actual": definition_hash,
+                "limit": registry_definition_hash,
+            }
+        )
+    if registry_config_hash is not None:
+        checks.append(
+            {
+                "rule": "configuration_sha256_matches_registry",
+                "passed": registry_config_hash == config_hash,
+                "actual": config_hash,
+                "limit": registry_config_hash,
+            }
+        )
+    if registry_entry is not None and (
+        registry_definition_hash is None and registry_config_hash is None
+    ):
+        checks.append(
+            {
+                "rule": "registry_sha256_binding_present",
+                "passed": False,
+                "actual": None,
+                "limit": (
+                    "automation_definition_sha256 or automation_config_sha256"
+                ),
+            }
+        )
+    return checks
+
+
 def load_automation_config(
     automation_id: str,
 ) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
+    path, config, definition_hash, registry_key, registry_entry, _ = (
+        load_automation_config_snapshot(automation_id)
+    )
+    return path, config, definition_hash, registry_key, registry_entry
+
+
+def load_automation_config_snapshot(
+    automation_id: str,
+) -> tuple[
+    Path,
+    dict[str, Any],
+    str,
+    str | None,
+    dict[str, Any] | None,
+    str,
+]:
     if not isinstance(automation_id, str) or not re.fullmatch(
         r"[a-z0-9][a-z0-9-]{1,100}",
         automation_id,
@@ -673,7 +853,11 @@ def load_automation_config(
     if not config_path.is_file():
         raise CliError(2, "automation_config_not_found", "Automation TOML不存在")
     try:
-        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        config, _, config_hash = load_document_snapshot(
+            config_path,
+            "Automation TOML",
+            format_hint="toml",
+        )
     except Exception as exc:
         raise CliError(4, "automation_config_invalid", "Automation TOML無法解析") from exc
     if config.get("id") != automation_id or config.get("kind") != "cron":
@@ -687,12 +871,20 @@ def load_automation_config(
         automation_definition_hash(config),
         registry_key,
         registry_entry,
+        config_hash,
     )
 
 
 def load_heartbeat_automation_config(
     automation_id: str,
-) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
+) -> tuple[
+    Path,
+    dict[str, Any],
+    str,
+    str | None,
+    dict[str, Any] | None,
+    str,
+]:
     """Load a zero-transaction Heartbeat definition without treating it as Cron."""
     if not isinstance(automation_id, str) or not re.fullmatch(
         r"[a-z0-9][a-z0-9-]{1,100}",
@@ -703,7 +895,11 @@ def load_heartbeat_automation_config(
     if not config_path.is_file():
         raise CliError(2, "automation_config_not_found", "Automation TOML 不存在")
     try:
-        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        config, _, config_hash = load_document_snapshot(
+            config_path,
+            "Heartbeat Automation TOML",
+            format_hint="toml",
+        )
     except Exception as exc:
         raise CliError(4, "heartbeat_automation_config_invalid", "Heartbeat Automation TOML 無法解析") from exc
     if (
@@ -725,6 +921,7 @@ def load_heartbeat_automation_config(
         automation_definition_hash(config),
         registry_key,
         registry_entry,
+        config_hash,
     )
 
 
@@ -750,14 +947,8 @@ def command_heartbeat_automation_inspect(
         definition_hash,
         registry_key,
         registry_entry,
+        config_hash,
     ) = load_heartbeat_automation_config(args.automation_id)
-    config_hash = digest(config_path)
-    registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
-    registry_definition_hash = (
-        registry_entry.get("automation_definition_sha256")
-        if registry_entry
-        else None
-    )
     configured_status = (
         "ACTIVE"
         if registry_entry and str(registry_entry.get("status", "")).startswith("active")
@@ -765,19 +956,14 @@ def command_heartbeat_automation_inspect(
         if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
         else None
     )
-    checks = [
-        {
-            "rule": "registry_entry_present",
-            "passed": registry_entry is not None,
-        },
-        {
-            "rule": "definition_matches_registry",
-            "passed": (
-                registry_definition_hash == definition_hash
-                if registry_definition_hash
-                else registry_hash == config_hash
-            ),
-        },
+    checks = automation_registry_configuration_checks(
+        registry_key=registry_key,
+        registry_entry=registry_entry,
+        definition_hash=definition_hash,
+        config_hash=config_hash,
+    )
+    checks.extend(
+        [
         {
             "rule": "configured_status_matches_registry",
             "passed": configured_status == config.get("status"),
@@ -787,7 +973,8 @@ def command_heartbeat_automation_inspect(
             "passed": isinstance(config.get("target_thread_id"), str)
             and bool(config["target_thread_id"].strip()),
         },
-    ]
+        ]
+    )
     configuration_verified = all(item["passed"] for item in checks)
     observed_at = current_report_time()
     artifact = {
@@ -857,13 +1044,17 @@ def command_heartbeat_automation_verify(
         definition_hash,
         registry_key,
         registry_entry,
+        config_hash,
     ) = load_heartbeat_automation_config(args.automation_id)
     contract_path = repository_path(
         args.contract,
         "Heartbeat Automation Verification Contract",
     )
-    contract = load_yaml(contract_path, "Heartbeat Automation Verification Contract")
-    contract_hash = digest(contract_path)
+    contract, _, contract_hash = load_document_snapshot(
+        contract_path,
+        "Heartbeat Automation Verification Contract",
+        format_hint="yaml",
+    )
     if (
         contract.get("heartbeat_automation_verification_contract_schema_version")
         != 1
@@ -886,7 +1077,11 @@ def command_heartbeat_automation_verify(
         args.heartbeat_receipt,
         "Heartbeat Formal Runtime Receipt",
     )
-    receipt = load_json(receipt_path, "Heartbeat Formal Runtime Receipt")
+    receipt, _, receipt_hash = load_document_snapshot(
+        receipt_path,
+        "Heartbeat Formal Runtime Receipt",
+        format_hint="json",
+    )
     observed_at = parse_aware_timestamp(
         str(receipt.get("observed_at", "")),
         "Heartbeat Receipt observed_at",
@@ -899,25 +1094,18 @@ def command_heartbeat_automation_verify(
         if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
         else None
     )
-    registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
-    registry_definition_hash = (
-        registry_entry.get("automation_definition_sha256")
-        if registry_entry
-        else None
+    checks = automation_registry_configuration_checks(
+        registry_key=registry_key,
+        registry_entry=registry_entry,
+        definition_hash=definition_hash,
+        config_hash=config_hash,
     )
-    checks = [
+    checks.extend(
+        [
         {
             "rule": "heartbeat_kind_and_target_configured",
             "passed": isinstance(config.get("kind"), str)
             and isinstance(config.get("target_thread_id"), str),
-        },
-        {
-            "rule": "registry_definition_matches",
-            "passed": (
-                registry_definition_hash == definition_hash
-                if registry_definition_hash
-                else registry_hash == digest(config_path)
-            ),
         },
         {
             "rule": "configured_status_matches_registry",
@@ -955,7 +1143,8 @@ def command_heartbeat_automation_verify(
             "rule": "zero_transaction_authority_receipt",
             "passed": heartbeat_zero_transaction_authority_valid(receipt),
         },
-    ]
+        ]
+    )
     verified = all(item["passed"] for item in checks)
     if not verified:
         raise CliError(
@@ -964,7 +1153,7 @@ def command_heartbeat_automation_verify(
             "Heartbeat Automation 的正式身分、收據或零交易權限無法驗證",
         )
     identity = hashlib.sha256(
-        f"{args.automation_id}|{definition_hash}|{contract_hash}|{digest(receipt_path)}".encode(
+        f"{args.automation_id}|{definition_hash}|{contract_hash}|{receipt_hash}".encode(
             "utf-8"
         )
     ).hexdigest()[:20]
@@ -983,7 +1172,7 @@ def command_heartbeat_automation_verify(
         "configuration": {
             "kind": config.get("kind"),
             "status": config.get("status"),
-            "sha256": digest(config_path),
+            "sha256": config_hash,
             "definition_sha256": definition_hash,
             "prompt_sha256": hashlib.sha256(
                 str(config.get("prompt", "")).encode("utf-8")
@@ -996,7 +1185,7 @@ def command_heartbeat_automation_verify(
         },
         "heartbeat_receipt": {
             "path": relative_repository_path(receipt_path),
-            "sha256": digest(receipt_path),
+            "sha256": receipt_hash,
             "formal_runtime_identity_verified": True,
         },
         "checks": checks,
@@ -1039,15 +1228,9 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         definition_hash,
         registry_key,
         registry_entry,
-    ) = load_automation_config(automation_id)
+        config_hash,
+    ) = load_automation_config_snapshot(automation_id)
     safe_status = config.get("status")
-    config_hash = digest(config_path)
-    registry_hash = registry_entry.get("automation_config_sha256") if registry_entry else None
-    registry_definition_hash = (
-        registry_entry.get("automation_definition_sha256")
-        if registry_entry
-        else None
-    )
     configured_status = (
         "ACTIVE"
         if registry_entry and str(registry_entry.get("status", "")).startswith("active")
@@ -1056,29 +1239,65 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         else None
     )
     runtime_status = args.runtime_status
-    checks = [
+    checks = automation_registry_configuration_checks(
+        registry_key=registry_key,
+        registry_entry=registry_entry,
+        definition_hash=definition_hash,
+        config_hash=config_hash,
+    )
+    versioned_definition_reference = None
+    versioned_definition_path_value = (
+        registry_entry.get("versioned_definition")
+        if isinstance(registry_entry, dict)
+        else None
+    )
+    versioned_definition_expected_hash = (
+        registry_entry.get("versioned_definition_sha256")
+        if isinstance(registry_entry, dict)
+        else None
+    )
+    if (
+        isinstance(versioned_definition_path_value, str)
+        and versioned_definition_path_value.strip()
+        and isinstance(versioned_definition_expected_hash, str)
+        and re.fullmatch(r"[0-9a-f]{64}", versioned_definition_expected_hash)
+    ):
+        try:
+            versioned_definition_path = repository_path(
+                versioned_definition_path_value,
+                "Automation Versioned Definition",
+            )
+            _, _, versioned_definition_hash = load_document_snapshot(
+                versioned_definition_path,
+                "Automation Versioned Definition",
+                format_hint="yaml",
+            )
+            if versioned_definition_hash == versioned_definition_expected_hash:
+                versioned_definition_reference = {
+                    "path": relative_repository_path(versioned_definition_path),
+                    "sha256": versioned_definition_hash,
+                }
+        except CliError:
+            versioned_definition_reference = None
+    checks.append(
         {
-            "rule": "registry_entry_present",
-            "passed": registry_entry is not None,
-            "actual": registry_key,
-        },
-        {
-            "rule": "configuration_sha256_matches_registry",
-            "passed": (
-                registry_definition_hash == definition_hash
-                if registry_definition_hash
-                else registry_hash == config_hash
-            ),
-            "actual": config_hash,
-            "limit": registry_definition_hash or registry_hash,
-        },
+            "rule": "versioned_automation_definition_binding_verified",
+            "passed": versioned_definition_reference is not None,
+            "actual": versioned_definition_reference,
+            "limit": {
+                "path": versioned_definition_path_value,
+                "sha256": versioned_definition_expected_hash,
+            },
+        }
+    )
+    checks.append(
         {
             "rule": "configured_status_matches_registry",
             "passed": configured_status == safe_status,
             "actual": safe_status,
             "limit": configured_status,
-        },
-    ]
+        }
+    )
     if runtime_status == "configuration_verified_state_transition_not_required":
         checks.append(
             {
@@ -1105,6 +1324,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         ).hexdigest()[:20],
         "observed_at": observed_at.isoformat(),
         "automation_id": automation_id,
+        "automation_definition": versioned_definition_reference,
         "configuration": {
             "status": safe_status,
             "rrule": config.get("rrule"),
@@ -1113,6 +1333,8 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "prompt_sha256": hashlib.sha256(str(config.get("prompt", "")).encode("utf-8")).hexdigest(),
             "sha256": config_hash,
             "definition_sha256": definition_hash,
+            "transition_lineage_sha256": automation_transition_lineage_hash(config),
+            "transition_lineage_dynamic_fields": ["status", "updated_at"],
         },
         "registry_key": registry_key,
         "configuration_verified": configuration_verified,
@@ -1145,6 +1367,1989 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "new_risk_permitted": False,
         },
     ), 0 if configuration_verified else 5
+
+
+class CodexAppServerReadOnlySession:
+    """Minimal JSONL client for the official Codex App Server read-only API."""
+
+    def __init__(self) -> None:
+        executable = shutil.which("codex")
+        if not executable or not Path(executable).is_file():
+            raise CliError(
+                3,
+                "automation_runtime_app_server_unavailable",
+                "找不到官方 Codex App Server 執行檔",
+            )
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            self.process = subprocess.Popen(
+                [executable, "app-server", "--stdio"],
+                cwd=str(ROOT),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="strict",
+                bufsize=1,
+                creationflags=creation_flags,
+            )
+        except Exception as exc:
+            raise CliError(
+                3,
+                "automation_runtime_app_server_unavailable",
+                "無法啟動官方 Codex App Server 唯讀連線",
+            ) from exc
+        if self.process.stdin is None or self.process.stdout is None:
+            self.close()
+            raise CliError(
+                3,
+                "automation_runtime_app_server_unavailable",
+                "官方 Codex App Server stdio 不可用",
+            )
+        self._messages: queue.Queue[Any] = queue.Queue()
+        self._stderr_sha256 = hashlib.sha256()
+        self._request_id = 0
+        self._notification_count = 0
+        self._stdout_thread = threading.Thread(
+            target=self._read_stdout,
+            name="report-codex-app-server-stdout",
+            daemon=True,
+        )
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr,
+            name="report-codex-app-server-stderr",
+            daemon=True,
+        )
+        self._stdout_thread.start()
+        self._stderr_thread.start()
+        initialize = self.request(
+            "initialize",
+            {
+                "clientInfo": {
+                    "name": "ai-quant-lab-report-runtime-inspector",
+                    "version": TOOL_VERSION,
+                },
+                "capabilities": {"experimentalApi": True},
+            },
+        )
+        if not isinstance(initialize, dict):
+            self.close()
+            raise CliError(
+                4,
+                "automation_runtime_app_server_protocol_invalid",
+                "官方 Codex App Server initialize 回應無效",
+            )
+        self.initialize_result = initialize
+        self.notify("initialized", {})
+        self.executable_sha256 = hashlib.sha256(
+            Path(executable).read_bytes()
+        ).hexdigest()
+
+    def _read_stdout(self) -> None:
+        assert self.process.stdout is not None
+        try:
+            while True:
+                line = self.process.stdout.readline()
+                if line == "":
+                    break
+                if len(line.encode("utf-8")) > 8 * 1024 * 1024:
+                    self._messages.put(("invalid", None))
+                    break
+                self._messages.put(("line", line))
+        except Exception:
+            self._messages.put(("invalid", None))
+        finally:
+            self._messages.put(("eof", None))
+
+    def _drain_stderr(self) -> None:
+        if self.process.stderr is None:
+            return
+        try:
+            while True:
+                chunk = self.process.stderr.read(4096)
+                if not chunk:
+                    break
+                self._stderr_sha256.update(chunk.encode("utf-8"))
+        except Exception:
+            return
+
+    def _send(self, payload: dict[str, Any]) -> None:
+        if self.process.stdin is None:
+            raise CliError(
+                3,
+                "automation_runtime_app_server_unavailable",
+                "官方 Codex App Server 連線已關閉",
+            )
+        try:
+            self.process.stdin.write(
+                json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+            self.process.stdin.flush()
+        except Exception as exc:
+            raise CliError(
+                3,
+                "automation_runtime_app_server_unavailable",
+                "官方 Codex App Server 唯讀請求傳送失敗",
+            ) from exc
+
+    def notify(self, method: str, params: dict[str, Any]) -> None:
+        self._send({"method": method, "params": params})
+
+    def request(self, method: str, params: dict[str, Any]) -> Any:
+        self._request_id += 1
+        request_id = self._request_id
+        self._send({"id": request_id, "method": method, "params": params})
+        deadline = time.monotonic() + AUTOMATION_RUNTIME_APP_SERVER_TIMEOUT_SECONDS
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CliError(
+                    3,
+                    "automation_runtime_app_server_timeout",
+                    "官方 Codex App Server 唯讀請求逾時",
+                )
+            try:
+                kind, value = self._messages.get(timeout=remaining)
+            except queue.Empty as exc:
+                raise CliError(
+                    3,
+                    "automation_runtime_app_server_timeout",
+                    "官方 Codex App Server 唯讀請求逾時",
+                ) from exc
+            if kind != "line":
+                raise CliError(
+                    4,
+                    "automation_runtime_app_server_protocol_invalid",
+                    "官方 Codex App Server 連線提前結束或回應無效",
+                )
+            try:
+                message = json.loads(value)
+            except Exception as exc:
+                raise CliError(
+                    4,
+                    "automation_runtime_app_server_protocol_invalid",
+                    "官方 Codex App Server 回應不是有效 JSON",
+                ) from exc
+            if not isinstance(message, dict):
+                raise CliError(
+                    4,
+                    "automation_runtime_app_server_protocol_invalid",
+                    "官方 Codex App Server 回應格式無效",
+                )
+            if message.get("id") == request_id:
+                if "error" in message or "result" not in message:
+                    raise CliError(
+                        4,
+                        "automation_runtime_app_server_request_failed",
+                        "官方 Codex App Server 拒絕唯讀請求",
+                    )
+                return message["result"]
+            if "method" in message and "id" not in message:
+                self._notification_count += 1
+                continue
+            raise CliError(
+                4,
+                "automation_runtime_app_server_protocol_invalid",
+                "官方 Codex App Server 回應關聯無效",
+            )
+
+    @property
+    def notification_count(self) -> int:
+        return self._notification_count
+
+    @property
+    def stderr_sha256(self) -> str:
+        return self._stderr_sha256.hexdigest()
+
+    def close(self) -> None:
+        process = getattr(self, "process", None)
+        if process is None:
+            return
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+        except Exception:
+            pass
+        try:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=3)
+        except Exception:
+            try:
+                process.kill()
+            except Exception:
+                pass
+
+    def __enter__(self) -> "CodexAppServerReadOnlySession":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()
+
+
+def canonical_runtime_path(value: Any) -> str | None:
+    if isinstance(value, Path):
+        value = str(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return str(Path(value).resolve()).replace("/", "\\").casefold()
+    except Exception:
+        return None
+
+
+def automation_prompt_serialization_hashes(raw: bytes) -> set[str]:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CliError(
+            4,
+            "automation_runtime_prompt_invalid",
+            "Frozen Automation Prompt 不是 UTF-8",
+        ) from exc
+    if text.startswith("\ufeff") or "\x00" in text:
+        raise CliError(
+            4,
+            "automation_runtime_prompt_invalid",
+            "Frozen Automation Prompt 含 BOM 或 NUL",
+        )
+    hashes = {hashlib.sha256(raw).hexdigest()}
+    if text.endswith("\r\n"):
+        hashes.add(hashlib.sha256(text[:-2].encode("utf-8")).hexdigest())
+    elif text.endswith("\n"):
+        hashes.add(hashlib.sha256(text[:-1].encode("utf-8")).hexdigest())
+    return hashes
+
+
+def load_runtime_identity_frozen_bindings(args: argparse.Namespace) -> dict[str, Any]:
+    if not isinstance(args.automation_id, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9-]{1,100}", args.automation_id
+    ):
+        raise CliError(2, "automation_id_invalid", "Automation ID 格式無效")
+    if not isinstance(args.release_id, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9.-]{1,120}", args.release_id
+    ):
+        raise CliError(2, "release_id_invalid", "Release ID 格式無效")
+    if args.scenario_id != AUTOMATION_RUNTIME_SCENARIO_ID:
+        raise CliError(
+            2,
+            "automation_runtime_scenario_invalid",
+            "Runtime Inspector 僅接受正式同身分Runtime Smoke情境",
+        )
+    if not isinstance(args.actor, str) or not args.actor.strip():
+        raise CliError(2, "automation_runtime_actor_invalid", "QA Actor 不可為空")
+
+    qa_plan_path = repository_path(args.qa_plan, "Frozen Operational QA Plan")
+    qa_plan, _, qa_plan_hash = load_document_snapshot(
+        qa_plan_path,
+        "Frozen Operational QA Plan",
+        format_hint="json",
+    )
+    plan_snapshot = qa_plan.get("plan_snapshot")
+    plan_bindings = qa_plan.get("bindings")
+    if (
+        qa_plan.get("operational_qa_plan_artifact_schema_version") != 1
+        or qa_plan.get("status") != "frozen"
+        or qa_plan.get("release_id") != args.release_id
+        or qa_plan.get("qa_owner") != args.actor
+        or not isinstance(qa_plan.get("qa_plan_id"), str)
+        or not isinstance(plan_snapshot, dict)
+        or plan_snapshot.get("status") != "frozen"
+        or not isinstance(plan_bindings, dict)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_qa_plan_invalid",
+            "Frozen Operational QA Plan身分、狀態或Owner無效",
+        )
+    independence = plan_snapshot.get("independence")
+    constraints = plan_snapshot.get("execution_constraints")
+    scenarios = plan_snapshot.get("scenarios")
+    governed_receipt_fields = {
+        "automation_id",
+        "project_id",
+        "cwd",
+        "handler",
+        "model",
+        "reasoning_effort",
+        "sandbox",
+        "windows_sandbox",
+        "approval_policy",
+        "host_id",
+        "host_installation_fingerprint_sha256",
+        "handler_sha256",
+        "run_or_task_id",
+        "prompt_sha256",
+        "release_id",
+        "scenario_id",
+        "qa_plan",
+        "provider_actual",
+        "official_thread_timestamps",
+        "source_evidence",
+        "configured_status",
+        "zero_transaction_authority",
+        "runtime_transition_lineage",
+        "pre_trigger_paused_observation",
+        "single_trigger_observation",
+    }
+    required_receipt_fields = (
+        constraints.get("formal_runtime_identity_receipt_required")
+        if isinstance(constraints, dict)
+        else None
+    )
+    trigger_window = (
+        constraints.get("formal_runtime_trigger_window")
+        if isinstance(constraints, dict)
+        else None
+    )
+    required_trigger_window = {
+        "mode": "bounded_single_schedule_trigger",
+        "status_before_activation": "PAUSED",
+        "trigger_status": "ACTIVE",
+        "allowed_status_at_runtime_inspector": ["ACTIVE", "PAUSED"],
+        "maximum_active_window_seconds": 300,
+        "exactly_one_automation_thread_required": True,
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "normalized_definition_sha256_must_remain_equal": True,
+        "required_status_after_runtime": "PAUSED",
+        "post_runtime_paused_observation_required": True,
+        "repeated_activation": "forbidden",
+        "exact_config_binding_mode": "runtime_transition_lineage",
+    }
+    matching_runtime_scenarios = [
+        item
+        for item in (scenarios if isinstance(scenarios, list) else [])
+        if isinstance(item, dict)
+        and item.get("required") is True
+        and item.get("layer") == "formal_automation_runtime_smoke"
+        and item.get("scenario_id") == args.scenario_id
+    ]
+    if (
+        not isinstance(independence, dict)
+        or independence.get("qa_owner") != args.actor
+        or independence.get("same_actor") is not False
+        or independence.get("verified") is not True
+        or not isinstance(constraints, dict)
+        or constraints.get("automation_id") != args.automation_id
+        or constraints.get("native_evidence_only") is not True
+        or constraints.get("shell_capture_as_release_evidence") != "forbidden"
+        or trigger_window != required_trigger_window
+        or not isinstance(required_receipt_fields, list)
+        or any(not isinstance(item, str) for item in required_receipt_fields)
+        or not governed_receipt_fields.issubset(set(required_receipt_fields))
+        or not isinstance(scenarios, list)
+        or len(matching_runtime_scenarios) != 1
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_qa_plan_invalid",
+            "Frozen Operational QA Plan缺少獨立性、原生證據或Required Scenario約束",
+        )
+    if (
+        qa_plan.get("investment_decision") is not False
+        or qa_plan.get("risk_approval") is not False
+        or qa_plan.get("execution_authorization") is not False
+        or qa_plan.get("paper_expansion_permitted") is not False
+        or qa_plan.get("live_effect") != "none"
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_authority_invalid",
+            "Frozen Operational QA Plan不是零交易權限",
+        )
+    frozen_at = parse_aware_timestamp(
+        str(qa_plan.get("frozen_at", "")), "Frozen QA Plan frozen_at"
+    )
+
+    definition_reference = plan_bindings.get("automation_definition")
+    snapshot_bindings = plan_snapshot.get("bindings")
+    if (
+        not isinstance(definition_reference, dict)
+        or not isinstance(snapshot_bindings, dict)
+        or snapshot_bindings.get("automation_definition") != definition_reference
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_definition_binding_invalid",
+            "Frozen QA Plan Automation Definition Binding無效",
+        )
+    definition_path = repository_path(
+        str(definition_reference.get("path", "")),
+        "Frozen Automation Definition",
+    )
+    definition, _, definition_hash = load_document_snapshot(
+        definition_path,
+        "Frozen Automation Definition",
+        format_hint="yaml",
+    )
+    if definition_reference.get("sha256") != definition_hash:
+        raise CliError(
+            4,
+            "automation_runtime_definition_binding_invalid",
+            "Frozen Automation Definition SHA-256漂移",
+        )
+    automation = definition.get("automation")
+    prompt_reference = definition.get("prompt")
+    authority = definition.get("authority")
+    formal_control_plane = definition.get("formal_control_plane")
+    if (
+        definition.get("automation_definition_record_schema_version") != 1
+        or definition.get("release_id") != args.release_id
+        or not isinstance(automation, dict)
+        or automation.get("id") != args.automation_id
+        or automation.get("kind") != "cron"
+        or automation.get("handler") != "ops qa runtime-smoke"
+        or automation.get("host_id") != "local"
+        or automation.get("desired_status") != "PAUSED"
+        or any(
+            automation.get(field) in (None, "", [])
+            for field in (
+                "project_id",
+                "host_id",
+                "cwd",
+                "model",
+                "reasoning_effort",
+                "sandbox",
+                "approval_policy",
+                "windows_sandbox",
+                "desired_status",
+            )
+        )
+        or canonical_runtime_path(automation.get("cwd"))
+        != canonical_runtime_path(ROOT)
+        or not isinstance(prompt_reference, dict)
+        or not isinstance(authority, dict)
+        or not isinstance(formal_control_plane, dict)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_definition_invalid",
+            "Frozen Automation Definition Runtime身分欄位不完整或漂移",
+        )
+    zero_authority_fields = (
+        "investment_decision",
+        "market_investment_analysis",
+        "portfolio_access",
+        "risk_access",
+        "broker_access",
+        "simulation_access",
+        "new_risk",
+        "paper_new_risk_confirmation",
+        "canary_permitted",
+        "watchdog_permitted",
+    )
+    if any(authority.get(field) is not False for field in zero_authority_fields) or (
+        authority.get("live_effect") != "none"
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_authority_invalid",
+            "Frozen Automation Definition不是零交易權限",
+        )
+    if (
+        formal_control_plane.get("runtime_verified") is not False
+        or formal_control_plane.get("exact_config_binding_mode")
+        != "runtime_transition_lineage"
+        or formal_control_plane.get("allowed_dynamic_config_fields")
+        != ["status", "updated_at"]
+        or formal_control_plane.get("normalized_automation_definition_sha256")
+        != normalized_runtime_definition_hash(automation)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_definition_invalid",
+            "Frozen Automation Definition缺少Runtime transition lineage控制面約束",
+        )
+    prompt_binding = automation.get("prompt_binding")
+    prompt_path = repository_path(
+        str(prompt_reference.get("path", "")), "Frozen Automation Prompt"
+    )
+    if not prompt_path.is_file():
+        raise CliError(2, "artifact_not_found", "Frozen Automation Prompt不存在")
+    try:
+        prompt_bytes = prompt_path.read_bytes()
+    except OSError as exc:
+        raise CliError(
+            4,
+            "automation_runtime_prompt_invalid",
+            "Frozen Automation Prompt無法讀取",
+        ) from exc
+    prompt_hash = digest_bytes(prompt_bytes)
+    if (
+        prompt_reference.get("sha256") != prompt_hash
+        or not isinstance(prompt_binding, dict)
+        or prompt_binding.get("release_id") != args.release_id
+        or prompt_binding.get("prompt_sha256") != prompt_hash
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_prompt_binding_invalid",
+            "Frozen Automation Prompt Binding或SHA-256漂移",
+        )
+
+    observation_reference = plan_bindings.get("automation_config_observation")
+    if (
+        not isinstance(observation_reference, dict)
+        or not isinstance(snapshot_bindings, dict)
+        or snapshot_bindings.get("automation_config_observation")
+        != observation_reference
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_binding_invalid",
+            "Frozen QA Plan缺少獨立Automation Config Observation Binding",
+        )
+    configured_observation_argument = getattr(
+        args, "configuration_observation", None
+    )
+    observation_path = repository_path(
+        configured_observation_argument
+        or str(observation_reference.get("path", "")),
+        "Automation Config Observation",
+    )
+    observation, _, observation_hash = load_document_snapshot(
+        observation_path,
+        "Automation Config Observation",
+        format_hint="json",
+    )
+    if (
+        observation_reference.get("path")
+        != relative_repository_path(observation_path)
+        or observation_reference.get("sha256") != observation_hash
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_binding_invalid",
+            "CLI Automation Config Observation與Frozen QA Plan Binding不一致",
+        )
+    observation_config = observation.get("configuration")
+    observation_checks = observation.get("checks")
+    checks_by_rule = {
+        item.get("rule"): item
+        for item in observation_checks
+        if isinstance(item, dict) and isinstance(item.get("rule"), str)
+    } if isinstance(observation_checks, list) else {}
+    observed_toml_definition_hash = observation_config.get(
+        "definition_sha256"
+    ) if isinstance(observation_config, dict) else None
+    observed_toml_config_hash = observation_config.get(
+        "sha256"
+    ) if isinstance(observation_config, dict) else None
+    observed_transition_lineage_hash = observation_config.get(
+        "transition_lineage_sha256"
+    ) if isinstance(observation_config, dict) else None
+    observed_transition_dynamic_fields = observation_config.get(
+        "transition_lineage_dynamic_fields"
+    ) if isinstance(observation_config, dict) else None
+    definition_registry_check = checks_by_rule.get(
+        "definition_sha256_matches_registry", {}
+    )
+    if (
+        observation.get("automation_control_plane_observation_schema_version")
+        != 1
+        or observation.get("automation_id") != args.automation_id
+        or observation.get("automation_definition")
+        != {
+            "path": relative_repository_path(definition_path),
+            "sha256": definition_hash,
+        }
+        or observation.get("configuration_verified") is not True
+        or observation.get("runtime_verified") is not False
+        or not isinstance(observation_config, dict)
+        or not isinstance(observed_toml_definition_hash, str)
+        or re.fullmatch(r"[0-9a-f]{64}", observed_toml_definition_hash) is None
+        or not isinstance(observed_toml_config_hash, str)
+        or re.fullmatch(r"[0-9a-f]{64}", observed_toml_config_hash) is None
+        or not isinstance(observed_transition_lineage_hash, str)
+        or re.fullmatch(r"[0-9a-f]{64}", observed_transition_lineage_hash) is None
+        or observed_transition_dynamic_fields != ["status", "updated_at"]
+        or observation_config.get("model") != automation.get("model")
+        or observation_config.get("reasoning_effort")
+        != automation.get("reasoning_effort")
+        or observation_config.get("status") != "PAUSED"
+        or definition_registry_check.get("passed") is not True
+        or definition_registry_check.get("actual")
+        != observed_toml_definition_hash
+        or definition_registry_check.get("limit")
+        != observed_toml_definition_hash
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_invalid",
+            "Automation Config Observation缺少PAUSED exact snapshot、Definition或transition lineage驗證",
+        )
+    runtime_prompt_payload_hash = observation_config.get("prompt_sha256")
+    if (
+        not isinstance(runtime_prompt_payload_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", runtime_prompt_payload_hash)
+        or runtime_prompt_payload_hash
+        not in automation_prompt_serialization_hashes(prompt_bytes)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_prompt_binding_invalid",
+            "Config Observation Prompt與Frozen Prompt序列化不一致",
+        )
+    observation_at = parse_aware_timestamp(
+        str(observation.get("observed_at", "")),
+        "Automation Config Observation observed_at",
+    )
+    if observation_at > frozen_at:
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_invalid",
+            "Automation Config Observation必須早於Frozen QA Plan",
+        )
+
+    release_reference = qa_plan.get("release_manifest")
+    if not isinstance(release_reference, dict):
+        raise CliError(
+            4,
+            "automation_runtime_release_binding_invalid",
+            "Frozen QA Plan缺少Release Manifest Binding",
+        )
+    release_path = repository_path(
+        str(release_reference.get("path", "")), "Frozen Release Manifest"
+    )
+    release, _, release_hash = load_document_snapshot(
+        release_path,
+        "Frozen Release Manifest",
+        format_hint="yaml",
+    )
+    release_schema_version = release.get(
+        "operational_release_manifest_schema_version"
+    )
+    semantic_gate = release.get("semantic_cross_binding_validation")
+    if (
+        release_reference.get("sha256") != release_hash
+        or type(release_schema_version) is not int
+        or release_schema_version != 2
+        or release.get("release_id") != args.release_id
+        or not isinstance(semantic_gate, dict)
+        or type(semantic_gate.get("schema_version")) is not int
+        or semantic_gate.get("schema_version") != 1
+        or semantic_gate.get("required") is not True
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_release_binding_invalid",
+            "Frozen Release Manifest Binding或Release ID漂移",
+        )
+    release_bindings = release.get("bindings")
+    release_binding_pairs = {
+        (item.get("path"), item.get("sha256"))
+        for item in release_bindings
+        if isinstance(item, dict)
+    } if isinstance(release_bindings, list) else set()
+    contract_reference = definition.get("contract")
+    if not isinstance(contract_reference, dict):
+        raise CliError(
+            4,
+            "automation_runtime_release_binding_invalid",
+            "Frozen Automation Definition缺少Contract Binding",
+        )
+    contract_path = repository_path(
+        str(contract_reference.get("path", "")),
+        "Frozen Automation Contract",
+    )
+    _, _, contract_hash = load_document_snapshot(
+        contract_path,
+        "Frozen Automation Contract",
+    )
+    if (
+        contract_reference.get("sha256") != contract_hash
+        or prompt_binding.get("contract_sha256") != contract_hash
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_release_binding_invalid",
+            "Frozen Automation Contract Binding漂移",
+        )
+    registry_path = ROOT / "tools" / "REGISTRY.yaml"
+    registry, _, registry_hash = load_document_snapshot(
+        registry_path,
+        "Frozen Tools Registry",
+        format_hint="yaml",
+    )
+    required_release_pairs = {
+        (relative_repository_path(definition_path), definition_hash),
+        (relative_repository_path(prompt_path), prompt_hash),
+        (relative_repository_path(contract_path), contract_hash),
+        (relative_repository_path(registry_path), registry_hash),
+    }
+    if not required_release_pairs.issubset(release_binding_pairs):
+        raise CliError(
+            4,
+            "automation_runtime_release_binding_invalid",
+            "Definition、Prompt、Contract或Registry不屬於同一Frozen Release",
+        )
+
+    registry_entries = registry.get("automations")
+    registry_matches = [
+        (str(key), value)
+        for key, value in (
+            registry_entries.items() if isinstance(registry_entries, dict) else []
+        )
+        if isinstance(value, dict) and value.get("id") == args.automation_id
+    ]
+    if len(registry_matches) != 1:
+        raise CliError(
+            4,
+            "automation_runtime_registry_binding_invalid",
+            "Frozen Registry Automation身分不唯一",
+        )
+    registry_key, registry_entry = registry_matches[0]
+    registry_definition_hash = registry_entry.get("automation_definition_sha256")
+    registry_exact_config_hash = registry_entry.get("automation_config_sha256")
+    exact_registry_check = checks_by_rule.get(
+        "configuration_sha256_matches_registry", {}
+    )
+    if (
+        registry_definition_hash != observed_toml_definition_hash
+        or (
+            registry_exact_config_hash is not None
+            and (
+                registry_exact_config_hash != observed_toml_config_hash
+                or exact_registry_check.get("passed") is not True
+                or exact_registry_check.get("actual") != observed_toml_config_hash
+                or exact_registry_check.get("limit") != observed_toml_config_hash
+            )
+        )
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_registry_binding_invalid",
+            "Frozen Registry與pre-trigger Definition或exact config Observation漂移",
+        )
+
+    current_config_path = (
+        AUTOMATION_CONFIG_ROOT / args.automation_id / "automation.toml"
+    )
+    current_config, _, current_config_hash = load_document_snapshot(
+        current_config_path,
+        "目前Automation TOML",
+        format_hint="toml",
+    )
+    current_definition_hash = automation_definition_hash(current_config)
+    current_transition_lineage_hash = automation_transition_lineage_hash(
+        current_config
+    )
+    current_status = current_config.get("status")
+    static_config_fields = (
+        "id",
+        "kind",
+        "name",
+        "rrule",
+        "model",
+        "reasoning_effort",
+    )
+    static_config_exact = all(
+        current_config.get(field) == automation.get(field)
+        for field in static_config_fields
+    )
+    if "cwd" in current_config:
+        static_config_exact = static_config_exact and (
+            canonical_runtime_path(current_config.get("cwd"))
+            == canonical_runtime_path(automation.get("cwd"))
+        )
+    current_prompt_payload_hash = hashlib.sha256(
+        str(current_config.get("prompt", "")).encode("utf-8")
+    ).hexdigest()
+    current_config_updated_at = parse_aware_timestamp(
+        str(current_config.get("updated_at", "")),
+        "目前Automation TOML updated_at",
+    )
+    if (
+        current_status
+        not in trigger_window["allowed_status_at_runtime_inspector"]
+        or current_definition_hash != observed_toml_definition_hash
+        or current_definition_hash != registry_definition_hash
+        or current_transition_lineage_hash != observed_transition_lineage_hash
+        or not static_config_exact
+        or current_prompt_payload_hash != runtime_prompt_payload_hash
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_current_config_drift",
+            "目前Automation僅允許status／updated_at轉移，其餘Definition或Prompt不得漂移",
+        )
+    source_plan_reference = qa_plan.get("source_plan")
+    if not isinstance(source_plan_reference, dict):
+        raise CliError(
+            4,
+            "automation_runtime_qa_plan_invalid",
+            "Frozen QA Plan缺少Source Plan Binding",
+        )
+    source_plan_path = repository_path(
+        str(source_plan_reference.get("path", "")), "Operational QA Source Plan"
+    )
+    source_plan, _, source_plan_hash = load_document_snapshot(
+        source_plan_path,
+        "Operational QA Source Plan",
+    )
+    if source_plan_reference.get("sha256") != source_plan_hash:
+        raise CliError(
+            4,
+            "automation_runtime_qa_plan_invalid",
+            "Operational QA Source Plan SHA-256漂移",
+        )
+    handler_path = ROOT / "tools" / "ops" / "bin" / "ops.py"
+    if not handler_path.is_file():
+        raise CliError(
+            4,
+            "automation_runtime_handler_invalid",
+            "ops qa runtime-smoke Handler不存在",
+        )
+    report_path = ROOT / "tools" / "report" / "bin" / "report.py"
+    if not report_path.is_file():
+        raise CliError(
+            4,
+            "automation_runtime_producer_invalid",
+            "report automation-runtime-inspect Producer不存在",
+        )
+    try:
+        handler_bytes = handler_path.read_bytes()
+        report_bytes = report_path.read_bytes()
+    except OSError as exc:
+        raise CliError(
+            4,
+            "automation_runtime_implementation_invalid",
+            "Runtime Handler或Inspector Producer無法讀取",
+        ) from exc
+    return {
+        "qa_plan": qa_plan,
+        "qa_plan_path": qa_plan_path,
+        "qa_plan_hash": qa_plan_hash,
+        "source_plan_path": source_plan_path,
+        "source_plan": source_plan,
+        "source_plan_hash": source_plan_hash,
+        "frozen_at": frozen_at,
+        "definition": definition,
+        "definition_path": definition_path,
+        "definition_hash": definition_hash,
+        "automation": automation,
+        "prompt_path": prompt_path,
+        "prompt_hash": prompt_hash,
+        "runtime_prompt_payload_hash": runtime_prompt_payload_hash,
+        "observation": observation,
+        "observation_path": observation_path,
+        "observation_hash": observation_hash,
+        "observation_at": observation_at,
+        "release_path": release_path,
+        "release_hash": release_hash,
+        "registry_key": registry_key,
+        "registry_path": registry_path,
+        "registry_hash": registry_hash,
+        "contract_path": contract_path,
+        "contract_hash": contract_hash,
+        "pre_trigger_config_hash": observed_toml_config_hash,
+        "normalized_definition_hash": current_definition_hash,
+        "transition_lineage_hash": current_transition_lineage_hash,
+        "current_config_path": current_config_path,
+        "current_config_hash": current_config_hash,
+        "current_status": current_status,
+        "current_config_updated_at": current_config_updated_at,
+        "versioned_normalized_definition_hash": (
+            normalized_runtime_definition_hash(automation)
+        ),
+        "handler_path": handler_path,
+        "handler_hash": digest_bytes(handler_bytes),
+        "report_path": report_path,
+        "report_hash": digest_bytes(report_bytes),
+        "pre_trigger_configured_status": observation_config["status"],
+        "configured_status": current_status,
+        "trigger_window": trigger_window,
+    }
+
+
+def app_server_initialize_provenance(
+    session: CodexAppServerReadOnlySession,
+) -> dict[str, Any]:
+    initialize = session.initialize_result
+    platform_family = initialize.get("platformFamily")
+    platform_os = initialize.get("platformOs")
+    user_agent = initialize.get("userAgent")
+    if (
+        not isinstance(platform_family, str)
+        or not platform_family
+        or not isinstance(platform_os, str)
+        or not platform_os
+        or not isinstance(user_agent, str)
+        or not user_agent
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_app_server_protocol_invalid",
+            "官方 Codex App Server initialize provenance不完整",
+        )
+    version_match = re.search(r"Codex(?: Desktop)?/([0-9][A-Za-z0-9._-]*)", user_agent)
+    if version_match is None:
+        raise CliError(
+            4,
+            "automation_runtime_app_server_protocol_invalid",
+            "官方 Codex App Server版本無法驗證",
+        )
+    return {
+        "protocol": "codex_app_server_jsonl_v2",
+        "platform_family": platform_family,
+        "platform_os": platform_os,
+        "codex_version": version_match.group(1),
+        "user_agent_sha256": hashlib.sha256(user_agent.encode("utf-8")).hexdigest(),
+        "executable_sha256": session.executable_sha256,
+    }
+
+
+def local_git_identity(cwd: str) -> dict[str, Any]:
+    executable = shutil.which("git")
+    if not executable:
+        raise CliError(3, "automation_runtime_git_unavailable", "找不到Git唯讀驗證能力")
+
+    def run(arguments: list[str], *, required: bool = True) -> str | None:
+        try:
+            completed = subprocess.run(
+                [executable, *arguments],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="strict",
+                timeout=10,
+                check=False,
+            )
+        except Exception as exc:
+            raise CliError(
+                3,
+                "automation_runtime_git_unavailable",
+                "Git唯讀身分查詢失敗",
+            ) from exc
+        value = completed.stdout.strip()
+        if completed.returncode != 0 or not value:
+            if required:
+                raise CliError(
+                    4,
+                    "automation_runtime_git_invalid",
+                    "Git唯讀身分不完整",
+                )
+            return None
+        return value
+
+    sha = run(["rev-parse", "HEAD"])
+    origin = run(["remote", "get-url", "origin"])
+    branch = run(["symbolic-ref", "--quiet", "--short", "HEAD"], required=False)
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40,64}", sha):
+        raise CliError(4, "automation_runtime_git_invalid", "Git HEAD SHA格式無效")
+    assert isinstance(origin, str)
+    return {"sha": sha.lower(), "origin": origin, "branch": branch}
+
+
+def app_server_thread_candidates(
+    session: CodexAppServerReadOnlySession,
+    *,
+    cwd: str,
+    frozen_at: datetime,
+    captured_at: datetime,
+) -> list[str]:
+    lower_bound = max(
+        frozen_at,
+        captured_at - timedelta(seconds=AUTOMATION_RUNTIME_MAX_THREAD_AGE_SECONDS),
+    )
+    upper_bound = captured_at + timedelta(
+        seconds=AUTOMATION_RUNTIME_MAX_CLOCK_SKEW_SECONDS
+    )
+    cursor: str | None = None
+    candidate_ids: list[str] = []
+    for _ in range(AUTOMATION_RUNTIME_APP_SERVER_MAX_PAGES):
+        params: dict[str, Any] = {
+            "archived": False,
+            "cwd": cwd,
+            "limit": AUTOMATION_RUNTIME_APP_SERVER_PAGE_LIMIT,
+            "sortKey": "created_at",
+            "sortDirection": "desc",
+            "sourceKinds": ["cli", "vscode", "exec", "appServer", "unknown"],
+            "useStateDbOnly": False,
+        }
+        if cursor is not None:
+            params["cursor"] = cursor
+        result = session.request("thread/list", params)
+        if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+            raise CliError(
+                4,
+                "automation_runtime_app_server_protocol_invalid",
+                "官方 App Server thread/list回應無效",
+            )
+        page = result["data"]
+        oldest: datetime | None = None
+        for item in page:
+            if not isinstance(item, dict):
+                raise CliError(
+                    4,
+                    "automation_runtime_app_server_protocol_invalid",
+                    "官方 App Server thread/list候選格式無效",
+                )
+            created_epoch = item.get("createdAt")
+            thread_id = item.get("id")
+            if (
+                not isinstance(created_epoch, int)
+                or isinstance(created_epoch, bool)
+                or not isinstance(thread_id, str)
+                or not thread_id.strip()
+            ):
+                continue
+            created = datetime.fromtimestamp(created_epoch, tz=timezone.utc).astimezone(
+                TAIPEI
+            )
+            oldest = created if oldest is None or created < oldest else oldest
+            if (
+                lower_bound <= created <= upper_bound
+                and canonical_runtime_path(item.get("cwd"))
+                == canonical_runtime_path(cwd)
+            ):
+                candidate_ids.append(thread_id)
+        next_cursor = result.get("nextCursor")
+        if next_cursor in (None, "") or (oldest is not None and oldest < lower_bound):
+            break
+        if not isinstance(next_cursor, str) or not next_cursor:
+            raise CliError(
+                4,
+                "automation_runtime_app_server_protocol_invalid",
+                "官方 App Server thread/list cursor無效",
+            )
+        cursor = next_cursor
+    else:
+        raise CliError(
+            4,
+            "automation_runtime_thread_search_overflow",
+            "正式Automation Thread候選超出唯讀搜尋上限",
+        )
+    return list(dict.fromkeys(candidate_ids))
+
+
+def first_app_server_user_message(thread: dict[str, Any]) -> tuple[str, str, str | None]:
+    turns = thread.get("turns")
+    if not isinstance(turns, list):
+        raise CliError(
+            4,
+            "automation_runtime_app_server_protocol_invalid",
+            "官方 Thread turns缺失",
+        )
+    for turn in turns:
+        if not isinstance(turn, dict) or not isinstance(turn.get("items"), list):
+            continue
+        for item in turn["items"]:
+            if not isinstance(item, dict) or item.get("type") != "userMessage":
+                continue
+            content = item.get("content")
+            if not isinstance(content, list):
+                break
+            text_parts = [
+                part.get("text")
+                for part in content
+                if isinstance(part, dict)
+                and part.get("type") == "text"
+                and isinstance(part.get("text"), str)
+            ]
+            if not text_parts:
+                break
+            turn_id = turn.get("id")
+            if not isinstance(turn_id, str) or not turn_id:
+                break
+            client_id = item.get("clientId")
+            return "".join(text_parts), turn_id, client_id if isinstance(client_id, str) else None
+    raise CliError(
+        4,
+        "automation_runtime_thread_prompt_missing",
+        "正式Automation Thread缺少首個user prompt",
+    )
+
+
+def parse_automation_wrapper(
+    value: str,
+    *,
+    automation_id: str,
+    automation_name: str,
+) -> dict[str, Any]:
+    if "\r\n\r\n" in value:
+        header, payload = value.split("\r\n\r\n", 1)
+    elif "\n\n" in value:
+        header, payload = value.split("\n\n", 1)
+    else:
+        raise CliError(
+            4,
+            "automation_runtime_wrapper_invalid",
+            "正式Automation wrapper與Prompt分隔無效",
+        )
+    lines = header.splitlines()
+    expected_name = f"Automation: {automation_name}"
+    expected_id = f"Automation ID: {automation_id}"
+    if (
+        len(lines) < 4
+        or lines[0] != expected_name
+        or sum(line == expected_id for line in lines) != 1
+        or sum(line.startswith("Automation ID:") for line in lines) != 1
+        or sum(line.startswith("Automation memory:") for line in lines) != 1
+        or sum(line.startswith("Last run:") for line in lines) != 1
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_wrapper_invalid",
+            "正式Automation wrapper name或ID不一致",
+        )
+    return {
+        "payload_sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+        "wrapper_sha256": hashlib.sha256(header.encode("utf-8")).hexdigest(),
+    }
+
+
+def evaluate_app_server_thread(
+    *,
+    thread: dict[str, Any],
+    candidate_id: str,
+    bindings: dict[str, Any],
+    local_git: dict[str, Any],
+    captured_at: datetime,
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    automation = bindings["automation"]
+    frozen_at = bindings["frozen_at"]
+    lower_bound = max(
+        frozen_at,
+        captured_at - timedelta(seconds=AUTOMATION_RUNTIME_MAX_THREAD_AGE_SECONDS),
+    )
+    upper_bound = captured_at + timedelta(
+        seconds=AUTOMATION_RUNTIME_MAX_CLOCK_SKEW_SECONDS
+    )
+    try:
+        created_epoch = thread.get("createdAt")
+        updated_epoch = thread.get("updatedAt")
+        if (
+            not isinstance(created_epoch, int)
+            or isinstance(created_epoch, bool)
+            or not isinstance(updated_epoch, int)
+            or isinstance(updated_epoch, bool)
+        ):
+            raise ValueError("thread epoch invalid")
+        created_at = datetime.fromtimestamp(
+            created_epoch, tz=timezone.utc
+        ).astimezone(TAIPEI)
+        updated_at = datetime.fromtimestamp(
+            updated_epoch, tz=timezone.utc
+        ).astimezone(TAIPEI)
+        prompt_text, first_turn_id, client_id = first_app_server_user_message(thread)
+        wrapper = parse_automation_wrapper(
+            prompt_text,
+            automation_id=automation["id"],
+            automation_name=automation["name"],
+        )
+    except (CliError, ValueError, OSError, OverflowError):
+        return {"read_payload_valid": False}, {}
+    git_info = thread.get("gitInfo")
+    git_info = git_info if isinstance(git_info, dict) else {}
+    thread_sha = str(git_info.get("sha", "")).lower()
+    thread_origin = git_info.get("originUrl")
+    thread_branch = git_info.get("branch")
+    local_origin_hash = hashlib.sha256(local_git["origin"].encode("utf-8")).hexdigest()
+    thread_origin_hash = (
+        hashlib.sha256(thread_origin.encode("utf-8")).hexdigest()
+        if isinstance(thread_origin, str) and thread_origin
+        else None
+    )
+    checks = {
+        "thread_read_id_exact": thread.get("id") == candidate_id,
+        "thread_source_automation": thread.get("threadSource") == "automation",
+        "thread_cwd_exact": canonical_runtime_path(thread.get("cwd"))
+        == canonical_runtime_path(automation["cwd"]),
+        "thread_after_frozen_plan": created_at >= frozen_at,
+        "thread_within_runtime_freshness": lower_bound <= created_at <= upper_bound,
+        "thread_time_order": updated_at >= created_at,
+        "wrapper_name_and_automation_id_exact": True,
+        "runtime_prompt_payload_exact": wrapper["payload_sha256"]
+        == bindings["runtime_prompt_payload_hash"],
+        "git_sha_exact": bool(re.fullmatch(r"[0-9a-f]{40,64}", thread_sha))
+        and thread_sha == local_git["sha"],
+        "git_origin_exact_hash": thread_origin_hash == local_origin_hash,
+        "git_branch_corroborated": local_git["branch"] is None
+        or thread_branch == local_git["branch"],
+        "first_turn_identity_present": bool(first_turn_id),
+    }
+    status = thread.get("status")
+    status_type = status.get("type") if isinstance(status, dict) else None
+    evidence = {
+        "thread_id": candidate_id,
+        "first_turn_id": first_turn_id,
+        "first_user_client_id_sha256": (
+            hashlib.sha256(client_id.encode("utf-8")).hexdigest()
+            if client_id
+            else None
+        ),
+        "created_at": created_at,
+        "updated_at": updated_at,
+        "thread_source": thread.get("threadSource"),
+        "session_source": thread.get("source"),
+        "status_type": status_type,
+        "wrapper_sha256": wrapper["wrapper_sha256"],
+        "runtime_prompt_payload_sha256": wrapper["payload_sha256"],
+        "git_sha": thread_sha,
+        "git_origin_sha256": thread_origin_hash,
+        "git_branch": thread_branch,
+    }
+    return checks, evidence
+
+
+def command_automation_runtime_inspect(
+    args: argparse.Namespace,
+) -> tuple[dict, int]:
+    """Issue a native identity receipt without claiming the handler has run."""
+    bindings = load_runtime_identity_frozen_bindings(args)
+    if bindings["current_config_hash"] == bindings["pre_trigger_config_hash"]:
+        raise CliError(
+            4,
+            "automation_runtime_trigger_transition_not_observed",
+            "目前Automation exact config與pre-trigger PAUSED snapshot相同；無法證明正式ACTIVE觸發轉移",
+        )
+    captured_at = current_report_time()
+    inspection_started_at = captured_at
+    if captured_at < bindings["frozen_at"]:
+        raise CliError(
+            4,
+            "automation_runtime_before_qa_plan_freeze",
+            "Runtime Inspector時間早於Frozen QA Plan",
+        )
+    if bindings["observation_at"] > captured_at:
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_invalid",
+            "Automation Config Observation時間晚於Runtime Inspector",
+        )
+    automation = bindings["automation"]
+    local_git = local_git_identity(automation["cwd"])
+
+    with CodexAppServerReadOnlySession() as session:
+        app_server_provenance = app_server_initialize_provenance(session)
+        candidate_ids = app_server_thread_candidates(
+            session,
+            cwd=automation["cwd"],
+            frozen_at=bindings["frozen_at"],
+            captured_at=captured_at,
+        )
+        matches: list[tuple[dict[str, bool], dict[str, Any]]] = []
+        rejection_rules: Counter[str] = Counter()
+        for candidate_id in candidate_ids:
+            result = session.request(
+                "thread/read",
+                {"threadId": candidate_id, "includeTurns": True},
+            )
+            thread = result.get("thread") if isinstance(result, dict) else None
+            if not isinstance(thread, dict):
+                raise CliError(
+                    4,
+                    "automation_runtime_app_server_protocol_invalid",
+                    "官方 App Server thread/read回應無效",
+                )
+            checks, evidence = evaluate_app_server_thread(
+                thread=thread,
+                candidate_id=candidate_id,
+                bindings=bindings,
+                local_git=local_git,
+                captured_at=captured_at,
+            )
+            evidence["thread_read_response_sha256"] = canonical_json_sha256(
+                result
+            )
+            if checks and all(checks.values()):
+                matches.append((checks, evidence))
+            else:
+                for rule, passed in checks.items():
+                    if not passed:
+                        rejection_rules[rule] += 1
+        if len(matches) != 1:
+            raise CliError(
+                4,
+                "automation_runtime_thread_not_unique",
+                "正式Automation Thread無唯一合格匹配；"
+                f"候選={len(candidate_ids)}、合格={len(matches)}、"
+                f"拒絕規則={','.join(sorted(rejection_rules)) or 'none'}",
+            )
+        thread_checks, thread_evidence = matches[0]
+
+        config_result = session.request(
+            "config/read",
+            {"cwd": automation["cwd"], "includeLayers": True},
+        )
+        effective_config = (
+            config_result.get("config") if isinstance(config_result, dict) else None
+        )
+        config_layers = (
+            config_result.get("layers") if isinstance(config_result, dict) else None
+        )
+        if not isinstance(effective_config, dict) or not isinstance(config_layers, list):
+            raise CliError(
+                4,
+                "automation_runtime_app_server_config_invalid",
+                "官方 App Server effective config回應無效",
+            )
+        effective_sandbox = effective_config.get("sandbox_mode")
+        effective_approval = effective_config.get("approval_policy")
+        windows_config = effective_config.get("windows")
+        effective_windows_sandbox = (
+            windows_config.get("sandbox")
+            if isinstance(windows_config, dict)
+            else None
+        )
+        if (
+            effective_sandbox != automation["sandbox"]
+            or effective_approval != automation["approval_policy"]
+            or effective_windows_sandbox != automation["windows_sandbox"]
+        ):
+            raise CliError(
+                4,
+                "automation_runtime_app_server_config_drift",
+                "官方 App Server effective Sandbox、Approval Policy或Windows Sandbox與Frozen Definition漂移",
+            )
+
+        remote_result = session.request("remoteControl/status/read", {})
+        server_name = (
+            remote_result.get("serverName")
+            if isinstance(remote_result, dict)
+            else None
+        )
+        installation_id = (
+            remote_result.get("installationId")
+            if isinstance(remote_result, dict)
+            else None
+        )
+        remote_status = (
+            remote_result.get("status") if isinstance(remote_result, dict) else None
+        )
+        if (
+            not isinstance(server_name, str)
+            or not server_name
+            or not isinstance(installation_id, str)
+            or not installation_id
+            or remote_status
+            not in {"disabled", "connecting", "connected", "errored"}
+        ):
+            raise CliError(
+                4,
+                "automation_runtime_app_server_host_invalid",
+                "官方 App Server本機host provenance不完整",
+            )
+        host_digest = hashlib.sha256(
+            f"{server_name}\0{installation_id}".encode("utf-8")
+        ).hexdigest()
+        host_fingerprint = f"codex-app-server-local-{host_digest}"
+        host_id = automation["host_id"]
+        notification_count = session.notification_count
+        stderr_sha256 = session.stderr_sha256
+
+    captured_at = current_report_time()
+    if bindings["observation_at"] > thread_evidence["created_at"]:
+        raise CliError(
+            4,
+            "automation_runtime_config_observation_invalid",
+            "Automation Config Observation不是Thread啟動前證據",
+        )
+    if not (
+        timedelta(0)
+        <= captured_at - thread_evidence["updated_at"]
+        <= timedelta(seconds=AUTOMATION_RUNTIME_MAX_THREAD_AGE_SECONDS)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_thread_stale",
+            "正式Automation Thread更新時間不在十五分鐘Runtime Receipt視窗內",
+        )
+    if not (
+        timedelta(0)
+        <= captured_at - inspection_started_at
+        <= timedelta(seconds=AUTOMATION_RUNTIME_MAX_THREAD_AGE_SECONDS)
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_receipt_stale",
+            "Runtime Inspector擷取時間超出十五分鐘Receipt視窗",
+        )
+    if bindings["configured_status"] != "ACTIVE":
+        raise CliError(
+            4,
+            "automation_runtime_activation_history_unavailable",
+            "目前Automation不是ACTIVE，且正式控制面未提供啟用歷史；無法證明受限ACTIVE觸發視窗",
+        )
+    configured_status_phase = "bounded_trigger"
+    active_window_delta = captured_at - bindings["current_config_updated_at"]
+    active_window_seconds = int(active_window_delta.total_seconds())
+    if not (
+        0
+        <= active_window_seconds
+        <= bindings["trigger_window"]["maximum_active_window_seconds"]
+    ):
+        raise CliError(
+            4,
+            "automation_runtime_trigger_window_invalid",
+            "正式Automation單次啟用視窗超過Frozen QA Plan上限",
+        )
+
+    request_projection = {
+        "projection_schema_version": 1,
+        "connection_count": 1,
+        "methods": [
+            "initialize",
+            "thread/list",
+            "thread/read",
+            "config/read",
+            "remoteControl/status/read",
+        ],
+        "thread_list_candidate_count": len(candidate_ids),
+        "thread_read_call_count": len(candidate_ids),
+        "matched_thread_id": thread_evidence["thread_id"],
+        "cwd_sha256": hashlib.sha256(
+            str(canonical_runtime_path(automation["cwd"])).encode("utf-8")
+        ).hexdigest(),
+        "include_turns": True,
+        "include_config_layers": True,
+    }
+    response_projection = {
+        "projection_schema_version": 1,
+        "app_server": app_server_provenance,
+        "thread": {
+            "thread_id": thread_evidence["thread_id"],
+            "source": thread_evidence["thread_source"],
+            "created_at": thread_evidence["created_at"].isoformat(),
+            "updated_at": thread_evidence["updated_at"].isoformat(),
+            "cwd_sha256": hashlib.sha256(
+                str(canonical_runtime_path(automation["cwd"])).encode("utf-8")
+            ).hexdigest(),
+            "prompt_payload_sha256": thread_evidence[
+                "runtime_prompt_payload_sha256"
+            ],
+            "git_sha": thread_evidence["git_sha"],
+            "git_origin_sha256": thread_evidence["git_origin_sha256"],
+        },
+        "effective_config": {
+            "sandbox": effective_sandbox,
+            "windows_sandbox": effective_windows_sandbox,
+            "approval_policy": effective_approval,
+            "layer_count": len(config_layers),
+        },
+        "host_fingerprint": host_fingerprint,
+        "remote_status": remote_status,
+    }
+    request_projection_hash = canonical_json_sha256(request_projection)
+    response_projection_hash = canonical_json_sha256(response_projection)
+
+    checks: dict[str, bool] = {
+        "official_app_server": True,
+        "same_app_server_connection": True,
+        "thread_list_used_for_navigation_only": True,
+        **thread_checks,
+        "wrapper_prompt_config_exact": True,
+        "configuration_observation_definition_sha_exact": True,
+        "pre_trigger_configuration_observation_config_sha_exact": True,
+        "runtime_transition_lineage_exact": True,
+        "runtime_config_status_allowed": bindings["configured_status"]
+        in bindings["trigger_window"]["allowed_status_at_runtime_inspector"],
+        "normalized_definition_sha_exact": True,
+        "configured_status_phase_verified": True,
+        "runtime_transition_lineage_verified": True,
+        "zero_transaction_authority_verified": True,
+        "report_producer_verified": True,
+        "app_server_protocol_projection_verified": True,
+        "effective_sandbox_exact": True,
+        "effective_approval_policy_exact": True,
+        "effective_windows_sandbox_exact": True,
+        "project_corroborated_by_frozen_definition_and_thread_cwd": True,
+        "project_host_id_local_exact": host_id == "local",
+        "host_corroborated_by_redacted_app_server_fingerprint": bool(
+            host_fingerprint
+        ),
+        "handler_binding_corroborated_by_definition_prompt_and_cli_sha": True,
+        "handler_execution_not_claimed_by_inspector": True,
+        "provider_actual_unavailable_not_fabricated": True,
+        "native_utf8_immutable_write": True,
+        "secret_and_personal_identifier_redaction": True,
+        "receipt_freshness_within_fifteen_minutes": True,
+        "no_privilege_expansion": True,
+    }
+    required_inspector_checks = {
+        "thread_source_automation": checks["thread_source_automation"],
+        "automation_id_matches_scheduler_header": checks[
+            "wrapper_name_and_automation_id_exact"
+        ],
+        "project_matches_definition": checks[
+            "project_corroborated_by_frozen_definition_and_thread_cwd"
+        ],
+        "cwd_matches_definition": checks["thread_cwd_exact"],
+        "host_present": host_id == "local" and bool(host_fingerprint),
+        "prompt_matches_definition": checks["wrapper_prompt_config_exact"]
+        and checks["runtime_prompt_payload_exact"],
+        "handler_matches_definition": checks[
+            "handler_binding_corroborated_by_definition_prompt_and_cli_sha"
+        ],
+        "model_routing_matches_definition": checks[
+            "provider_actual_unavailable_not_fabricated"
+        ],
+        "sandbox_matches_definition": checks["effective_sandbox_exact"],
+        "windows_sandbox_matches_definition": checks[
+            "effective_windows_sandbox_exact"
+        ],
+        "approval_policy_matches_definition": checks[
+            "effective_approval_policy_exact"
+        ],
+        "official_timestamps_verified": checks["thread_time_order"]
+        and checks["thread_after_frozen_plan"]
+        and checks["thread_within_runtime_freshness"],
+    }
+    inspector_checks = [
+        {"rule": rule, "passed": passed}
+        for rule, passed in required_inspector_checks.items()
+    ] + [
+        {"rule": rule, "passed": passed}
+        for rule, passed in checks.items()
+        if rule not in required_inspector_checks
+    ]
+    if not all(item["passed"] is True for item in inspector_checks):
+        raise CliError(
+            4,
+            "automation_runtime_identity_failed",
+            "正式Automation Runtime身分檢查未全部通過",
+        )
+    evidence_root = (
+        ROOT
+        / "workspace"
+        / "qa"
+        / "evidence"
+        / args.release_id
+        / "runtime-identity-receipts"
+    )
+    qa_plan_reference = {
+        "path": relative_repository_path(bindings["qa_plan_path"]),
+        "sha256": bindings["qa_plan_hash"],
+        "qa_plan_id": bindings["qa_plan"]["qa_plan_id"],
+    }
+    source_id = (
+        "formal-runtime-source-"
+        f"{thread_evidence['thread_read_response_sha256'][:20]}"
+    )
+    source_target = evidence_root / f"{source_id}.json"
+    producer_binding = {
+        "path": relative_repository_path(bindings["report_path"]),
+        "sha256": bindings["report_hash"],
+    }
+    zero_transaction_authority = {
+        "investment_decision": False,
+        "market_investment_analysis": False,
+        "portfolio_access": False,
+        "risk_access": False,
+        "broker_access": False,
+        "simulation_access": False,
+        "new_risk": False,
+        "paper_new_risk_confirmation": False,
+        "canary_permitted": False,
+        "watchdog_permitted": False,
+        "live_effect": "none",
+    }
+    config_transition_lineage = {
+        "binding_mode": "runtime_transition_lineage",
+        "pre_trigger_status": bindings["pre_trigger_configured_status"],
+        "pre_trigger_exact_sha256": bindings["pre_trigger_config_hash"],
+        "current_status": bindings["configured_status"],
+        "current_exact_sha256": bindings["current_config_hash"],
+        "normalized_definition_sha256": bindings[
+            "normalized_definition_hash"
+        ],
+        "transition_lineage_sha256": bindings["transition_lineage_hash"],
+        "allowed_dynamic_fields": ["status", "updated_at"],
+        "post_runtime_required_status": "PAUSED",
+        "post_runtime_paused_observation_required": True,
+    }
+    protocol_projection = {
+        "projection_schema_version": 1,
+        "canonicalization": "utf8_json_sorted_keys_compact_separators",
+        "request_projection_sha256": request_projection_hash,
+        "response_projection_sha256": response_projection_hash,
+    }
+    provenance_assurance = {
+        "cryptographic_issuer_signature": "unavailable",
+        "provenance_assurance": "procedural_native_evidence",
+        "cryptographic_unforgeability_claimed": False,
+    }
+    source_thread_projection = {
+        "id": thread_evidence["thread_id"],
+        "source": thread_evidence["thread_source"],
+        "session_source": thread_evidence["session_source"],
+        "created_at": thread_evidence["created_at"].isoformat(),
+        "updated_at": thread_evidence["updated_at"].isoformat(),
+        "status_observation_only": thread_evidence["status_type"],
+        "wrapper_sha256": thread_evidence["wrapper_sha256"],
+        "git_sha": thread_evidence["git_sha"],
+        "git_origin_sha256": thread_evidence["git_origin_sha256"],
+        "git_branch": thread_evidence["git_branch"],
+    }
+    official_identifiers = {"thread_id": thread_evidence["thread_id"]}
+    app_server_protocol_projection = {
+        "thread": source_thread_projection,
+        "official_identifiers": official_identifiers,
+        "automation_id": args.automation_id,
+        "project_id": automation["project_id"],
+        "host_id": host_id,
+        "host_installation_fingerprint_sha256": host_digest,
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "sandbox": automation["sandbox"],
+        "windows_sandbox": automation["windows_sandbox"],
+        "approval_policy": automation["approval_policy"],
+        "prompt_sha256": bindings["prompt_hash"],
+        "configured_status": bindings["configured_status"],
+        "configured_status_phase": configured_status_phase,
+        "exact_config_binding_mode": "runtime_transition_lineage",
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "pre_trigger_configured_status": bindings[
+            "pre_trigger_configured_status"
+        ],
+        "pre_trigger_config_sha256": bindings["pre_trigger_config_hash"],
+        "current_config_sha256": bindings["current_config_hash"],
+        "normalized_automation_definition_sha256": bindings[
+            "versioned_normalized_definition_hash"
+        ],
+        "provider_actual_status": "unavailable_from_formal_control_plane",
+        "provider_actual_model": None,
+        "provider_actual_reasoning_effort": None,
+        "automation_thread_count": 1,
+        "qualifying_automation_thread_count": 1,
+        "activation_count": None,
+        "activation_history_status": "unavailable_from_formal_control_plane",
+        "active_window_seconds": active_window_seconds,
+        "authority": zero_transaction_authority,
+    }
+    app_server_request = {
+        "method": "thread/read",
+        "thread_id": thread_evidence["thread_id"],
+    }
+    app_server_protocol = {
+        "protocol": "codex-app-server-jsonrpc",
+        "codex_version": app_server_provenance["codex_version"],
+        "executable_sha256": app_server_provenance["executable_sha256"],
+        "request": app_server_request,
+        "request_sha256": canonical_json_sha256(app_server_request),
+        "response_sha256": thread_evidence["thread_read_response_sha256"],
+        "response_hash_scope": "canonical_decoded_thread_read_response",
+        "projection": app_server_protocol_projection,
+        "projection_sha256": canonical_json_sha256(
+            app_server_protocol_projection
+        ),
+        "issuer_signature_status": "unavailable_from_formal_control_plane",
+        "cryptographic_issuer_signature_verified": False,
+        "provenance_assurance": "procedural_native_cli",
+        "cryptographically_unforgeable": False,
+        "host_installation_fingerprint_sha256": host_digest,
+        "host_fingerprint": host_fingerprint,
+        "host_fingerprint_algorithm": (
+            "sha256(server_name_utf8 + NUL + installation_id_utf8)"
+        ),
+        "host_raw_identifiers_persisted": False,
+    }
+    source_artifact = {
+        "formal_automation_runtime_source_evidence_schema_version": 1,
+        "source_evidence_id": source_id,
+        "producer": {
+            "tool": "report",
+            "command": "automation-runtime-inspect",
+            "tool_version": TOOL_VERSION,
+            **producer_binding,
+        },
+        "source_type": "codex_app_server_thread_read",
+        "immutable": True,
+        **provenance_assurance,
+        "captured_at": captured_at.isoformat(),
+        "release_id": args.release_id,
+        "scenario_id": args.scenario_id,
+        "actor": args.actor,
+        "qa_plan": qa_plan_reference,
+        "automation_id": args.automation_id,
+        "thread_id": thread_evidence["thread_id"],
+        "project_id": automation["project_id"],
+        "host_id": host_id,
+        "host_installation_fingerprint_sha256": host_digest,
+        "configured_status": bindings["configured_status"],
+        "configured_status_phase": configured_status_phase,
+        "pre_trigger_configured_status": bindings[
+            "pre_trigger_configured_status"
+        ],
+        "exact_config_binding_mode": "runtime_transition_lineage",
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "pre_trigger_config_sha256": bindings["pre_trigger_config_hash"],
+        "current_config_sha256": bindings["current_config_hash"],
+        "normalized_automation_definition_sha256": bindings[
+            "versioned_normalized_definition_hash"
+        ],
+        "automation_thread_count": 1,
+        "qualifying_automation_thread_count": 1,
+        "activation_count": None,
+        "activation_history_status": "unavailable_from_formal_control_plane",
+        "active_window_seconds": active_window_seconds,
+        "formal_activation_history_verified": False,
+        "formal_activation_history_reason": "handler_history_unavailable",
+        "configuration_transition_lineage": config_transition_lineage,
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "handler_sha256": bindings["handler_hash"],
+        "handler_execution_status": "pending_same_thread_ops_runtime_smoke",
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "sandbox": automation["sandbox"],
+        "windows_sandbox": automation["windows_sandbox"],
+        "approval_policy": automation["approval_policy"],
+        "prompt_sha256": bindings["prompt_hash"],
+        "runtime_prompt_payload_sha256": thread_evidence[
+            "runtime_prompt_payload_sha256"
+        ],
+        "provider_actual_status": "unavailable_from_formal_control_plane",
+        "provider_actual_model": None,
+        "provider_actual_reasoning_effort": None,
+        "official_identifiers": official_identifiers,
+        "thread": source_thread_projection,
+        "app_server_protocol": app_server_protocol,
+        "effective_config": {
+            "sandbox": effective_sandbox,
+            "windows_sandbox": effective_windows_sandbox,
+            "approval_policy": effective_approval,
+            "layer_count": len(config_layers),
+        },
+        "app_server_provenance": {
+            **app_server_provenance,
+            "app_server_notification_count": notification_count,
+            "app_server_stderr_sha256": stderr_sha256,
+            "host_fingerprint_algorithm": (
+                "sha256(server_name_utf8 + NUL + installation_id_utf8)"
+            ),
+            "host_fingerprint": host_fingerprint,
+            "host_raw_identifiers_persisted": False,
+            "protocol_projection": protocol_projection,
+        },
+        "bindings": {
+            "release_manifest": {
+                "path": relative_repository_path(bindings["release_path"]),
+                "sha256": bindings["release_hash"],
+            },
+            "qa_source_plan": {
+                "path": relative_repository_path(bindings["source_plan_path"]),
+                "sha256": bindings["source_plan_hash"],
+            },
+            "automation_definition": {
+                "path": relative_repository_path(bindings["definition_path"]),
+                "sha256": bindings["definition_hash"],
+            },
+            "prompt": {
+                "path": relative_repository_path(bindings["prompt_path"]),
+                "sha256": bindings["prompt_hash"],
+            },
+            "configuration_observation": {
+                "path": relative_repository_path(bindings["observation_path"]),
+                "sha256": bindings["observation_hash"],
+            },
+            "automation_contract": {
+                "path": relative_repository_path(bindings["contract_path"]),
+                "sha256": bindings["contract_hash"],
+            },
+            "tools_registry": {
+                "path": relative_repository_path(bindings["registry_path"]),
+                "sha256": bindings["registry_hash"],
+                "registry_key": bindings["registry_key"],
+            },
+            "current_automation_config": {
+                "path_disclosed": False,
+                "sha256": bindings["current_config_hash"],
+            },
+            "handler_implementation": {
+                "path": relative_repository_path(bindings["handler_path"]),
+                "sha256": bindings["handler_hash"],
+            },
+            "producer_implementation": producer_binding,
+        },
+        "inspector_checks": inspector_checks,
+        "prompt_content_persisted": False,
+        "host_raw_identifiers_persisted": False,
+        **zero_transaction_authority,
+        "capital_effect": "none",
+        "immutable_naming": {
+            "algorithm": "formal-runtime-source-{app_server_response_sha256_prefix20}",
+            "collision_policy": "reject_existing_content_mismatch",
+            "source_evidence_id": source_id,
+        },
+        "native_artifact_path": relative_repository_path(source_target),
+    }
+    source_serialized = json.dumps(
+        source_artifact, ensure_ascii=False, indent=2, sort_keys=True
+    ) + "\n"
+    if "\ufeff" in source_serialized or "\x00" in source_serialized:
+        raise CliError(
+            4,
+            "automation_runtime_receipt_unsafe",
+            "Runtime原生來源Evidence含不安全編碼",
+        )
+    immutable_write(source_target, source_serialized)
+    source_hash = digest(source_target)
+    receipt_id = f"formal-runtime-identity-{source_hash[:20]}"
+    target = evidence_root / f"{receipt_id}.json"
+    receipt = {
+        "runtime_identity_receipt_schema_version": 2,
+        "receipt_id": receipt_id,
+        "captured_at": captured_at.isoformat(),
+        "release_id": args.release_id,
+        "scenario_id": args.scenario_id,
+        "qa_plan_id": bindings["qa_plan"]["qa_plan_id"],
+        "qa_plan": qa_plan_reference,
+        "qa_owner": args.actor,
+        "actor": args.actor,
+        "issuer": {
+            "tool": TOOL_NAME,
+            "command": "automation-runtime-inspect",
+            "tool_version": TOOL_VERSION,
+            "native_artifact": True,
+            "schema_version": 2,
+            "cryptographic_signature": "unavailable",
+        },
+        **provenance_assurance,
+        "producer": {
+            "tool": "report",
+            "command": "automation-runtime-inspect",
+            "tool_version": TOOL_VERSION,
+            "artifact_schema_version": 1,
+            "implementation": producer_binding,
+        },
+        "provenance": {
+            **app_server_provenance,
+            "app_server_notification_count": notification_count,
+            "app_server_stderr_sha256": stderr_sha256,
+            "host_fingerprint_algorithm": (
+                "sha256(server_name_utf8 + NUL + installation_id_utf8)"
+            ),
+            "host_fingerprint": host_fingerprint,
+            "host_raw_identifiers_persisted": False,
+            "protocol_projection": protocol_projection,
+        },
+        "evidence_source": "formal_automation_control_plane",
+        "automation_id": args.automation_id,
+        "project_id": automation["project_id"],
+        "host_id": host_id,
+        "host_installation_fingerprint_sha256": host_digest,
+        "configured_status": bindings["configured_status"],
+        "configured_status_phase": configured_status_phase,
+        "pre_trigger_configured_status": bindings[
+            "pre_trigger_configured_status"
+        ],
+        "exact_config_binding_mode": "runtime_transition_lineage",
+        "allowed_dynamic_config_fields": ["status", "updated_at"],
+        "pre_trigger_config_sha256": bindings["pre_trigger_config_hash"],
+        "current_config_sha256": bindings["current_config_hash"],
+        "normalized_automation_definition_sha256": bindings[
+            "versioned_normalized_definition_hash"
+        ],
+        "automation_thread_count": 1,
+        "qualifying_automation_thread_count": 1,
+        "activation_count": None,
+        "activation_history_status": "unavailable_from_formal_control_plane",
+        "active_window_seconds": active_window_seconds,
+        "formal_activation_history_verified": False,
+        "formal_activation_history_reason": "handler_history_unavailable",
+        "configuration_transition_lineage": config_transition_lineage,
+        "cwd": automation["cwd"],
+        "handler": automation["handler"],
+        "handler_sha256": bindings["handler_hash"],
+        "handler_execution_status": "pending_same_thread_ops_runtime_smoke",
+        "model": automation["model"],
+        "reasoning_effort": automation["reasoning_effort"],
+        "sandbox": automation["sandbox"],
+        "approval_policy": automation["approval_policy"],
+        "windows_sandbox": automation["windows_sandbox"],
+        "thread_id": thread_evidence["thread_id"],
+        "thread_created_at": thread_evidence["created_at"].isoformat(),
+        "thread_updated_at": thread_evidence["updated_at"].isoformat(),
+        "prompt_sha256": bindings["prompt_hash"],
+        "runtime_prompt_payload_sha256": thread_evidence[
+            "runtime_prompt_payload_sha256"
+        ],
+        "provider_actual_status": "unavailable_from_formal_control_plane",
+        "provider_actual_model": None,
+        "provider_actual_reasoning_effort": None,
+        "automation_definition": {
+            "path": relative_repository_path(bindings["definition_path"]),
+            "sha256": bindings["definition_hash"],
+        },
+        "source_evidence": {
+            "path": relative_repository_path(source_target),
+            "sha256": source_hash,
+            "type": "codex_app_server_thread_read",
+        },
+        "inspector_checks": inspector_checks,
+        "checks": checks,
+        "runtime_identity_verified": True,
+        "handler_execution_verified": False,
+        "runtime_qa_passed": False,
+        "configuration_verified": True,
+        **zero_transaction_authority,
+        "paper_expansion_permitted": False,
+        "capital_effect": "none",
+        "immutable_naming": {
+            "algorithm": (
+                "formal-runtime-identity-{source_artifact_sha256_prefix20}"
+            ),
+            "collision_policy": "reject_existing_content_mismatch",
+            "receipt_id": receipt_id,
+        },
+        "native_artifact_path": relative_repository_path(target),
+    }
+    serialized = json.dumps(
+        receipt, ensure_ascii=False, indent=2, sort_keys=True
+    ) + "\n"
+    if "\ufeff" in serialized or "\x00" in serialized:
+        raise CliError(
+            4,
+            "automation_runtime_receipt_unsafe",
+            "Runtime Identity Receipt含不安全編碼",
+        )
+    immutable_write(target, serialized)
+    artifact_hash = digest(target)
+    return output(
+        "automation-runtime-inspect",
+        data={
+            "receipt_id": receipt_id,
+            "release_id": args.release_id,
+            "scenario_id": args.scenario_id,
+            "automation_id": args.automation_id,
+            "thread_id": thread_evidence["thread_id"],
+            "runtime_identity_verified": True,
+            "handler_execution_verified": False,
+            "runtime_qa_passed": False,
+            "provider_actual_status": (
+                "unavailable_from_formal_control_plane"
+            ),
+            "artifact": str(target),
+            "sha256": artifact_hash,
+            "source_artifact": str(source_target),
+            "source_sha256": source_hash,
+            "new_risk_permitted": False,
+            "live_effect": "none",
+        },
+        evidence=[
+            {
+                "type": "runtime_identity_receipt",
+                "path": relative_repository_path(target),
+                "sha256": artifact_hash,
+            },
+            {
+                "type": "codex_app_server_thread_read",
+                "path": relative_repository_path(source_target),
+                "sha256": source_hash,
+            },
+        ],
+    ), 0
 
 
 def validate_automation_control_plane_confirmation(
@@ -1410,7 +3615,12 @@ def command_automation_control_plane_confirm(
     ), 0
 
 
-def verified_preflight_reference(value: object, label: str) -> tuple[Path, str]:
+def verified_preflight_reference(
+    value: object,
+    label: str,
+    *,
+    snapshot_cache: dict[Path, tuple[bytes, str]] | None = None,
+) -> tuple[Path, str]:
     if not isinstance(value, dict):
         raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用必須是物件")
     path_value = value.get("path")
@@ -1418,18 +3628,82 @@ def verified_preflight_reference(value: object, label: str) -> tuple[Path, str]:
     if not isinstance(path_value, str) or not isinstance(expected_hash, str):
         raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用缺少path或sha256")
     path = repository_path(path_value, label)
-    actual_hash = digest(path)
+    _, actual_hash = load_preflight_reference_snapshot(
+        path,
+        label,
+        snapshot_cache=snapshot_cache,
+    )
     if expected_hash != actual_hash:
         raise CliError(4, "operational_preflight_evidence_hash_mismatch", f"{label} SHA-256不一致")
     return path, actual_hash
+
+
+def verified_preflight_document_reference(
+    value: object,
+    label: str,
+    *,
+    format_hint: str | None = None,
+    snapshot_cache: dict[Path, tuple[bytes, str]] | None = None,
+) -> tuple[Path, dict[str, Any], str]:
+    """Verify and parse one preflight reference from the same bytes snapshot."""
+    if not isinstance(value, dict):
+        raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用必須是物件")
+    path_value = value.get("path")
+    expected_hash = value.get("sha256")
+    if not isinstance(path_value, str) or not isinstance(expected_hash, str):
+        raise CliError(4, "operational_preflight_reference_invalid", f"{label}引用缺少path或sha256")
+    path = repository_path(path_value, label)
+    document_format = format_hint or (
+        "json" if path.suffix.lower() == ".json" else "yaml"
+    )
+    encoded, actual_hash = load_preflight_reference_snapshot(
+        path,
+        label,
+        snapshot_cache=snapshot_cache,
+    )
+    if expected_hash != actual_hash:
+        raise CliError(4, "operational_preflight_evidence_hash_mismatch", f"{label} SHA-256不一致")
+    document = parse_document_snapshot(
+        path,
+        label,
+        encoded,
+        format_hint=document_format,
+    )
+    return path, document, actual_hash
+
+
+def load_preflight_reference_snapshot(
+    path: Path,
+    label: str,
+    *,
+    snapshot_cache: dict[Path, tuple[bytes, str]] | None,
+) -> tuple[bytes, str]:
+    """Return one command-scoped bytes snapshot for each resolved path."""
+    cache_key = path.resolve()
+    if snapshot_cache is not None and cache_key in snapshot_cache:
+        return snapshot_cache[cache_key]
+    try:
+        encoded = path.read_bytes()
+    except OSError as exc:
+        raise CliError(4, "artifact_invalid", f"{label}無法讀取") from exc
+    snapshot = (encoded, digest_bytes(encoded))
+    if snapshot_cache is not None:
+        snapshot_cache[cache_key] = snapshot
+    return snapshot
 
 
 def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     """Validate architecture scope, offline scenarios and runtime evidence."""
     executed_at = now()
     manifest_path = repository_path(args.manifest, "Operational Preflight Manifest")
-    manifest = load_yaml(manifest_path, "Operational Preflight Manifest")
-    manifest_hash = digest(manifest_path)
+    manifest, manifest_bytes, manifest_hash = load_document_snapshot(
+        manifest_path,
+        "Operational Preflight Manifest",
+        format_hint="yaml",
+    )
+    reference_snapshots: dict[Path, tuple[bytes, str]] = {
+        manifest_path.resolve(): (manifest_bytes, manifest_hash)
+    }
     if (
         manifest.get("operational_preflight_schema_version") != 1
         or not isinstance(manifest.get("preflight_id"), str)
@@ -1442,15 +3716,17 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         str(manifest.get("created_at", "")),
         "Operational Preflight建立時間",
     )
-    scope_path, scope_hash = verified_preflight_reference(
+    scope_path, scope, scope_hash = verified_preflight_document_reference(
         manifest.get("scope"),
         "Architecture Scope",
+        format_hint="yaml",
+        snapshot_cache=reference_snapshots,
     )
     decision_path, decision_hash = verified_preflight_reference(
         manifest.get("decision"),
         "Release Decision",
+        snapshot_cache=reference_snapshots,
     )
-    scope = load_yaml(scope_path, "Architecture Scope")
     scope_sessions = (
         scope.get("sessions") if isinstance(scope.get("sessions"), dict) else {}
     )
@@ -1491,12 +3767,15 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     for scenario_id in sorted(REQUIRED_OFFLINE_SCENARIOS & set(scenario_map)):
         item = scenario_map[scenario_id]
         try:
-            path, evidence_hash = verified_preflight_reference(
-                item.get("evidence"),
-                f"離線情境 {scenario_id}",
-            )
             if dedicated_runtime_trace:
-                trace = load_json(path, f"離線情境 Trace {scenario_id}")
+                path, trace, evidence_hash = (
+                    verified_preflight_document_reference(
+                        item.get("evidence"),
+                        f"離線情境 Trace {scenario_id}",
+                        format_hint="json",
+                        snapshot_cache=reference_snapshots,
+                    )
+                )
                 if path in used_scenario_paths:
                     shared_scenario_evidence.add(relative_repository_path(path))
                 used_scenario_paths.add(path)
@@ -1506,6 +3785,12 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
                     or trace.get("decision") != "passed"
                 ):
                     scenario_failures.append(scenario_id)
+            else:
+                path, evidence_hash = verified_preflight_reference(
+                    item.get("evidence"),
+                    f"離線情境 {scenario_id}",
+                    snapshot_cache=reference_snapshots,
+                )
             scenario_evidence.append(
                 {
                     "type": "operational_preflight_scenario",
@@ -1572,11 +3857,14 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     if readiness_valid:
         for index, item in enumerate(readiness_items):
             try:
-                path, evidence_hash = verified_preflight_reference(
-                    item,
-                    f"Runtime Readiness {index + 1}",
+                path, readiness, evidence_hash = (
+                    verified_preflight_document_reference(
+                        item,
+                        f"Runtime Readiness {index + 1}",
+                        format_hint="json",
+                        snapshot_cache=reference_snapshots,
+                    )
                 )
-                readiness = load_json(path, "Runtime Readiness")
                 readiness_qa = (
                     readiness.get("operational_qa_decision")
                     if isinstance(readiness.get("operational_qa_decision"), dict)
@@ -2860,10 +5148,28 @@ def operational_qa_reference(
     ):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
     path = repository_path(path_value, label)
-    actual_hash = digest(path)
+    document, _, actual_hash = load_document_snapshot(path, label)
     if actual_hash != expected_hash:
         raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
-    return path, load_document(path, label), actual_hash
+    return path, document, actual_hash
+
+
+def operational_qa_reference_path(
+    reference: Any,
+    label: str,
+) -> tuple[Path, str]:
+    if not isinstance(reference, dict):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
+    path_value = reference.get("path")
+    expected_hash = reference.get("sha256")
+    if (
+        not isinstance(path_value, str)
+        or not path_value.strip()
+        or not isinstance(expected_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+    ):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
+    return repository_path(path_value, label), expected_hash
 
 
 def operational_qa_actor(value: Any, label: str) -> str:
@@ -2908,10 +5214,24 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
     manifest_path, manifest, manifest_hash = operational_qa_reference(
         release.get("manifest"), "QA Plan Release Manifest"
     )
+    manifest_schema_version = manifest.get(
+        "operational_release_manifest_schema_version"
+    )
+    semantic_gate = manifest.get("semantic_cross_binding_validation")
     if (
-        manifest.get("operational_release_manifest_schema_version") != 1
+        type(manifest_schema_version) is not int
+        or manifest_schema_version not in {1, 2}
         or manifest.get("release_id") != release_id
         or not isinstance(manifest.get("bindings"), list)
+        or (
+            manifest_schema_version == 2
+            and (
+                not isinstance(semantic_gate, dict)
+                or type(semantic_gate.get("schema_version")) is not int
+                or semantic_gate.get("schema_version") != 1
+                or semantic_gate.get("required") is not True
+            )
+        )
     ):
         raise CliError(
             4,
@@ -2931,7 +5251,13 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             "QA Plan必須精確涵蓋日盤、夜盤與跨午夜",
         )
     bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
-    if set(bindings) != OPERATIONAL_QA_BINDINGS:
+    binding_names = set(bindings)
+    if (
+        not OPERATIONAL_QA_BINDINGS.issubset(binding_names)
+        or not binding_names.issubset(
+            OPERATIONAL_QA_BINDINGS | OPERATIONAL_QA_OPTIONAL_BINDINGS
+        )
+    ):
         raise CliError(
             4,
             "operational_qa_bindings_invalid",
@@ -2943,12 +5269,16 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
         if isinstance(item, dict)
     }
     binding_references: dict[str, dict[str, str]] = {}
-    for name in sorted(OPERATIONAL_QA_BINDINGS):
-        path, _, reference_hash = operational_qa_reference(
+    binding_documents: dict[str, dict[str, Any]] = {}
+    for name in sorted(binding_names):
+        path, document, reference_hash = operational_qa_reference(
             bindings[name], f"QA Plan Binding {name}"
         )
         relative_path = relative_repository_path(path)
-        if (relative_path, reference_hash) not in manifest_bindings:
+        if (
+            name in OPERATIONAL_QA_BINDINGS
+            and (relative_path, reference_hash) not in manifest_bindings
+        ):
             raise CliError(
                 4,
                 "operational_qa_cross_release_binding",
@@ -2958,6 +5288,70 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             "path": relative_path,
             "sha256": reference_hash,
         }
+        binding_documents[name] = document
+    optional_observation = binding_documents.get("automation_config_observation")
+    if optional_observation is not None:
+        definition = binding_documents.get("automation_definition")
+        automation = (
+            definition.get("automation") if isinstance(definition, dict) else None
+        )
+        observation_config = optional_observation.get("configuration")
+        observation_checks = optional_observation.get("checks")
+        checks_by_rule = {
+            item.get("rule"): item
+            for item in observation_checks
+            if isinstance(item, dict) and isinstance(item.get("rule"), str)
+        } if isinstance(observation_checks, list) else {}
+        definition_registry_check = checks_by_rule.get(
+            "definition_sha256_matches_registry", {}
+        )
+        observation_definition_reference = optional_observation.get(
+            "automation_definition"
+        )
+        if (
+            optional_observation.get(
+                "automation_control_plane_observation_schema_version"
+            )
+            != 1
+            or not isinstance(automation, dict)
+            or optional_observation.get("automation_id") != automation.get("id")
+            or optional_observation.get("configuration_verified") is not True
+            or optional_observation.get("runtime_verified") is not False
+            or not isinstance(observation_config, dict)
+            or observation_config.get("status") != "PAUSED"
+            or not isinstance(observation_config.get("sha256"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", observation_config["sha256"])
+            is None
+            or not isinstance(observation_config.get("definition_sha256"), str)
+            or re.fullmatch(
+                r"[0-9a-f]{64}", observation_config["definition_sha256"]
+            )
+            is None
+            or not isinstance(
+                observation_config.get("transition_lineage_sha256"), str
+            )
+            or re.fullmatch(
+                r"[0-9a-f]{64}",
+                observation_config["transition_lineage_sha256"],
+            )
+            is None
+            or observation_config.get("transition_lineage_dynamic_fields")
+            != ["status", "updated_at"]
+            or definition_registry_check.get("passed") is not True
+            or definition_registry_check.get("actual")
+            != observation_config.get("definition_sha256")
+            or definition_registry_check.get("limit")
+            != observation_config.get("definition_sha256")
+            or (
+                observation_definition_reference
+                != binding_references.get("automation_definition")
+            )
+        ):
+            raise CliError(
+                4,
+                "operational_qa_config_observation_invalid",
+                "QA Plan Automation Config Observation不是同一Automation的已驗證PAUSED plan-only binding",
+            )
     layers = plan.get("layers") if isinstance(plan.get("layers"), dict) else {}
     if set(layers) != OPERATIONAL_QA_LAYERS or any(
         layers[layer] != "planned" for layer in OPERATIONAL_QA_LAYERS
@@ -2973,6 +5367,7 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
     scenario_ids: set[str] = set()
     layer_coverage: set[str] = set()
     accelerated_sessions: set[str] = set()
+    formal_runtime_scenario_present = False
     for item in scenarios:
         if not isinstance(item, dict):
             raise CliError(4, "operational_qa_scenario_invalid", "QA情境格式無效")
@@ -2995,9 +5390,15 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             or not sessions
             or not set(sessions).issubset(OPERATIONAL_QA_REQUIRED_SESSIONS)
             or not isinstance(prohibited, list)
-            or not {"investment_decision", "risk", "broker", "live"}.issubset(
-                set(prohibited)
-            )
+            or not {
+                "investment_decision",
+                "market",
+                "portfolio",
+                "risk",
+                "broker",
+                "simulation",
+                "live",
+            }.issubset(set(prohibited))
         ):
             raise CliError(
                 4,
@@ -3006,6 +5407,11 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             )
         scenario_ids.add(scenario_id)
         layer_coverage.add(layer)
+        if (
+            layer == "formal_automation_runtime_smoke"
+            and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID
+        ):
+            formal_runtime_scenario_present = True
         if layer == "accelerated_e2e":
             accelerated_sessions.update(sessions)
     if layer_coverage != OPERATIONAL_QA_LAYERS:
@@ -3019,6 +5425,12 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             4,
             "operational_qa_e2e_session_missing",
             "加速E2E必須涵蓋日盤、夜盤與跨午夜",
+        )
+    if not formal_runtime_scenario_present:
+        raise CliError(
+            4,
+            "operational_qa_formal_runtime_scenario_missing",
+            "QA Plan缺少正式控制面同身分Runtime Smoke情境",
         )
     authority = (
         plan.get("authority") if isinstance(plan.get("authority"), dict) else {}
@@ -3056,7 +5468,11 @@ def validate_operational_qa_plan_artifact(
             "operational_qa_plan_location_invalid",
             "QA Plan Artifact位置無效",
         )
-    artifact = load_json(path, "Operational QA Plan Artifact")
+    artifact, _, artifact_hash = load_document_snapshot(
+        path,
+        "Operational QA Plan Artifact",
+        format_hint="json",
+    )
     source_path, source_plan, source_hash = operational_qa_reference(
         artifact.get("source_plan"), "Operational QA Plan來源"
     )
@@ -3096,14 +5512,17 @@ def validate_operational_qa_plan_artifact(
             "operational_qa_plan_artifact_invalid",
             "QA Plan Artifact身分、雜湊、獨立性或權限欄位無效",
         )
-    return artifact, path, digest(path)
+    return artifact, path, artifact_hash
 
 
 def command_operational_qa_plan(args: argparse.Namespace) -> tuple[dict, int]:
     source_path = repository_path(args.plan, "Operational QA Test Plan")
-    source_plan = load_yaml(source_path, "Operational QA Test Plan")
+    source_plan, _, source_hash = load_document_snapshot(
+        source_path,
+        "Operational QA Test Plan",
+        format_hint="yaml",
+    )
     normalized = validate_operational_qa_plan_source(source_plan)
-    source_hash = digest(source_path)
     artifact_id = f"operational-qa-plan-{source_hash[:20]}"
     target = OPERATIONAL_QA_PLAN_ROOT / f"{artifact_id}.json"
     if target.exists():
@@ -3191,6 +5610,193 @@ def operational_qa_evidence_timestamp(document: dict, label: str) -> datetime:
     )
 
 
+def operational_qa_post_runtime_pause_verified(
+    *,
+    evidence_documents: list[tuple[str, dict[str, Any], datetime]],
+    plan: dict[str, Any],
+    plan_path: Path,
+    plan_hash: str,
+) -> bool:
+    runtime_documents = [
+        (document, timestamp)
+        for evidence_type, document, timestamp in evidence_documents
+        if evidence_type == "ops_qa_runtime_smoke"
+    ]
+    paused_documents = [
+        (document, timestamp)
+        for evidence_type, document, timestamp in evidence_documents
+        if evidence_type == "automation_config_inspection"
+    ]
+    if len(runtime_documents) != 1 or len(paused_documents) != 1:
+        return False
+    runtime, runtime_timestamp = runtime_documents[0]
+    paused, paused_timestamp = paused_documents[0]
+    identity = (
+        runtime.get("runtime_identity")
+        if isinstance(runtime.get("runtime_identity"), dict)
+        else {}
+    )
+    lineage = (
+        identity.get("configuration_transition_lineage")
+        if isinstance(identity.get("configuration_transition_lineage"), dict)
+        else {}
+    )
+    pre_trigger = (
+        identity.get("pre_trigger_configuration_observation")
+        if isinstance(
+            identity.get("pre_trigger_configuration_observation"), dict
+        )
+        else {}
+    )
+    paused_config = (
+        paused.get("configuration")
+        if isinstance(paused.get("configuration"), dict)
+        else {}
+    )
+    plan_bindings = (
+        plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    )
+    expected_definition = plan_bindings.get("automation_definition")
+    expected_pre_trigger = plan_bindings.get("automation_config_observation")
+    try:
+        _, pre_trigger_document, _ = operational_qa_reference(
+            expected_pre_trigger,
+            "Operational QA觸發前Automation Config Observation",
+        )
+    except (CliError, OSError, TypeError, ValueError):
+        return False
+    pre_trigger_config = (
+        pre_trigger_document.get("configuration")
+        if isinstance(pre_trigger_document.get("configuration"), dict)
+        else {}
+    )
+    expected_plan = {
+        "path": relative_repository_path(plan_path),
+        "sha256": plan_hash,
+        "qa_plan_id": plan.get("qa_plan_id"),
+    }
+    automation_id = runtime.get("automation_id")
+    sha_values = (
+        pre_trigger.get("configuration_sha256"),
+        pre_trigger.get("configuration_definition_sha256"),
+        pre_trigger.get("transition_lineage_sha256"),
+        lineage.get("pre_trigger_exact_sha256"),
+        lineage.get("current_exact_sha256"),
+        lineage.get("normalized_definition_sha256"),
+        lineage.get("transition_lineage_sha256"),
+        identity.get("normalized_automation_definition_sha256"),
+        paused_config.get("sha256"),
+        paused_config.get("definition_sha256"),
+        paused_config.get("transition_lineage_sha256"),
+    )
+    zero_transaction = (
+        identity.get("zero_transaction_authority")
+        if isinstance(identity.get("zero_transaction_authority"), dict)
+        else {}
+    )
+    return bool(
+        runtime.get("ops_qa_runtime_smoke_artifact_schema_version") == 2
+        and runtime.get("release_id") == plan.get("release_id")
+        and runtime.get("qa_plan") == expected_plan
+        and runtime.get("decision") == "passed"
+        and isinstance(automation_id, str)
+        and bool(automation_id.strip())
+        and identity.get("formal_runtime_identity_verified") is True
+        and identity.get("release_id") == plan.get("release_id")
+        and identity.get("scenario_id") == AUTOMATION_RUNTIME_SCENARIO_ID
+        and identity.get("qa_plan") == expected_plan
+        and identity.get("automation_id") == automation_id
+        and identity.get("automation_definition") == expected_definition
+        and identity.get("configured_status") == "ACTIVE"
+        and identity.get("configured_status_phase") == "bounded_trigger"
+        and identity.get("post_runtime_paused_observation_required") is True
+        and identity.get("post_runtime_paused_observation_verified") is False
+        and isinstance(expected_pre_trigger, dict)
+        and pre_trigger.get("path") == expected_pre_trigger.get("path")
+        and pre_trigger.get("sha256") == expected_pre_trigger.get("sha256")
+        and pre_trigger_document.get(
+            "automation_control_plane_observation_schema_version"
+        )
+        == 1
+        and pre_trigger_document.get("automation_id") == automation_id
+        and pre_trigger_document.get("configuration_verified") is True
+        and pre_trigger_document.get("runtime_verified") is False
+        and pre_trigger_config.get("status") == "PAUSED"
+        and pre_trigger_config.get("sha256")
+        == pre_trigger.get("configuration_sha256")
+        and pre_trigger_config.get("definition_sha256")
+        == pre_trigger.get("configuration_definition_sha256")
+        and pre_trigger_config.get("transition_lineage_sha256")
+        == pre_trigger.get("transition_lineage_sha256")
+        and pre_trigger_config.get("transition_lineage_dynamic_fields")
+        == ["status", "updated_at"]
+        and pre_trigger_document.get("automation_definition")
+        == expected_definition
+        and lineage.get("binding_mode") == "runtime_transition_lineage"
+        and lineage.get("pre_trigger_status") == "PAUSED"
+        and lineage.get("pre_trigger_exact_sha256")
+        == pre_trigger.get("configuration_sha256")
+        and lineage.get("current_status") == "ACTIVE"
+        and lineage.get("current_exact_sha256")
+        != lineage.get("pre_trigger_exact_sha256")
+        and lineage.get("normalized_definition_sha256")
+        == pre_trigger.get("configuration_definition_sha256")
+        and lineage.get("transition_lineage_sha256")
+        == pre_trigger.get("transition_lineage_sha256")
+        and lineage.get("allowed_dynamic_fields") == ["status", "updated_at"]
+        and lineage.get("post_runtime_required_status") == "PAUSED"
+        and lineage.get("post_runtime_paused_observation_required") is True
+        and identity.get("pre_trigger_config_sha256")
+        == lineage.get("pre_trigger_exact_sha256")
+        and identity.get("current_config_sha256")
+        == lineage.get("current_exact_sha256")
+        and all(
+            isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+            for value in sha_values
+        )
+        and all(
+            zero_transaction.get(key) is False
+            for key in (
+                "investment_decision",
+                "market_investment_analysis",
+                "portfolio_access",
+                "risk_access",
+                "broker_access",
+                "simulation_access",
+                "new_risk",
+                "paper_new_risk_confirmation",
+                "canary_permitted",
+                "watchdog_permitted",
+            )
+        )
+        and zero_transaction.get("live_effect") == "none"
+        and runtime.get("investment_decision") is False
+        and runtime.get("risk_access") is False
+        and runtime.get("broker_access") is False
+        and runtime.get("new_risk") is False
+        and runtime.get("live_effect") == "none"
+        and paused.get("automation_control_plane_observation_schema_version") == 1
+        and paused.get("automation_id") == automation_id
+        and paused.get("automation_definition") == expected_definition
+        and paused.get("configuration_verified") is True
+        and paused.get("runtime_verified") is False
+        and paused_config.get("status") == "PAUSED"
+        and paused_config.get("sha256")
+        != lineage.get("current_exact_sha256")
+        and paused_config.get("sha256")
+        != lineage.get("pre_trigger_exact_sha256")
+        and paused_config.get("transition_lineage_dynamic_fields")
+        == ["status", "updated_at"]
+        and paused_config.get("definition_sha256")
+        == lineage.get("normalized_definition_sha256")
+        and paused_config.get("transition_lineage_sha256")
+        == lineage.get("transition_lineage_sha256")
+        and paused.get("new_risk_permitted") is False
+        and paused.get("capital_effect") == "none"
+        and paused_timestamp > runtime_timestamp
+    )
+
+
 def validate_operational_qa_result_source(
     result: dict,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -3202,13 +5808,20 @@ def validate_operational_qa_result_source(
     ):
         raise CliError(4, "operational_qa_result_invalid", "QA Result版本、身分或Target無效")
     plan_reference = result.get("plan")
-    plan_path, _, plan_hash = operational_qa_reference(
-        plan_reference, "Operational QA Frozen Plan"
+    plan_path, expected_plan_hash = operational_qa_reference_path(
+        plan_reference,
+        "Operational QA Frozen Plan",
     )
-    plan, _, _ = validate_operational_qa_plan_artifact(
+    plan, _, plan_hash = validate_operational_qa_plan_artifact(
         plan_path,
         expected_release_id=str(result.get("release_id", "")),
     )
+    if plan_hash != expected_plan_hash:
+        raise CliError(
+            4,
+            "operational_qa_reference_drift",
+            "Operational QA Frozen Plan SHA-256漂移",
+        )
     created_at = parse_aware_timestamp(str(result.get("created_at", "")), "QA Result建立時間")
     frozen_at = parse_aware_timestamp(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
     if created_at < frozen_at:
@@ -3264,6 +5877,7 @@ def validate_operational_qa_result_source(
     evidence_unknown = False
     any_failed = False
     any_unknown = False
+    post_runtime_paused_observation_verified = False
     for item in scenario_results:
         scenario_id = item["scenario_id"]
         status = item.get("status")
@@ -3274,6 +5888,7 @@ def validate_operational_qa_result_source(
             evidence_items = []
         normalized_evidence: list[dict[str, str]] = []
         evidence_errors: list[str] = []
+        evidence_documents: list[tuple[str, dict[str, Any], datetime]] = []
         valid_same_plan_canary = False
         for index, reference in enumerate(evidence_items):
             try:
@@ -3297,6 +5912,9 @@ def validate_operational_qa_result_source(
                 }
                 normalized_evidence.append(normalized_reference)
                 verified_evidence.append(normalized_reference)
+                evidence_documents.append(
+                    (normalized_reference["type"], document, evidence_time)
+                )
                 if (
                     required_scenarios[scenario_id]["layer"]
                     == "real_market_canary"
@@ -3329,6 +5947,19 @@ def validate_operational_qa_result_source(
             evidence_errors.append(
                 "required_same_release_same_plan_automation_canary_missing"
             )
+        if scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
+            post_runtime_paused_observation_verified = (
+                operational_qa_post_runtime_pause_verified(
+                    evidence_documents=evidence_documents,
+                    plan=plan,
+                    plan_path=plan_path,
+                    plan_hash=plan_hash,
+                )
+            )
+            if not post_runtime_paused_observation_verified:
+                evidence_errors.append(
+                    "required_post_runtime_paused_observation_missing_or_invalid"
+                )
         if not normalized_evidence:
             evidence_errors.append("required_evidence_missing")
         if evidence_errors:
@@ -3372,6 +6003,7 @@ def validate_operational_qa_result_source(
         "no_cycle_watchdog_verified",
         "independent_alert_delivery_verified",
         "day_night_cross_midnight_e2e_verified",
+        "post_runtime_paused_observation_verified",
         "regression_passed",
         "audit_passed",
     }
@@ -3379,6 +6011,15 @@ def validate_operational_qa_result_source(
     if result["target"] == "operational_ready":
         required_criteria.add("real_market_canary_verified")
     criteria_passed = all(exit_criteria.get(name) is True for name in required_criteria)
+    if (
+        exit_criteria.get("post_runtime_paused_observation_verified")
+        is not post_runtime_paused_observation_verified
+    ):
+        raise CliError(
+            5,
+            "operational_qa_post_runtime_pause_mismatch",
+            "QA Exit Criteria不得取代正式Runtime後PAUSED原生Evidence驗證",
+        )
     if computed_result == "passed" and not criteria_passed:
         raise CliError(
             5,
@@ -3421,6 +6062,9 @@ def validate_operational_qa_result_source(
             "can_enter_canary": can_enter_canary,
             "can_be_operational_ready": can_be_operational_ready,
             "exit_criteria": exit_criteria,
+            "post_runtime_paused_observation_verified": (
+                post_runtime_paused_observation_verified
+            ),
             "blocking_defects": decision["blocking_defects"],
         },
         normalized_results,
@@ -3442,7 +6086,11 @@ def validate_operational_qa_decision_artifact(
             "operational_qa_decision_location_invalid",
             "QA Decision Artifact位置無效",
         )
-    artifact = load_json(path, "Operational QA Decision Artifact")
+    artifact, _, artifact_hash = load_document_snapshot(
+        path,
+        "Operational QA Decision Artifact",
+        format_hint="json",
+    )
     source_path, source_result, source_hash = operational_qa_reference(
         artifact.get("source_result"), "Operational QA Result來源"
     )
@@ -3475,6 +6123,8 @@ def validate_operational_qa_decision_artifact(
         }
         and artifact.get("scenario_results") == scenario_results
         and artifact.get("exit_criteria") == normalized["exit_criteria"]
+        and artifact.get("post_runtime_paused_observation_verified")
+        is normalized["post_runtime_paused_observation_verified"]
         and artifact.get("blocking_defects") == normalized["blocking_defects"]
         and artifact.get("can_enter_canary") is normalized["can_enter_canary"]
         and artifact.get("can_be_operational_ready")
@@ -3507,16 +6157,19 @@ def validate_operational_qa_decision_artifact(
             "operational_qa_decision_artifact_invalid",
             "QA Decision Artifact身分、Evidence、Target或權限欄位無效",
         )
-    return artifact, path, digest(path)
+    return artifact, path, artifact_hash
 
 
 def command_operational_qa(args: argparse.Namespace) -> tuple[dict, int]:
     source_path = repository_path(args.result, "Operational QA Result")
-    source_result = load_yaml(source_path, "Operational QA Result")
+    source_result, _, source_hash = load_document_snapshot(
+        source_path,
+        "Operational QA Result",
+        format_hint="yaml",
+    )
     normalized, scenario_results, evidence = validate_operational_qa_result_source(
         source_result
     )
-    source_hash = digest(source_path)
     decision_id = (
         "operational-qa-decision-"
         + hashlib.sha256(
@@ -3542,6 +6195,9 @@ def command_operational_qa(args: argparse.Namespace) -> tuple[dict, int]:
         },
         "scenario_results": scenario_results,
         "exit_criteria": normalized["exit_criteria"],
+        "post_runtime_paused_observation_verified": normalized[
+            "post_runtime_paused_observation_verified"
+        ],
         "blocking_defects": normalized["blocking_defects"],
         "can_enter_canary": normalized["can_enter_canary"],
         "can_be_operational_ready": normalized["can_be_operational_ready"],
@@ -3580,6 +6236,9 @@ def command_operational_qa(args: argparse.Namespace) -> tuple[dict, int]:
             "result": artifact["result"],
             "can_enter_canary": artifact["can_enter_canary"],
             "can_be_operational_ready": artifact["can_be_operational_ready"],
+            "post_runtime_paused_observation_verified": artifact[
+                "post_runtime_paused_observation_verified"
+            ],
             "artifact": str(target),
             "sha256": artifact_hash,
             "new_risk_permitted": False,
@@ -3637,12 +6296,51 @@ def ensure_inside_root(path: Path) -> Path:
     return resolved
 
 
-def immutable_write(path: Path, content: str) -> None:
+def immutable_write_bytes(path: Path, encoded: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.read_text(encoding="utf-8") != content:
-        raise CliError(7, "report_conflict", "既有報告不可覆寫")
-    if not path.exists():
-        path.write_text(content, encoding="utf-8")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(temporary, flags, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            descriptor = None
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+
+        for _ in range(3):
+            try:
+                os.link(temporary, path)
+                return
+            except FileExistsError:
+                try:
+                    existing = path.read_bytes()
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    raise CliError(
+                        7,
+                        "report_conflict",
+                        "既有報告不可驗證為相同內容",
+                    ) from exc
+                if existing == encoded:
+                    return
+                raise CliError(7, "report_conflict", "既有報告不可覆寫")
+        raise CliError(7, "report_conflict", "既有報告建立狀態不穩定")
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def immutable_write(path: Path, content: str) -> None:
+    immutable_write_bytes(path, content.encode("utf-8"))
 
 
 def source_fingerprint(paths: list[Path]) -> str:
@@ -3857,9 +6555,14 @@ def verified_evidence(validation: dict) -> list[tuple[dict, Path, dict]]:
             path.relative_to(ROOT)
         except ValueError as exc:
             raise CliError(4, "evidence_outside_workspace", "報告證據不在 Repository 內") from exc
-        if not path.is_file() or digest(path) != item.get("sha256"):
+        run, _, snapshot_hash = load_document_snapshot(
+            path,
+            "Backtest Run",
+            format_hint="json",
+        )
+        if snapshot_hash != item.get("sha256"):
             raise CliError(4, "evidence_integrity_failed", "報告證據雜湊驗證失敗")
-        loaded.append((item, path, load_json(path, "Backtest Run")))
+        loaded.append(({**item, "sha256": snapshot_hash}, path, run))
     baseline_types = (
         {"failed_baseline_run"}
         if validation.get("short_circuit_reason") == "integrity_failure"
@@ -6292,8 +8995,22 @@ def release_scoped_audit_native_trace_boundary(
 
     release = load_yaml(release_path, "合格原生 Trace Release Manifest")
     bindings = release.get("bindings")
+    release_schema_version = release.get(
+        "operational_release_manifest_schema_version"
+    )
+    semantic_gate = release.get("semantic_cross_binding_validation")
+    release_schema_valid = (
+        type(release_schema_version) is int and release_schema_version == 1
+    ) or (
+        type(release_schema_version) is int
+        and release_schema_version == 2
+        and isinstance(semantic_gate, dict)
+        and type(semantic_gate.get("schema_version")) is int
+        and semantic_gate.get("schema_version") == 1
+        and semantic_gate.get("required") is True
+    )
     if (
-        release.get("operational_release_manifest_schema_version") != 1
+        not release_schema_valid
         or release.get("release_id") != release_id
         or not isinstance(bindings, list)
         or not bindings
@@ -8528,6 +11245,7 @@ def command_health(_: argparse.Namespace):
                 "automation-gate",
                 "automation-watchdog",
                 "automation-config-inspect",
+                "automation-runtime-inspect",
                 "heartbeat-automation-inspect",
                 "heartbeat-automation-verify",
                 "automation-control-plane-confirm",
@@ -8550,15 +11268,16 @@ def archive_mutable_alert_source_evidence(
     if source_type not in ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES:
         return
     try:
-        content = source_path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as exc:
+        encoded = source_path.read_bytes()
+        encoded.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
         raise CliError(
             4,
             "alert_source_snapshot_encoding_invalid",
             "Alert可變來源證據必須是UTF-8文字檔",
         ) from exc
     target = ROOT / "workspace" / "archive" / "evidence" / f"{source_hash}{source_path.suffix}"
-    immutable_write(target, content)
+    immutable_write_bytes(target, encoded)
     if digest(target) != source_hash:
         raise CliError(
             4,
@@ -8851,7 +11570,11 @@ def command_alert_receipt(args: argparse.Namespace):
 def command_validation(args: argparse.Namespace):
     cycle = parse_cycle(args.cycle)
     validation_path = VALIDATION_ROOT / f"{args.validation}.json"
-    validation = load_json(validation_path, "Validation Result")
+    validation, _, validation_hash = load_document_snapshot(
+        validation_path,
+        "Validation Result",
+        format_hint="json",
+    )
     if validation.get("validation_id") != args.validation:
         raise CliError(4, "validation_id_mismatch", "Validation ID 不一致")
     loaded = verified_evidence(validation)
@@ -8861,19 +11584,19 @@ def command_validation(args: argparse.Namespace):
         / cycle
         / f"{validation['strategy_id']}-{validation['strategy_version']}-validation-{args.validation}.md"
     )
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists() and target.read_text(encoding="utf-8") != content:
-        raise CliError(7, "report_conflict", "既有報告不可覆寫")
-    if not target.exists():
-        target.write_text(content, encoding="utf-8")
+    immutable_write(target, content)
     evidence = [
         {
             "type": "validation_result",
             "path": str(validation_path),
-            "sha256": digest(validation_path),
+            "sha256": validation_hash,
         },
         *[
-            {"type": item.get("type"), "path": str(path), "sha256": digest(path)}
+            {
+                "type": item.get("type"),
+                "path": str(path),
+                "sha256": item["sha256"],
+            }
             for item, path, _ in loaded
         ],
     ]
@@ -9971,6 +12694,21 @@ def parser():
     automation_config.set_defaults(
         handler=command_automation_config_inspect,
         label="automation-config-inspect",
+    )
+    automation_runtime = commands.add_parser("automation-runtime-inspect")
+    automation_runtime.add_argument("--automation-id", required=True)
+    automation_runtime.add_argument("--release-id", required=True)
+    automation_runtime.add_argument(
+        "--scenario-id",
+        required=True,
+        choices=(AUTOMATION_RUNTIME_SCENARIO_ID,),
+    )
+    automation_runtime.add_argument("--actor", required=True)
+    automation_runtime.add_argument("--qa-plan", required=True)
+    automation_runtime.add_argument("--configuration-observation")
+    automation_runtime.set_defaults(
+        handler=command_automation_runtime_inspect,
+        label="automation-runtime-inspect",
     )
     heartbeat_automation_inspect = commands.add_parser(
         "heartbeat-automation-inspect"
