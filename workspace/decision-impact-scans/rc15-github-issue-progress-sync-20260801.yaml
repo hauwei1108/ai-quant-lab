@@ -1,0 +1,73 @@
+impact_scan_schema_version: 1
+decision_id: rc15-github-issue-progress-sync-20260801
+scanned_at: "2026-08-01T17:19:44.6332666+08:00"
+owner: qa-issue-coordinator
+trigger: RC15 GitHub Issues #2、#5、#8 進度同步與本地 Connector 收據建立
+decision_summary: >-
+  將 RC15 draft、離線 Preflight 與 Binding 完整性進度同步到既有 GitHub Issues，
+  並建立三份 Release 專屬不可變 update records。三個 Issue 均保持 open；離線證據
+  不替代正式 Automation、Runtime QA、獨立 Audit、Frozen Binding 或最終 Release Decision。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: governance_sync_only_no_runtime_coverage_claim
+    night: governance_sync_only_no_runtime_coverage_claim
+    cross_midnight: governance_sync_only_no_runtime_coverage_claim
+  omission_check: passed
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: checked_no_authority_change
+  skills: checked_connector_first_workflow_followed
+  workflows: checked_issue_lifecycle_and_version_control
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: checked_no_change
+  templates_artifacts_and_reports: checked_three_new_issue_update_records
+  automations_hashes_and_schedules: checked_no_formal_automation_change
+  tests_audit_notifications_and_live_gates: checked_all_gates_remain_blocking
+completed_updates:
+  - workspace/qa/issue-links/tmf-paper-rc-20260801-15-formal-automation-identity-update.yaml
+  - workspace/qa/issue-links/tmf-paper-rc-20260801-15-release-scoped-audit-update.yaml
+  - workspace/qa/issue-links/tmf-paper-rc-20260801-15-frozen-release-binding-drift-update.yaml
+updates_required: []
+no_update_rationale: >-
+  GitHub 留言與本地收據已同步；不修改 Release、Policy、Context、Automation、Risk、Broker、
+  Schedule 或 Runtime Artifact。既有 Release／QA 阻塞由原 Issues 繼續追蹤，不是本次傳播缺口。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+github_sync:
+  repository: hauwei1108/ai-quant-lab
+  issue_2: {state: open, comment_id: 5150799697, identical_comment_count: 1}
+  issue_5: {state: open, comment_id: 5150799747, identical_comment_count: 1}
+  issue_8: {state: open, comment_id: 5150799796, identical_comment_count: 1}
+  duplicate_issue_created: false
+  issue_closed: false
+verification:
+  yaml_parse: passed_4_of_4
+  scoped_secret_scan: passed_zero_hits
+  release_manifest_hash_verified: true
+  release_manifest_sha256: f50380b6f988db689a13e99b0e2ce4a5190824d940e9191c8db9d4ef63bdf325
+  audit:
+    status: not_run
+    rationale: external_issue_receipt_sync_only_no_release_or_runtime_content_mutation
+rescan:
+  completed_at: "2026-08-01T17:19:44.6332666+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
+safety:
+  formal_automation_created: false
+  runtime_qa_passed: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  protected_rc8_trace_accessed: false

@@ -1,0 +1,46 @@
+qa_issue_update_schema_version: 1
+record_id: rc15-formal-automation-control-plane-blocker-update
+created_at: "2026-08-01T17:19:44.6332666+08:00"
+updated_at: "2026-08-01T17:19:44.6332666+08:00"
+release_id: tmf-paper-rc-20260801-15
+root_cause_key: formal-automation-identity-and-workdir-unverified
+supersedes_in_place: false
+prior_local_record:
+  path: workspace/qa/issue-links/tmf-paper-rc-20260801-14-formal-automation-identity-update.yaml
+  immutable_release_binding: true
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 2
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/2
+  issue_state: open
+  comment_id: 5150799697
+  comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/2#issuecomment-5150799697
+  comment_created_at: null
+  comment_created_at_status: unknown_connector_reread_returned_null
+  connector_status: callable
+  duplicate_issue_created: false
+  duplicate_comment_created: false
+  identical_comment_count: 1
+  comment_count_after_write: 7
+evidence:
+  release_manifest:
+    path: workspace/releases/tmf-paper-rc-20260801-15.yaml
+    sha256: f50380b6f988db689a13e99b0e2ce4a5190824d940e9191c8db9d4ef63bdf325
+  release_state: draft
+  binding_count: 127
+  release_verify_drift: []
+  release_verify_passed: true
+control_plane_blocker:
+  versioned_definition_role: paused_candidate_only
+  formal_automation_created: false
+  formal_automation_verified: false
+  runtime_identity_receipt_verified: false
+  result: failed_closed
+release_effect:
+  issue_closed: false
+  runtime_permitted: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+authority_effect: none
+status: open_failed_closed
