@@ -4939,6 +4939,36 @@ class AutomationValidationReportTests(unittest.TestCase):
             "heartbeat_automation_verification_failed",
         )
 
+    def test_heartbeat_inspect_rejects_non_heartbeat_kind(self):
+        automation_id = "qa-not-heartbeat"
+        config_path = (
+            REPORT.AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
+        )
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            "\n".join(
+                [
+                    "version = 1",
+                    f'id = "{automation_id}"',
+                    'kind = "cron"',
+                    'status = "PAUSED"',
+                    'target_thread_id = "thread-test-001"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        with self.assertRaises(REPORT.CliError) as raised:
+            REPORT.command_heartbeat_automation_inspect(
+                Namespace(automation_id=automation_id)
+            )
+
+        self.assertEqual(
+            raised.exception.error_code,
+            "heartbeat_automation_config_invalid",
+        )
+
     def test_late_start_is_preserved_but_fails_readiness(self):
         self.set_now("2026-07-29T08:18:01+08:00")
         started, start_code = self.start("day-pre-market", "2026-07-29T08:15:00+08:00")

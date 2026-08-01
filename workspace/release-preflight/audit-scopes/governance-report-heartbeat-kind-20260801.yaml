@@ -1,0 +1,36 @@
+release_scoped_audit_manifest_schema_version: 2
+release_id: governance-report-heartbeat-kind-20260801
+cycle: "2026-08-01"
+scope_purpose: offline_release_candidate_audit
+change_set:
+  path: workspace/qa/change-sets/governance-report-heartbeat-kind-20260801-1.0.0.yaml
+  sha256: 71a8673928f412422d978191701d1bcefd4079374be0291031caca09c7f8c528
+artifact_inventory:
+  path: workspace/qa/artifact-lifecycle-inventory-20260801-heartbeat-kind-1.0.0.yaml
+  sha256: b4d37fc9455e12be1f441cbb7f4f7384ec6c902cf13f61baa9d93a4f3cd42c8b
+safe_artifacts:
+  - path: workspace/qa/change-sets/governance-report-heartbeat-kind-20260801-1.0.0.yaml
+    sha256: 71a8673928f412422d978191701d1bcefd4079374be0291031caca09c7f8c528
+  - path: workspace/qa/artifact-lifecycle-inventory-20260801-heartbeat-kind-1.0.0.yaml
+    sha256: b4d37fc9455e12be1f441cbb7f4f7384ec6c902cf13f61baa9d93a4f3cd42c8b
+  - path: tools/report/bin/report.py
+    sha256: b9c33aa172de3720afa82173e4a999ec3dbe22c5867b72bbb50d4947a7b3f042
+  - path: tools/report/tests/test_report_cli.py
+    sha256: 85543a5b343a35ceaba8a88a640993fa10316a0a22a74b7d44ab1d3c1aa7ce9d
+  - path: tools/report/CLI.md
+    sha256: a394e5e2c9341934ae316c104e0cab111e3a84fdb171cd20f657987b3ada043f
+  - path: workspace/decision-impact-scans/report-heartbeat-kind-contract-hardening-20260801-initial.yaml
+    sha256: bacd8833aeacb6d112485b437d55cac63b27aa0567ad28c3d49b56387b5d94cc
+  - path: workspace/decision-impact-scans/report-heartbeat-kind-contract-hardening-20260801-final.yaml
+    sha256: c67301027177bf159b6efa80f3d2485d5b811b9e688bd369ca80e64c49cf1d33
+  - path: workspace/tool-gaps/resolutions/2026-08-01-report-heartbeat-automation-verification.yaml
+    sha256: 5e3ae7b37c24f03cb6702a33c9e94d1fa05dbde589675736c38e38149818269b
+  - path: workspace/decisions/2026-08-01-report-heartbeat-kind-contract-hardening.md
+    sha256: 6ba5c7b88d07ea991a10ad29617898db9f0aff8b5e79cdce6e7626b58459a4c3
+quarantine_exclusions: []
+safety:
+  raw_quarantine_access: forbidden
+  canary_eligible: false
+  new_risk: false
+  live_effect: none
+  authority_effect: none

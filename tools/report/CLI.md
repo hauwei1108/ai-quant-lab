@@ -45,7 +45,7 @@ Artifact Inventory；`safe_artifacts` 必須完整等於 Change Set 候選清單
 不得列出或雜湊隔離原文。Scope 另須固定零 Canary／零新風險／零 Live 權限；此結果不能冒充全域 Audit 通過。
 Release-scoped Audit Artifact 使用 schema 3，原生保存與 CLI envelope 完全相同的 `run_id`；缺少或不一致時不得
 將 stdout Run 與不可變 Audit Artifact 視為同一份合格 Receipt。
-`heartbeat-automation-inspect` 與 `heartbeat-automation-verify` 是獨立於 Cron 的零交易權限契約：它們驗證 Heartbeat Automation 的 Kind、
+`heartbeat-automation-inspect` 與 `heartbeat-automation-verify` 是獨立於 Cron 的零交易權限契約：它們只接受 `kind=heartbeat`，並驗證 Heartbeat Automation 的 Kind、
 Definition、Registry、正式 Runtime Receipt 與零投資／Risk／Broker／新風險／Live 權限；不會建立
 Paper 狀態轉移、Canary 或 Live 權限，也不輸出 Prompt 或 target Thread ID。
 

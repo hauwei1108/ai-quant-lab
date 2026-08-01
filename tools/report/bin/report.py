@@ -708,8 +708,7 @@ def load_heartbeat_automation_config(
         raise CliError(4, "heartbeat_automation_config_invalid", "Heartbeat Automation TOML 無法解析") from exc
     if (
         config.get("id") != automation_id
-        or not isinstance(config.get("kind"), str)
-        or not config["kind"].strip()
+        or config.get("kind") != "heartbeat"
         or config.get("status") not in {"ACTIVE", "PAUSED"}
         or not isinstance(config.get("target_thread_id"), str)
         or not config["target_thread_id"].strip()

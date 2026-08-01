@@ -1,0 +1,77 @@
+impact_scan_schema_version: 1
+scan_id: report-heartbeat-kind-contract-hardening-20260801-final
+decision_id: report-heartbeat-kind-contract-hardening-20260801
+scanned_at: "2026-08-01T23:55:31.9894922+08:00"
+owner: Governance Release Manager Agent
+trigger: "GitHub Issue #6 Heartbeat Report CLI kind 契約修復後固定點重掃"
+decision_summary: "Heartbeat 零交易驗證只接受 kind=heartbeat；非 Heartbeat Automation 不得冒充此驗證契約。"
+risk_or_authority_change: false
+analysis_as_of: "2026-08-01T23:55:31.9894922+08:00"
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered_by_session_independent_zero_transaction_contract
+    night: directly_covered_by_session_independent_zero_transaction_contract
+    cross_midnight: directly_covered_by_session_independent_zero_transaction_contract
+  omission_check: passed_required_sessions_preserved_without_scope_change
+  evidence:
+    - tools/report/tests/test_report_cli.py::AutomationValidationReportTests.test_heartbeat_verification_requires_formal_zero_transaction_receipt
+    - tools/report/tests/test_report_cli.py::AutomationValidationReportTests.test_heartbeat_inspect_rejects_non_heartbeat_kind
+surfaces:
+  rules_and_policies: no_change
+  contexts_and_selectors: no_change
+  agents_and_skills: no_change
+  workflows: fresh_release_and_independent_qa_required_before_github_issue_close
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: report_heartbeat_kind_contract_hardened
+  templates_artifacts_and_reports: immutable_tool_gap_resolution_added
+  automations_hashes_and_schedules: no_automation_change_rc16_remains_frozen
+  tests_audit_notifications_and_live_gates: full_report_regression_and_tool_gap_audit_passed_all_live_gates_closed
+  protected_evidence: no_raw_quarantine_unsafe_or_capability_material_accessed
+updates_required: []
+no_update_rationale: "本次只修正 Report CLI 的 Heartbeat kind 邊界；未改變 Scope、Context、Policy、Registry、Automation、Prompt、模型、排程或任何交易權限。"
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - path: workspace/tool-gaps/2026-07-31-report-heartbeat-automation-verification.md
+    sha256: 6dea06d587836335c9fac7b2fe620bc8a0106a86c3a4b377276eb3819b7e157b
+    resolution:
+      path: workspace/tool-gaps/resolutions/2026-08-01-report-heartbeat-automation-verification.yaml
+      sha256: 5e3ae7b37c24f03cb6702a33c9e94d1fa05dbde589675736c38e38149818269b
+      status: resolved
+verification:
+  tests:
+    - command: "python tools/report/tests/test_report_cli.py"
+      status: passed
+      tests_run: 79
+  tool_gap_audit:
+    command: "python tools/report/bin/report.py tool-gaps --status unresolved"
+    status: passed
+    resolved_gap_absent: report-heartbeat-automation-verification-20260731
+  scoped_secret_scan: passed
+  yaml_parse: passed
+  release_scope:
+    release_created: false
+    rc16_modified: false
+    runtime_verified: false
+    canary_permitted: false
+    paper_new_risk_permitted: false
+    live_permitted: false
+  hashes_recalculated:
+    - path: tools/report/bin/report.py
+      sha256: b9c33aa172de3720afa82173e4a999ec3dbe22c5867b72bbb50d4947a7b3f042
+    - path: tools/report/tests/test_report_cli.py
+      sha256: 85543a5b343a35ceaba8a88a640993fa10316a0a22a74b7d44ab1d3c1aa7ce9d
+    - path: tools/report/CLI.md
+      sha256: a394e5e2c9341934ae316c104e0cab111e3a84fdb171cd20f657987b3ada043f
+rescan:
+  completed_at: "2026-08-01T23:55:31.9894922+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
