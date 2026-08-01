@@ -668,10 +668,12 @@ tools:
       effective_resolution: exact_source_path_and_sha256_required
       multiple_valid_resolutions: fail_closed_as_resolution_ambiguous
     release_scoped_audit:
-      tool_version: 1.27.0
+      tool_version: 1.28.0
       manifest_schema_versions: [2, 3]
       artifact_schema_version: 3
       native_run_id_binding_required: true
+      unique_immutable_artifact_per_invocation: true
+      stable_audit_identity_sha256: true
       full_change_set_coverage_required: true
       scope_manifest_self_exclusion_only: true
       trace_root_access: schema_2_forbidden_schema_3_manifest_bound_native_ops_replay_only

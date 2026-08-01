@@ -1,0 +1,63 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: qa-native-evidence-handlers
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-rc15-qa-runtime
+  source_automation_id: ai-quant-lab-rc14-qa-runtime
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  candidate_definition_sha256: 7cb7fbab51512741e3ce8b898f0cde9c891f978e27ca40edc2d0b7d26abe7f5e
+  candidate_prompt_sha256: 65542c20e5d7249b796b5f2fb504d47fecdabd496a9b1c365864b2107c10240f
+  required_prompt_fragment: tmf-paper-rc-20260801-15
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: contract_derive
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_contract_derive_creates_new_immutable_version_without_touching_source
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: native_runtime_smoke
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_runtime_smoke_keeps_claim_tokens_in_memory
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: native_fault_probes
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_fault_probes_are_native_utf8_and_fail_closed
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: safe_scenario_derive
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_replay_scenario_derive_refreshes_binding_and_rejects_claim_token_flow
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+- id: native_preflight_builder
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden
+derived_from:
+  path: workspace/release-preflight/scenarios-rc14/qa-native-evidence-handlers.yaml
+  sha256: a478cb4de0a71916949c7b5c683ff72984218d147fb727fdb80baa4eb26beaeb

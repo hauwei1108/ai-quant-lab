@@ -1,0 +1,64 @@
+impact_scan_schema_version: 1
+decision_id: rc14-independent-audit-receipt-failure-and-retirement-20260801
+scanned_at: "2026-08-01T17:00:00+08:00"
+owner: Governance / Release Manager
+trigger: RC14 獨立 scoped Audit 重跑無法產生原生收據
+decision_summary: >-
+  RC14 fail closed 並退役；Report 1.28.0 只作新 Release 候選，不回寫 Frozen RC14，也不授予任何
+  Automation、Runtime、Risk、Broker、Canary、Paper 新風險或 Live 權限。
+risk_or_authority_change: false
+scope_review:
+  architecture_scope_changed: false
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  paper_capital_baseline_twd: 200000
+  risk_limit_change: false
+  broker_authority_change: false
+  live_approved: false
+failure_evidence:
+  release_id: tmf-paper-rc-20260801-14
+  release_state_at_failure: frozen
+  independent_qa_handoff_sha256: 90b3a7d8ad39745885db1094d40370f844bfba6421ee28add5f6383a74ecdd7f
+  owner_audit_run_id: 4a03f97868304f35bf42ed02a1d69b6d
+  independent_audit_run_id: 03dde33183e242d5abcb6c1745b62179
+  error_code: report_conflict
+  independent_audit_artifact_created: false
+github_issue_deduplication:
+  issue: 5
+  disposition: existing_issue_updated_no_duplicate
+  comment_id: 5150741370
+owner_repair:
+  report_cli_contract_sha256: 10e8ced1dc79764318a7a7fe115044d34c346fa860178b92569b70b34a2a3f4f
+  report_implementation_sha256: b712e4b958762afb74bdb3458c6019e1d2a67ecae1d9b5be71665a5f569f4bf4
+  report_tests_sha256: 6b524caeed12726cfc7a60fcc438fb511a38acef54023d8c18be3f9d5488a4a7
+  tool_registry_sha256: cb5e059c90c9db26547d13b50bf3bef3419cf28350407881e4afefe4a0101293
+  repeated_execution_regression: passed
+  full_regression: 113_of_113_passed
+affected_surfaces:
+  context_and_scope: unchanged
+  model_and_cost_policy: unchanged
+  risk_and_broker: unchanged_fail_closed
+  automation_control_plane: unchanged_not_created
+  release_state: rc14_retirement_pending
+  issue_5: open_owner_repair_candidate
+remaining_gates:
+  - 執行 ops release retire，RC14 不得重用。
+  - 由 Release Workflow 產生全新 Release ID 並重建所有離線 Evidence。
+  - 由未參與修復的獨立 QA 取得自己的 scoped Audit Artifact。
+  - 完成最終 Impact Rescan、精確 commit/push 與遠端 SHA 核對。
+rescan:
+  unresolved_items: 4
+impact_scan_status: in_progress
+safety:
+  automation_created: false
+  automation_enabled: false
+  automation_executed: false
+  risk_or_broker_called: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  runtime_verified: false
+  operational_ready: false
+  raw_protected_content_accessed: false

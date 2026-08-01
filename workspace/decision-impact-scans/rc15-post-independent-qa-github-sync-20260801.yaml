@@ -1,0 +1,30 @@
+impact_scan_schema_version: 1
+decision_id: rc15-post-independent-qa-github-sync-20260801
+scanned_at: "2026-08-01T17:45:00+08:00"
+owner: Governance / Release Manager
+trigger: RC15 Frozen 獨立治理 QA 通過後同步既有 GitHub Issues 5 與 8
+decision_summary: >-
+  GitHub Connector 已成功建立兩則留言並回傳 comment ID；後續唯讀回讀確認兩則留言均存在，
+  Issues 5 與 8 都維持 open。留言同步只更新治理證據，不代表正式 Automation 或 Runtime Gate 通過。
+risk_or_authority_change: false
+affected_surfaces:
+  github_issue_5: comment_created_and_re_read_verified_open
+  github_issue_8: comment_created_and_re_read_verified_open
+  release_state: frozen_unchanged
+  release_bindings: zero_drift
+  formal_automation: still_missing
+  runtime_qa: not_run
+rescan:
+  completed_at: "2026-08-01T17:45:00+08:00"
+  unresolved_items: 0
+unresolved_items: []
+impact_scan_status: completed
+safety:
+  automation_created: false
+  automation_enabled: false
+  risk_or_broker_called: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
+  operational_ready: false
+  protected_trace_accessed: false

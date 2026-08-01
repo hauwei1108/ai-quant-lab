@@ -1,0 +1,57 @@
+post_boundary_terminal_evidence_bundle_schema_version: 1
+bundle_id: rc15-frozen-governance-safe-commit-boundary-20260801
+created_at: "2026-08-01T18:08:00+08:00"
+owner: Governance / Release Manager
+status: ready_for_precommit_verification
+related_github_issue: 7
+contract:
+  path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+base_boundary:
+  release_id: tmf-paper-rc-20260801-15
+  release_state: frozen
+  cycle: "2026-08-01"
+  change_set:
+    path: workspace/qa/change-sets/rc15-frozen-owner-preflight-20260801-2.3.0.yaml
+    sha256: aea955df057fa436dcd9c08c2c02fd9b985616affce1101e48458c4a0ccc4586
+  artifact_inventory:
+    path: workspace/qa/artifact-lifecycle-inventory-20260801-2.3.0.yaml
+    sha256: dc8450da6c34ed0e2aa4a626df1994749117cfbf15b40075fb8e86dba14f0a64
+  scope_manifest:
+    path: workspace/release-preflight/audit-scopes/tmf-paper-rc-20260801-15-frozen-owner-preflight-v3-20260801.yaml
+    sha256: 2234472720e893cd3324db6c9100c609c04b04bc1c4bbe6a5a8a185676c0d10e
+  scoped_audit:
+    artifact:
+      path: reports/audit/release-scoped/tmf-paper-rc-20260801-15/2026-08-01/audit-aefb06e6eaf4-bce319beed7e.json
+      sha256: 9b8dfc5957a1dad745a42c4d3e8b80a063b75fc7408fd94f3da6f9d5ae77d4b9
+    run_id: bce319beed7e4e65ae97219d74ac30bd
+    status: passed
+    global_audit_not_run: true
+terminal_outputs:
+  independent_operational_qa_handoff:
+    path: workspace/handoffs/2026-08-01-rc15-final-frozen-governance-boundary-independent-qa.md
+    sha256: 86e5faa8cd0586c2797ad969c1b45ba676c3d8b3b45a57d0a019c5b7135403a6
+  release_manager_decision:
+    path: workspace/decisions/2026-08-01-rc15-frozen-governance-safe-commit-boundary.md
+    sha256: f56e5a124843faeb239fa1c1c4e7bd8b55148ba82695ef7658f03a7b03698c22
+  final_decision_impact_scan:
+    path: workspace/decision-impact-scans/rc15-frozen-governance-safe-commit-boundary-20260801-final.yaml
+    sha256: 2623e6851565bba8868a6be9b3103f63f16d4884f22c8b9b2e9d6aa47818d51d
+commit_assembly:
+  base_candidate_source: change_set.declared_candidate_files
+  terminal_roles:
+    - independent_operational_qa_handoff
+    - release_manager_decision
+    - final_decision_impact_scan
+    - terminal_bundle_manifest
+  extra_paths_permitted: false
+  verifier_repository_writes: false
+safety:
+  authority_effect: none
+  automation_effect: none
+  risk_approval: false
+  broker_access: false
+  canary_effect: none
+  paper_new_risk_effect: none
+  live_effect: none
+  raw_protected_content_accessed: false

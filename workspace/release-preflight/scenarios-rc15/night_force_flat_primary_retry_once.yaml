@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_force_flat_primary_retry_once
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-6
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-6
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  candidate_definition_sha256: d89b34ae52e8eb4f914efa85bf1f65753120b15bc332f923fb078dfcd2bff475
+  candidate_prompt_sha256: 556a0aafe26f14f443954ebf4465cdaf486df39adbdbb8fe363da58511688ba2
+  required_prompt_fragment: tmf-paper-rc-20260801-15
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: layered_force_flat_contract
+  type: unittest
+  args:
+  - tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_exact_contract_three_complete_day_and_night_cycles_pass_canary
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc14/night_force_flat_primary_retry_once.yaml
+  sha256: caee655b40272609aadb50723b1d7d1290486410516718c63cfdc0fbb78198f4
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

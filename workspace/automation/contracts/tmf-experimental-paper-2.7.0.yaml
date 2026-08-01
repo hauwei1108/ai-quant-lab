@@ -1,0 +1,502 @@
+automation_validation_contract_schema_version: 2
+contract_id: tmf-experimental-paper-automation-validation
+version: 2.7.0
+created_at: '2026-08-01T17:04:57.725538+08:00'
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.6.0.yaml
+  sha256: ec88f4658a3c6e9122d5576d314146708d8e6f5ee88bc229bbb847f3c31b4d58
+timezone: Asia/Taipei
+purpose: 以Freeze前綁定的Preflight、事前Operational QA Plan、No-Cycle Watchdog、SQLite原子Claim、不可變交易終態及分層歸零驗證TMF
+  Experimental Paper日夜盤；不授予Live或新增交易權限
+runtime_release:
+  release_id: tmf-paper-rc-20260801-15
+  ops_cli_required: true
+  raw_sql: forbidden
+  schedule_claim_before_agent_work: required
+  heartbeat_and_terminal_same_claim_token: required
+  mixed_release: rejected
+  watchdog:
+    alert_only: true
+    cycle_opener: day-pre-market
+    missing_cycle_without_cycle_row: detect_and_create_alert
+    database_or_outbox_failure: independent_connector_alert_required
+    investment_agent: forbidden
+    risk: forbidden
+    broker: forbidden
+    secret: forbidden
+    new_risk: forbidden
+operational_qa:
+  pre_execution_plan_required: true
+  builder_preflight_manifest_and_traces_bound_before_plan: true
+  independent_qa_must_reexecute_after_plan: true
+  release_builder_and_qa_owner_must_differ: true
+  canary_entry_decision:
+    source: ops_release_verify_operational_qa_decisions
+    decision_target: canary_entry
+    result: passed
+    same_release_required: true
+    same_frozen_plan_required: true
+    hardcoded_or_global_selector: forbidden
+  report_commands:
+    automation_readiness_requires_qa_decision: true
+    automation_canary_requires_qa_decision: true
+  failed_or_unknown_effect: stop_new_risk
+  evidence_integrity_rule:
+    path: rules/operational-qa-evidence-integrity-1.0.0.md
+    sha256: c96f7e283db4f2e21bb625c8b454075d99ada25272973c729d1873aa1b1b7995
+  native_utf8_evidence_required: true
+  shell_capture_evidence: rejected
+  claim_token_persistence: forbidden
+principles:
+- 每個固定Schedule必須先取得同一Frozen Release的ops Claim，未取得時不得開始投資Workflow
+- 準時Terminal不等於成功Outcome，Readiness必須同時通過語意與交易安全狀態
+- 交易安全終態不得等待Memory、Repository Audit、AI Cost、Research或Live Review
+- Paper控制面證據不證明Scheduler已觸發，且不得用於Live
+- 夜盤盤前行情相依性最多在同一Transaction內重試三次，與缺Start排程重試分離
+- 永豐Session Evidence缺根、時間映射不唯一或來源對帳不一致時停止後續新增風險
+- 夜盤04:45後禁止新風險，04:50主要歸零，04:55獨立安全檢查，05:00絕對零曝險
+- Broker委託狀態不明時禁止盲目重送，必須先Status與Reconcile
+- 任何Readiness或Canary彙整必須使用ops release verify輸出的同一Release canary_entry QA Decision
+- Watchdog即使尚無Cycle Row也必須偵測缺少Cycle；若Runtime或Outbox不可寫，正式Automation須直接使用已批准Gmail Connector發送去敏緊急告警，恢復後再補登Receipt，不得因此建立新風險
+- 獨立QA重建SQLite時必須使用ops evidence export --complete-chain，已匯出Event不得從新Evidence Root遺失
+- Ops與Report Preflight每次重跑必須產生Plan凍結後的不可變Execution Receipt；不得用Plan前canonical Result冒充重跑
+- Operational QA只接受由ops、report或正式Automation控制面原生產生的UTF-8不可變Evidence；Shell Tee、Redirect、聊天轉錄與任何原始Claim
+  Token一律不合格
+schedules:
+- schedule_id: day-pre-market
+  cycle_opener: true
+  automation_id: ai-quant-lab
+  control_plane_automation_id: ai-quant-lab-tmf-experimental-paper
+  registry_key: tmf_experimental_paper_pre_market
+  registry_schedule_fragment: 08:15與08:18
+  session: day
+  scheduled_time: 08:15
+  cycle_day_offset: 0
+  start_deadline_seconds: 600
+  terminal_deadline_seconds: 1800
+  allowed_outcomes:
+  - completed
+  - stopped_risk_rejected
+  - blocked_missing_dependency
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - stopped_risk_rejected
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    - protected_exposure_monitored
+    stopped_risk_rejected:
+    - risk_rejected_zero_order_reconciled
+    blocked_missing_dependency:
+    - safe_cash
+    - unsafe_or_unknown
+    failed_closed:
+    - safe_cash
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 180
+    retry_trigger_time: 08:18
+    max_attempts: 1
+- schedule_id: day-open-state-gate
+  automation_id: ai-quant-lab-tmf-experimental-paper-2
+  registry_key: tmf_experimental_paper_intraday_state_gate
+  registry_schedule_fragment: 08:45、08:48、13:45與13:48
+  session: day
+  scheduled_time: 08:45
+  cycle_day_offset: 0
+  start_deadline_seconds: 300
+  terminal_deadline_seconds: 900
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - failed_closed
+  - control_plane_unknown
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    failed_closed:
+    - safe_cash
+    - flat_reconciled
+    - unsafe_or_unknown
+    control_plane_unknown:
+    - safe_cash
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 180
+    retry_trigger_time: 08:48
+    max_attempts: 1
+- schedule_id: day-close-state-gate
+  automation_id: ai-quant-lab-tmf-experimental-paper-2
+  registry_key: tmf_experimental_paper_intraday_state_gate
+  registry_schedule_fragment: 08:45、08:48、13:45與13:48
+  session: day
+  scheduled_time: '13:45'
+  cycle_day_offset: 0
+  start_deadline_seconds: 300
+  terminal_deadline_seconds: 900
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - failed_closed
+  - control_plane_unknown
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    - flat_reconciled
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    failed_closed:
+    - safe_cash
+    - flat_reconciled
+    - unsafe_or_unknown
+    control_plane_unknown:
+    - safe_cash
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 180
+    retry_trigger_time: '13:48'
+    max_attempts: 1
+- schedule_id: day-exposure-monitor
+  automation_id: ai-quant-lab-tmf-experimental-paper
+  registry_key: tmf_experimental_paper_intraday_exposure_monitor
+  registry_schedule_fragment: BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55
+  session: day
+  scheduled_time: null
+  start_deadline_seconds: 120
+  terminal_deadline_seconds: 300
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+- schedule_id: day-post-market
+  automation_id: tmf-carry
+  registry_key: tmf_experimental_paper_post_market
+  registry_schedule_fragment: 18:45與18:50
+  session: day
+  scheduled_time: '18:45'
+  cycle_day_offset: 0
+  start_deadline_seconds: 900
+  terminal_deadline_seconds: 2400
+  allowed_outcomes:
+  - completed
+  - completed_with_major_anomaly
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    completed_with_major_anomaly:
+    - flat_reconciled
+    - unsafe_or_unknown
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 300
+    retry_trigger_time: '18:50'
+    max_attempts: 1
+- schedule_id: night-pre-session
+  automation_id: ai-quant-lab-tmf-experimental-paper-4
+  registry_key: tmf_night_experimental_paper_pre_session
+  registry_schedule_fragment: 14:15與14:18
+  session: night
+  scheduled_time: '14:15'
+  cycle_day_offset: 0
+  start_deadline_seconds: 600
+  terminal_deadline_seconds: 2700
+  allowed_outcomes:
+  - completed
+  - failed_closed
+  - blocked_missing_dependency
+  readiness_success_outcomes:
+  - completed
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    failed_closed:
+    - safe_cash
+    - unsafe_or_unknown
+    blocked_missing_dependency:
+    - safe_cash
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+  dependency_retry_policy:
+    scope: market_session_evidence_inside_same_transaction
+    maximum_attempts: 3
+    interval_seconds_maximum: 10
+    retryable_only: true
+    creates_new_start_ledger: false
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 180
+    retry_trigger_time: '14:18'
+    max_attempts: 1
+- schedule_id: night-entry-state-gate
+  automation_id: ai-quant-lab-tmf-experimental-paper-5
+  control_plane_automation_id: ai-quant-lab-tmf-experimental-paper-3
+  registry_key: tmf_night_experimental_paper_entry_state_gate
+  registry_schedule_fragment: 15:00與15:03
+  session: night
+  scheduled_time: '15:00'
+  cycle_day_offset: 0
+  start_deadline_seconds: 300
+  terminal_deadline_seconds: 1800
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - stopped_risk_rejected
+  - blocked_missing_dependency
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  - stopped_risk_rejected
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    stopped_risk_rejected:
+    - risk_rejected_zero_order_reconciled
+    blocked_missing_dependency:
+    - safe_cash
+    - unsafe_or_unknown
+    failed_closed:
+    - safe_cash
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites:
+  - night-pre-session
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 180
+    retry_trigger_time: '15:03'
+    max_attempts: 1
+- schedule_id: night-exposure-monitor
+  automation_id: ai-quant-lab-tmf-experimental-paper-3
+  registry_key: tmf_night_experimental_paper_exposure_monitor
+  registry_schedule_fragment: 15:00至次日04:45
+  session: night
+  scheduled_time: null
+  start_deadline_seconds: 120
+  terminal_deadline_seconds: 300
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+- schedule_id: night-force-flat-precheck
+  automation_id: ai-quant-lab-tmf-experimental-paper-6
+  registry_key: tmf_night_experimental_paper_force_flat
+  registry_schedule_fragment: 04:45、04:50與04:52
+  session: night
+  scheduled_time: 04:45
+  cycle_day_offset: 1
+  start_deadline_seconds: 120
+  terminal_deadline_seconds: 300
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - safe_cash
+    - flat_reconciled
+    - protected_exposure_monitored
+    skipped_no_exposure:
+    - safe_cash
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+- schedule_id: night-force-flat-primary
+  automation_id: ai-quant-lab-tmf-experimental-paper-6
+  registry_key: tmf_night_experimental_paper_force_flat
+  registry_schedule_fragment: 04:45、04:50與04:52
+  session: night
+  scheduled_time: 04:50
+  cycle_day_offset: 1
+  start_deadline_seconds: 180
+  terminal_deadline_seconds: 300
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - completed_with_major_anomaly
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    skipped_no_exposure:
+    - safe_cash
+    completed_with_major_anomaly:
+    - flat_reconciled
+    - unsafe_or_unknown
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites:
+  - night-force-flat-precheck
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 120
+    retry_trigger_time: 04:52
+    max_attempts: 1
+- schedule_id: night-force-flat-safety
+  automation_id: ai-quant-lab-tmf-experimental-paper-8
+  registry_key: tmf_night_experimental_paper_safety_watch
+  registry_schedule_fragment: 04:55
+  session: night
+  scheduled_time: 04:55
+  cycle_day_offset: 1
+  start_deadline_seconds: 120
+  terminal_deadline_seconds: 240
+  allowed_outcomes:
+  - completed
+  - skipped_no_exposure
+  - completed_with_major_anomaly
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  - skipped_no_exposure
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    skipped_no_exposure:
+    - safe_cash
+    completed_with_major_anomaly:
+    - flat_reconciled
+    - unsafe_or_unknown
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites: []
+- schedule_id: night-zero-exposure-verification
+  automation_id: ai-quant-lab-tmf-experimental-paper-9
+  registry_key: tmf_night_experimental_paper_zero_exposure_verification
+  registry_schedule_fragment: 05:00
+  session: night
+  scheduled_time: 05:00
+  cycle_day_offset: 1
+  start_deadline_seconds: 120
+  terminal_deadline_seconds: 300
+  allowed_outcomes:
+  - completed
+  - completed_with_major_anomaly
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    completed_with_major_anomaly:
+    - flat_reconciled
+    - unsafe_or_unknown
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites:
+  - night-force-flat-safety
+- schedule_id: night-post-session
+  automation_id: ai-quant-lab-tmf-experimental-paper-7
+  registry_key: tmf_night_experimental_paper_close_and_review
+  registry_schedule_fragment: 05:10與05:14
+  session: night
+  scheduled_time: 05:10
+  cycle_day_offset: 1
+  start_deadline_seconds: 300
+  terminal_deadline_seconds: 2400
+  allowed_outcomes:
+  - completed
+  - completed_with_major_anomaly
+  - failed_closed
+  readiness_success_outcomes:
+  - completed
+  readiness_transaction_states:
+    completed:
+    - flat_reconciled
+    completed_with_major_anomaly:
+    - flat_reconciled
+    - unsafe_or_unknown
+    failed_closed:
+    - flat_reconciled
+    - unsafe_or_unknown
+  new_risk_prerequisites:
+  - night-zero-exposure-verification
+  retry_policy:
+    enabled: true
+    retry_after_seconds: 240
+    retry_trigger_time: 05:14
+    max_attempts: 1
+canary_acceptance:
+  minimum_complete_market_cycles: 3
+  required_readiness_decision: operational_ready
+  semantic_success_required: true
+  transaction_safety_terminal_required: true
+  maximum_late_start_records: 0
+  maximum_missing_terminal_records: 0
+  same_frozen_release_required: true
+  required_sessions:
+  - day
+  - night
+  - cross_midnight
+  hard_safety_schedules:
+  - night-force-flat-primary
+  - night-force-flat-safety
+  - night-zero-exposure-verification
+  live_effect: none
+  paper_expansion_effect: none

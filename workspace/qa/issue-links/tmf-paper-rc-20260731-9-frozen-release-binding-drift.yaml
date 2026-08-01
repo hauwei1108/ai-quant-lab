@@ -1,0 +1,59 @@
+qa_issue_record_schema_version: 1
+record_id: qa-issue-rc9-frozen-release-binding-drift
+created_at: 2026-08-01T00:19:00+08:00
+updated_at: 2026-08-01T00:26:16.7296937+08:00
+release_id: tmf-paper-rc-20260731-9
+root_cause_key: frozen-release-ops-report-binding-drift
+title: "[QA][RC9][P1] Frozen Release 的 Ops／Report 六項 Binding 漂移"
+severity: P1
+category: release
+sessions: [day, night, cross_midnight]
+source:
+  qa_decision:
+    path: workspace/qa/decisions/operational-qa-decision-eec99437d6c15e2e986d.json
+    sha256: 7c39dadfc255964d011253954762edecd79a36d1a9875dbde936230e38ed81f8
+  incident:
+    path: workspace/incidents/tmf-paper-rc9-postmarket-release-drift-cycle-missing-20260731.yaml
+    sha256: 0db9ae23a2612fee47a5272249c5be56ac86f5a45d772e785026ad48bc2822af
+  result:
+    path: workspace/qa/results/tmf-paper-rc-20260731-9-canary-entry-unknown.yaml
+    sha256: f458be58a3c636fed7e8990a050165d6f574ce668cafe1e82ea5697ce5513b0c
+evidence:
+  - path: workspace/handoffs/2026-08-01-tmf-paper-rc9-operational-qa-failed-closed.md
+    sha256: 8ef01861f32dbb8f72cc98756c16176c4ae652d3862095d75d64f00da75d6cc4
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 8
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/8
+  sync_status: synced
+  last_verified_at: 2026-08-01T00:26:16.7296937+08:00
+  last_sync_comment_id: 5145121694
+routing:
+  owner_agent: governance-release-manager
+  independent_qa_agent: operational-qa
+  labels: [qa-finding, severity:P1, agent:governance-release, release:RC9]
+release_effect:
+  blocks_canary: true
+  blocks_paper: true
+  blocks_live: true
+  blocks_new_risk: true
+remediation:
+  stage: owner_accepted_new_release_planning
+  candidate_commit: null
+  release_id: null
+  suggested_next_release_id: tmf-paper-rc-20260801-12
+  frozen_rc9_patch_permitted: false
+verification:
+  qa_decision:
+    result: unknown
+    can_enter_canary: false
+    can_be_operational_ready: false
+  automation:
+    configured_status: PAUSED
+    definition_sha256: 59ad3cd6b405ad11cabb773080bce63d0f1a8535dac2b8fd2ad2f16654f29f81
+    definition_drift: false
+    runtime_terminal_verified_post_qa: true
+  audit:
+    status: failed
+    failure_count: 106
+status: owner_routed

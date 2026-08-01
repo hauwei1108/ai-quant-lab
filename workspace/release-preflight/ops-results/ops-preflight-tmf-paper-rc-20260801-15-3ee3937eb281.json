@@ -1,0 +1,210 @@
+{
+  "ops_preflight_result_schema_version": 1,
+  "result_id": "ops-preflight-tmf-paper-rc-20260801-15-3ee3937eb281",
+  "release_id": "tmf-paper-rc-20260801-15",
+  "manifest": {
+    "path": "workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-15-builder-preflight.yaml",
+    "sha256": "3ee3937eb28143daa93c92a493f814a2af70c1d5270c28cb690e3f41a3d2e861"
+  },
+  "checks": [
+    {
+      "scenario_id": "agent-crash-event-rebuild",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-agent-crash-event-rebuild-096b9c447f37-20260801T170916513329+0800-e7d2ee58.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "automation_dependency_missing",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-automation_dependency_missing-96161d32fe75-20260801T170917148461+0800-2f9d8f6b.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "automation_late_fail_closed",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-e994d3f5edb7-20260801T170918806084+0800-dcde5f0e.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "automation_missing_start_retry_once",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-166e001b5b68-20260801T170919465689+0800-31dcfb07.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "context_and_strategy_identity",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-1043bdb59da8-20260801T170920522992+0800-c56c7b69.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "control_plane_unknown_blocks_new_risk",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-9223b4970ff9-20260801T170921120654+0800-99c2b05b.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "crash_recovery_after_submit",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-7fd6bc4185fe-20260801T170921800010+0800-875d4750.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "cross_midnight_session_mapping",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-2c43a83eebdb-20260801T170922330683+0800-8ea5c1e0.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "day_cash",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-day_cash-2daf25f8178b-20260801T170922792397+0800-4be5f8d0.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "day_trade_round_trip",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-day_trade_round_trip-da5c27f93cbf-20260801T170923644618+0800-61aca423.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "draft-retire",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-draft-retire-2be573aa1a71-20260801T170924372888+0800-101b0a15.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "duplicate_trigger_short_circuit",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-9eb9b3c3d794-20260801T170925032520+0800-2b35cde8.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "duplicate-trigger-atomic-claim",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-duplicate-trigger-atomic-claim-cb98ab8e50d6-20260801T170925920777+0800-4801cc94.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "execution_reconcile_before_retry",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-6c98294471d4-20260801T170926708234+0800-81bced78.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "exposure_stale_quote_fail_closed",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-e3dab3562713-20260801T170927149602+0800-5d55ad45.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "forced_flat",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-forced_flat-d87d893e2cd3-20260801T170928260254+0800-31b76c1d.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "gate_missing_or_wrong_cycle",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-23df958edc75-20260801T170928997007+0800-73fdbdb3.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "holiday_and_roll_fail_closed",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-430dc707aa67-20260801T170929929656+0800-877a0ecd.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_cash",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_cash-0c5c219bcc9b-20260801T170930467062+0800-78cb752e.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_force_flat_independent_safety",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-3803ee7bb751-20260801T170952363019+0800-076d9bdc.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_force_flat_precheck",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-571d74373724-20260801T170952906169+0800-6568d018.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_force_flat_primary_retry_once",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-009d5fd4a944-20260801T171015348303+0800-afda2942.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_trade_round_trip",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_trade_round_trip-0793521b9c61-20260801T171016448315+0800-bdfdf68e.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "night_zero_exposure_at_0500",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-9cf302eaa203-20260801T171017066969+0800-36ccb377.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "no_exposure_stale_quote_short_circuit",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-f9e95879a525-20260801T171017459645+0800-6092ea4b.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "paper_control_plane_confirmation",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-1e702b0bd7e5-20260801T171017912742+0800-fd373c7f.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "qa-native-evidence-handlers",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-qa-native-evidence-handlers-58bbe6bfa6e4-20260801T171023319814+0800-fc0faa55.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "readiness_rejects_semantic_failure",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-36432c9b385e-20260801T171024846512+0800-945345ec.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "regression-95",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-regression-95-5a6473e0eb00-20260801T171055195019+0800-446d8c3a.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "secret_scan",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-secret_scan-7570bb61947f-20260801T171056620472+0800-92a6a1fd.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "transaction_terminal_async_governance",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-799918f7ba8d-20260801T171058346999+0800-bc3fd3ee.json",
+      "passed": true
+    },
+    {
+      "scenario_id": "unsupported-partial-fill",
+      "trace_path": "workspace/release-preflight/traces/ops-replay-unsupported-partial-fill-b91575927dc0-20260801T171059111959+0800-dbdee02a.json",
+      "passed": true
+    }
+  ],
+  "required_scenarios": [
+    "agent-crash-event-rebuild",
+    "automation_dependency_missing",
+    "automation_late_fail_closed",
+    "automation_missing_start_retry_once",
+    "context_and_strategy_identity",
+    "control_plane_unknown_blocks_new_risk",
+    "crash_recovery_after_submit",
+    "cross_midnight_session_mapping",
+    "day_cash",
+    "day_trade_round_trip",
+    "draft-retire",
+    "duplicate-trigger-atomic-claim",
+    "duplicate_trigger_short_circuit",
+    "execution_reconcile_before_retry",
+    "exposure_stale_quote_fail_closed",
+    "forced_flat",
+    "gate_missing_or_wrong_cycle",
+    "holiday_and_roll_fail_closed",
+    "night_cash",
+    "night_force_flat_independent_safety",
+    "night_force_flat_precheck",
+    "night_force_flat_primary_retry_once",
+    "night_trade_round_trip",
+    "night_zero_exposure_at_0500",
+    "no_exposure_stale_quote_short_circuit",
+    "paper_control_plane_confirmation",
+    "qa-native-evidence-handlers",
+    "readiness_rejects_semantic_failure",
+    "regression-95",
+    "secret_scan",
+    "transaction_terminal_async_governance",
+    "unsupported-partial-fill"
+  ],
+  "decision": "offline_verified",
+  "runtime_verified": false,
+  "investment_validated": false,
+  "live_effect": "none",
+  "created_at": "2026-08-01T17:11:04.307870+08:00"
+}

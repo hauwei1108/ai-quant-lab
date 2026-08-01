@@ -1,0 +1,121 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-qa-native-evidence-handlers-58bbe6bfa6e4-20260801T171023319814+0800-fc0faa55",
+  "scenario_id": "qa-native-evidence-handlers",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc15/qa-native-evidence-handlers.yaml",
+    "sha256": "58bbe6bfa6e456b3021d399b1695fe0a71efaf39bb132f15b008bf52c327ef5f"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-rc15-qa-runtime",
+      "source_automation_id": "ai-quant-lab-rc14-qa-runtime",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f",
+      "candidate_definition_sha256": "7cb7fbab51512741e3ce8b898f0cde9c891f978e27ca40edc2d0b7d26abe7f5e",
+      "candidate_prompt_sha256": "65542c20e5d7249b796b5f2fb504d47fecdabd496a9b1c365864b2107c10240f",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "contract_derive",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_contract_derive_creates_new_immutable_version_without_touching_source"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_contract_derive_creates_new_immutable_version_without_touching_source",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.270s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "native_runtime_smoke",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_runtime_smoke_keeps_claim_tokens_in_memory"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_runtime_smoke_keeps_claim_tokens_in_memory",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.204s\n\nOK"
+    },
+    {
+      "sequence": 3,
+      "step_id": "native_fault_probes",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_fault_probes_are_native_utf8_and_fail_closed"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_qa_fault_probes_are_native_utf8_and_fail_closed",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.633s\n\nOK"
+    },
+    {
+      "sequence": 4,
+      "step_id": "safe_scenario_derive",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_replay_scenario_derive_refreshes_binding_and_rejects_claim_token_flow"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_replay_scenario_derive_refreshes_binding_and_rejects_claim_token_flow",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.299s\n\nOK"
+    },
+    {
+      "sequence": 5,
+      "step_id": "native_preflight_builder",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.271s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T17:10:23.319814+08:00"
+}

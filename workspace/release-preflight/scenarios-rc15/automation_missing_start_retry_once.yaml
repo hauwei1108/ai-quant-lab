@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: automation_missing_start_retry_once
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  source_automation_id: ai-quant-lab
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  candidate_definition_sha256: a4dc524248cd0768fc0813138cc5e5f45d772c78adfe257bce6288e24eb88390
+  candidate_prompt_sha256: 45d23ca4de850e816b79ea66196a6e0eb477728e879ba46a16a620eeb17492cd
+  required_prompt_fragment: tmf-paper-rc-20260801-15
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: retry_once
+  type: unittest
+  args:
+  - tools.report.tests.test_report_cli.AutomationValidationReportTests.test_watchdog_authorizes_only_one_retry_when_start_is_missing
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc14/automation_missing_start_retry_once.yaml
+  sha256: e27e6dfac72aac580c542b742cad9d36088d7cb35c830382959bb9f0039e2e9e
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

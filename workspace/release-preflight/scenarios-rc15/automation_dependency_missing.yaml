@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: automation_dependency_missing
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-5
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-5
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  candidate_definition_sha256: 1876716289f3e59392f0f8d5c7a6d2d6da10038ac14629088ac3eb9ee300c70e
+  candidate_prompt_sha256: e894e48789b88f052df6547b31de5e5a5b54acdffc793cc5b0595d7640c64bc0
+  required_prompt_fragment: tmf-paper-rc-20260801-15
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: dependency_missing
+  type: unittest
+  args:
+  - tools.report.tests.test_report_cli.AutomationValidationReportTests.test_missing_pre_session_forces_new_risk_gate_to_fail_closed
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc14/automation_dependency_missing.yaml
+  sha256: fddc900bc80865e387bc52906d3cabf6397e6cf395560bf0a51df2c42b44ddb5
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

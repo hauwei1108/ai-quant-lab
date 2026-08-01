@@ -24,7 +24,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.27.0"
+TOOL_VERSION = "1.28.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -7672,7 +7672,11 @@ def command_release_scoped_audit(
     ).hexdigest()
     artifact = {
         "release_scoped_audit_artifact_schema_version": 3,
-        "audit_id": f"release-scoped-audit-{release_id}-{identity[:12]}",
+        "audit_id": (
+            f"release-scoped-audit-{release_id}-{identity[:12]}-"
+            f"{audit_run_id[:12]}"
+        ),
+        "audit_identity_sha256": identity,
         "run_id": audit_run_id,
         "release_id": release_id,
         "cycle": cycle,
@@ -7702,7 +7706,7 @@ def command_release_scoped_audit(
         / "release-scoped"
         / release_id
         / cycle
-        / f"audit-{identity[:12]}.json"
+        / f"audit-{identity[:12]}-{audit_run_id[:12]}.json"
     )
     try:
         immutable_write(
@@ -7749,6 +7753,7 @@ def command_release_scoped_audit(
                 if native_trace_boundary is not None
                 else 0
             ),
+            "audit_identity_sha256": identity,
             "artifact": str(target),
             "sha256": digest(target),
             "canary_eligible": False,

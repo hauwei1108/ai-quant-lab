@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-unsupported-partial-fill-b91575927dc0-20260801T171059111959+0800-dbdee02a",
+  "scenario_id": "unsupported-partial-fill",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc15/unsupported-partial-fill.yaml",
+    "sha256": "b91575927dc03a5b1fbc98dea876cc024bbc76d9cfa30e8bac2d179f9992b420"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "source_automation_id": "ai-quant-lab",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f",
+      "candidate_definition_sha256": "a4dc524248cd0768fc0813138cc5e5f45d772c78adfe257bce6288e24eb88390",
+      "candidate_prompt_sha256": "45d23ca4de850e816b79ea66196a6e0eb477728e879ba46a16a620eeb17492cd",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "partial_fill_failed_closed",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_unsupported_partial_fill_state_is_fail_closed_for_readiness"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_unsupported_partial_fill_state_is_fail_closed_for_readiness",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.370s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-01T17:10:59.111959+08:00"
+}

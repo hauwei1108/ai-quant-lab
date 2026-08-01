@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: draft-retire
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-rc15-qa-runtime
+  source_automation_id: ai-quant-lab-rc14-qa-runtime
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  candidate_definition_sha256: 7cb7fbab51512741e3ce8b898f0cde9c891f978e27ca40edc2d0b7d26abe7f5e
+  candidate_prompt_sha256: 65542c20e5d7249b796b5f2fb504d47fecdabd496a9b1c365864b2107c10240f
+  required_prompt_fragment: tmf-paper-rc-20260801-15
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: retired_draft_gate
+  type: unittest
+  args:
+  - tools.ops.tests.test_ops_cli.OpsCliTests.test_retired_draft_does_not_require_pre_freeze_qa_plan
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden
+derived_from:
+  path: workspace/release-preflight/scenarios-rc14/draft-retire.yaml
+  sha256: 3efbb038f271b35cb3db87d2d041132190a55fe2c5b4cbdd8db52df6fa97ccc0

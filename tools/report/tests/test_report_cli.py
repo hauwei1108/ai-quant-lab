@@ -1498,6 +1498,31 @@ class OperationalReportTests(unittest.TestCase):
             3,
         )
         self.assertEqual(audit_artifact["run_id"], payload["run_id"])
+        repeated_payload, repeated_code = REPORT.command_audit(
+            Namespace(
+                cycle="2026-07-24",
+                release_id="test-release",
+                scope_manifest=(
+                    "workspace/release-preflight/audit-scopes/test-release.yaml"
+                ),
+            )
+        )
+        self.assertEqual(repeated_code, 0)
+        self.assertTrue(repeated_payload["data"]["passed"])
+        self.assertNotEqual(repeated_payload["run_id"], payload["run_id"])
+        self.assertNotEqual(
+            repeated_payload["data"]["artifact"],
+            payload["data"]["artifact"],
+        )
+        repeated_artifact = REPORT.load_json(
+            Path(repeated_payload["data"]["artifact"]),
+            "Repeated Release-scoped Audit Artifact",
+        )
+        self.assertEqual(repeated_artifact["run_id"], repeated_payload["run_id"])
+        self.assertEqual(
+            repeated_artifact["audit_identity_sha256"],
+            audit_artifact["audit_identity_sha256"],
+        )
 
         missing_exclusion_scope = json.loads(json.dumps(scope))
         missing_exclusion_scope["quarantine_exclusions"] = []

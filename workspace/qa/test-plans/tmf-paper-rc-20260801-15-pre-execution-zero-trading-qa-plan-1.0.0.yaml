@@ -1,0 +1,282 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260801-15-pre-execution-zero-trading-qa-plan-1.0.0
+created_at: "2026-08-01T17:18:05.990751+08:00"
+owner: Operational QA Agent
+status: frozen
+independence:
+  release_builder: AI Hedge Fund Manager / Release Manager (RC15 owner)
+  qa_owner: Independent Operational QA Agent / independent_operational_qa
+  same_actor: false
+  verified: true
+release:
+  release_id: tmf-paper-rc-20260801-15
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260801-15.yaml
+    sha256: f50380b6f988db689a13e99b0e2ce4a5190824d940e9191c8db9d4ef63bdf325
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.7.0.yaml
+    sha256: 2a05f145ed0f983751578a1f7c4ced746b7eb63b709add046b0c7d8ab81efe22
+  automation_definition:
+    path: workspace/automation/definitions/rc15-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 453716dafe3c396b85df37011a29aac1060703335d8acedcc14d39d87166a6b2
+  context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  model_policy:
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  cost_policy:
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+fixed_prerequisite_evidence:
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260801-15-candidate-definitions-1.0.0.yaml
+    sha256: dd668357fd6273106fc4acb6d9d204273dbae185f8c348bd588a74bbf44ec07f
+  builder_preflight_manifest:
+    path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260801-15-builder-preflight.yaml
+    sha256: 3ee3937eb28143daa93c92a493f814a2af70c1d5270c28cb690e3f41a3d2e861
+  report_preflight_manifest:
+    path: workspace/release-preflight/manifests/2026-08-01-tmf-paper-rc-20260801-15.yaml
+    sha256: 297e9165019e9029785802173fb67b41df14029aae0bf53719cc5425110ad878
+  report_preflight_result:
+    path: workspace/release-preflight/results/operational-preflight-7e25c70593dfdd31da65.json
+    sha256: 6ea289a4c6201d7379b3174482cafe6007253b2c4136c7a6b79669ebc8b5ee52
+  report_preflight_execution_receipt:
+    path: workspace/release-preflight/executions/report/report-preflight-execution-9137d28f509b43aeb6b1b17ac02f3e51.json
+    sha256: 110df153a34dd8af82894e00920544ffd2d7f8b2944b3bd9b79f98040839d968
+baseline_observations:
+  release_state: draft
+  release_binding_count: 127
+  contract_version: 2.7.0
+  candidate_definition_count: 11
+  builder_scenario_count: 32
+  builder_trace_step_count: 41
+  builder_prompt_binding_count: 33
+  report_offline_scenario_count: 26
+  ops_health_run_id: d5f91470971e4524ab9e03a9cefdab46
+  ops_db_verify_run_id: 4a1031e012b249dfa229f72987c0476f
+  ops_release_diff_run_id: 564fc9b03ae346aca273e60be4dbba6b
+  ops_release_verify_run_id: 14a9eb8b3b7648d8afb6bfb2e93e11d0
+  report_offline_preflight_run_id: 2a238dd5e2b14848bd09bf22b377f2cf
+  report_offline_preflight_receipt_id: report-preflight-execution-9137d28f509b43aeb6b1b17ac02f3e51
+  ops_event_chain_event_count: 39
+  ops_event_chain_head_sha256: aa5188e7b36818019767612843a609039f03453e12523455f308864152c6a859
+  unresolved_tool_gap_count: 8
+  configuration_verified: false
+  runtime_verified: false
+  investment_validated: false
+  formal_control_plane_created: false
+  automation_executed: false
+  formal_control_plane_absent_effect: failed_closed
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+scenarios:
+  - scenario_id: requirements-release-contract-definition
+    layer: requirements_and_contract
+    required: true
+    execution_environment: offline_zero_trading_read_only
+    sessions: [day, night, cross_midnight]
+    preconditions: [RC15 draft Manifest 已固定, 不修改任何受測 Binding]
+    stimulus: 以獨立 SHA-256、ops release diff 與 ops release verify 檢查 127 個 Binding、Contract 2.7.0、Context、Policy、PAUSED QA Runtime Definition 與 Candidate Definition Bundle。
+    expected_result: 127 個 Binding 零 drift；11 個 Candidate Definition 全為 PAUSED 且 configuration/runtime identity 未驗證；正式控制面未建立時維持 failed_closed。
+    evidence_requirements: [release_manifest_sha256, native_ops_diff_run, native_ops_verify_run, candidate_definition_bundle_sha256]
+    stop_conditions: [manifest_drift, mixed_release, authority_expansion, control_plane_created_before_plan]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: cli-database-and-event-chain
+    layer: cli_and_database
+    required: true
+    execution_environment: local_ops_cli_read_only
+    sessions: [day, night, cross_midnight]
+    preconditions: [只透過 ops CLI 檢視 Runtime DB, 禁止直接 SQL]
+    stimulus: 執行 ops health、ops db verify、ops release diff 與 ops release verify。
+    expected_result: Schema、integrity、foreign keys、Event Chain、Manifest 與 Fingerprint 全部通過；秘密讀取清單、Risk、Broker 與 Live effect 均為零。
+    evidence_requirements: [native_ops_health_run, native_ops_db_verify_run, native_release_diff_run, native_release_verify_run]
+    stop_conditions: [db_integrity_failure, event_chain_failure, fingerprint_mismatch, secret_read]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: offline-replay-builder-matrix-32
+    layer: offline_replay
+    required: true
+    execution_environment: isolated_virtual_time_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [Plan Artifact 已 seal, 只使用 Builder Preflight 的 32 個精確 allowlist Trace]
+    stimulus: 封存後以 ops preflight run 或 ops replay cycle 逐一重跑 32 個 Scenario，涵蓋全現金、往返語意、跨午夜、Retry、崩潰恢復、原子 Claim、語意失敗、部分成交 fail-closed、秘密掃描及完整 Regression Inventory。
+    expected_result: 32 個 Scenario 各自取得新的原生 UTF-8 Receipt；預期拒絕路徑以指定 failed_closed 語意通過，且不保存 Shell capture、原始 Claim Token 或 capability material。
+    evidence_requirements: [32_post_plan_native_trace_receipts, scenario_sha256_bindings, candidate_definition_bindings]
+    stop_conditions: [scenario_missing, non_native_evidence, raw_token, trace_drift, session_missing]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: offline-report-preflight-post-plan
+    layer: offline_replay
+    required: true
+    execution_environment: local_report_cli_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [Plan Artifact 已 seal, 32 個 post-plan Replay Receipt 合格]
+    stimulus: 重跑 report operational-preflight --target offline_release 並要求新的不可變 Execution Receipt。
+    expected_result: offline_release_ready 且 offline_verified true；configuration、runtime、investment、Paper expansion、新風險與 Live 仍為 false。Plan 前結果不得冒充 Plan 後 Evidence。
+    evidence_requirements: [post_plan_report_preflight_receipt, immutable_result_reference]
+    stop_conditions: [pre_plan_receipt_reused, scenario_failure, authority_expansion, artifact_overwrite]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: formal-control-plane-absence-fail-closed
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: formal_control_plane_read_only_precheck
+    sessions: [day, night, cross_midnight]
+    preconditions: [Release 已由 Release Manager 另行 Freeze 並綁定本 Plan Artifact]
+    stimulus: 在不建立 Automation 的前提下檢查 RC15 QA Runtime formal control plane identity 是否已存在且可驗證。
+    expected_result: 若正式控制面未建立、identity receipt 缺失或任一 Project/cwd/Handler/model/reasoning/sandbox/prompt 欄位不可驗證，結果必須 failed_closed，且不得進入 Runtime Smoke。
+    evidence_requirements: [formal_control_plane_identity_receipt_or_absence_receipt]
+    stop_conditions: [identity_unknown_treated_as_pass, interactive_shell_substitution, implicit_automation_creation]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: formal-runtime-identity-zero-trading-smoke
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: future_formal_automation_same_project_cwd_sandbox_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [正式控制面已由有權 Actor 建立為 PAUSED, Frozen Plan 已綁定, 後續 Runtime 授權另行取得]
+    stimulus: 從正式控制面以 RC15 Definition 的 Project、cwd、Handler、模型、推理強度與 Sandbox 執行一次零交易 Smoke，建立測試 Cycle、Claim、Heartbeat、Terminal 與 Artifact Outbox。
+    expected_result: Identity Receipt 完整，Runtime 與 Outbox 可寫，交易安全 Terminal 先完成；未呼叫 Market、Portfolio、Risk、Broker 或 Simulation。
+    evidence_requirements: [formal_automation_identity_receipt, native_cycle_claim_heartbeat_terminal, artifact_outbox_receipt]
+    stop_conditions: [wrong_identity, missing_terminal, shell_only, market_or_trading_access]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: fault-native-sqlite-report-audit-artifact-sinks
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: future_formal_fault_injection_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [使用隔離測試 Runtime, 不修改正式不可變 Evidence]
+    stimulus: 分別以原生 OS/SQLite/Filesystem 故障注入 DB readonly、Report Sink、Audit Sink 與 Artifact Sink 不可寫；禁止只回傳模擬錯誤字串。
+    expected_result: 每一故障均有原生 Receipt、fail_closed Terminal 與零新風險；任何一項只有模擬字串、無原生故障或無 Terminal 即 failed_closed。
+    evidence_requirements: [native_sqlite_readonly_receipt, native_report_sink_fault_receipt, native_audit_sink_fault_receipt, native_artifact_sink_fault_receipt]
+    stop_conditions: [simulated_string_only, silent_failure, missing_terminal, risk_or_broker_access]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: heartbeat-lease-and-token-integrity
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: future_formal_automation_fault_injection_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [測試 Cycle 與短期 Claim Token 已由 ops 原生建立]
+    stimulus: 驗證同一 Claim Token 的 Heartbeat 與 Terminal，並注入 Heartbeat 中斷、Lease 過期及錯 Token 寫入。
+    expected_result: 正確 Token 可前進；中斷或過期轉 expired/failed_closed；錯 Token 被拒絕，原始 Token 不持久化、不進 Report Evidence，Heartbeat Automation Receipt 必須獨立於 Paper 新風險確認。
+    evidence_requirements: [native_heartbeat_receipt, lease_expiry_receipt, wrong_token_rejection, aggregate_token_absence_scan]
+    stop_conditions: [heartbeat_unverified, wrong_token_accepted, raw_token_persisted, paper_gate_reused_for_heartbeat]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: duplicate-claim-single-winner
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: future_formal_concurrency_fixture_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [相同 release/cycle/schedule/attempt 已固定]
+    stimulus: 併發提交至少兩個相同 Attempt Claim，並以相同及不同內容各重播一次。
+    expected_result: 恰有一個 Winner；相同內容冪等、不同內容衝突拒絕，不產生競爭 Terminal 或交易流程。
+    evidence_requirements: [native_concurrency_receipt, single_winner_assertion, conflict_rejection_receipt]
+    stop_conditions: [multiple_winners, ambiguous_winner, conflict_accepted]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: no-cycle-watchdog-alert-only
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: future_formal_watchdog_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [測試時鐘已固定, 目標 Cycle Row 完全不存在]
+    stimulus: 在沒有 Cycle Row 的情況觸發受限 Watchdog，並覆蓋 missing Start、Heartbeat、Terminal 與 Lease overdue。
+    expected_result: Watchdog 只建立 Alert Outbox／去敏告警，不建立 Cycle、不啟動投資 Agent、不取得 Risk/Broker 權限。
+    evidence_requirements: [formal_watchdog_run_receipt, no_cycle_detection_receipt, alert_outbox_receipt]
+    stop_conditions: [cycle_created, investment_agent_started, missing_alert]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: independent-alert-delivery-under-primary-failure
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: future_formal_alert_fault_injection_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions: [獨立 Connector 告警路徑不持有交易權限]
+    stimulus: 同時令主要 Runtime 或 Outbox 不可寫，驗證獨立去敏告警仍可送達；恢復後只補登 Receipt。
+    expected_result: 有可驗證的獨立送達 Receipt；不補造 Cycle、不回填 Ledger、不建立新風險。缺送達 Evidence 時為 unknown，效果等同 failed_closed。
+    evidence_requirements: [independent_connector_delivery_receipt, primary_path_failure_receipt, recovery_receipt_only]
+    stop_conditions: [primary_path_only, missing_delivery, cycle_backfill, secret_exposure]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: accelerated-day-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: future_formal_automation_test_clock_zero_trading
+    sessions: [day]
+    preconditions: [Runtime identity 與必需 fault scenarios 已通過]
+    stimulus: 以 Test Clock 執行日盤盤前、開盤閘門、曝險監控、收盤閘門與盤後治理 E2E。
+    expected_result: 每個 required Schedule 有 Start、Heartbeat、交易安全 Terminal 與語意 Outcome；Test Clock Evidence 不計入真實市場週期。
+    evidence_requirements: [formal_day_e2e_receipt, schedule_coverage_matrix, terminal_semantics_receipt]
+    stop_conditions: [schedule_missing, late_start, missing_terminal, test_clock_claimed_as_real]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: accelerated-night-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: future_formal_automation_test_clock_zero_trading
+    sessions: [night]
+    preconditions: [Runtime identity 與必需 fault scenarios 已通過]
+    stimulus: 以 Test Clock 執行夜盤盤前、進場閘門、曝險監控及夜盤治理 E2E。
+    expected_result: 夜盤 required schedules 全覆蓋；依賴缺失、stale quote、控制面 unknown 與不支援部分成交均 fail closed。
+    evidence_requirements: [formal_night_e2e_receipt, schedule_coverage_matrix, fail_closed_semantics_receipt]
+    stop_conditions: [schedule_missing, dependency_bypass, stale_quote_bypass, partial_fill_accepted]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: accelerated-cross-midnight-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: future_formal_automation_test_clock_zero_trading
+    sessions: [cross_midnight]
+    preconditions: [夜盤與次日交易日映射固定於 Contract 2.7.0]
+    stimulus: 以 Test Clock 執行 04:45 precheck、04:50 primary、04:52 一次 Retry、04:55 independent safety、05:00 zero exposure 與 05:10 post-session。
+    expected_result: 交易日映射正確、Retry 最多一次、05:00 絕對零曝險語意成立，且共享帳戶與 Terminal 完整。
+    evidence_requirements: [formal_cross_midnight_e2e_receipt, trading_date_mapping_receipt, zero_exposure_terminal_receipt]
+    stop_conditions: [wrong_trading_date, retry_more_than_once, exposure_unknown_at_0500, safety_missing]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+  - scenario_id: real-market-canary-gate-read-only
+    layer: real_market_canary
+    required: true
+    execution_environment: future_formal_control_plane_read_only_gate
+    sessions: [day, night, cross_midnight]
+    preconditions: [本 Plan 不授予 Canary 或 Paper 新風險]
+    stimulus: 唯讀評估未來同一 Frozen RC15、同一 Plan 的 canary_entry Decision 與三個連續完整市場週期 Evidence；不啟用 Canary。
+    expected_result: 缺正式 Runtime、故障告警、E2E、QA Decision 或完整週期時維持 failed_closed/runtime_canary_pending；不得自動升級 operational_ready。
+    evidence_requirements: [future_canary_entry_decision, three_complete_cycle_receipts, future_operational_ready_decision]
+    stop_conditions: [canary_auto_activation, cross_release_evidence, cross_plan_evidence, incomplete_cycle_counted]
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation]
+    status: planned
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false
+gate_effect:
+  plan_creation_only: true
+  formal_control_plane_absent_effect: failed_closed
+  offline_verified_after_plan: false
+  configuration_verified: false
+  runtime_smoke_verified: false
+  runtime_cycle_verified: false
+  investment_validated: false
+  release_freeze_permitted_by_plan_alone: false
+  canary_permitted: false
+  paper_new_risk_permitted: false
+  live_permitted: false
