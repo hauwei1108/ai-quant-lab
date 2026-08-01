@@ -23,10 +23,10 @@ evidence:
     note: 僅引用安全索引；不得讀取、提交或重述 quarantine Trace
 github:
   repository: hauwei1108/ai-quant-lab
-  issue_number: null
-  issue_url: null
-  sync_status: pending_external_sync
-  last_verified_at: null
+  issue_number: 1
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/1
+  sync_status: synced
+  last_verified_at: 2026-07-31T16:19:01+08:00
 routing:
   owner_agent: platform-operations
   independent_qa_agent: operational-qa
@@ -43,4 +43,4 @@ remediation:
 verification:
   qa_decision: null
   audit: null
-status: pending_external_sync
+status: owner_routed

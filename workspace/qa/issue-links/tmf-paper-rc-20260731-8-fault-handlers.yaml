@@ -22,10 +22,10 @@ evidence:
     sha256: 3aa6a0b1816871467c95f39aadfc13ff28b835fb8d0c5cffc8dab74ba217bf55
 github:
   repository: hauwei1108/ai-quant-lab
-  issue_number: null
-  issue_url: null
-  sync_status: pending_external_sync
-  last_verified_at: null
+  issue_number: 4
+  issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/4
+  sync_status: synced
+  last_verified_at: 2026-07-31T16:19:01+08:00
 routing:
   owner_agent: platform-operations
   independent_qa_agent: operational-qa
@@ -42,4 +42,4 @@ remediation:
 verification:
   qa_decision: null
   audit: null
-status: pending_external_sync
+status: owner_routed
