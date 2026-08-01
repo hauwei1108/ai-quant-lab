@@ -1,0 +1,80 @@
+impact_scan_schema_version: 1
+decision_id: rc15-independent-zero-trading-operational-qa-20260801
+scanned_at: "2026-08-01T20:13:18.6709003+08:00"
+owner: Independent Operational QA Agent / independent_operational_qa
+trigger: QA決定同步後固定點重掃
+decision_summary: RC15 pre-canary QA 為 unknown 且 failed closed；已完成 Result、Decision 與 Handoff 同步，不改變任何交易或 Automation 權限。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions:
+    - day
+    - night
+    - cross_midnight
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions:
+      - day
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - workspace/qa/test-plans/operational-qa-plan-f146902129f0f0c057d5.json
+    - workspace/qa/results/tmf-paper-rc-20260801-15-independent-zero-trading-operational-qa-result-20260801.yaml
+    - workspace/handoffs/2026-08-01-rc15-independent-zero-trading-operational-qa.md
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - item: 建立跨Agent Handoff，交付 unknown／failed_closed QA Decision 與未完成 Gate。
+    status: completed
+    evidence_sha256: 6b4fafe62611e7adcddb88441e263596b504114b920afa89b24c2c06c077f583
+  - item: 將 blocking unknown 去重映射至既有 GitHub Issues #2、#3、#4、#5、#6，不另開重複 Issue。
+    status: completed
+no_update_rationale: 活動 Context、Policy、Risk、Broker、Release Manifest、Frozen Plan 與 Automation 均不需也不得修改；QA unknown 已透過 Result、Decision 與 Handoff 完整同步。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: handler_unavailable_formal_runtime_identity_unverified
+    disposition: existing_issue_2_failed_closed
+verification:
+  tests:
+    - name: ops_report_operational_cycle_e2e
+      result: passed
+      count: 113
+    - name: post_plan_offline_replay
+      result: passed
+      count: 32
+  audit:
+    type: release_scoped_schema_3
+    run_id: 12e3e5513b9442f3bee7034b0e12d031
+    result: passed
+    raw_quarantine_read: false
+    global_audit_not_run: true
+  hashes_recalculated:
+    - path: workspace/qa/evidence/rc15-independent-zero-trading-operational-qa-execution-20260801.yaml
+      sha256: 2b020580dc811a0c9ade516c40d6bbe2a94ad284d9b3974f8eb3dfd2e9f51476
+    - path: workspace/qa/results/tmf-paper-rc-20260801-15-independent-zero-trading-operational-qa-result-20260801.yaml
+      sha256: f4fc62957f2941d60a0dea72e621502daa27dc3fe2eb380ae73edb08ac52ff5c
+    - path: workspace/qa/decisions/operational-qa-decision-e9b0e32cf6e1a0ce5311.json
+      sha256: 70caa04c7b418b03e1680547a04cbff07d930c5a8fbe5d4d73a15fa7ada0628b
+    - path: workspace/handoffs/2026-08-01-rc15-independent-zero-trading-operational-qa.md
+      sha256: 6b4fafe62611e7adcddb88441e263596b504114b920afa89b24c2c06c077f583
+rescan:
+  completed_at: "2026-08-01T20:13:18.6709003+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
