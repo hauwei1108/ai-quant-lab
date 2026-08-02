@@ -1,0 +1,22 @@
+{
+  "created_at": "2026-08-03T02:42:19.862202+08:00",
+  "decision": "offline_release_ready",
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-08-03-tmf-paper-rc-20260803-21-post-plan.yaml",
+    "sha256": "5289e2426c57144e5c39adc7e263424a1889e3cccf5496cedb90186a9949aea8"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_execution_receipt_schema_version": 1,
+  "production_broker_access": false,
+  "receipt_id": "report-preflight-execution-3a0be12e159a471ca1b31b5979f5e0f6",
+  "release_id": "tmf-paper-rc-20260803-21",
+  "result": {
+    "path": "workspace/release-preflight/results/operational-preflight-16cb187ccbaeb7368628.json",
+    "sha256": "abdeacf2fad67a10457d042ad2a8b1d0b12bfc142dc403f0f745dbb515ba3f9f"
+  },
+  "runtime_verified": false,
+  "status": "passed",
+  "target": "offline_release"
+}

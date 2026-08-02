@@ -1,0 +1,599 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260803-21-operational-qa-plan-1.0.0
+created_at: '2026-08-03T02:32:48+08:00'
+owner: Operational QA Agent
+status: frozen
+independence:
+  release_builder: Governance Release Manager Agent / root / tmf-paper-rc-20260803-21
+  qa_owner: Independent Operational QA Agent / root/rc21_independent_qa
+  same_actor: false
+  verified: true
+release:
+  release_id: tmf-paper-rc-20260803-21
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260803-21.yaml
+    sha256: 6c96549e711f910943ab126f839e3eb6fd58db5c231fb7afc082710dd9ff6be9
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.13.1.yaml
+    sha256: 6d5e7880fe577eb0c735ddaaec861f4f51f65de64369f634c760f7719598b647
+  automation_definition:
+    path: workspace/automation/definitions/rc21-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 0f63144f5711990696722ec5181ccf6e5bfe5bcbd37643ce272ce76667ff697d
+  context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  model_policy:
+    path: rules/active-model-routing-policy.yaml
+    sha256: d6ab8a497d5f5f435aab07fb81e820767266d8b7f6e9a6fa9984008fd73a1021
+  cost_policy:
+    path: rules/active-ai-cost-policy.yaml
+    sha256: b09ffd07980aa20f7db69d83d10a6715de96506e0570df70af0ce2467707b166
+release_binding_inventory:
+  prompt:
+    path: workspace/automation/prompts/rc21-operational-qa-runtime-prompt-1.0.0.md
+    sha256: 162f54bb304864b7fb3b405a1cba0e1b541725f68a467c2724c665aaf4ff29c2
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-21-candidate-definitions-1.0.0.yaml
+    sha256: 7e455366eedf7f927c677bd6b5dc2fa792c6af561d65f0b186262c2384fec5d9
+  builder_preflight_manifest:
+    path: workspace/release-preflight/ops-manifests/tmf-paper-rc-20260803-21-builder-preflight.yaml
+    sha256: 3e679aef21dbe778289f81247e5d3c30fb9ad3014d2ac2e0205b3eb4a28675f1
+offline_preflight:
+  status: offline_verified
+  result:
+    path: workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260803-21-3e679aef21db.json
+    sha256: 6d8fffdb32460119dd3c820994942255c0dbfedde093726da05fe73acae13091
+  runtime_verified: false
+  investment_validated: false
+  use: precondition_only_offline_reference
+  does_not_prove: [runtime_smoke, runtime_verified, operational_ready, canary_entry, investment_validated]
+  post_plan_reexecution_required: true
+  rc20_plan_or_evidence_reuse: prohibited
+execution_policy:
+  plan_only: true
+  execute_formal_runtime_smoke_now: false
+  execute_fault_probe_now: false
+  enable_automation: false
+  call_market: false
+  call_portfolio: false
+  call_risk: false
+  call_broker: false
+  call_simulation: false
+  call_live: false
+  direct_sqlite_access: false
+  reuse_rc20_plan_or_evidence: false
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+scenarios:
+  - scenario_id: rc21-requirements-contract-binding-and-zero-authority
+    layer: requirements_and_contract
+    required: true
+    execution_environment: offline_report_cli_plan_validation
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC21 Manifest、Contract、Definition、Prompt、Candidate Definition Bundle、Scope、Context 與 Policy SHA 已核對。
+      - Release builder 與 QA owner 是不同且已驗證的 Actor。
+    stimulus: >
+      以 report operational-qa-plan 的原生 parser 驗證 RC21 Release、Contract、Definition、Context、Policy、Session 與 authority binding。
+    expected_result: >
+      所有核心 Binding 均屬 RC21；計畫固定 day/night/cross_midnight、零交易、零權限，並拒絕任何 RC20 Plan 或 Evidence reuse。
+    evidence_requirements:
+      - report 原生 Frozen Plan Artifact
+      - RC21 Manifest Binding SHA-256 reference
+      - source plan 與 Frozen Artifact 的 source_plan SHA-256 關聯
+    expected_native_evidence:
+      producer: report
+      artifact_type: operational_qa_test_plan
+      acceptance: >
+        immutable Artifact path、source SHA-256、release_id、qa_owner、required_sessions 與 zero-authority fields 完整。
+    stop_conditions:
+      - release_or_binding_sha_drift
+      - same_actor_or_unverified_independence
+      - cross_release_binding
+      - authority_expansion
+      - rc20_plan_or_evidence_reuse
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只建立事前計畫，不建立 Cycle、Claim、Terminal、委託或新風險。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk, evidence_backfill]
+    status: planned
+
+  - scenario_id: rc21-requirements-offline-runtime-evidence-separation
+    layer: requirements_and_contract
+    required: true
+    execution_environment: offline_report_readonly_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC21 offline preflight result 已由原生 ops 建立且 status=offline_verified。
+      - preflight result 明確 runtime_verified=false、investment_validated=false，且 formal control plane 尚未建立。
+    stimulus: >
+      檢查離線 preflight、離線 Replay、設定 Binding 與未來 Runtime Smoke 的分層語意，確認低層 Evidence 不冒充 Runtime 或投資驗證。
+    expected_result: >
+      既有完整 offline preflight 只能作為 offline_verified 前置參考；不得以它宣稱 runtime_verified、canary_entry、operational_ready 或 investment_validated。
+    evidence_requirements:
+      - RC21 offline preflight result reference
+      - runtime_verified=false and investment_validated=false fields
+      - post-plan re-execution requirement reference
+    expected_native_evidence:
+      producer: [ops, report]
+      artifact_type: evidence_layer_separation_receipt
+      acceptance: >
+        immutable receipt 明確標示 offline_verified 與 runtime/investment false，並拒絕跨層升格。
+    stop_conditions:
+      - offline_result_used_as_runtime
+      - pre_plan_result_used_as_post_plan_evidence
+      - runtime_or_investment_claim_without_native_evidence
+      - rc20_evidence_substitution
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只讀取 RC21 離線驗證分層狀態，不執行 Runtime 或投資流程。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, evidence_backfill]
+    status: planned
+
+  - scenario_id: rc21-cli-evidence-contract-and-document-parser
+    layer: cli_and_database
+    required: true
+    execution_environment: offline_report_parser_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 只允許 ops/report 原生 Evidence；禁止直接 SQL、SQLite 讀寫、Shell capture、人工轉錄與剪貼簿 Receipt。
+      - 來源文件必須以 UTF-8 bytes snapshot 解析。
+    stimulus: >
+      驗證共同 CLI envelope、Evidence digest/reference、含時區時間、Release/Scenario/Actor/Run 關聯、文件 parser 與單一 bytes snapshot。
+    expected_result: >
+      缺少原生 Artifact path、SHA-256、時區時間、Actor/Run lineage 或 parser bytes integrity 時拒絕；有效文件只產生 plan/parser evidence，不產生交易事件。
+    evidence_requirements:
+      - report CLI contract receipt
+      - UTF-8 document parser snapshot receipt
+      - immutable digest/reference validation
+    expected_native_evidence:
+      producer: [ops, report]
+      artifact_type: cli_document_evidence_contract_receipt
+      acceptance: >
+        immutable UTF-8 receipt，含 source path、bytes SHA-256、release、scenario、actor、run/thread、result 與 permission effects。
+    stop_conditions:
+      - direct_sqlite_or_raw_sql
+      - shell_redirect_or_manual_receipt
+      - missing_artifact_path_or_digest
+      - parser_snapshot_drift
+      - missing_timezone_or_actor_lineage
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只驗證 CLI/Evidence/document parser contract，不建立 Cycle 或交易狀態。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, sqlite_write, raw_sql]
+    status: planned
+
+  - scenario_id: rc21-market-broker-adapter-and-simulation-isolation
+    layer: cli_and_database
+    required: true
+    execution_environment: offline_adapter_boundary_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Definition authority flags 均為 false，Contract 禁止 Risk/Broker/新風險，且正式控制面尚未建立。
+      - 測試只驗證 adapter boundary，不載入外部 Market、Portfolio、Risk、Broker、Simulation 或 Live path。
+    stimulus: >
+      驗證 Market source adapter、Broker production-readonly、Simulation isolation、既有 CLI envelope 相容性與拒絕未批准 capability 的路徑。
+    expected_result: >
+      RC21 QA Runtime 只能維持零交易權限；任一 adapter bypass、外部 API、Broker submit、Simulation submit 或 Live path 都必須 fail closed。
+    evidence_requirements:
+      - adapter isolation receipt
+      - production-readonly and simulation-isolation receipt
+      - zero-authority configuration reference
+    expected_native_evidence:
+      producer: [ops, report]
+      artifact_type: adapter_isolation_receipt
+      acceptance: >
+        immutable receipt 明列 adapter identity、拒絕結果、release、scenario 與 permission effects，不含秘密或帳號資料。
+    stop_conditions:
+      - market_api_or_third_party_call
+      - broker_submit_or_simulation_submit
+      - risk_or_portfolio_access
+      - adapter_boundary_bypass
+      - secret_or_account_material_persisted
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只驗證隔離與唯讀邊界，不呼叫外部交易能力。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, external_api_call]
+    status: planned
+
+  - scenario_id: rc21-offline-preflight-and-regression-plan-boundary
+    layer: offline_replay
+    required: true
+    execution_environment: offline_ops_replay_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC21 Builder Preflight Manifest 與 32 個原生 scenario trace 已綁定並全部 passed。
+      - Frozen QA Plan 建立後，未來需重新執行 post-plan offline replay/preflight；既有 pre-plan result 不得回填為 post-plan Evidence。
+    stimulus: >
+      以 RC21 專屬 offline preflight reference 規劃日盤、夜盤、跨午夜與 regression-95/故障關閉情境的逐情境重執行。
+    expected_result: >
+      離線結果最多產生 offline_verified；每個 required Session 都有 RC21 原生 trace；任何缺失、漂移、跨 Release 或 RC20 reuse 都停止。
+    evidence_requirements:
+      - RC21 builder preflight manifest reference
+      - RC21 offline preflight result reference
+      - post-plan offline replay/preflight execution receipts
+      - day/night/cross_midnight coverage matrix
+    expected_native_evidence:
+      producer: [ops, report]
+      artifact_type: rc21_post_plan_offline_replay_receipt
+      acceptance: >
+        immutable receipt 綁定 RC21、Frozen Plan 與 scenario/session，且明確標示 offline_verified_only，不含 runtime claim。
+    stop_conditions:
+      - pre_plan_result_reused_as_post_plan
+      - rc20_artifact_reused
+      - missing_required_session
+      - offline_result_claimed_as_runtime
+      - replay_creates_new_risk
+      - test_clock_counted_as_canary
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 離線 Replay 不啟用 Automation、不呼叫 Market/Portfolio/Risk/Broker/Simulation/Live。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, evidence_backfill, rc20_evidence_reuse]
+    status: planned
+
+  - scenario_id: rc21-offline-fail-closed-semantic-regression
+    layer: offline_replay
+    required: true
+    execution_environment: offline_contract_replay_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC21 Contract 的 allowed outcomes、transaction states、retry policy、terminal semantics 與 cross-midnight mapping 已固定。
+      - 既有 offline preflight 只能作為 RC21 離線基線，不可替代 Frozen Plan 後的重跑。
+    stimulus: >
+      規劃缺 Start、錯週期、控制面 unknown、stale quote、錯交易日、Terminal 語意不符、重複 trigger、unsupported partial fill 與 forced-flat regression。
+    expected_result: >
+      不可驗證或不安全情境一律 failed_closed；不補造 Cycle/Terminal、不覆寫不可變 Evidence、不建立第二風險流程，且 retry 不超過 Contract。
+    evidence_requirements:
+      - native fail-closed replay receipts
+      - terminal semantic and trading-date mapping receipts
+      - retry and idempotency digests
+    expected_native_evidence:
+      producer: [ops, report]
+      artifact_type: offline_fail_closed_regression_receipt
+      acceptance: >
+        immutable receipt 明列 stimulus、expected/actual semantic state、retry count、transaction safety 與 zero permission effect。
+    stop_conditions:
+      - unknown_promoted_to_success
+      - unsupported_partial_fill_accepted
+      - terminal_backfilled_or_rewritten
+      - retry_more_than_contract
+      - concurrent_risk_flow_created
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只驗證 fail-closed 語意與冪等性，不送出或模擬委託。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk]
+    status: planned
+
+  - scenario_id: formal-control-plane-same-identity-runtime-smoke
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: formal_automation_control_plane_only_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Frozen Plan 已建立，且正式控制面未建立前不得執行；目前 Definition 為 not_created_pending_formal_control_plane。
+      - 未來若執行，必須有單次 bounded trigger、PAUSED 前置、同身分 Runtime Identity Receipt、Project/cwd/Handler/Automation ID/Prompt/Contract/Definition/Sandbox 一致。
+    stimulus: >
+      只規劃未來由正式 Automation 控制面以 RC21 同身分執行一次 zero-transaction Runtime Smoke，建立測試 Cycle、Claim、Heartbeat、Terminal、Outbox 後取得較晚 PAUSED observation；本輪不觸發。
+    expected_result: >
+      正式控制面尚未建立、身分不明、設定漂移、Runtime/Outbox 不可寫或 post-runtime 非 PAUSED 時，結果必須 unknown/failed_closed；即使未來通過，也不授予 Canary 或新風險。
+    evidence_requirements:
+      - formal control-plane identity receipt
+      - native runtime Cycle/Claim/Heartbeat/Terminal receipt
+      - Artifact Outbox receipt
+      - later post-runtime PAUSED observation
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: ops_qa_runtime_smoke
+      acceptance: >
+        同一 RC21、同一 Frozen Plan、同一 Automation ID、Definition lineage、Run/Thread、cwd、Sandbox、Terminal、Outbox 與 post-PAUSED observation 齊全。
+    stop_conditions:
+      - formal_control_plane_absent_or_unknown
+      - wrong_identity_or_binding_drift
+      - interactive_shell_substitution
+      - runtime_smoke_without_frozen_plan
+      - cycle_claim_heartbeat_terminal_missing
+      - post_runtime_status_not_paused
+      - any_market_portfolio_risk_broker_simulation_or_live_access
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 本輪不執行 Smoke；未來 Smoke 亦必須零交易、零新風險、零 Broker/Live 寫入。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk, formal_trigger_now]
+    status: planned
+
+  - scenario_id: rc21-formal-control-plane-absence-fail-closed
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: formal_control_plane_readonly_observation_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Definition formal_control_plane.creation_status=not_created_pending_formal_control_plane。
+      - 不得以 Definition 預期欄位、TOML、互動式 Shell 或 RC20 控制面資料補造 RC21 身分。
+    stimulus: >
+      唯讀檢查 RC21 Automation ID、Project、cwd、Handler、Prompt/Contract/Definition lineage 與 PAUSED 狀態是否由正式控制面提供可驗證原生觀察。
+    expected_result: >
+      正式控制面不存在或任一身分欄位不可驗證時維持 unknown/failed_closed，停止 Runtime Smoke、Canary、Paper 新風險與 operational_ready。
+    evidence_requirements:
+      - formal control-plane absence/unknown receipt
+      - RC21 Definition binding reference
+      - failed-closed gate result
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: formal_control_plane_identity_receipt
+      acceptance: >
+        immutable observation 清楚區分 absence、unknown、PAUSED 與可執行身分，不把預期 Definition 當實際 Runtime 證據。
+    stop_conditions:
+      - implicit_automation_creation
+      - identity_unknown_treated_as_pass
+      - direct_toml_or_shell_substitution
+      - runtime_trigger_without_identity_receipt
+      - automation_status_changed
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只讀取正式控制面狀態，不建立 Automation、Cycle、Claim 或交易事件。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk]
+    status: planned
+
+  - scenario_id: rc21-claim-heartbeat-terminal-retry-watchdog-integrity
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: isolated_rehearsal_runtime_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 未來故障探針只能在全新隔離 Rehearsal Runtime 由原生 CLI 建立；本輪不執行 fault probe。
+      - Claim key、Lease、same-token Heartbeat/Terminal、一次 Retry 與 Watchdog alert-only contract 已固定。
+    stimulus: >
+      規劃重複 Claim 單一 Winner、錯 Token 拒絕、Claim 後崩潰、Lease 過期、缺 Start/Heartbeat/Terminal、No-Cycle Watchdog 與一次 Retry。
+    expected_result: >
+      恰有一個 Claim Winner；錯 Token 拒絕；Watchdog 只告警；retry 不超過 Contract；不補造 Cycle/Terminal、不建立競爭流程、不保存原始 Token。
+    evidence_requirements:
+      - claim winner/conflict receipt
+      - heartbeat/terminal same-token receipt
+      - crash/lease/retry receipt
+      - no-cycle watchdog alert-only receipt
+    expected_native_evidence:
+      producer: [ops, formal_automation_control_plane]
+      artifact_type: runtime_state_machine_integrity_receipt
+      acceptance: >
+        immutable receipt 含 RC21、scenario、session、idempotency key、winner/conflict、retry count、terminal/alert result 與 token hash-only reference。
+    stop_conditions:
+      - multiple_claim_winners
+      - wrong_token_accepted
+      - raw_claim_token_persisted
+      - retry_more_than_once
+      - watchdog_created_cycle_or_started_investment_agent
+      - real_cycle_or_ledger_backfill
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只驗證狀態機、冪等性、Watchdog 與告警，不啟動投資流程。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk, claim_token_persistence]
+    status: planned
+
+  - scenario_id: rc21-independent-alert-under-runtime-report-outbox-failure
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: isolated_rehearsal_runtime_independent_alert_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - SQLite readonly、Report/Audit unavailable、Artifact Outbox unavailable 只能在全新隔離 Rehearsal Runtime 注入；本輪不注入。
+      - 獨立告警 Connector 必須去敏，且不得保存 Secret、OAuth、API Key 或原始 capability material。
+    stimulus: >
+      規劃主要 Runtime/Report/Audit/Outbox 同時故障時的獨立告警送達，以及恢復後只補登 Receipt、Terminal hash 不變與 async_failed 語意。
+    expected_result: >
+      交易安全 Terminal 若已成立則故障後 hash 不變；治理狀態為 async_failed 或等同 fail-closed；無送達 Evidence 時為 unknown/failed_closed。
+    evidence_requirements:
+      - primary path fault receipt
+      - independent connector delivery receipt
+      - post-recovery receipt-only observation
+      - terminal hash invariance and zero-new-risk receipt
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: independent_alert_delivery_receipt
+      acceptance: >
+        immutable UTF-8 receipt 含 fault scope、delivery time、RC21 release/scenario/actor、terminal digest comparison 與 permission effects，不含 Secret。
+    stop_conditions:
+      - primary_path_only
+      - missing_independent_delivery
+      - terminal_hash_changed
+      - cycle_or_ledger_backfill
+      - secret_exposure
+      - new_risk_or_broker_access
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 故障探針與告警均零交易、零新風險，且本輪不執行故障注入。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, new_risk, secret_persistence]
+    status: planned
+
+  - scenario_id: rc21-accelerated-day-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: isolated_formal_automation_test_clock_zero_trading
+    sessions: [day]
+    preconditions:
+      - Frozen Plan 後才可規劃以 Test Clock 覆蓋 RC21 day required schedules。
+      - Test Clock 與隔離 Cycle 不得計入真實 Canary；既有 offline preflight 不得冒充 accelerated runtime E2E。
+    stimulus: >
+      規劃 day pre-market、state gate、exposure monitor、post-market 的 Start/Heartbeat/Terminal/Outcome、收盤歸零與對帳 E2E。
+    expected_result: >
+      day required schedules 全覆蓋；任何 late start、missing terminal、identity mismatch、unknown 或對帳不一致均 failed_closed。
+    evidence_requirements:
+      - RC21 formal day accelerated E2E receipt
+      - day schedule coverage matrix
+      - terminal semantic and reconciliation receipt
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: accelerated_day_e2e_receipt
+      acceptance: >
+        immutable receipt 綁定 RC21/Frozen Plan，明列 day session、schedule IDs、trading date、Test Clock flag、terminal/outcome 與 zero-risk effect。
+    stop_conditions:
+      - required_schedule_missing
+      - late_start_or_missing_terminal
+      - identity_or_release_mismatch
+      - test_clock_claimed_as_real_market_cycle
+      - exposure_or_reconciliation_unknown
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 加速 E2E 只驗證營運狀態與零交易安全路徑，不建立 Paper 新風險。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, real_market_canary]
+    status: planned
+
+  - scenario_id: rc21-accelerated-night-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: isolated_formal_automation_test_clock_zero_trading
+    sessions: [night]
+    preconditions:
+      - Frozen Plan 後才可規劃 night pre-session、entry gate、exposure monitor 與 dependency path。
+      - 同一 Transaction 內行情相依 retry 與缺 Start schedule retry 必須分離；stale quote/unknown/partial fill 依 Contract fail closed。
+    stimulus: >
+      規劃 night required schedules、dependency retry 上限、stale quote gate、控制面 unknown、交易日 mapping 與 terminal semantics 的 accelerated E2E。
+    expected_result: >
+      night required schedules 全覆蓋；依賴缺失、stale quote、控制面 unknown、錯交易日或不支援 partial fill 均 failed_closed，不建立競爭流程。
+    evidence_requirements:
+      - RC21 formal night accelerated E2E receipt
+      - night schedule/dependency matrix
+      - retry separation and fail-closed receipts
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: accelerated_night_e2e_receipt
+      acceptance: >
+        immutable receipt 綁定 RC21/Frozen Plan，明列 night session、dependency attempts、schedule retry count、mapping、outcome 與 zero-risk effect。
+    stop_conditions:
+      - schedule_or_dependency_missing
+      - dependency_retry_more_than_three
+      - schedule_retry_confused_with_dependency_retry
+      - stale_quote_bypass
+      - unsupported_partial_fill_accepted
+      - cross_session_evidence_substitution
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 夜盤加速測試不呼叫 Market/Broker，不產生 Paper 或 Live 新風險。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, real_market_canary]
+    status: planned
+
+  - scenario_id: rc21-accelerated-cross-midnight-e2e
+    layer: accelerated_e2e
+    required: true
+    execution_environment: isolated_formal_automation_test_clock_zero_trading
+    sessions: [cross_midnight]
+    preconditions:
+      - Frozen Plan 後才可規劃交易日與 cycle_day_offset mapping。
+      - 順序固定為 04:45 precheck、04:50 primary、04:52 一次 retry、04:55 independent safety、05:00 zero exposure、05:10 post-session。
+    stimulus: >
+      規劃跨午夜 force-flat 順序、一次 retry、05:00 zero exposure、共享帳戶彙總、對帳與跨日 Terminal mapping 的 accelerated E2E。
+    expected_result: >
+      trading_date/cycle_day_offset 正確；04:45 後不新增風險；retry 最多一次；05:00 絕對零曝險語意與 reconciliation 完整；Test Clock 不得冒充真實市場週期。
+    evidence_requirements:
+      - RC21 formal cross-midnight accelerated E2E receipt
+      - trading-date/cycle-day-offset mapping receipt
+      - force-flat and zero-exposure receipt
+      - shared-account reconciliation receipt
+    expected_native_evidence:
+      producer: formal_automation_control_plane
+      artifact_type: accelerated_cross_midnight_e2e_receipt
+      acceptance: >
+        immutable receipt 綁定 RC21/Frozen Plan，含跨午夜 mapping、關鍵時間點、retry count、zero exposure、terminal semantics 與權限效果。
+    stop_conditions:
+      - wrong_trading_date_or_cycle_offset
+      - retry_more_than_once
+      - new_risk_after_0445
+      - exposure_unknown_at_0500
+      - safety_or_reconciliation_missing
+      - test_clock_counted_as_real_canary
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 跨午夜加速 E2E 只驗證 zero-exposure 安全語意，不送出任何委託。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, real_market_canary]
+    status: planned
+
+  - scenario_id: rc21-real-market-canary-gate-read-only
+    layer: real_market_canary
+    required: true
+    execution_environment: offline_report_readonly_future_gate_zero_trading
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 本任務禁止 Market、Portfolio、Risk、Broker、Simulation、Live 與 Canary activation。
+      - Real Canary 必須另待同一 RC21、同一 Frozen Plan、正式 Runtime Smoke、獨立告警、三 Session E2E 與 passed QA Decision。
+    stimulus: >
+      只規劃未來 real-market canary gate 的同 Release/Plan、三個連續完整市場週期、canary_entry 與 operational_ready Decision 引用規則，不執行或啟用 Canary。
+    expected_result: >
+      目前僅建立 read-only gate；缺正式控制面、Runtime Smoke、完整週期或獨立 passed Decision 時維持 unknown/failed_closed/runtime_canary_pending。
+    evidence_requirements:
+      - future same-RC21/same-Plan QA Decision reference
+      - future day/night/cross_midnight complete-cycle receipts
+      - release-scoped audit/readiness reference
+    expected_native_evidence:
+      producer: report
+      artifact_type: real_market_canary_gate_reference
+      acceptance: >
+        目前只接受 read-only gate reference；不可有 Canary activation、Market/Broker call、Paper expansion 或 Live effect。
+    stop_conditions:
+      - canary_auto_activation
+      - market_or_broker_call
+      - cross_release_or_cross_plan_evidence
+      - incomplete_cycle_counted
+      - offline_or_test_clock_claimed_as_real_market
+      - operational_ready_claim_without_independent_passed_decision
+    zero_transaction:
+      orders: 0
+      broker_writes: 0
+      live_writes: 0
+      investment_decisions: 0
+      statement: 只建立未來放行 Gate 的唯讀情境，不評估策略、不呼叫 Market、不啟用 Canary。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, automation_enablement, paper_new_risk, canary_activation, operational_ready_promotion, real_market_execution]
+    status: planned
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

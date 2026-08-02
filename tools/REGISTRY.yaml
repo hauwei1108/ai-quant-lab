@@ -1041,6 +1041,102 @@ tools:
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
 automations:
+  tmf_experimental_paper_operational_qa_rc21:
+    id: ai-quant-lab-rc21-qa-runtime
+    name: AI Quant Lab RC21 QA Runtime 零交易驗收
+    status: planned_not_created_pending_formal_control_plane
+    control_plane_creation: pending_formal_automation_handler
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260803-21，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    activation_gate: 正式Automation只能建立為PAUSED；QA Plan凍結且Release Frozen後才可執行一次最多300秒的零交易驗證
+    run_policy: 正式create前須精確批准Schedule與sandbox；Runtime完成後必須立即恢復PAUSED並產生較晚的原生設定觀察
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.13.1.yaml
+    contract_sha256: 6d5e7880fe577eb0c735ddaaec861f4f51f65de64369f634c760f7719598b647
+    prompt: workspace/automation/prompts/rc21-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 162f54bb304864b7fb3b405a1cba0e1b541725f68a467c2724c665aaf4ff29c2
+    versioned_definition: workspace/automation/definitions/rc21-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 0f63144f5711990696722ec5181ccf6e5bfe5bcbd37643ce272ce76667ff697d
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260803-21-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: 7e455366eedf7f927c677bd6b5dc2fa792c6af561d65f0b186262c2384fec5d9
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields: [status, updated_at]
+    desired_control_plane_status: PAUSED
+    zero_transaction_only: true
+    new_risk_permitted: false
+    live_effect: none
+    normalized_automation_definition_sha256: 99b74d01cdd13482cf455cb350de80eb81a9aff38be94d8c6297f6036c8b299c
+    release_id: tmf-paper-rc-20260803-21
+  tmf_experimental_paper_operational_qa_rc20:
+    id: ai-quant-lab-rc20-qa-runtime
+    name: AI Quant Lab RC20 QA Runtime 零交易驗收
+    status: planned_not_created_pending_formal_control_plane
+    control_plane_creation: pending_formal_automation_handler
+    formal_control_plane_verified: false
+    direct_toml_fallback_used: false
+    role: 獨立Operational QA；只驗收tmf-paper-rc-20260803-20，不執行投資、Market分析、Portfolio、Risk、Broker、Simulation或Live
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    activation_gate: 正式Automation只可建立為PAUSED；QA Plan凍結且Release Frozen後才可執行一次最多300秒的零交易驗證
+    run_policy: 正式create前須精確批准Schedule與sandbox；Runtime完成後必須立即恢復PAUSED並產生較晚的原生設定觀察
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    evidence_rule: rules/operational-qa-evidence-integrity-1.0.0.md
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.12.0.yaml
+    contract_sha256: f793158077eabbf0e660ff922ec6639e736649aa33f6def3d80a74bcf500423f
+    prompt: workspace/automation/prompts/rc20-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: b88efcccb6f5190cdba53aaeed962071f3a6eea40d479dda7a167ef4a3d21b44
+    versioned_definition: workspace/automation/definitions/rc20-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: f5ea11a327922b8fa71b7aa357f519ed03af48f9f50f679c6cbd5d8504e35e53
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260803-20-candidate-definitions-1.0.0.yaml
+    candidate_definition_bundle_sha256: 06b1b22a48eda92376891e9617d572b58ef4d8c6a67b99e17a2728155e6250bb
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    formal_control_plane_modified: false
+    automation_executed: false
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields: [status, updated_at]
+    desired_control_plane_status: PAUSED
+    zero_transaction_only: true
+    new_risk_permitted: false
+    live_effect: none
+    normalized_automation_definition_sha256: 9a3d9675108bf9dba8b3544d91a28d8e81e650eca057e4d1e50450b6301a022c
+    release_id: tmf-paper-rc-20260803-20
   tmf_experimental_paper_operational_qa_rc19:
     id: ai-quant-lab-rc19-qa-runtime
     name: AI Quant Lab RC19 QA Runtime 零交易驗收

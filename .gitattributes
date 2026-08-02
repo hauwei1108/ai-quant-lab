@@ -80,6 +80,31 @@ workspace/release-preflight/results/rc18-git-byte-reproducibility-20260802.yaml 
 workspace/incidents/rc17-protected-path-read-scope-violation-20260802.yaml -text -diff
 workspace/incidents/rc18-clean-checkout-protected-scope-copy-attempt-20260802.yaml -text -diff
 
+# RC21 immutable Release、QA 與 Preflight evidence require raw-byte SHA-256 stability.
+workspace/automation/contracts/tmf-experimental-paper-2.13.1.yaml -text -diff
+workspace/automation/definitions/rc21-operational-qa-runtime-definition-1.0.0.yaml -text -diff
+workspace/automation/definitions/tmf-paper-rc-20260803-21-candidate-definitions-1.0.0.yaml -text -diff
+workspace/automation/prompts/rc21-operational-qa-runtime-prompt-1.0.0.md -text -diff
+workspace/releases/tmf-paper-rc-20260803-21.yaml -text -diff
+workspace/qa/test-plans/tmf-paper-rc-20260803-21-operational-qa-plan-1.0.0.yaml -text -diff
+workspace/qa/test-plans/operational-qa-plan-16f36dbc4a5b521611eb.json -text -diff
+workspace/qa/results/tmf-paper-rc-20260803-21-*.yaml -text -diff
+workspace/qa/decisions/operational-qa-decision-e857cf37ee7c33fb2993.json -text -diff
+workspace/qa/decisions/operational-qa-decision-673589a70dc77f322799.json -text -diff
+workspace/qa/artifact-lifecycle-inventory-20260803-rc21-1.0.0.yaml -text -diff
+workspace/qa/change-sets/tmf-paper-rc-20260803-21-1.0.0.yaml -text -diff
+workspace/release-preflight/scenarios-rc21/*.yaml -text -diff
+workspace/release-preflight/ops-manifests/tmf-paper-rc-20260803-21-*.yaml -text -diff
+workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260803-21-*.json -text -diff
+workspace/release-preflight/manifests/2026-08-03-tmf-paper-rc-20260803-21*.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-55935c5df5522d8916c7.json -text -diff
+workspace/release-preflight/results/operational-preflight-16cb187ccbaeb7368628.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-a8b6568015b74440bc4eacfccdd3f61b.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-7950e28744c84d38817d895ff5a85f13.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-60a9a8b345ed49429489a69dab3d79dc.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-3a0be12e159a471ca1b31b5979f5e0f6.json -text -diff
+workspace/release-preflight/audit-scopes/tmf-paper-rc-20260803-21-*.yaml -text -diff
+
 # RC18 inherited bindings also require raw-byte stability on Windows checkouts.
 AGENTS.md -text
 workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml -text

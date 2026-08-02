@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: paper_control_plane_confirmation
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  source_automation_id: ai-quant-lab
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-21-candidate-definitions-1.0.0.yaml
+    sha256: 7e455366eedf7f927c677bd6b5dc2fa792c6af561d65f0b186262c2384fec5d9
+  candidate_definition_sha256: 1d62c42656ed3c0c6d23acb92501a3758ba1416153504e00ee9ddf08e1292eed
+  candidate_prompt_sha256: 893a7461e4b4a815e3afb15cb127ed373a5ab0b4d28e5cfbf4de68592439773e
+  required_prompt_fragment: tmf-paper-rc-20260803-21
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: confirmation_hash_binding
+  type: unittest
+  args:
+  - tools.risk.tests.test_risk_cli.RiskCliTest.test_new_risk_requires_hash_bound_paper_control_plane_confirmation
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc19/paper_control_plane_confirmation.yaml
+  sha256: d6bbf129f6abf98d75f8d8d53c94a14b1419e29f588f4b2afbb15bf224a969fa
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden
