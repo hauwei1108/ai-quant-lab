@@ -1,0 +1,80 @@
+automation_definition_record_schema_version: 1
+record_id: rc22-operational-qa-runtime-definition-1.0.0
+created_at: '2026-08-03T07:35:00+08:00'
+release_id: tmf-paper-rc-20260803-22
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.13.1-rc22.yaml
+  sha256: c4514f99af6ada5e503fccb29d33e6df429223edf93c7168aca6d93e543f3d43
+prompt:
+  path: workspace/automation/prompts/rc22-operational-qa-runtime-prompt-1.0.0.md
+  sha256: c5d700905abda4691040912b6cf8136ec6815172353540324ad27345fabdd81a
+automation:
+  id: ai-quant-lab-rc21-qa-runtime
+  name: AI Quant Lab RC21 QA Runtime 零交易驗收
+  kind: cron
+  desired_status: PAUSED
+  rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+  timezone: Asia/Taipei
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+  notification_policy: failed_runs_only
+  execution_environment: local
+  target_type: project
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  host_id: local
+  cwd: C:\repos\AI Quant Lab
+  handler: ops qa runtime-smoke
+  sandbox: danger-full-access
+  windows_sandbox: elevated
+  approval_policy: never
+  prompt_binding:
+    release_id: tmf-paper-rc-20260803-22
+    contract_sha256: c4514f99af6ada5e503fccb29d33e6df429223edf93c7168aca6d93e543f3d43
+    prompt_sha256: c5d700905abda4691040912b6cf8136ec6815172353540324ad27345fabdd81a
+authority:
+  operational_qa_independent_only: true
+  investment_decision: false
+  market_investment_analysis: false
+  portfolio_access: false
+  risk_access: false
+  broker_access: false
+  simulation_access: false
+  new_risk: false
+  paper_new_risk_confirmation: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none
+required_sessions: [day, night, cross_midnight]
+formal_control_plane:
+  project_resolved: true
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  project_path: C:\repos\AI Quant Lab
+  creation_status: created_by_formal_handler
+  creation_verified: true
+  configured_status_verified: true
+  formal_view_structured_identity_verified: true
+  runtime_verified: false
+  direct_toml_fallback_used: false
+  exact_config_binding_mode: runtime_transition_lineage
+  allowed_dynamic_config_fields: [status, updated_at]
+  normalized_automation_definition_sha256: fd1b28874bf08e7a579feab8db0085b0ad037198eef26a4c499965543272c093
+  initial_active_config_sha256: 9fca3b164ecbbe5fa671082c843c8bd6b0e17ee6a7cd112e6b54d74ec78ca1f7
+  corrective_paused_config_sha256: 427660eac1730ebb39b2d23f5eca0ac0e1f3bbedf4e59dfe5ccf75cf9dd9c3ea
+  current_paused_config_sha256: 427660eac1730ebb39b2d23f5eca0ac0e1f3bbedf4e59dfe5ccf75cf9dd9c3ea
+  transition_lineage_sha256: 15a7a8ffd15b1af76433596c1a48fff0ada03a976098aec7376b4fc637cb6c62
+  post_runtime_paused_observation_required: true
+  maximum_active_window_seconds: 300
+  repeated_activation: forbidden
+  activation_history_status: initial_active_corrected_to_paused
+  activation_count: 0
+release_gates:
+  release_draft_required_before_control_plane_creation: true
+  frozen_qa_plan_required_before_execution: true
+  formal_runtime_identity_receipt_required: true
+  post_runtime_paused_observation_required: true
+  release_scoped_audit_required: true
+  operational_qa_decision_required: true
+  operational_ready: false
+  configuration_verified: true
+  runtime_verified: false
+  failed_closed: true

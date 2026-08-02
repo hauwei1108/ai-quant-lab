@@ -1,0 +1,47 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260803-22-operational-qa-plan-1.0.0
+created_at: '2026-08-03T07:48:10+08:00'
+status: frozen
+owner: Operational QA Agent
+independence:
+  release_builder: Governance Release Manager Agent / root / tmf-paper-rc-20260803-22
+  qa_owner: Independent Operational QA Agent / root/rc22_independent_qa
+  same_actor: false
+  verified: true
+release:
+  release_id: tmf-paper-rc-20260803-22
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260803-22.yaml
+    sha256: 0cf2df050321656ed070ef146fc67723fa8b90d9c7958a887352a715f10c97cc
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+required_sessions: [day, night, cross_midnight]
+bindings:
+  contract: {path: workspace/automation/contracts/tmf-experimental-paper-2.13.1-rc22.yaml, sha256: c4514f99af6ada5e503fccb29d33e6df429223edf93c7168aca6d93e543f3d43}
+  automation_definition: {path: workspace/automation/definitions/rc22-operational-qa-runtime-definition-1.0.0.yaml, sha256: 31ada2fe29e45629f6e778b2a0c511502b924ee03bb630eeb69cbd0e7cbef5b0}
+  context: {path: workspace/context/active-task.yaml, sha256: ed369897efffe0e759a26b66ba0fa74e1e7c738a7073d6914d673efc516483ed}
+  model_policy: {path: rules/model-routing-policy-1.4.0.yaml, sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697}
+  cost_policy: {path: rules/ai-cost-policy-1.2.0.yaml, sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9}
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+scenarios:
+- {scenario_id: rc22-requirements-contract-binding, layer: requirements_and_contract, required: true, status: planned, execution_environment: offline, sessions: [day], expected_result: RC22 Contract、Definition、Prompt、Registry snapshot 與零交易權限一致, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: rc22-cli-database-integrity, layer: cli_and_database, required: true, status: planned, execution_environment: offline, sessions: [day], expected_result: ops health 與 db verify 通過且事件鏈完整, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: rc22-offline-replay-boundary, layer: offline_replay, required: true, status: planned, execution_environment: offline, sessions: [day, night], expected_result: 26 個 native offline scenario trace 通過且不冒充 Runtime, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: formal-control-plane-same-identity-runtime-smoke, layer: formal_automation_runtime_smoke, required: true, status: planned, execution_environment: formal Automation identity, sessions: [day, night, cross_midnight], expected_result: 後續獨立 QA 才可執行零交易 Runtime Smoke；本 Release 建置不執行, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: rc22-failure-injection-alerting, layer: failure_injection_and_alerting, required: true, status: planned, execution_environment: formal Automation identity, sessions: [night], expected_result: 後續 fault probe 與獨立告警 fail closed；本 Release 建置不執行, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: rc22-accelerated-e2e-all-sessions, layer: accelerated_e2e, required: true, status: planned, execution_environment: formal Automation identity, sessions: [day, night, cross_midnight], expected_result: 後續 Test Clock E2E 覆蓋全部 required Session；本 Release 建置不執行, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+- {scenario_id: rc22-real-market-canary-gate, layer: real_market_canary, required: true, status: planned, execution_environment: formal Automation identity, sessions: [day, night, cross_midnight], expected_result: 必須另取得獨立 passed QA Decision；本 Release 不建立 Canary, prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live]}
+authority:
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

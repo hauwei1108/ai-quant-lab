@@ -1,0 +1,53 @@
+impact_scan_schema_version: 1
+decision_id: tmf-paper-rc22-operational-release-20260803
+scanned_at: '2026-08-03T07:35:00+08:00'
+owner: Governance Release Manager Agent
+trigger: 新決定
+decision_summary: RC22 建立新版本化 Release，保留 RC21 Frozen，正式 Automation 維持 PAUSED，僅準備零交易 QA。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: blocked
+    cross_midnight: blocked
+  omission_check: passed
+  evidence:
+  - Offline preflight 不冒充正式 Runtime E2E；三個 required Session 保留。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+- path: workspace/releases/tmf-paper-rc-20260803-22.yaml
+  action: 保持 Frozen；不得回填正式 inspect 的 rejected 結果。
+- path: workspace/automation/registries/tmf-paper-rc-20260803-22-registry.yaml
+  action: 保留版本化 snapshot；不得修改 RC21 主 Registry。
+no_update_rationale: 本決定不增加 Risk、Broker、Paper、Live 或交易權限。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+- formal report automation-config-inspect 固定讀 tools/REGISTRY.yaml，無法驗證 RC22 snapshot；正式結果必須維持 rejected/configuration_verified=false。
+verification:
+  tests: []
+  audit: {}
+  hashes_recalculated: []
+rescan:
+  completed_at: '2026-08-03T07:35:00+08:00'
+  newly_discovered_items: []
+  unresolved_items: 1
+impact_scan_status: blocked

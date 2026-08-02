@@ -1,0 +1,36 @@
+artifact_lifecycle_inventory_schema_version: 1
+inventory_id: ai-quant-lab-rc22-release-candidate
+version: 1.0.0
+created_at: '2026-08-03T08:30:00+08:00'
+owner: Governance Release Manager Agent
+status: frozen_release_candidate_classification_complete_pending_scoped_audit
+scope:
+  repository: AI Quant Lab
+  branch: codex/heartbeat-kind-hardening
+  release_id: tmf-paper-rc-20260803-22
+  release_state: frozen
+  declared_candidate_count: 13
+classification_completion:
+  declared_candidate_count: 13
+  qualified_native_trace_count: 0
+  unclassified_entries: 0
+  every_declared_item_has_source_purpose_retention_and_submittability: true
+active_candidate_allowlist:
+- workspace/releases/tmf-paper-rc-20260803-22.yaml
+- workspace/automation/contracts/tmf-experimental-paper-2.13.1-rc22.yaml
+- workspace/automation/prompts/rc22-operational-qa-runtime-prompt-1.0.0.md
+- workspace/automation/definitions/rc22-operational-qa-runtime-definition-1.0.0.yaml
+- workspace/automation/definitions/tmf-paper-rc-20260803-22-candidate-definitions-1.0.0.yaml
+- workspace/automation/registries/tmf-paper-rc-20260803-22-registry.yaml
+- workspace/release-preflight/ops-manifests/tmf-paper-rc-20260803-22-builder-preflight.yaml
+- workspace/release-preflight/manifests/2026-08-03-tmf-paper-rc-20260803-22.yaml
+- workspace/release-preflight/results/operational-preflight-a41424cd9e28d27a1674.json
+- workspace/qa/test-plans/tmf-paper-rc-20260803-22-operational-qa-plan-1.0.0.yaml
+- workspace/qa/test-plans/operational-qa-plan-3d942d4dbfb412039c86.json
+- workspace/decisions/2026-08-03-tmf-paper-rc22-operational-release.md
+- workspace/release-preflight/audit-scopes/tmf-paper-rc-20260803-22-20260803.yaml
+quarantine_summary:
+  item_count: 0
+  raw_paths_listed: false
+  raw_content_accessed: false
+  safe_index_only: true
