@@ -8,6 +8,8 @@
 
 只有使用者明確要求修改平台、增加 Tool 或修正程式時，才進入平台開發模式。
 
+平台開發模式可選擇性引用 `.agents/skills/README.md` 所固定的外部工程 Skills；它們只補強工程品質，且永遠服從本憲章、`rules/`、本專案 `skills/`、`workflows/`、Context、角色權限與 Release Gate。投資作業不得因外部 Skill 而跳過既有治理流程。
+
 ## 工作方式
 
 1. 讀取 `rules/` 與指定 Workflow。使用者或 Automation 明確指定版本化 Context 時，以該 Context 為本次任務範圍；否則讀取 `workspace/context/active-task.yaml` 選取且通過 SHA-256 驗證的預設 Context，並確認 `workspace/context/current-task.yaml` 鏡像一致。不得把同時運行的研究、Shadow 與 Paper Context 混用。

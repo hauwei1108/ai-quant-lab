@@ -1,0 +1,75 @@
+impact_scan_schema_version: 1
+decision_id: external-engineering-skills-reference-20260802
+scanned_at: "2026-08-02T23:57:39+08:00"
+owner: AI Quant Lab Agent（平台開發模式）
+trigger: 新決定
+decision_summary: "選擇性引用 Matt Pocock 工程 Skills，固定來源 commit，僅補強平台工程品質與共享語言。"
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions:
+    - day
+    - night
+    - cross_midnight
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions:
+      - day
+  coverage_matrix:
+    day: explicitly_not_applicable_with_route
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - "變更只涉及 .agents/skills、AGENTS.md 與治理紀錄，不修改任何投資 Runtime、Session 或交易資料。"
+    - "required Session 仍由 active operating scope 保持 day、night、cross_midnight；本次 task context 的 day 只代表工作窗口。"
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - path: AGENTS.md
+    action: "新增外部工程 Skills 的選擇性引用與優先序說明。"
+  - path: .agents/skills/
+    action: "加入五個固定來源的上游 Skill、MIT 授權、適配規則與 SHA-256 manifest。"
+  - path: workspace/decisions/2026-08-02-external-engineering-skills-reference.md
+    action: "封存本次引用決定與不變權限邊界。"
+no_update_rationale: "rules、active Context、Mandate、Risk Policy、agents 權限、投資 skills、workflows、strategies、CLI 契約、Registry、Automation、通知、Paper／Live gate 均未被修改，也沒有新的投資或執行權限。"
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - "上游 refs/heads/main 解析為 2ab958093e83e0ec752e6c1c5932da465bf23e0c。"
+    - "五個 SKILL.md 的 SHA-256 已與 .agents/skills/README.md manifest 一致。"
+    - "本地引用目錄包含每個 Skill 的 SKILL.md、必要 reference、agents/openai.yaml 與 license。"
+    - "git diff --check 已檢查本次 tracked 文字變更。"
+  audit:
+    command: "report audit --cycle 2026-08-02"
+    status: failed_unrelated_baseline
+    artifact: reports/audit/2026-08-02/audit-ec4855fe8e11.json
+    sha256: 3391e366201ddf0cf389da4a02dc06e8c63af98aec2426cda2840d8e04874760
+    summary: "全域 Audit 2,702 項檢查中 124 項既有 tmf-paper-rc8 JSON／legacy integrity failure；Audit 未命中本次新增 AGENTS.md、.agents/skills 或本次決定／掃描檔。此基線缺口不屬於本次外部 Skill 引用範圍，不宣稱全域 Audit 通過。"
+  hashes_recalculated:
+    - AGENTS.md
+    - .agents/skills/README.md
+    - .agents/skills/codebase-design/SKILL.md
+    - .agents/skills/code-review/SKILL.md
+    - .agents/skills/diagnosing-bugs/SKILL.md
+    - .agents/skills/domain-modeling/SKILL.md
+    - .agents/skills/tdd/SKILL.md
+rescan:
+  completed_at: "2026-08-03T00:00:54+08:00"
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed
