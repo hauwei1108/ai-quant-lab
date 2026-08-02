@@ -1,0 +1,206 @@
+change_set_schema_version: 1
+change_set_id: rc19-post-plan-git-submission-20260802
+version: 1.1.0
+created_at: '2026-08-02T11:40:38.5679905+08:00'
+owner: Governance / Release Manager
+status: draft_release_candidate_classification_complete_pending_post_plan_scoped_audit
+related_release:
+  release_id: tmf-paper-rc-20260802-19
+  state: draft
+  reuse_permitted: true
+  governance_audit_fixture_only: false
+classification_policy:
+  path: workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml
+  sha256: e643e581af10af168b089e6fb3df27ff14e478554d4483d8442fd793d1265746
+artifact_inventory:
+  path: workspace/qa/artifact-lifecycle-inventory-20260802-rc19-1.1.0.yaml
+  sha256: 00ba3db81ac347b14c0ec98fc4f236c8a23f809df2758abcd3250bc95022388a
+inspection_contract:
+  path: workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml
+  sha256: 6a6b29cf2319c7f7b7b268cb3e993dbdc9f972b9c4a729a43c351fefb8c6b17e
+terminal_evidence_contract:
+  path: workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+  sha256: c3da8257762fd3cb29ceeae4e624867503ecdce6d48aff5fc5de848edf53bc28
+control_plane_evidence_boundary:
+  class: Retained_immutable_configuration_evidence
+  retention: retain_and_version
+  submittability: exact_git_submission_via_safe_index
+  direct_release_scoped_audit: forbidden
+  declared_candidate_membership: false
+  index:
+    path: workspace/release-preflight/inventories/rc19-formal-control-plane-evidence-index-1.0.0.yaml
+    sha256: 84ed73a1d718515654fe3ad30d81e22d786fb8ea19bd0d0d7a4f22adc64327f6
+git_submission_fixed_point:
+  baseline_head: 27e038561966ee1946dba39e1ca547421ccd32f6
+  candidate_head: working_tree_rc19_post_plan_git_submission
+  declared_path_count: 150
+  exact_set_match_required: true
+classification_completion:
+  declared_candidate_count: 150
+  qualified_native_trace_count: 32
+  unclassified_entries: 0
+declared_candidate_files:
+- workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-19-post-plan-git-submission-v2-20260802.yaml
+- workspace/qa/artifact-lifecycle-inventory-20260802-rc19-1.1.0.yaml
+- workspace/qa/change-sets/rc19-post-plan-git-submission-20260802-1.1.0.yaml
+- AGENTS.md
+- workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+- workspace/context/tmf-paper-operational-release-1.0.0.yaml
+- workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+- workspace/context/experimental-paper-tmf-night-1.3.0.yaml
+- workspace/context/active-task.yaml
+- workspace/context/current-task.yaml
+- rules/risk-policy-1.3.0.yaml
+- rules/automation-risk-gate-bindings-1.7.0.yaml
+- rules/model-routing-policy-1.4.0.yaml
+- rules/ai-cost-policy-1.2.0.yaml
+- workspace/context/investment-mandate-2.0.1.yaml
+- rules/product-specs/tmf-1.0.0.json
+- rules/calendars/taifex-2026.json
+- rules/market-source-reconciliation-policy-1.0.0.yaml
+- rules/operational-release-freeze.md
+- rules/runtime-cycle-integrity.md
+- rules/transaction-safety-and-async-governance.md
+- rules/architecture-and-operational-release-gates.md
+- rules/session-scope-integrity.md
+- rules/operational-qa-evidence-integrity-1.0.0.md
+- rules/automation-change-control.md
+- rules/decision-change-control.md
+- rules/version-control.md
+- workflows/governance/automation-validation.md
+- workflows/governance/operational-qa-release-gate.md
+- workflows/governance/operational-release-preflight.md
+- workflows/governance/session-coverage-gate.md
+- workflows/governance/decision-impact-scan.md
+- workflows/governance/version-control-sync.md
+- agents/governance-release-manager/AGENT.md
+- agents/operational-qa/AGENT.md
+- skills/manage-operational-release/SKILL.md
+- skills/qualify-operational-release/SKILL.md
+- skills/validate-runtime-cycle/SKILL.md
+- rules/active-model-routing-policy.yaml
+- rules/active-ai-cost-policy.yaml
+- workspace/automation/contracts/tmf-experimental-paper-2.11.0.yaml
+- workspace/automation/prompts/rc19-operational-qa-runtime-prompt-1.0.0.md
+- workspace/automation/definitions/rc19-operational-qa-runtime-definition-1.0.0.yaml
+- workspace/automation/definitions/tmf-paper-rc-20260802-19-candidate-definitions-1.0.0.yaml
+- workspace/decisions/2026-08-02-rc19-fresh-post-control-plane-evidence-release.md
+- workspace/decision-impact-scans/rc19-fresh-post-control-plane-evidence-release-20260802-initial.yaml
+- workspace/decision-impact-scans/rc19-fresh-post-control-plane-evidence-release-20260802-pre-freeze-rescan.yaml
+- workspace/qa/test-plans/tmf-paper-rc-20260802-19-operational-qa-plan-1.0.0.yaml
+- workspace/qa/test-plans/operational-qa-plan-bc52cfff0e65deb17f88.json
+- workspace/release-preflight/executions/ops/ops-preflight-execution-13ac9b9563bf45778784a741076341f9.json
+- workspace/release-preflight/executions/report/report-preflight-execution-60e5b18747904a1b93afcc268d293c4a.json
+- tools/ops/bin/ops.py
+- tools/ops/CLI.md
+- tools/ops/tests/test_ops_cli.py
+- tools/ops/migrations/001_initial.sql
+- tools/ops/migrations/002_operational_qa_gate.sql
+- tools/report/bin/report.py
+- tools/report/CLI.md
+- tools/report/tests/test_report_cli.py
+- tools/report/tests/test_operational_cycle_e2e.py
+- tools/REGISTRY.yaml
+- workspace/release-preflight/inventories/operational-regression-inventory-1.3.0.yaml
+- workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml
+- workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml
+- workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml
+- workspace/qa/artifact-lifecycle-inventory-20260801-2.3.0.yaml
+- workspace/release-preflight/ops-manifests/tmf-paper-rc-20260802-19-builder-preflight.yaml
+- workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260802-19-d14ac56a8d87.json
+- workspace/release-preflight/executions/ops/ops-preflight-execution-38877126095c498e8f24897f278512c8.json
+- workspace/release-preflight/manifests/2026-08-02-tmf-paper-rc-20260802-19.yaml
+- workspace/release-preflight/results/operational-preflight-247e56a8624e80564816.json
+- workspace/release-preflight/executions/report/report-preflight-execution-21bcebc775eb4567ade33c1fb39cf98d.json
+- workspace/release-preflight/scenarios-rc19/agent-crash-event-rebuild.yaml
+- workspace/release-preflight/scenarios-rc19/automation_dependency_missing.yaml
+- workspace/release-preflight/scenarios-rc19/automation_late_fail_closed.yaml
+- workspace/release-preflight/scenarios-rc19/automation_missing_start_retry_once.yaml
+- workspace/release-preflight/scenarios-rc19/context_and_strategy_identity.yaml
+- workspace/release-preflight/scenarios-rc19/control_plane_unknown_blocks_new_risk.yaml
+- workspace/release-preflight/scenarios-rc19/crash_recovery_after_submit.yaml
+- workspace/release-preflight/scenarios-rc19/cross_midnight_session_mapping.yaml
+- workspace/release-preflight/scenarios-rc19/day_cash.yaml
+- workspace/release-preflight/scenarios-rc19/day_trade_round_trip.yaml
+- workspace/release-preflight/scenarios-rc19/draft-retire.yaml
+- workspace/release-preflight/scenarios-rc19/duplicate-trigger-atomic-claim.yaml
+- workspace/release-preflight/scenarios-rc19/duplicate_trigger_short_circuit.yaml
+- workspace/release-preflight/scenarios-rc19/execution_reconcile_before_retry.yaml
+- workspace/release-preflight/scenarios-rc19/exposure_stale_quote_fail_closed.yaml
+- workspace/release-preflight/scenarios-rc19/forced_flat.yaml
+- workspace/release-preflight/scenarios-rc19/gate_missing_or_wrong_cycle.yaml
+- workspace/release-preflight/scenarios-rc19/holiday_and_roll_fail_closed.yaml
+- workspace/release-preflight/scenarios-rc19/night_cash.yaml
+- workspace/release-preflight/scenarios-rc19/night_force_flat_independent_safety.yaml
+- workspace/release-preflight/scenarios-rc19/night_force_flat_precheck.yaml
+- workspace/release-preflight/scenarios-rc19/night_force_flat_primary_retry_once.yaml
+- workspace/release-preflight/scenarios-rc19/night_trade_round_trip.yaml
+- workspace/release-preflight/scenarios-rc19/night_zero_exposure_at_0500.yaml
+- workspace/release-preflight/scenarios-rc19/no_exposure_stale_quote_short_circuit.yaml
+- workspace/release-preflight/scenarios-rc19/paper_control_plane_confirmation.yaml
+- workspace/release-preflight/scenarios-rc19/qa-native-evidence-handlers.yaml
+- workspace/release-preflight/scenarios-rc19/readiness_rejects_semantic_failure.yaml
+- workspace/release-preflight/scenarios-rc19/regression-95.yaml
+- workspace/release-preflight/scenarios-rc19/secret_scan.yaml
+- workspace/release-preflight/scenarios-rc19/transaction_terminal_async_governance.yaml
+- workspace/release-preflight/scenarios-rc19/unsupported-partial-fill.yaml
+- workspace/release-preflight/traces/ops-replay-agent-crash-event-rebuild-defae9e49f16-20260802T110352402686+0800-c8d4ff92.json
+- workspace/release-preflight/traces/ops-replay-automation_dependency_missing-f0dc413efff5-20260802T110353275758+0800-d464af2c.json
+- workspace/release-preflight/traces/ops-replay-automation_late_fail_closed-829687fa67bd-20260802T110356410983+0800-925cc61e.json
+- workspace/release-preflight/traces/ops-replay-automation_missing_start_retry_once-106a695c684e-20260802T110357137214+0800-ac77ca67.json
+- workspace/release-preflight/traces/ops-replay-context_and_strategy_identity-2f7989805aeb-20260802T110358483907+0800-6c4a08e4.json
+- workspace/release-preflight/traces/ops-replay-control_plane_unknown_blocks_new_risk-d37845c2da44-20260802T110359530287+0800-a9841b09.json
+- workspace/release-preflight/traces/ops-replay-crash_recovery_after_submit-1aca6c69cdf4-20260802T110400254868+0800-40343b8b.json
+- workspace/release-preflight/traces/ops-replay-cross_midnight_session_mapping-60ae7556d6d2-20260802T110400840199+0800-4fd1fa1c.json
+- workspace/release-preflight/traces/ops-replay-day_cash-b65681862fea-20260802T110401627324+0800-ef662b6d.json
+- workspace/release-preflight/traces/ops-replay-day_trade_round_trip-c1bb27af8870-20260802T110402980250+0800-5f87876a.json
+- workspace/release-preflight/traces/ops-replay-draft-retire-b80d55e0fdf6-20260802T110405047275+0800-116e9e13.json
+- workspace/release-preflight/traces/ops-replay-duplicate-trigger-atomic-claim-000a6f81556e-20260802T110406525837+0800-bb068dcf.json
+- workspace/release-preflight/traces/ops-replay-duplicate_trigger_short_circuit-5a8352ff38e4-20260802T110407816224+0800-b0dc58a7.json
+- workspace/release-preflight/traces/ops-replay-execution_reconcile_before_retry-b72fb9a0f725-20260802T110409152776+0800-fa190671.json
+- workspace/release-preflight/traces/ops-replay-exposure_stale_quote_fail_closed-eb17135e971f-20260802T110410216876+0800-ad622b44.json
+- workspace/release-preflight/traces/ops-replay-forced_flat-e3f1f525e2a7-20260802T110411628733+0800-12c66f0a.json
+- workspace/release-preflight/traces/ops-replay-gate_missing_or_wrong_cycle-311003f0f5c3-20260802T110412414999+0800-6770c924.json
+- workspace/release-preflight/traces/ops-replay-holiday_and_roll_fail_closed-976835db8256-20260802T110413809920+0800-21af513e.json
+- workspace/release-preflight/traces/ops-replay-night_cash-e728e6da730d-20260802T110415095079+0800-099077c2.json
+- workspace/release-preflight/traces/ops-replay-night_force_flat_independent_safety-c5bf6cc4d400-20260802T110453194217+0800-5364e0ce.json
+- workspace/release-preflight/traces/ops-replay-night_force_flat_precheck-81298bc03807-20260802T110457535015+0800-526f4258.json
+- workspace/release-preflight/traces/ops-replay-night_force_flat_primary_retry_once-040202dd838a-20260802T110535513520+0800-1726b7fa.json
+- workspace/release-preflight/traces/ops-replay-night_trade_round_trip-9d5c27ea76b2-20260802T110537281757+0800-5788d5f8.json
+- workspace/release-preflight/traces/ops-replay-night_zero_exposure_at_0500-328213fb4d16-20260802T110538387195+0800-df705a74.json
+- workspace/release-preflight/traces/ops-replay-no_exposure_stale_quote_short_circuit-728abba8ee18-20260802T110539160367+0800-49d82743.json
+- workspace/release-preflight/traces/ops-replay-paper_control_plane_confirmation-d6bbf129f6ab-20260802T110539807598+0800-16a82661.json
+- workspace/release-preflight/traces/ops-replay-qa-native-evidence-handlers-bdf88a72effc-20260802T110549987425+0800-18bff83e.json
+- workspace/release-preflight/traces/ops-replay-readiness_rejects_semantic_failure-0734cd1ba8d6-20260802T110552400419+0800-b5508fca.json
+- workspace/release-preflight/traces/ops-replay-regression-95-2978ec74baea-20260802T110822718191+0800-de2e2ac1.json
+- workspace/release-preflight/traces/ops-replay-secret_scan-4e9e48148021-20260802T110825805144+0800-6a582bf1.json
+- workspace/release-preflight/traces/ops-replay-transaction_terminal_async_governance-f01cc1bf50f0-20260802T110829093228+0800-d0c519e9.json
+- workspace/release-preflight/traces/ops-replay-unsupported-partial-fill-37dc8fc9d3d7-20260802T110830995382+0800-a8d6b06a.json
+- workspace/releases/tmf-paper-rc-20260802-19.yaml
+- workspace/release-preflight/inventories/rc19-formal-control-plane-evidence-index-1.0.0.yaml
+- workspace/incidents/rc19-formal-automation-create-status-divergence-20260802.yaml
+- workspace/qa/evidence/tmf-paper-rc-20260802-19/pre-control-plane/formal-task-history-collector-receipt.json
+- workspace/automation/definitions/rc18-operational-qa-runtime-definition-1.0.0.yaml
+- workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml
+- workspace/releases/tmf-paper-rc-20260802-18.yaml
+- workspace/decisions/2026-08-02-rc18-formal-automation-control-plane.md
+- workspace/decision-impact-scans/rc18-formal-automation-control-plane-20260802-initial.yaml
+- workspace/decision-impact-scans/rc18-formal-automation-control-plane-20260802-final.yaml
+- workspace/decision-impact-scans/rc18-formal-automation-control-plane-20260802-failed-closed-rescan.yaml
+- workspace/incidents/rc18-formal-automation-create-status-divergence-20260802.yaml
+- workspace/incidents/rc18-post-control-plane-candidate-binding-invalid-20260802.yaml
+- workspace/qa/issue-links/tmf-paper-rc-20260802-18-post-control-plane-candidate-trace-binding.yaml
+safety:
+  automation_created: true
+  automation_enabled: false
+  automation_status: PAUSED
+  configuration_verified: true
+  runtime_verified: false
+  freeze_executed_by_this_change_set: false
+  canary_permitted: false
+  watchdog_permitted: false
+  paper_new_risk_permitted: false
+  live_effect: none
+  raw_quarantine_access: forbidden
+  protected_trace_accessed: false
+  direct_automation_toml_in_scope: false
