@@ -124,10 +124,10 @@ bindings:
   sha256: 37b649d905f39bdfc40de2af39a47c567176c03572879cbb9d51269fd8118515
 - name: automation_definition
   path: workspace/automation/definitions/rc18-operational-qa-runtime-definition-1.0.0.yaml
-  sha256: 20025b109ccc057ad1046b496440a4a64ea97c8eb2a10fc525cdf298ec046447
+  sha256: a4e4060d922bc1b75da2ebad50d5dad2e44b14c4f3d87cbf0eae438fed83b99d
 - name: automation_candidate_definition_bundle
   path: workspace/automation/definitions/tmf-paper-rc-20260802-18-candidate-definitions-1.0.0.yaml
-  sha256: c696d5f07239e1b9c493c3163295a7959c68a16328d6ba54de0ed63f6e96f8ad
+  sha256: c7bcf6119550506bfaddb9c011e4bb795556ec118117a95b422803398f5fd03e
 - name: decision.rc18_lifecycle
   path: workspace/decisions/2026-08-02-rc18-clean-release-after-rc17-failed-closed.md
   sha256: f40499bd57e48c9305f99aaa8a3758535eedacb44d6e1de489608edafe993f4b
@@ -163,7 +163,7 @@ bindings:
   sha256: a5da49ea6eb14a09a0b6e10caffca3512b0ebea2360d76fed912092aa5fefdf9
 - name: tool_registry
   path: tools/REGISTRY.yaml
-  sha256: 1900dad9d5e2075139833144cbf60becad373a55226820e62e6f60b53a4c7bdf
+  sha256: 46830ceb2a76c52b50193ea38198844a489f51cf0d92421fc89436b043698b3c
 - name: operational_regression_inventory
   path: workspace/release-preflight/inventories/operational-regression-inventory-1.3.0.yaml
   sha256: e1e1a757c44873f26abb2264755be5d3c5eb98705151586f7163d994c0b2220d

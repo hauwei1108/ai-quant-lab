@@ -1,0 +1,131 @@
+impact_scan_schema_version: 1
+decision_id: rc18-formal-automation-control-plane-20260802
+scanned_at: "2026-08-02T09:50:24.2997156+08:00"
+owner: Governance Release Manager Agent
+trigger: RC18 正式 Automation 設定、Frozen QA Plan、Pre-Freeze Task history 與 Plan 後離線驗證完成同步
+decision_summary: >-
+  RC18 正式零交易 Automation 已建立、由初始 ACTIVE 降低風險修正為 PAUSED，並完成設定固定點、
+  事前版本化 QA Plan、獨立 Pre-Freeze Task／Run 缺失驗證及 Plan 後離線回歸與 Preflight。
+  Runtime、Canary、Watchdog、Paper 新風險與 Live 仍未獲准。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  task_context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  required_sessions: [day, night, cross_midnight]
+  omission_check: passed
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: independent_qa_plan_and_pre_freeze_validation_completed
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: synchronized
+  templates_artifacts_and_reports: synchronized
+  automations_hashes_and_schedules: synchronized_paused
+  tests_audit_notifications_and_live_gates: validation_gates_declared
+updates_completed:
+  - id: rc18_control_plane_incident
+    status: completed
+    path: workspace/incidents/rc18-formal-automation-create-status-divergence-20260802.yaml
+    sha256: 1a7486477c61ef059d50e8bef439c3000009ef0d46d81684f38a4e7dc4c02637
+  - id: rc18_configuration_fixed_point
+    status: completed
+    bindings:
+      tool_registry_sha256: 46830ceb2a76c52b50193ea38198844a489f51cf0d92421fc89436b043698b3c
+      versioned_definition_sha256: a4e4060d922bc1b75da2ebad50d5dad2e44b14c4f3d87cbf0eae438fed83b99d
+      candidate_bundle_sha256: c7bcf6119550506bfaddb9c011e4bb795556ec118117a95b422803398f5fd03e
+      release_manifest_sha256: 05195493ba785f0956ba1a0b72434161e5b6a90ad7011f9456949452eef2b33b
+      current_configuration_observation_sha256: cfe41f8a7b244edba286d9bde658fc8acff704ada6de890f1b9af0844ea0f9c5
+  - id: rc18_versioned_qa_plan
+    status: completed
+    source:
+      path: workspace/qa/test-plans/tmf-paper-rc-20260802-18-operational-qa-plan-1.0.0.yaml
+      sha256: bbdec82a447bc24f7e33f11f783b88a20ac3f28d862d7b10aa106ad7290d3f01
+    frozen_artifact:
+      path: workspace/qa/test-plans/operational-qa-plan-bbdec82a447bc24f7e33.json
+      sha256: f29ee66e491f0aa98f3ca7b1e1986932e6e80838d75ac067fb6c94bfdcdcb0e5
+  - id: rc18_pre_freeze_task_history
+    status: completed_with_provider_history_limitation_retained
+    independent_validation:
+      path: workspace/qa/evidence/tmf-paper-rc-20260802-18/pre-freeze/formal-activation-history-validation.json
+      sha256: 523c10a302ac6d2acf96427cb6650563c2fd68b2c5e4dcceed61c715d30944fb
+    conclusion: no_pre_plan_task_or_run
+    provider_activation_history_verified: false
+    root_cause: unknown
+  - id: rc18_post_plan_regression
+    status: completed
+    result: 178_of_178_passed
+  - id: rc18_post_plan_ops_preflight
+    status: completed
+    receipt:
+      path: workspace/release-preflight/executions/ops/ops-preflight-execution-5b7befec49154c119f14b4eacfddc395.json
+      sha256: f4913a82657fbbae57adac11363983d780e3e55c1951fddf9cdcfa5a3a9b1c0c
+    result: offline_verified_32_of_32
+  - id: rc18_post_plan_report_preflight
+    status: completed
+    receipt:
+      path: workspace/release-preflight/executions/report/report-preflight-execution-ce81f3cf89d649649b44c6795db0e860.json
+      sha256: 5b8a94fb61aa47243656cde28730bf8b8923a9a49100912aa4690d4724fcd38d
+    result: offline_release_ready_runtime_unverified
+  - id: rc18_exact_post_control_plane_classification
+    status: synchronized_for_versioned_materialization
+    inventory_path: workspace/qa/artifact-lifecycle-inventory-20260802-3.2.0.yaml
+    change_set_path: workspace/qa/change-sets/rc18-post-control-plane-freeze-submission-20260802-3.2.0.yaml
+    scope_path: workspace/release-preflight/audit-scopes/tmf-paper-rc-20260802-18-post-control-plane-freeze-submission-v6-20260802.yaml
+verification_gates_not_decision_sync_items:
+  - fresh_scoped_secret_scan
+  - fresh_independent_release_scoped_audit
+  - exact_git_commit_and_push_remote_sha_match
+  - release_manager_freeze_with_frozen_qa_plan
+  - later_formal_same_identity_zero_transaction_runtime_qa
+no_update_rationale: >-
+  Operating Scope、Context、Model／Cost Policy、策略、資金、Risk、Broker、Canary、Watchdog、
+  Paper 新風險與 Live 權限均未改變；既有 RC18 離線 Decision 與不可變 Offline Preflight 保持不變。
+tool_gaps:
+  - id: subagent_thread_tool_binding_unavailable
+    status: known_limitation_with_root_collector_and_independent_validation
+    mitigation: >-
+      兩次獨立 QA Task 均無法直接取得 list_threads Handler；Release Manager 以正式 Handler 收集去敏原生
+      recent Task history，再由未參與建置的 QA Agent 驗證收據、時間與覆蓋邏輯。
+  - id: formal_provider_activation_history_endpoint_unavailable
+    status: known_limitation_failed_closed_for_provider_history_claims
+    mitigation: 不宣稱 Provider activation history 或初始 ACTIVE 根因已驗證；只接受 no_pre_plan_task_or_run 結論。
+verification:
+  formal_control_plane:
+    automation_id: ai-quant-lab-rc18-qa-runtime
+    current_status: PAUSED
+    configuration_verified: true
+    runtime_verified: false
+  release_database:
+    state: draft
+    verify: passed
+    diff: passed_zero_drift
+    db_verify: passed
+  regression: passed_178_of_178
+  post_plan_preflight: passed
+  secret_scan: pending_next_verification_gate
+  audit: pending_next_verification_gate
+  git: pending_next_verification_gate
+  freeze: pending_next_verification_gate
+rescan:
+  completed_at: "2026-08-02T09:50:24.2997156+08:00"
+  newly_discovered_items:
+    - initial_create_status_active_despite_paused_request
+    - subagent_thread_tool_binding_unavailable
+  synchronized_items: 8
+  unresolved_items: 0
+impact_scan_status: completed
+authority_effect:
+  investment_decision: false
+  risk_approval: false
+  broker_authority: false
+  paper_expansion: false
+  canary: false
+  watchdog: false
+  live_effect: none

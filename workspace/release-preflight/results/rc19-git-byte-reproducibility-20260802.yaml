@@ -1,0 +1,35 @@
+git_byte_reproducibility_schema_version: 1
+release_id: tmf-paper-rc-20260802-19
+verified_at: "2026-08-02T11:21:34.746159+08:00"
+source_head: 2a7468e4bf3966c8e5f72b393525b9913ecb0611
+branch: codex/heartbeat-kind-hardening
+release_manifest:
+  path: workspace/releases/tmf-paper-rc-20260802-19.yaml
+  worktree_sha256: c5cd82c9cbccffd5d5291a5b7ed3f5bc783eb42f49cc9e846273718ec5ba8073
+  index_sha256: c5cd82c9cbccffd5d5291a5b7ed3f5bc783eb42f49cc9e846273718ec5ba8073
+  index_matches_worktree: true
+release_bindings:
+  expected_count: 128
+  index_sha256_mismatches: 0
+staging:
+  staged_path_count_at_check: 94
+  staged_outside_audit_allowlist: 0
+verification:
+  release_state: draft
+  release_verify_passed: true
+  release_diff_zero: true
+  semantic_cross_bindings_passed: true
+  ops_tests: 70_passed
+  report_and_e2e_tests: 108_passed
+  secret_isolation_tests: 3_passed
+  scoped_audit:
+    path: reports/audit/release-scoped/tmf-paper-rc-20260802-19/2026-08-02/audit-7efb1e28c41b-2c9f17938647.json
+    sha256: 95f14296146c58d5f5c2e6c88ee152005c5fc715470dd04c4d7f7c281d60e1f9
+    passed: true
+safety:
+  runtime_verified: false
+  automation_status: PAUSED
+  paper_new_risk_permitted: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none

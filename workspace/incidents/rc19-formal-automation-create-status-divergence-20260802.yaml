@@ -1,0 +1,71 @@
+alert_schema_version: 1
+task_id: rc19-formal-automation-control-plane
+occurred_at: "2026-08-02T10:55:49.227043+08:00"
+occurred_at_source: >-
+  正式 create 後第一份 report automation-config-inspect 去敏設定觀測的 observed_at。
+observed_at: "2026-08-02T10:55:49.227043+08:00"
+analysis_as_of: "2026-08-02T10:56:51.7583751+08:00"
+severity: medium
+category: formal_automation_create_status_divergence
+summary: >-
+  RC19 正式 create 請求指定 PAUSED，但建立後第一份去敏設定觀測顯示實際為 ACTIVE。
+  Agent 已停止後續建置，並在任何已知 Scheduler 執行前使用正式 Automation Handler 修正為
+  PAUSED。RC19 尚未建立 Release、Preflight 或 Frozen QA Plan，且沒有 Task／Run 證據。
+direct_facts:
+  - 正式 create 成功回傳 Automation ID ai-quant-lab-rc19-qa-runtime。
+  - >-
+    2026-08-02T10:55:49.227043+08:00 的第一份觀測為 configured_status=ACTIVE、
+    configuration_verified=false、runtime_verified=false；false 同時包含 Registry 尚未完成 post-create
+    雜湊同步的預期原因。
+  - >-
+    正式 automation_update 隨即成功更新同一 ID 為 PAUSED；
+    2026-08-02T10:56:09.075667+08:00 的後續觀測確認 configured_status=PAUSED。
+  - >-
+    Codex App recent 50 Task／Thread 清單覆蓋該 ACTIVE window 前後；最舊 createdAt 1784812278、
+    最新 1785591407，ACTIVE window 自 1785639349 至 1785639369，該 window 前五秒或其後建立數為零。
+  - 目前時間遠早於每日 23:55 Asia/Taipei 排程；不得據此單獨推定產品 activation history。
+  - 未呼叫 Market、Portfolio、Risk、Broker 或 Simulation；未啟用 Canary、Watchdog、Paper 新風險或 Live。
+root_cause: unknown
+root_cause_limits:
+  - 正式 create 工具接受 status=PAUSED，但缺少結構化 create response 可證明初始狀態處理機制。
+  - 不得只憑本機設定、未結構化 view 卡片或 RC18 曾出現相同症狀推定產品根因。
+containment:
+  current_formal_automation_status: PAUSED
+  release_state: not_created
+  scheduler_execution_verified: false
+  runtime_verified: false
+  known_automation_run_observed: false
+  trading_effect: none
+  new_risk_permitted: false
+  current_definition_build_permitted: true
+  preflight_permitted_only_after_configuration_fixed_point: true
+supporting_thread_listing_observation:
+  captured_at: "2026-08-02T10:56:51.7583751+08:00"
+  source: codex_app__list_threads
+  query_limit: 50
+  active_window_start_epoch: 1785639349
+  active_window_end_epoch: 1785639369
+  automation_id_or_window_matching_thread_count: 0
+  returned_thread_count: 50
+  oldest_created_at_epoch: 1784812278
+  newest_created_at_epoch: 1785591407
+  unavailable_hosts_count: 0
+  unavailable_sources_count: 0
+  conclusion: no_task_or_run_in_initial_active_window
+  provider_activation_history_verified: false
+recommended_action: >-
+  維持 PAUSED；完成 Definition／Registry／Candidate Bundle 設定固定點與 fresh configuration observation
+  後才建立 RC19 Scenario／Trace。Provider activation history 與根因保持 unknown，不得冒充 Runtime 已驗證。
+dedup_key: rc19-formal-automation-create-status-divergence-20260802
+recipient_alias: fund_manager
+channel: task
+evidence:
+  - type: initial_active_configuration_observation
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-6d40393f708c79c0c27d.json
+    sha256: 5e728a5e95761f074210416682ecb594e9e06c8cd9be71bce49dea7c5e01706c
+  - type: corrective_paused_configuration_observation
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-7bf8f55f97f2c9faecff.json
+    sha256: 0384842cd114fe7f56ad8593979b327e1aa0882c90e545a87b424aba1fa23867
+  - type: formal_task_history_collector_receipt
+    path: workspace/qa/evidence/tmf-paper-rc-20260802-19/pre-control-plane/formal-task-history-collector-receipt.json
+    sha256: f35e6a7e18639d138724b1be8647478be10a33dd761b2ab3157832036232f4c7

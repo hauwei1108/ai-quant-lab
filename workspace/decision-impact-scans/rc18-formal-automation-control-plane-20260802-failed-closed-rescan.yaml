@@ -1,0 +1,127 @@
+impact_scan_schema_version: 1
+decision_id: rc18-formal-automation-control-plane-20260802
+scanned_at: "2026-08-02T10:28:32.8043174+08:00"
+owner: Governance Release Manager Agent
+trigger: >-
+  RC18 post-control-plane release-scoped Audit 證實 32 組合格原生 Trace 的 Candidate Definition
+  Binding 與目前正式設定候選不一致，且 Draft Binding 契約禁止以新 Evidence 路徑就地修復。
+supersedes:
+  path: workspace/decision-impact-scans/rc18-formal-automation-control-plane-20260802-final.yaml
+  rationale: early_scan_preceded_release_scoped_audit_failure
+decision_summary: >-
+  RC18 正式 Automation 設定已驗證並維持 PAUSED，但目前 Definition 與控制面建立前產生的 32 組
+  Trace 不同。Release-scoped Audit 已 failed；RC18 不得 Freeze 或執行 Runtime QA。正確修復需要
+  使用全新版本化路徑的新 Release 與明確正式 Automation 身分授權。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  task_context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+  required_sessions: [day, night, cross_midnight]
+  omission_check: passed
+surfaces:
+  rules: checked_no_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: independent_operational_qa_still_required_for_any_successor_release
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked_no_change
+  cli_tools_and_registry: no_bypass_or_guard_weakening_permitted
+  templates_artifacts_and_reports: rc18_historical_evidence_preserved
+  automations_hashes_and_schedules: rc18_configuration_verified_paused
+  tests_audit_notifications_and_live_gates: audit_failed_freeze_and_runtime_blocked
+updates_completed:
+  - id: rc18_candidate_binding_incident
+    status: completed
+    path: workspace/incidents/rc18-post-control-plane-candidate-binding-invalid-20260802.yaml
+    sha256: 16c77b2dbe6d908accba989763777c0fb07f0b23f2ce8778a613b792cf0799ed
+  - id: rc18_decision_fail_closed_correction
+    status: completed
+    path: workspace/decisions/2026-08-02-rc18-formal-automation-control-plane.md
+    sha256: 631a03d72ec6d3d465ab0f8e479abf38fc65d6f76f0f0febab4e1babd000c34b
+  - id: github_issue_deduplicated_and_opened
+    status: completed
+    repository: hauwei1108/ai-quant-lab
+    issue_number: 11
+    issue_url: https://github.com/hauwei1108/ai-quant-lab/issues/11
+    issue_state: open
+    issue_closed: false
+    record:
+      path: workspace/qa/issue-links/tmf-paper-rc-20260802-18-post-control-plane-candidate-trace-binding.yaml
+      sha256: ecf0173ec017f2be12328d40c74078da56aaf70256659f73eabebac0d22309a5
+verification:
+  formal_control_plane:
+    automation_id: ai-quant-lab-rc18-qa-runtime
+    current_status: PAUSED
+    configuration_verified: true
+    runtime_verified: false
+  release_database:
+    release_id: tmf-paper-rc-20260802-18
+    state: draft
+    last_verify: passed
+    last_diff: passed_zero_drift
+  regression: passed_178_of_178_but_precedes_current_audit_conclusion
+  post_plan_preflight: replayed_existing_manifest_not_current_candidate_proof
+  secret_scan: passed_scoped
+  release_scoped_audit:
+    status: failed
+    run_id: 1089ab71fef6426fa8d123057e780fb8
+    error_code: release_scoped_audit_native_trace_invalid
+    failure: candidate_definition_binding_invalid
+  git_fixed_point: not_permitted_until_remediation_validates
+  freeze: blocked
+  runtime_qa: blocked
+unresolved:
+  - id: authorize_rc19_release_identity
+    status: requires_user_authorization
+    proposed_release_id: tmf-paper-rc-20260802-19
+    reason: >-
+      新 Release 是不可變 Evidence 路徑治理所需的實質身分變更，超出使用者只批准 RC18 精確設定的邊界。
+  - id: authorize_rc19_formal_automation_identity
+    status: requires_user_authorization
+    proposed_automation_id: ai-quant-lab-rc19-qa-runtime
+    proposed_name: AI Quant Lab RC19 QA Runtime 零交易驗收
+    retained_settings:
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+      cwd: C:\repos\AI Quant Lab
+      schedule: daily_23_55_Asia_Taipei
+      model: gpt-5.6-sol
+      reasoning: xhigh
+      notifications: failed_runs_only
+      execution: local
+      sandbox: danger-full-access
+      windows_elevated: true
+      approval_policy: never
+      status: PAUSED
+      trading_authority: zero
+    rc18_automation_disposition: remain_paused_not_deleted
+  - id: rebuild_and_validate_successor_evidence_chain
+    status: blocked_by_preceding_authorizations
+    required_outputs:
+      - new_versioned_scenarios_and_native_traces
+      - builder_and_report_preflight
+      - frozen_operational_qa_plan
+      - regression_secret_scan_and_release_scoped_audit
+      - exact_git_fixed_point
+      - independent_same_identity_zero_transaction_runtime_qa
+rescan:
+  completed_at: "2026-08-02T10:28:32.8043174+08:00"
+  newly_discovered_items:
+    - rc18_pre_control_plane_trace_binding_mismatch
+    - rc18_draft_path_amendment_prohibited
+    - distinct_p1_github_issue_11
+  synchronized_items: 3
+  unresolved_items: 3
+impact_scan_status: in_progress
+authority_effect:
+  investment_decision: false
+  risk_approval: false
+  broker_authority: false
+  paper_expansion: false
+  canary: false
+  watchdog: false
+  live_effect: none

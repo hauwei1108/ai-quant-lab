@@ -292,7 +292,7 @@ entries:
   source_type: versioned_definition
   definition:
     path: workspace/automation/definitions/rc18-operational-qa-runtime-definition-1.0.0.yaml
-    sha256: 20025b109ccc057ad1046b496440a4a64ea97c8eb2a10fc525cdf298ec046447
+    sha256: a4e4060d922bc1b75da2ebad50d5dad2e44b14c4f3d87cbf0eae438fed83b99d
   prompt:
     path: workspace/automation/prompts/rc18-operational-qa-runtime-prompt-1.0.0.md
     sha256: 37b649d905f39bdfc40de2af39a47c567176c03572879cbb9d51269fd8118515

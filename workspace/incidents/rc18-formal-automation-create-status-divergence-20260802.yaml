@@ -1,0 +1,121 @@
+alert_schema_version: 1
+task_id: rc18-formal-automation-control-plane
+occurred_at: "2026-08-02T09:05:24.6180000+08:00"
+occurred_at_source: >-
+  正式 Automation TOML 的 created_at；只由 Report 契約審查取得時間欄位，未保存 Prompt 或其他原始 TOML 內容。
+observed_at: "2026-08-02T09:08:25.5355430+08:00"
+analysis_as_of: "2026-08-02T09:48:06.9512021+08:00"
+severity: medium
+category: formal_automation_create_status_divergence
+summary: >-
+  使用者批准且正式 create 請求指定 PAUSED，但建立後第一份去敏設定觀測顯示實際狀態為 ACTIVE。
+  當時 Release 仍為 draft、Prompt 為零交易驗收、23:55 排程尚未到達，且沒有 Scheduler 或 Runtime
+  執行證據。Agent 已在任何已知執行前使用正式 Automation Handler 修正為 PAUSED，封存短效控制面
+  Confirmation，並在 Definition／Registry／Manifest 同步後取得 configuration_verified=true、
+  runtime_verified=false 的最終 PAUSED 觀測。
+direct_facts:
+  - 正式 create 回傳成功，Automation ID 為 ai-quant-lab-rc18-qa-runtime。
+  - >-
+    2026-08-02T09:08:25.535543+08:00 的第一份 Report 觀測顯示 configured_status=ACTIVE、
+    configuration_verified=false、runtime_verified=false；false 同時包含 Registry 尚未同步的預期原因。
+  - >-
+    2026-08-02T09:09:01.550+08:00 正式 Automation update 已請求 PAUSED；
+    2026-08-02T09:09:09.568252+08:00 的後續觀測確認 configured_status=PAUSED。
+  - >-
+    2026-08-02T09:12:19.345987+08:00 建立的正式控制面 Confirmation 證明 PAUSED 狀態轉移落盤，
+    並明確標記 scheduler_execution_verified=false、live_acceptable=false。
+  - >-
+    2026-08-02T09:18:43.155804+08:00 的最終 current-definition 觀測為 PAUSED、
+    configuration_verified=true、runtime_status=not_queried、runtime_verified=false、new_risk_permitted=false。
+  - >-
+    2026-08-02T09:46:31.834+08:00 的獨立 Operational QA 驗證確認：正式 Codex App recent 50
+    Task／Thread 清單已覆蓋初始 ACTIVE window 前後，該 window 或其後沒有建立任何新 Task／Run；
+    此結論只解除 pre-Freeze Task／Run 缺失，不代表 Provider activation history endpoint 已可用。
+  - 未呼叫 Market、Portfolio、Risk、Broker 或 Simulation；未開啟 Canary、Watchdog、Paper 新風險或 Live。
+root_cause: unknown
+root_cause_limits:
+  - 正式 create 工具接受 status=PAUSED 請求，但缺少機器可讀的 create response 欄位可證明 Handler 如何處理初始狀態。
+  - 不得只憑本機 TOML、未結構化 view 卡片或 Agent 推論宣稱產品根因。
+containment:
+  current_formal_automation_status: PAUSED
+  release_state: draft
+  scheduler_execution_verified: false
+  runtime_verified: false
+  known_automation_run_observed: false
+  trading_effect: none
+  new_risk_permitted: false
+supporting_thread_listing_observation:
+  captured_at: "2026-08-02T09:45:11.4120702+08:00"
+  source: codex_app__list_threads
+  query_limit: 50
+  active_window_start_epoch: 1785632724
+  active_window_end_epoch: 1785632950
+  automation_id_or_window_matching_thread_count: 0
+  returned_thread_count: 50
+  oldest_created_at_epoch: 1784812278
+  newest_created_at_epoch: 1785591407
+  created_at_or_after_window_start_count: 0
+  unavailable_hosts_count: 0
+  unavailable_sources_count: 0
+  pre_plan_task_or_run_absence_verified: true
+  formal_activation_history_verified: false
+  interpretation: >-
+    正式 App recent 50 的最舊 createdAt 已早於 ACTIVE window，且全部 50 筆沒有任何 createdAt
+    位於或晚於 window start；獨立 QA 已驗證此 recent-order 覆蓋足以證明 Plan 前沒有建立 Task／Run。
+    Provider activation history endpoint 仍不可用，且不得由此推定 create 初始 ACTIVE 的產品根因。
+  collector_receipt:
+    path: workspace/qa/evidence/tmf-paper-rc-20260802-18/pre-freeze/formal-task-history-collector-receipt.json
+    sha256: 597563326f796a5dceac81c60a18c69b308fd205e7aa42827690a07951eb9f27
+  independent_validation:
+    path: workspace/qa/evidence/tmf-paper-rc-20260802-18/pre-freeze/formal-activation-history-validation.json
+    sha256: 523c10a302ac6d2acf96427cb6650563c2fd68b2c5e4dcceed61c715d30944fb
+corrective_action:
+  - 所有正式 create 成功後必須立即執行去敏 automation-config-inspect，不信任請求中的初始 status 已落盤。
+  - create 後狀態若不是精確 PAUSED，立即用正式 Handler 做降低風險修正，並在五分鐘內封存真實 requested-at Confirmation。
+  - Frozen QA Plan 僅綁定最終 current-definition PAUSED observation；在 Release Frozen 前禁止任何 Runtime 執行。
+  - 將本 Incident 納入 RC18 post-control-plane Change Set、Secret Scan 與 fresh independent release-scoped Audit。
+evidence:
+  initial_active_observation:
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-4159a1686a76eb6951cd.json
+    sha256: 5ca0827dc6abff3335d3b1dd524f1ba6223404fe94d91adf452a1e0bab7eb765
+  corrective_pause_observation:
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-e6f91860169a136ecf1c.json
+    sha256: 16b123ac47c0bc49534f81c8660cc6262b3b4f583dbf74d0f32b540789fc0695
+  corrective_pause_confirmation:
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-confirmation-9ad907b4b2fa1a729e05.json
+    sha256: 8e0ec94d2b57d31902bfcd3718f7c81858b5f0639682018905605c86b4e112d3
+  final_current_definition_observation:
+    path: workspace/automation/control-plane/2026-08-02/automation-control-plane-fea25be5c35afe576a33.json
+    sha256: cfe41f8a7b244edba286d9bde658fc8acff704ada6de890f1b9af0844ea0f9c5
+dedup_key: rc18-formal-automation-create-status-divergence-20260802
+recipient_alias: fund_manager
+channel: repository_governance_record
+timeline:
+  historical:
+    - at: "2026-08-02T09:05:24.6180000+08:00"
+      event: 正式 create 建立 Automation；後續第一份去敏觀測顯示初始狀態為 ACTIVE。
+    - at: "2026-08-02T09:09:01.5500000+08:00"
+      event: 正式 Handler 接受降低風險的 PAUSED update。
+    - at: "2026-08-02T09:12:19.3459870+08:00"
+      event: PAUSED 控制面 Confirmation 成功封存。
+  current:
+    at: "2026-08-02T09:48:06.9512021+08:00"
+    release_state: rc18_draft
+    formal_automation_state: PAUSED
+    configuration_verified: true
+    runtime_verified: false
+    pre_plan_task_or_run_absence_verified: true
+    trading_effect: none
+  future_scheduled:
+    - 每日 23:55 Asia/Taipei 的 cron 仍保持 PAUSED；Frozen QA Plan 前不得執行。
+  unknown:
+    - 正式 Handler 為何未將 create 請求的 PAUSED 作為初始落盤狀態。
+    - Provider activation history endpoint 仍不可用；雖已驗證 Plan 前沒有新 Task／Run，仍沒有正式 Runtime 身分或 Provider actual 證據。
+authority_effect:
+  investment_decision: false
+  risk_approval: false
+  broker_authority: false
+  paper_expansion: false
+  canary: false
+  watchdog: false
+  live_effect: none

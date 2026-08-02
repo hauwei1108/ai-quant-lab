@@ -1,0 +1,83 @@
+impact_scan_schema_version: 1
+decision_id: rc18-formal-automation-control-plane-20260802
+scanned_at: "2026-08-02T09:20:44.7965502+08:00"
+owner: Governance Release Manager Agent
+trigger: 使用者精確批准 RC18 正式 Automation 設定，正式 create 後發現初始狀態偏差並完成降低風險修正
+decision_summary: >-
+  以正式 codex_app__automation_update 建立 RC18 零交易 QA Automation；實際 create 初始落為 ACTIVE，
+  在已知 Scheduler 執行前以正式 Handler 修正為 PAUSED。只在完整設定同步、固定點驗證、版本化
+  QA Plan 與 Release Freeze 通過後，才允許一次最多 300 秒的獨立零交易 Runtime QA。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/tmf-paper-operational-release-1.0.0.yaml
+    sha256: e65e7ec1f4d5cc7f99470f30891f36c1964b1d1f361640bc2afef9e0a5f2ad67
+    sessions: [day, night, cross_midnight]
+  omission_check: passed
+  note: 本決定只建立零交易 QA 控制面，不縮減任何 required Session。
+surfaces:
+  rules: checked_no_rule_change
+  mandate_and_policies: checked_no_change
+  contexts_and_selectors: checked_no_change
+  agents: independent_operational_qa_assignment_pending
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked_no_strategy_change
+  cli_tools_and_registry: configuration_sync_completed_validation_in_progress
+  templates_artifacts_and_reports: update_in_progress
+  automations_hashes_and_schedules: formal_create_corrected_to_paused
+  tests_audit_notifications_and_live_gates: validation_in_progress
+updates_required:
+  - id: rc18_control_plane_incident
+    action: 封存 create 初始 ACTIVE、正式修正 PAUSED、根因與 activation history unknown 的 Incident
+    status: pending
+  - id: rc18_configuration_fixed_point
+    action: 同步 Definition／Registry／Candidate Bundle／Manifest 並取得 current-definition PAUSED observation
+    status: completed
+  - id: rc18_regression_preflight_secret_scan
+    action: 重跑 178 項回歸、Builder／Report Offline Preflight 與 scoped Secret Scan
+    status: in_progress
+  - id: rc18_independent_release_scoped_audit
+    action: 建立 post-control-plane exact allowlist 並由未參與建置的 Agent 執行 fresh Audit
+    status: pending
+  - id: rc18_versioned_qa_plan
+    action: 由獨立 Operational QA Agent 建立並驗證版本化零交易 QA Plan
+    status: pending
+  - id: rc18_fixed_point_rescan
+    action: 完成所有同步後重掃，unresolved_items 必須為零
+    status: pending
+  - id: rc18_git_sync
+    action: 只提交本次 exact allowlist，push 後核對本機與遠端 SHA
+    status: pending
+  - id: rc18_freeze_runtime_gate
+    action: 只有前述項目全部通過後才 Freeze；Runtime 仍是後續獨立 Gate
+    status: pending_next_gate
+no_update_rationale: >-
+  Operating Scope、Context、Model/Cost Policy、策略、資金、Risk、Broker、Canary、Watchdog、
+  Paper 新風險與 Live 權限均未改變；既有 RC18 離線 Decision 與 Offline Preflight 保持不可變。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: formal_activation_history_provider_unavailable
+    status: known_limitation_failed_closed
+    mitigation: cron 時間未到、最近 50 筆正式 Task 無 ID／ACTIVE-window match，仍不冒充完整 activation history
+verification:
+  formal_control_plane:
+    automation_id: ai-quant-lab-rc18-qa-runtime
+    current_status: PAUSED
+    configuration_verified: true
+    runtime_verified: false
+  regression: running
+  preflight: pending_rerun
+  secret_scan: pending
+  audit: pending
+  git: pending
+rescan:
+  completed_at: pending
+  newly_discovered_items:
+    - formal_create_initial_status_active_despite_paused_request
+  unresolved_items: 8
+impact_scan_status: in_progress

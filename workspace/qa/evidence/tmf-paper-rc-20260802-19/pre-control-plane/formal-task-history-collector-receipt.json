@@ -1,0 +1,32 @@
+{
+  "formal_task_history_collector_receipt_schema_version": 1,
+  "receipt_id": "rc19-formal-task-history-collector-20260802T105651+0800",
+  "captured_at": "2026-08-02T10:56:51.7583751+08:00",
+  "source": "codex_app__list_threads",
+  "query_limit": 50,
+  "automation_id": "ai-quant-lab-rc19-qa-runtime",
+  "active_window": {
+    "start": "2026-08-02T10:55:49.227043+08:00",
+    "start_epoch": 1785639349,
+    "end": "2026-08-02T10:56:09.075667+08:00",
+    "end_epoch": 1785639369
+  },
+  "returned_thread_count": 50,
+  "oldest_created_at_epoch": 1784812278,
+  "newest_created_at_epoch": 1785591407,
+  "created_at_or_after_window_start_minus_5_seconds_count": 0,
+  "automation_id_matching_thread_count": 0,
+  "unavailable_hosts_count": 0,
+  "unavailable_sources_count": 0,
+  "conclusion": "no_task_or_run_in_initial_active_window",
+  "provider_activation_history_verified": false,
+  "provider_activation_history_status": "unavailable",
+  "root_cause": "unknown",
+  "runtime_verified": false,
+  "scheduler_execution_verified": false,
+  "protected_content_accessed": false,
+  "contains_thread_preview_or_prompt": false,
+  "risk_access": false,
+  "broker_access": false,
+  "live_effect": "none"
+}
