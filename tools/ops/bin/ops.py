@@ -26,6 +26,27 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.evidence import (
+    ArtifactError as CommonArtifactError,
+    digest_bytes as common_digest_bytes,
+    digest_path as common_digest_path,
+    publish_immutable_bytes as common_publish_immutable_bytes,
+    read_snapshot as common_read_snapshot,
+)
+from tools.common.document import (
+    DocumentError as CommonDocumentError,
+    parse_document_bytes,
+)
+from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.provenance import (
+    ReferenceError as CommonReferenceError,
+    TOOL_BINDING_PATHS,
+    digest_matches as common_digest_matches,
+    parse_artifact_reference,
+)
+
 DEFAULT_DB = ROOT / "workspace" / "runtime" / "ai-quant-lab.sqlite3"
 MIGRATIONS_ROOT = ROOT / "tools" / "ops" / "migrations"
 DEFAULT_EVIDENCE_ROOT = ROOT / "workspace" / "runtime" / "evidence"
@@ -43,15 +64,8 @@ RUNTIME_RECEIPT_MAX_SOURCE_AGE_SECONDS = 900
 FORMAL_RUNTIME_SCENARIO_ID = "formal-control-plane-same-identity-runtime-smoke"
 FORMAL_RUNTIME_SOURCE_PREFIX = "formal-runtime-source-"
 FORMAL_RUNTIME_RECEIPT_PREFIX = "formal-runtime-identity-"
-REPORT_RUNTIME_INSPECTOR_PATH = "tools/report/bin/report.py"
-RUNTIME_TOOL_BINDING_PATHS = {
-    "tool.ops": "tools/ops/bin/ops.py",
-    "tool.ops_cli_contract": "tools/ops/CLI.md",
-    "tool.ops_tests": "tools/ops/tests/test_ops_cli.py",
-    "tool.report": REPORT_RUNTIME_INSPECTOR_PATH,
-    "tool.report_cli_contract": "tools/report/CLI.md",
-    "tool.report_tests": "tools/report/tests/test_report_cli.py",
-}
+RUNTIME_TOOL_BINDING_PATHS = dict(TOOL_BINDING_PATHS)
+REPORT_RUNTIME_INSPECTOR_PATH = RUNTIME_TOOL_BINDING_PATHS["tool.report"]
 ZERO_TRANSACTION_AUTHORITY_FIELDS = (
     "investment_decision",
     "market_investment_analysis",
@@ -124,11 +138,11 @@ def canonical(value: Any) -> str:
 
 
 def digest_bytes(value: bytes) -> str:
-    return hashlib.sha256(value).hexdigest()
+    return common_digest_bytes(value)
 
 
 def digest(path: Path) -> str:
-    return digest_bytes(path.read_bytes())
+    return common_digest_path(path)
 
 
 def normalized_automation_definition_hash(automation: dict[str, Any]) -> str:
@@ -164,27 +178,33 @@ def repository_path(value: str, label: str, *, must_exist: bool = True) -> Path:
 
 def load_document(path: Path, label: str) -> Any:
     try:
-        text = path.read_text(encoding="utf-8-sig")
-        if path.suffix.lower() == ".json":
-            return json.loads(text)
-        return yaml.safe_load(text)
-    except (OSError, json.JSONDecodeError, yaml.YAMLError) as exc:
+        snapshot = common_read_snapshot(path)
+        format_hint = "json" if path.suffix.lower() == ".json" else "yaml"
+        return parse_document_bytes(
+            path,
+            snapshot.content,
+            format_hint=format_hint,
+            strict_utf8=False,
+        )
+    except (CommonArtifactError, CommonDocumentError) as exc:
         raise CliError(4, "document_invalid", f"{label}無法解析") from exc
 
 
 def load_document_snapshot(path: Path, label: str) -> tuple[Any, bytes, str]:
     """Parse and hash one immutable byte snapshot instead of reading a path twice."""
     try:
-        encoded = path.read_bytes()
-        text = encoded.decode("utf-8-sig")
-        document = (
-            json.loads(text)
-            if path.suffix.lower() == ".json"
-            else yaml.safe_load(text)
+        snapshot = common_read_snapshot(path)
+        encoded = snapshot.content
+        document = parse_document_bytes(
+            path,
+            encoded,
+            strict_utf8=False,
         )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, yaml.YAMLError) as exc:
+    except CommonArtifactError as exc:
         raise CliError(4, "document_invalid", f"{label}無法解析") from exc
-    return document, encoded, digest_bytes(encoded)
+    except CommonDocumentError as exc:
+        raise CliError(4, "document_invalid", f"{label}無法解析") from exc
+    return document, encoded, snapshot.sha256
 
 
 def require_strict_utf8_snapshot(
@@ -204,56 +224,22 @@ def require_strict_utf8_snapshot(
 
 def publish_immutable_bytes(path: Path, encoded: bytes) -> tuple[Path, str, bool]:
     """Publish complete bytes without ever replacing an existing artifact."""
-    checksum = digest_bytes(encoded)
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        if hasattr(os, "O_BINARY"):
-            flags |= os.O_BINARY
-        descriptor = os.open(temp, flags, 0o600)
-        try:
-            with os.fdopen(descriptor, "wb") as handle:
-                descriptor = -1
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
-        finally:
-            if descriptor >= 0:
-                os.close(descriptor)
-        try:
-            os.link(temp, path)
-            replayed = False
-        except FileExistsError:
-            try:
-                existing = path.read_bytes()
-            except OSError as exc:
-                raise CliError(
-                    4,
-                    "immutable_artifact_publish_failed",
-                    f"既有不可變Artifact無法驗證：{path}",
-                ) from exc
-            if existing != encoded:
-                raise CliError(
-                    4,
-                    "immutable_artifact_conflict",
-                    f"不可變Artifact衝突：{path}",
-                )
-            replayed = True
-        return path, checksum, replayed
-    except CliError:
-        raise
+        result = common_publish_immutable_bytes(path, encoded)
+    except CommonArtifactError as exc:
+        error_code = (
+            "immutable_artifact_conflict"
+            if exc.kind == "conflict"
+            else "immutable_artifact_publish_failed"
+        )
+        raise CliError(4, error_code, exc.message) from exc
     except OSError as exc:
         raise CliError(
             4,
             "immutable_artifact_publish_failed",
             f"不可變Artifact原子發布失敗：{path}",
         ) from exc
-    finally:
-        try:
-            temp.unlink(missing_ok=True)
-        except OSError:
-            pass
+    return result.path, result.sha256, result.replayed
 
 
 def write_json_immutable(path: Path, payload: dict[str, Any]) -> tuple[Path, str, bool]:
@@ -1111,16 +1097,11 @@ def qa_reference(
 ) -> tuple[Path, dict[str, Any], str]:
     if not isinstance(reference, dict):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
-    path_value = reference.get("path")
-    expected_hash = reference.get("sha256")
-    if (
-        not isinstance(path_value, str)
-        or not path_value.strip()
-        or not isinstance(expected_hash, str)
-        or not SHA256_RE.fullmatch(expected_hash)
-    ):
-        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
-    path = repository_path(path_value, label)
+    try:
+        parsed_reference = parse_artifact_reference(reference)
+    except CommonReferenceError as exc:
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效") from exc
+    path = repository_path(parsed_reference.path, label)
     document, encoded, actual_hash = load_document_snapshot(path, label)
     if strict_native_utf8:
         require_strict_utf8_snapshot(
@@ -1128,7 +1109,7 @@ def qa_reference(
             label,
             error_code="operational_qa_evidence_encoding_invalid",
         )
-    if actual_hash != expected_hash:
+    if not common_digest_matches(parsed_reference, actual_hash):
         raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
     if not isinstance(document, dict):
         raise CliError(4, "operational_qa_reference_invalid", f"{label}必須是物件")
@@ -7272,10 +7253,9 @@ def build_parser() -> Parser:
 
 
 def emit(args: argparse.Namespace, *, status: str, data: Any, error: Any, code: int) -> int:
-    payload = {
-        "schema_version": "1",
-        "tool": "ops",
-        "command": " ".join(
+    payload = common_make_envelope(
+        tool="ops",
+        command=" ".join(
             str(value)
             for value in [
                 getattr(args, "command", None),
@@ -7283,14 +7263,14 @@ def emit(args: argparse.Namespace, *, status: str, data: Any, error: Any, code: 
             ]
             if value
         ),
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now(),
-        "status": status,
-        "data": data,
-        "evidence": [],
-        "warnings": [],
-        "error": error,
-    }
+        run_id=uuid.uuid4().hex,
+        timestamp=now(),
+        status=status,
+        data=data,
+        evidence=[],
+        warnings=[],
+        error=error,
+    )
     if getattr(args, "format", "json") == "text":
         if status == "ok":
             print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))

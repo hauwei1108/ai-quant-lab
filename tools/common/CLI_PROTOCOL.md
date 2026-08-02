@@ -23,6 +23,9 @@ Agent 呼叫時預設使用 `--format json`。文字格式只供人類閱讀。
 
 ## JSON 外殼
 
+所有 Tool 的 top-level JSON 外殼由 `tools/common/cli_contract.py` 建立；各 Tool
+只提供自己的 command、資料、Evidence、warnings 與錯誤轉譯，不再各自複製外殼欄位。
+
 ```json
 {
   "schema_version": "1",
@@ -37,6 +40,9 @@ Agent 呼叫時預設使用 `--format json`。文字格式只供人類閱讀。
   "error": null
 }
 ```
+
+Tool 呼叫另一個 CLI 時，使用 `tools/common/cli_execution.py` 的固定 UTF-8、無 shell
+JSON execution seam；下游 exit code 與 envelope 仍由上層依自身 domain policy 判定。
 
 ## Exit Code
 

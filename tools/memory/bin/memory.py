@@ -24,6 +24,10 @@ TOOL_NAME = "memory"
 TOOL_VERSION = "1.0.0"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+
 MEMORY_ROOT = ROOT / "workspace" / "memory"
 INDEX_ROOT = MEMORY_ROOT / "indexes"
 RECALL_ROOT = MEMORY_ROOT / "recalls"
@@ -116,19 +120,18 @@ def output(
     warnings: list[str] | None = None,
     error: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "schema_version": "1",
-        "tool": TOOL_NAME,
-        "tool_version": TOOL_VERSION,
-        "command": command,
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now_iso(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        tool_version=TOOL_VERSION,
+        command=command,
+        run_id=uuid.uuid4().hex,
+        timestamp=now_iso(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def parse_datetime(value: Any, label: str) -> datetime:

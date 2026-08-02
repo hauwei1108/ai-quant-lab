@@ -29,6 +29,12 @@ except ImportError:
 TOOL_NAME = "broker"
 SCHEMA_VERSION = "1"
 TAIPEI = ZoneInfo("Asia/Taipei")
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.broker.lib import session as broker_session_adapter
+
 READ_ONLY_COMMANDS = (
     "health",
     "capabilities",
@@ -98,10 +104,10 @@ ACTIVE_ORDER_STATUSES = {
     "submitted",
     "partfilled",
 }
-PAPER_POLICY_PATH = Path(__file__).resolve().parents[3] / "rules" / "paper-broker-policy.yaml"
+PAPER_POLICY_PATH = REPOSITORY_ROOT / "rules" / "paper-broker-policy.yaml"
 PAPER_POLICY_PATHS = {
     "TX": PAPER_POLICY_PATH,
-    "TMF": Path(__file__).resolve().parents[3]
+    "TMF": REPOSITORY_ROOT
     / "rules"
     / "paper-broker-policy-tmf-1.1.0.yaml",
 }
@@ -147,18 +153,17 @@ def make_envelope(
     error: dict[str, Any] | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": run_id or uuid.uuid4().hex,
-        "timestamp": now_iso(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=run_id or uuid.uuid4().hex,
+        timestamp=now_iso(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def emit(envelope: dict[str, Any], output_format: str) -> None:
@@ -305,18 +310,9 @@ def require_secrets() -> tuple[str, str]:
 
 
 def quiet_import_shioaji() -> Any:
-    output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            import shioaji as sj
-            try:
-                from loguru import logger
-
-                logger.remove()
-            except (ImportError, ValueError):
-                pass
-        return sj
-    except ImportError as exc:
+        return broker_session_adapter.import_shioaji()
+    except broker_session_adapter.BrokerSessionError as exc:
         raise CliError(3, "sdk_unavailable", "Shioaji SDK 不可用") from exc
 
 
@@ -380,34 +376,17 @@ def classify_broker_exception(exc: Exception) -> tuple[str, str]:
 def broker_session() -> Iterator[tuple[Any, list[Any], str]]:
     api_key, secret_key = require_secrets()
     sj = quiet_import_shioaji()
-    api = None
-    output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            api = sj.Shioaji(simulation=False)
-            accounts = api.login(
-                api_key=api_key,
-                secret_key=secret_key,
-                fetch_contract=False,
-                subscribe_trade=False,
-                receive_window=30000,
-            )
-        yield api, list(accounts or []), str(getattr(sj, "__version__", "unknown"))
-    except CliError:
-        raise
-    except Exception as exc:
-        error_code, safe_message = classify_broker_exception(exc)
+        with broker_session_adapter.production_session(sj, api_key, secret_key) as session:
+            yield session
+    except broker_session_adapter.BrokerSessionError as exc:
+        error_code, safe_message = classify_broker_exception(exc.cause)
         raise CliError(
             6,
             error_code,
             safe_message,
-            {"exception_type": type(exc).__name__},
+            {"exception_type": type(exc.cause).__name__},
         ) from exc
-    finally:
-        if api is not None:
-            with contextlib.suppress(Exception):
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                    api.logout()
 
 
 @contextmanager
@@ -423,38 +402,26 @@ def simulation_session(*, fetch_contract: bool) -> Iterator[tuple[Any, Any, list
             "Shioaji SDK 版本不符合永豐模擬測試要求",
             {"minimum_version": "1.2", "installed_version": version},
         )
-    api = None
-    output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            api = sj.Shioaji(simulation=True)
-            accounts = api.login(
-                api_key=api_key,
-                secret_key=secret_key,
-                fetch_contract=fetch_contract,
-                subscribe_trade=False,
-                receive_window=30000,
-            )
-        yield api, sj, list(accounts or []), version
-    except CliError:
-        raise
-    except Exception as exc:
-        error_code, safe_message = classify_broker_exception(exc)
+        with broker_session_adapter.simulation_session(
+            sj,
+            api_key,
+            secret_key,
+            fetch_contract=fetch_contract,
+        ) as session:
+            yield session
+    except broker_session_adapter.BrokerSessionError as exc:
+        error_code, safe_message = classify_broker_exception(exc.cause)
         raise CliError(
             6,
             error_code,
             safe_message,
             {
-                "exception_type": type(exc).__name__,
+                "exception_type": type(exc.cause).__name__,
                 "simulation": True,
                 "production_accessed": False,
             },
         ) from exc
-    finally:
-        if api is not None:
-            with contextlib.suppress(Exception):
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                    api.logout()
 
 
 def plain_value(value: Any) -> Any:

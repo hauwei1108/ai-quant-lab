@@ -23,6 +23,10 @@ except ImportError:
 TOOL_NAME = "portfolio"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+
 DECISION_ROOT = ROOT / "workspace" / "portfolio" / "decisions"
 ALIGNMENT_ROOT = ROOT / "workspace" / "portfolio" / "alignments"
 RISK_PROPOSAL_ROOT = ROOT / "workspace" / "risk" / "proposals"
@@ -58,18 +62,17 @@ def envelope(
     warnings: list[str] | None = None,
     error: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "schema_version": "1",
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now_iso(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=uuid.uuid4().hex,
+        timestamp=now_iso(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def load_object(path_value: str | Path, label: str) -> tuple[dict[str, Any], Path, str]:

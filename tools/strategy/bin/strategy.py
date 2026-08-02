@@ -24,6 +24,14 @@ except ImportError:
 TOOL_NAME = "strategy"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.cli_execution import (
+    CliExecutionError,
+    run_json_cli,
+)
+
 LIBRARY = ROOT / "strategies" / "library"
 STATE_ROOT = ROOT / "strategies" / "state"
 BACKTEST_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -284,18 +292,17 @@ def wrap(
     warnings=None,
     error=None,
 ):
-    return {
-        "schema_version": "1",
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=uuid.uuid4().hex,
+        timestamp=now(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def load_yaml(path_value: str) -> tuple[dict[str, Any], Path, str]:
@@ -656,17 +663,10 @@ def command_evaluate(args: argparse.Namespace):
         command.append("--allow-prospective-as-of")
     if session_evidence:
         command.extend(["--session-evidence", session_evidence])
-    completed = subprocess.run(
-        command,
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
     try:
-        raw_payload = json.loads(completed.stdout)
-    except Exception as exc:
+        completed = run_json_cli(command, cwd=ROOT, runner=subprocess.run)
+        raw_payload = completed.payload
+    except CliExecutionError as exc:
         raise CliError(6, "signal_engine_invalid_output", "Backtest Signal Runtime 輸出無效") from exc
     if completed.returncode != 0 or raw_payload.get("status") != "ok":
         error = raw_payload.get("error") or {}

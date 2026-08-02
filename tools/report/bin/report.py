@@ -43,6 +43,25 @@ AI_COST_MUTABLE_FIX_EVIDENCE_TYPES = {
 ALERT_SOURCE_ARCHIVE_ENFORCED_AT = "2026-07-29T20:35:00+08:00"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.evidence import (
+    ArtifactError as CommonArtifactError,
+    digest_bytes as common_digest_bytes,
+    digest_path as common_digest_path,
+    publish_immutable_bytes as common_publish_immutable_bytes,
+    read_snapshot as common_read_snapshot,
+)
+from tools.common.document import (
+    DocumentError as CommonDocumentError,
+    parse_document_bytes,
+)
+from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.provenance import (
+    ReferenceError as CommonReferenceError,
+    parse_artifact_reference,
+)
+
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
 READINESS_ROOT = ROOT / "workspace" / "validation" / "readiness"
 STRESS_ROOT = ROOT / "workspace" / "risk" / "stress"
@@ -177,11 +196,11 @@ def now() -> str:
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return common_digest_path(path)
 
 
 def digest_bytes(value: bytes) -> str:
-    return hashlib.sha256(value).hexdigest()
+    return common_digest_bytes(value)
 
 
 def canonical_json_sha256(value: Any) -> str:
@@ -202,19 +221,20 @@ def load_document_snapshot(
     format_hint: str | None = None,
 ) -> tuple[dict[str, Any], bytes, str]:
     """Read, hash and parse one immutable in-memory snapshot."""
-    if not path.is_file():
-        raise CliError(2, "artifact_not_found", f"{label}不存在")
     try:
-        encoded = path.read_bytes()
-    except OSError as exc:
+        snapshot = common_read_snapshot(path)
+    except CommonArtifactError as exc:
+        if exc.kind == "not_found":
+            raise CliError(2, "artifact_not_found", f"{label}不存在") from exc
         raise CliError(4, "artifact_invalid", f"{label}無法讀取") from exc
+    encoded = snapshot.content
     value = parse_document_snapshot(
         path,
         label,
         encoded,
         format_hint=format_hint,
     )
-    return value, encoded, digest_bytes(encoded)
+    return value, encoded, snapshot.sha256
 
 
 def parse_document_snapshot(
@@ -225,26 +245,16 @@ def parse_document_snapshot(
     format_hint: str | None = None,
 ) -> dict[str, Any]:
     """Parse exactly the supplied bytes without reopening the source path."""
-    if encoded.startswith(b"\xef\xbb\xbf") or b"\x00" in encoded:
-        raise CliError(4, "artifact_invalid", f"{label}含BOM或NUL")
     try:
-        text = encoded.decode("utf-8")
-        document_format = format_hint or (
-            "json" if path.suffix.lower() == ".json" else "yaml"
+        value = parse_document_bytes(
+            path,
+            encoded,
+            format_hint=format_hint,
+            strict_utf8=True,
         )
-        if document_format == "json":
-            value = json.loads(text)
-        elif document_format == "yaml":
-            if yaml is None:
-                raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
-            value = yaml.safe_load(text)
-        elif document_format == "toml":
-            value = tomllib.loads(text)
-        else:
-            raise ValueError("unsupported document format")
-    except CliError:
-        raise
-    except Exception as exc:
+    except CommonDocumentError as exc:
+        if "YAML capability unavailable" in str(exc):
+            raise CliError(3, "yaml_unavailable", "YAML 能力不可用") from exc
         raise CliError(4, "artifact_invalid", f"{label}格式無效") from exc
     if not isinstance(value, dict):
         raise CliError(4, "artifact_invalid", f"{label}必須是物件")
@@ -260,18 +270,17 @@ def output(
     error=None,
     run_id=None,
 ):
-    return {
-        "schema_version": "1",
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": run_id or uuid.uuid4().hex,
-        "timestamp": now(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=run_id or uuid.uuid4().hex,
+        timestamp=now(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=[],
+        error=error,
+    )
 
 
 def parse_cycle(value: str) -> str:
@@ -5101,35 +5110,46 @@ def command_automation_canary(args: argparse.Namespace) -> tuple[dict, int]:
 
 
 def load_json(path: Path, label: str) -> dict:
-    if not path.is_file():
-        raise CliError(2, "artifact_not_found", f"{label}不存在")
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise CliError(4, "artifact_invalid", f"{label}不是有效 JSON") from exc
-    if not isinstance(value, dict):
-        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
-    return value
+    return load_document_value(path, label, format_hint="json")
 
 
 def load_yaml(path: Path, label: str) -> dict:
-    if yaml is None:
-        raise CliError(3, "yaml_unavailable", "YAML 能力不可用")
-    if not path.is_file():
-        raise CliError(2, "artifact_not_found", f"{label}不存在")
-    try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise CliError(4, "artifact_invalid", f"{label}不是有效 YAML") from exc
-    if not isinstance(value, dict):
-        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
-    return value
+    return load_document_value(path, label, format_hint="yaml")
 
 
 def load_document(path: Path, label: str) -> dict:
-    if path.suffix.lower() == ".json":
-        return load_json(path, label)
-    return load_yaml(path, label)
+    format_hint = "json" if path.suffix.lower() == ".json" else "yaml"
+    return load_document_value(path, label, format_hint=format_hint)
+
+
+def load_document_value(
+    path: Path,
+    label: str,
+    *,
+    format_hint: str,
+) -> dict:
+    """以共用 snapshot parser 讀取非 command-specific 的物件 Artifact。"""
+
+    try:
+        snapshot = common_read_snapshot(path)
+    except CommonArtifactError as exc:
+        if exc.kind == "not_found":
+            raise CliError(2, "artifact_not_found", f"{label}不存在") from exc
+        raise CliError(4, "artifact_invalid", f"{label}無法讀取") from exc
+    try:
+        value = parse_document_bytes(
+            path,
+            snapshot.content,
+            format_hint=format_hint,
+            strict_utf8=True,
+        )
+    except CommonDocumentError as exc:
+        if "YAML capability unavailable" in str(exc):
+            raise CliError(3, "yaml_unavailable", "YAML 能力不可用") from exc
+        raise CliError(4, "artifact_invalid", f"{label}格式無效") from exc
+    if not isinstance(value, dict):
+        raise CliError(4, "artifact_invalid", f"{label}必須是物件")
+    return value
 
 
 def operational_qa_reference(
@@ -6297,46 +6317,10 @@ def ensure_inside_root(path: Path) -> Path:
 
 
 def immutable_write_bytes(path: Path, encoded: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if hasattr(os, "O_BINARY"):
-        flags |= os.O_BINARY
-    descriptor: int | None = None
     try:
-        descriptor = os.open(temporary, flags, 0o600)
-        with os.fdopen(descriptor, "wb") as stream:
-            descriptor = None
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-
-        for _ in range(3):
-            try:
-                os.link(temporary, path)
-                return
-            except FileExistsError:
-                try:
-                    existing = path.read_bytes()
-                except FileNotFoundError:
-                    continue
-                except OSError as exc:
-                    raise CliError(
-                        7,
-                        "report_conflict",
-                        "既有報告不可驗證為相同內容",
-                    ) from exc
-                if existing == encoded:
-                    return
-                raise CliError(7, "report_conflict", "既有報告不可覆寫")
-        raise CliError(7, "report_conflict", "既有報告建立狀態不穩定")
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+        common_publish_immutable_bytes(path, encoded)
+    except CommonArtifactError as exc:
+        raise CliError(7, "report_conflict", exc.message) from exc
 
 
 def immutable_write(path: Path, content: str) -> None:
@@ -8899,22 +8883,17 @@ def release_scoped_audit_reference(
 ) -> tuple[Path, str]:
     if not isinstance(value, dict):
         raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 格式無效")
-    path_value = value.get("path")
-    expected_hash = value.get("sha256")
-    if (
-        not isinstance(path_value, str)
-        or not path_value.strip()
-        or not isinstance(expected_hash, str)
-        or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
-    ):
-        raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 欄位無效")
+    try:
+        reference = parse_artifact_reference(value)
+    except CommonReferenceError as exc:
+        raise CliError(4, "release_scoped_audit_reference_invalid", f"{label} 欄位無效") from exc
     path = release_scoped_audit_path(
-        path_value,
+        reference.path,
         label,
         safe_index=safe_index,
         qualified_native_trace=qualified_native_trace,
     )
-    return path, expected_hash
+    return path, reference.sha256
 
 
 def release_scoped_audit_native_trace_boundary(

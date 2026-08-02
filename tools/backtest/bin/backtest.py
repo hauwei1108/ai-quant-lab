@@ -41,6 +41,10 @@ SUPPORTED_STRATEGIES = [
 ]
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
@@ -285,18 +289,17 @@ def now() -> str:
 
 
 def output(command: str, *, status="ok", data=None, evidence=None, warnings=None, error=None):
-    return {
-        "schema_version": "1",
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=uuid.uuid4().hex,
+        timestamp=now(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def file_hash(path: Path) -> str:

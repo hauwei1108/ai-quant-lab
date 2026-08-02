@@ -25,6 +25,10 @@ TOOL_NAME = "risk"
 SCHEMA_VERSION = "1"
 TAIPEI = ZoneInfo("Asia/Taipei")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+
 POLICY_PATH = REPOSITORY_ROOT / "rules" / "risk-policy.yaml"
 DECISION_ROOT = REPOSITORY_ROOT / "workspace" / "risk" / "decisions"
 AUTHORIZATION_ROOT = REPOSITORY_ROOT / "workspace" / "execution" / "authorizations"
@@ -69,18 +73,17 @@ def envelope(
     warnings: list[str] | None = None,
     error: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": uuid.uuid4().hex,
-        "timestamp": now_iso(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=uuid.uuid4().hex,
+        timestamp=now_iso(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def emit(payload: dict[str, Any], output_format: str) -> None:

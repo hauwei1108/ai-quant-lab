@@ -14,9 +14,6 @@ import re
 import statistics
 import sys
 import time as time_module
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 from collections import defaultdict
 from contextlib import contextmanager
@@ -39,6 +36,11 @@ UTC = timezone.utc
 SHIOAJI_TAIPEI_WALL_CLOCK_OFFSET_SECONDS = 8 * 60 * 60
 TIMESTAMP_REPAIR_TOLERANCE_SECONDS = 5
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.market.lib import sources as market_sources
+
 DATA_ROOT = REPOSITORY_ROOT / "workspace" / "data" / "market"
 REALTIME_ROOT = DATA_ROOT / "realtime"
 TAIFEX_MARGIN_ROOT = DATA_ROOT / "taifex" / "margins"
@@ -46,8 +48,8 @@ PRODUCT_SPEC_PATHS = {
     "TX": REPOSITORY_ROOT / "rules" / "product-specs" / "tx-1.0.0.json",
     "TMF": REPOSITORY_ROOT / "rules" / "product-specs" / "tmf-1.0.0.json",
 }
-FINMIND_API = "https://api.finmindtrade.com/api/v4/data"
-TAIFEX_INDEX_MARGIN_URL = "https://www.taifex.com.tw/cht/5/indexMargingDetail"
+FINMIND_API = market_sources.FINMIND_API
+TAIFEX_INDEX_MARGIN_URL = market_sources.TAIFEX_INDEX_MARGIN_URL
 EXPECTED_FIELDS = {
     "date",
     "futures_id",
@@ -168,18 +170,17 @@ def make_envelope(
     error: dict[str, Any] | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "tool": TOOL_NAME,
-        "command": command,
-        "run_id": run_id or uuid.uuid4().hex,
-        "timestamp": now_iso(),
-        "status": status,
-        "data": data or {},
-        "evidence": evidence or [],
-        "warnings": warnings or [],
-        "error": error,
-    }
+    return common_make_envelope(
+        tool=TOOL_NAME,
+        command=command,
+        run_id=run_id or uuid.uuid4().hex,
+        timestamp=now_iso(),
+        status=status,
+        data=data or {},
+        evidence=evidence or [],
+        warnings=warnings or [],
+        error=error,
+    )
 
 
 def emit(envelope: dict[str, Any], output_format: str, output: str | None) -> None:
@@ -232,54 +233,28 @@ def load_context(context: str) -> tuple[dict[str, Any], Path, str]:
 
 
 def require_shioaji_secrets() -> tuple[str, str]:
-    api_key = os.environ.get("SHIOAJI_API_KEY")
-    secret_key = os.environ.get("SHIOAJI_SECRET_KEY")
-    if not api_key or not secret_key:
-        raise CliError(3, "secret_unavailable", "Shioaji即時行情必要秘密不可用")
-    return api_key, secret_key
+    try:
+        return market_sources.read_shioaji_secrets()
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
 def quiet_import_shioaji():
-    output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            import shioaji as sj
-    except Exception as exc:
-        raise CliError(3, "sdk_unavailable", "Shioaji SDK不可用") from exc
-    return sj
+        return market_sources.import_shioaji()
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
 @contextmanager
 def realtime_market_session():
     api_key, secret_key = require_shioaji_secrets()
     sj = quiet_import_shioaji()
-    api = None
-    output = io.StringIO()
     try:
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            api = sj.Shioaji(simulation=False)
-            api.login(
-                api_key=api_key,
-                secret_key=secret_key,
-                fetch_contract=True,
-                subscribe_trade=False,
-                receive_window=30000,
-            )
-        yield api, str(getattr(sj, "__version__", "unknown"))
-    except CliError:
-        raise
-    except Exception as exc:
-        raise CliError(
-            6,
-            "market_data_service_error",
-            "永豐即時行情服務呼叫失敗",
-            {"exception_type": type(exc).__name__},
-        ) from exc
-    finally:
-        if api is not None:
-            with contextlib.suppress(Exception):
-                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                    api.logout()
+        with market_sources.realtime_session(sj, api_key, secret_key) as session:
+            yield session
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
 def object_value(value: Any, field: str) -> Any:
@@ -515,71 +490,23 @@ def request_finmind_futures_daily(
     start_date: date,
     end_date: date,
 ) -> list[dict[str, Any]]:
-    query = urllib.parse.urlencode(
-        {
-            "dataset": "TaiwanFuturesDaily",
-            "data_id": product,
-            "start_date": start_date.isoformat(),
-            "end_date": end_date.isoformat(),
-        }
-    )
-    request = urllib.request.Request(
-        f"{FINMIND_API}?{query}",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
-        },
-    )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise CliError(
-            6,
-            "finmind_http_error",
-            "FinMind 服務拒絕請求",
-            {"http_status": exc.code},
-        ) from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise CliError(6, "finmind_unavailable", "無法連線 FinMind 服務") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise CliError(6, "finmind_invalid_response", "FinMind 回應不是有效 JSON") from exc
-
-    rows = payload.get("data")
-    if not isinstance(rows, list):
-        raise CliError(6, "finmind_invalid_response", "FinMind 未回傳 data 陣列")
-    if not rows:
-        raise CliError(4, "empty_dataset", "FinMind 查詢結果沒有資料")
-    if not all(isinstance(row, dict) for row in rows):
-        raise CliError(4, "invalid_dataset", "FinMind 資料列格式錯誤")
-
-    missing = EXPECTED_FIELDS - set(rows[0])
-    if missing:
-        raise CliError(
-            4,
-            "schema_mismatch",
-            "FinMind 資料欄位與契約不符",
-            {"missing_fields": sorted(missing)},
+        return market_sources.fetch_finmind_futures_daily(
+            token,
+            product,
+            start_date,
+            end_date,
+            expected_fields=EXPECTED_FIELDS,
         )
-    return rows
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
 def request_taifex_index_margin() -> str:
-    request = urllib.request.Request(
-        TAIFEX_INDEX_MARGIN_URL,
-        headers={"User-Agent": "AI-Quant-Lab-Market-Tool/1.0"},
-        method="GET",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.read().decode("utf-8")
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
-        raise CliError(
-            6,
-            "taifex_margin_unavailable",
-            "臺灣期貨交易所保證金資料暫時不可用",
-        ) from exc
+        return market_sources.fetch_taifex_index_margin()
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
 def parse_taifex_tmf_margin(document: str) -> dict[str, Any]:

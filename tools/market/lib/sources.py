@@ -1,0 +1,194 @@
+"""Market Tool 的外部資料來源與 SDK 生命週期適配器。
+
+這個模組只處理外部邊界：HTTP 傳輸、來源回應的最低限度契約，以及
+Shioaji SDK 的唯讀登入／登出生命週期。市場日期、Session、商品與證據
+語意仍由 CLI 的 domain layer 負責；來源錯誤以可轉譯的結構離開本模組。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import contextmanager
+from datetime import date
+from typing import Any, Iterable
+
+
+FINMIND_API = "https://api.finmindtrade.com/api/v4/data"
+TAIFEX_INDEX_MARGIN_URL = "https://www.taifex.com.tw/cht/5/indexMargingDetail"
+
+
+class MarketSourceError(Exception):
+    """可由 CLI 邊界轉成既有錯誤 envelope 的來源錯誤。"""
+
+    def __init__(
+        self,
+        exit_code: int,
+        error_code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.error_code = error_code
+        self.message = message
+        self.details = details or {}
+
+
+def fetch_finmind_futures_daily(
+    token: str,
+    product: str,
+    start_date: date,
+    end_date: date,
+    *,
+    expected_fields: Iterable[str],
+) -> list[dict[str, Any]]:
+    """取得並驗證 FinMind futures daily 的來源回應。"""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanFuturesDaily",
+            "data_id": product,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind 服務拒絕請求",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(6, "finmind_unavailable", "無法連線 FinMind 服務") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind 回應不是有效 JSON",
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise MarketSourceError(6, "finmind_invalid_response", "FinMind 回應格式不是物件")
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind 未回傳 data 陣列",
+        )
+    if not rows:
+        raise MarketSourceError(4, "empty_dataset", "FinMind 查詢結果沒有資料")
+    if not all(isinstance(row, dict) for row in rows):
+        raise MarketSourceError(4, "invalid_dataset", "FinMind 資料列格式錯誤")
+
+    missing = set(expected_fields) - set(rows[0])
+    if missing:
+        raise MarketSourceError(
+            4,
+            "schema_mismatch",
+            "FinMind 資料欄位與契約不符",
+            {"missing_fields": sorted(missing)},
+        )
+    return rows
+
+
+def fetch_taifex_index_margin() -> str:
+    """取得 TAIFEX 保證金頁面的原始 HTML。"""
+
+    request = urllib.request.Request(
+        TAIFEX_INDEX_MARGIN_URL,
+        headers={"User-Agent": "AI-Quant-Lab-Market-Tool/1.0"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read().decode("utf-8")
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_margin_unavailable",
+            "臺灣期貨交易所保證金資料暫時不可用",
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_margin_unavailable",
+            "臺灣期貨交易所保證金資料編碼無法解析",
+        ) from exc
+
+
+def read_shioaji_secrets() -> tuple[str, str]:
+    """只讀取允許注入的 Shioaji secrets，不輸出其內容。"""
+
+    api_key = os.environ.get("SHIOAJI_API_KEY")
+    secret_key = os.environ.get("SHIOAJI_SECRET_KEY")
+    if not api_key or not secret_key:
+        raise MarketSourceError(3, "secret_unavailable", "Shioaji 即時行情必要秘密不可用")
+    return api_key, secret_key
+
+
+def import_shioaji() -> Any:
+    """靜默載入 SDK，避免第三方套件污染 CLI 輸出。"""
+
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            import shioaji as sj
+    except Exception as exc:
+        raise MarketSourceError(3, "sdk_unavailable", "Shioaji SDK 不可用") from exc
+    return sj
+
+
+@contextmanager
+def realtime_session(
+    sdk: Any,
+    api_key: str,
+    secret_key: str,
+):
+    """建立嚴格唯讀的 Shioaji session，並保證離開時登出。"""
+
+    api = None
+    output = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            api = sdk.Shioaji(simulation=False)
+            api.login(
+                api_key=api_key,
+                secret_key=secret_key,
+                fetch_contract=True,
+                subscribe_trade=False,
+                receive_window=30000,
+            )
+        yield api, str(getattr(sdk, "__version__", "unknown"))
+    except MarketSourceError:
+        raise
+    except Exception as exc:
+        raise MarketSourceError(
+            6,
+            "market_data_service_error",
+            "永豐即時行情服務呼叫失敗",
+            {"exception_type": type(exc).__name__},
+        ) from exc
+    finally:
+        if api is not None:
+            with contextlib.suppress(Exception):
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    api.logout()
