@@ -1,0 +1,12 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: automation_dependency_missing
+automation_prompt_bindings:
+  - automation_id: ai-quant-lab-tmf-experimental-paper-5
+    config_sha256: e24e2856ec288e3d6872970ed5a9ca4dd2586000152af70af2b29a72b45d1688
+    required_prompt_fragment: ops schedule claim
+steps:
+  - id: dependency_missing
+    type: unittest
+    args: [tools.report.tests.test_report_cli.AutomationValidationReportTests.test_missing_pre_session_forces_new_risk_gate_to_fail_closed]
+    expected_exit: 0
+    assert: [{path: status, equals: passed}]
