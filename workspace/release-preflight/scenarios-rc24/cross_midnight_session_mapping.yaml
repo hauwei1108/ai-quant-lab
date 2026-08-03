@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: cross_midnight_session_mapping
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-9
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-9
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-24-candidate-definitions-1.0.0.yaml
+    sha256: f6009b28fdd58405403b8f34d04c2c0fef49a0324a99471a4a08cae1fd249efb
+  candidate_definition_sha256: 453eb0973ff2c0bdd8a92e3f93c3e68589bfa640cc4e7b6a3b11c1a7ab46d997
+  candidate_prompt_sha256: 5e012560cbff4bd43c83160acac6149876aca87670eacf5bd329210c6ad923a9
+  required_prompt_fragment: tmf-paper-rc-20260803-24
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: prior_trading_date_mapping
+  type: unittest
+  args:
+  - tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_night_quote_after_midnight_maps_to_prior_trading_date
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc21/cross_midnight_session_mapping.yaml
+  sha256: 96501250eff8df94d010254e664d9ae785f6239b10c12ff2c35f0a97bb17d630
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-readiness_rejects_semantic_failure-18c97df06b88-20260803T110326473900+0800-d7852401",
+  "scenario_id": "readiness_rejects_semantic_failure",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc24/readiness_rejects_semantic_failure.yaml",
+    "sha256": "18c97df06b888211d9ea8a36c5807833d763641ed758a2b3c511e0cfe8cf4c46"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-2",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper-2",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260803-24-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "f6009b28fdd58405403b8f34d04c2c0fef49a0324a99471a4a08cae1fd249efb",
+      "candidate_definition_sha256": "73d5c64cfb5d597939aad7a30ad50c959549eab94846046bc4a5f4724d560c38",
+      "candidate_prompt_sha256": "039e71f38f75d73b27ff048eb75f492171d02aa732f8fe54e0daa28e7a6eb168",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "semantic_terminal_rejected",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e.TmfOperationalCycleE2ETests.test_semantic_failure_is_not_counted_even_when_terminal_is_timely",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 1.677s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-03T11:03:26.473900+08:00"
+}

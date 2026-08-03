@@ -1,0 +1,60 @@
+impact_scan_schema_version: 1
+decision_id: tmf-paper-rc24-operational-release-20260803
+scanned_at: '2026-08-03T10:46:30+08:00'
+owner: Governance Release Manager Agent
+trigger: 新決定
+decision_summary: 使用 main 上的控制面 source seam refactor commit 建立新的 RC24 候選；維持 PAUSED、零交易、零新風險，先建立離線 Preflight 與獨立 QA Plan。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: blocked
+    cross_midnight: blocked
+  omission_check: passed
+  evidence:
+  - 32 個 RC21 replay scenario 將重新推導為 RC24 dedicated traces
+  - night 與 cross_midnight 不以 day evidence 代替，須由獨立 QA 規劃並在正式 Runtime gate 驗證
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+- path: workspace/releases/tmf-paper-rc-20260803-24.yaml
+  action: 建立新的 Release Manifest 並以所有 RC24 證據 SHA 綁定
+- path: workspace/qa/test-plans/tmf-paper-rc-20260803-24-operational-qa-plan-1.0.0.yaml
+  action: 由非 Release Builder 的 Independent Operational QA Agent 建立完整三 Session QA Plan
+no_update_rationale: 所有變更均為新版本候選；不得覆寫 RC21、RC22、RC23 的 immutable artifact。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+- workspace/tool-gaps/2026-08-03-control-plane-refactor-old-release-binding.md
+- workspace/tool-gaps/2026-08-03-tmf-paper-rc21-automation-update-handler-unavailable.md
+- workspace/tool-gaps/2026-07-30-tmf-day-intraday-shadow-runtime.md
+- workspace/decision-impact-scans/2026-08-03-control-plane-source-seam-final.yaml
+verification:
+  tests: []
+  audit: not_run_for_rc24_before_artifact_creation
+  hashes_recalculated:
+  - AGENTS.md: 70471884cf333b9cd9ac463eccce97bef041ae5fbaee63a4a4e549217e69f32f
+  - tools/ops/bin/ops.py: a1e099843a507f7f7a0c19eac296a03be582f84b9c9dbc37cde38ed566ef27d2
+  - tools/report/bin/report.py: 9d6e334b100e970fecb99a3754bf052160fcf31a2f11f6058092ed04a531c00b
+rescan:
+  completed_at: '2026-08-03T10:46:30+08:00'
+  newly_discovered_items: []
+  unresolved_items: 4
+impact_scan_status: blocked

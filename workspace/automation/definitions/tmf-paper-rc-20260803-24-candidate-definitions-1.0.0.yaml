@@ -1,0 +1,336 @@
+automation_candidate_definition_bundle_schema_version: 1
+source_release_fragment: tmf-paper-rc-20260731-9
+target_release_fragment: tmf-paper-rc-20260803-24
+contract:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.13.2.yaml
+  sha256: e51fcea05fa6a539f981188edb3ecc4381467ba95cc09ff72a49edecc5e2ab9f
+entries:
+- automation_id: ai-quant-lab
+  binding_aliases:
+  - ai-quant-lab
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab
+  source_config_sha256: 2901429d47129a9fef1f2c3b2f96346ead43ba490ecb49996598913cb243f653
+  source_prompt_sha256: d3cbdb66e164e23c73635c30d258ebb8f8eefa02fd53f999a957827b3a16eea2
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: a8b5607d63019757a94525ca2fa782c410648acd9cf7da3348202b4b39e61173
+  candidate_identity:
+    automation_id: ai-quant-lab
+    name: AI Quant Lab TMF Experimental Paper 盤前團隊
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8;BYMINUTE=15,18
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: a8b5607d63019757a94525ca2fa782c410648acd9cf7da3348202b4b39e61173
+  candidate_definition_sha256: 3a31fcbe564023c185874b64873c53441dd5c991bd2577bb10f9f52794cf9a21
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-5
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-5
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-5
+  source_config_sha256: e24e2856ec288e3d6872970ed5a9ca4dd2586000152af70af2b29a72b45d1688
+  source_prompt_sha256: d27f8669855790484583f4e964a7ccadc3bc3245187972b5b0138bc11664a599
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: d0a5628eec2fe194286064a629a218b2798bb8cdb82d0ab2e6caf0cc5c0a8f4d
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-5
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 進場狀態閘門
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=15;BYMINUTE=0,3
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: d0a5628eec2fe194286064a629a218b2798bb8cdb82d0ab2e6caf0cc5c0a8f4d
+  candidate_definition_sha256: 1f721a9f2b57d7daab28101b58025c1f4693d06b2cb5d908000402a9a85e07af
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-6
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-6
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-6
+  source_config_sha256: 0ca7c82deba16c1491118af3d08dc416154434d36b81b8e0726fcc896b02af7a
+  source_prompt_sha256: a1c8cf6813c13af92087cb2fa6d6ef468580e92d40e88d48175a53a532c85a17
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 924c703afeb11fede842d577f91ea2c0147721fd2450fe331d8675f1dbb4ce1f
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-6
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 分層主要歸零
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA;BYHOUR=4;BYMINUTE=45,50,52
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 924c703afeb11fede842d577f91ea2c0147721fd2450fe331d8675f1dbb4ce1f
+  candidate_definition_sha256: 5ea1046eadf2144b0850f9da2208d483923c63a4f8bc9925ba9f21c5699c0522
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-9
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-9
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-9
+  source_config_sha256: 333f8152df815ccd87848603c33434cf604f8f0ca17bc83060449ccc6e2a0e92
+  source_prompt_sha256: 04c581d788a3c596af71bc4baac84a4c93a6a1bf282cdeb52ab91a602094cdb1
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 5e012560cbff4bd43c83160acac6149876aca87670eacf5bd329210c6ad923a9
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-9
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 絕對零曝險驗證
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA;BYHOUR=5;BYMINUTE=0
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 5e012560cbff4bd43c83160acac6149876aca87670eacf5bd329210c6ad923a9
+  candidate_definition_sha256: 453eb0973ff2c0bdd8a92e3f93c3e68589bfa640cc4e7b6a3b11c1a7ab46d997
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper
+  source_config_sha256: 3172c77ad90a65ce6363883be6dc3ed1751f12e3bcc1d830f22069ea6f5ace65
+  source_prompt_sha256: b31cb5b51bab6e080041dec934d6031bb7aedeeebadc7d7c84b3e52575ffbe57
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 05471f78d18778f474eba212476dc746f5caab063b55f069e69038a7d4f09c4c
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper
+    name: AI Quant Lab TMF Experimental Paper 日盤曝險監控
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,9,10,11,12,13;BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 05471f78d18778f474eba212476dc746f5caab063b55f069e69038a7d4f09c4c
+  candidate_definition_sha256: 2546730aaf71c198595134e1f70b92acfd7cbbce94ddd92121e4fca869283d60
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-4
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-4
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-4
+  source_config_sha256: 9973fb2ccb3acb2444a5ec75d251c027cac89838b97da1f647477c1066974075
+  source_prompt_sha256: 1e1a4643578af218deec3ea3c6e1fd53da84ee00374fe296eaff92a8e5fdb793
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: b1dc50cf77772b5b1e2d86b6971d9fb04c2bdbe68b2e3f9fcb79d95448a4258a
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-4
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 盤前團隊
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=14;BYMINUTE=15,18
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: b1dc50cf77772b5b1e2d86b6971d9fb04c2bdbe68b2e3f9fcb79d95448a4258a
+  candidate_definition_sha256: 5c629544fb3e4b89a95b7a45b5a816b1f530df93d45f8ce1e2116466ce92f90c
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-8
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-8
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-8
+  source_config_sha256: c89e1a7fe3f3b93ca8f024e586f485cd6df385388cbdd257c969fd333c824315
+  source_prompt_sha256: 1dd3729c9d842ed9701e9f1d50e7aa88f647ee10f2fd4fa7b4d27fbc54f42a88
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 08e88d7d9914b4f2e284434a5dfae0534ff92ba0112ddfd0d0e6f9c96cdd45d7
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-8
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 獨立安全歸零
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA;BYHOUR=4;BYMINUTE=55
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 08e88d7d9914b4f2e284434a5dfae0534ff92ba0112ddfd0d0e6f9c96cdd45d7
+  candidate_definition_sha256: f41244192c97b93ac0a35a1ed4467ebf31db935e3afc8cd7f184b2fb927e3343
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: tmf-carry
+  binding_aliases:
+  - tmf-carry
+  source_type: control_plane_transform
+  source_automation_id: tmf-carry
+  source_config_sha256: 71dfb031003a0140fb86cf88b136e6aa8f576d2aaca583c700333bde2a8ac66d
+  source_prompt_sha256: c4236f635457cb76028b9810265872138202b12ca6b0d7a3952fdb48cbc62a60
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 4918473a5fec7551b2752a1ff1895a5623a109bb085f1d3a0231ea108421391e
+  candidate_identity:
+    automation_id: tmf-carry
+    name: AI Quant Lab TMF Experimental Paper 日盤盤後團隊
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE=45,50
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 4918473a5fec7551b2752a1ff1895a5623a109bb085f1d3a0231ea108421391e
+  candidate_definition_sha256: 47c2daee257a184be630fe4fd87440cc1a31b8a16228de086723ee1159ae4f3c
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-2
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-2
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-2
+  source_config_sha256: be3402a5874206c9f7a4bce2119cc467d76c83db795ec0e30ec84c8cfaf85726
+  source_prompt_sha256: 0e1dfe5f55177e5cafd4912de800ca9c680469e550495a2b2283aaafad21aba6
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: 039e71f38f75d73b27ff048eb75f492171d02aa732f8fe54e0daa28e7a6eb168
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-2
+    name: AI Quant Lab TMF Experimental Paper 日盤狀態閘門
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,13;BYMINUTE=45,48
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: 039e71f38f75d73b27ff048eb75f492171d02aa732f8fe54e0daa28e7a6eb168
+  candidate_definition_sha256: 73d5c64cfb5d597939aad7a30ad50c959549eab94846046bc4a5f4724d560c38
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-tmf-experimental-paper-7
+  binding_aliases:
+  - ai-quant-lab-tmf-experimental-paper-7
+  source_type: control_plane_transform
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-7
+  source_config_sha256: 97d16d12d2e965bf3df49dfa4651f59115b0ed1d3b4a497bca6fab02e4b8763e
+  source_prompt_sha256: 12b96c19e7475f2c1ffa2e77546838e3515ef330dc2d0b9f8d18f3a60248e854
+  prompt_replacement_count: 1
+  candidate_prompt_sha256: d078b4da7c996a0afff57df432d483ef74cb3944b2790a447a2693c55daa432a
+  candidate_identity:
+    automation_id: ai-quant-lab-tmf-experimental-paper-7
+    name: AI Quant Lab TMF 夜盤 Experimental Paper 收盤檢討
+    kind: cron
+    rrule: FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA;BYHOUR=5;BYMINUTE=10,14
+    cwds:
+    - C:\repos\AI Quant Lab
+    execution_environment: local
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    target:
+      type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    desired_status: PAUSED
+    prompt_sha256: d078b4da7c996a0afff57df432d483ef74cb3944b2790a447a2693c55daa432a
+  candidate_definition_sha256: e88afa7738c3b5acda01fa190aadb262020dde0901d2eb5d4c003658b85ddea7
+  configuration_verified: false
+  runtime_identity_verified: false
+- automation_id: ai-quant-lab-rc21-qa-runtime
+  binding_aliases:
+  - ai-quant-lab-rc21-qa-runtime
+  - ai-quant-lab-rc19-qa-runtime
+  - ai-quant-lab-rc18-qa-runtime
+  source_type: versioned_definition
+  definition:
+    path: workspace/automation/definitions/rc24-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 3f766cfde0cad57f69d842e469462f287a572fc225418207f03669ab4af14b7d
+  prompt:
+    path: workspace/automation/prompts/rc24-operational-qa-runtime-prompt-1.0.0.md
+    sha256: 5851b99aad63b4a2ea56b47f195974b181006af124c2373a18bf306a2735f131
+  candidate_prompt_sha256: 5851b99aad63b4a2ea56b47f195974b181006af124c2373a18bf306a2735f131
+  candidate_identity:
+    automation_id: ai-quant-lab-rc21-qa-runtime
+    name: AI Quant Lab RC21 QA Runtime 零交易驗收
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    execution_environment: local
+    target_type: project
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    desired_status: PAUSED
+    prompt_sha256: 5851b99aad63b4a2ea56b47f195974b181006af124c2373a18bf306a2735f131
+    host_id: local
+    windows_sandbox: elevated
+    approval_policy: never
+  candidate_definition_sha256: 392107e48c636e74922c6d1012176c932a5bbbea2b6fcedb3b38945e14568f0d
+  exact_config_binding_mode: runtime_transition_lineage
+  allowed_dynamic_config_fields:
+  - status
+  - updated_at
+  normalized_automation_definition_sha256: b6d4223dc08cdd7b5576b54d73dc8e8d5d1b13e03dfeec84570d3af593301637
+  configuration_verified: false
+  runtime_identity_verified: false
+candidate_definition_verified: true
+configuration_verified: false
+runtime_identity_verified: false
+formal_control_plane_modified: false
+automation_executed: false
+risk_access: false
+broker_access: false
+live_effect: none

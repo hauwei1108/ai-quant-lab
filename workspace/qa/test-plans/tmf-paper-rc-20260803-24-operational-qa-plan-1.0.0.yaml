@@ -1,0 +1,314 @@
+operational_qa_test_plan_schema_version: 1
+qa_plan_id: tmf-paper-rc-20260803-24-operational-qa-plan-1.0.0
+created_at: '2026-08-03T11:12:42+08:00'
+owner: Operational QA Agent
+status: frozen
+
+independence:
+  release_builder: Governance Release Manager Agent / root / tmf-paper-rc-20260803-24
+  qa_owner: Independent Operational QA Agent / root/rc24_independent_qa
+  same_actor: false
+  verified: true
+
+release:
+  release_id: tmf-paper-rc-20260803-24
+  manifest:
+    path: workspace/releases/tmf-paper-rc-20260803-24.yaml
+    sha256: 8f42f5349acf5358886772b4410a007872780687003a80f1ca231be3500b8b8e
+  state: PAUSED
+  new_risk_permitted: false
+  runtime_verified: false
+  configuration_verified: false
+  canary_activation: forbidden
+  paper_activation: forbidden
+  live_activation: forbidden
+
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+
+required_sessions: [day, night, cross_midnight]
+session_coverage:
+  omission_check: planned
+  substitution_forbidden: true
+  day:
+    required: true
+    coverage: directly_covered
+    evidence_must_be_session_specific: true
+  night:
+    required: true
+    coverage: directly_covered
+    evidence_must_be_session_specific: true
+  cross_midnight:
+    required: true
+    coverage: directly_covered
+    evidence_must_be_session_specific: true
+
+bindings:
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.13.2.yaml
+    sha256: e51fcea05fa6a539f981188edb3ecc4381467ba95cc09ff72a49edecc5e2ab9f
+  automation_definition:
+    path: workspace/automation/definitions/rc24-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 3f766cfde0cad57f69d842e469462f287a572fc225418207f03669ab4af14b7d
+  context:
+    path: workspace/context/active-task.yaml
+    sha256: ed369897efffe0e759a26b66ba0fa74e1e7c738a7073d6914d673efc516483ed
+  model_policy:
+    path: rules/model-routing-policy-1.4.0.yaml
+    sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  cost_policy:
+    path: rules/ai-cost-policy-1.2.0.yaml
+    sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9
+
+current_rc24_evidence:
+  evidence_is_baseline_only: true
+  qa_result_claimed: false
+  operational_ready_claimed: false
+  registry_snapshot:
+    path: workspace/automation/registries/tmf-paper-rc-20260803-24-registry.yaml
+    sha256: cfb7f44f496d8ecdbd8efacba44f11b6a062e46db5cba073d343115a0a4395f3
+    observed_status: paused
+    observed_configuration_verified: false
+    observed_runtime_verified: false
+  operational_preflight:
+    result_path: workspace/release-preflight/results/operational-preflight-80fc590fdd03145369ec.json
+    result_sha256: 359ce527fb0e3c7fa44c9a8ff81650838e3c7c42aecb84770059784cc80ba164
+    observed_decision: offline_release_ready
+    runtime_handler_and_complete_cycles: false
+    operational_ready_qa_decision: false
+  ops_preflight:
+    result_path: workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260803-24-bf46dcd0b9a4.json
+    result_sha256: 6a32d000d27f1a2294fcdff5e295befcdbfe1af50e1f0d374ce2d7c3ff4c691c
+    use_as_future_qa_result: false
+
+execution_policy:
+  plan_only: true
+  execute_runtime_smoke_now: false
+  execute_fault_probe_now: false
+  execute_canary_now: false
+  enable_automation: false
+  call_market: false
+  call_portfolio: false
+  call_risk: false
+  call_broker: false
+  call_simulation: false
+  call_live: false
+  mutate_main_registry: false
+  mutate_release_database: false
+  mutate_immutable_artifacts: false
+
+layers:
+  requirements_and_contract: planned
+  cli_and_database: planned
+  offline_replay: planned
+  formal_automation_runtime_smoke: planned
+  failure_injection_and_alerting: planned
+  accelerated_e2e: planned
+  real_market_canary: planned
+
+scenarios:
+  - scenario_id: rc24-requirements-contract-scope-binding
+    layer: requirements_and_contract
+    required: true
+    execution_environment: offline report parser and immutable evidence inspection
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - RC24 Manifest、Scope、Contract、Definition、active Context selector、Model Policy 與 Cost Policy 的 SHA-256 必須與本 Plan 完全一致。
+      - Release builder 與 QA owner 必須是不同且已驗證的 Actor。
+      - Release 必須維持 PAUSED、configuration_verified=false、runtime_verified=false。
+    stimulus: 驗證 RC24 的 Release、Scope、Contract、Definition、Context、Policy、required Session、authority 與零交易邊界綁定。
+    expected_result: 所有 binding 均屬 RC24；required Session 各自保留，任何跨 Session 代用或權限擴張均 fail closed。
+    expected_evidence:
+      - 同一 RC24 Manifest、Scope、Contract、Definition、Context 與 Policy 的 SHA-256 receipt。
+      - QA Plan source snapshot 與其後續 Frozen Plan Artifact 的 source SHA-256 關聯。
+      - 明確的 PAUSED、configuration_verified=false、runtime_verified=false 設定觀察。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, evidence_backfill]
+    status: planned
+
+  - scenario_id: rc24-cli-database-integrity
+    layer: cli_and_database
+    required: true
+    execution_environment: offline ops/report CLI zero-trading validation
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 僅可使用版本化 ops/report CLI contract；不得直接 SQL、直接改 SQLite 或人工轉錄 receipt。
+      - CLI、Evidence、Provenance、Artifact path 與 SHA-256 必須可追溯至 RC24。
+    stimulus: 驗證 CLI envelope、UTF-8、時區時間、Actor/Run lineage、不可變 Artifact path、digest 與權限效果欄位。
+    expected_result: 缺少原生 path、SHA-256、時區、Actor lineage 或零交易效果的資料不得被視為 QA evidence；資料庫與 Evidence contract 檢查 fail closed。
+    expected_evidence:
+      - 原生 ops/report CLI validation receipt。
+      - RC24 scenario-specific evidence digest/reference receipt。
+      - UTF-8 source 與不可變 Artifact 的 SHA-256。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, sqlite_write, raw_sql, evidence_backfill]
+    status: planned
+
+  - scenario_id: rc24-offline-replay-all-required-sessions
+    layer: offline_replay
+    required: true
+    execution_environment: offline preflight replay only
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 既有 RC24 offline preflight evidence 僅作 baseline reference，不得回填為本 QA Plan 建立後的 QA 結果。
+      - 每個 replay 必須有獨立 scenario_id、trace path 與 SHA-256；day evidence 不得代替 night 或 cross_midnight。
+    stimulus: 逐情境 replay RC24 的 dependency、identity、cash、retry、reconcile、terminal、secret-scan、readiness rejection 與 cross-midnight mapping 案例。
+    expected_result: 所有離線情境只可形成 offline_verified；不得冒充正式 Runtime、完整週期或 real-market Canary。
+    expected_evidence:
+      - 每個 offline scenario 的獨立 native trace receipt、scenario_id 與 SHA-256。
+      - day、night、cross_midnight 三組分離的 replay coverage matrix。
+      - offline_verified 結果且明確標示非 Runtime、非 Canary。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, runtime_claim, canary_claim, evidence_backfill]
+    status: planned
+
+  - scenario_id: formal-control-plane-same-identity-runtime-smoke
+    layer: formal_automation_runtime_smoke
+    required: true
+    execution_environment: formal Automation control plane with QA identity and sandbox
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 先完成並封存本 Plan；正式 Automation 仍須為 PAUSED。
+      - 必須使用 qa_owner 同一執行身分、RC24 Definition/Contract/Context/Policy binding 與零交易 sandbox。
+      - 本次建立 source plan 不執行 Runtime Smoke。
+    stimulus: 未來以正式控制面同身分執行零交易 Runtime Smoke，驗證 runtime identity、prompt/definition lineage、claim、cycle、terminal、outbox 與 authority boundary。
+    expected_result: 僅在後續獨立 QA 執行時產生正式 Runtime receipt；任何 identity mismatch、未授權寫入、Cycle/Claim 遺失或新風險均 fail closed。
+    expected_evidence:
+      - formal Automation control-plane identity receipt。
+      - same-identity Runtime Smoke native receipt，包含 RC24、QA actor、scenario_id、sandbox 與 SHA-256。
+      - 零委託、零 Broker write、零 Live effect 的 terminal evidence。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, cycle_creation, claim_persistence, runtime_execution_now]
+    status: planned
+
+  - scenario_id: rc24-fault-injection-runtime-fail-closed
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: formal Automation identity sandbox, future fault probe only
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 只允許 future zero-trading fault probe；本次不執行 Fault Probe。
+      - Fault cases 必須逐一隔離：Runtime read-only、Cycle 未建立、Claim 後崩潰、Terminal 遺失、Outbox 不可寫、通知失敗。
+    stimulus: 注入各項故障並觀察 fail-closed、terminal、outbox、告警與新風險阻擋語意。
+    expected_result: 每個 fault case 產生獨立可稽核結果；不得盲目重送、建立新風險、遺失 terminal 或將 partial result 視為 passed。
+    expected_evidence:
+      - 每個 fault case 的 scenario-specific trace、fault stimulus、terminal state 與 SHA-256。
+      - fail-closed decision 與 zero-risk effect receipt。
+      - day、night、cross_midnight 各自的故障覆蓋證據。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, retry_new_risk, terminal_mutation, fault_probe_now]
+    status: planned
+
+  - scenario_id: rc24-independent-alert-delivery
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: formal Automation identity sandbox with independent alert channel
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 獨立告警驗證必須與 fault stimulus、release_id、scenario_id、Actor 和 timestamp 綁定。
+      - 正常活動不得產生正常通知；只有異常告警可被驗證。
+    stimulus: 驗證主排程失敗、一次 Retry 異常、Terminal 遺失與通知失敗時的獨立告警送達與去重。
+    expected_result: 異常告警可追溯且不重複放大；通知失敗仍保留 fail-closed evidence，不改變 Risk/Broker/Live 權限。
+    expected_evidence:
+      - 獨立告警 channel delivery receipt、去重鍵與 SHA-256。
+      - alert failure fallback receipt 與 terminal safety observation。
+      - 三個 required Session 的獨立 alert coverage。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, normal_activity_email, alert_retry_new_risk]
+    status: planned
+
+  - scenario_id: rc24-no-cycle-watchdog
+    layer: failure_injection_and_alerting
+    required: true
+    execution_environment: formal watchdog control plane read-only sandbox
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - Watchdog 只能讀取營運狀態並建立可稽核告警；不得呼叫 Market、Risk、Broker 或建立 Cycle。
+      - No-Cycle、late-start、expired claim 與 missing terminal 必須分別驗證。
+    stimulus: 提供無 Cycle、逾期 start、過期 claim 與 missing terminal 狀態，觀察 watchdog 判定與獨立告警。
+    expected_result: Watchdog 對 no-cycle 或不完整狀態發出可追蹤告警並維持 fail closed；不得把缺失狀態當作成功週期。
+    expected_evidence:
+      - watchdog observation receipt、判定、告警 receipt 與 SHA-256。
+      - no-cycle state、late-start、expired claim、missing terminal 的分離 trace。
+      - session-specific coverage matrix，無跨 Session 代用。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, cycle_creation, claim_extension, watchdog_broker_call]
+    status: planned
+
+  - scenario_id: rc24-accelerated-e2e-day
+    layer: accelerated_e2e
+    required: true
+    execution_environment: formal Automation identity with virtual Test Clock, zero-trading sandbox
+    sessions: [day]
+    preconditions:
+      - Test Clock day evidence 必須標記為 accelerated E2E，不得計入 real-market cycle 或 Canary。
+      - day 的所有開始、執行、terminal、reconcile 與安全邊界證據必須屬同一 RC24。
+    stimulus: 以虛擬時間完成 day session 的 pre/open/close/post 狀態流程與 cash/round-trip safety branches。
+    expected_result: day E2E 每個 cycle state 與 terminal receipt 完整且零交易；缺 evidence 時只可 partial/unknown，不能升級。
+    expected_evidence:
+      - day session-specific accelerated E2E trace、terminal receipt 與 SHA-256。
+      - 同一 RC24 identity、context、contract、definition 與 policy 的 lineage。
+      - 明確 Test Clock 標記及非 real-market/non-Canary 標記。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, real_market_cycle_claim, broker_write]
+    status: planned
+
+  - scenario_id: rc24-accelerated-e2e-night
+    layer: accelerated_e2e
+    required: true
+    execution_environment: formal Automation identity with virtual Test Clock, zero-trading sandbox
+    sessions: [night]
+    preconditions:
+      - Test Clock night evidence 必須獨立於 day；不得以 day evidence 代替 night。
+      - night entry、exposure safety、close、force-flat 與 zero-exposure terminal 均須與 RC24 綁定。
+    stimulus: 以虛擬時間完成 night session 的 entry gate、cash/round-trip branches、force-flat 與 zero-exposure verification。
+    expected_result: night E2E 完成安全終態；任何 exposure、stale data、late start、reconcile 或 terminal 不確定性均 fail closed。
+    expected_evidence:
+      - night session-specific accelerated E2E trace、force-flat/zero-exposure receipt 與 SHA-256。
+      - night schedule、trading-date 與 RC24 release identity lineage。
+      - 明確 Test Clock 標記及非 real-market/non-Canary 標記。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, real_market_cycle_claim, exposure_creation, broker_write]
+    status: planned
+
+  - scenario_id: rc24-accelerated-e2e-cross-midnight
+    layer: accelerated_e2e
+    required: true
+    execution_environment: formal Automation identity with virtual Test Clock, zero-trading sandbox
+    sessions: [cross_midnight]
+    preconditions:
+      - cross_midnight 必須以 contract schedule cycle_day_offset 與 trading-date mapping 直接覆蓋。
+      - 不得以 day 或 night 的資料、Regime 或 terminal receipt 代替 cross_midnight evidence。
+    stimulus: 以虛擬時間跨越午夜完成 session mapping、close/force-flat、next-day terminal 與 zero-exposure safety branches。
+    expected_result: cross_midnight mapping 與安全終態完整；任何交易日映射、force-flat、terminal 或 exposure 不確定性均 fail closed。
+    expected_evidence:
+      - cross_midnight session-specific accelerated E2E trace、交易日映射與 terminal receipt 的 SHA-256。
+      - midnight boundary、force-flat、zero-exposure 與 next-day linkage 的獨立證據。
+      - 明確 Test Clock 標記及非 real-market/non-Canary 標記。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, real_market_cycle_claim, exposure_creation, broker_write]
+    status: planned
+
+  - scenario_id: rc24-real-market-canary-gate
+    layer: real_market_canary
+    required: true
+    execution_environment: read-only future gate definition; no market or canary execution
+    sessions: [day, night, cross_midnight]
+    preconditions:
+      - 本項永遠 planned／forbidden until all gates：Frozen Plan、離線情境、正式同身分 Runtime Smoke、Fault/Alert、No-Cycle Watchdog、day/night/cross_midnight accelerated E2E 與獨立 QA passed Decision 全部完成前，不得執行。
+      - RC24 目前仍 PAUSED、runtime_verified=false、configuration_verified=false、operational_ready=false。
+      - 真實 Canary 必須使用同一 Frozen Release、同一 Frozen Plan、三個連續完整 day/night/cross_midnight trading cycles。
+    stimulus: 只建立 real-market canary gate 的唯讀判定規則與未來 evidence contract，不呼叫 Market、不啟用 Canary。
+    expected_result: 缺少任一 required gate、Session evidence、完整週期或獨立 passed Decision 時維持 forbidden/runtime_canary_pending；不得宣稱 operational_ready。
+    expected_evidence:
+      - 未來同一 RC24/Frozen Plan 的 canary_entry passed QA Decision reference。
+      - 三個連續完整 day/night/cross_midnight cycle 的 native receipts 與 SHA-256。
+      - release-scoped audit、readiness reference 與 no-scope-expansion receipt。
+    prohibited_effects: [investment_decision, market, portfolio, risk, broker, simulation, live, new_risk, automation_enablement, paper_new_risk, canary_activation, operational_ready_promotion, real_market_execution, paper_scope_expansion]
+    status: planned
+
+authority:
+  investment_decision: false
+  market: false
+  portfolio: false
+  risk: false
+  broker: false
+  simulation: false
+  live: false
+  new_risk: false
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  paper_scope_expanded: false
+  live_authority_changed: false

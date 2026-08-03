@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-agent-crash-event-rebuild-330e70329faa-20260803T110217389219+0800-b74c42a0",
+  "scenario_id": "agent-crash-event-rebuild",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc24/agent-crash-event-rebuild.yaml",
+    "sha256": "330e70329faad682e0b17321276c80955729d9b180ef188a2e72e102bc658efc"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab",
+      "source_automation_id": "ai-quant-lab",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260803-24-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "f6009b28fdd58405403b8f34d04c2c0fef49a0324a99471a4a08cae1fd249efb",
+      "candidate_definition_sha256": "3a31fcbe564023c185874b64873c53441dd5c991bd2577bb10f9f52794cf9a21",
+      "candidate_prompt_sha256": "a8b5607d63019757a94525ca2fa782c410648acd9cf7da3348202b4b39e61173",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "event_rebuild",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli.OpsCliTests.test_export_verify_and_rebuild_reproduces_state",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.923s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-03T11:02:17.389219+08:00"
+}

@@ -1,0 +1,98 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-regression-95-9b4a8378fb4f-20260803T110513369896+0800-6714592b",
+  "scenario_id": "regression-95",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc24/regression-95-rc24.yaml",
+    "sha256": "9b4a8378fb4fa483dcc6d353b18babce88fc4f6acc1080ed446f4c0de15bd9e0"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-rc21-qa-runtime",
+      "source_automation_id": "ai-quant-lab-rc21-qa-runtime",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260803-24-candidate-definitions-1.0.0.yaml",
+      "candidate_definition_bundle_sha256": "f6009b28fdd58405403b8f34d04c2c0fef49a0324a99471a4a08cae1fd249efb",
+      "candidate_definition_sha256": "392107e48c636e74922c6d1012176c932a5bbbea2b6fcedb3b38945e14568f0d",
+      "candidate_prompt_sha256": "5851b99aad63b4a2ea56b47f195974b181006af124c2373a18bf306a2735f131",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": {
+    "path": "workspace/release-preflight/inventories/operational-regression-inventory-1.4.0.yaml",
+    "sha256": "61aface949e9883621e8bf05005a0f20782c5242a24dc490e831b9bdc85f4608",
+    "inventory_id": "operational-regression-inventory",
+    "version": "1.4.0",
+    "expected_total_test_count": 179,
+    "observed_total_test_count": 179,
+    "module_counts": {
+      "tools.ops.tests.test_ops_cli": 70,
+      "tools.report.tests.test_report_cli": 103,
+      "tools.report.tests.test_operational_cycle_e2e": 6
+    },
+    "complete": true
+  },
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "ops_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.ops.tests.test_ops_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.ops.tests.test_ops_cli",
+        "stdout": null,
+        "test_count": 70
+      },
+      "stderr": "......................................................................\n----------------------------------------------------------------------\nRan 70 tests in 59.973s\n\nOK"
+    },
+    {
+      "sequence": 2,
+      "step_id": "report_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_report_cli"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_report_cli",
+        "stdout": null,
+        "test_count": 103
+      },
+      "stderr": ".......................................................................................................\n----------------------------------------------------------------------\nRan 103 tests in 18.561s\n\nOK"
+    },
+    {
+      "sequence": 3,
+      "step_id": "operational_cycle_e2e_regression",
+      "type": "unittest",
+      "argv": [
+        "tools.report.tests.test_operational_cycle_e2e"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.report.tests.test_operational_cycle_e2e",
+        "stdout": null,
+        "test_count": 6
+      },
+      "stderr": "......\n----------------------------------------------------------------------\nRan 6 tests in 27.452s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-03T11:05:13.369896+08:00"
+}

@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: crash_recovery_after_submit
+automation_prompt_bindings:
+- automation_id: ai-quant-lab
+  source_automation_id: ai-quant-lab
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-24-candidate-definitions-1.0.0.yaml
+    sha256: f6009b28fdd58405403b8f34d04c2c0fef49a0324a99471a4a08cae1fd249efb
+  candidate_definition_sha256: 3a31fcbe564023c185874b64873c53441dd5c991bd2577bb10f9f52794cf9a21
+  candidate_prompt_sha256: a8b5607d63019757a94525ca2fa782c410648acd9cf7da3348202b4b39e61173
+  required_prompt_fragment: tmf-paper-rc-20260803-24
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: submit_response_loss_recovery
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_paper_submit_response_loss_recovers_by_status_reconcile_and_idempotent_replay
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc21/crash_recovery_after_submit.yaml
+  sha256: 1a83f6631a8794147aaec4c73cee319954f785c557829c6ec99cf1d838ba5212
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden
