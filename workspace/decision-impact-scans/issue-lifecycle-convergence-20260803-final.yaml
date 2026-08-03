@@ -1,0 +1,40 @@
+decision_impact_scan_schema_version: 1
+scan_id: issue-lifecycle-convergence-20260803-final
+scan_date: 2026-08-03
+status: completed
+decision: workspace/decisions/2026-08-03-issue-lifecycle-convergence.md
+decision_sha256: 675c04f459b1bab5ff807d8c76ee19e284a93cd003bd22d94ca336b9c1b8226c
+scope:
+  release_id: tmf-paper-rc-20260803-25
+  required_sessions: [day, night, cross_midnight]
+  commit_sha: c7569b505c069fe6c34e5ec5fae4fc69e4dd8b24
+  authority_effect: none
+  release_effect: none
+  paper_live_canary_effect: none
+impact_matrix:
+  issue_lifecycle: updated_and_verified
+  release_manifest: unchanged
+  frozen_qa_plan: unchanged
+  automation_definition: unchanged
+  active_context: unchanged
+  model_policy: unchanged
+  cost_policy: unchanged
+  risk_policy: unchanged
+  session_scope: preserved
+  broker_or_risk_access: unchanged
+  secret_boundary: preserved
+  runtime_status: PAUSED
+  runtime_verified: false
+  operational_ready: false
+issue_state:
+  open_canonical: [2, 7, 13]
+  closed_duplicate: [9]
+  closed_completed: [6]
+  closed_historical_not_planned: [1, 3, 4, 5, 8, 11, 12]
+unresolved_items: 0
+rescan:
+  github_open_issue_set_verified: true
+  local_issue_record_created: true
+  local_issue_record_sha256: ec26754597dc7362e2100caef1f1c5e71eaf85dba2c8974f87f537e158aba6b0
+  no_rc26_created: true
+  no_frozen_artifact_mutated: true

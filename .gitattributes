@@ -179,3 +179,7 @@ workspace/handoffs/2026-08-03-rc25-independent-qa-to-governance-release-manager.
 workspace/tool-gaps/2026-08-03-tmf-paper-rc25-formal-runtime-handler-unavailable.md -text -diff
 workspace/tool-gaps/resolutions/2026-08-03-rc24-audit-lifecycle-policy.yaml -text -diff
 reports/audit/2026-08-03/audit-10857eab4d53.json -text -diff
+workspace/qa/issue-links/tmf-paper-rc-20260803-25-issue-lifecycle-triage.yaml -text -diff
+workspace/decisions/2026-08-03-issue-lifecycle-convergence.md -text -diff
+workspace/decision-impact-scans/issue-lifecycle-convergence-20260803-final.yaml -text -diff
+reports/2026-08-03-issue-lifecycle-convergence.md -text -diff

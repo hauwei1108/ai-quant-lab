@@ -1,0 +1,78 @@
+issue_lifecycle_record_schema_version: 1
+record_id: tmf-paper-rc-20260803-25-issue-lifecycle-triage
+recorded_at: '2026-08-03T14:47:58.7181969+08:00'
+repository: hauwei1108/ai-quant-lab
+release:
+  release_id: tmf-paper-rc-20260803-25
+  manifest: workspace/releases/tmf-paper-rc-20260803-25.yaml
+  state: frozen
+  authority: zero
+  commit_sha: c7569b505c069fe6c34e5ec5fae4fc69e4dd8b24
+scope:
+  purpose: 收斂歷史 QA Finding，避免退役 Release 與重複根因持續產生 RC 修復循環。
+  no_release_mutation: true
+  no_rc26_created: true
+  no_paper_live_canary_effect: true
+canonical_open_issues:
+  - issue_number: 2
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/2
+    reason: formal Runtime identity／workdir／receipt 仍不可驗證。
+  - issue_number: 7
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/7
+    reason: 全域 Artifact classification 與安全提交邊界仍未完成收斂。
+  - issue_number: 13
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/13
+    reason: 正式 bounded activation controller／run-now Handler 仍不可用。
+closed_issues:
+  - issue_number: 1
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/1
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/1#issuecomment-5163184937
+    disposition: RC8 historical scope retired; no in-place repair.
+  - issue_number: 3
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/3
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/3#issuecomment-5163185187
+    disposition: RC8 historical scope retired; current Runtime blocker remains canonical.
+  - issue_number: 4
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/4
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/4#issuecomment-5163185410
+    disposition: RC8 historical scope retired; formal fault／alert evidence remains gated by #2／#13.
+  - issue_number: 5
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/5
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/5#issuecomment-5163185695
+    disposition: RC8 historical scope retired; current offline regression／audit is tracked by RC25.
+  - issue_number: 6
+    state_reason: completed
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/6
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/6#issuecomment-5163185956
+    disposition: Report CLI Heartbeat kind contract completed; formal Runtime is out of scope.
+  - issue_number: 8
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/8
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/8#issuecomment-5163186204
+    disposition: RC9 retired; RC25 uses a new immutable Release path.
+  - issue_number: 9
+    state_reason: duplicate
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/9
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/9#issuecomment-5163186483
+    disposition: duplicate of canonical Issue #2; #2 remains open.
+  - issue_number: 11
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/11
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/11#issuecomment-5163186716
+    disposition: RC18 retired; candidate binding was rebuilt on the RC25 path.
+  - issue_number: 12
+    state_reason: not_planned
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/12
+    comment_url: https://github.com/hauwei1108/ai-quant-lab/issues/12#issuecomment-5163186968
+    disposition: RC18／RC19 historical create-status event; current formal capability remains #2／#13.
+verification:
+  github_open_issue_numbers_after_sync: [7, 13, 2]
+  github_re_read_verified: true
+  closed_issue_receipts_re_read: true
+  release_state_unchanged: true
+  runtime_verified: false
+  operational_ready: false
