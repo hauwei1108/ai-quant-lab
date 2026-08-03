@@ -1,0 +1,130 @@
+impact_scan_schema_version: 1
+decision_id: control-plane-source-seam-20260803
+scanned_at: '2026-08-03T10:17:31+08:00'
+owner: AI Quant Lab Agent（平台開發模式）
+trigger: 重構完成後固定點重掃
+decision_summary: >-
+  以單一 Automation control-plane identity seam 區分 main Registry 與 release
+  snapshot，保留 CLI／evidence contract；程式遷移完成，但既有 Audit integrity 與
+  Frozen Release producer binding 仍阻塞營運傳播。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions:
+    - day
+    - night
+    - cross_midnight
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions:
+      - day
+  coverage_matrix:
+    day: directly_covered
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - 本次只收斂 control-plane source seam，不改 Operating Scope 或 required Session。
+    - 正式 Runtime 仍只接受 main Registry；候選 snapshot 只供離線 evidence，沒有增加 Risk、Broker、Paper 或 Live 權限。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: updated_by_internal_adapter_only
+  templates_artifacts_and_reports: updated_by_new_evidence_only
+  automations_hashes_and_schedules: checked_no_change
+  tests_audit_notifications_and_live_gates: checked_with_audit_blockers
+updates_required:
+  - path: tools/common/automation_control_plane.py
+    action: 建立單一 deterministic snapshot、source isolation、Registry lookup 與 hash variant implementation。
+  - path: tools/report/bin/report.py
+    action: 保留 CLI／JSON／exit contract，讓 config inspect 明確選擇 main Registry 或 release snapshot。
+  - path: tools/ops/bin/ops.py
+    action: 讓 candidate definition、prompt binding、replay 與正式 Runtime 共用單次 TOML snapshot；正式 Runtime 固定 main Registry。
+  - path: tools/common/tests/test_automation_control_plane.py
+    action: 固定 source 不交叉 fallback、release identity 必填與 hash variant 語意。
+  - path: tools/report/tests/test_report_cli.py
+    action: 固定候選 Registry snapshot 不會被 main Registry 歷史漂移替代。
+  - path: workspace/tool-gaps/2026-08-03-control-plane-refactor-old-release-binding.md
+    action: 保留 Frozen RC22 producer SHA 失效證據；後續只能建立新 Release。
+  - path: workspace/decisions/2026-08-03-control-plane-source-seam.md
+    action: 記錄重構完成、Audit blocker 與未授予任何營運權限。
+no_update_rationale: >-
+  不修改 Context、Operating Scope、required Session、Tools Registry、Automation status、
+  Automation schedule、Risk／Broker、Paper／Live authority 或 immutable historical evidence。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - workspace/tool-gaps/2026-08-03-rc23-preflight-automation-config-drift.md
+  - workspace/tool-gaps/2026-08-03-rc23-preflight-multi-automation-drift.md
+  - workspace/tool-gaps/2026-08-03-control-plane-refactor-old-release-binding.md
+verification:
+  tests:
+    total_passed: 421
+    suites:
+      - tools.common.tests.test_cli_contract_baseline
+      - tools.common.tests.test_cli_execution
+      - tools.common.tests.test_automation_control_plane
+      - tools.report.tests.test_report_cli
+      - tools.report.tests.test_operational_cycle_e2e
+      - tools.ops.tests.test_ops_cli
+      - market、broker、session、strategy、backtest、portfolio、risk、memory regression suites
+    syntax: python -m py_compile passed
+    diff_check: git diff --check passed
+    secret_scan: 0 hits on changed and new source／documentation files
+  health:
+    ops_health: passed
+    ops_db_verify: passed
+    risk_access: false
+    broker_access: false
+    live_effect: none
+  audit:
+    command: python tools/report/bin/report.py audit --cycle 2026-08-03
+    status: failed_closed
+    artifact: reports/audit/2026-08-03/audit-f7e33932ddd9.json
+    sha256: f6a433b6518fa5cc6793f8d0a06a9526eb431689a69935b09469f10125abaec6
+    check_count: 2735
+    failure_count: 128
+    blocking_findings:
+      - current QA evidence_sha256 mismatch
+      - historical RC8 JSON parse／integrity findings
+      - Frozen RC22／RC23 and QA artifact binding findings after source revision change
+    action: 不回寫 immutable evidence；維持 failed closed。
+  operational_preflight:
+    status: not_run_for_refactor_slice
+    reason: 本切片沒有建立或啟用新的正式 Release／Automation，也沒有新增風險；未將離線 config evidence 冒充 Runtime 或 Paper gate。
+    candidate_config_inspection:
+      status: passed_configuration_only
+      artifact: workspace/automation/control-plane/2026-08-03/automation-control-plane-366ace641417fccbc07b.json
+      sha256: 3f8dffdf1351d686c8a27bc948f5a1bb3375245f10334f2487fc97b5fd82b308
+      registry_snapshot: workspace/automation/registries/tmf-paper-rc-20260803-23-registry.yaml
+      registry_sha256: 630a8129a205b812f8b02fe74141800f015212d929a2787302eeb4d8968fbcb1
+      configuration_verified: true
+      runtime_verified: false
+      new_risk_permitted: false
+  hashes_recalculated:
+    - path: tools/common/automation_control_plane.py
+      sha256: c46dd9ace89f3cd6531c73ba486c060c83d62f77dc57ece7ac1e45b4b6975ea3
+    - path: tools/common/tests/test_automation_control_plane.py
+      sha256: 865961121d99e4f365e21b13af4d350ed019d0afbeb1fee43f0005df7c384298
+    - path: tools/ops/bin/ops.py
+      sha256: a1e099843a507f7f7a0c19eac296a03be582f84b9c9dbc37cde38ed566ef27d2
+    - path: tools/report/bin/report.py
+      sha256: 9d6e334b100e970fecb99a3754bf052160fcf31a2f11f6058092ed04a531c00b
+    - path: tools/report/tests/test_report_cli.py
+      sha256: a3d1cd25dd5d09a004cffdb3ceb99d6ae8bce0fbb21082c4308e88205a0c1568
+    - path: tools/report/CLI.md
+      sha256: 41a01d07828ff728c8d144d21f4cca600aee9ce117a3902eca3b06e636152070
+rescan:
+  completed_at: '2026-08-03T10:17:31+08:00'
+  newly_discovered_items:
+    - Frozen RC22 的 tool.ops producer binding 因正常重構變更而失效，已建立 Tool Gap；不可回填舊 Release。
+    - 完整 Audit 仍有 current／legacy integrity failures，不能作為 Paper readiness 證據。
+  unresolved_items: 2
+impact_scan_status: blocked

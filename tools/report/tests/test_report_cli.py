@@ -5605,6 +5605,84 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertFalse(accepted_no_op["data"]["runtime_verified"])
         self.assertFalse(accepted_no_op["data"]["state_transition_required"])
 
+    def test_config_inspection_uses_explicit_release_snapshot_without_main_fallback(self):
+        config_path = REPORT.AUTOMATION_CONFIG_ROOT / "paper-pre" / "automation.toml"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            "\n".join(
+                [
+                    'version = 1',
+                    'id = "paper-pre"',
+                    'kind = "cron"',
+                    'name = "Paper Pre"',
+                    'prompt = "只供測試"',
+                    'status = "PAUSED"',
+                    'rrule = "FREQ=WEEKLY;BYHOUR=8;BYMINUTE=15"',
+                    'model = "gpt-5.6-sol"',
+                    'reasoning_effort = "high"',
+                    'updated_at = "2026-08-03T09:00:00+08:00"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        definition_path = self.root / "workspace" / "automation" / "definitions" / "paper-pre.yaml"
+        definition_path.parent.mkdir(parents=True, exist_ok=True)
+        definition_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automation": {"id": "paper-pre"}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        main_registry = self.root / "tools" / "REGISTRY.yaml"
+        main_registry.parent.mkdir(parents=True, exist_ok=True)
+        main_registry.write_text(
+            REPORT.yaml.safe_dump(
+                {"automations": {"paper_pre": {"id": "paper-pre", "status": "active"}}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        snapshot_path = self.root / "workspace" / "automation" / "registries" / "release.yaml"
+        snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+        snapshot_path.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "registry_snapshot_schema_version": 1,
+                    "registry_snapshot_id": "release-1",
+                    "automations": {
+                        "paper_pre": {
+                            "id": "paper-pre",
+                            "status": "paused_no_exposure",
+                            "automation_definition_sha256": REPORT.digest(definition_path),
+                            "automation_config_sha256": REPORT.digest(config_path),
+                            "versioned_definition": definition_path.relative_to(self.root).as_posix(),
+                            "versioned_definition_sha256": REPORT.digest(definition_path),
+                        }
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        self.set_now("2026-08-03T09:05:00+08:00")
+        inspected, inspect_code = REPORT.command_automation_config_inspect(
+            Namespace(
+                automation_id="paper-pre",
+                runtime_status="configuration_verified_state_transition_not_required",
+                registry_snapshot=str(snapshot_path.relative_to(self.root)),
+                release_id="release-1",
+            )
+        )
+        self.assertEqual(inspect_code, 0)
+        self.assertTrue(inspected["data"]["configuration_verified"])
+        self.assertEqual(inspected["data"]["control_plane_source"]["kind"], "release_snapshot")
+        self.assertEqual(inspected["data"]["control_plane_source"]["release_id"], "release-1")
+
     def test_config_inspection_rejects_exact_config_drift_when_definition_matches(self):
         config_path = (
             REPORT.AUTOMATION_CONFIG_ROOT

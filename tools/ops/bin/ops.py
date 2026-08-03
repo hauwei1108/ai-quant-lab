@@ -35,6 +35,11 @@ from tools.common.evidence import (
     publish_immutable_bytes as common_publish_immutable_bytes,
     read_snapshot as common_read_snapshot,
 )
+from tools.common.automation_control_plane import (
+    AutomationControlPlaneError as CommonControlPlaneError,
+    load_document_snapshot as common_control_plane_document_snapshot,
+    normalized_runtime_definition_hash as common_normalized_runtime_definition_hash,
+)
 from tools.common.document import (
     DocumentError as CommonDocumentError,
     parse_document_bytes,
@@ -146,13 +151,28 @@ def digest(path: Path) -> str:
 
 
 def normalized_automation_definition_hash(automation: dict[str, Any]) -> str:
-    """Hash immutable Automation identity while excluding permitted runtime transitions."""
-    normalized = {
-        key: value
-        for key, value in automation.items()
-        if key not in {"desired_status", "status", "updated_at"}
-    }
-    return digest_bytes(canonical(normalized).encode("utf-8"))
+    """Compatibility adapter for shared runtime identity hash semantics."""
+
+    return common_normalized_runtime_definition_hash(automation)
+
+
+def load_automation_config_document(
+    path: Path,
+    label: str = "Automation TOML",
+) -> tuple[dict[str, Any], str]:
+    """Read one Automation TOML snapshot and return its parsed value and SHA."""
+
+    try:
+        snapshot = common_control_plane_document_snapshot(
+            path,
+            format_hint="toml",
+            label=label,
+        )
+    except CommonControlPlaneError as exc:
+        raise CliError(4, "automation_config_invalid", exc.message) from exc
+    if not isinstance(snapshot.value, dict):
+        raise CliError(4, "automation_config_invalid", f"{label} 必須是物件")
+    return snapshot.value, snapshot.sha256
 
 
 def relative_repo_path(path: Path) -> str:
@@ -5195,12 +5215,12 @@ def load_candidate_definition_bundle(
             if (
                 not config_path.is_file()
                 or not isinstance(expected_config, str)
-                or digest(config_path) != expected_config
+                or not SHA256_RE.fullmatch(expected_config)
             ):
                 raise CliError(4, "automation_config_drift", f"Automation設定漂移：{source_id}")
-            import tomllib
-
-            config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            config, config_hash = load_automation_config_document(config_path)
+            if config_hash != expected_config:
+                raise CliError(4, "automation_config_drift", f"Automation設定漂移：{source_id}")
             prompt = config.get("prompt")
             source_fragment = bundle.get("source_release_fragment")
             if not isinstance(prompt, str) or not isinstance(source_fragment, str):
@@ -5301,18 +5321,18 @@ def validate_prompt_bindings(bindings: Any) -> list[dict[str, Any]]:
         if not isinstance(expected_config, str) or not SHA256_RE.fullmatch(expected_config):
             raise CliError(4, "prompt_binding_invalid", "Prompt Binding設定雜湊無效")
         config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
-        if not config_path.is_file() or digest(config_path) != expected_config:
+        if not config_path.is_file():
             raise CliError(4, "automation_config_drift", f"Automation設定漂移：{automation_id}")
-        import tomllib
-
-        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        config, actual_config_hash = load_automation_config_document(config_path)
+        if actual_config_hash != expected_config:
+            raise CliError(4, "automation_config_drift", f"Automation設定漂移：{automation_id}")
         if required_fragment not in str(config.get("prompt", "")):
             raise CliError(4, "automation_prompt_contract_missing", f"Prompt缺少ops契約：{automation_id}")
         verified.append(
             {
                 "automation_id": automation_id,
                 "config_path": str(config_path),
-                "config_sha256": expected_config,
+                "config_sha256": actual_config_hash,
                 "candidate_definition_verified": False,
                 "configuration_verified": True,
                 "runtime_identity_verified": False,
@@ -5624,8 +5644,6 @@ def command_replay_definition_derive(args: argparse.Namespace) -> dict[str, Any]
 
     entries: list[dict[str, Any]] = []
     entry_by_id: dict[str, dict[str, Any]] = {}
-    import tomllib
-
     for automation_value in getattr(args, "automation_id", None) or []:
         automation_id = validate_identifier(str(automation_value), "Automation ID")
         if automation_id in entry_by_id:
@@ -5633,7 +5651,7 @@ def command_replay_definition_derive(args: argparse.Namespace) -> dict[str, Any]
         config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
         if not config_path.is_file():
             raise CliError(4, "automation_config_missing", f"Automation設定不存在：{automation_id}")
-        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        config, source_config_hash = load_automation_config_document(config_path)
         prompt = config.get("prompt")
         if not isinstance(prompt, str) or source_fragment not in prompt:
             raise CliError(4, "automation_prompt_contract_missing", f"Prompt缺少來源Release片段：{automation_id}")
@@ -5648,7 +5666,7 @@ def command_replay_definition_derive(args: argparse.Namespace) -> dict[str, Any]
             "binding_aliases": [automation_id],
             "source_type": "control_plane_transform",
             "source_automation_id": automation_id,
-            "source_config_sha256": digest(config_path),
+            "source_config_sha256": source_config_hash,
             "source_prompt_sha256": digest_bytes(prompt.encode("utf-8")),
             "prompt_replacement_count": replacement_count,
             "candidate_prompt_sha256": candidate_prompt_sha256,
@@ -5847,9 +5865,7 @@ def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
         config_path = AUTOMATION_ROOT / automation_id / "automation.toml"
         if not config_path.is_file():
             raise CliError(4, "automation_config_missing", f"Automation設定不存在：{automation_id}")
-        import tomllib
-
-        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        config, actual_config_hash = load_automation_config_document(config_path)
         if release_fragment not in str(config.get("prompt", "")):
             raise CliError(
                 4,
@@ -5859,7 +5875,7 @@ def command_replay_scenario_derive(args: argparse.Namespace) -> dict[str, Any]:
         refreshed.append(
             {
                 "automation_id": automation_id,
-                "config_sha256": digest(config_path),
+                "config_sha256": actual_config_hash,
                 "required_prompt_fragment": release_fragment,
                 "candidate_definition_verified": False,
                 "configuration_verified": True,

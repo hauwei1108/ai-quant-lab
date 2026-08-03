@@ -52,6 +52,22 @@ from tools.common.evidence import (
     publish_immutable_bytes as common_publish_immutable_bytes,
     read_snapshot as common_read_snapshot,
 )
+from tools.common.automation_control_plane import (
+    AutomationControlPlaneError as CommonControlPlaneError,
+    AutomationControlPlaneSnapshot as CommonControlPlaneSnapshot,
+    ControlPlaneReference as CommonControlPlaneReference,
+    SOURCE_MAIN_REGISTRY as COMMON_SOURCE_MAIN_REGISTRY,
+    SOURCE_RELEASE_SNAPSHOT as COMMON_SOURCE_RELEASE_SNAPSHOT,
+    automation_definition_hash as common_automation_definition_hash,
+    automation_transition_lineage_hash as common_automation_transition_lineage_hash,
+    configured_status_from_registry as common_configured_status_from_registry,
+    find_registry_entry as common_find_registry_entry,
+    load_control_plane_snapshot as common_load_control_plane_snapshot,
+    normalized_runtime_definition_hash as common_normalized_runtime_definition_hash,
+    registry_configuration_checks as common_registry_configuration_checks,
+    registry_definition_observation_hash as common_registry_definition_observation_hash,
+    versioned_definition_binding_check as common_versioned_definition_binding_check,
+)
 from tools.common.document import (
     DocumentError as CommonDocumentError,
     parse_document_bytes,
@@ -725,54 +741,32 @@ def command_automation_watchdog(args: argparse.Namespace) -> tuple[dict, int]:
 
 
 def automation_definition_hash(config: dict[str, Any]) -> str:
-    """Hash the immutable Automation definition while allowing status transitions."""
-    definition = {
-        key: value
-        for key, value in config.items()
-        if key not in {"status", "created_at", "updated_at"}
-    }
-    return hashlib.sha256(
-        json.dumps(
-            definition,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
+    """Compatibility adapter for shared control-plane hash semantics."""
+
+    return common_automation_definition_hash(config)
 
 
 def automation_transition_lineage_hash(config: dict[str, Any]) -> str:
-    """Hash all Automation fields except the two governed runtime transition fields."""
-    lineage = {
-        key: value
-        for key, value in config.items()
-        if key not in {"status", "updated_at"}
-    }
-    return canonical_json_sha256(lineage)
+    """Compatibility adapter for shared transition-lineage semantics."""
+
+    return common_automation_transition_lineage_hash(config)
 
 
 def normalized_runtime_definition_hash(automation: dict[str, Any]) -> str:
-    normalized = {
-        key: value
-        for key, value in automation.items()
-        if key not in {"desired_status", "status", "updated_at"}
-    }
-    return canonical_json_sha256(normalized)
+    return common_normalized_runtime_definition_hash(automation)
 
 
 def automation_registry_entry(
     automation_id: str,
+    *,
+    registry_path: Path | None = None,
 ) -> tuple[str | None, dict[str, Any] | None]:
-    registry = load_yaml(ROOT / "tools" / "REGISTRY.yaml", "Tools Registry")
-    automations = (
-        registry.get("automations")
-        if isinstance(registry.get("automations"), dict)
-        else {}
-    )
-    for key, value in automations.items():
-        if isinstance(value, dict) and value.get("id") == automation_id:
-            return str(key), value
-    return None, None
+    selected_path = registry_path or (ROOT / "tools" / "REGISTRY.yaml")
+    registry = load_yaml(selected_path, "Tools Registry")
+    try:
+        return common_find_registry_entry(registry, automation_id)
+    except CommonControlPlaneError as exc:
+        raise CliError(4, "automation_registry_invalid", exc.message) from exc
 
 
 def automation_registry_configuration_checks(
@@ -782,77 +776,25 @@ def automation_registry_configuration_checks(
     definition_hash: str,
     config_hash: str,
 ) -> list[dict[str, Any]]:
-    """Verify every Registry hash that is present; never prefer one over another."""
-    checks: list[dict[str, Any]] = [
-        {
-            "rule": "registry_entry_present",
-            "passed": registry_entry is not None,
-            "actual": registry_key,
-        }
-    ]
-    registry_definition_hash = (
-        registry_entry.get("automation_definition_sha256")
-        if registry_entry
-        else None
+    """Compatibility adapter; source-aware checks live in common."""
+
+    return common_registry_configuration_checks(
+        registry_key=registry_key,
+        registry_entry=registry_entry,
+        definition_hash=definition_hash,
+        config_hash=config_hash,
     )
-    registry_config_hash = (
-        registry_entry.get("automation_config_sha256")
-        if registry_entry
-        else None
-    )
-    if registry_definition_hash is not None:
-        checks.append(
-            {
-                "rule": "definition_sha256_matches_registry",
-                "passed": registry_definition_hash == definition_hash,
-                "actual": definition_hash,
-                "limit": registry_definition_hash,
-            }
-        )
-    if registry_config_hash is not None:
-        checks.append(
-            {
-                "rule": "configuration_sha256_matches_registry",
-                "passed": registry_config_hash == config_hash,
-                "actual": config_hash,
-                "limit": registry_config_hash,
-            }
-        )
-    if registry_entry is not None and (
-        registry_definition_hash is None and registry_config_hash is None
-    ):
-        checks.append(
-            {
-                "rule": "registry_sha256_binding_present",
-                "passed": False,
-                "actual": None,
-                "limit": (
-                    "automation_definition_sha256 or automation_config_sha256"
-                ),
-            }
-        )
-    return checks
 
 
-def load_automation_config(
+def load_automation_control_plane_snapshot(
     automation_id: str,
-) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
-    path, config, definition_hash, registry_key, registry_entry, _ = (
-        load_automation_config_snapshot(automation_id)
-    )
-    return path, config, definition_hash, registry_key, registry_entry
+    *,
+    registry_path: Path | None = None,
+    release_id: str | None = None,
+    expected_kind: str = "cron",
+) -> CommonControlPlaneSnapshot:
+    """Resolve one Automation from one explicitly selected Registry source."""
 
-
-def load_automation_config_snapshot(
-    automation_id: str,
-) -> tuple[
-    Path,
-    dict[str, Any],
-    str,
-    str | None,
-    dict[str, Any] | None,
-    str,
-]:
     if not isinstance(automation_id, str) or not re.fullmatch(
         r"[a-z0-9][a-z0-9-]{1,100}",
         automation_id,
@@ -861,31 +803,81 @@ def load_automation_config_snapshot(
     config_path = AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
     if not config_path.is_file():
         raise CliError(2, "automation_config_not_found", "Automation TOML不存在")
+    selected_registry_path = registry_path or (ROOT / "tools" / "REGISTRY.yaml")
+    source_kind = (
+        COMMON_SOURCE_RELEASE_SNAPSHOT
+        if registry_path is not None
+        else COMMON_SOURCE_MAIN_REGISTRY
+    )
     try:
-        config, _, config_hash = load_document_snapshot(
-            config_path,
-            "Automation TOML",
-            format_hint="toml",
+        reference = CommonControlPlaneReference(
+            automation_id=automation_id,
+            config_path=config_path,
+            registry_path=selected_registry_path,
+            source_kind=source_kind,
+            release_id=release_id,
+            expected_kind=expected_kind,
         )
-    except Exception as exc:
-        raise CliError(4, "automation_config_invalid", "Automation TOML無法解析") from exc
-    if config.get("id") != automation_id or config.get("kind") != "cron":
-        raise CliError(4, "automation_config_invalid", "Automation ID或kind不符")
-    if config.get("status") not in {"ACTIVE", "PAUSED"}:
-        raise CliError(4, "automation_config_invalid", "Automation設定狀態無效")
-    registry_key, registry_entry = automation_registry_entry(automation_id)
+        return common_load_control_plane_snapshot(reference)
+    except CommonControlPlaneError as exc:
+        if exc.kind in {
+            "registry_invalid",
+            "registry_entry_missing",
+            "registry_entry_duplicate",
+            "artifact_not_found",
+        }:
+            raise CliError(4, "automation_registry_invalid", exc.message) from exc
+        if expected_kind == "heartbeat":
+            raise CliError(4, "heartbeat_automation_config_invalid", exc.message) from exc
+        raise CliError(4, "automation_config_invalid", exc.message) from exc
+
+
+def load_automation_config(
+    automation_id: str,
+) -> tuple[Path, dict[str, Any], str, str | None, dict[str, Any] | None]:
+    snapshot = load_automation_control_plane_snapshot(automation_id)
     return (
-        config_path,
-        config,
-        automation_definition_hash(config),
-        registry_key,
-        registry_entry,
-        config_hash,
+        snapshot.config_path,
+        snapshot.config,
+        snapshot.definition_sha256,
+        snapshot.registry_key,
+        snapshot.registry_entry,
+    )
+
+
+def load_automation_config_snapshot(
+    automation_id: str,
+    *,
+    registry_path: Path | None = None,
+    release_id: str | None = None,
+) -> tuple[
+    Path,
+    dict[str, Any],
+    str,
+    str | None,
+    dict[str, Any] | None,
+    str,
+]:
+    snapshot = load_automation_control_plane_snapshot(
+        automation_id,
+        registry_path=registry_path,
+        release_id=release_id,
+    )
+    return (
+        snapshot.config_path,
+        snapshot.config,
+        snapshot.definition_sha256,
+        snapshot.registry_key,
+        snapshot.registry_entry,
+        snapshot.config_sha256,
     )
 
 
 def load_heartbeat_automation_config(
     automation_id: str,
+    *,
+    registry_path: Path | None = None,
+    release_id: str | None = None,
 ) -> tuple[
     Path,
     dict[str, Any],
@@ -895,27 +887,15 @@ def load_heartbeat_automation_config(
     str,
 ]:
     """Load a zero-transaction Heartbeat definition without treating it as Cron."""
-    if not isinstance(automation_id, str) or not re.fullmatch(
-        r"[a-z0-9][a-z0-9-]{1,100}",
+    snapshot = load_automation_control_plane_snapshot(
         automation_id,
-    ):
-        raise CliError(2, "automation_id_invalid", "Automation ID 格式無效")
-    config_path = AUTOMATION_CONFIG_ROOT / automation_id / "automation.toml"
-    if not config_path.is_file():
-        raise CliError(2, "automation_config_not_found", "Automation TOML 不存在")
-    try:
-        config, _, config_hash = load_document_snapshot(
-            config_path,
-            "Heartbeat Automation TOML",
-            format_hint="toml",
-        )
-    except Exception as exc:
-        raise CliError(4, "heartbeat_automation_config_invalid", "Heartbeat Automation TOML 無法解析") from exc
+        registry_path=registry_path,
+        release_id=release_id,
+        expected_kind="heartbeat",
+    )
+    config = snapshot.config
     if (
-        config.get("id") != automation_id
-        or config.get("kind") != "heartbeat"
-        or config.get("status") not in {"ACTIVE", "PAUSED"}
-        or not isinstance(config.get("target_thread_id"), str)
+        not isinstance(config.get("target_thread_id"), str)
         or not config["target_thread_id"].strip()
     ):
         raise CliError(
@@ -923,14 +903,13 @@ def load_heartbeat_automation_config(
             "heartbeat_automation_config_invalid",
             "Heartbeat Automation 的 ID、kind、status 或 target_thread_id 無效",
         )
-    registry_key, registry_entry = automation_registry_entry(automation_id)
     return (
-        config_path,
+        snapshot.config_path,
         config,
-        automation_definition_hash(config),
-        registry_key,
-        registry_entry,
-        config_hash,
+        snapshot.definition_sha256,
+        snapshot.registry_key,
+        snapshot.registry_entry,
+        snapshot.config_sha256,
     )
 
 
@@ -958,13 +937,7 @@ def command_heartbeat_automation_inspect(
         registry_entry,
         config_hash,
     ) = load_heartbeat_automation_config(args.automation_id)
-    configured_status = (
-        "ACTIVE"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("active")
-        else "PAUSED"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
-        else None
-    )
+    configured_status = common_configured_status_from_registry(registry_entry)
     checks = automation_registry_configuration_checks(
         registry_key=registry_key,
         registry_entry=registry_entry,
@@ -1096,13 +1069,7 @@ def command_heartbeat_automation_verify(
         "Heartbeat Receipt observed_at",
     )
     age_seconds = (current_report_time() - observed_at).total_seconds()
-    configured_status = (
-        "ACTIVE"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("active")
-        else "PAUSED"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
-        else None
-    )
+    configured_status = common_configured_status_from_registry(registry_entry)
     checks = automation_registry_configuration_checks(
         registry_key=registry_key,
         registry_entry=registry_entry,
@@ -1231,74 +1198,52 @@ def command_heartbeat_automation_verify(
 def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, int]:
     """Inspect local configuration without pretending it proves scheduler runtime."""
     automation_id = args.automation_id
-    (
-        config_path,
-        config,
-        definition_hash,
-        registry_key,
-        registry_entry,
-        config_hash,
-    ) = load_automation_config_snapshot(automation_id)
+    registry_snapshot_value = getattr(args, "registry_snapshot", None)
+    registry_path = (
+        repository_path(registry_snapshot_value, "Automation Registry snapshot")
+        if registry_snapshot_value
+        else None
+    )
+    release_id = getattr(args, "release_id", None)
+    if registry_path is not None and not isinstance(release_id, str):
+        raise CliError(
+            2,
+            "release_identity_missing",
+            "Automation Registry snapshot 必須提供 release_id",
+        )
+    control_plane = load_automation_control_plane_snapshot(
+        automation_id,
+        registry_path=registry_path,
+        release_id=release_id,
+    )
+    config_path = control_plane.config_path
+    config = control_plane.config
+    definition_hash = control_plane.definition_sha256
+    registry_key = control_plane.registry_key
+    registry_entry = control_plane.registry_entry
+    config_hash = control_plane.config_sha256
     safe_status = config.get("status")
-    configured_status = (
-        "ACTIVE"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("active")
-        else "PAUSED"
-        if registry_entry and str(registry_entry.get("status", "")).startswith("paused")
-        else None
-    )
+    configured_status = common_configured_status_from_registry(registry_entry)
     runtime_status = args.runtime_status
-    checks = automation_registry_configuration_checks(
-        registry_key=registry_key,
-        registry_entry=registry_entry,
-        definition_hash=definition_hash,
-        config_hash=config_hash,
+    checks: list[dict[str, Any]] = []
+    versioned_definition_check = common_versioned_definition_binding_check(
+        control_plane,
+        repository_root=ROOT,
     )
-    versioned_definition_reference = None
-    versioned_definition_path_value = (
-        registry_entry.get("versioned_definition")
-        if isinstance(registry_entry, dict)
-        else None
+    versioned_definition_reference = versioned_definition_check["actual"]
+    registry_definition_observation = common_registry_definition_observation_hash(
+        control_plane,
+        versioned_definition_reference,
     )
-    versioned_definition_expected_hash = (
-        registry_entry.get("versioned_definition_sha256")
-        if isinstance(registry_entry, dict)
-        else None
+    checks.extend(
+        automation_registry_configuration_checks(
+            registry_key=registry_key,
+            registry_entry=registry_entry,
+            definition_hash=registry_definition_observation,
+            config_hash=config_hash,
+        )
     )
-    if (
-        isinstance(versioned_definition_path_value, str)
-        and versioned_definition_path_value.strip()
-        and isinstance(versioned_definition_expected_hash, str)
-        and re.fullmatch(r"[0-9a-f]{64}", versioned_definition_expected_hash)
-    ):
-        try:
-            versioned_definition_path = repository_path(
-                versioned_definition_path_value,
-                "Automation Versioned Definition",
-            )
-            _, _, versioned_definition_hash = load_document_snapshot(
-                versioned_definition_path,
-                "Automation Versioned Definition",
-                format_hint="yaml",
-            )
-            if versioned_definition_hash == versioned_definition_expected_hash:
-                versioned_definition_reference = {
-                    "path": relative_repository_path(versioned_definition_path),
-                    "sha256": versioned_definition_hash,
-                }
-        except CliError:
-            versioned_definition_reference = None
-    checks.append(
-        {
-            "rule": "versioned_automation_definition_binding_verified",
-            "passed": versioned_definition_reference is not None,
-            "actual": versioned_definition_reference,
-            "limit": {
-                "path": versioned_definition_path_value,
-                "sha256": versioned_definition_expected_hash,
-            },
-        }
-    )
+    checks.append(versioned_definition_check)
     checks.append(
         {
             "rule": "configured_status_matches_registry",
@@ -1333,6 +1278,14 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
         ).hexdigest()[:20],
         "observed_at": observed_at.isoformat(),
         "automation_id": automation_id,
+        "control_plane_source": {
+            "kind": control_plane.source_kind,
+            "release_id": control_plane.release_id,
+            "registry": {
+                "path": relative_repository_path(control_plane.registry_path),
+                "sha256": control_plane.registry_sha256,
+            },
+        },
         "automation_definition": versioned_definition_reference,
         "configuration": {
             "status": safe_status,
@@ -1371,6 +1324,11 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             "runtime_status": runtime_status,
             "runtime_verified": False,
             "state_transition_required": state_transition_required,
+            "control_plane_source": {
+                "kind": control_plane.source_kind,
+                "release_id": control_plane.release_id,
+                "registry_sha256": control_plane.registry_sha256,
+            },
             "artifact": str(target),
             "sha256": digest(target),
             "new_risk_permitted": False,
@@ -2099,21 +2057,34 @@ def load_runtime_identity_frozen_bindings(args: argparse.Namespace) -> dict[str,
             "Definition、Prompt、Contract或Registry不屬於同一Frozen Release",
         )
 
-    registry_entries = registry.get("automations")
-    registry_matches = [
-        (str(key), value)
-        for key, value in (
-            registry_entries.items() if isinstance(registry_entries, dict) else []
+    current_config_path = (
+        AUTOMATION_CONFIG_ROOT / args.automation_id / "automation.toml"
+    )
+    try:
+        runtime_control_plane = common_load_control_plane_snapshot(
+            CommonControlPlaneReference(
+                automation_id=args.automation_id,
+                config_path=current_config_path,
+                registry_path=registry_path,
+                source_kind=COMMON_SOURCE_MAIN_REGISTRY,
+                expected_kind="cron",
+                validate_status=False,
+            )
         )
-        if isinstance(value, dict) and value.get("id") == args.automation_id
-    ]
-    if len(registry_matches) != 1:
+    except CommonControlPlaneError as exc:
         raise CliError(
             4,
             "automation_runtime_registry_binding_invalid",
-            "Frozen Registry Automation身分不唯一",
+            f"Frozen main Registry Automation identity無效：{exc.message}",
+        ) from exc
+    if runtime_control_plane.registry_sha256 != registry_hash:
+        raise CliError(
+            4,
+            "automation_runtime_registry_binding_invalid",
+            "Frozen main Registry快照在Runtime驗證期間漂移",
         )
-    registry_key, registry_entry = registry_matches[0]
+    registry_key = runtime_control_plane.registry_key
+    registry_entry = runtime_control_plane.registry_entry
     registry_definition_hash = registry_entry.get("automation_definition_sha256")
     registry_exact_config_hash = registry_entry.get("automation_config_sha256")
     exact_registry_check = checks_by_rule.get(
@@ -2137,14 +2108,8 @@ def load_runtime_identity_frozen_bindings(args: argparse.Namespace) -> dict[str,
             "Frozen Registry與pre-trigger Definition或exact config Observation漂移",
         )
 
-    current_config_path = (
-        AUTOMATION_CONFIG_ROOT / args.automation_id / "automation.toml"
-    )
-    current_config, _, current_config_hash = load_document_snapshot(
-        current_config_path,
-        "目前Automation TOML",
-        format_hint="toml",
-    )
+    current_config = runtime_control_plane.config
+    current_config_hash = runtime_control_plane.config_sha256
     current_definition_hash = automation_definition_hash(current_config)
     current_transition_lineage_hash = automation_transition_lineage_hash(
         current_config
@@ -12669,6 +12634,14 @@ def parser():
             "unknown_handler_unavailable",
             "configuration_verified_state_transition_not_required",
         ),
+    )
+    automation_config.add_argument(
+        "--registry-snapshot",
+        help="離線候選 Release 使用的 versioned Registry snapshot；不會 fallback 到 main Registry",
+    )
+    automation_config.add_argument(
+        "--release-id",
+        help="與 --registry-snapshot 綁定的候選 Release identity",
     )
     automation_config.set_defaults(
         handler=command_automation_config_inspect,
