@@ -1,0 +1,50 @@
+automation_validation_contract_schema_version: 2
+contract_id: tmf-experimental-paper-automation-validation-rc23
+version: 2.13.1-rc23
+created_at: '2026-08-03T09:05:00+08:00'
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: workspace/automation/contracts/tmf-experimental-paper-2.13.1-rc22.yaml
+  sha256: c4514f99af6ada5e503fccb29d33e6df429223edf93c7168aca6d93e543f3d43
+timezone: Asia/Taipei
+purpose: RC23 修正正式 Automation configuration verification 欄位不一致；不授予 Live 或新增交易權限
+runtime_release:
+  release_id: tmf-paper-rc-20260803-23
+  ops_cli_required: true
+  raw_sql: forbidden
+  schedule_claim_before_agent_work: required
+  heartbeat_and_terminal_same_claim_token: heartbeat_and_terminal_same_claim_token
+  mixed_release: rejected
+  watchdog:
+    alert_only: true
+    investment_agent: forbidden
+    risk: forbidden
+    broker: forbidden
+    secret: forbidden
+    new_risk: forbidden
+operational_qa:
+  pre_execution_plan_required: true
+  builder_preflight_manifest_and_traces_bound_before_plan: true
+  independent_qa_must_reexecute_after_plan: true
+  release_builder_and_qa_owner_must_differ: true
+  failed_or_unknown_effect: stop_new_risk
+  evidence_integrity_rule:
+    path: rules/operational-qa-evidence-integrity-1.0.0.md
+    sha256: c96f7e283db4f2e21bb625c8b454075d99ada25272973c729d1873aa1b1b7995
+  native_utf8_evidence_required: true
+  shell_capture_evidence: rejected
+  claim_token_persistence: forbidden
+canary_acceptance:
+  minimum_complete_market_cycles: 3
+  same_release_required: true
+  same_frozen_plan_required: true
+zero_transaction_authority:
+  investment_decision: false
+  market: false
+  portfolio: false
+  risk: false
+  broker: false
+  simulation: false
+  live: false
+  new_risk: false

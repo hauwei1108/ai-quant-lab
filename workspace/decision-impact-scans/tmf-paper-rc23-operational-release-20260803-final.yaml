@@ -1,0 +1,49 @@
+impact_scan_schema_version: 1
+decision_id: tmf-paper-rc23-operational-release-20260803
+scanned_at: '2026-08-03T09:25:00+08:00'
+owner: Governance Release Manager Agent
+trigger: 更新決定
+decision_summary: RC23 Preflight Builder 被既有 Automation config drift 阻塞；未建立 Frozen Release，Automation 維持 PAUSED。
+risk_or_authority_change: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: blocked
+    cross_midnight: blocked
+  omission_check: passed
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+- path: workspace/tool-gaps/2026-08-03-rc23-preflight-automation-config-drift.md
+  action: 修正既有 config drift 後，另行繼續 RC23；不回填 Frozen RC21／RC22。
+no_update_rationale: 当前安全結論為 PAUSED、零交易、零新風險；缺少 Preflight 不得進入 Frozen。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+- workspace/tool-gaps/2026-08-03-rc23-preflight-automation-config-drift.md
+verification:
+  tests: []
+  audit: not_run_release_not_created
+  hashes_recalculated: []
+rescan:
+  completed_at: '2026-08-03T09:25:00+08:00'
+  newly_discovered_items: []
+  unresolved_items: 1
+impact_scan_status: blocked
