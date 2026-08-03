@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: forced_flat
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-6
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-6
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml
+    sha256: 653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8
+  candidate_definition_sha256: 8e115ae72ebd74826b7006d6e57276b389eb375aa98029cefb12984a3e6f88f7
+  candidate_prompt_sha256: d8d42629689787057a2ce566dca8561f32c9288e480500b8cd5a0a7c403eb4bd
+  required_prompt_fragment: tmf-paper-rc-20260803-25
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: forced_flat_e2e
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_tmf_night_paper_flow_uses_gate_and_flattens_before_session_close
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc24/forced_flat.yaml
+  sha256: 2deec9eaa3afab9c48269fa916f5c85d209f1edf0a723ddb65aced143e1cc655
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

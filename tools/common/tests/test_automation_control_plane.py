@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,6 +126,30 @@ class AutomationControlPlaneTests(unittest.TestCase):
             configured_status_from_registry({"status": "paused_no_exposure"}),
             "PAUSED",
         )
+
+    def test_registry_checks_reject_prompt_binding_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expected_prompt = root / "workspace" / "automation" / "prompts" / "rc24.md"
+            expected_prompt.parent.mkdir(parents=True, exist_ok=True)
+            expected_prompt.write_text("RC24 prompt\n", encoding="utf-8")
+            expected_sha256 = hashlib.sha256(expected_prompt.read_bytes()).hexdigest()
+            checks = registry_configuration_checks(
+                registry_key="paper",
+                registry_entry={
+                    "id": "paper",
+                    "status": "paused_no_exposure",
+                    "prompt": "workspace/automation/prompts/rc24.md",
+                    "prompt_sha256": expected_sha256,
+                },
+                definition_hash="a" * 64,
+                config_hash="b" * 64,
+                config={"prompt": "workspace/automation/prompts/rc23.md"},
+                repository_root=root,
+            )
+            checks_by_rule = {item["rule"]: item for item in checks}
+            self.assertFalse(checks_by_rule["prompt_path_matches_registry"]["passed"])
+            self.assertFalse(checks_by_rule["prompt_sha256_matches_registry"]["passed"])
 
     def test_hash_variants_keep_runtime_transition_semantics_distinct(self):
         value = {

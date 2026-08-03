@@ -1,0 +1,83 @@
+registry_snapshot_schema_version: 1
+registry_snapshot_id: tmf-paper-rc-20260803-25-registry
+created_at: '2026-08-03T12:12:00+08:00'
+source_registry_path: tools/REGISTRY.yaml
+source_registry_sha256: 1b4dfe000f4307063546c98fc72e24ffce29b9c80ab61d62ed281788fe4520da
+automations:
+  tmf_experimental_paper_operational_qa_rc25:
+    id: ai-quant-lab-rc21-qa-runtime
+    name: AI Quant Lab RC21 QA Runtime 零交易驗收
+    status: paused
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    desired_control_plane_status: PAUSED
+    zero_transaction_only: true
+    new_risk_permitted: false
+    live_effect: none
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields: [status, updated_at]
+    automation_definition_sha256: 3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469
+    automation_config_sha256: 98d9592c8a1dd55eac38b98b4596b0cfb25f399f55d775db4337d6da5aec426a
+    automation_definition: workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition: workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml
+    versioned_definition_sha256: 3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469
+    automation_prompt: workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md
+    prompt: workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md
+    prompt_sha256: 27db36ffeaa41f72a18c636cb08be79cde79cfcd89a45ea9b62228105fb0e3f0
+    automation_prompt_sha256: 27db36ffeaa41f72a18c636cb08be79cde79cfcd89a45ea9b62228105fb0e3f0
+    contract: workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml
+    contract_sha256: 3a19331013de6a6713596fa136380c6af64f8a82b7f3c5d695421e9c6e03b6c4
+    candidate_definition_bundle: workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml
+    candidate_definition_bundle_sha256: 653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8
+    candidate_definition_verified: true
+    configuration_verified: false
+    runtime_verified: false
+    normalized_automation_definition_sha256: ce8c263cbe41556a0e7797765c59b967f6c0562dfb78da224acb1d79b32c1298
+    config_definition_sha256: d8bb05794b40fc1322c5c8e0188de9ceca76846a1070a982c9acc88e36003af6
+    transition_lineage_sha256: ca86d88a19b7655e854635d5e28bab8ea3b1d8b2df8b535263fcad5147630ff7
+    direct_toml_fallback_used: true
+    formal_handler_available: false
+    activation_count: 0
+    configuration_observation:
+      formal_inspect_status: configuration_inspected
+      configuration_observation_path: workspace/automation/control-plane/2026-08-03/automation-control-plane-858a76b6df15a7040377.json
+      configuration_observation_sha256: 430cddfa37c67934ac9e14e885a272a9625eb628c91d6f19068f0eef4c9bdf8b
+      configuration_verified: true
+      runtime_verified: false
+      prompt_binding_verified: true
+      configured_status_matches_registry: true
+      zero_transaction_authority: true
+release_binding:
+  release_id: tmf-paper-rc-20260803-25
+  contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml
+    sha256: 3a19331013de6a6713596fa136380c6af64f8a82b7f3c5d695421e9c6e03b6c4
+  prompt:
+    path: workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md
+    sha256: 27db36ffeaa41f72a18c636cb08be79cde79cfcd89a45ea9b62228105fb0e3f0
+  definition:
+    path: workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml
+    sha256: 3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml
+    sha256: 653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8
+authority:
+  investment_decision: false
+  risk_access: false
+  broker_access: false
+  new_risk: false
+  live_effect: none

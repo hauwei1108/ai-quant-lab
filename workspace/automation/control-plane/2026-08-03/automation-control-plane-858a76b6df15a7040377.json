@@ -1,0 +1,89 @@
+{
+  "automation_control_plane_observation_schema_version": 1,
+  "automation_definition": {
+    "path": "workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml",
+    "sha256": "3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469"
+  },
+  "automation_id": "ai-quant-lab-rc21-qa-runtime",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "tmf_experimental_paper_operational_qa_rc25",
+      "passed": true,
+      "rule": "registry_entry_present"
+    },
+    {
+      "actual": "3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469",
+      "limit": "3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469",
+      "passed": true,
+      "rule": "definition_sha256_matches_registry"
+    },
+    {
+      "actual": "98d9592c8a1dd55eac38b98b4596b0cfb25f399f55d775db4337d6da5aec426a",
+      "limit": "98d9592c8a1dd55eac38b98b4596b0cfb25f399f55d775db4337d6da5aec426a",
+      "passed": true,
+      "rule": "configuration_sha256_matches_registry"
+    },
+    {
+      "actual": "workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md",
+      "limit": "workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md",
+      "passed": true,
+      "rule": "prompt_path_matches_registry"
+    },
+    {
+      "actual": "27db36ffeaa41f72a18c636cb08be79cde79cfcd89a45ea9b62228105fb0e3f0",
+      "limit": "27db36ffeaa41f72a18c636cb08be79cde79cfcd89a45ea9b62228105fb0e3f0",
+      "passed": true,
+      "rule": "prompt_sha256_matches_registry"
+    },
+    {
+      "actual": {
+        "path": "workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml",
+        "sha256": "3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469"
+      },
+      "limit": {
+        "path": "workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml",
+        "sha256": "3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469"
+      },
+      "passed": true,
+      "rule": "versioned_automation_definition_binding_verified"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "PAUSED",
+      "passed": true,
+      "rule": "configured_status_matches_registry"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "d8bb05794b40fc1322c5c8e0188de9ceca76846a1070a982c9acc88e36003af6",
+    "model": "gpt-5.6-sol",
+    "prompt_sha256": "ac18b48ec60dd517e4751f253cbe61723e10859a6f1fa8166f6299f8a54bdf98",
+    "reasoning_effort": "xhigh",
+    "rrule": "FREQ=DAILY;BYHOUR=23;BYMINUTE=55",
+    "sha256": "98d9592c8a1dd55eac38b98b4596b0cfb25f399f55d775db4337d6da5aec426a",
+    "status": "PAUSED",
+    "transition_lineage_dynamic_fields": [
+      "status",
+      "updated_at"
+    ],
+    "transition_lineage_sha256": "ca86d88a19b7655e854635d5e28bab8ea3b1d8b2df8b535263fcad5147630ff7"
+  },
+  "configuration_verified": true,
+  "control_plane_source": {
+    "kind": "release_snapshot",
+    "registry": {
+      "path": "workspace/automation/registries/tmf-paper-rc-20260803-25-registry.yaml",
+      "sha256": "2a9a389579bf008eea9cbd80b457da4fbaaf23c4ad819e03cd3584d295e6616e"
+    },
+    "release_id": "tmf-paper-rc-20260803-25"
+  },
+  "new_risk_permitted": false,
+  "observation_id": "automation-control-plane-858a76b6df15a7040377",
+  "observed_at": "2026-08-03T12:39:02.185030+08:00",
+  "registry_key": "tmf_experimental_paper_operational_qa_rc25",
+  "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
+  "runtime_status": "unknown_handler_unavailable",
+  "runtime_verified": false,
+  "state_transition_required": null
+}

@@ -1,0 +1,129 @@
+{
+  "blocking_defects": [
+    "codex_app.automation_update_handler_unavailable",
+    "formal_runtime_identity_receipt_unavailable",
+    "automation_runtime_inspect_failed_closed",
+    "pre_canary_runtime_fault_alert_watchdog_e2e_not_executed"
+  ],
+  "can_be_operational_ready": false,
+  "can_enter_canary": false,
+  "capital_effect": "none",
+  "created_at": "2026-08-03T12:58:12+08:00",
+  "evidence": [
+    {
+      "path": "workspace/qa/results/tmf-paper-rc-20260803-25-independent-operational-qa-result.yaml",
+      "sha256": "83e67d30daad041c680f81581f037fb1d2850b2e64064cbdd3d50e2279d33970",
+      "type": "operational_qa_result"
+    }
+  ],
+  "execution_authorization": false,
+  "exit_criteria": {
+    "all_required_scenarios_passed": false,
+    "audit_passed": false,
+    "day_night_cross_midnight_e2e_verified": false,
+    "formal_runtime_identity_verified": false,
+    "independent_alert_delivery_verified": false,
+    "no_cycle_watchdog_verified": false,
+    "post_runtime_paused_observation_verified": false,
+    "real_market_canary_verified": false,
+    "regression_passed": false,
+    "retry_idempotency_verified": false,
+    "runtime_write_verified": false
+  },
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_qa_decision_artifact_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "plan": {
+    "path": "workspace/qa/test-plans/operational-qa-plan-112cefee7705921f9520.json",
+    "qa_plan_id": "tmf-paper-rc-20260803-25-operational-qa-plan-1.0.0",
+    "sha256": "3dfa23c0b6a7ce9a5f392e8ad2a2b3da93f5d6f81d3ed9ce95af6393c11e1c77"
+  },
+  "post_runtime_paused_observation_verified": false,
+  "qa_decision_id": "operational-qa-decision-d9f1232f6ba54609726f",
+  "qa_owner": "Independent Operational QA Agent / root/rc25_independent_qa",
+  "qa_result_id": "tmf-paper-rc-20260803-25-independent-operational-qa-result",
+  "release_id": "tmf-paper-rc-20260803-25",
+  "result": "unknown",
+  "risk_approval": false,
+  "scenario_results": [
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "requirements_and_contract",
+      "scenario_id": "rc25-requirements-contract-scope-binding",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "cli_and_database",
+      "scenario_id": "rc25-cli-database-integrity",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "offline_replay",
+      "scenario_id": "rc25-offline-replay-all-required-sessions",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_post_runtime_paused_observation_missing_or_invalid",
+        "required_evidence_missing"
+      ],
+      "layer": "formal_automation_runtime_smoke",
+      "scenario_id": "formal-control-plane-same-identity-runtime-smoke",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "rc25-fault-alert-watchdog-fail-closed",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "accelerated_e2e",
+      "scenario_id": "rc25-accelerated-e2e-day",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "accelerated_e2e",
+      "scenario_id": "rc25-accelerated-e2e-night",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "accelerated_e2e",
+      "scenario_id": "rc25-accelerated-e2e-cross-midnight",
+      "status": "unknown"
+    }
+  ],
+  "source_result": {
+    "path": "workspace/qa/results/tmf-paper-rc-20260803-25-independent-operational-qa-result.yaml",
+    "sha256": "83e67d30daad041c680f81581f037fb1d2850b2e64064cbdd3d50e2279d33970"
+  },
+  "target": "canary_entry"
+}

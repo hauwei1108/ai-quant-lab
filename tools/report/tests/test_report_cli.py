@@ -181,6 +181,62 @@ class ReportTests(unittest.TestCase):
         self.assertIn("heartbeat-automation-inspect", commands)
         self.assertIn("heartbeat-automation-verify", commands)
 
+    def test_audit_lifecycle_policy_classifies_only_explicit_retired_parse_failures(self):
+        original_root = REPORT.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            REPORT.ROOT = root
+            policy_path = (
+                root
+                / "workspace"
+                / "governance"
+                / "audit"
+                / "global-audit-lifecycle-policy-1.0.0.yaml"
+            )
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text(
+                REPORT.yaml.safe_dump(
+                    {
+                        "global_audit_lifecycle_policy_schema_version": 1,
+                        "policy_id": "test-policy",
+                        "version": "1.0.0",
+                        "status": "active",
+                        "raw_content_accessed": False,
+                        "entries": [
+                            {
+                                "entry_id": "retired-evidence",
+                                "path_prefixes": ["workspace/qa/evidence/retired/"],
+                                "classification": "legacy_retired_integrity",
+                                "blocking": False,
+                                "preserve_in_place": True,
+                                "raw_content_accessed": False,
+                            }
+                        ],
+                    },
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            retired = root / "workspace" / "qa" / "evidence" / "retired" / "invalid.json"
+            current = root / "workspace" / "qa" / "evidence" / "current" / "invalid.json"
+            retired.parent.mkdir(parents=True, exist_ok=True)
+            current.parent.mkdir(parents=True, exist_ok=True)
+            retired.write_bytes(b"\xff\xfe{\x00\n\x00")
+            current.write_bytes(b"\xff\xfe{\x00\n\x00")
+
+            checks = []
+            REPORT.audit_evidence_hashes(checks)
+            retired_check = next(item for item in checks if item["path"] == str(retired))
+            current_check = next(item for item in checks if item["path"] == str(current))
+            self.assertFalse(retired_check["passed"])
+            self.assertFalse(retired_check["blocking"])
+            self.assertEqual(retired_check["classification"], "legacy_retired_integrity")
+            self.assertFalse(current_check["passed"])
+            self.assertTrue(current_check["blocking"])
+            self.assertEqual(current_check["classification"], "current_integrity")
+        REPORT.ROOT = original_root
+
     def test_immutable_write_is_atomic_idempotent_and_conflict_safe(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -5682,6 +5738,103 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertTrue(inspected["data"]["configuration_verified"])
         self.assertEqual(inspected["data"]["control_plane_source"]["kind"], "release_snapshot")
         self.assertEqual(inspected["data"]["control_plane_source"]["release_id"], "release-1")
+
+    def test_config_inspection_rejects_registry_prompt_binding_drift(self):
+        original_root = REPORT.ROOT
+        original_config_root = REPORT.AUTOMATION_CONFIG_ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            REPORT.ROOT = root
+            REPORT.AUTOMATION_CONFIG_ROOT = root / ".codex" / "automations"
+            config_path = REPORT.AUTOMATION_CONFIG_ROOT / "paper-pre" / "automation.toml"
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            config_path.write_text(
+                "\n".join(
+                    [
+                        'version = 1',
+                        'id = "paper-pre"',
+                        'kind = "cron"',
+                        'name = "Paper Pre"',
+                        'prompt = "workspace/automation/prompts/rc23.md"',
+                        'status = "PAUSED"',
+                        'rrule = "FREQ=WEEKLY;BYHOUR=8;BYMINUTE=15"',
+                        'model = "gpt-5.6-sol"',
+                        'reasoning_effort = "high"',
+                        'updated_at = "2026-08-03T09:00:00+08:00"',
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            prompt_root = root / "workspace" / "automation" / "prompts"
+            prompt_root.mkdir(parents=True, exist_ok=True)
+            rc23_prompt = prompt_root / "rc23.md"
+            rc24_prompt = prompt_root / "rc24.md"
+            rc23_prompt.write_text("RC23 prompt\n", encoding="utf-8")
+            rc24_prompt.write_text("RC24 prompt\n", encoding="utf-8")
+            definition_path = root / "workspace" / "automation" / "definitions" / "paper-pre.yaml"
+            definition_path.parent.mkdir(parents=True, exist_ok=True)
+            definition_path.write_text(
+                REPORT.yaml.safe_dump({"automation": {"id": "paper-pre"}}, sort_keys=False),
+                encoding="utf-8",
+            )
+            snapshot_path = root / "workspace" / "automation" / "registries" / "release.yaml"
+            snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+            snapshot_path.write_text(
+                REPORT.yaml.safe_dump(
+                    {
+                        "registry_snapshot_schema_version": 1,
+                        "registry_snapshot_id": "release-1",
+                        "automations": {
+                            "paper_pre": {
+                                "id": "paper-pre",
+                                "status": "paused_no_exposure",
+                                "automation_definition_sha256": REPORT.digest(definition_path),
+                                "automation_config_sha256": REPORT.digest(config_path),
+                                "versioned_definition": definition_path.relative_to(root).as_posix(),
+                                "versioned_definition_sha256": REPORT.digest(definition_path),
+                                "prompt": "workspace/automation/prompts/rc24.md",
+                                "prompt_sha256": REPORT.digest(rc24_prompt),
+                            }
+                        },
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            inspected, inspect_code = REPORT.command_automation_config_inspect(
+                Namespace(
+                    automation_id="paper-pre",
+                    runtime_status="unknown_handler_unavailable",
+                    registry_snapshot=str(snapshot_path.relative_to(root)),
+                    release_id="release-1",
+                )
+            )
+            self.assertEqual(inspect_code, 5)
+            self.assertFalse(inspected["data"]["configuration_verified"])
+            artifact = json.loads(
+                Path(inspected["data"]["artifact"]).read_text(encoding="utf-8")
+            )
+            checks = {item["rule"]: item for item in artifact["checks"]}
+            self.assertFalse(checks["prompt_path_matches_registry"]["passed"])
+            self.assertFalse(checks["prompt_sha256_matches_registry"]["passed"])
+        REPORT.ROOT = original_root
+        REPORT.AUTOMATION_CONFIG_ROOT = original_config_root
+
+    def test_operational_qa_template_declares_formal_runtime_constraints(self):
+        template_path = (
+            Path(__file__).resolve().parents[3]
+            / "workspace"
+            / "templates"
+            / "operational-qa-test-plan.yaml"
+        )
+        template = REPORT.yaml.safe_load(template_path.read_text(encoding="utf-8"))
+        constraints = template.get("execution_constraints")
+        self.assertIsInstance(constraints, dict)
+        self.assertTrue(constraints["native_evidence_only"])
+        self.assertEqual(constraints["shell_capture_as_release_evidence"], "forbidden")
+        self.assertIn("formal_runtime_identity_receipt_required", constraints)
+        self.assertIn("formal_runtime_trigger_window", constraints)
 
     def test_config_inspection_rejects_exact_config_drift_when_definition_matches(self):
         config_path = (

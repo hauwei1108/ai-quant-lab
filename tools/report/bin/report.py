@@ -30,7 +30,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.29.0"
+TOOL_VERSION = "1.30.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -112,6 +112,9 @@ OPERATIONAL_PREFLIGHT_SUPERSESSION_ROOT = (
 )
 OPERATIONAL_QA_PLAN_ROOT = ROOT / "workspace" / "qa" / "test-plans"
 OPERATIONAL_QA_DECISION_ROOT = ROOT / "workspace" / "qa" / "decisions"
+AUDIT_LIFECYCLE_POLICY_RELATIVE = (
+    "workspace/governance/audit/global-audit-lifecycle-policy-1.0.0.yaml"
+)
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 STRATEGY_IDENTITY_ENFORCED_AT = "2026-07-29T15:10:29+08:00"
 OPERATIONAL_QA_GATE_ENFORCED_AT = "2026-07-31T09:24:16+08:00"
@@ -775,6 +778,7 @@ def automation_registry_configuration_checks(
     registry_entry: dict[str, Any] | None,
     definition_hash: str,
     config_hash: str,
+    config: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Compatibility adapter; source-aware checks live in common."""
 
@@ -783,6 +787,8 @@ def automation_registry_configuration_checks(
         registry_entry=registry_entry,
         definition_hash=definition_hash,
         config_hash=config_hash,
+        config=config,
+        repository_root=ROOT,
     )
 
 
@@ -943,6 +949,7 @@ def command_heartbeat_automation_inspect(
         registry_entry=registry_entry,
         definition_hash=definition_hash,
         config_hash=config_hash,
+        config=config,
     )
     checks.extend(
         [
@@ -1075,6 +1082,7 @@ def command_heartbeat_automation_verify(
         registry_entry=registry_entry,
         definition_hash=definition_hash,
         config_hash=config_hash,
+        config=config,
     )
     checks.extend(
         [
@@ -1241,6 +1249,7 @@ def command_automation_config_inspect(args: argparse.Namespace) -> tuple[dict, i
             registry_entry=registry_entry,
             definition_hash=registry_definition_observation,
             config_hash=config_hash,
+            config=config,
         )
     )
     checks.append(versioned_definition_check)
@@ -7064,10 +7073,168 @@ def artifact_evidence_items(value: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
+def load_audit_lifecycle_policy() -> list[dict[str, Any]]:
+    """Load explicit, safe lifecycle dispositions for retained historical artifacts."""
+
+    path = ROOT / AUDIT_LIFECYCLE_POLICY_RELATIVE
+    if not path.is_file():
+        return []
+    policy = load_yaml(path, "Global Audit Artifact Lifecycle Policy")
+    if (
+        policy.get("global_audit_lifecycle_policy_schema_version") != 1
+        or not isinstance(policy.get("policy_id"), str)
+        or not policy["policy_id"].strip()
+        or policy.get("status") != "active"
+        or policy.get("raw_content_accessed") is not False
+        or not isinstance(policy.get("entries"), list)
+    ):
+        raise CliError(
+            4,
+            "audit_lifecycle_policy_invalid",
+            "Global Audit Artifact Lifecycle Policy身分或安全聲明無效",
+        )
+
+    def normalize_path_selector(value: Any, *, prefix: bool) -> str | None:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        normalized_value = value.replace("\\", "/").strip().rstrip("/")
+        if not normalized_value:
+            return None
+        candidate = Path(normalized_value)
+        if candidate.is_absolute() or any(
+            part in {"", ".", ".."} for part in normalized_value.split("/")
+        ):
+            return None
+        return normalized_value.rstrip("/") + ("/" if prefix else "")
+
+    normalized: list[dict[str, Any]] = []
+    for entry in policy["entries"]:
+        if not isinstance(entry, dict):
+            raise CliError(
+                4,
+                "audit_lifecycle_policy_invalid",
+                "Global Audit Lifecycle Entry必須是物件",
+            )
+        path_prefixes = entry.get("path_prefixes", [])
+        exact_paths = entry.get("exact_paths", [])
+        release_ids = entry.get("release_ids", [])
+        if (
+            not isinstance(path_prefixes, list)
+            or not isinstance(exact_paths, list)
+            or not isinstance(release_ids, list)
+        ):
+            raise CliError(
+                4,
+                "audit_lifecycle_policy_invalid",
+                "Global Audit Lifecycle Selector格式無效",
+            )
+        normalized_prefixes = [
+            normalize_path_selector(item, prefix=True) for item in path_prefixes
+        ]
+        normalized_exact_paths = [
+            normalize_path_selector(item, prefix=False) for item in exact_paths
+        ]
+        if (
+            not isinstance(entry.get("entry_id"), str)
+            or not entry["entry_id"].strip()
+            or not isinstance(entry.get("classification"), str)
+            or not entry["classification"].strip()
+            or entry.get("blocking") is not False
+            or entry.get("preserve_in_place") is not True
+            or entry.get("raw_content_accessed") is not False
+            or any(item is None for item in (*normalized_prefixes, *normalized_exact_paths))
+            or any(not isinstance(item, str) or not item.strip() for item in release_ids)
+            or not (normalized_prefixes or normalized_exact_paths or release_ids)
+        ):
+            raise CliError(
+                4,
+                "audit_lifecycle_policy_invalid",
+                "Global Audit Lifecycle Entry的selector或零原文聲明無效",
+            )
+        normalized.append(
+            {
+                **entry,
+                "path_prefixes": normalized_prefixes,
+                "exact_paths": normalized_exact_paths,
+                "release_ids": release_ids,
+            }
+        )
+    return normalized
+
+
+def audit_lifecycle_disposition(
+    path: Path,
+    *,
+    value: dict[str, Any] | None,
+    policy: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Find one exact policy disposition without inferring lifecycle from age alone."""
+
+    try:
+        relative_path = relative_repository_path(path)
+    except (OSError, ValueError):
+        return None
+    release_ids: set[str] = set()
+    if isinstance(value, dict):
+        for key in ("release_id", "release"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                release_ids.add(candidate)
+        for key in ("manifest", "release_manifest", "plan", "qa_plan"):
+            nested = value.get(key)
+            if isinstance(nested, dict):
+                candidate = nested.get("release_id")
+                if isinstance(candidate, str) and candidate.strip():
+                    release_ids.add(candidate)
+    for entry in policy:
+        if (
+            relative_path in entry["exact_paths"]
+            or any(relative_path.startswith(prefix) for prefix in entry["path_prefixes"])
+            or bool(release_ids.intersection(entry["release_ids"]))
+        ):
+            return entry
+    return None
+
+
+def apply_audit_lifecycle_policy(checks: list[dict[str, Any]]) -> None:
+    """Downgrade only policy-bound historical failures; keep all others blocking."""
+
+    policy = load_audit_lifecycle_policy()
+    if not policy:
+        return
+    for check in checks:
+        if check.get("passed") is not False or not isinstance(check.get("path"), str):
+            continue
+        path = Path(check["path"])
+        value: dict[str, Any] | None = None
+        try:
+            if path.suffix.lower() == ".json":
+                value = load_json(path, "Audit Lifecycle Candidate")
+            elif path.suffix.lower() in {".yaml", ".yml"}:
+                value = load_yaml(path, "Audit Lifecycle Candidate")
+        except (CliError, OSError, TypeError, ValueError):
+            value = None
+        disposition = audit_lifecycle_disposition(
+            path,
+            value=value,
+            policy=policy,
+        )
+        if disposition is None:
+            continue
+        check["blocking"] = False
+        check["classification"] = disposition["classification"]
+        check["lifecycle_entry_id"] = disposition["entry_id"]
+        check.setdefault(
+            "lifecycle_message",
+            "既有歷史Artifact依明確Lifecycle Policy保留原件並降為非阻塞缺口",
+        )
+
+
 def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
     workspace = ROOT / "workspace"
     if not workspace.is_dir():
         return
+    lifecycle_policy = load_audit_lifecycle_policy()
     for path in sorted(workspace.rglob("*.json")):
         if OPERATIONAL_PREFLIGHT_ROOT.resolve() in path.resolve().parents:
             # Operational Preflight Result的巢狀Evidence由專用Audit驗證，
@@ -7076,11 +7243,25 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
         try:
             value = load_json(path, "JSON Artifact")
         except CliError as exc:
+            disposition = audit_lifecycle_disposition(
+                path,
+                value=None,
+                policy=lifecycle_policy,
+            )
             checks.append(
                 {
                     "rule": "json_parse",
                     "path": str(path),
                     "passed": False,
+                    "blocking": disposition is None,
+                    "classification": (
+                        disposition["classification"]
+                        if disposition is not None
+                        else "current_integrity"
+                    ),
+                    "lifecycle_entry_id": (
+                        disposition["entry_id"] if disposition is not None else None
+                    ),
                     "message": exc.message,
                 }
             )
@@ -7137,6 +7318,13 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                     historical_mutable_source_transition = False
             if historical_mutable_source_transition:
                 blocking = False
+            disposition = audit_lifecycle_disposition(
+                path,
+                value=value,
+                policy=lifecycle_policy,
+            )
+            if disposition is not None and not passed:
+                blocking = False
             checks.append(
                 {
                     "rule": "evidence_sha256",
@@ -7150,13 +7338,20 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                     "passed": passed,
                     "blocking": blocking,
                     "classification": (
-                        "legacy_mutable_source_unarchived"
-                        if historical_mutable_source_transition
+                        disposition["classification"]
+                        if disposition is not None and not passed
                         else (
-                            "current_integrity"
-                            if blocking
-                            else "legacy_pre_audit_integrity"
+                            "legacy_mutable_source_unarchived"
+                            if historical_mutable_source_transition
+                            else (
+                                "current_integrity"
+                                if blocking
+                                else "legacy_pre_audit_integrity"
+                            )
                         )
+                    ),
+                    "lifecycle_entry_id": (
+                        disposition["entry_id"] if disposition is not None else None
                     ),
                 }
             )
@@ -10498,6 +10693,7 @@ def command_audit(args: argparse.Namespace):
     audit_portfolio_strategy_identity(checks)
     audit_operational_qa(checks)
     audit_operational_preflight(checks)
+    apply_audit_lifecycle_policy(checks)
     env_files = [
         path
         for path in ROOT.rglob(".env*")

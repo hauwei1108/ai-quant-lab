@@ -1,0 +1,31 @@
+runtime_replay_scenario_schema_version: 1
+scenario_id: night_cash
+automation_prompt_bindings:
+- automation_id: ai-quant-lab-tmf-experimental-paper-4
+  source_automation_id: ai-quant-lab-tmf-experimental-paper-4
+  binding_source: versioned_candidate_definition
+  candidate_definition_bundle:
+    path: workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml
+    sha256: 653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8
+  candidate_definition_sha256: dcd1bfe8a7121da2450ddd000abc2b559b63d756b38bb5db3014e82beacbc231
+  candidate_prompt_sha256: 9a4e8b294fa3ded23ec1c448f865201d85f4fe6d5c450b4a3fbabb4bf7df415f
+  required_prompt_fragment: tmf-paper-rc-20260803-25
+  candidate_definition_verified: true
+  configuration_verified: false
+  runtime_identity_verified: false
+steps:
+- id: night_cash_e2e
+  type: unittest
+  args:
+  - tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker
+  expected_exit: 0
+  assert:
+  - path: status
+    equals: passed
+derived_from:
+  path: workspace/release-preflight/scenarios-rc24/night_cash.yaml
+  sha256: 99244e367510558ae61645b4527cb85bd7e19d19a1d2651d3d60494102490971
+evidence_integrity:
+  native_trace_only: true
+  claim_token_persistence: forbidden
+  shell_capture: forbidden

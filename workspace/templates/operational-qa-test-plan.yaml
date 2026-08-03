@@ -8,6 +8,49 @@ independence:
   qa_owner: QA唯一Actor ID
   same_actor: false
   verified: true
+execution_constraints:
+  automation_id: Automation ID
+  native_evidence_only: true
+  shell_capture_as_release_evidence: forbidden
+  formal_runtime_identity_receipt_required:
+    - automation_id
+    - project_id
+    - cwd
+    - handler
+    - model
+    - reasoning_effort
+    - sandbox
+    - windows_sandbox
+    - approval_policy
+    - host_id
+    - host_installation_fingerprint_sha256
+    - handler_sha256
+    - run_or_task_id
+    - prompt_sha256
+    - release_id
+    - scenario_id
+    - qa_plan
+    - provider_actual
+    - official_thread_timestamps
+    - source_evidence
+    - configured_status
+    - zero_transaction_authority
+    - runtime_transition_lineage
+    - pre_trigger_paused_observation
+    - single_trigger_observation
+  formal_runtime_trigger_window:
+    mode: bounded_single_schedule_trigger
+    status_before_activation: PAUSED
+    trigger_status: ACTIVE
+    allowed_status_at_runtime_inspector: [ACTIVE, PAUSED]
+    maximum_active_window_seconds: 300
+    exactly_one_automation_thread_required: true
+    allowed_dynamic_config_fields: [status, updated_at]
+    normalized_definition_sha256_must_remain_equal: true
+    required_status_after_runtime: PAUSED
+    post_runtime_paused_observation_required: true
+    repeated_activation: forbidden
+    exact_config_binding_mode: runtime_transition_lineage
 release:
   release_id: Release ID
   manifest:

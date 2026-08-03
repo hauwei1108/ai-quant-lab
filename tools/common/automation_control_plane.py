@@ -232,8 +232,10 @@ def registry_configuration_checks(
     registry_entry: dict[str, Any] | None,
     definition_hash: str,
     config_hash: str,
+    config: dict[str, Any] | None = None,
+    repository_root: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Return deterministic Registry hash checks without selecting a fallback."""
+    """Return deterministic Registry hash and explicit prompt-binding checks."""
 
     checks: list[dict[str, Any]] = [
         {
@@ -279,6 +281,85 @@ def registry_configuration_checks(
                 "passed": False,
                 "actual": None,
                 "limit": "automation_definition_sha256 or automation_config_sha256",
+            }
+        )
+    prompt_fields = ("prompt", "automation_prompt")
+    prompt_hash_fields = ("prompt_sha256", "automation_prompt_sha256")
+    prompt_binding_declared = registry_entry is not None and any(
+        field in registry_entry for field in (*prompt_fields, *prompt_hash_fields)
+    )
+    if prompt_binding_declared and config is not None:
+        configured_prompt = config.get("prompt")
+        registry_prompts = [
+            registry_entry.get(field)
+            for field in prompt_fields
+            if registry_entry is not None and field in registry_entry
+        ]
+        normalized_prompts = [
+            value.replace("\\", "/").strip()
+            if isinstance(value, str)
+            else None
+            for value in registry_prompts
+        ]
+        valid_prompt_paths = [
+            value
+            for value in normalized_prompts
+            if isinstance(value, str) and value and not Path(value).is_absolute()
+        ]
+        expected_prompt = valid_prompt_paths[0] if valid_prompt_paths else None
+        prompt_path_consistent = bool(valid_prompt_paths) and len(
+            set(valid_prompt_paths)
+        ) == 1
+        configured_prompt_normalized = (
+            configured_prompt.replace("\\", "/").strip()
+            if isinstance(configured_prompt, str)
+            else None
+        )
+        checks.append(
+            {
+                "rule": "prompt_path_matches_registry",
+                "passed": prompt_path_consistent
+                and configured_prompt_normalized == expected_prompt,
+                "actual": configured_prompt_normalized,
+                "limit": expected_prompt,
+            }
+        )
+
+        registry_prompt_hashes = [
+            registry_entry.get(field)
+            for field in prompt_hash_fields
+            if registry_entry is not None and field in registry_entry
+        ]
+        valid_prompt_hashes = [
+            value
+            for value in registry_prompt_hashes
+            if isinstance(value, str) and SHA256_RE.fullmatch(value)
+        ]
+        prompt_hash_consistent = bool(valid_prompt_hashes) and len(
+            set(valid_prompt_hashes)
+        ) == 1
+        actual_prompt_hash = None
+        prompt_source_valid = False
+        if configured_prompt_normalized and repository_root is not None:
+            try:
+                prompt_path = (repository_root / configured_prompt_normalized).resolve()
+                prompt_path.relative_to(repository_root.resolve())
+                prompt_bytes = prompt_path.read_bytes()
+                prompt_bytes.decode("utf-8")
+                actual_prompt_hash = hashlib.sha256(prompt_bytes).hexdigest()
+                prompt_source_valid = True
+            except (OSError, UnicodeDecodeError, ValueError):
+                actual_prompt_hash = None
+        checks.append(
+            {
+                "rule": "prompt_sha256_matches_registry",
+                "passed": prompt_path_consistent
+                and configured_prompt_normalized == expected_prompt
+                and prompt_hash_consistent
+                and prompt_source_valid
+                and actual_prompt_hash == valid_prompt_hashes[0],
+                "actual": actual_prompt_hash,
+                "limit": valid_prompt_hashes[0] if valid_prompt_hashes else None,
             }
         )
     return checks

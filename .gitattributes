@@ -148,3 +148,34 @@ workspace/qa/restricted-evidence-inspection-contract-1.0.0.yaml -text
 workspace/qa/post-boundary-qa-terminal-evidence-contract-1.0.0.yaml -text
 workspace/qa/runtime-artifact-classification-policy-1.5.0.yaml -text
 workspace/qa/artifact-lifecycle-inventory-20260801-2.3.0.yaml -text
+
+# RC25 immutable Release／QA／Preflight evidence uses raw-byte SHA-256 stability.
+tools/common/automation_control_plane.py -text
+tools/common/tests/test_automation_control_plane.py -text
+workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml -text -diff
+workspace/automation/prompts/rc25-operational-qa-runtime-prompt-1.0.0.md -text -diff
+workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml -text -diff
+workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml -text -diff
+workspace/automation/registries/tmf-paper-rc-20260803-25-registry.yaml -text -diff
+workspace/automation/control-plane/2026-08-03/*.json -text -diff
+workspace/releases/tmf-paper-rc-20260803-25.yaml -text -diff
+workspace/qa/test-plans/tmf-paper-rc-20260803-25-operational-qa-plan-1.0.0.yaml -text -diff
+workspace/qa/test-plans/operational-qa-plan-112cefee7705921f9520.json -text -diff
+workspace/qa/results/tmf-paper-rc-20260803-25-*.yaml -text -diff
+workspace/qa/decisions/operational-qa-decision-d9f1232f6ba54609726f.json -text -diff
+workspace/release-preflight/inventories/operational-regression-inventory-1.5.0.yaml -text -diff
+workspace/release-preflight/scenarios-rc25/*.yaml -text -diff
+workspace/release-preflight/traces/ops-replay-*.json -text -diff
+workspace/release-preflight/ops-manifests/tmf-paper-rc-20260803-25-builder-preflight.yaml -text -diff
+workspace/release-preflight/ops-results/ops-preflight-tmf-paper-rc-20260803-25-*.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-ab1bd2385c10441882c7d669b22801ae.json -text -diff
+workspace/release-preflight/manifests/2026-08-03-tmf-paper-rc-20260803-25-offline.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-5b3797eeae2a2deefc29.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-3d6e9dbe46544fb2ad5ceb417fb60433.json -text -diff
+workspace/governance/audit/global-audit-lifecycle-policy-1.0.0.yaml -text -diff
+workspace/decisions/2026-08-03-tmf-paper-rc25-handler-audit-remediation.md -text -diff
+workspace/decision-impact-scans/tmf-paper-rc25-handler-audit-remediation-20260803-*.yaml -text -diff
+workspace/handoffs/2026-08-03-rc25-independent-qa-to-governance-release-manager.md -text -diff
+workspace/tool-gaps/2026-08-03-tmf-paper-rc25-formal-runtime-handler-unavailable.md -text -diff
+workspace/tool-gaps/resolutions/2026-08-03-rc24-audit-lifecycle-policy.yaml -text -diff
+reports/audit/2026-08-03/audit-10857eab4d53.json -text -diff
