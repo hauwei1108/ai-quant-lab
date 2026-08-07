@@ -10,7 +10,9 @@
 
 ## 開始前
 
-必須驗證：Plan、Scope、Decision、Contract、Skill、Model、父／子 Thread ID、允許路徑與測試命令的 SHA-256；任一項不一致即停止。
+必須驗證：Plan、Scope、Decision、Contract、Skill、Model、Execution Surface、Host／Project／工作目錄、Required Connector、父／子 Thread ID、允許路徑與測試命令的 SHA-256；任一項不一致即停止。
+
+若重用既有 Thread，還必須確認該 Thread idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容。Connector Preflight 若缺少本輪 Handler 或無法完成，狀態為 `handler_unavailable_failed_closed`／`blocked`，不得改用 TOML、聊天文字或未核准設定。
 
 ## 決策權與限制
 
@@ -20,6 +22,7 @@
 - 不得呼叫 Market、Portfolio、Risk、Broker 或建立投資／交易權限；若任務涉及 Automation、Paper、Live 或 Release，必須依 Plan 指定的治理 Gate 停止或交給獨立角色。
 - 不得與其他子 Thread 同時修改同一路徑或共享 Contract。
 - 發現範圍漂移、需要 Luna、測試失敗、契約不一致或必要能力缺失時，建立 `blocked`／`needs_scope_change` Handoff，不得自行修正方向。
+- 發現 Connector Surface、Host／Project、Required Handler 或 Thread 重用條件不一致時，建立 `handler_unavailable_failed_closed`／`blocked` Handoff，不得自行尋找未核准的替代 Connector。
 
 ## 輸出
 

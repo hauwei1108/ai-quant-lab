@@ -22,6 +22,26 @@ Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策�
 
 `Luna` 目前不是 Repository 活動 Model Policy 中的正式模型名稱。Workflow 不得只因 Thread 或 Prompt 寫了 `Luna` 就視為可執行；必須先有可驗證的 Model Routing Policy、Registry 與成本路由。未完成前，執行路由使用已註冊的 `gpt-5.6-terra`，並在 Plan 記錄 `requested_model_alias: Luna` 及 `alias_status: pending_human_decision`。
 
+## Connector Surface／Host Binding
+
+Connector 能力不是由 Thread 是否「遠端連到 Desktop」單獨決定，而是下列條件的交集：
+
+`execution_surface`、`host_id`、`project_id`、工作目錄與本輪實際暴露的精確 Handler／Tool 名稱。
+
+固定使用下列語意：
+
+- `execution_surface`：`mobile_direct`、`desktop_windows`、`remote_windows`、`cloud` 或 `unknown`。
+- `host_id`、`project_id` 與工作目錄是可觀測 Fact，不是授權本身。
+- `required_connectors` 必須列出精確 Handler，例如 `codex_app.automation_update`，不得只寫「Automation Connector」。
+- `connector_preflight` 是執行前對本輪 Tool inventory、Host、Project、工作目錄與 Thread 權限的 live 檢查。
+- `thread_reuse` 只有在既有 Thread idle、沒有 active Heartbeat、Project／工作目錄一致且範圍相容時才允許。
+
+遠端執行 Host 可以提供 Repository、Skill 與工作目錄，但不保證每個 Thread 都轉發相同的 Control Plane Handler。既有 Thread 曾成功執行某 Handler 的歷史紀錄只能作為 Fact，不得當成本輪 Connector 授權或 live availability 的替代證據。
+
+因此，依賴 Connector 的工作優先使用已通過 Preflight 的 `desktop_windows` 或 `remote_windows` Surface；`mobile_direct` 不被絕對禁止，但不得推定繼承 Windows Host 的 Connector。Preflight 未通過時必須 fail closed，不能改用未核准的 TOML、手動設定或聊天文字繞過正式控制面。
+
+目前治理擴充的 Plan 版本為 `workspace/plans/platform-plan-to-execution-model-separation-1.1.0.yaml`。
+
 ## 狀態機
 
 ```text
@@ -56,8 +76,10 @@ Plan 必須包含：
 
 - `implementation_choices`：目前狀態、候選方案、建議、選定狀態、決策來源與未包含範圍。
 - `scope`：允許的 Module、檔案路徑、外部契約、禁止修改區域與 Non-goals。
-- `child_tasks`：每個子 Thread 的責任、依賴、Skill、Model、允許路徑、測試與輸出。
+- `child_tasks`：每個子 Thread 的責任、依賴、Skill、Model、Execution Surface、Host、Project、工作目錄、必要 Connector、允許路徑、測試與輸出。
 - `verification`：契約、測試、雜湊、Audit、必要 Review 與適用 Release Gate。
+
+若工作依賴 Connector，Plan 也必須固定 `execution_surface`、`host_id`、`project_id`、`required_connectors`、Connector Preflight 狀態與 Thread 重用政策。
 
 Sol 的輸出在此階段只能是 `recommendation`；不得將它自己的偏好寫成 `human_decision`。
 
@@ -69,6 +91,7 @@ Sol 的輸出在此階段只能是 `recommendation`；不得將它自己的偏�
 - 是否保留外部 CLI／Evidence Contract。
 - Migration、雙跑、相容層、回滾與刪除舊 Implementation 的策略。
 - 執行 Model 的正式路由；未註冊的 `Luna` 不可用沉默推定啟用。
+- Connector Surface、Host／Project 綁定、必要 Handler 與既有 Thread 重用條件。
 
 完成後建立或更新 Decision、Architecture Scope 與第一次 Decision Impact Scan。仍有 `pending_human_decision` 時，可以做比較與原型，但不得 Freeze 或啟動固定方向的子 Thread。
 
@@ -89,7 +112,18 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 
 每個子 Thread 必須收到一份不可變 Execution Envelope，至少包含：
 
-`plan_id`、`plan_sha256`、`scope_id`、`parent_thread_id`、`child_thread_id`、`task_id`、`agent_role`、`model`、`skill_refs`、`allowed_paths`、`forbidden_changes`、`contract_refs`、`test_commands`、`stop_conditions`。
+`plan_id`、`plan_sha256`、`scope_id`、`parent_thread_id`、`child_thread_id`、`task_id`、`agent_role`、`model`、`skill_refs`、`execution_surface`、`host_id`、`project_id`、`working_directory`、`required_connectors`、`connector_preflight`、`thread_reuse`、`allowed_paths`、`forbidden_changes`、`contract_refs`、`test_commands`、`stop_conditions`。
+
+#### Connector Preflight 與 Thread 重用
+
+子 Thread 開始前必須重新確認：
+
+1. 本輪可呼叫的 Tool inventory 含所有 `required_connectors`，且 Handler 模式符合任務需求。
+2. `execution_surface`、`host_id`、`project_id`、`working_directory` 與工作目錄符合 Envelope；Repository 可讀取不代表 Connector 已掛載。
+3. 若重用既有 Thread，該 Thread 必須 idle、沒有 active Heartbeat、沒有衝突中的任務，且 Scope／Plan 相容；否則建立新的 Plan-bound 子 Thread。
+4. 歷史 Thread transcript、TOML、設定文字或先前成功紀錄只能支援 Fact，不得取代本輪 live Preflight。
+
+Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無法完成時，狀態必須為 `handler_unavailable_failed_closed` 或 `blocked`，並回傳 Handoff；不得要求以手動 TOML 或聊天訊息替代正式控制面。
 
 子 Thread 的執行規則：
 
@@ -99,10 +133,11 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 - 不得修改 Plan、Decision、Scope、Policy、Registry 或歷史 Evidence 來讓自己通過。
 - 不得與另一個子 Thread 同時修改同一 Module、外部契約、Registry 或共享模板。
 - 若需要新增檔案、改變契約、擴張範圍或改用 Luna，立即停止並回傳 `needs_scope_change`。
+- 若 Connector Preflight 失敗、Required Handler 未掛載、Surface／Host／Project／工作目錄或 Thread 重用條件不符，立即停止並回傳 `handler_unavailable_failed_closed` 或 `blocked`。
 
 ### 6. CHILD_HANDOFF：子 Thread 交接
 
-子 Thread 必須使用 `workspace/templates/platform-execution-handoff.md` 產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、測試結果、變更雜湊、範圍偏差與下一步。
+子 Thread 必須使用 `workspace/templates/platform-execution-handoff.md` 產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
 
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
@@ -116,6 +151,7 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 - 修改多個 Module 或共享 Seam。
 - 變更進入 Automation、Paper、Live、Risk、Broker 或 Release。
 - 修改 Model Routing、成本、權限、部署或復原策略。
+- 修改 Connector Handler、Surface／Host Binding 或 Thread 重用／建立控制。
 
 ### 8. RELEASE_READY／COMPLETE：版本控制同步
 
@@ -134,6 +170,8 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 
 - Plan、Scope、Decision 或 Handoff 雜湊不一致。
 - 子 Thread 的實際 Model、Skill、Thread ID 或路徑不符合 Envelope。
+- Connector Preflight 未通過，或實際 Surface、Host、Project、`working_directory`、Required Handler 與 Envelope 不一致。
+- 重用中的 Thread 有 active Heartbeat、Scope 不相容或狀態無法驗證。
 - 發現未授權 implementation choice 或 Luna 尚未註冊卻被要求啟用。
 - 測試、Contract Baseline、Audit、Impact Rescan 或必要 Release Gate 失敗。
 - 需要 Risk、Broker、Paper／Live 或 Automation 權限但未完成對應治理。

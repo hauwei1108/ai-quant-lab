@@ -48,6 +48,23 @@ execution:
   requested_model_alias:
   alias_status: not_requested|pending_human_decision|confirmed_and_registered
   parallelism: serial|disjoint_parallel
+  execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
+  host_id:
+  project_id:
+  working_directory:
+  required_connectors: []
+  connector_preflight:
+    status: not_required|pending|passed|handler_unavailable_failed_closed|failed|unknown
+    checked_at:
+    evidence_ref:
+    handler_names: []
+  thread_reuse:
+    policy: new_thread|reuse_idle_compatible_thread|reuse_prohibited_active_heartbeat
+    candidate_thread_id:
+    candidate_host_id:
+    candidate_status:
+    scope_compatible: false
+    active_heartbeat: unknown
   child_tasks:
     - task_id:
       child_thread_id:
@@ -55,6 +72,23 @@ execution:
       model_route:
       model:
       skill_refs: []
+      execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
+      host_id:
+      project_id:
+      working_directory:
+      required_connectors: []
+      connector_preflight:
+        status: not_required|pending|passed|handler_unavailable_failed_closed|failed|unknown
+        checked_at:
+        evidence_ref:
+        handler_names: []
+      thread_reuse:
+        policy: new_thread|reuse_idle_compatible_thread|reuse_prohibited_active_heartbeat
+        candidate_thread_id:
+        candidate_host_id:
+        candidate_status:
+        scope_compatible: false
+        active_heartbeat: unknown
       depends_on: []
       allowed_modules: []
       allowed_paths: []

@@ -14,6 +14,7 @@
 - 待人類決定清單與候選方案比較
 - 需要建立或更新的 Decision、Scope 與 Decision Impact Scan
 - 子 Thread Execution Envelope
+- Connector Surface、Host／Project／工作目錄 Binding、Required Handler、Preflight 與既有 Thread 重用判定
 - 交給 `platform-implementation` 的 Handoff 或執行輸入
 
 ## 決策權與限制
@@ -21,6 +22,8 @@
 - 可以提出方案、比較取捨、指出風險、辨識 Module／Interface／Seam／Adapter 與建立測試界面。
 - 不得把 Recommendation 寫成 Human Decision。
 - 不得自行選擇未獲批准的語言、Runtime、資料庫、Framework、部署、Model、遷移策略或權限。
+- 不得把 Mobile／Windows Surface、遠端連線、歷史 Thread transcript 或先前成功紀錄推定為本輪 Connector 授權；必須記錄 Required Handler 並要求 live Preflight。
+- 不得在沒有 idle、無 active Heartbeat、Project／工作目錄一致且 Scope 相容證據時重用既有 Thread。
 - 不得在 Plan Freeze 前啟動會固定方向的子 Thread。
 - 不得修改程式、啟用 Automation、呼叫 Risk／Broker 或改變 Paper／Live 狀態。
 - 不得以目前 Repository 的 Python、SQLite 或任何歷史實作推定未來必須沿用。

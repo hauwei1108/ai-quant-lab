@@ -27,6 +27,14 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - `Luna` 不是目前 Repository 的活動 Model 名稱；沒有 Model Policy、Registry、成本路由與可驗證來源前，必須 fail closed，不得把 `Luna` 當成 Terra 或其他模型的隱藏別名。
 - Model 輸出永遠是 Recommendation 或執行結果；不得自行取得 Architecture、投資、Risk、Broker 或 Live 權限。
 
+## Connector Surface／Host Binding
+
+- Connector 能力必須以 `execution_surface`、`host_id`、`project_id`、`working_directory` 與本輪實際 Tool inventory 的精確 Handler 交集判定。
+- Plan 必須列出 `required_connectors`，例如 `codex_app.automation_update`；不得把「遠端連到 Windows Desktop」或 Repository 可讀取誤當成 Handler 已掛載。
+- `connector_preflight` 必須在執行前 live 驗證本輪 Handler、Host、Project、工作目錄與 Thread 權限。歷史 transcript、TOML 或先前成功紀錄只能是 Fact，不能代替本輪授權。
+- 既有 Thread 只有在 idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容時才可重用；否則使用新的 Plan-bound 子 Thread。
+- Mobile Surface 不被絕對禁止，但不得推定繼承 Windows Host Connector。Preflight 失敗時使用 `handler_unavailable_failed_closed` 或 `blocked`；不得用手動 TOML、聊天文字或未核准設定繞過正式控制面。
+
 ## 主 Thread 規則
 
 主 Thread 必須產生 `workspace/plans/<plan>.yaml`，且在 Freeze 前完成：
@@ -35,6 +43,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - `implementation_choices` inventory 與每項 decision source。
 - 允許／禁止路徑、Non-goals、契約雜湊與驗收測試。
 - 子任務依賴、平行化條件與 blocking edges。
+- 若工作依賴 Connector，`execution_surface`、`host_id`、`project_id`、`working_directory`、`required_connectors`、Preflight 狀態與 Thread 重用政策。
 - 人類決策、第一次 Impact Scan 與 `confirmation_status: confirmed`。
 
 主 Thread 不得在子 Thread 執行期間口頭擴張 Plan；任何改變必須建立新 Plan 版本並重新 Freeze。
@@ -43,17 +52,18 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 
 子 Thread 開始前必須取得不可變 Execution Envelope。執行時：
 
-1. 重新驗證 Plan、Scope、Skill、Model、允許路徑與 Contract SHA-256。
-2. 只修改 Envelope 授權的 Module 與檔案。
-3. 只執行已指定的 Skill 與測試命令。
-4. 發現契約、架構、Model、權限或範圍變更時立即停止。
-5. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
+1. 重新驗證 Plan、Scope、Skill、Model、Connector Surface／Host／Project／`working_directory`、Required Handler、允許路徑與 Contract SHA-256。
+2. 若重用既有 Thread，驗證其 idle、無 active Heartbeat、Project／工作目錄一致且 Scope 相容；任一條件不明即不得重用。
+3. 只修改 Envelope 授權的 Module 與檔案。
+4. 只執行已指定的 Skill 與測試命令。
+5. 發現契約、架構、Model、權限、Connector 或範圍變更時立即停止。
+6. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
 
 子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
 
 ## Handoff 最低內容
 
-Handoff 必須包含：`plan_id`、`task_id`、父／子 Thread ID、實際 Model、Skill、完成與未完成檔案、測試結果、SHA-256、範圍偏差、阻塞原因及接收者下一步。
+Handoff 必須包含：`plan_id`、`task_id`、父／子 Thread ID、實際 Model、Skill、Execution Surface、Host／Project／`working_directory`、Required Connector、Preflight 與 Thread 重用結果、完成與未完成檔案、測試結果、SHA-256、範圍偏差、阻塞原因及接收者下一步。
 
 ## 驗證與收尾
 
