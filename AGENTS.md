@@ -19,12 +19,13 @@
 5. 只透過 `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory`、`ops` CLI 使用外部能力、封存營運決策、管理可驗證組織記憶與營運Release；Operational QA另可使用正式Automation控制面的受限測試與唯讀證據。
 6. 將跨 Agent 交接寫入 `workspace/handoffs/`。
 7. 將重大決策寫入 `workspace/decisions/`。
-8. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
-9. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`逐項處理；單一日盤／夜盤 Task Context 只定義工作窗口，絕不代表平台範圍縮減。
-10. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；再由未參與該Release建置的Operational QA Agent依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、故障告警及日夜盤／跨午夜E2E。離線測試、設定、Runtime與投資驗證不得互相冒充；QA未通過不得啟用Canary、恢復新風險排程或宣稱operational_ready。
-11. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
-12. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
-13. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
+8. 每次開始平台開發或架構調整前，依`rules/human-decision-and-implementation-choice.md`盤點語言、Runtime、資料庫、Framework、部署、Module／Interface／Seam／Adapter與遷移策略；現況、慣例或 Agent 建議不得冒充人類決定，未有明確來源的項目必須停在`pending_human_decision`。
+9. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
+10. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`逐項處理；單一日盤／夜盤 Task Context 只定義工作窗口，絕不代表平台範圍縮減。
+11. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；再由未參與該Release建置的Operational QA Agent依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、故障告警及日夜盤／跨午夜E2E。離線測試、設定、Runtime與投資驗證不得互相冒充；QA未通過不得啟用Canary、恢復新風險排程或宣稱operational_ready。
+12. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
+13. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
+14. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
 
 ## Agent 自行執行鐵律
 
@@ -69,6 +70,7 @@
 ## Tool 建立規則
 
 - 先定義 CLI 契約，再選擇實作方式。
+- 語言、Runtime、資料庫、Framework、部署、Concurrency、Module／Interface／Seam／Adapter與遷移策略不得由 Agent 默認；必須有明確人類決策來源，或被證明只是既有契約內的局部 `implementation_detail`。
 - 外部介面必須可替換、可模擬、可稽核。
 - Tool 不得包含 Agent 的投資判斷。
 - 券商 Tool 測試不得送出實盤委託。

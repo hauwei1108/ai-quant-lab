@@ -6,23 +6,24 @@
 
 1. `core-principles.md`
 2. `decision-change-control.md`
-3. `architecture-and-operational-release-gates.md`
-4. `authority.md`
-5. `security.md`
-6. `tool-boundaries.md`
-7. `memory-governance.md`
-8. `session-checkpoint.md`
-9. `version-control.md`
-10. `operational-release-freeze.md`
-11. `runtime-cycle-integrity.md`
-12. `transaction-safety-and-async-governance.md`
-13. `strategy-lifecycle.md`
-14. `active-validation-policy.yaml` 指向的版本化 Validation Policy
-15. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
-16. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
-17. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
-18. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
-19. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+3. `human-decision-and-implementation-choice.md`
+4. `architecture-and-operational-release-gates.md`
+5. `authority.md`
+6. `security.md`
+7. `tool-boundaries.md`
+8. `memory-governance.md`
+9. `session-checkpoint.md`
+10. `version-control.md`
+11. `operational-release-freeze.md`
+12. `runtime-cycle-integrity.md`
+13. `transaction-safety-and-async-governance.md`
+14. `strategy-lifecycle.md`
+15. `active-validation-policy.yaml` 指向的版本化 Validation Policy
+16. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
+17. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
+18. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
+19. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
+20. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
 
 `session-scope-integrity.md` 與其 Session 覆蓋 Gate 也屬於每次投資、研究、Qualification、Automation 與完成結論前的必讀規則；已確認 Scope 的 required Session 不得被單一 Task Context 縮減。
 營運Release、Runtime Cycle、Automation Claim或Incident任務另必須讀取

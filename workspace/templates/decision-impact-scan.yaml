@@ -5,6 +5,12 @@ owner: 做出決定的Agent或人類
 trigger: 新決定|更新決定|例行投資決定|緊急降低風險
 decision_summary: 決定摘要
 risk_or_authority_change: true|false
+decision_provenance:
+  source_type: explicit_human_instruction|confirmed_scope|existing_state|agent_recommendation|inference
+  source_reference:
+  exact_human_choice:
+  implementation_choice_inventory_complete: true|false
+  unauthorized_inference_detected: true|false
 session_scope_check:
   operating_scope:
     path: workspace/governance/operating-scope/<scope>.yaml

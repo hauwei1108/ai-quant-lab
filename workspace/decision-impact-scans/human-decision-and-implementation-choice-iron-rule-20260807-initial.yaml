@@ -1,0 +1,64 @@
+impact_scan_schema_version: 1
+decision_id: human-decision-and-implementation-choice-iron-rule-20260807
+scanned_at: 2026-08-07T22:31:10+08:00
+owner: AI Hedge Fund Manager
+trigger: 新增治理鐵律
+decision_summary: 禁止Agent將現況、慣例或建議冒充為人類已批准的語言、Runtime、資料庫、架構邊界或遷移決定。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本次對話，2026-08-07，使用者要求制定避免重犯的鐵律
+  exact_human_choice: 建立可執行的「人類決定與實作選擇」治理鐵律；本次不選擇Python、Go或其他Runtime
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - 本變更是平台治理規則；不縮減已確認的日盤、夜盤或跨午夜範圍，且新規則明定不得以單一Session推定平台範圍。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - surface: rules_and_rule_index
+    action: 新增人類決定與實作選擇鐵律，並加入規則讀取順序。
+  - surface: agent_mandate
+    action: 要求平台開發前盤點 implementation choices，未有決策來源即停在 pending_human_decision。
+  - surface: architecture_workflow_and_templates
+    action: 新增 implementation_choices inventory、decision_source、範圍與不包含項目欄位。
+  - surface: decision_impact_workflow_and_templates
+    action: 新增 decision_provenance 與 unauthorized inference 檢查。
+  - surface: historical_records
+    action: 不修改不可變歷史；未來任何Python／Go或Runtime遷移另建Scope與Decision。
+no_update_rationale: 不改變投資Mandate、Policy、Context選擇、策略、CLI契約、Risk、Broker、Automation排程、通知管道、Paper／Live狀態或交易權限。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: [git_diff_check, rule_reference_search]
+  audit: pending_after_sync
+  hashes_recalculated: []
+rescan:
+  completed_at:
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: in_progress

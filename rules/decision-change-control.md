@@ -18,6 +18,14 @@ Session 覆蓋矩陣。Task Context 的 `sessions` 僅描述當次工作窗口�
 Context、可用資料或既有 CLI 解讀為平台範圍縮減。任何 Coverage、Qualification、Automation
 或「完整」結論遺漏 required Session 時，必須 fail closed 並建立 Tool Gap。
 
+## 實作選擇來源鐵律
+
+語言、Runtime、資料庫、Framework、部署、Concurrency、資料格式、Module／Interface／Seam／Adapter
+邊界與遷移策略也屬於需要治理的 implementation choice，不得因「只是實作」而跳過人類決定。
+每次平台開發或架構調整都必須依`rules/human-decision-and-implementation-choice.md`建立選項清單、記錄來源，
+並把沒有明確人類來源的項目標記為`pending_human_decision`；現有程式或歷史 Decision 只能證明 Fact 或既有契約，
+不能授權沿用其內部實作。
+
 投資營運相關實作在發佈前必須通過`report operational-preflight`。單元測試通過、
 設定為ACTIVE或本機可執行都不能替代真實Runtime Ledger與Canary。
 

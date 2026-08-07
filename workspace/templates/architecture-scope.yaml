@@ -29,6 +29,19 @@ agent_authority:
 strategy_lifecycle:
   unvalidated_live_forbidden: true
   selection_owner: Portfolio Agent
+implementation_choices:
+  - choice_id:
+    concern: language|runtime|database|framework|deployment|module_interface_seam_adapter|migration|other
+    current_state:
+    proposed_options: []
+    recommended_option:
+    selected_option:
+    decision_status: human_confirmed|existing_contract_only|implementation_detail|pending_human_decision
+    decision_source:
+    decided_at:
+    affected_scope: []
+    out_of_scope: []
+    authority_or_operational_impact:
 data_and_costs:
   market_data_sources: []
   fee_evidence_status: unknown|assumption_only|verified

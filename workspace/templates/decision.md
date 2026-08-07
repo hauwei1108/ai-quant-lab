@@ -6,6 +6,11 @@ status: pending
 decision_type:
 impact_scan_status: pending
 unresolved_items:
+decision_source:
+exact_human_instruction:
+affected_scope:
+out_of_scope:
+implementation_choices: []
 ---
 
 # 待決策事項
