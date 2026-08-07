@@ -1,0 +1,60 @@
+---
+name: platform-plan-execution
+description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant Lab 平台架構與程式變更；將 Sol 規劃與非 Sol 執行分離，並以 Handoff、契約、測試與雜湊防止範圍漂移。
+---
+
+# Platform Plan Execution Skill
+
+## 目的
+
+將平台任務拆成可驗證的 Plan、凍結的 Execution Envelope、子 Thread 執行與主 Thread 驗證。Skill 是程序與檢查表，不授予 Agent 新權限，也不能取代人類 Decision、Architecture Scope、Risk Tool、Broker Tool 或 Release Gate。
+
+## 必讀
+
+1. `AGENTS.md`
+2. `rules/README.md`
+3. `rules/human-decision-and-implementation-choice.md`
+4. `rules/decision-change-control.md`
+5. `workflows/platform/plan-to-execution-model-separation.md`
+6. `workspace/context/active-task.yaml` 及其鏡像 `workspace/context/current-task.yaml`
+7. 活動 Model Routing Policy 與 AI Cost Policy
+8. 相關 Architecture Scope、Decision、CLI Contract 與既有 Handoff
+
+## Model 與角色規則
+
+- `platform-planner` 使用活動 `governance_review_agent` 路由，現行為 `gpt-5.6-sol`／high；只做規劃、比較、風險揭露與 Plan 草稿。
+- `platform-implementation` 使用 Plan 明確指定的已註冊執行 Model；現行預設為 `gpt-5.6-terra`／medium。
+- `Luna` 不是目前 Repository 的活動 Model 名稱；沒有 Model Policy、Registry、成本路由與可驗證來源前，必須 fail closed，不得把 `Luna` 當成 Terra 或其他模型的隱藏別名。
+- Model 輸出永遠是 Recommendation 或執行結果；不得自行取得 Architecture、投資、Risk、Broker 或 Live 權限。
+
+## 主 Thread 規則
+
+主 Thread 必須產生 `workspace/plans/<plan>.yaml`，且在 Freeze 前完成：
+
+- Fact、Existing Contract、Recommendation、Human Decision 分類。
+- `implementation_choices` inventory 與每項 decision source。
+- 允許／禁止路徑、Non-goals、契約雜湊與驗收測試。
+- 子任務依賴、平行化條件與 blocking edges。
+- 人類決策、第一次 Impact Scan 與 `confirmation_status: confirmed`。
+
+主 Thread 不得在子 Thread 執行期間口頭擴張 Plan；任何改變必須建立新 Plan 版本並重新 Freeze。
+
+## 子 Thread 規則
+
+子 Thread 開始前必須取得不可變 Execution Envelope。執行時：
+
+1. 重新驗證 Plan、Scope、Skill、Model、允許路徑與 Contract SHA-256。
+2. 只修改 Envelope 授權的 Module 與檔案。
+3. 只執行已指定的 Skill 與測試命令。
+4. 發現契約、架構、Model、權限或範圍變更時立即停止。
+5. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
+
+子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
+
+## Handoff 最低內容
+
+Handoff 必須包含：`plan_id`、`task_id`、父／子 Thread ID、實際 Model、Skill、完成與未完成檔案、測試結果、SHA-256、範圍偏差、阻塞原因及接收者下一步。
+
+## 驗證與收尾
+
+主 Thread 必須重新讀取子 Thread 實際檔案，執行相關測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與第二次 Decision Impact Scan。涉及 Automation、Paper、Live、Risk、Broker、部署或 Release 時，另依既有 Operational Preflight 與獨立 QA Workflow；本 Skill 不得縮減那些 Gate。

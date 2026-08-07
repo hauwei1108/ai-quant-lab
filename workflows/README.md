@@ -8,6 +8,10 @@ Workflow 是 Agent 的可執行工作順序。總控 Skill 依使用者意圖選
 
 - `memory/daily-memory-cycle.md`：在決策前依知識截止時間召回可驗證歷史，在完整週期後提出不具投資權的教訓候選。
 
+平台開發 Workflow：
+
+- `platform/plan-to-execution-model-separation.md`：由 Sol 規劃與 Freeze，將不可變 Execution Envelope 交給非 Sol 子 Thread 執行，再由主 Thread、確定性測試與必要的獨立 QA 驗證；未註冊的 Model alias 不得被 Thread 名稱默認啟用。
+
 研究 Workflow：
 
 - `research/strategy-pipeline.md`：Idea 到正式驗證的研究生命週期。

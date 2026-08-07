@@ -1,0 +1,141 @@
+# 平台規劃至子 Thread 執行 Workflow
+
+## 目的
+
+將平台架構規劃與實際程式執行拆成可驗證的階段：主 Thread 負責規劃、決策整理與 Plan Freeze；子 Thread 只執行已凍結的 Plan；最後由主 Thread、確定性測試或獨立 QA 驗證結果。
+
+Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策來源是 Decision、Architecture Scope、凍結的 Platform Plan 與不可變 Handoff。
+
+## 適用範圍
+
+適用於平台重構、Go／Python 遷移、Tool、Workflow、Agent、Skill、CLI 契約、Module／Interface／Seam／Adapter、部署或測試架構變更。
+
+若只是在已確認語言、Runtime、契約與權限邊界內做局部且可快速回復的 `implementation_detail`，可留在同一 Thread；仍須遵守版本控制與測試規則。
+
+## 角色與 Model 路由
+
+| 階段 | Agent | Model | 權限與責任 |
+| --- | --- | --- | --- |
+| 規劃 | `platform-planner` | 活動 Policy 的 `governance_review_agent`，目前為 `gpt-5.6-sol`／high | 讀取、分析、提出方案、建立 Plan；不得直接固定未批准的實作選擇或修改程式 |
+| 執行 | `platform-implementation` | Plan 明確綁定的已註冊執行 Model；目前預設 `gpt-5.6-terra`／medium | 只修改凍結範圍內的程式與測試；不得改 Plan、Scope、Model、契約或權限 |
+| 驗證 | 主 Thread 的確定性 CLI／測試；必要時 `review_agent` 或獨立 Operational QA | 依活動 Model Routing Policy | 驗證契約、測試、雜湊、Audit 與 Release Gate；修復者不得擔任自己的獨立 QA |
+
+`Luna` 目前不是 Repository 活動 Model Policy 中的正式模型名稱。Workflow 不得只因 Thread 或 Prompt 寫了 `Luna` 就視為可執行；必須先有可驗證的 Model Routing Policy、Registry 與成本路由。未完成前，執行路由使用已註冊的 `gpt-5.6-terra`，並在 Plan 記錄 `requested_model_alias: Luna` 及 `alias_status: pending_human_decision`。
+
+## 狀態機
+
+```text
+INTAKE
+  → PLAN_DRAFT
+  → HUMAN_DECISION_REQUIRED
+  → PLAN_FROZEN
+  → CHILD_EXECUTING
+  → CHILD_HANDOFF
+  → VERIFYING
+  → [CONDITIONAL_REVIEW]
+  → RELEASE_READY
+  → COMPLETE
+
+任何階段發現範圍漂移、未授權實作選擇、契約不一致或必要證據缺失
+  → BLOCKED／RETURN_TO_PLANNER
+```
+
+## 步驟
+
+### 1. INTAKE：建立工作項目
+
+1. 讀取 `rules/README.md`、`rules/human-decision-and-implementation-choice.md`、適用的 Architecture Scope、Model Routing Policy、Cost Policy 與指定 Workflow。
+2. 建立唯一 `work_item_id`，記錄主 Thread、任務目標、非目標、目前 Fact 與既有外部契約。
+3. 判斷是否涉及語言、Runtime、資料庫、Framework、部署、Module／Interface／Seam／Adapter、遷移策略、模型或權限；涉及即不得直接進入執行。
+
+### 2. PLAN_DRAFT：Sol 主 Thread 規劃
+
+`platform-planner` 使用 `skills/platform-plan-execution/SKILL.md`、`codebase-design` 與需要時的 `domain-modeling`，產出 `workspace/plans/` 下的 Platform Plan。
+
+Plan 必須包含：
+
+- `implementation_choices`：目前狀態、候選方案、建議、選定狀態、決策來源與未包含範圍。
+- `scope`：允許的 Module、檔案路徑、外部契約、禁止修改區域與 Non-goals。
+- `child_tasks`：每個子 Thread 的責任、依賴、Skill、Model、允許路徑、測試與輸出。
+- `verification`：契約、測試、雜湊、Audit、必要 Review 與適用 Release Gate。
+
+Sol 的輸出在此階段只能是 `recommendation`；不得將它自己的偏好寫成 `human_decision`。
+
+### 3. HUMAN_DECISION_REQUIRED：人類決策閘門
+
+使用者必須對會固定方向的項目明確選擇，至少包括：
+
+- 目標語言與適用 Module 範圍。
+- 是否保留外部 CLI／Evidence Contract。
+- Migration、雙跑、相容層、回滾與刪除舊 Implementation 的策略。
+- 執行 Model 的正式路由；未註冊的 `Luna` 不可用沉默推定啟用。
+
+完成後建立或更新 Decision、Architecture Scope 與第一次 Decision Impact Scan。仍有 `pending_human_decision` 時，可以做比較與原型，但不得 Freeze 或啟動固定方向的子 Thread。
+
+### 4. PLAN_FROZEN：凍結主 Thread 的執行契約
+
+只有以下條件全部成立，Plan 才能變為 `frozen`：
+
+1. `confirmation_status: confirmed`。
+2. `pending_human_decisions: []`，除非該項明確標記為本次 Non-goal。
+3. 每個 implementation choice 有合法來源或被證明是局部 `implementation_detail`。
+4. 外部契約、允許／禁止路徑、測試與驗收標準已固定。
+5. Plan、Scope、Decision、相關 Skill 與 Policy 的 SHA-256 已記錄。
+6. 已完成第一次 Decision Impact Scan，未處理項目為零。
+
+Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任何變更都必須回到 `PLAN_DRAFT`，產生新版本並以 `supersedes` 關聯。
+
+### 5. CHILD_EXECUTING：建立子 Thread 執行
+
+每個子 Thread 必須收到一份不可變 Execution Envelope，至少包含：
+
+`plan_id`、`plan_sha256`、`scope_id`、`parent_thread_id`、`child_thread_id`、`task_id`、`agent_role`、`model`、`skill_refs`、`allowed_paths`、`forbidden_changes`、`contract_refs`、`test_commands`、`stop_conditions`。
+
+子 Thread 的執行規則：
+
+- 只能讀取與修改 Envelope 授權的範圍。
+- 不得選擇或更換語言、Runtime、資料庫、Model、Framework、Module／Seam 或遷移策略。
+- 不得呼叫 Risk、Broker、建立投資決策或改變 Paper／Live 權限。
+- 不得修改 Plan、Decision、Scope、Policy、Registry 或歷史 Evidence 來讓自己通過。
+- 不得與另一個子 Thread 同時修改同一 Module、外部契約、Registry 或共享模板。
+- 若需要新增檔案、改變契約、擴張範圍或改用 Luna，立即停止並回傳 `needs_scope_change`。
+
+### 6. CHILD_HANDOFF：子 Thread 交接
+
+子 Thread 必須使用 `workspace/templates/platform-execution-handoff.md` 產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、測試結果、變更雜湊、範圍偏差與下一步。
+
+`complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
+
+### 7. VERIFYING：主 Thread 與獨立驗證
+
+主 Thread 依 Handoff 重新讀取實際檔案與雜湊，執行確定性測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與適用的 Decision Impact Rescan。
+
+以下任一條件成立時，必須增加獨立 `review_agent` 或 Operational QA：
+
+- 修改外部 CLI／Evidence Contract。
+- 修改多個 Module 或共享 Seam。
+- 變更進入 Automation、Paper、Live、Risk、Broker 或 Release。
+- 修改 Model Routing、成本、權限、部署或復原策略。
+
+### 8. RELEASE_READY／COMPLETE：版本控制同步
+
+只有驗證成功、第二次 Impact Scan 的 `unresolved_items: 0`、適用的 Release Gate 完成，且版本控制同步確認本機與遠端 SHA 一致後，主 Thread 才能回報完成。
+
+若變更不會進入 Automation、Paper 或 Live，可以標記 `operational_preflight: not_applicable`，但必須說明理由；後續若被納入營運 Release，必須重新執行完整 Operational Preflight 與獨立 QA。
+
+## 平行化規則
+
+- 預設序列執行；只有不同 Module、不同檔案路徑、無共享 Contract／Registry／Template 依賴時才可平行。
+- Plan 先列出 blocking edges；後續子 Thread 只能依賴已完成且已驗證的 Handoff。
+- 主 Thread 在子 Thread 修改期間不得同時修改相同路徑。
+- 任何合併衝突視為 `needs_scope_change` 或重新規劃，不由子 Thread 自行選擇保留哪一邊。
+
+## 停止條件
+
+- Plan、Scope、Decision 或 Handoff 雜湊不一致。
+- 子 Thread 的實際 Model、Skill、Thread ID 或路徑不符合 Envelope。
+- 發現未授權 implementation choice 或 Luna 尚未註冊卻被要求啟用。
+- 測試、Contract Baseline、Audit、Impact Rescan 或必要 Release Gate 失敗。
+- 需要 Risk、Broker、Paper／Live 或 Automation 權限但未完成對應治理。
+
+停止後保留可恢復狀態，建立 `blocked` 或 `needs_scope_change` Handoff；不得以聊天文字宣稱已完成。
