@@ -33,5 +33,6 @@
 - Plan必須把`fan_in_policy`與父層`fan_in_receipt`分開：Frozen Plan只固定前者與receipt位置／必填證據，不保存可變的驗收結果。
 - Plan必須定義Windows canonical repository-relative component path：拒絕絕對、磁碟、UNC、空與逃逸路徑；解析分隔符、`.`／`..`、尾端分隔符、symlink／junction及最近既有祖先；以OrdinalIgnoreCase的實體根目錄比較；只以完整component相等或祖先關係判定write set衝突，未知即blocked。
 - Parent Report必須在Handoff封存後以外部通知傳遞，並直接包含所有required fields；Handoff不可自我記錄SHA，也不得保存父層acknowledgement或fan-in結果。
+- Frozen Plan啟用可執行編排Gate時，必須綁定`workspace/templates/platform-parent-report.yaml`、`internal/orchestration`的四個public seams與其測試；fan-in receipt唯一位置是`verification.fan_in_receipt.artifact_path`，不得在`execution.fan_in_policy`重複保存path。
 - 不得修改程式、啟用 Automation、呼叫 Risk／Broker 或改變 Paper／Live 狀態。
 - 不得以目前 Repository 的 Python、SQLite 或任何歷史實作推定未來必須沿用。

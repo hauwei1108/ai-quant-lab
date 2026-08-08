@@ -1,0 +1,110 @@
+schema_version: 1
+title: External Parent Report
+type: object
+additional_properties: false
+required:
+  - task_id
+  - status
+  - terminal_status
+  - child_thread_id
+  - fanout_batch_id
+  - changed_paths
+  - changed_files_sha256
+  - tests
+  - blockers
+  - handoff_path
+  - handoff_sha256
+  - commit_sha
+  - remote_sha
+  - next_step
+fields:
+  task_id:
+    type: string
+    min_length: 1
+  status:
+    type: string
+    enum: [ready_for_parent_fan_in]
+  terminal_status:
+    type: string
+    enum: [complete, blocked, needs_scope_change, needs_verification]
+    equals_handoff_canonical_status: true
+  child_thread_id:
+    type: string
+    min_length: 1
+    format: thread_id
+  fanout_batch_id:
+    type: string
+    min_length: 1
+  changed_paths:
+    type: array
+    min_items: 1
+    items:
+      type: string
+      min_length: 1
+      format: repository_relative_path
+  changed_files_sha256:
+    type: array
+    min_items: 1
+    items:
+      type: object
+      additional_properties: false
+      required: [path, sha256]
+      fields:
+        path:
+          type: string
+          min_length: 1
+          format: repository_relative_path
+        sha256:
+          type: string
+          format: lowercase_hex_64
+          length: 64
+  tests:
+    type: array
+    min_items: 1
+    items:
+      type: object
+      additional_properties: false
+      required: [command, status, evidence]
+      fields:
+        command:
+          type: string
+          min_length: 1
+        status:
+          type: string
+          enum: [passed, failed, not_run]
+        evidence:
+          type: string
+          min_length: 1
+  blockers:
+    type: array
+    min_items: 0
+    items:
+      type: string
+      min_length: 1
+  handoff_path:
+    type: string
+    min_length: 1
+    format: repository_relative_path
+  handoff_sha256:
+    type: string
+    format: lowercase_hex_64
+    length: 64
+    calculated_after_handoff_commit: true
+  commit_sha:
+    type: string
+    format: lowercase_hex_40
+    length: 40
+  remote_sha:
+    type: string
+    format: lowercase_hex_40
+    length: 40
+    equals_field: commit_sha
+  next_step:
+    type: string
+    min_length: 1
+invariants:
+  - terminal_status_equals_handoff_canonical_status
+  - changed_files_sha256_paths_are_in_changed_paths
+  - changed_files_sha256_excludes_handoff_path
+  - complete_report_has_no_blockers
+  - remote_sha_equals_commit_sha

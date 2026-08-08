@@ -96,6 +96,8 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. 以Windows `OrdinalIgnoreCase`比較實體Repository根目錄與候選路徑，輸出以`/`分隔、無空component、無`.`或`..`的Repository-relative component序列。
 5. 兩個正規化結果只有在component完全相等，或其中一者是另一者的完整component祖先時才衝突；例如`a/b`與`a/b/c`衝突，`a/b`與`a/beta`不衝突。
 
+當Frozen Plan包含可執行編排Gate時，父Thread必須在建立子任務前使用`internal/orchestration`的public seams：`CanonicalRepositoryPath`、`DetectWriteSetConflicts`、`ValidateParentReport`與`EvaluateFanOutPreflight`。檔案系統解析經由可注入Resolver；symlink、junction、最近既有祖先或實體路徑任一未知均為`blocked`，不得以文字推定通過。External Parent Report的結構以`workspace/templates/platform-parent-report.yaml`為準。
+
 fan-in只由父 Thread執行：等待所有子任務終態、重新讀取每份封存Handoff與外部Parent Report、執行正規化後的衝突檢查與 aggregate tests，並在適用的Impact Rescan寫入acknowledgement與fan-in結果。子 Thread不得驗收自己或其他子任務，也不得宣稱整批完成。
 
 ## Handoff 最低內容

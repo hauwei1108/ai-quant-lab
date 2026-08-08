@@ -54,7 +54,7 @@ execution:
   fanout_preflight:
     status: pending|passed|blocked
     dependencies_verified_by_parent: false
-    write_set_prefix_conflicts: []
+    canonical_write_set_conflicts: []
     shared_resource_conflicts: []
     evidence:
   parent_report:
@@ -67,7 +67,6 @@ execution:
     verifier: parent_thread
     conflict_check_required: true
     aggregate_tests_required: true
-    parent_receipt_path:
   execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
   host_id:
   project_id:
