@@ -6,7 +6,7 @@ plan_sha256: f5d7d5ccb1ef0d0c676a64fd22bfa39a72b4f38f6c7fb4d3e1775f2f9cf52893
 task_id: phase-0a-go-toolchain-and-foundation-retry-1
 parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
 child_thread_id: 019fe09a-4f4b-7c22-9493-a3113afe9049
-created_at: 2026-08-08T17:16:00+08:00
+created_at: 2026-08-08T17:26:00+08:00
 execution_surface: desktop_windows
 host_id: local
 project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
@@ -63,20 +63,20 @@ changed_files_sha256:
   - path: internal/contract/envelope.go
     sha256: 59061fe4efba8a7f5d5e7fa5825d6218c5dbd60efdc2bca6a755677627c9d92d
   - path: internal/cli/json.go
-    sha256: c12013672f0efc2ad95abadb771e16af1be9ee14ea2a6e7fcfba0a0d35de63bb
+    sha256: 707854cfe3d3db40682a6f5402f017ba1d8ceeb44b8515a34b33b30d29c3ff24
   - path: internal/evidence/immutable.go
-    sha256: 76847e9cd9984c009933beb5fa875aa840988608319917c057a0249082ca4a0e
+    sha256: 38c5eecfd959e00dbd7e3eb37cfdf6467a139f66b0c86dbcc9cb21a4c5f98af8
   - path: internal/provenance/reference.go
     sha256: 3cceb9f7ffec1e75488b2cb2cde546daa7a2d6700b2de8e96400e8970ff079c0
   - path: tests/contract/foundation_test.go
-    sha256: bc54402e0fbeab8f01555d98bb873159e5a5aedd67681f91019d07be926c69da
+    sha256: afb1bddf8e7805070566ec1636b5e0b2d5b686a6c72dbd23b256b8c71d7b1045
 tests:
   - command: 'C:\Program Files\Go\bin\go.exe version'
     status: passed
     evidence: go version go1.26.5 windows/amd64
   - command: 'go test ./...'
     status: passed
-    evidence: Envelope具名輸入、nil與明確空字串ToolVersion、CLI exit/error、Snapshot複本、canonical JSON、append-only replay/conflict與Provenance測試全部通過
+    evidence: Envelope經Result與WriteJSON、nil與明確空字串ToolVersion、CLI exit/error、Snapshot複本、Python canonical JSON位元組parity、NaN/Inf fail closed、append-only replay/conflict與Provenance測試全部通過
   - command: python -m unittest tools.common.tests.test_cli_contract_baseline
     status: passed
     evidence: Ran 2 tests, OK
@@ -104,7 +104,10 @@ findings_fixed:
   - NewEnvelope改用EnvelopeInput具名輸入，消除十個位置參數
   - CLI Result明確承載成功0、usage2與runtime failure6，WriteJSON只寫入stdout compact JSON
   - Evidence提供CanonicalJSON，並固定map鍵順序與SHA-256一致性
-implementation_commit: e4fbdf09ce2c4a544557069d76ba9d5627171f84
+  - 所有本輪新增測試診斷均為繁體中文
+  - 已移除EncodeJSON薄包裝，Envelope測試只經Result與WriteJSON seam
+  - CanonicalJSON已對齊Python的sort_keys、compact、UTF-8、非HTML escape與float 1.0語意，NaN/Inf fail closed
+implementation_commit: d87a6d14ec43e17b9e2df821c2137244ebab82b3
 handoff_path: workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md
 handoff_sha256: parent_thread_must_recalculate_after_final_git_commit
 next_step: 父Thread重新讀取本Handoff、重跑驗證並完成fan-in後，才可依Frozen Plan決定是否啟動Phase 0b。
@@ -113,7 +116,7 @@ parent_report:
   transport: native_subagent_return
   status: sent_on_terminal_return
   parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
-  summary: 已修正fan-in Finding；實作commit為e4fbdf09ce2c4a544557069d76ba9d5627171f84，Go 1.26.5與所有指定測試通過，僅寫入允許路徑。
+  summary: 已修正第二次fan-in Finding；實作commit為d87a6d14ec43e17b9e2df821c2137244ebab82b3，Go 1.26.5與所有指定測試通過，僅寫入允許路徑。
 ---
 
 # Go Agent Runtime Phase 0a Retry 1 Handoff
@@ -133,6 +136,15 @@ parent_report:
 - `PublishImmutable` 的 append-only、不覆寫、相同 bytes replay 與不同 bytes conflict 語意已由註解與測試固定。
 
 程式修正 commit：`e4fbdf09ce2c4a544557069d76ba9d5627171f84`。
+
+## 第二次 Fan-in Finding 修正
+
+- `foundation_test.go` 所有本輪 `t.Fatal`／`t.Fatalf` 診斷文字均為繁體中文。
+- 已移除只轉呼叫 `json.Marshal` 的 `EncodeJSON`；Envelope contract 測試僅透過 `cli.Result` 與 `WriteJSON` seam 取得 stdout JSON。
+- `CanonicalJSON` 現在遞迴排序 map 鍵、輸出 compact UTF-8 JSON、不跳脫 `<`、`>`、`&`，且保持 `float64(1.0)` 為 `1.0`。
+- 不支援型別與 NaN／正負無限大一律 fail closed；cross-language parity 測試以明確 Python expected bytes 驗證中文、HTML 字元、整數與浮點數。
+
+本輪程式修正 commit：`d87a6d14ec43e17b9e2df821c2137244ebab82b3`。
 
 ## 已完成變更
 
