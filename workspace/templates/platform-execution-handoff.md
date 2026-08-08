@@ -56,6 +56,8 @@ parent_report_contract:
   schema_path: workspace/templates/platform-parent-report.yaml
   gate_package: internal/orchestration
   strict_validator: DecodeAndValidateParentReport
+  schema_extension: Draft202012Validator_test_only_executable
+  exact_payload_osresolver_parity: required
   expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
   expected_fanout_batch_id: FanInVerification.ExpectedFanoutBatchID
   transport: native_subagent_return|standalone_message|parent_polling_acknowledgement

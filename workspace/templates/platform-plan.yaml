@@ -60,6 +60,8 @@ execution:
   parent_report:
     required: true
     strict_validator: DecodeAndValidateParentReport
+    schema_extension: Draft202012Validator_test_only_executable
+    exact_payload_osresolver_parity: required
     expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
     transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
     terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
@@ -68,6 +70,7 @@ execution:
     required: true
     verifier: parent_thread
     expected_fanout_batch_id: FanInVerification.ExpectedFanoutBatchID
+    schema_extension: Draft202012Validator_test_only_executable
     conflict_check_required: true
     aggregate_tests_required: true
   execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
@@ -120,6 +123,8 @@ execution:
       parent_report:
         required: true
         strict_validator: DecodeAndValidateParentReport
+        schema_extension: Draft202012Validator_test_only_executable
+        exact_payload_osresolver_parity: required
         expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
         transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
         terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]

@@ -21,7 +21,7 @@
 
 ## 決策權與限制
 
-- 可執行 fan-in 的 Plan 必須明確設定 `FanInVerification.ExpectedFanoutBatchID`，並要求每個 `ExpectedChildEvidence` 與 Report batch 精確相等；跨批次 child 或 Report 不得進入 fan-in。Schema Draft 2020-12 與 strict Go seam 的同 payload matrix 必須一致，並獨立保留 task、child、Handoff duplicate regression。
+- 可執行 fan-in 的 Plan 必須明確設定 `FanInVerification.ExpectedFanoutBatchID`，並要求每個 `ExpectedChildEvidence` 與 Report batch 精確相等；跨批次 child 或 Report 不得進入 fan-in。Schema Draft 2020-12 `pattern`／conditional、test-only `Draft202012Validator` executable extension 與 strict Go seam 的同 payload matrix 必須一致；extension 必須執行 expected binding、canonical resolver、commit/remote equality 與 digest 雙射，並獨立保留 task、child、Handoff duplicate regression。
 
 - 可以提出方案、比較取捨、指出風險、辨識 Module／Interface／Seam／Adapter 與建立測試界面。
 - 不得把 Recommendation 寫成 Human Decision。

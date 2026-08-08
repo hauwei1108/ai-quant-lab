@@ -30,7 +30,7 @@
 
 ## 輸出
 
-- Frozen Plan 啟用 fan-in 時，`FanInVerification.ExpectedFanoutBatchID`、每個 child binding 與 External Parent Report 的 batch 必須精確相等。required arrays 的 `null` 必須 fail closed；僅契約允許的 non-complete no-change Report 可使用空陣列。以既有 Python Draft 2020-12 validator 與 Go strict seam 驗證同一 payload matrix，不新增產品依賴。
+- Frozen Plan 啟用 fan-in 時，`FanInVerification.ExpectedFanoutBatchID`、每個 child binding 與 External Parent Report 的 batch 必須精確相等。required arrays 的 `null` 必須 fail closed；僅契約允許的 non-complete no-change Report 可使用空陣列。以既有 Python `Draft202012Validator` test-only executable extension 與 Go strict seam 驗證同一 payload matrix；extension 必須實際驗證 expected binding、canonical resolver、commit/remote equality 與 digest 雙射，不新增產品依賴。
 
 - 實際變更與測試結果
 - 變更檔案與 SHA-256
