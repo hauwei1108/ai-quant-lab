@@ -1,11 +1,11 @@
-// Package contract owns the stable JSON envelope shared by deterministic CLI tools.
+// Package contract 管理確定性 CLI 共用的穩定 JSON envelope。
 package contract
 
-// Envelope is the external JSON contract. It carries no tool policy or authority.
+// Envelope 是外部 JSON 契約，不持有任何工具決策或權限。
 type Envelope struct {
 	SchemaVersion string           `json:"schema_version"`
 	Tool          string           `json:"tool"`
-	ToolVersion   string           `json:"tool_version,omitempty"`
+	ToolVersion   *string          `json:"tool_version,omitempty"`
 	Command       string           `json:"command"`
 	RunID         string           `json:"run_id"`
 	Timestamp     string           `json:"timestamp"`
@@ -16,19 +16,33 @@ type Envelope struct {
 	Error         any              `json:"error"`
 }
 
-// NewEnvelope creates the stable JSON envelope without owning tool policy.
-func NewEnvelope(tool, command, timestamp, runID, status string, data any, evidence []map[string]any, warnings []any, failure any, toolVersion string) Envelope {
+// EnvelopeInput 是建立穩定 JSON envelope 的具名輸入。
+type EnvelopeInput struct {
+	Tool        string
+	ToolVersion *string
+	Command     string
+	RunID       string
+	Timestamp   string
+	Status      string
+	Data        any
+	Evidence    []map[string]any
+	Warnings    []any
+	Error       any
+}
+
+// NewEnvelope 建立穩定 JSON envelope，不持有工具決策或權限。
+func NewEnvelope(input EnvelopeInput) Envelope {
 	return Envelope{
 		SchemaVersion: "1",
-		Tool:          tool,
-		ToolVersion:   toolVersion,
-		Command:       command,
-		RunID:         runID,
-		Timestamp:     timestamp,
-		Status:        status,
-		Data:          data,
-		Evidence:      evidence,
-		Warnings:      warnings,
-		Error:         failure,
+		Tool:          input.Tool,
+		ToolVersion:   input.ToolVersion,
+		Command:       input.Command,
+		RunID:         input.RunID,
+		Timestamp:     input.Timestamp,
+		Status:        input.Status,
+		Data:          input.Data,
+		Evidence:      input.Evidence,
+		Warnings:      input.Warnings,
+		Error:         input.Error,
 	}
 }

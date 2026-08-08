@@ -1,17 +1,18 @@
-// Package evidence owns byte-level SHA-256 and immutable publication mechanics.
+// Package evidence 管理位元組層級 SHA-256 與不可變發布機制。
 package evidence
 
 import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
-// ErrorKind identifies a deterministic artifact failure without conferring authority.
+// ErrorKind 識別確定性 Artifact 失敗，且不授予任何權限。
 type ErrorKind string
 
 const (
@@ -21,7 +22,7 @@ const (
 	Conflict      ErrorKind = "conflict"
 )
 
-// ArtifactError describes a deterministic artifact operation failure.
+// ArtifactError 描述確定性 Artifact 操作失敗。
 type ArtifactError struct {
 	Kind ErrorKind
 	Path string
@@ -29,32 +30,37 @@ type ArtifactError struct {
 }
 
 func (e *ArtifactError) Error() string {
-	return fmt.Sprintf("artifact %s at %s: %v", e.Kind, e.Path, e.Err)
+	return fmt.Sprintf("Artifact %s 於 %s 失敗：%v", e.Kind, e.Path, e.Err)
 }
 
 func (e *ArtifactError) Unwrap() error { return e.Err }
 
-// ByteSnapshot is one observed immutable byte sequence and its digest.
+// ByteSnapshot 是一次觀測到的不可變位元組序列及其雜湊。
 type ByteSnapshot struct {
 	Path    string
-	Content []byte
+	content []byte
 	SHA256  string
 }
 
-// PublishResult records an immutable publication or an identical replay.
+// Content 回傳快照內容的複本，避免呼叫端破壞 SHA-256 綁定。
+func (s ByteSnapshot) Content() []byte {
+	return append([]byte(nil), s.content...)
+}
+
+// PublishResult 記錄不可變發布或相同內容的重播。
 type PublishResult struct {
 	Path     string
 	SHA256   string
 	Replayed bool
 }
 
-// DigestBytes returns the lowercase SHA-256 digest of value.
+// DigestBytes 回傳 value 的小寫 SHA-256 雜湊。
 func DigestBytes(value []byte) string {
 	digest := sha256.Sum256(value)
 	return hex.EncodeToString(digest[:])
 }
 
-// DigestPath reads and hashes one artifact.
+// DigestPath 讀取並雜湊一個 Artifact。
 func DigestPath(path string) (string, error) {
 	snapshot, err := ReadSnapshot(path)
 	if err != nil {
@@ -63,7 +69,7 @@ func DigestPath(path string) (string, error) {
 	return snapshot.SHA256, nil
 }
 
-// ReadSnapshot reads one artifact and binds the observed bytes to its digest.
+// ReadSnapshot 讀取一個 Artifact，並將觀測到的位元組綁定至其雜湊。
 func ReadSnapshot(path string) (ByteSnapshot, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -73,10 +79,15 @@ func ReadSnapshot(path string) (ByteSnapshot, error) {
 		}
 		return ByteSnapshot{}, &ArtifactError{Kind: kind, Path: path, Err: err}
 	}
-	return ByteSnapshot{Path: path, Content: content, SHA256: DigestBytes(content)}, nil
+	return ByteSnapshot{Path: path, content: append([]byte(nil), content...), SHA256: DigestBytes(content)}, nil
 }
 
-// PublishImmutable publishes complete bytes without replacing an existing artifact.
+// CanonicalJSON 使用標準函式庫產生可供雜湊綁定的 canonical JSON 位元組。
+func CanonicalJSON(value any) ([]byte, error) {
+	return json.Marshal(value)
+}
+
+// PublishImmutable 以 append-only 語意發布完整位元組，絕不覆寫既有 Artifact。
 func PublishImmutable(path string, content []byte) (PublishResult, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return PublishResult{}, &ArtifactError{Kind: PublishFailed, Path: path, Err: err}
@@ -116,5 +127,5 @@ func PublishImmutable(path string, content []byte) (PublishResult, error) {
 	if bytes.Equal(existing, content) {
 		return PublishResult{Path: path, SHA256: checksum, Replayed: true}, nil
 	}
-	return PublishResult{}, &ArtifactError{Kind: Conflict, Path: path, Err: errors.New("immutable artifact already exists with different bytes")}
+	return PublishResult{}, &ArtifactError{Kind: Conflict, Path: path, Err: errors.New("不可變 Artifact 已存在不同位元組內容")}
 }

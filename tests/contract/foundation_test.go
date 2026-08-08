@@ -15,7 +15,17 @@ import (
 )
 
 func TestEnvelopeKeepsTheExistingJSONContract(t *testing.T) {
-	envelope := contract.NewEnvelope("report", "audit", "2026-08-08T00:00:00+08:00", "run-1", "error", map[string]any{}, []map[string]any{}, []any{}, map[string]any{"code": "missing_command"}, "")
+	envelope := contract.NewEnvelope(contract.EnvelopeInput{
+		Tool:      "report",
+		Command:   "audit",
+		Timestamp: "2026-08-08T00:00:00+08:00",
+		RunID:     "run-1",
+		Status:    "error",
+		Data:      map[string]any{},
+		Evidence:  []map[string]any{},
+		Warnings:  []any{},
+		Error:     map[string]any{"code": "missing_command"},
+	})
 
 	encoded, err := cli.EncodeJSON(envelope)
 	if err != nil {
@@ -34,7 +44,59 @@ func TestEnvelopeKeepsTheExistingJSONContract(t *testing.T) {
 		}
 	}
 	if _, ok := payload["tool_version"]; ok {
-		t.Fatal("tool_version must remain optional")
+		t.Fatal("ToolVersion 為 nil 時必須省略")
+	}
+}
+
+func TestEnvelopeKeepsExplicitEmptyToolVersion(t *testing.T) {
+	emptyVersion := ""
+	envelope := contract.NewEnvelope(contract.EnvelopeInput{
+		Tool:        "report",
+		Command:     "audit",
+		Timestamp:   "2026-08-08T00:00:00+08:00",
+		RunID:       "run-2",
+		Status:      "ok",
+		Data:        map[string]any{},
+		Evidence:    []map[string]any{},
+		Warnings:    []any{},
+		Error:       nil,
+		ToolVersion: &emptyVersion,
+	})
+	encoded, err := cli.EncodeJSON(envelope)
+	if err != nil {
+		t.Fatalf("EncodeJSON() error = %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(encoded, &payload); err != nil {
+		t.Fatalf("JSON is invalid: %v", err)
+	}
+	if value, ok := payload["tool_version"]; !ok || value != "" {
+		t.Fatalf("明確空字串的 tool_version 必須保留，got %#v", payload)
+	}
+}
+
+func TestCLIResultCarriesExitCodeAndOnlyWritesCompactJSONToStdout(t *testing.T) {
+	for _, testCase := range []struct {
+		name   string
+		result cli.Result
+		code   int
+	}{
+		{name: "成功", result: cli.Success(map[string]any{"status": "ok"}), code: 0},
+		{name: "缺少命令", result: cli.UsageError(map[string]any{"status": "error"}), code: 2},
+		{name: "執行期失敗", result: cli.RuntimeFailure(map[string]any{"status": "error"}), code: 6},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			if err := cli.WriteJSON(&stdout, testCase.result); err != nil {
+				t.Fatalf("WriteJSON() error = %v", err)
+			}
+			if testCase.result.ExitCode != testCase.code {
+				t.Fatalf("ExitCode = %d, want %d", testCase.result.ExitCode, testCase.code)
+			}
+			if stdout.String() != `{"status":"`+map[string]string{"成功": "ok", "缺少命令": "error", "執行期失敗": "error"}[testCase.name]+`"}` {
+				t.Fatalf("stdout 必須只含 compact JSON，got %q", stdout.String())
+			}
+		})
 	}
 }
 
@@ -62,6 +124,43 @@ func TestImmutablePublicationReplaysIdenticalBytesAndRejectsConflicts(t *testing
 	content, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(content, []byte("same")) {
 		t.Fatalf("existing immutable bytes changed: %q, %v", content, err)
+	}
+}
+
+func TestByteSnapshotDoesNotExposeMutableContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	original := []byte(`{"stable":true}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	snapshot, err := evidence.ReadSnapshot(path)
+	if err != nil {
+		t.Fatalf("ReadSnapshot() error = %v", err)
+	}
+	callerCopy := snapshot.Content()
+	callerCopy[0] = 'X'
+	if got := snapshot.Content(); !bytes.Equal(got, original) {
+		t.Fatalf("Snapshot 內容遭呼叫端修改：%q", got)
+	}
+	if snapshot.SHA256 != evidence.DigestBytes(original) {
+		t.Fatalf("Snapshot SHA-256 被破壞：%s", snapshot.SHA256)
+	}
+}
+
+func TestCanonicalJSONIgnoresMapKeyInsertionOrder(t *testing.T) {
+	first, err := evidence.CanonicalJSON(map[string]any{"b": 2, "a": 1})
+	if err != nil {
+		t.Fatalf("first CanonicalJSON() error = %v", err)
+	}
+	second, err := evidence.CanonicalJSON(map[string]any{"a": 1, "b": 2})
+	if err != nil {
+		t.Fatalf("second CanonicalJSON() error = %v", err)
+	}
+	if !bytes.Equal(first, second) || string(first) != `{"a":1,"b":2}` {
+		t.Fatalf("canonical JSON 不穩定：%q / %q", first, second)
+	}
+	if evidence.DigestBytes(first) != evidence.DigestBytes(second) {
+		t.Fatal("canonical JSON 的 SHA-256 必須一致")
 	}
 }
 
