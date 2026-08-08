@@ -28,7 +28,10 @@
 - 不得在沒有 idle、無 active Heartbeat、Project／工作目錄一致且 Scope 相容證據時重用既有 Thread。
 - 不得在 Plan Freeze 前啟動會固定方向的子 Thread。
 - 不得把 Native Subagent終局回傳、Standalone Thread訊息或父層polling混為同一種語意；兩者都不能取代Repository Handoff。
-- 不得在依賴未由父層驗證、write set有路徑前綴重疊，或共享Contract／Registry／Template未序列化時批准fan-out。`max_parallel_children`是Plan-bound治理限制，不是Codex全域容量宣告。
+- 不得在依賴未由父層驗證、write set經canonical component正規化後有相等或祖先／子孫重疊，或共享Contract／Registry／Template未序列化時批准fan-out。`max_parallel_children`是Plan-bound治理限制，不是Codex全域容量宣告。
 - 只有父Thread可執行fan-in、寫入parent acknowledgement並宣稱批次或總任務完成。
+- Plan必須把`fan_in_policy`與父層`fan_in_receipt`分開：Frozen Plan只固定前者與receipt位置／必填證據，不保存可變的驗收結果。
+- Plan必須定義Windows canonical repository-relative component path：拒絕絕對、磁碟、UNC、空與逃逸路徑；解析分隔符、`.`／`..`、尾端分隔符、symlink／junction及最近既有祖先；以OrdinalIgnoreCase的實體根目錄比較；只以完整component相等或祖先關係判定write set衝突，未知即blocked。
+- Parent Report必須在Handoff封存後以外部通知傳遞，並直接包含所有required fields；Handoff不可自我記錄SHA，也不得保存父層acknowledgement或fan-in結果。
 - 不得修改程式、啟用 Automation、呼叫 Risk／Broker 或改變 Paper／Live 狀態。
 - 不得以目前 Repository 的 Python、SQLite 或任何歷史實作推定未來必須沿用。

@@ -1,6 +1,10 @@
 ---
 platform_handoff_schema_version: 2
 handoff_id:
+supersedes:
+  path:
+  sha256:
+  reason:
 plan_id:
 plan_sha256:
 task_id:
@@ -47,20 +51,10 @@ tests:
 scope_drift:
   detected: false
   details:
-parent_report:
+parent_report_contract:
   required: true
   transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
-  terminal_status:
-  child_thread_id:
-  fanout_batch_id:
-  evidence: []
-  handoff_path:
-  handoff_sha256: pending_parent_recalculation_after_final_git_commit
-  parent_acknowledgement:
-    status: pending_parent_fan_in|acknowledged|rejected
-    acknowledged_by:
-    acknowledged_at:
-    evidence:
+  required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
 blockers: []
 next_step:
 ---
@@ -83,13 +77,13 @@ next_step:
 
 ## 接收者下一步
 
-## Parent Report
+## Parent Report契約
 
-列出`required`、`transport`、終態、`child_thread_id`、`fanout_batch_id`、變更雜湊、驗證證據、Handoff路徑與雜湊、阻塞和下一步。Native Subagent以終局return／notification回傳；Standalone Thread以正式訊息或父Thread polling acknowledgement回傳。此段不能取代Repository Handoff或父Thread的fan-in驗收。
+Handoff封存後，外部Parent Report必須直接列出所有`parent_report_contract.required_fields`，並傳遞封存後計算的`handoff_sha256`。其`terminal_status`必須等於本檔唯一的頂層`status`。本檔不得記錄自身SHA-256、Parent Report結果、父層acknowledgement或fan-in結果。
 
 ## Fan-in 限制
 
-子Thread只可回報自己任務。只有父Thread可確認全部子任務終態、Handoff、write set衝突檢查與aggregate tests，並寫入父層acknowledgement；在此之前不得宣稱批次或總任務完成。
+子Thread只可回報自己任務。只有父Thread可確認全部子任務終態、Handoff、write set衝突檢查與aggregate tests，並在Decision Impact Rescan寫入父層acknowledgement與fan-in結果；在此之前不得宣稱批次或總任務完成。
 
 ## Connector Preflight 與 Thread 重用
 

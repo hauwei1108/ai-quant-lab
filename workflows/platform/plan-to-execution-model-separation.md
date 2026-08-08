@@ -48,6 +48,7 @@ Connector 能力不是由 Thread 是否「遠端連到 Desktop」單獨決定，
 - `Native Subagent`：同一父工作項目、同一 Host／Project且父 Thread需要自動收斂結果時優先使用。其終局 return／notification是 Parent Report的傳遞方式。
 - `Standalone Thread`：跨 Host、跨 Project、不同 execution surface或長期獨立工作時使用。它沒有可推定的自動 callback；子 Thread必須以正式訊息回報，或父 Thread必須 polling並留下 acknowledgement。
 - `Repository Handoff`是正式可稽核證據；Parent Report只是終態通知與摘要，不能取代 Handoff、確定性驗證或父 Thread驗收。
+- Handoff是子Thread封存證據：提交後任何人不得回寫。更正必須建立含`supersedes` path、SHA-256與原因的新Handoff。Parent Report在封存後於外部回傳Handoff SHA-256；父層acknowledgement與fan-in result只寫入Decision Impact Rescan。
 - `Fan-out Batch`是同一 Frozen Plan中可安全並行的一組子任務。Frozen Plan必須固定`orchestration_mode`、`max_parallel_children`、`fanout_batch_id`、每個 child的`write_set`與共享 contract／registry／template references。
 - 每個`complete`、`blocked`、`needs_scope_change`及`needs_verification`終態都必須附帶 Parent Report。少一份終態報告即 fail closed。
 
@@ -150,7 +151,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 子 Thread必須使用schema v2的`workspace/templates/platform-execution-handoff.md`產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
 
-子 Thread同時產生 Parent Report：`required`、`transport`、`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`evidence`、Handoff路徑與SHA-256、阻塞與下一步。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
+子 Thread在Handoff封存後同時產生外部 Parent Report：`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`相等。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
 
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
@@ -158,10 +159,12 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 父 Thread是唯一 fan-in驗收者，必須：
 
-1. 等待同一`fanout_batch_id`的全部子任務達到終態並收到每一份 Parent Report。
-2. 重新讀取全部 Handoff，確認`parent_acknowledgement`由父 Thread填入，且不把子 Thread的自評當作驗收。
-3. 重新計算每份`changed_files_sha256`，檢查最終 write set沒有路徑或祖先／子孫前綴衝突，並確認沒有未序列化的共享 Contract／Registry／Template寫入。
+1. 等待同一`fanout_batch_id`的全部子任務達到終態並收到每一份完整外部 Parent Report。
+2. 重新讀取全部封存Handoff，重新計算Handoff與每份`changed_files_sha256`，確認Parent Report的終態與Handoff唯一頂層`status`一致，且不把子 Thread的自評當作驗收。
+3. 依本Workflow的canonical repository-relative component path契約正規化最終write set，檢查沒有component相等或祖先／子孫衝突，並確認沒有未序列化的共享 Contract／Registry／Template寫入。
 4. 執行 Frozen Plan要求的 aggregate tests、Audit及適用的 Decision Impact Rescan。
+
+父Thread只可在Decision Impact Rescan中寫入acknowledgement、fan-in result、所引用Handoff path與SHA-256；不得修改Handoff或Frozen Plan。
 
 若任一依賴未滿足、write set重疊、共享資源未序列化、Handoff缺失、Parent Report缺失或未達終態，fan-in狀態為`blocked`；不得由任何子 Thread宣稱批次或總任務完成。
 
@@ -186,7 +189,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 ## 平行化規則
 
 - 預設序列執行。父 Thread只能在`FANOUT_PREFLIGHT`確認所有依賴已由父層驗證、write set完全分離、且沒有共享 Contract／Registry／Template後，依 Plan-bound `max_parallel_children`啟動同批次子任務。
-- write set以路徑前綴判定衝突；`a/b`與`a/b/c`視為衝突。共享 Contract、Registry或Template一律序列化，不能以事後合併處理。
+- write set必須先依下列Windows契約正規化，再以component判定衝突：拒絕空、絕對、磁碟代號、UNC／裝置與Repository外路徑；統一`/`與`\\`、解析`.`／`..`與尾端分隔符；解析所有既有symlink／junction及最近既有祖先；以實體Repository根目錄的`OrdinalIgnoreCase`比較並輸出`/`分隔的relative component序列。實體解析未知、失敗或逃逸Repository即`blocked`。僅component相等或完整祖先關係為衝突，故`a/b`與`a/beta`不衝突，`a/b`與`a/b/c`衝突。共享 Contract、Registry或Template一律序列化，不能以事後合併處理。
 - 目前唯讀 discovery的治理預設批次上限是2；它不是全域 Codex capacity或設定。寫入型工作仍預設序列，除非 Frozen Plan明確通過上述檢查。
 - Plan 先列出 blocking edges；後續子 Thread只能依賴已完成、已由父 Thread驗證並有 Handoff／Parent Report的前置任務。
 - 主 Thread 在子 Thread 修改期間不得同時修改相同路徑。

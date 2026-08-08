@@ -61,12 +61,13 @@ execution:
     required: true
     transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
     terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
-  fan_in:
+    required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
+  fan_in_policy:
     required: true
-    status: pending|blocked|passed
     verifier: parent_thread
     conflict_check_required: true
     aggregate_tests_required: true
+    parent_receipt_path:
   execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
   host_id:
   project_id:
@@ -118,6 +119,7 @@ execution:
         required: true
         transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
         terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
+        required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
       allowed_modules: []
       allowed_paths: []
       forbidden_changes: []
@@ -136,13 +138,10 @@ verification:
   operational_preflight: required|not_applicable|pending
   independent_qa: required|conditional|not_required
   acceptance_criteria: []
-  fan_in:
-    required: true
-    verifier: parent_thread
-    all_terminal_handoffs_required: true
-    parent_acknowledgements_required: true
-    write_set_conflict_check_required: true
-    aggregate_tests: []
+  fan_in_receipt:
+    owner: parent_thread
+    artifact_path:
+    required_evidence: [all_terminal_parent_reports, immutable_handoff_sha256, canonical_write_set_conflict_check, aggregate_tests, acknowledgement]
 artifacts:
   plan:
     path:
