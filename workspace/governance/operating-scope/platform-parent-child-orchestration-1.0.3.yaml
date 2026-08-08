@@ -1,0 +1,100 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.3
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.2.yaml
+created_at: 2026-08-08T19:25:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求子Thread終態回報父Thread並允許父Thread安全平行派工。
+  - 使用者明確要求固定重複工作由程式執行，且程式部分使用Go。
+objective: 收斂Go編排Gate為單一嚴格Parent Report入口與完整Plan-Handoff-Report identity binding
+applies_to: [platform_planning, platform_implementation, platform_review]
+deterministic_gate:
+  language: Go
+  runtime: go1.26.5
+  dependencies: standard_library_only
+  module: internal/orchestration
+  public_interfaces:
+    - OSResolver
+    - CanonicalRepositoryPath
+    - DetectWriteSetConflicts
+    - EvaluateFanOutPreflight
+    - DecodeAndValidateParentReport
+    - EvaluateFanInVerification
+  forbidden_public_bypass: ValidateParentReport_without_repository_and_expected_binding
+  cli_added: false
+  scheduler_added: false
+  service_added: false
+fan_in_identity_contract:
+  expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
+  unique_fields: [task_id, child_thread_id, handoff_path]
+  duplicate_report: rejected
+  wrong_batch_or_child: rejected
+  plan_handoff_report_three_way_binding: required
+parent_report_contract:
+  template: workspace/templates/platform-parent-report.yaml
+  serialization: JSON
+  template_encoding: JSON_document_valid_as_YAML
+  unknown_fields: rejected
+  returned_paths: canonical_repository_relative_lowercase_slash
+  raw_noncanonical_paths: rejected
+  changed_path_hash_binding: every_non_handoff_changed_path_exactly_once
+  no_change_terminal_report:
+    changed_paths: handoff_only
+    changed_files_sha256: empty_allowed
+    tests: empty_allowed_for_non_complete
+  complete_requires: [at_least_one_test, all_tests_passed, no_blockers]
+  non_complete_requires: [nonempty_blocker_or_failed_not_run_test_evidence]
+path_contract:
+  operating_system: Windows
+  production_resolver: OSResolver_using_filepath_EvalSymlinks
+  relative_extraction: case_insensitive_component_boundary
+  output: lowercase_repository_relative_slash_components
+  alternate_data_stream_colon: rejected
+  unknown_behavior: fail_closed
+schema_contract:
+  required_fields_exact_across_schema_plan_handoff_and_go: true
+  nested_properties_types_formats_enums_and_invariants_tested: true
+  changed_paths_unique: true
+  schema_validator_bidirectional_cases: required
+fan_in_receipt:
+  canonical_owner: parent_thread
+  only_plan_field: verification.fan_in_receipt.artifact_path
+  result_storage: decision_impact_rescan
+  duplicate_location_forbidden: true
+allowed_modules: [platform_plan_contract, child_execution_contract, parent_report_contract, fan_out_preflight, fan_in_verification, internal_orchestration_gate]
+allowed_paths:
+  - skills/platform-plan-execution/SKILL.md
+  - workflows/platform/plan-to-execution-model-separation.md
+  - agents/platform-planner/AGENT.md
+  - agents/platform-implementation/AGENT.md
+  - workspace/templates/platform-plan.yaml
+  - workspace/templates/platform-execution-handoff.md
+  - workspace/templates/platform-parent-report.yaml
+  - internal/orchestration/path.go
+  - internal/orchestration/gate.go
+  - internal/orchestration/parent_report.go
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.4.md
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: 本Scope只治理平台Agent協調，不產生投資、交易、Automation、Paper或Live結論。
+authority_and_operational_effect:
+  investment_authority_change: false
+  risk_or_broker_authority_change: false
+  automation_state_change: false
+  paper_or_live_state_change: false
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: 使用者明確要求程式部分全部轉為Go}
+  - {choice_id: runtime, concern: runtime, selected_option: go1.26.5, decision_status: existing_contract_only, decision_source: 已驗證Go Foundation且不新增Runtime}
+  - {choice_id: strict_public_seam, concern: module_interface_seam, selected_option: DecodeAndValidateParentReport接受完整ExpectedParentReportBinding且是唯一外部report validator, decision_status: implementation_detail, decision_source: 關閉不含Repository與identity binding的旁路}
+  - {choice_id: fan_in_binding, concern: module_interface_seam, selected_option: ExpectedChildEvidence逐一綁定task_child_batch_handoff, decision_status: implementation_detail, decision_source: 實現既有同批次與父層唯一fan-in契約}
+  - {choice_id: schema_encoding, concern: data_format, selected_option: 現有yaml路徑保存JSON文件, decision_status: implementation_detail, decision_source: 使用Go標準函式庫且保持既有路徑}
+  - {choice_id: dependencies, concern: framework, selected_option: Go標準函式庫, decision_status: implementation_detail, decision_source: 不新增第三方依賴}
+pending_human_decisions: []
+out_of_scope: [CLI, Connector, Codex_global_concurrency, Runtime_scheduler, background_service, Automation, Paper, Live, Risk, Broker]
