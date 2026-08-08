@@ -1,0 +1,52 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.8
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.7.yaml
+created_at: 2026-08-08T21:40:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者要求子 Thread 終態回報父 Thread，並允許父 Thread 安全平行派工。
+  - 使用者要求固定重複工作由 Go 程式執行。
+objective: 修正 Go OSResolver 對 Windows symlink／junction ancestor 及其子路徑的實體解析
+applies_to: [platform_planning, platform_implementation, platform_review]
+diagnosis:
+  feedback_loop: go test -count=2 ./tests/orchestration -run ^TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup$
+  reproducible: true
+  observed_error: 最近既有祖先無法確定：The system cannot find the path specified.
+  confirmed_root_cause:
+    - filepath.EvalSymlinks 對 junction 本身回傳未解析原路徑
+    - filepath.EvalSymlinks 對 junction 子路徑回傳找不到路徑
+    - os.Readlink 對同一 junction 穩定回傳正確 target
+product_change:
+  language: Go
+  module: internal/orchestration
+  file: internal/orchestration/path.go
+  public_interface_unchanged: OSResolver.ResolveExisting
+  algorithm: 既有component若為symlink或junction，先以os.Readlink取得target，正規化relative target，再解析target鏈與絕對路徑
+  product_dependencies: standard_library_only
+security_invariants:
+  repository_escape_after_resolution: rejected
+  broken_or_unreadable_reparse_point: fail_closed
+  ordinary_files_and_directories: unchanged
+  relative_and_absolute_link_targets: supported
+  debug_instrumentation_after_fix: none
+required_regressions:
+  - Windows junction ancestor child path resolves to physical target
+  - symlink file resolves to physical target
+  - alias target outside repository remains rejected by CanonicalRepositoryPath
+  - fake resolver alias conflict remains detected
+  - exact stdin Parent Report replay remains accepted
+allowed_paths:
+  - internal/orchestration/path.go
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.9.md
+required_sessions: [day, night, cross_midnight]
+session_applicability: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route, route: 本 Scope 只治理平台 Agent 協調驗證，不產生投資或營運結論。}
+authority_and_operational_effect: {investment_authority_change: false, risk_or_broker_authority_change: false, automation_state_change: false, paper_or_live_state_change: false}
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: 使用者明確要求程式部分全部轉為Go}
+  - {choice_id: resolver_fix, concern: adapter, selected_option: os.Readlink_before_EvalSymlinks_for_reparse_ancestor, decision_status: implementation_detail, decision_source: 已以紅燈迴圈與單變量探針確認根因}
+pending_human_decisions: []
+out_of_scope: [CLI, Connector, scheduler, Automation, Paper, Live, Risk, Broker, public_interface_change, dependency_change]

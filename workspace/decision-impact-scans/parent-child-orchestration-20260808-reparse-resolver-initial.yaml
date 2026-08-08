@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T21:40:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.8 required OS alias integration 揭露 Go OSResolver 的 Windows reparse-point ancestor 缺陷
+decision_summary: 允許最小 Go 標準函式庫修正，不改公開介面、權限或營運狀態
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_diagnosed_implementation_detail, source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: Go程式執行固定工作且父子Thread具備安全派工回報, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.8.yaml, sha256: 71f57dd9020152f91405b462bbfaf1209fb4b020088991b5e876300d36eda37f}
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本修正只影響平台路徑解析seam，不產生投資或營運結論。]
+surfaces: {rules: checked_no_change, policies: checked_no_change, contexts: checked_no_change, agents_skills_workflows_templates: checked_no_change, product_code: update_required, tests: update_required, automation_paper_live_risk_broker: no_change}
+findings:
+  - {id: windows_reparse_ancestor_not_resolved_by_osresolver, status: planned}
+diagnosis_evidence:
+  feedback_loop: go test -count=2 ./tests/orchestration -run ^TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup$
+  result: deterministic_red_twice
+  probes:
+    - {input: junction, EvalSymlinks: returned_unresolved_alias, os_Readlink: returned_target}
+    - {input: junction_child, EvalSymlinks: path_not_found}
+  selected_hypothesis: OSResolver必須在逐component階段先解析reparse-point ancestor
+updates_required:
+  - {surface: internal_orchestration_path, action: 以os.Readlink解析symlink或junction ancestor並保留既有fail-closed邊界。, status: pending_execution}
+  - {surface: regressions, action: 將紅燈迴圈轉為不可跳過green regression並驗證repository escape仍拒絕。, status: pending_execution}
+no_update_rationale: 不修改公開介面、Dependency、CLI、Connector、Automation、Paper、Live、Risk、Broker或交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.8.md, sha256: 42c87ee3df1c581697447838bb1cbdb36bee802c646299e6bd3ea5aae187605b, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.9.md}
+tool_gaps: []
+verification:
+  current_head: 49cfae2868c7897ba86233e64aef0f021cb6fc83
+  frozen_plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.9.yaml, sha256: 8b1145725fd5ae33f483746d2fff4c1bf44c162c0391ae400b60995f7f825513}
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan: {completed_at: null, newly_discovered_items: [windows_reparse_ancestor_not_resolved_by_osresolver], unresolved_items: 1}
+impact_scan_status: in_progress
