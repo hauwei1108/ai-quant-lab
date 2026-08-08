@@ -1,0 +1,139 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.1
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.0.yaml
+created_at: 2026-08-08T18:30:44+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求子Thread終態後回報父Thread，且父Thread可同時派出多個子任務。
+  - 使用者明確要求固定、重複工作由程式執行。
+  - 使用者明確要求專案程式語言轉為Go。
+objective: 建立可稽核且可由Go確定性驗證的Parent Report、fan-out preflight與fan-in契約
+applies_to: [platform_planning, platform_implementation, platform_review]
+orchestration:
+  native_subagent:
+    preferred_when: [same_parent_work_item, same_host_and_project, bounded_task, automatic_parent_result_required]
+    parent_report_transport: native_subagent_return
+  standalone_thread:
+    preferred_when: [cross_host, cross_project, long_lived_independent_work, different_execution_surface]
+    parent_report_transport: codex_app_message_or_parent_polling_acknowledgement
+  repository_handoff_required: true
+  parent_report_replaces_handoff: false
+  fan_in_owner: parent_thread
+  child_handoff_immutable_after_commit: true
+deterministic_gate:
+  language: Go
+  module: internal/orchestration
+  runtime: go1.26.5
+  dependencies: standard_library_only
+  interfaces:
+    - CanonicalRepositoryPath
+    - DetectWriteSetConflicts
+    - ValidateParentReport
+    - EvaluateFanOutPreflight
+  execution_role: library_and_test_contract_only
+  cli_added: false
+  scheduler_added: false
+  control_plane_added: false
+parent_report_contract:
+  template: workspace/templates/platform-parent-report.yaml
+  directly_typed_fields:
+    - task_id
+    - terminal_status
+    - child_thread_id
+    - fanout_batch_id
+    - changed_paths
+    - changed_files_sha256
+    - tests
+    - blockers
+    - handoff_path
+    - handoff_sha256
+    - commit_sha
+    - remote_sha
+    - next_step
+  handoff_sha_calculated_after_handoff_commit: true
+  terminal_status_must_equal_handoff_status: true
+fan_out_gate:
+  dependencies_satisfied_required: true
+  canonical_disjoint_write_set_required: true
+  shared_contract_parallel_write: forbidden
+  shared_registry_parallel_write: forbidden
+  shared_template_parallel_write: forbidden
+  max_parallel_children: plan_bound
+  current_read_only_discovery_batch_max_parallel_children: 2
+  write_heavy_default: serial
+fan_in_receipt:
+  canonical_owner: parent_thread
+  canonical_location: decision_impact_rescan
+  duplicate_location_forbidden: true
+required_terminal_reports: [complete, blocked, needs_scope_change, needs_verification]
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: 本Scope只治理平台開發Agent協調，不產生投資、交易、Automation、Paper或Live結論；營運Session仍由既有Operating Scope治理。
+allowed_modules:
+  - platform_plan_contract
+  - child_execution_contract
+  - parent_report_contract
+  - fan_out_preflight
+  - fan_in_verification
+  - internal_orchestration_gate
+allowed_paths:
+  - skills/platform-plan-execution/SKILL.md
+  - workflows/platform/plan-to-execution-model-separation.md
+  - agents/platform-planner/AGENT.md
+  - agents/platform-implementation/AGENT.md
+  - workspace/templates/platform-plan.yaml
+  - workspace/templates/platform-execution-handoff.md
+  - workspace/templates/platform-parent-report.yaml
+  - internal/orchestration/path.go
+  - internal/orchestration/gate.go
+  - internal/orchestration/parent_report.go
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.2.md
+authority_and_operational_effect:
+  investment_authority_change: false
+  risk_or_broker_authority_change: false
+  automation_state_change: false
+  paper_or_live_state_change: false
+implementation_choices:
+  - choice_id: gate_programming_language
+    concern: language
+    selected_option: Go
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求專案程式部分全部轉為Go
+  - choice_id: gate_runtime
+    concern: runtime
+    selected_option: go1.26.5
+    decision_status: existing_contract_only
+    decision_source: 已驗證Go Foundation與go.mod；不新增Runtime
+  - choice_id: gate_module_boundary
+    concern: module_interface_seam
+    selected_option: internal/orchestration純函式庫加tests/orchestration契約測試，不新增CLI或背景服務
+    decision_status: implementation_detail
+    decision_source: 只將已確認文字Gate變成可重跑驗證，不改外部營運契約、權限、部署、成本或Runtime
+  - choice_id: parent_report_schema
+    concern: data_format
+    selected_option: workspace/templates/platform-parent-report.yaml直接定義結構與型別
+    decision_status: implementation_detail
+    decision_source: 修正既有Scope已要求的Parent Report欄位，不新增外部能力
+  - choice_id: dependency_strategy
+    concern: framework
+    selected_option: Go標準函式庫
+    decision_status: implementation_detail
+    decision_source: 不需要且不允許新增第三方依賴
+pending_human_decisions: []
+out_of_scope:
+  - CLI或Connector
+  - Codex全域Concurrency設定
+  - Runtime排程或常駐服務
+  - Go Foundation其他模組
+  - Automation
+  - Paper
+  - Live
+  - Risk
+  - Broker
