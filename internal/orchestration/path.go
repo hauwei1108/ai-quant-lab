@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -17,8 +18,29 @@ type Resolver interface {
 // OSResolver 是正式filesystem adapter，以Lstat與EvalSymlinks解析既有檔案或junction。
 type OSResolver struct{}
 
+type filesystemOperations interface {
+	lstat(path string) (os.FileInfo, error)
+	readlink(path string) (string, error)
+	evalSymlinks(path string) (string, error)
+	abs(path string) (string, error)
+}
+
+type osFilesystemOperations struct{}
+
+func (osFilesystemOperations) lstat(path string) (os.FileInfo, error) { return os.Lstat(path) }
+func (osFilesystemOperations) readlink(path string) (string, error)   { return os.Readlink(path) }
+func (osFilesystemOperations) evalSymlinks(path string) (string, error) {
+	return filepath.EvalSymlinks(path)
+}
+func (osFilesystemOperations) abs(path string) (string, error) { return filepath.Abs(path) }
+
 func (OSResolver) ResolveExisting(path string) (string, bool, error) {
-	if _, err := os.Lstat(path); err != nil {
+	return resolveExisting(path, osFilesystemOperations{})
+}
+
+func resolveExisting(path string, operations filesystemOperations) (string, bool, error) {
+	info, err := operations.lstat(path)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", false, nil
 		}
@@ -26,21 +48,40 @@ func (OSResolver) ResolveExisting(path string) (string, bool, error) {
 	}
 
 	resolved := path
-	if target, err := os.Readlink(path); err == nil {
+	if isKnownReparsePoint(info) {
+		target, err := operations.readlink(path)
+		if err != nil {
+			return "", false, err
+		}
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(path), target)
 		}
 		resolved = target
 	}
-	resolved, err := filepath.EvalSymlinks(resolved)
+	resolved, err = operations.evalSymlinks(resolved)
 	if err != nil {
 		return "", false, err
 	}
-	abs, err := filepath.Abs(resolved)
+	abs, err := operations.abs(resolved)
 	if err != nil {
 		return "", false, err
 	}
 	return abs, true, nil
+}
+
+func isKnownReparsePoint(info os.FileInfo) bool {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return true
+	}
+	attributes := reflect.ValueOf(info.Sys())
+	if attributes.Kind() == reflect.Ptr {
+		attributes = attributes.Elem()
+	}
+	if attributes.Kind() != reflect.Struct {
+		return false
+	}
+	field := attributes.FieldByName("FileAttributes")
+	return field.IsValid() && field.Kind() == reflect.Uint32 && field.Uint()&0x400 != 0
 }
 
 // DetectWriteSetConflicts 回報兩個write set在canonical component層級是否重疊。
@@ -140,6 +181,12 @@ func relativeComponents(rawPath string) ([]string, error) {
 			if strings.Contains(part, ":") {
 				return nil, errors.New("Repository相對路徑不得包含ADS colon")
 			}
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+				return nil, errors.New("Repository相對路徑component不得以句點或空白結尾")
+			}
+			if isReservedWindowsDevice(part) {
+				return nil, errors.New("Repository相對路徑不得使用Windows保留裝置名稱")
+			}
 			components = append(components, part)
 		}
 	}
@@ -147,6 +194,16 @@ func relativeComponents(rawPath string) ([]string, error) {
 		return nil, errors.New("write set路徑不得為空或Repository根目錄")
 	}
 	return components, nil
+}
+
+func isReservedWindowsDevice(component string) bool {
+	base := strings.SplitN(component, ".", 2)[0]
+	switch strings.ToLower(base) {
+	case "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9":
+		return true
+	default:
+		return false
+	}
 }
 
 func repositoryRelativePhysicalPath(root, candidate string) (string, error) {

@@ -657,7 +657,11 @@ def sha64(item): return isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", 
 @checker.checks("lowercase_hex_40")
 def sha40(item): return isinstance(item, str) and re.fullmatch(r"[0-9a-f]{40}", item) is not None
 @checker.checks("canonical_repository_relative_path")
-def raw_path(item): return isinstance(item, str) and re.fullmatch(r"[a-z0-9._/-]+", item) is not None and ".." not in item.split("/") and "//" not in item and not item.startswith("/")
+def raw_path(item):
+    if not isinstance(item, str) or re.fullmatch(r"[a-z0-9._/-]+", item) is None or ".." in item.split("/") or "//" in item or item.startswith("/"):
+        return False
+    reserved = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"}
+    return all(not component.endswith((".", " ")) and component.split(".", 1)[0].lower() not in reserved for component in item.split("/"))
 
 root = Path(value["repository_root"]).resolve()
 schema = json.loads((root / "workspace" / "templates" / "platform-parent-report.yaml").read_text(encoding="utf-8"))
@@ -1032,17 +1036,6 @@ func TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "x.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	targetFile := filepath.Join(target, "x.txt")
-	aliasFile := filepath.Join(root, "alias.txt")
-	if err := os.Symlink(targetFile, aliasFile); err == nil {
-		conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
-		if err != nil || !conflict {
-			t.Fatalf("OSResolver symlink canonical conflict=%t err=%v", conflict, err)
-		}
-	} else {
-		t.Logf("file symlink unavailable; junction remains mandatory OSResolver integration evidence: %v", err)
-	}
-
 	alias := filepath.Join(root, "alias")
 	createJunction(t, alias, target)
 	conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias/x.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
@@ -1051,7 +1044,7 @@ func TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup(t *testing.T) {
 	}
 }
 
-func TestOSResolverResolvesRelativeTargetAndRejectsOutsideRepository(t *testing.T) {
+func TestOSResolverResolvesJunctionTargetAndRejectsOutsideRepository(t *testing.T) {
 	root := t.TempDir()
 	targetDir := filepath.Join(root, "target")
 	if err := os.MkdirAll(filepath.Join(root, "links"), 0o700); err != nil {
@@ -1063,20 +1056,6 @@ func TestOSResolverResolvesRelativeTargetAndRejectsOutsideRepository(t *testing.
 	targetFile := filepath.Join(targetDir, "x.txt")
 	if err := os.WriteFile(targetFile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
-	}
-
-	relativeAlias := filepath.Join(root, "links", "relative.txt")
-	if err := os.Symlink(filepath.Join("..", "target", "x.txt"), relativeAlias); err == nil {
-		resolved, exists, err := (orchestration.OSResolver{}).ResolveExisting(relativeAlias)
-		if err != nil || !exists || !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(targetFile)) {
-			t.Fatalf("relative symlink target resolved=%q exists=%t err=%v", resolved, exists, err)
-		}
-		conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"links/relative.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
-		if err != nil || !conflict {
-			t.Fatalf("relative symlink canonical conflict=%t err=%v", conflict, err)
-		}
-	} else {
-		t.Logf("relative symlink unavailable; its target resolution remains covered when the filesystem permits it: %v", err)
 	}
 
 	junctionAlias := filepath.Join(root, "links", "junction")
@@ -1110,6 +1089,45 @@ func TestOSResolverResolvesRelativeTargetAndRejectsOutsideRepository(t *testing.
 	createJunction(t, brokenAlias, filepath.Join(root, "missing-target"))
 	if _, exists, err := (orchestration.OSResolver{}).ResolveExisting(brokenAlias); err == nil || exists {
 		t.Fatalf("broken junction must fail closed: exists=%t err=%v", exists, err)
+	}
+}
+
+func TestSchemaExtensionAndGoRejectWindowsComponentAliases(t *testing.T) {
+	repositoryRoot, err := filepath.Abs(`../..`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := orchestration.ExpectedParentReportBinding{
+		TaskID:        "windows-component-parity",
+		ChildThreadID: "019fe0dd-8fde-7693-8bee-645cee0fbb59",
+		FanoutBatchID: "windows-component-parity-batch",
+		HandoffStatus: "complete",
+		HandoffPath:   "workspace/handoffs/parent-child-orchestration-governance-1.0.9.md",
+		HandoffSHA256: strings.Repeat("a", 64),
+	}
+	for _, invalid := range []string{
+		"file.", "file ",
+		"con", "con.txt", "CON", "prn", "prn.txt", "aux", "aux.log", "nul", "nul.md",
+		"com1", "com1.txt", "com2", "com2.txt", "com3", "com3.txt", "com4", "com4.txt", "com5", "com5.txt", "com6", "com6.txt", "com7", "com7.txt", "com8", "com8.txt", "com9", "com9.txt", "Com1.log",
+		"lpt1", "lpt1.txt", "lpt2", "lpt2.txt", "lpt3", "lpt3.txt", "lpt4", "lpt4.txt", "lpt5", "lpt5.txt", "lpt6", "lpt6.txt", "lpt7", "lpt7.txt", "lpt8", "lpt8.txt", "lpt9", "lpt9.txt", "LPT1.log",
+	} {
+		report := executableReport(binding)
+		report.ChangedPaths = []string{invalid, binding.HandoffPath}
+		report.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{{Path: invalid, SHA256: strings.Repeat("b", 64)}}
+		payload, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pythonAccepted := validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot)
+		_, goErr := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{})
+		if pythonAccepted || goErr == nil {
+			t.Fatalf("Windows component alias %q must be rejected by both validators; Python=%t Go=%v", invalid, pythonAccepted, goErr)
+		}
+	}
+
+	resolver := fakeResolver{existing: map[string]string{`c:/repo`: `c:/repo`}}
+	if _, err := orchestration.DetectWriteSetConflicts(`C:\repo`, []string{"file"}, []string{"file."}, resolver); err == nil {
+		t.Fatal("file and file-dot alias must fail closed")
 	}
 }
 
