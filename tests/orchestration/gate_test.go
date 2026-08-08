@@ -774,6 +774,40 @@ func TestExecutableSchemaExtensionBatchResponseRejectsMalformedResponses(t *test
 	}
 }
 
+func TestExecutableSchemaExtensionBatchResponseRejectsNullAndWrongScalarTypes(t *testing.T) {
+	requested := []executableSchemaExtensionCase{{Name: "case-a"}}
+	for _, test := range []struct {
+		name  string
+		field string
+		value string
+	}{
+		{"name_null", "name", "null"},
+		{"name_boolean", "name", "true"},
+		{"name_number", "name", "1"},
+		{"name_object", "name", "{}"},
+		{"name_array", "name", "[]"},
+		{"accepted_null", "accepted", "null"},
+		{"accepted_string", "accepted", `"false"`},
+		{"accepted_number", "accepted", "1"},
+		{"accepted_object", "accepted", "{}"},
+		{"accepted_array", "accepted", "[]"},
+		{"error_null", "error", "null"},
+		{"error_boolean", "error", "true"},
+		{"error_number", "error", "1"},
+		{"error_object", "error", "{}"},
+		{"error_array", "error", "[]"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			output := `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection"}]}`
+			replacement := `"` + test.field + `":` + test.value
+			output = strings.Replace(output, `"`+test.field+`":`+map[string]string{"name": `"case-a"`, "accepted": "false", "error": `"schema rejection"`}[test.field], replacement, 1)
+			if _, err := decodeExecutableSchemaExtensionBatchResponse(requested, []byte(output)); err == nil {
+				t.Fatalf("scalar response %s must fail closed", test.name)
+			}
+		})
+	}
+}
+
 func decodeExactJSONObjectFields(decoder *json.Decoder, subject string) (map[string]json.RawMessage, error) {
 	token, err := decoder.Token()
 	if err != nil {
@@ -811,6 +845,28 @@ func decodeExactJSONObjectFields(decoder *json.Decoder, subject string) (map[str
 		return nil, fmt.Errorf("%s must end as a JSON object", subject)
 	}
 	return fields, nil
+}
+
+func decodeRequiredJSONString(raw json.RawMessage, field string) (string, error) {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return "", fmt.Errorf("batch result %s must be a non-null JSON string", field)
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return "", fmt.Errorf("decode batch result %s: %w", field, err)
+	}
+	return value, nil
+}
+
+func decodeRequiredJSONBoolean(raw json.RawMessage, field string) (bool, error) {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return false, fmt.Errorf("batch result %s must be a non-null JSON boolean", field)
+	}
+	var value bool
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return false, fmt.Errorf("decode batch result %s: %w", field, err)
+	}
+	return value, nil
 }
 
 func decodeExecutableSchemaExtensionBatchResponse(cases []executableSchemaExtensionCase, output []byte) (map[string]executableSchemaExtensionResult, error) {
@@ -871,14 +927,17 @@ func decodeExecutableSchemaExtensionBatchResponse(cases []executableSchemaExtens
 			return nil, errors.New("batch result is missing a required field")
 		}
 		var result executableSchemaExtensionResult
-		if err := json.Unmarshal(nameRaw, &result.Name); err != nil {
-			return nil, fmt.Errorf("decode batch result name: %w", err)
+		result.Name, err = decodeRequiredJSONString(nameRaw, "name")
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(acceptedRaw, &result.Accepted); err != nil {
-			return nil, fmt.Errorf("decode batch result accepted: %w", err)
+		result.Accepted, err = decodeRequiredJSONBoolean(acceptedRaw, "accepted")
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(errorRaw, &result.Error); err != nil {
-			return nil, fmt.Errorf("decode batch result error: %w", err)
+		result.Error, err = decodeRequiredJSONString(errorRaw, "error")
+		if err != nil {
+			return nil, err
 		}
 		if !result.Accepted && result.Error == "" {
 			return nil, fmt.Errorf("rejected batch result %q must provide an error", result.Name)
