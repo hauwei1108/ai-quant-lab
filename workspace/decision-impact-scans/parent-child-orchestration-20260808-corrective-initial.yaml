@@ -1,0 +1,81 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T18:04:43+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.0實作完成後的平行Standards與Spec審查發現治理契約缺口
+decision_summary: 維持既有人類決定，修正Handoff不可變性、Parent Report完整性、路徑正規化與fan-in單一責任
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction_with_corrective_implementation_detail
+  source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md
+  exact_human_choice: 子Thread終態回報父Thread；Repository Handoff為正式證據；父Thread安全fan-out並統一fan-in
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.0.yaml
+    sha256: 5d67d58e9b4cdae31224f4a2b39553a9355957efe3a0b119828613fb7b4e437a
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: explicitly_not_applicable_with_route
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - 本修正只治理平台Agent協調，不縮減、替代或宣稱任何Session Coverage。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: update_required
+  skills: update_required
+  workflows: update_required
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: no_change
+  templates_artifacts_and_reports: update_required
+  automations_hashes_and_schedules: no_change
+  tests_audit_notifications_and_live_gates: verification_required
+findings:
+  - {id: immutable_handoff_parent_ack_conflict, status: planned}
+  - {id: handoff_self_sha_impossible, status: planned}
+  - {id: write_set_path_normalization_undefined, status: planned}
+  - {id: parent_report_required_fields_missing, status: planned}
+  - {id: negative_gate_evidence_missing, status: planned}
+  - {id: duplicate_terminal_and_fan_in_state, status: planned}
+updates_required:
+  - surface: platform_execution_governance
+    action: 依Frozen Plan 1.0.1由Terra修正六個治理契約並建立superseding Handoff。
+    status: pending_execution
+  - surface: parent_fan_in
+    action: 父Thread以兩個唯讀Sol審查者重驗，執行aggregate tests並在final rescan記錄acknowledgement。
+    status: pending_execution
+no_update_rationale: 不新增Tool或Runtime，不修改Go Foundation、投資Policy、Context、Automation、Paper、Live、Risk、Broker與交易狀態。
+immutable_artifacts_to_supersede:
+  - path: workspace/handoffs/parent-child-orchestration-governance-1.0.0.md
+    sha256: 9f32a90247739f8308381d2bd82dcf87f9d104e1d42e3582c5ae9591d543c1ea
+    replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+tool_gaps: []
+verification:
+  current_head: b468176f06ab23074759d44f18e83d15d318a32c
+  audit:
+    status: passed_with_legacy_gaps
+    path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json
+    sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 143
+  parent_reverification_required: true
+rescan:
+  completed_at:
+  newly_discovered_items:
+    - immutable_handoff_parent_ack_conflict
+    - handoff_self_sha_impossible
+    - write_set_path_normalization_undefined
+    - parent_report_required_fields_missing
+    - negative_gate_evidence_missing
+    - duplicate_terminal_and_fan_in_state
+  unresolved_items: 6
+impact_scan_status: in_progress

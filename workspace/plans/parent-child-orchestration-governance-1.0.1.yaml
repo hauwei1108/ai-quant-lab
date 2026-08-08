@@ -1,0 +1,243 @@
+platform_plan_schema_version: 1
+plan_id: parent-child-orchestration-governance
+version: 1.0.1
+supersedes: workspace/plans/parent-child-orchestration-governance-1.0.0.yaml
+created_at: 2026-08-08T18:04:43+08:00
+owner: AI Hedge Fund Manager
+status: frozen
+parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
+work_item_id: parent-child-orchestration-governance-corrective-20260808
+decision:
+  decision_id: parent-child-orchestration-20260808
+  decision_source: workspace/decisions/2026-08-08-parent-child-orchestration.md
+  decision_sha256: 755ee1b841be51679d193cf127fa57969c14df184176dbc3662a08879f8120cf
+  status: approved
+  scope_id: platform-parent-child-orchestration
+  scope_path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.0.yaml
+  scope_sha256: 5d67d58e9b4cdae31224f4a2b39553a9355957efe3a0b119828613fb7b4e437a
+corrective_findings:
+  - id: immutable_handoff_parent_ack_conflict
+    severity: high
+  - id: handoff_self_sha_impossible
+    severity: high
+  - id: write_set_path_normalization_undefined
+    severity: high
+  - id: parent_report_required_fields_missing
+    severity: high
+  - id: negative_gate_evidence_missing
+    severity: high
+  - id: duplicate_terminal_and_fan_in_state
+    severity: medium
+implementation_choices:
+  - choice_id: evidence_ownership
+    concern: module_interface_seam
+    selected_option: 子Thread Handoff封存後不可修改；外部Parent Report綁定封存後Handoff SHA；父Thread在Decision Impact Rescan記錄acknowledgement與fan-in結果
+    decision_status: implementation_detail
+    decision_source: 使用者已明確決定Repository Handoff為正式證據且只有父Thread可fan-in；本修正只分離子層證據與父層驗收責任
+    alternatives_rejected:
+      - 在Handoff內回寫自身SHA或父層acknowledgement，會破壞不可變性或形成不可解的自我雜湊
+  - choice_id: write_set_path_identity
+    concern: data_format
+    selected_option: canonical_repository_relative_component_path
+    decision_status: implementation_detail
+    decision_source: 使用者已批准write set不重疊才可平行；本修正只使既有Gate在Windows可確定判定
+  - choice_id: gate_verification_form
+    concern: verification
+    selected_option: 文件契約加確定性正反案例矩陣；不新增Runtime、Tool或產品程式
+    decision_status: implementation_detail
+    decision_source: 本次只實作Agent協作治理，且原Scope明定不變更Tool、Automation、Paper、Live、Risk或Broker
+scope:
+  objective: 修正1.0.0審查缺口，使Handoff不可變、Parent Report完整、fan-out路徑Gate可確定驗證且fan-in責任單一
+  allowed_modules:
+    - platform_plan_contract
+    - child_execution_contract
+    - parent_report_contract
+    - fan_out_preflight
+    - fan_in_verification
+  allowed_paths:
+    - skills/platform-plan-execution/SKILL.md
+    - workflows/platform/plan-to-execution-model-separation.md
+    - agents/platform-planner/AGENT.md
+    - agents/platform-implementation/AGENT.md
+    - workspace/templates/platform-plan.yaml
+    - workspace/templates/platform-execution-handoff.md
+    - workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+  forbidden_paths:
+    - rules/
+    - tools/
+    - internal/
+    - tests/
+    - workspace/context/
+    - workspace/automation/
+    - workspace/releases/
+    - workspace/risk/
+    - workspace/broker/
+    - workspace/plans/
+    - workspace/decisions/
+    - workspace/governance/operating-scope/
+    - workspace/decision-impact-scans/
+    - workspace/handoffs/parent-child-orchestration-governance-1.0.0.md
+  non_goals:
+    - 修改Codex全域Concurrency
+    - 新增Runtime或Tool
+    - 修改Go Foundation
+    - 修改Automation_Paper_Live_Risk_Broker
+planning:
+  agent_role: platform-planner
+  model: gpt-5.6-sol
+  reasoning_effort: high
+  skill_refs:
+    - skills/platform-plan-execution/SKILL.md
+    - code-review
+  model_policy:
+    path: rules/model-routing-policy-1.5.0.yaml
+    sha256: dc9c49e26ae1cbbfd5ab27cbf862486047eacf3e4c75f167cc67d3f195f177b2
+  cost_policy:
+    path: rules/ai-cost-policy-1.3.0.yaml
+    sha256: 556238c3841baf885c300a3642c5fae603ae5cbe05981b1cc8070a636ec89342
+  frozen_input_hashes:
+    skill: 51b65697fdc5ef017620d78ec751301dcea68e601ddebdc7fad4be8b26cf6aec
+    workflow: 0da3a9b51110cabfd752b1724f81064a6848b3aff3cdeeb832ae4498d615de7e
+    planner_agent: fd343c496ab546f611abcef98fe638e2c955563dde282c69b4e3fa1469526ae7
+    implementation_agent: 95337fc6d068e0d6b918117515aadb714804d80c1844d3df870b89bbb3e538de
+    plan_template: af34a3163c8ffaa7bf91516413bfefb1a8d15f936f062262f8c168a014c74d52
+    handoff_template: 6c122dff385f271fbf6082669110113110cc5a6a5d7668cb0937439080922f05
+    superseded_handoff: 9f32a90247739f8308381d2bd82dcf87f9d104e1d42e3582c5ae9591d543c1ea
+execution:
+  orchestration_mode: native_subagent
+  default_agent_role: platform-implementation
+  default_model: gpt-5.6-terra
+  reasoning_effort: high
+  parallelism: serial
+  max_parallel_children: 1
+  fanout_batch_id: parent-child-orchestration-governance-20260808-corrective-1
+  execution_surface: desktop_windows
+  host_id: local
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  working_directory: 'C:\repos\AI Quant Lab'
+  required_connectors: []
+  parent_report:
+    required: true
+    transport: native_subagent_return
+    required_fields:
+      - task_id
+      - terminal_status
+      - child_thread_id
+      - fanout_batch_id
+      - changed_paths
+      - changed_files_sha256
+      - tests
+      - blockers
+      - handoff_path
+      - handoff_sha256
+      - commit_sha
+      - remote_sha
+      - next_step
+  child_tasks:
+    - task_id: correct-parent-child-orchestration-governance
+      child_thread_id: assigned_by_native_spawn
+      agent_role: platform-implementation
+      model: gpt-5.6-terra
+      reasoning_effort: high
+      skill_refs:
+        - skills/platform-plan-execution/SKILL.md
+      depends_on:
+        - parent_review_of_1.0.0
+      write_set:
+        - skills/platform-plan-execution/SKILL.md
+        - workflows/platform/plan-to-execution-model-separation.md
+        - agents/platform-planner/AGENT.md
+        - agents/platform-implementation/AGENT.md
+        - workspace/templates/platform-plan.yaml
+        - workspace/templates/platform-execution-handoff.md
+        - workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+      shared_contract_refs:
+        - skills/platform-plan-execution/SKILL.md
+        - workflows/platform/plan-to-execution-model-separation.md
+      shared_registry_refs: []
+      shared_template_refs:
+        - workspace/templates/platform-plan.yaml
+        - workspace/templates/platform-execution-handoff.md
+      allowed_paths:
+        - skills/platform-plan-execution/SKILL.md
+        - workflows/platform/plan-to-execution-model-separation.md
+        - agents/platform-planner/AGENT.md
+        - agents/platform-implementation/AGENT.md
+        - workspace/templates/platform-plan.yaml
+        - workspace/templates/platform-execution-handoff.md
+        - workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+      forbidden_changes:
+        - Plan
+        - Decision
+        - Scope
+        - Policy
+        - Registry
+        - tools
+        - Runtime
+        - Go_Foundation
+        - Automation
+        - Paper
+        - Live
+        - Risk
+        - Broker
+        - historical_Evidence
+        - superseded_Handoff_1.0.0
+      test_commands:
+        - YAML_frontmatter_parse
+        - deterministic_positive_negative_case_matrix
+        - python -m unittest tools.common.tests.test_cli_contract_baseline
+        - git diff --check
+        - report audit --cycle 2026-08-08
+      handoff_path: workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+      stop_conditions:
+        - needs_new_runtime_or_tool
+        - scope_drift
+        - frozen_input_hash_mismatch
+        - deterministic_case_failure
+        - parent_report_unavailable
+verification:
+  required_contract_changes:
+    - Handoff封存後不可修改；更正必須建立含supersedes的新Handoff
+    - Handoff內不得保存自身SHA；外部Parent Report在封存後計算並傳遞handoff_sha256
+    - 父層acknowledgement與fan-in result保存於父層Decision Impact Rescan並引用Handoff path與SHA
+    - Parent Report直接包含Scope要求與Plan補充的全部欄位
+    - Handoff只有一個canonical status；Parent Report terminal_status必須與之相等
+    - Plan只保留fan_in_policy與fan_in_result各一個明確責任位置
+    - write_set先正規化為Repository內component path再做相等或祖先關係判定
+  path_normalization_contract:
+    - 拒絕絕對路徑、磁碟代號、UNC、空路徑與Repository外路徑
+    - 以Repository實際根目錄解析分隔符、點段、尾端分隔符、既有symlink或junction及最近既有祖先
+    - Windows使用OrdinalIgnoreCase比較，輸出以斜線分隔的Repository-relative components
+    - 正規化失敗或實體路徑未知時fail_closed
+    - 衝突只以component相等或component祖先關係判定，不以原始字串前綴判定
+  deterministic_cases:
+    - {id: dependency_unsatisfied, expected: blocked}
+    - {id: exact_path_overlap, expected: blocked}
+    - {id: ancestor_descendant_overlap, expected: blocked}
+    - {id: windows_case_separator_dot_alias, expected: blocked}
+    - {id: repository_escape, expected: blocked}
+    - {id: shared_contract_registry_template, expected: blocked}
+    - {id: missing_terminal_parent_report, expected: blocked}
+    - {id: disjoint_paths_no_shared_resource_all_dependencies_met, expected: pass}
+    - {id: incomplete_parent_report_field, expected: blocked}
+    - {id: terminal_status_mismatch, expected: blocked}
+  aggregate_tests:
+    - YAML與Handoff frontmatter解析
+    - 正反案例矩陣逐案驗證並在Handoff保存輸入與結果
+    - python -m unittest tools.common.tests.test_cli_contract_baseline
+    - git diff --check
+    - report audit --cycle 2026-08-08
+  independent_review:
+    standards: required
+    spec: required
+  decision_impact_rescan_required: true
+artifacts:
+  plan:
+    path: workspace/plans/parent-child-orchestration-governance-1.0.1.yaml
+    sha256: recorded_after_git_freeze
+  superseded_handoff:
+    path: workspace/handoffs/parent-child-orchestration-governance-1.0.0.md
+    sha256: 9f32a90247739f8308381d2bd82dcf87f9d104e1d42e3582c5ae9591d543c1ea
+  replacement_handoff: workspace/handoffs/parent-child-orchestration-governance-1.0.1.md
+  parent_fan_in_receipt: workspace/decision-impact-scans/parent-child-orchestration-20260808-final-rescan.yaml
+unresolved_items: 0
