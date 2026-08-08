@@ -1,0 +1,161 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scan_type: final_fan_in_receipt
+completed_at: 2026-08-09T00:10:39+08:00
+owner: AI Hedge Fund Manager
+status: completed
+decision_summary: Parent Threads can safely fan out non-conflicting child tasks in parallel, and every child terminal result must return to the parent through a strict, sealed Parent Report before fan-in acceptance.
+decision_provenance:
+  source_type: explicit_human_approval
+  source_path: workspace/decisions/2026-08-08-parent-child-orchestration.md
+  source_sha256: 755ee1b841be51679d193cf127fa57969c14df184176dbc3662a08879f8120cf
+  human_choices:
+    - child Threads report terminal results to their parent Thread
+    - parent Threads can dispatch multiple child tasks concurrently when conflict and dependency gates permit
+    - deterministic program code uses Go
+  unauthorized_inference_detected: false
+final_frozen_inputs:
+  plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.14.yaml, sha256: 8dead4c1bdeb88fcae2f2f07b4de098867c522c5f936d4904580ce4cbc12ae53}
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.13.yaml, sha256: 46176b4b9a541e2a30af86991cb45bd88a48eacca053e2ec0d8f6bbc990c04c0}
+  supersession_chain: {first_version: 1.0.0, final_version: 1.0.14, prior_handoffs: immutable_historical_evidence, final_handoff_authoritative: true}
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: explicitly_not_applicable_with_route
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  route: Parent-child platform orchestration does not produce market, investment, session, Paper, or Live conclusions.
+  omission_check: passed
+implemented_contract:
+  product_language: Go
+  child_terminal_reporting:
+    required: true
+    transport: native_subagent_return
+    format: strict_single_JSON_object
+    sealed_handoff_required: true
+    commit_remote_equality_required: true
+  parent_fan_out:
+    parallel_dispatch_supported: true
+    preconditions: [disjoint_write_sets, no_shared_contract_mutation, no_shared_registry_mutation, no_shared_template_mutation, dependencies_satisfied, compatible_scope, child_idle, no_active_heartbeat]
+    conflict_policy: fail_closed
+    canonical_path_policy: repository_relative_lowercase_OS_resolved
+  parent_fan_in:
+    identity_binding: [task_id, child_thread_id, fanout_batch_id]
+    terminal_binding: [terminal_status, handoff_path, handoff_sha256]
+    acceptance_requires: [strict_schema_and_Go_validation, changed_path_digest_bijection, sealed_handoff_hash, passing_tests, independent_standards_review, independent_spec_review]
+    parent_acknowledgement_distinct_from_child_handoff_status: true
+  operational_effect:
+    Automation: unchanged
+    Paper: unchanged
+    Live: unchanged
+    Risk: unchanged
+    Broker: unchanged
+    investment_authority: unchanged
+final_child_parent_report:
+  parent_acknowledgement: accepted
+  task_id: close-strict-json-scalar-gate
+  child_thread_id: 019fe0dd-8fde-7693-8bee-645cee0fbb59
+  child_model: gpt-5.6-terra
+  fanout_batch_id: parent-child-orchestration-governance-20260808-strict-scalars-1
+  status: ready_for_parent_fan_in
+  terminal_status: complete
+  previous_handoff_status: complete
+  previous_parent_fan_in_status: blocked
+  reused_existing_thread: true
+  handoff_path: workspace/handoffs/parent-child-orchestration-governance-1.0.14.md
+  handoff_sha256: 56f01c3fc32d4f46bf4d06370a43643fb64e66f49ccfed6aad3ccc3700f46583
+  changed_paths: [tests/orchestration/gate_test.go, workspace/handoffs/parent-child-orchestration-governance-1.0.14.md]
+  changed_files_sha256:
+    - {path: tests/orchestration/gate_test.go, sha256: 61aaf604780bc51f6c63dba9e6924aa5cd5b990eb2e7c253a0048b9183902b05}
+  implementation_commit_sha: 13f75cef0ef4d4acc6a8f95c37f1558dd3efe1e9
+  implementation_tracking_sha: 13f75cef0ef4d4acc6a8f95c37f1558dd3efe1e9
+  implementation_remote_sha: 13f75cef0ef4d4acc6a8f95c37f1558dd3efe1e9
+  blockers: []
+parent_validation:
+  exact_stdin_report_replay:
+    validator: TestExternalParentReportFromStdinEnvelopeUsesOSResolver
+    schema_extension: Draft202012Validator_test_only_executable
+    go_validator: DecodeAndValidateParentReport_with_OSResolver
+    status: passed
+  identity_batch_and_terminal_binding: passed
+  canonical_paths_and_digest_bijection: passed
+  sealed_handoff_hash: passed
+  commit_tracking_remote_equality: passed
+  target_discovery:
+    internal:
+      expected_count: 2
+      actual_count: 2
+      names: [TestResolveExistingFailsClosedWhenKnownReparseCannotReadlink, TestResolveExistingResolvesRelativeReparseTargetWithoutHostPrivilege]
+    external:
+      expected_count: 3
+      actual_count: 3
+      names: [TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup, TestOSResolverResolvesJunctionTargetAndRejectsOutsideRepository, TestSchemaExtensionAndGoRejectWindowsComponentAliases]
+    no_tests_to_run: false
+    repeated_run_count: 2
+    status: passed
+  strict_batch_response:
+    exact_fields_and_no_trailing_output: passed
+    duplicate_unexpected_missing_result_matrix: passed
+    scalar_null_and_wrong_type_cases: 15
+    scalar_null_and_wrong_type_status: passed
+    rejected_result_reason_required: passed
+    one_bounded_python_process: passed
+    full_windows_invalid_alias_table_preserved: passed
+    every_alias_validated_by_Go_and_executable_Schema: passed
+  aggregate_verification:
+    exact_parent_report_replay_seconds: 0.717
+    strict_and_alias_target_seconds: 5.901
+    go_test_all_timeout_seconds: 120
+    go_test_all_elapsed_seconds: 55.150
+    go_test_all: passed
+    go_vet_all: passed
+    gofmt_diff: empty
+    python_cli_contract_baseline: {status: passed, tests: 2}
+    git_diff_check: passed
+independent_reviews:
+  parallel_read_only_fanout_demonstrated: true
+  standards:
+    reviewer_thread_id: 019fe0ce-e5fe-7f70-a996-90a2127267ef
+    fixed_base: f7d84cfcf494888c70dd23240e62e194eb92b49c
+    fixed_head: 13f75cef0ef4d4acc6a8f95c37f1558dd3efe1e9
+    result: PASS
+    findings: []
+  spec:
+    reviewer_thread_id: 019fe0ce-e86d-7071-92dd-5672e6a5eb59
+    fixed_base: f7d84cfcf494888c70dd23240e62e194eb92b49c
+    fixed_head: 13f75cef0ef4d4acc6a8f95c37f1558dd3efe1e9
+    result: PASS
+    findings: []
+  fan_in_result: accepted
+audit:
+  cycle: 2026-08-08
+  run_id: 9f56c04a23af495f866d7eb7c9d23c1a
+  artifact: reports/audit/2026-08-08/audit-07dbe8ed94cc.json
+  artifact_sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7
+  check_count: 2752
+  blocking_failures: 0
+  legacy_non_blocking_gaps: 143
+  legacy_gap_classification: pre_existing_lifecycle_managed_not_created_by_this_change
+implementation_artifacts:
+  - {path: internal/orchestration/gate.go, sha256: 23e255e601f162ed096c47e5e6b43c81acd52017531d2a6d39a6df47eae359d5}
+  - {path: internal/orchestration/parent_report.go, sha256: a53161a8c4a1a5b23d947a6842b2a550f1ad4518772f080df59bb927592a8fd8}
+  - {path: internal/orchestration/path.go, sha256: d1d234537467426dd0e1ac661ed3092a10f5c44a7b129e4d0fcd5469b83439bd}
+  - {path: internal/orchestration/path_test.go, sha256: 6e45f8c9e523fdf741e30bcb48c3d149036f0f030c478b020e7a0b5e27d645d6}
+  - {path: tests/orchestration/gate_test.go, sha256: 61aaf604780bc51f6c63dba9e6924aa5cd5b990eb2e7c253a0048b9183902b05}
+  - {path: workspace/templates/platform-parent-report.yaml, sha256: 373da6bda340762369d0a49a8d43c1506fed102ba0915940667629811bbf03cc}
+resolved_findings:
+  - {id: frozen_targeted_commands_match_zero_tests, status: resolved}
+  - {id: executable_schema_process_per_case_timeout, status: resolved}
+  - {id: missing_batch_response_fields_spoof_rejection, status: resolved}
+  - {id: accepted_null_spoofs_false_rejection, status: resolved}
+post_implementation_surface_scan:
+  rules: synchronized
+  policies: checked_no_change
+  contexts: checked_no_change
+  agents_skills_workflows_templates: synchronized
+  Go_runtime_and_tests: synchronized
+  Automation_Paper_Live_Risk_Broker: checked_no_change
+  newly_discovered_items: []
+  unresolved_items: 0
+tool_gaps: []
+impact_scan_status: completed
