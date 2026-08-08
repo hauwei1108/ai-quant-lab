@@ -2,6 +2,7 @@ package orchestration_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/orchestration"
 )
@@ -730,13 +732,43 @@ func validatesWithDraft202012(t *testing.T, schema, payload []byte) bool {
 	return command.Run() == nil
 }
 
+type executableSchemaExtensionCase struct {
+	Name    string          `json:"name"`
+	Payload json.RawMessage `json:"report"`
+}
+
+type executableSchemaExtensionResult struct {
+	Name     string `json:"name"`
+	Accepted bool   `json:"accepted"`
+	Error    string `json:"error"`
+}
+
 func validatesWithExecutableSchemaExtension(t *testing.T, payload []byte, binding orchestration.ExpectedParentReportBinding, repositoryRoot string) bool {
 	t.Helper()
+	results := validateExecutableSchemaExtensionBatch(t, []executableSchemaExtensionCase{{Name: "single", Payload: payload}}, binding, repositoryRoot)
+	return results["single"].Accepted
+}
+
+func validateExecutableSchemaExtensionBatch(t *testing.T, cases []executableSchemaExtensionCase, binding orchestration.ExpectedParentReportBinding, repositoryRoot string) map[string]executableSchemaExtensionResult {
+	t.Helper()
+	if len(cases) == 0 {
+		t.Fatal("executable Schema extension batch must contain at least one case")
+	}
+	caseNames := make(map[string]struct{}, len(cases))
+	for _, testCase := range cases {
+		if testCase.Name == "" {
+			t.Fatal("executable Schema extension batch case name must not be empty")
+		}
+		if _, exists := caseNames[testCase.Name]; exists {
+			t.Fatalf("duplicate executable Schema extension batch case %q", testCase.Name)
+		}
+		caseNames[testCase.Name] = struct{}{}
+	}
 	expected := map[string]string{
 		"task_id": binding.TaskID, "child_thread_id": binding.ChildThreadID, "fanout_batch_id": binding.FanoutBatchID,
 		"terminal_status": binding.HandoffStatus, "handoff_path": binding.HandoffPath, "handoff_sha256": binding.HandoffSHA256,
 	}
-	envelope, err := json.Marshal(map[string]any{"report": json.RawMessage(payload), "expected_binding": expected, "repository_root": repositoryRoot})
+	envelope, err := json.Marshal(map[string]any{"cases": cases, "expected_binding": expected, "repository_root": repositoryRoot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -748,8 +780,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 
 value = json.load(sys.stdin)
-if set(value) != {"report", "expected_binding", "repository_root"}:
-    sys.exit(1)
+if set(value) != {"cases", "expected_binding", "repository_root"}:
+    raise ValueError("invalid batch envelope")
 checker = FormatChecker()
 @checker.checks("thread_id")
 def thread_id(item): return isinstance(item, str) and re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", item) is not None
@@ -766,16 +798,8 @@ def raw_path(item):
 
 root = Path(value["repository_root"]).resolve()
 schema = json.loads((root / "workspace" / "templates" / "platform-parent-report.yaml").read_text(encoding="utf-8"))
-if list(Draft202012Validator(schema, format_checker=checker).iter_errors(value["report"])):
-    sys.exit(1)
-
-report = value["report"]
 expected = value["expected_binding"]
-for key, expected_value in expected.items():
-    if report.get(key) != expected_value:
-        sys.exit(1)
-if report.get("commit_sha") != report.get("remote_sha"):
-    sys.exit(1)
+validator = Draft202012Validator(schema, format_checker=checker)
 def canonical(path):
     if not isinstance(path, str) or path != path.lower() or "\\" in path or ":" in path:
         return False
@@ -783,22 +807,69 @@ def canonical(path):
         return (root / path).resolve().relative_to(root).as_posix().lower() == path
     except ValueError:
         return False
-paths = report.get("changed_paths", [])
-if len(paths) != len(set(paths)) or not all(canonical(path) for path in paths):
-    sys.exit(1)
-if not canonical(report.get("handoff_path")) or report["handoff_path"] not in paths:
-    sys.exit(1)
-digests = report.get("changed_files_sha256", [])
-if not all(canonical(item.get("path")) for item in digests):
-    sys.exit(1)
-digest_paths = [item["path"] for item in digests]
-if len(digest_paths) != len(set(digest_paths)) or set(digest_paths) != set(paths) - {report["handoff_path"]}:
-    sys.exit(1)
-sys.exit(0)
+def validate(report):
+    errors = list(validator.iter_errors(report))
+    if errors:
+        return False, "schema: " + errors[0].message
+    for key, expected_value in expected.items():
+        if report.get(key) != expected_value:
+            return False, "expected binding: " + key
+    if report.get("commit_sha") != report.get("remote_sha"):
+        return False, "commit/remote mismatch"
+    paths = report.get("changed_paths", [])
+    if len(paths) != len(set(paths)) or not all(canonical(path) for path in paths):
+        return False, "noncanonical changed path"
+    if not canonical(report.get("handoff_path")) or report["handoff_path"] not in paths:
+        return False, "noncanonical or missing handoff path"
+    digests = report.get("changed_files_sha256", [])
+    if not all(canonical(item.get("path")) for item in digests):
+        return False, "noncanonical digest path"
+    digest_paths = [item["path"] for item in digests]
+    if len(digest_paths) != len(set(digest_paths)) or set(digest_paths) != set(paths) - {report["handoff_path"]}:
+        return False, "digest bijection"
+    return True, ""
+
+results = []
+for case in value["cases"]:
+    if set(case) != {"name", "report"} or not isinstance(case["name"], str):
+        raise ValueError("invalid batch case")
+    accepted, error = validate(case["report"])
+    results.append({"name": case["name"], "accepted": accepted, "error": error})
+json.dump({"results": results}, sys.stdout)
 `
-	command := exec.Command("python", "-c", script)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "python", "-c", script)
 	command.Stdin = bytes.NewReader(envelope)
-	return command.Run() == nil
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("executable Schema extension batch exceeded bounded timeout: %v", ctx.Err())
+		}
+		t.Fatalf("executable Schema extension batch failed: %v stderr=%s", err, stderr.String())
+	}
+	var response struct {
+		Results []executableSchemaExtensionResult `json:"results"`
+	}
+	if err := json.Unmarshal(output, &response); err != nil {
+		t.Fatalf("decode executable Schema extension batch result: %v output=%s", err, output)
+	}
+	results := make(map[string]executableSchemaExtensionResult, len(response.Results))
+	for _, result := range response.Results {
+		if _, expected := caseNames[result.Name]; !expected {
+			t.Fatalf("executable Schema extension returned unexpected case %q", result.Name)
+		}
+		if _, duplicate := results[result.Name]; duplicate {
+			t.Fatalf("executable Schema extension returned duplicate case %q", result.Name)
+		}
+		results[result.Name] = result
+	}
+	if len(results) != len(caseNames) {
+		t.Fatalf("executable Schema extension returned %d cases, want %d", len(results), len(caseNames))
+	}
+	return results
 }
 
 func copyParentReportSchemaTo(t *testing.T, repositoryRoot string) {
@@ -1206,12 +1277,15 @@ func TestSchemaExtensionAndGoRejectWindowsComponentAliases(t *testing.T) {
 		HandoffPath:   "workspace/handoffs/parent-child-orchestration-governance-1.0.9.md",
 		HandoffSHA256: strings.Repeat("a", 64),
 	}
-	for _, invalid := range []string{
+	invalidAliases := []string{
 		"file.", "file ",
 		"con", "con.txt", "CON", "prn", "prn.txt", "aux", "aux.log", "nul", "nul.md",
 		"com1", "com1.txt", "com2", "com2.txt", "com3", "com3.txt", "com4", "com4.txt", "com5", "com5.txt", "com6", "com6.txt", "com7", "com7.txt", "com8", "com8.txt", "com9", "com9.txt", "Com1.log",
 		"lpt1", "lpt1.txt", "lpt2", "lpt2.txt", "lpt3", "lpt3.txt", "lpt4", "lpt4.txt", "lpt5", "lpt5.txt", "lpt6", "lpt6.txt", "lpt7", "lpt7.txt", "lpt8", "lpt8.txt", "lpt9", "lpt9.txt", "LPT1.log",
-	} {
+	}
+	payloads := make(map[string][]byte, len(invalidAliases))
+	batch := make([]executableSchemaExtensionCase, 0, len(invalidAliases))
+	for _, invalid := range invalidAliases {
 		report := executableReport(binding)
 		report.ChangedPaths = []string{invalid, binding.HandoffPath}
 		report.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{{Path: invalid, SHA256: strings.Repeat("b", 64)}}
@@ -1219,10 +1293,19 @@ func TestSchemaExtensionAndGoRejectWindowsComponentAliases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pythonAccepted := validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot)
+		payloads[invalid] = payload
+		batch = append(batch, executableSchemaExtensionCase{Name: invalid, Payload: payload})
+	}
+	pythonResults := validateExecutableSchemaExtensionBatch(t, batch, binding, repositoryRoot)
+	for _, invalid := range invalidAliases {
+		pythonResult, exists := pythonResults[invalid]
+		if !exists {
+			t.Fatalf("Windows component alias %q missing Python batch result", invalid)
+		}
+		payload := payloads[invalid]
 		_, goErr := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{})
-		if pythonAccepted || goErr == nil {
-			t.Fatalf("Windows component alias %q must be rejected by both validators; Python=%t Go=%v", invalid, pythonAccepted, goErr)
+		if pythonResult.Accepted || goErr == nil {
+			t.Fatalf("Windows component alias %q must be rejected by both validators; Python accepted=%t error=%q Go=%v", invalid, pythonResult.Accepted, pythonResult.Error, goErr)
 		}
 	}
 
