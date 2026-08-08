@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,21 @@ const contractBatch = "parent-child-orchestration-governance-20260808-contract-c
 type fakeResolver struct {
 	existing map[string]string
 	errors   map[string]error
+}
+
+type stdinExpectedParentReportBinding struct {
+	TaskID        string `json:"task_id"`
+	ChildThreadID string `json:"child_thread_id"`
+	FanoutBatchID string `json:"fanout_batch_id"`
+	HandoffStatus string `json:"handoff_status"`
+	HandoffPath   string `json:"handoff_path"`
+	HandoffSHA256 string `json:"handoff_sha256"`
+}
+
+type stdinParentReportEnvelope struct {
+	Report          json.RawMessage                  `json:"report"`
+	ExpectedBinding stdinExpectedParentReportBinding `json:"expected_binding"`
+	RepositoryRoot  string                           `json:"repository_root"`
 }
 
 func (r fakeResolver) ResolveExisting(path string) (string, bool, error) {
@@ -613,13 +629,13 @@ func validatesWithDraft202012(t *testing.T, schema, payload []byte) bool {
 	return command.Run() == nil
 }
 
-func validatesWithExecutableSchemaExtension(t *testing.T, schema, payload []byte, binding orchestration.ExpectedParentReportBinding, repositoryRoot string) bool {
+func validatesWithExecutableSchemaExtension(t *testing.T, payload []byte, binding orchestration.ExpectedParentReportBinding, repositoryRoot string) bool {
 	t.Helper()
 	expected := map[string]string{
 		"task_id": binding.TaskID, "child_thread_id": binding.ChildThreadID, "fanout_batch_id": binding.FanoutBatchID,
 		"terminal_status": binding.HandoffStatus, "handoff_path": binding.HandoffPath, "handoff_sha256": binding.HandoffSHA256,
 	}
-	envelope, err := json.Marshal(map[string]any{"schema": json.RawMessage(schema), "payload": json.RawMessage(payload), "expected": expected, "repository_root": repositoryRoot})
+	envelope, err := json.Marshal(map[string]any{"report": json.RawMessage(payload), "expected_binding": expected, "repository_root": repositoryRoot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,6 +647,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 
 value = json.load(sys.stdin)
+if set(value) != {"report", "expected_binding", "repository_root"}:
+    sys.exit(1)
 checker = FormatChecker()
 @checker.checks("thread_id")
 def thread_id(item): return isinstance(item, str) and re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", item) is not None
@@ -641,17 +659,18 @@ def sha40(item): return isinstance(item, str) and re.fullmatch(r"[0-9a-f]{40}", 
 @checker.checks("canonical_repository_relative_path")
 def raw_path(item): return isinstance(item, str) and re.fullmatch(r"[a-z0-9._/-]+", item) is not None and ".." not in item.split("/") and "//" not in item and not item.startswith("/")
 
-if list(Draft202012Validator(value["schema"], format_checker=checker).iter_errors(value["payload"])):
+root = Path(value["repository_root"]).resolve()
+schema = json.loads((root / "workspace" / "templates" / "platform-parent-report.yaml").read_text(encoding="utf-8"))
+if list(Draft202012Validator(schema, format_checker=checker).iter_errors(value["report"])):
     sys.exit(1)
 
-report = value["payload"]
-expected = value["expected"]
+report = value["report"]
+expected = value["expected_binding"]
 for key, expected_value in expected.items():
     if report.get(key) != expected_value:
         sys.exit(1)
 if report.get("commit_sha") != report.get("remote_sha"):
     sys.exit(1)
-root = Path(value["repository_root"]).resolve()
 def canonical(path):
     if not isinstance(path, str) or path != path.lower() or "\\" in path or ":" in path:
         return False
@@ -677,11 +696,22 @@ sys.exit(0)
 	return command.Run() == nil
 }
 
-func TestExecutableSchemaExtensionAndGoRejectInvalidThreadID(t *testing.T) {
+func copyParentReportSchemaTo(t *testing.T, repositoryRoot string) {
+	t.Helper()
 	schema, err := os.ReadFile(`../../workspace/templates/platform-parent-report.yaml`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(repositoryRoot, "workspace", "templates", "platform-parent-report.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, schema, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutableSchemaExtensionAndGoRejectInvalidThreadID(t *testing.T) {
 	repositoryRoot, err := filepath.Abs(`../..`)
 	if err != nil {
 		t.Fatal(err)
@@ -715,7 +745,7 @@ func TestExecutableSchemaExtensionAndGoRejectInvalidThreadID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pythonAccepted := validatesWithExecutableSchemaExtension(t, schema, payload, binding, repositoryRoot)
+	pythonAccepted := validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot)
 	_, goErr := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{})
 	if pythonAccepted || goErr == nil {
 		t.Fatalf("Python extension=%t Go error=%v; invalid child_thread_id must be rejected", pythonAccepted, goErr)
@@ -723,10 +753,6 @@ func TestExecutableSchemaExtensionAndGoRejectInvalidThreadID(t *testing.T) {
 }
 
 func TestExecutableSchemaExtensionAndGoHaveExactParityMatrix(t *testing.T) {
-	schema, err := os.ReadFile(`../../workspace/templates/platform-parent-report.yaml`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	repositoryRoot, err := filepath.Abs(`../..`)
 	if err != nil {
 		t.Fatal(err)
@@ -775,7 +801,7 @@ func TestExecutableSchemaExtensionAndGoHaveExactParityMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pythonAccepted := validatesWithExecutableSchemaExtension(t, schema, payload, binding, repositoryRoot)
+			pythonAccepted := validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot)
 			_, goErr := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{})
 			goAccepted := goErr == nil
 			if pythonAccepted != goAccepted {
@@ -832,10 +858,7 @@ func TestExecutableExtensionAndOSResolverAcceptLowercaseReportPathForUppercasePh
 	if err := os.WriteFile(filepath.Join(repositoryRoot, "workspace", "handoffs", "child.md"), []byte("handoff"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	schema, err := os.ReadFile(`../../workspace/templates/platform-parent-report.yaml`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	copyParentReportSchemaTo(t, repositoryRoot)
 	binding := orchestration.ExpectedParentReportBinding{
 		TaskID:        "windows-canonical-test",
 		ChildThreadID: "019fe0dd-8fde-7693-8bee-645cee0fbb59",
@@ -851,11 +874,91 @@ func TestExecutableExtensionAndOSResolverAcceptLowercaseReportPathForUppercasePh
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !validatesWithExecutableSchemaExtension(t, schema, payload, binding, repositoryRoot) {
+	if !validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot) {
 		t.Fatal("Python extension must accept canonical lowercase report path for uppercase physical filename")
 	}
 	if _, err := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{}); err != nil {
 		t.Fatalf("Go OSResolver must accept canonical lowercase report path for uppercase physical filename: %v", err)
+	}
+}
+
+func TestSchemaExtensionAndGoAcceptDotLeadingAndUnderscoreCanonicalPaths(t *testing.T) {
+	repositoryRoot := t.TempDir()
+	for _, path := range []string{
+		".agents/skills/code-review/skill.md",
+		"_name/file.md",
+		"name.ext",
+		"workspace/handoffs/child.md",
+	} {
+		physical := filepath.Join(repositoryRoot, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(physical), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(physical, []byte(path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyParentReportSchemaTo(t, repositoryRoot)
+	binding := orchestration.ExpectedParentReportBinding{
+		TaskID:        "dot-leading-path-test",
+		ChildThreadID: "019fe0dd-8fde-7693-8bee-645cee0fbb59",
+		FanoutBatchID: "dot-leading-path-batch",
+		HandoffStatus: "complete",
+		HandoffPath:   "workspace/handoffs/child.md",
+		HandoffSHA256: strings.Repeat("a", 64),
+	}
+	report := executableReport(binding)
+	report.ChangedPaths = []string{".agents/skills/code-review/skill.md", "_name/file.md", "name.ext", binding.HandoffPath}
+	report.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{
+		{Path: ".agents/skills/code-review/skill.md", SHA256: strings.Repeat("b", 64)},
+		{Path: "_name/file.md", SHA256: strings.Repeat("c", 64)},
+		{Path: "name.ext", SHA256: strings.Repeat("d", 64)},
+	}
+	payload, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot) {
+		t.Fatal("Python extension must accept dot-leading and underscore canonical paths")
+	}
+	if _, err := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{}); err != nil {
+		t.Fatalf("Go OSResolver must accept dot-leading and underscore canonical paths: %v", err)
+	}
+}
+
+func TestSchemaExtensionAndGoRejectNonCanonicalPathForms(t *testing.T) {
+	repositoryRoot := t.TempDir()
+	for _, path := range []string{".agents/skill.md", "workspace/handoffs/child.md"} {
+		physical := filepath.Join(repositoryRoot, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(physical), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(physical, []byte(path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyParentReportSchemaTo(t, repositoryRoot)
+	binding := orchestration.ExpectedParentReportBinding{
+		TaskID:        "noncanonical-path-test",
+		ChildThreadID: "019fe0dd-8fde-7693-8bee-645cee0fbb59",
+		FanoutBatchID: "noncanonical-path-batch",
+		HandoffStatus: "complete",
+		HandoffPath:   "workspace/handoffs/child.md",
+		HandoffSHA256: strings.Repeat("a", 64),
+	}
+	for _, invalid := range []string{".Agents/skill.md", `.agents\skill.md`, ".agents/skill.md:stream", "./.agents/skill.md", ".agents/../skill.md", ".agents//skill.md", "/.agents/skill.md", "../.agents/skill.md"} {
+		report := executableReport(binding)
+		report.ChangedPaths = []string{invalid, binding.HandoffPath}
+		report.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{{Path: invalid, SHA256: strings.Repeat("b", 64)}}
+		payload, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pythonAccepted := validatesWithExecutableSchemaExtension(t, payload, binding, repositoryRoot)
+		_, goErr := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{})
+		if pythonAccepted || goErr == nil {
+			t.Fatalf("noncanonical path %q must be rejected by both validators; Python=%t Go=%v", invalid, pythonAccepted, goErr)
+		}
 	}
 }
 
@@ -904,6 +1007,22 @@ func TestRestoredHistoricalPathResolverAndSharedReferenceGroups(t *testing.T) {
 	}
 }
 
+func TestDetectWriteSetConflictsRejectsFakeResolverAliasWithoutSkip(t *testing.T) {
+	resolver := fakeResolver{existing: map[string]string{
+		`c:/repo`:                  `c:/repo`,
+		`c:/repo/alias`:            `c:/repo/real`,
+		`c:/repo/real`:             `c:/repo/real`,
+		`c:/repo/real/contract.md`: `c:/repo/real/contract.md`,
+	}}
+	conflict, err := orchestration.DetectWriteSetConflicts(`C:\repo`, []string{"alias/contract.md"}, []string{"real/contract.md"}, resolver)
+	if err != nil {
+		t.Fatalf("fake resolver alias must be evaluated through DetectWriteSetConflicts: %v", err)
+	}
+	if !conflict {
+		t.Fatal("canonical alias write sets must conflict")
+	}
+}
+
 func TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "target")
@@ -913,13 +1032,27 @@ func TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "x.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	targetFile := filepath.Join(target, "x.txt")
+	aliasFile := filepath.Join(root, "alias.txt")
+	symlinkErr := os.Symlink(targetFile, aliasFile)
+	if symlinkErr == nil {
+		conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
+		if err == nil && conflict {
+			return
+		}
+		symlinkErr = errors.New("created but failed OSResolver verification")
+		if err := os.Remove(aliasFile); err != nil {
+			t.Fatalf("remove failed symlink before junction fallback: %v", err)
+		}
+	}
 	alias := filepath.Join(root, "alias")
-	if err := os.Symlink(target, alias); err != nil {
-		t.Skipf("symlink/junction unavailable: %v", err)
+	output, junctionErr := exec.Command("cmd", "/c", "mklink", "/J", alias, target).CombinedOutput()
+	if junctionErr != nil {
+		t.Fatalf("OS alias integration requires verified symlink or junction; symlink=%v junction=%v output=%s", symlinkErr, junctionErr, output)
 	}
 	conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias/x.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
 	if err != nil || !conflict {
-		t.Fatalf("OSResolver symlink canonical conflict=%t err=%v", conflict, err)
+		t.Fatalf("OSResolver junction canonical conflict=%t err=%v", conflict, err)
 	}
 }
 
@@ -994,29 +1127,33 @@ func TestRestoredHistoricalSchemaFieldsAndGoTagsAreExact(t *testing.T) {
 	}
 }
 
-func TestExternalParentReportFromEnvironmentUsesOSResolver(t *testing.T) {
-	payload := os.Getenv("AI_QUANT_LAB_PARENT_REPORT_JSON")
-	if payload == "" {
-		t.Skip("exact external Parent Report payload not supplied")
+func TestExternalParentReportFromStdinEnvelopeUsesOSResolver(t *testing.T) {
+	decoder := json.NewDecoder(os.Stdin)
+	decoder.DisallowUnknownFields()
+	var envelope stdinParentReportEnvelope
+	if err := decoder.Decode(&envelope); err != nil {
+		if errors.Is(err, io.EOF) {
+			t.Skip("exact Parent Report stdin envelope not supplied")
+		}
+		t.Fatalf("decode exact Parent Report stdin envelope: %v", err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		t.Fatal("exact Parent Report stdin envelope contains trailing JSON value")
 	}
 	binding := orchestration.ExpectedParentReportBinding{
-		TaskID:        os.Getenv("AI_QUANT_LAB_EXPECTED_TASK_ID"),
-		ChildThreadID: os.Getenv("AI_QUANT_LAB_EXPECTED_CHILD_THREAD_ID"),
-		FanoutBatchID: os.Getenv("AI_QUANT_LAB_EXPECTED_FANOUT_BATCH_ID"),
-		HandoffStatus: os.Getenv("AI_QUANT_LAB_EXPECTED_HANDOFF_STATUS"),
-		HandoffPath:   os.Getenv("AI_QUANT_LAB_EXPECTED_HANDOFF_PATH"),
-		HandoffSHA256: os.Getenv("AI_QUANT_LAB_EXPECTED_HANDOFF_SHA256"),
+		TaskID:        envelope.ExpectedBinding.TaskID,
+		ChildThreadID: envelope.ExpectedBinding.ChildThreadID,
+		FanoutBatchID: envelope.ExpectedBinding.FanoutBatchID,
+		HandoffStatus: envelope.ExpectedBinding.HandoffStatus,
+		HandoffPath:   envelope.ExpectedBinding.HandoffPath,
+		HandoffSHA256: envelope.ExpectedBinding.HandoffSHA256,
 	}
-	repositoryRoot := os.Getenv("AI_QUANT_LAB_REPOSITORY_ROOT")
-	schema, err := os.ReadFile("../../workspace/templates/platform-parent-report.yaml")
-	if err != nil {
-		t.Fatalf("read Parent Report schema: %v", err)
+	if !validatesWithExecutableSchemaExtension(t, envelope.Report, binding, envelope.RepositoryRoot) {
+		t.Fatal("exact stdin Parent Report must pass executable Draft 2020-12 extension")
 	}
-	if !validatesWithExecutableSchemaExtension(t, schema, []byte(payload), binding, repositoryRoot) {
-		t.Fatal("exact external Parent Report must pass executable Draft 2020-12 extension")
-	}
-	if _, err := orchestration.DecodeAndValidateParentReport([]byte(payload), binding, repositoryRoot, orchestration.OSResolver{}); err != nil {
-		t.Fatalf("exact external Parent Report must pass OSResolver strict seam: %v", err)
+	if _, err := orchestration.DecodeAndValidateParentReport(envelope.Report, binding, envelope.RepositoryRoot, orchestration.OSResolver{}); err != nil {
+		t.Fatalf("exact stdin Parent Report must pass OSResolver strict seam: %v", err)
 	}
 }
 

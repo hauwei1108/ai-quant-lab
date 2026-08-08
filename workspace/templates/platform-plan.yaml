@@ -88,6 +88,8 @@ execution:
     candidate_thread_id:
     candidate_host_id:
     candidate_status:
+    previous_handoff_status:
+    previous_parent_fan_in_status:
     scope_compatible: false
     active_heartbeat: unknown
   child_tasks:
@@ -112,6 +114,8 @@ execution:
         candidate_thread_id:
         candidate_host_id:
         candidate_status:
+        previous_handoff_status:
+        previous_parent_fan_in_status:
         scope_compatible: false
         active_heartbeat: unknown
       depends_on: []

@@ -27,6 +27,8 @@ thread_reuse:
   reused_existing_thread: false
   candidate_thread_id:
   candidate_status:
+  previous_handoff_status:
+  previous_parent_fan_in_status:
   scope_compatible: false
   active_heartbeat: unknown
 from_agent: platform-implementation
@@ -94,4 +96,4 @@ Handoff封存後，外部Parent Report必須直接列出所有`parent_report_con
 
 ## Connector Preflight 與 Thread 重用
 
-記錄本次使用的 `execution_surface`、`host_id`、`project_id`、`required_connectors`、live Preflight 結果，以及是否重用既有 Thread。若 Preflight 失敗、Handler 未掛載、Host／Project 不符或既有 Thread 不符合 idle／Heartbeat／Scope 條件，狀態必須是 `handler_unavailable_failed_closed`、`blocked` 或 `needs_scope_change`，不得以 TOML、聊天文字或歷史紀錄替代正式控制面。
+記錄本次使用的 `execution_surface`、`host_id`、`project_id`、`required_connectors`、live Preflight 結果，以及是否重用既有 Thread。重用時必須分別記錄 `previous_handoff_status`（前一份不可變 Handoff 的終態）與 `previous_parent_fan_in_status`（父 Thread 對前次外部 Report 的收件結果）；兩者不可互相改寫或推論。若 Preflight 失敗、Handler 未掛載、Host／Project 不符或既有 Thread 不符合 idle／Heartbeat／Scope 條件，狀態必須是 `handler_unavailable_failed_closed`、`blocked` 或 `needs_scope_change`，不得以 TOML、聊天文字或歷史紀錄替代正式控制面。

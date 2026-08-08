@@ -12,7 +12,7 @@
 
 必須驗證：Plan、Scope、Decision、Contract、Skill、Model、Execution Surface、Host／Project／工作目錄、Required Connector、父／子 Thread ID、`orchestration_mode`、`fanout_batch_id`、`write_set`、共享Contract／Registry／Template參照、Parent Report transport、允許路徑與測試命令的 SHA-256；任一項不一致即停止。
 
-若重用既有 Thread，還必須確認該 Thread idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容。Connector Preflight 若缺少本輪 Handler 或無法完成，狀態為 `handler_unavailable_failed_closed`／`blocked`，不得改用 TOML、聊天文字或未核准設定。
+若重用既有 Thread，還必須確認該 Thread idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容，並分別記錄 `previous_handoff_status`（封存 Handoff 終態）與 `previous_parent_fan_in_status`（父 Thread 收件結果）。Connector Preflight 若缺少本輪 Handler 或無法完成，狀態為 `handler_unavailable_failed_closed`／`blocked`，不得改用 TOML、聊天文字或未核准設定。
 
 ## 決策權與限制
 
@@ -23,7 +23,7 @@
 - 不得與其他子 Thread 同時修改同一路徑或共享 Contract。
 - Native Subagent在終態時必須透過原生return／notification回報；Standalone Thread必須使用正式訊息或讓父Thread polling後acknowledge。兩者皆必須寫入schema v2 Repository Handoff，Parent Report不得取代Handoff。Handoff由子Thread封存後不可再修改；外部Parent Report才傳遞封存後的Handoff SHA-256，父層acknowledgement與fan-in result只能由父Thread寫入Decision Impact Rescan。
 - External Parent Report必須直接包含`task_id`、`status`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`，且`terminal_status`必須等於Handoff唯一頂層`status`；`complete`時tests全數passed且blockers必須為空。
-- Frozen Plan指定可執行編排Gate時，使用JSON schema的`workspace/templates/platform-parent-report.yaml`與strict `DecodeAndValidateParentReport`／expected binding驗證；不得呼叫或建立弱Report validator。正式filesystem使用`OSResolver`，測試才可注入Resolver。symlink、junction、最近既有祖先、ADS colon、JSON未知欄位、trailing value、identity mismatch或實體路徑未知即fail closed。不得把Handoff自身SHA或父層receipt寫回子層Artifact。
+- Frozen Plan指定可執行編排Gate時，使用JSON schema的`workspace/templates/platform-parent-report.yaml`與strict `DecodeAndValidateParentReport`／expected binding驗證；不得呼叫或建立弱Report validator。test-only exact replay 僅使用 stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數傳遞治理狀態。正式filesystem使用`OSResolver`，測試才可注入Resolver。symlink、junction、最近既有祖先、ADS colon、JSON未知欄位、trailing value、identity mismatch或實體路徑未知即fail closed。不得把Handoff自身SHA或父層receipt寫回子層Artifact。
 - 不得自行執行fan-in、填寫父層驗收成功，或宣稱批次／總工作完成；父Thread是唯一驗收者。
 - 發現範圍漂移、需要更換Plan綁定Model、測試失敗、契約不一致或必要能力缺失時，建立 `blocked`／`needs_scope_change` Handoff，不得自行修正方向。
 - 發現 Connector Surface、Host／Project、Required Handler 或 Thread 重用條件不一致時，建立 `handler_unavailable_failed_closed`／`blocked` Handoff，不得自行尋找未核准的替代 Connector。

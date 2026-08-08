@@ -170,7 +170,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 父Thread只可在Decision Impact Rescan中寫入acknowledgement、fan-in result、所引用Handoff path與SHA-256；不得修改Handoff或Frozen Plan。
 
-可執行Gate的fan-out preflight使用`internal/orchestration.EvaluateFanOutPreflight`與`OSResolver`（測試可注入filesystem Resolver），必須確定執行Plan-bound `max_parallel_children`。`EvaluateFanInVerification`只在fan-in驗證終態Handoff／Report數量與綁定。`CanonicalRepositoryPath`或`DetectWriteSetConflicts`無法判斷symlink、junction、最近既有祖先或Repository containment時，結果必須是`blocked`。
+可執行Gate的fan-out preflight使用`internal/orchestration.EvaluateFanOutPreflight`與`OSResolver`（測試可注入filesystem Resolver），必須確定執行Plan-bound `max_parallel_children`。`EvaluateFanInVerification`只在fan-in驗證終態Handoff／Report數量與綁定。`CanonicalRepositoryPath`或`DetectWriteSetConflicts`無法判斷symlink、junction、最近既有祖先或Repository containment時，結果必須是`blocked`。重用 Thread 時，必須獨立驗證及保存 `previous_handoff_status` 與 `previous_parent_fan_in_status`；exact Parent Report replay 只可透過 test-only stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得使用環境變數承載治理狀態。
 
 若任一依賴未滿足、write set重疊、共享資源未序列化、Handoff缺失、Parent Report缺失或未達終態，fan-in狀態為`blocked`；不得由任何子 Thread宣稱批次或總任務完成。
 

@@ -32,7 +32,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - Connector 能力必須以 `execution_surface`、`host_id`、`project_id`、`working_directory` 與本輪實際 Tool inventory 的精確 Handler 交集判定。
 - Plan 必須列出 `required_connectors`，例如 `codex_app.automation_update`；不得把「遠端連到 Windows Desktop」或 Repository 可讀取誤當成 Handler 已掛載。
 - `connector_preflight` 必須在執行前 live 驗證本輪 Handler、Host、Project、工作目錄與 Thread 權限。歷史 transcript、TOML 或先前成功紀錄只能是 Fact，不能代替本輪授權。
-- 既有 Thread 只有在 idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容時才可重用；否則使用新的 Plan-bound 子 Thread。
+- 既有 Thread 只有在 idle、沒有 active Heartbeat、Project／工作目錄一致且 Scope 相容時才可重用；否則使用新的 Plan-bound 子 Thread。重用 preflight 必須分別保存 `previous_handoff_status` 與 `previous_parent_fan_in_status`：前者是封存 Handoff 終態，後者是父 Thread fan-in 收件結果，兩者不可混為單一「前次任務狀態」。
 - Mobile Surface 不被絕對禁止，但不得推定繼承 Windows Host Connector。Preflight 失敗時使用 `handler_unavailable_failed_closed` 或 `blocked`；不得用手動 TOML、聊天文字或未核准設定繞過正式控制面。
 
 ## 主 Thread 規則
@@ -70,7 +70,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. 只執行已指定的 Skill 與測試命令。
 5. 發現契約、架構、Model、權限、Connector 或範圍變更時立即停止。
 6. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
-7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，直接包含模板定義的全部required fields（包括`status`）；`complete`只能附全數`passed`的tests且blockers為空，其餘終態必須附blocker或`failed`／`not_run`證據。
+7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，直接包含模板定義的全部required fields（包括`status`）；`complete`只能附全數`passed`的tests且blockers為空，其餘終態必須附blocker或`failed`／`not_run`證據。exact replay 僅使用 test-only stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數傳遞治理狀態。
 
 子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
 
