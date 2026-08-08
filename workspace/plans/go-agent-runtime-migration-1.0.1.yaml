@@ -1,0 +1,210 @@
+platform_plan_schema_version: 1
+plan_id: go-agent-runtime-migration
+version: 1.0.1
+created_at: 2026-08-08T16:28:47+08:00
+owner: AI Hedge Fund Manager
+status: frozen
+parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
+work_item_id: go-agent-runtime-phase-0-foundation-20260808
+supersedes:
+  path: workspace/plans/go-agent-runtime-migration-1.0.0.yaml
+  sha256: 87cdfaef258117d1bc8278cfda54738b32b44d8820c0bacbfa477cb2f6cc8da0
+amendment:
+  type: execution_binding_only
+  reason: 已批准Plan綁定於目前未掛載的遠端Windows Surface；本次Windows桌面即時Preflight已確認啟動Phase 0a所需的本機Host、Project與父Thread。
+  architecture_changed: false
+  implementation_scope_changed: false
+  permissions_changed: false
+  investment_or_operational_state_changed: false
+decision:
+  decision_id: go-agent-runtime-architecture-20260808
+  decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+  decision_sha256: 2a7f30fc3c523546446ec6a8d0c0d435410ed00a22310a87d7fb76750b759b10
+  status: approved
+  scope_id: ai-quant-lab-go-agent-runtime
+  scope_path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.0.0.yaml
+  scope_sha256: 5c5f95952d299214018499c9f144da884312ed6f6a54478c1202e5f9118d42ab
+  first_impact_scan:
+    path: workspace/decision-impact-scans/go-agent-runtime-architecture-20260808-initial.yaml
+    sha256: 43892503b995f2c929750406be246fac55ea07472c6ee75ea5691eaa6eb2f3f3
+    unresolved_items: 0
+implementation_choices:
+  - choice_id: language
+    concern: language
+    current_state: Python是目前的實作Fact
+    proposed_options: [Go_all_first_party_target, long_term_Python_Go_mix, retain_Python]
+    recommended_option: Go_all_first_party_target
+    selected_option: 所有第一方可執行程式以Go為目標，不新增Python
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [all_first_party_executables]
+    out_of_scope: [third_party_Shioaji_server, historical_Evidence]
+  - choice_id: toolchain
+    concern: runtime
+    current_state: Phase 0a前無法使用go命令
+    proposed_options: [Go_1.26.5, Go_1.25_supported, floating_latest]
+    recommended_option: Go_1.26.5
+    selected_option: Go_1.26.5
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [phase_0_build_and_test]
+    out_of_scope: [Go_1.27, unpinned_automatic_upgrade]
+  - choice_id: database
+    concern: database
+    current_state: SQLite目前透過Python標準函式庫存取
+    proposed_options: [pure_Go_driver, CGO_driver, change_database]
+    recommended_option: pure_Go_driver
+    selected_option: 保留SQLite並使用純Go Driver且禁用CGO；套件選擇不屬於Phase 0
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [future_ops_runtime]
+    out_of_scope: [phase_0_driver_selection, phase_0_database_change]
+  - choice_id: deployment
+    concern: deployment
+    current_state: Codex Automation加上CMD與Python程序
+    proposed_options: [single_Windows_Service, microservices, Task_Scheduler_processes]
+    recommended_option: single_Windows_Service
+    selected_option: 單一常駐Windows Service與有界併發
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [future_runtime_and_scheduler]
+    out_of_scope: [phase_0_service_installation_or_activation]
+  - choice_id: framework
+    concern: framework
+    current_state: 目前沒有Go應用Framework
+    proposed_options: [stdlib_plus_official_OpenAI_Go_SDK, agent_framework, custom_HTTP]
+    recommended_option: stdlib_plus_official_OpenAI_Go_SDK
+    selected_option: Go標準函式庫加官方OpenAI Go SDK，不加入其他應用或Agent Framework
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [future_policy_lease_adapter]
+    out_of_scope: [phase_0_OpenAI_SDK]
+  - choice_id: model_routes
+    concern: model
+    current_state: 現行全域Policy未註冊Luna，已批准的Plan-bound Policy已註冊
+    proposed_options: [Sol_Terra_Luna_roles, all_Terra, all_Sol]
+    recommended_option: Sol_Terra_Luna_roles
+    selected_option: Sol/high負責規劃；Terra/high整合共用Seam；Luna/medium實作有界Module
+    decision_status: human_confirmed
+    decision_source: 基礎Plan與架構Decision記錄的使用者明確批准
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [platform_child_threads]
+    out_of_scope: [investment_agent_model_routes]
+scope:
+  objective: 建立Go Phase 0 Foundation，固定Toolchain、Module與外部Contract測試Seam，作為後續逐Module遷移的可驗證起點
+  allowed_modules: [Go_module_bootstrap, CLI_contract_characterization, canonical_JSON_and_exit_error_contract, Evidence_foundation, provenance_foundation]
+  allowed_paths: [go.mod, go.sum, cmd/contractprobe/, internal/contract/, internal/cli/, internal/evidence/, internal/provenance/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0a.md, workspace/handoffs/go-agent-runtime-phase-0b.md]
+  allowed_external_mutations: [install_official_Go_1.26.5_on_local_Windows_host_and_verify_PATH]
+  forbidden_paths: [tools/, workspace/automation/, workspace/releases/, workspace/risk/, workspace/broker/, workspace/context/, rules/, agents/, skills/, workflows/]
+  existing_contracts: [workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md, rules/tool-boundaries.md, rules/session-scope-integrity.md]
+  non_goals: [modify_existing_Python_CMD_SQL_or_CLI_behavior, select_or_add_SQLite_driver, add_OpenAI_SDK_or_Shioaji_adapter, install_start_or_register_Windows_Service, delete_any_Python_Automation_Evidence_or_data_file, change_Automation_Paper_Live_Risk_or_Broker_state]
+  required_sessions: [day, night, cross_midnight]
+planning:
+  agent_role: platform-planner
+  model_route: governance_review_agent
+  model: gpt-5.6-sol
+  reasoning_effort: high
+  skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design, domain-modeling]
+  model_policy:
+    path: rules/model-routing-policy-1.5.0.yaml
+    sha256: dc9c49e26ae1cbbfd5ab27cbf862486047eacf3e4c75f167cc67d3f195f177b2
+  cost_policy:
+    path: rules/ai-cost-policy-1.3.0.yaml
+    sha256: 556238c3841baf885c300a3642c5fae603ae5cbe05981b1cc8070a636ec89342
+  skill_sha256: 2672c999c93a90af6bef7a949011384de656cf8d319191e1deb43bdb3b097060
+  workflow_sha256: 60477279e82a9ea48756f25379e881e2079aa89039d09c153d7c9f087a037153
+  plan_sha256: recorded_in_child_execution_envelope_after_git_freeze
+execution:
+  default_agent_role: platform-implementation
+  default_model: gpt-5.6-terra
+  requested_model_alias: Luna_and_Terra
+  alias_status: confirmed_and_registered
+  parallelism: serial
+  execution_surface: desktop_windows
+  host_id: local
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  working_directory: 'C:\repos\AI Quant Lab'
+  required_connectors: []
+  connector_preflight:
+    status: not_required
+    checked_at: 2026-08-08T16:28:47+08:00
+    evidence_ref: codex_app.list_projects與codex_app.list_threads已確認本機Windows Project、目前父Thread及工作目錄；Phase 0a沒有外部Connector相依
+    handler_names: []
+  thread_reuse:
+    policy: new_thread
+    candidate_thread_id: null
+    candidate_host_id: null
+    candidate_status: no_compatible_phase_0a_thread_found
+    scope_compatible: false
+    active_heartbeat: unknown
+  child_tasks:
+    - task_id: phase-0a-go-toolchain-and-foundation
+      child_thread_id: assigned_after_plan_commit
+      agent_role: platform-implementation
+      model_route: platform_implementation_integrated
+      model: gpt-5.6-terra
+      reasoning_effort: high
+      skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design, tdd]
+      execution_surface: desktop_windows
+      host_id: local
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+      working_directory: 'C:\repos\AI Quant Lab'
+      required_connectors: []
+      connector_preflight: {status: not_required, checked_at: '2026-08-08T16:28:47+08:00', evidence_ref: no_external_connector_dependency, handler_names: []}
+      thread_reuse: {policy: new_thread, candidate_thread_id: null, candidate_host_id: null, candidate_status: no_compatible_phase_0a_thread_found, scope_compatible: false, active_heartbeat: unknown}
+      depends_on: []
+      allowed_modules: [Go_module_bootstrap, contract_interface, cli_foundation, evidence_foundation, provenance_foundation]
+      allowed_paths: [go.mod, go.sum, internal/contract/, internal/cli/, internal/evidence/, internal/provenance/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0a.md]
+      allowed_external_mutations: [install_official_Go_1.26.5_on_bound_host]
+      forbidden_changes: [existing_Python, CMD_wrappers, SQL_migrations, SQLite_driver, OpenAI_SDK, Shioaji, Windows_Service, Automation, Paper, Live, Risk, Broker, Plan, Scope, Policy, Registry, historical_Evidence, stage_delete_or_modify_preexisting_untracked_artifacts]
+      contract_refs: [workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md, tools/common/tests/test_cli_contract_baseline.py, tools/common/cli_contract.py, tools/common/evidence.py, tools/common/provenance.py]
+      test_commands: ['go version', 'go test ./...', 'python -m unittest tools.common.tests.test_cli_contract_baseline', 'git diff --check']
+      stop_conditions: [toolchain_version_not_exactly_1.26.5, needs_new_dependency, external_contract_change, scope_drift, preexisting_untracked_artifact_collision, test_failure]
+      execution_envelope_sha256: computed_after_plan_git_freeze
+      handoff_path: workspace/handoffs/go-agent-runtime-phase-0a.md
+    - task_id: phase-0b-contract-probe
+      child_thread_id: assigned_after_phase_0a_verification
+      agent_role: platform-implementation
+      model_route: platform_implementation_bounded
+      model: gpt-5.6-luna
+      reasoning_effort: medium
+      skill_refs: [skills/platform-plan-execution/SKILL.md, tdd]
+      execution_surface: desktop_windows
+      host_id: local
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+      working_directory: 'C:\repos\AI Quant Lab'
+      required_connectors: []
+      connector_preflight: {status: not_required, checked_at: null, evidence_ref: no_external_connector_dependency, handler_names: []}
+      thread_reuse: {policy: new_thread, candidate_thread_id: null, candidate_host_id: null, candidate_status: not_applicable_until_phase_0a_verification, scope_compatible: false, active_heartbeat: unknown}
+      depends_on: [phase-0a-go-toolchain-and-foundation]
+      allowed_modules: [contractprobe, contract_fixtures]
+      allowed_paths: [cmd/contractprobe/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0b.md]
+      forbidden_changes: [shared_foundation_interfaces, existing_Python, CMD_wrappers, SQL_migrations, dependencies, Automation, Paper, Live, Risk, Broker, Plan, Scope, Policy, Registry, historical_Evidence, stage_delete_or_modify_preexisting_untracked_artifacts]
+      contract_refs: [workspace/handoffs/go-agent-runtime-phase-0a.md, workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md]
+      test_commands: ['go test ./...', 'git diff --check']
+      stop_conditions: [phase_0a_not_verified, needs_shared_interface_change, needs_new_dependency, scope_drift, test_failure]
+      execution_envelope_sha256: computed_after_phase_0a_verification
+      handoff_path: workspace/handoffs/go-agent-runtime-phase-0b.md
+verification:
+  required_tests: [selector_and_policy_SHA_256_match, YAML_parse, exact_Go_1.26.5, Go_unit_tests, existing_CLI_contract_baseline, repository_reference_search, git_diff_check, report_audit, decision_impact_rescan]
+  contract_baseline_required: true
+  yaml_json_validation_required: true
+  audit_required: true
+  impact_rescan_required: true
+  architecture_review: required
+  operational_preflight: not_applicable
+  independent_qa: conditional
+  acceptance_criteria: [Phase_0a_only_establishes_Go_toolchain_module_and_foundation_seams, no_existing_runtime_or_operational_state_changes, tests_cross_the_same_small_interfaces, Phase_0b_waits_for_parent_verification_of_Phase_0a, contract_dependency_or_scope_drift_returns_needs_scope_change, preexisting_untracked_Automation_and_Evidence_are_not_staged_deleted_or_modified]
+artifacts:
+  plan:
+    path: workspace/plans/go-agent-runtime-migration-1.0.1.yaml
+    sha256: recorded_after_git_freeze
+  decisions: [workspace/decisions/2026-08-08-go-agent-runtime-architecture.md, workspace/decisions/2026-08-08-connector-surface-host-binding.md]
+  handoffs: [workspace/handoffs/go-agent-runtime-phase-0a.md, workspace/handoffs/go-agent-runtime-phase-0b.md]
+  reports: [reports/architecture/2026-08-08-go-agent-runtime-architecture.md]
+  unresolved_items: 0
