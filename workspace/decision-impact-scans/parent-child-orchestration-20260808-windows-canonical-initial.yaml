@@ -1,0 +1,31 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T20:54:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 子 Thread exact Parent Report 揭露 test-only extension 的 Windows resolved-path 大小寫缺陷
+decision_summary: 維持既有架構決定，只修正驗證 adapter 的 Windows canonical case normalization
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_local_implementation_detail, source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: Go程式執行固定工作且父子Thread具備安全派工回報, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.6.yaml, sha256: 190b2f180e8529c0aa080d67aafb7801ae586ff9bb5ba5f537a26d0ec7c9c75d}
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本修正只影響test-only驗證adapter，不產生投資或營運結論。]
+surfaces: {rules: checked_no_change, policies: checked_no_change, contexts: checked_no_change, agents: checked_no_change, skills: checked_no_change, workflows: checked_no_change, templates: checked_no_change, product_code: checked_no_change, tests: update_required, automation_paper_live_risk_broker: no_change}
+findings:
+  - {id: windows_resolved_path_case_not_normalized_in_test_extension, status: planned}
+updates_required:
+  - {surface: tests, action: 修正extension正規化並加入實體大寫檔名對canonical小寫Report路徑的Windows回歸測試。, status: pending_execution}
+  - {surface: handoff, action: 建立1.0.7 superseding Handoff並由父Thread驗證exact strict JSON。, status: pending_execution}
+no_update_rationale: 不修改產品Go、Schema、CLI、Connector、Automation、Paper、Live、Risk、Broker或交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.6.md, sha256: f1880aa17bdfdeb22c81d45420d0ea0640440b20af9c794b8c0eeec9ccec1c11, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.7.md}
+tool_gaps: []
+verification:
+  current_head: ae7c44fd1a76a6c1c76c383b5845a367593fd933
+  frozen_plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.7.yaml, sha256: b542c1bc60ee570a38943dff7b62675ee0fe56284e1ad55c7c005924f4c07715}
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan: {completed_at: null, newly_discovered_items: [windows_resolved_path_case_not_normalized_in_test_extension], unresolved_items: 1}
+impact_scan_status: in_progress
