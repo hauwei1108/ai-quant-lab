@@ -5,7 +5,7 @@ plan_id: parent-child-orchestration-governance
 plan_sha256: aee6b8410e918edb872f4d629867b9c8ced632ee095ee37bcafb833f1d9611bc
 task_id: implement-parent-child-orchestration-governance
 parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
-child_thread_id: 019fe09a-4f4b-7c22-9493-a3113afe9049
+child_thread_id: 019fe0c5-5b19-7aa2-99cf-d882bb80d13e
 orchestration_mode: native_subagent
 fanout_batch_id: parent-child-orchestration-governance-20260808-serial-1
 created_at: 2026-08-08T17:52:28+08:00
@@ -21,7 +21,7 @@ connector_preflight:
   handler_names: []
 thread_reuse:
   reused_existing_thread: true
-  candidate_thread_id: 019fe09a-4f4b-7c22-9493-a3113afe9049
+  candidate_thread_id: 019fe0c5-5b19-7aa2-99cf-d882bb80d13e
   candidate_status: native_subagent_same_parent_execution_context
   scope_compatible: true
   active_heartbeat: not_applicable
@@ -108,7 +108,7 @@ parent_report:
   required: true
   transport: native_subagent_return
   terminal_status: complete
-  child_thread_id: 019fe09a-4f4b-7c22-9493-a3113afe9049
+  child_thread_id: 019fe0c5-5b19-7aa2-99cf-d882bb80d13e
   fanout_batch_id: parent-child-orchestration-governance-20260808-serial-1
   evidence:
     - 本Handoff已建立，並含schema v2、變更檔案SHA-256、測試證據、範圍偏差與父層acknowledgement待辦。
