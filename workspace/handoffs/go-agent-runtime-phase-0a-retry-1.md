@@ -6,7 +6,7 @@ plan_sha256: f5d7d5ccb1ef0d0c676a64fd22bfa39a72b4f38f6c7fb4d3e1775f2f9cf52893
 task_id: phase-0a-go-toolchain-and-foundation-retry-1
 parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
 child_thread_id: 019fe09a-4f4b-7c22-9493-a3113afe9049
-created_at: 2026-08-08T17:26:00+08:00
+created_at: 2026-08-08T17:40:38+08:00
 execution_surface: desktop_windows
 host_id: local
 project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
@@ -48,6 +48,7 @@ changed_paths:
   - internal/contract/envelope.go
   - internal/cli/json.go
   - internal/evidence/immutable.go
+  - internal/evidence/canonical_json.go
   - internal/provenance/reference.go
   - tests/contract/foundation_test.go
   - workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md
@@ -65,18 +66,20 @@ changed_files_sha256:
   - path: internal/cli/json.go
     sha256: 707854cfe3d3db40682a6f5402f017ba1d8ceeb44b8515a34b33b30d29c3ff24
   - path: internal/evidence/immutable.go
-    sha256: 38c5eecfd959e00dbd7e3eb37cfdf6467a139f66b0c86dbcc9cb21a4c5f98af8
+    sha256: 0773a41058c412e38b4f5bf4b9d112b13b44414d718273a239835cf1d6e85b00
+  - path: internal/evidence/canonical_json.go
+    sha256: 3bd6d455d1b592eb5cfa176f5039c1a21aeb2c607fd9a61c725a2ba89033f939
   - path: internal/provenance/reference.go
     sha256: 3cceb9f7ffec1e75488b2cb2cde546daa7a2d6700b2de8e96400e8970ff079c0
   - path: tests/contract/foundation_test.go
-    sha256: afb1bddf8e7805070566ec1636b5e0b2d5b686a6c72dbd23b256b8c71d7b1045
+    sha256: 314e0224cde7b7ef1b024e78aacfdb9dc62e32565c2e2a81ea8209adec28344d
 tests:
   - command: 'C:\Program Files\Go\bin\go.exe version'
     status: passed
     evidence: go version go1.26.5 windows/amd64
   - command: 'go test ./...'
     status: passed
-    evidence: Envelope經Result與WriteJSON、nil與明確空字串ToolVersion、CLI exit/error、Snapshot複本、Python canonical JSON位元組parity、NaN/Inf fail closed、append-only replay/conflict與Provenance測試全部通過
+    evidence: Envelope經Result與WriteJSON、nil與明確空字串ToolVersion、CLI exit/error、Snapshot複本、Python canonical JSON靜態位元組parity（含原始U+2028／U+2029、控制字元、HTML字元、中文、-0.0、1.0與正負指數）、無效UTF-8拒絕、NaN/Inf fail closed、append-only replay/conflict與Provenance測試全部通過
   - command: python -m unittest tools.common.tests.test_cli_contract_baseline
     status: passed
     evidence: Ran 2 tests, OK
@@ -107,7 +110,10 @@ findings_fixed:
   - 所有本輪新增測試診斷均為繁體中文
   - 已移除EncodeJSON薄包裝，Envelope測試只經Result與WriteJSON seam
   - CanonicalJSON已對齊Python的sort_keys、compact、UTF-8、非HTML escape與float 1.0語意，NaN/Inf fail closed
-implementation_commit: d87a6d14ec43e17b9e2df821c2137244ebab82b3
+  - CanonicalJSON與helper已移至internal/evidence/canonical_json.go，公開seam維持不變，避免與不可變發布機制產生Divergent Change
+  - CanonicalJSON不再使用encoding/json Encoder；有效UTF-8非ASCII（含U+2028與U+2029）原樣輸出，無效UTF-8失敗即拒絕
+  - NaN與正負無限大依Spec維持fail closed安全邊界，刻意不沿用Python預設的非標準JSON token，且不宣稱對非有限浮點完全等價
+implementation_commit: c3e496fcc4cb58dd506b3dde4080f049b564820b
 handoff_path: workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md
 handoff_sha256: parent_thread_must_recalculate_after_final_git_commit
 next_step: 父Thread重新讀取本Handoff、重跑驗證並完成fan-in後，才可依Frozen Plan決定是否啟動Phase 0b。
@@ -116,7 +122,7 @@ parent_report:
   transport: native_subagent_return
   status: sent_on_terminal_return
   parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
-  summary: 已修正第二次fan-in Finding；實作commit為d87a6d14ec43e17b9e2df821c2137244ebab82b3，Go 1.26.5與所有指定測試通過，僅寫入允許路徑。
+  summary: 已修正第三次fan-in Finding；實作commit為c3e496fcc4cb58dd506b3dde4080f049b564820b，CanonicalJSON已獨立為專用模組並以手寫UTF-8字串編碼符合Python有限JSON位元組契約，僅寫入允許路徑。
 ---
 
 # Go Agent Runtime Phase 0a Retry 1 Handoff
@@ -145,6 +151,15 @@ parent_report:
 - 不支援型別與 NaN／正負無限大一律 fail closed；cross-language parity 測試以明確 Python expected bytes 驗證中文、HTML 字元、整數與浮點數。
 
 本輪程式修正 commit：`d87a6d14ec43e17b9e2df821c2137244ebab82b3`。
+
+## 第三次 Fan-in Finding 修正
+
+- CanonicalJSON 與所有 helper 已自 immutable.go 移至 internal/evidence/canonical_json.go；公開 Evidence seam 不變，讓不可變發布與 canonical 序列化可各自演進。
+- canonical 字串不再透過 encoding/json Encoder 處理。實作會使用 JSON 合法 escape 處理引號、反斜線與控制字元；有效 UTF-8 非 ASCII 原樣輸出，因此 U+2028／U+2029 不會變成 Unicode escape；無效 UTF-8 一律失敗即拒絕。
+- cross-language 靜態 expected bytes 測試已涵蓋 U+2028、U+2029、控制字元 escape、HTML 字元、中文、-0.0、1.0 與代表性正負指數，並確認不同 map 插入順序仍完全一致。
+- NaN 與正負無限大依 Spec 維持 fail closed 安全邊界；此處刻意不沿用 Python 預設產生的非標準 JSON token，且不宣稱對非有限浮點數完全等價。
+
+本輪程式修正 commit：c3e496fcc4cb58dd506b3dde4080f049b564820b。
 
 ## 已完成變更
 
