@@ -4,12 +4,35 @@ package orchestration
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
 // Resolver 是檔案系統 seam。它只解析已存在的路徑；不存在以 exists=false 回傳，無法確定則回傳 error。
 type Resolver interface {
 	ResolveExisting(path string) (resolved string, exists bool, err error)
+}
+
+// OSResolver 是正式filesystem adapter，以Lstat與EvalSymlinks解析既有檔案或junction。
+type OSResolver struct{}
+
+func (OSResolver) ResolveExisting(path string) (string, bool, error) {
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false, err
+	}
+	abs, err := filepath.Abs(resolved)
+	if err != nil {
+		return "", false, err
+	}
+	return abs, true, nil
 }
 
 // DetectWriteSetConflicts 回報兩個write set在canonical component層級是否重疊。

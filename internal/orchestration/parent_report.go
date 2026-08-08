@@ -1,7 +1,10 @@
 package orchestration
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 )
 
@@ -54,6 +57,9 @@ func ValidateParentReport(report ParentReport, handoffStatus string) error {
 		if blank(path) {
 			return errors.New("changed_paths含空值")
 		}
+		if _, duplicate := paths[path]; duplicate {
+			return errors.New("changed_paths路徑重複")
+		}
 		paths[path] = struct{}{}
 	}
 	digests := make(map[string]struct{}, len(report.ChangedFilesSHA256))
@@ -72,6 +78,16 @@ func ValidateParentReport(report ParentReport, handoffStatus string) error {
 		}
 		digests[changed.Path] = struct{}{}
 	}
+	for path := range paths {
+		if path != report.HandoffPath {
+			if _, found := digests[path]; !found {
+				return errors.New("非Handoff changed_path缺少雜湊")
+			}
+		}
+	}
+	if len(digests) != len(paths)-1 {
+		return errors.New("changed_files_sha256未與非Handoff paths一一對應")
+	}
 	for _, test := range report.Tests {
 		if blank(test.Command) || !isTestStatus(test.Status) || blank(test.Evidence) {
 			return errors.New("tests項目格式無效")
@@ -79,6 +95,15 @@ func ValidateParentReport(report ParentReport, handoffStatus string) error {
 	}
 	if report.TerminalStatus == "complete" && len(report.Blockers) != 0 {
 		return errors.New("complete Parent Report不得含blockers")
+	}
+	if report.TerminalStatus == "complete" {
+		for _, test := range report.Tests {
+			if test.Status != "passed" {
+				return errors.New("complete Parent Report所有tests必須passed")
+			}
+		}
+	} else if len(report.Blockers) == 0 && !hasNonPassedTest(report.Tests) {
+		return errors.New("非complete Parent Report必須有blocker或測試證據")
 	}
 	for _, blocker := range report.Blockers {
 		if blank(blocker) {
@@ -89,6 +114,66 @@ func ValidateParentReport(report ParentReport, handoffStatus string) error {
 		return errors.New("Handoff、commit或下一步欄位無效")
 	}
 	return nil
+}
+
+// DecodeAndValidateParentReport 嚴格解碼JSON並以canonical repository paths驗證雜湊雙射。
+func DecodeAndValidateParentReport(data []byte, handoffStatus, repositoryRoot string, resolver Resolver) (ParentReport, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var report ParentReport
+	if err := decoder.Decode(&report); err != nil {
+		return ParentReport{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return ParentReport{}, errors.New("Parent Report含trailing JSON value")
+	}
+	if err := ValidateParentReport(report, handoffStatus); err != nil {
+		return ParentReport{}, err
+	}
+	handoff, err := CanonicalRepositoryPath(repositoryRoot, report.HandoffPath, resolver)
+	if err != nil {
+		return ParentReport{}, err
+	}
+	paths := map[string]bool{}
+	nonHandoff := 0
+	for _, path := range report.ChangedPaths {
+		c, e := CanonicalRepositoryPath(repositoryRoot, path, resolver)
+		if e != nil {
+			return ParentReport{}, e
+		}
+		if paths[c] {
+			return ParentReport{}, errors.New("changed_paths重複")
+		}
+		paths[c] = true
+		if c != handoff {
+			nonHandoff++
+		}
+	}
+	digests := map[string]bool{}
+	for _, item := range report.ChangedFilesSHA256 {
+		c, e := CanonicalRepositoryPath(repositoryRoot, item.Path, resolver)
+		if e != nil {
+			return ParentReport{}, e
+		}
+		if c == handoff || !paths[c] || digests[c] {
+			return ParentReport{}, errors.New("changed_files_sha256不符合非Handoff paths")
+		}
+		digests[c] = true
+	}
+	if len(digests) != nonHandoff {
+		return ParentReport{}, errors.New("changed_files_sha256未與非Handoff paths一一對應")
+	}
+	return report, nil
+}
+
+func hasNonPassedTest(tests []ParentReportTest) bool {
+	for _, test := range tests {
+		if test.Status == "failed" || test.Status == "not_run" {
+			return true
+		}
+	}
+	return false
 }
 
 func blank(value string) bool {

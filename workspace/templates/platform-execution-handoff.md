@@ -56,7 +56,7 @@ parent_report_contract:
   schema_path: workspace/templates/platform-parent-report.yaml
   gate_package: internal/orchestration
   transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
-  required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
+  required_fields: [task_id, status, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
 blockers: []
 next_step:
 ---

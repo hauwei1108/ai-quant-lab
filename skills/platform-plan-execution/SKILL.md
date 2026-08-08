@@ -54,7 +54,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - `Standalone Thread`適用於跨 Host、跨 Project、不同 execution surface 或長期獨立工作。它不可以假設有自動 callback；必須由子 Thread以正式訊息回報，或由父 Thread polling後留下明確 acknowledgement。
 - 無論型態為何，Repository Handoff都是可稽核的正式交接證據。Parent Report只負責終態通知與摘要，不能取代 Handoff、測試、Audit或父 Thread驗收。
 - Handoff由子 Thread擁有：一經提交即封存，不得由子或父 Thread回寫、補寫SHA-256或填入acknowledgement。需要更正時，必須建立新的Handoff，填入`supersedes`（path、SHA-256與原因），不得修改舊檔。
-- Parent Report是封存後的外部傳遞資料，必須直接帶有`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`完全相等。
+- Parent Report是封存後的外部傳遞資料，必須直接帶有`task_id`、`status`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`完全相等。
 - 父層acknowledgement與fan-in結果只能寫入父 Thread產生的Decision Impact Rescan；它必須引用封存Handoff的path與SHA-256，不能回寫Handoff或Frozen Plan。
 - `complete`只代表該子任務完成。只有父 Thread在 fan-in重新驗證全部 Handoff與聚合測試後，才可以宣稱批次或總工作完成。
 
@@ -70,7 +70,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. 只執行已指定的 Skill 與測試命令。
 5. 發現契約、架構、Model、權限、Connector 或範圍變更時立即停止。
 6. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
-7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，至少包含`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_files_sha256`、驗證證據、Handoff路徑與雜湊、阻塞與下一步。
+7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，直接包含模板定義的全部required fields（包括`status`）；`complete`只能附全數`passed`的tests且blockers為空，其餘終態必須附blocker或`failed`／`not_run`證據。
 
 子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
 
@@ -84,7 +84,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. `max_parallel_children`只限制該 Frozen Plan的批次；目前唯讀 discovery的治理預設上限為2，這是 Plan記錄，不是全域 Codex容量或設定。
 5. 每個子任務都已有可用的 Parent Report transport。transport不明時 fail closed。
 
-狀態依序為`FANOUT_PREFLIGHT → CHILD_EXECUTING → CHILD_REPORTING → FANIN_VERIFYING`。任一依賴未滿足、write set重疊、共享資源未序列化或缺少終局 Parent Report時，維持／回到`BLOCKED`，不得開始或完成該批次。
+狀態依序為`FANOUT_PREFLIGHT → CHILD_EXECUTING → CHILD_REPORTING → FANIN_VERIFYING`。fan-out只驗證依賴、transport、`max_parallel_children`、write set與共享參照；終態Handoff／Parent Report數量與綁定只在fan-in驗證。任一條件不符即維持／回到`BLOCKED`。
 
 ### Write set路徑正規化契約
 
@@ -96,7 +96,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. 以Windows `OrdinalIgnoreCase`比較實體Repository根目錄與候選路徑，輸出以`/`分隔、無空component、無`.`或`..`的Repository-relative component序列。
 5. 兩個正規化結果只有在component完全相等，或其中一者是另一者的完整component祖先時才衝突；例如`a/b`與`a/b/c`衝突，`a/b`與`a/beta`不衝突。
 
-當Frozen Plan包含可執行編排Gate時，父Thread必須在建立子任務前使用`internal/orchestration`的public seams：`CanonicalRepositoryPath`、`DetectWriteSetConflicts`、`ValidateParentReport`與`EvaluateFanOutPreflight`。檔案系統解析經由可注入Resolver；symlink、junction、最近既有祖先或實體路徑任一未知均為`blocked`，不得以文字推定通過。External Parent Report的結構以`workspace/templates/platform-parent-report.yaml`為準。
+當Frozen Plan包含可執行編排Gate時，父Thread必須使用`internal/orchestration`的public seams：`CanonicalRepositoryPath`、`DetectWriteSetConflicts`、`DecodeAndValidateParentReport`、`EvaluateFanOutPreflight`與`EvaluateFanInVerification`。正式filesystem adapter為`OSResolver`（`os.Lstat`與`filepath.EvalSymlinks`）；測試可注入Resolver。symlink、junction、最近既有祖先或實體路徑任一未知均為`blocked`，不得以文字推定通過。External Parent Report必須以JSON嚴格解碼（拒絕未知欄位與trailing value）並符合`workspace/templates/platform-parent-report.yaml`。
 
 fan-in只由父 Thread執行：等待所有子任務終態、重新讀取每份封存Handoff與外部Parent Report、執行正規化後的衝突檢查與 aggregate tests，並在適用的Impact Rescan寫入acknowledgement與fan-in結果。子 Thread不得驗收自己或其他子任務，也不得宣稱整批完成。
 

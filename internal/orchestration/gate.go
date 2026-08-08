@@ -1,17 +1,15 @@
 package orchestration
 
-import "strings"
-
 // FanOutPreflight 是建立子任務前可由程式重跑的最小輸入。
 type FanOutPreflight struct {
-	RepositoryRoot              string
-	DependenciesSatisfied       bool
-	WriteSets                   [][]string
-	SharedContractRefs          [][]string
-	SharedRegistryRefs          [][]string
-	SharedTemplateRefs          [][]string
-	ParentReportTransport       string
-	TerminalParentReportPresent bool
+	RepositoryRoot        string
+	DependenciesSatisfied bool
+	WriteSets             [][]string
+	SharedContractRefs    [][]string
+	SharedRegistryRefs    [][]string
+	SharedTemplateRefs    [][]string
+	ParentReportTransport string
+	MaxParallelChildren   int
 }
 
 // FanOutPreflightResult 是fail-closed預檢結果；Allowed為false時不得fan-out。
@@ -30,8 +28,8 @@ func EvaluateFanOutPreflight(input FanOutPreflight, resolver Resolver) FanOutPre
 	if !validParentReportTransport(input.ParentReportTransport) {
 		reasons = append(reasons, "parent_report_transport_unavailable")
 	}
-	if !input.TerminalParentReportPresent {
-		reasons = append(reasons, "missing_terminal_parent_report")
+	if input.MaxParallelChildren <= 0 || len(input.WriteSets) > input.MaxParallelChildren {
+		reasons = append(reasons, "max_parallel_children_blocked")
 	}
 	if len(input.WriteSets) == 0 {
 		reasons = append(reasons, "missing_write_set")
@@ -40,6 +38,12 @@ func EvaluateFanOutPreflight(input FanOutPreflight, resolver Resolver) FanOutPre
 		if len(writeSet) == 0 {
 			reasons = append(reasons, "missing_write_set")
 			break
+		}
+		for _, path := range writeSet {
+			if _, err := CanonicalRepositoryPath(input.RepositoryRoot, path, resolver); err != nil {
+				reasons = append(reasons, "canonical_write_set_unknown")
+				break
+			}
 		}
 	}
 	for left := 0; left < len(input.WriteSets); left++ {
@@ -54,10 +58,38 @@ func EvaluateFanOutPreflight(input FanOutPreflight, resolver Resolver) FanOutPre
 			}
 		}
 	}
-	if hasSharedReference(input.SharedContractRefs) || hasSharedReference(input.SharedRegistryRefs) || hasSharedReference(input.SharedTemplateRefs) {
+	if sharedReferencesConflict(input, resolver) {
 		reasons = append(reasons, "shared_contract_registry_template")
 	}
 	return FanOutPreflightResult{Allowed: len(reasons) == 0, Reasons: reasons}
+}
+
+// FanInVerification 是父Thread在子任務終態後使用的聚合輸入。
+type FanInVerification struct {
+	RepositoryRoot     string
+	ExpectedChildCount int
+	HandoffStatuses    []string
+	ParentReports      [][]byte
+}
+type FanInVerificationResult struct {
+	Allowed bool
+	Reasons []string
+}
+
+// EvaluateFanInVerification 只在fan-in檢查終態Handoff與Report數量及binding。
+func EvaluateFanInVerification(input FanInVerification, resolver Resolver) FanInVerificationResult {
+	if input.ExpectedChildCount <= 0 || len(input.HandoffStatuses) != input.ExpectedChildCount || len(input.ParentReports) != input.ExpectedChildCount {
+		return FanInVerificationResult{Reasons: []string{"terminal_evidence_count_mismatch"}}
+	}
+	for i, status := range input.HandoffStatuses {
+		if !isTerminalStatus(status) {
+			return FanInVerificationResult{Reasons: []string{"invalid_handoff_status"}}
+		}
+		if _, err := DecodeAndValidateParentReport(input.ParentReports[i], status, input.RepositoryRoot, resolver); err != nil {
+			return FanInVerificationResult{Reasons: []string{"parent_report_invalid"}}
+		}
+	}
+	return FanInVerificationResult{Allowed: true}
 }
 
 func validParentReportTransport(value string) bool {
@@ -69,18 +101,31 @@ func validParentReportTransport(value string) bool {
 	}
 }
 
-func hasSharedReference(referenceSets [][]string) bool {
-	seen := make(map[string]struct{})
-	for _, references := range referenceSets {
+func sharedReferencesConflict(input FanOutPreflight, resolver Resolver) bool {
+	for _, group := range [][][]string{input.SharedContractRefs, input.SharedRegistryRefs, input.SharedTemplateRefs} {
+		if len(group) > len(input.WriteSets) {
+			return true
+		}
+	}
+	sets := make([][]string, len(input.WriteSets))
+	for i := range sets {
+		for _, group := range [][][]string{input.SharedContractRefs, input.SharedRegistryRefs, input.SharedTemplateRefs} {
+			if i < len(group) {
+				sets[i] = append(sets[i], group[i]...)
+			}
+		}
+	}
+	seen := make(map[string]int)
+	for owner, references := range sets {
 		for _, reference := range references {
-			canonical := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(reference), `\`, "/"))
-			if canonical == "" {
+			canonical, err := CanonicalRepositoryPath(input.RepositoryRoot, reference, resolver)
+			if err != nil || canonical == "" {
 				return true
 			}
-			if _, exists := seen[canonical]; exists {
+			if previousOwner, exists := seen[canonical]; exists && previousOwner != owner {
 				return true
 			}
-			seen[canonical] = struct{}{}
+			seen[canonical] = owner
 		}
 	}
 	return false

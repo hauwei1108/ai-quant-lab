@@ -50,7 +50,7 @@ Connector 能力不是由 Thread 是否「遠端連到 Desktop」單獨決定，
 - `Repository Handoff`是正式可稽核證據；Parent Report只是終態通知與摘要，不能取代 Handoff、確定性驗證或父 Thread驗收。
 - Handoff是子Thread封存證據：提交後任何人不得回寫。更正必須建立含`supersedes` path、SHA-256與原因的新Handoff。Parent Report在封存後於外部回傳Handoff SHA-256；父層acknowledgement與fan-in result只寫入Decision Impact Rescan。
 - `Fan-out Batch`是同一 Frozen Plan中可安全並行的一組子任務。Frozen Plan必須固定`orchestration_mode`、`max_parallel_children`、`fanout_batch_id`、每個 child的`write_set`與共享 contract／registry／template references。
-- 每個`complete`、`blocked`、`needs_scope_change`及`needs_verification`終態都必須附帶 Parent Report。少一份終態報告即 fail closed。
+- 每個`complete`、`blocked`、`needs_scope_change`及`needs_verification`終態都必須附帶 Parent Report。少一份終態報告只在fan-in fail closed；fan-out只驗證可用transport。
 
 ## 狀態機
 
@@ -151,9 +151,9 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 子 Thread必須使用schema v2的`workspace/templates/platform-execution-handoff.md`產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
 
-子 Thread在Handoff封存後同時產生外部 Parent Report：`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`相等。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
+子 Thread在Handoff封存後同時產生外部 Parent Report：`task_id`、`status`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`相等；`complete`只允許全數passed tests與空blockers，其他終態必須有blocker或failed/not_run evidence。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
 
-若Frozen Plan啟用可執行Gate，External Parent Report必須符合`workspace/templates/platform-parent-report.yaml`，並由`internal/orchestration.ValidateParentReport`以封存Handoff的canonical status驗證；欄位、SHA、commit／remote binding或transport未知時，必須fail closed。
+若Frozen Plan啟用可執行Gate，External Parent Report必須是嚴格JSON並符合`workspace/templates/platform-parent-report.yaml`，由`internal/orchestration.DecodeAndValidateParentReport`以封存Handoff的canonical status驗證；未知欄位、trailing value、所有report path的Repository escape、SHA雙射、commit／remote binding或transport未知時，必須fail closed。
 
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
@@ -168,7 +168,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 父Thread只可在Decision Impact Rescan中寫入acknowledgement、fan-in result、所引用Handoff path與SHA-256；不得修改Handoff或Frozen Plan。
 
-可執行Gate的fan-out preflight使用`internal/orchestration.EvaluateFanOutPreflight`與可注入filesystem Resolver。`CanonicalRepositoryPath`或`DetectWriteSetConflicts`無法判斷symlink、junction、最近既有祖先或Repository containment時，結果必須是`blocked`。
+可執行Gate的fan-out preflight使用`internal/orchestration.EvaluateFanOutPreflight`與`OSResolver`（測試可注入filesystem Resolver），必須確定執行Plan-bound `max_parallel_children`。`EvaluateFanInVerification`只在fan-in驗證終態Handoff／Report數量與綁定。`CanonicalRepositoryPath`或`DetectWriteSetConflicts`無法判斷symlink、junction、最近既有祖先或Repository containment時，結果必須是`blocked`。
 
 若任一依賴未滿足、write set重疊、共享資源未序列化、Handoff缺失、Parent Report缺失或未達終態，fan-in狀態為`blocked`；不得由任何子 Thread宣稱批次或總任務完成。
 

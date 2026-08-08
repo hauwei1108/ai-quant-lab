@@ -61,7 +61,7 @@ execution:
     required: true
     transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
     terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
-    required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
+    required_fields: [task_id, status, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
   fan_in_policy:
     required: true
     verifier: parent_thread
@@ -118,7 +118,7 @@ execution:
         required: true
         transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
         terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
-        required_fields: [task_id, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
+        required_fields: [task_id, status, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
       allowed_modules: []
       allowed_paths: []
       forbidden_changes: []
