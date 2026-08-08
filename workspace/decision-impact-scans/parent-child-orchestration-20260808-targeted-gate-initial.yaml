@@ -1,0 +1,31 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T23:02:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.10 Standards Review 發現 targeted go test regex 零匹配仍 exit 0 的驗證假陽性
+decision_summary: 不修改產品，只建立可證明測試名稱與匹配數的 superseding validation gate
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_reviewed_verification_detail, source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: Go程式執行固定工作且父子Thread具備安全派工回報, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.10.yaml, sha256: 896e2332ed03690f672c9fa409d45b2a375318f6d4305ec3aa9457f03c6bc5a4}
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本修正只影響平台測試驗證命令，不產生投資或營運結論。]
+surfaces: {rules: checked_no_change, policies: checked_no_change, contexts: checked_no_change, product_code_and_schema: checked_no_change, tests: update_required, automation_paper_live_risk_broker: no_change}
+findings:
+  - {id: frozen_targeted_commands_match_zero_tests, status: planned}
+updates_required:
+  - {surface: test_gate, action: 以Go AST source discovery與go test -list雙重證明exact name set及match count大於零。, status: pending_execution}
+  - {surface: plan_commands, action: 使用anchored實際測試名稱regex並拒絕no tests to run。, status: pending_execution}
+no_update_rationale: 不修改產品Go、Schema、Dependency、CLI、Connector、Automation、Paper、Live、Risk、Broker或交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.10.md, sha256: db4aed5df575c05e8938e62291dff1ac6d8cd2a260b4939ef0f4bcf5efb33260, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.11.md}
+tool_gaps: []
+verification:
+  current_head: 9a3c670b6357619c0c9f0b9334808327ea9873db
+  frozen_plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.11.yaml, sha256: cd703173b0c5ce5519c1562bbff94b452c9eb95947e385bcf52b8055fbc14c9f}
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan: {completed_at: null, newly_discovered_items: [frozen_targeted_commands_match_zero_tests], unresolved_items: 1}
+impact_scan_status: in_progress
