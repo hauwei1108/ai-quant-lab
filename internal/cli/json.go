@@ -33,14 +33,9 @@ func RuntimeFailure(payload any) Result {
 	return Result{Payload: payload, ExitCode: RuntimeFailureExitCode}
 }
 
-// EncodeJSON 將已授權的回應 envelope 序列化為 compact JSON。
-func EncodeJSON(value any) ([]byte, error) {
-	return json.Marshal(value)
-}
-
 // WriteJSON 只會將 compact JSON 寫入指定的 stdout writer。
 func WriteJSON(stdout io.Writer, result Result) error {
-	encoded, err := EncodeJSON(result.Payload)
+	encoded, err := json.Marshal(result.Payload)
 	if err != nil {
 		return err
 	}
