@@ -180,8 +180,11 @@ func transition(state State, event EventType) (State, bool) {
 			return StateNoTrade, true
 		}
 	case StateSignalComputed:
-		if event == EventTargetPlanned {
+		switch event {
+		case EventTargetPlanned:
 			return StateTargetPlanned, true
+		case EventNoTrade:
+			return StateNoTrade, true
 		}
 	case StateTargetPlanned:
 		switch event {
@@ -189,6 +192,8 @@ func transition(state State, event EventType) (State, bool) {
 			return StateRiskApproved, true
 		case EventRiskRejected:
 			return StateRiskRejected, true
+		case EventNoTrade:
+			return StateNoTrade, true
 		}
 	case StateRiskApproved:
 		if event == EventExecutionSubmitted {

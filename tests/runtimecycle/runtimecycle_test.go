@@ -60,6 +60,29 @@ func TestNoTradePath(t *testing.T) {
 	}
 }
 
+func TestSignalConflictCashNoTradeCompletesWithoutExecution(t *testing.T) {
+	cycle := newCycle(t, "day")
+	applyEvents(t, cycle,
+		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
+		runtimecycle.Event{Type: runtimecycle.EventSignalComputed, ReasonCode: "signal_conflict_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "signal_conflict_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
+	)
+	assertCompletedWithoutExecution(t, cycle)
+}
+
+func TestZeroTargetCashNoTradeCompletesWithoutExecution(t *testing.T) {
+	cycle := newCycle(t, "cross_midnight")
+	applyEvents(t, cycle,
+		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
+		runtimecycle.Event{Type: runtimecycle.EventSignalComputed, ReasonCode: "signal_ready"},
+		runtimecycle.Event{Type: runtimecycle.EventTargetPlanned, ReasonCode: "zero_target_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "zero_target_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
+	)
+	assertCompletedWithoutExecution(t, cycle)
+}
+
 func TestRiskRejectedPathCannotExecute(t *testing.T) {
 	cycle := newCycle(t, "cross_midnight")
 	applyEvents(t, cycle,
@@ -174,5 +197,21 @@ func applyEvents(t *testing.T, cycle *runtimecycle.Cycle, events ...runtimecycle
 		if err := cycle.Apply(event); err != nil {
 			t.Fatalf("Apply(%q) error = %v", event.Type, err)
 		}
+	}
+}
+
+func assertCompletedWithoutExecution(t *testing.T, cycle *runtimecycle.Cycle) {
+	t.Helper()
+	snapshot := cycle.Snapshot()
+	if snapshot.State != runtimecycle.StateCompleted {
+		t.Fatalf("state = %q, want %q", snapshot.State, runtimecycle.StateCompleted)
+	}
+	for _, event := range snapshot.Events {
+		if event.Type == runtimecycle.EventExecutionSubmitted {
+			t.Fatal("no-trade path recorded execution submission")
+		}
+	}
+	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventExecutionSubmitted, ReasonCode: "late_order"}); err == nil {
+		t.Fatal("execution after completed no-trade path unexpectedly succeeded")
 	}
 }

@@ -12,7 +12,7 @@
   - `tests/runtimecycle/runtimecycle_test.go`
   - `workspace/handoffs/go-trading-runtime-phase-1a-runtime-cycle.md`
 - tests:
-  - `C:\Program Files\Go\bin\go.exe test ./tests/runtimecycle ./internal/runtimecycle` — passed; includes fail-closed rejection of whitespace-only `cycleID` and `ReasonCode` via `strings.TrimSpace`
+  - `C:\Program Files\Go\bin\go.exe test ./tests/runtimecycle ./internal/runtimecycle` — passed; includes fail-closed rejection of whitespace-only `cycleID` and `ReasonCode` via `strings.TrimSpace`, signal-conflict/cash no-trade after `signal_computed`, and zero-target cash no-trade after `target_planned`
   - `git diff --check` — passed
 - blockers: none
 - handoff_path: `workspace/handoffs/go-trading-runtime-phase-1a-runtime-cycle.md`
