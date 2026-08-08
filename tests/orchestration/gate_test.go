@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -743,6 +744,159 @@ type executableSchemaExtensionResult struct {
 	Error    string `json:"error"`
 }
 
+func TestExecutableSchemaExtensionBatchResponseRejectsMalformedResponses(t *testing.T) {
+	requested := []executableSchemaExtensionCase{{Name: "case-a"}}
+	valid := `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection"}]}`
+	for _, test := range []struct {
+		name   string
+		output string
+	}{
+		{"missing_name", `{"results":[{"accepted":false,"error":"schema rejection"}]}`},
+		{"missing_accepted", `{"results":[{"name":"case-a","error":"schema rejection"}]}`},
+		{"missing_error", `{"results":[{"name":"case-a","accepted":false}]}`},
+		{"unknown_top_level_field", `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection"}],"extra":true}`},
+		{"duplicate_top_level_field", `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection"}],"results":[{"name":"case-a","accepted":false,"error":"schema rejection"}]}`},
+		{"unknown_result_field", `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection","extra":true}]}`},
+		{"duplicate_result_field", `{"results":[{"name":"case-a","accepted":false,"accepted":false,"error":"schema rejection"}]}`},
+		{"wrong_type", `{"results":[{"name":"case-a","accepted":"false","error":"schema rejection"}]}`},
+		{"duplicate_result", `{"results":[{"name":"case-a","accepted":false,"error":"schema rejection"},{"name":"case-a","accepted":false,"error":"schema rejection"}]}`},
+		{"unexpected_result", `{"results":[{"name":"other","accepted":false,"error":"schema rejection"}]}`},
+		{"missing_result", `{"results":[]}`},
+		{"empty_rejection_reason", `{"results":[{"name":"case-a","accepted":false,"error":""}]}`},
+		{"trailing_json", valid + `{"results":[]}`},
+		{"trailing_non_whitespace", valid + `not-json`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := decodeExecutableSchemaExtensionBatchResponse(requested, []byte(test.output)); err == nil {
+				t.Fatalf("malformed batch response %s must fail closed", test.name)
+			}
+		})
+	}
+}
+
+func decodeExactJSONObjectFields(decoder *json.Decoder, subject string) (map[string]json.RawMessage, error) {
+	token, err := decoder.Token()
+	if err != nil {
+		return nil, fmt.Errorf("decode %s object start: %w", subject, err)
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok || delimiter != '{' {
+		return nil, fmt.Errorf("%s must be a JSON object", subject)
+	}
+	fields := make(map[string]json.RawMessage)
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("decode %s field name: %w", subject, err)
+		}
+		name, ok := token.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s field name must be a string", subject)
+		}
+		if _, duplicate := fields[name]; duplicate {
+			return nil, fmt.Errorf("%s contains duplicate field %q", subject, name)
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, fmt.Errorf("decode %s field %q: %w", subject, name, err)
+		}
+		fields[name] = value
+	}
+	token, err = decoder.Token()
+	if err != nil {
+		return nil, fmt.Errorf("decode %s object end: %w", subject, err)
+	}
+	delimiter, ok = token.(json.Delim)
+	if !ok || delimiter != '}' {
+		return nil, fmt.Errorf("%s must end as a JSON object", subject)
+	}
+	return fields, nil
+}
+
+func decodeExecutableSchemaExtensionBatchResponse(cases []executableSchemaExtensionCase, output []byte) (map[string]executableSchemaExtensionResult, error) {
+	decoder := json.NewDecoder(bytes.NewReader(output))
+	topLevel, err := decodeExactJSONObjectFields(decoder, "batch response")
+	if err != nil {
+		return nil, err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("batch response contains trailing JSON value")
+		}
+		return nil, fmt.Errorf("batch response contains trailing non-whitespace output: %w", err)
+	}
+	resultsRaw, present := topLevel["results"]
+	if !present || len(topLevel) != 1 {
+		return nil, errors.New("batch response must contain exactly the results field")
+	}
+	if bytes.Equal(bytes.TrimSpace(resultsRaw), []byte("null")) {
+		return nil, errors.New("batch response results must be an array")
+	}
+	var rawResults []json.RawMessage
+	if err := json.Unmarshal(resultsRaw, &rawResults); err != nil {
+		return nil, fmt.Errorf("decode batch response results: %w", err)
+	}
+	expected := make(map[string]struct{}, len(cases))
+	for _, testCase := range cases {
+		if testCase.Name == "" {
+			return nil, errors.New("requested batch case name must not be empty")
+		}
+		if _, duplicate := expected[testCase.Name]; duplicate {
+			return nil, fmt.Errorf("duplicate requested batch case %q", testCase.Name)
+		}
+		expected[testCase.Name] = struct{}{}
+	}
+	results := make(map[string]executableSchemaExtensionResult, len(rawResults))
+	for _, rawResult := range rawResults {
+		resultDecoder := json.NewDecoder(bytes.NewReader(rawResult))
+		fields, err := decodeExactJSONObjectFields(resultDecoder, "batch result")
+		if err != nil {
+			return nil, err
+		}
+		var resultTrailing any
+		if err := resultDecoder.Decode(&resultTrailing); err != io.EOF {
+			if err == nil {
+				return nil, errors.New("batch result contains trailing JSON value")
+			}
+			return nil, fmt.Errorf("batch result contains trailing non-whitespace output: %w", err)
+		}
+		if len(fields) != 3 {
+			return nil, errors.New("batch result must contain exactly name, accepted, and error fields")
+		}
+		nameRaw, hasName := fields["name"]
+		acceptedRaw, hasAccepted := fields["accepted"]
+		errorRaw, hasError := fields["error"]
+		if !hasName || !hasAccepted || !hasError {
+			return nil, errors.New("batch result is missing a required field")
+		}
+		var result executableSchemaExtensionResult
+		if err := json.Unmarshal(nameRaw, &result.Name); err != nil {
+			return nil, fmt.Errorf("decode batch result name: %w", err)
+		}
+		if err := json.Unmarshal(acceptedRaw, &result.Accepted); err != nil {
+			return nil, fmt.Errorf("decode batch result accepted: %w", err)
+		}
+		if err := json.Unmarshal(errorRaw, &result.Error); err != nil {
+			return nil, fmt.Errorf("decode batch result error: %w", err)
+		}
+		if !result.Accepted && result.Error == "" {
+			return nil, fmt.Errorf("rejected batch result %q must provide an error", result.Name)
+		}
+		if _, expectedName := expected[result.Name]; !expectedName {
+			return nil, fmt.Errorf("batch response returned unexpected case %q", result.Name)
+		}
+		if _, duplicate := results[result.Name]; duplicate {
+			return nil, fmt.Errorf("batch response returned duplicate case %q", result.Name)
+		}
+		results[result.Name] = result
+	}
+	if len(results) != len(expected) {
+		return nil, fmt.Errorf("batch response returned %d cases, want %d", len(results), len(expected))
+	}
+	return results, nil
+}
+
 func validatesWithExecutableSchemaExtension(t *testing.T, payload []byte, binding orchestration.ExpectedParentReportBinding, repositoryRoot string) bool {
 	t.Helper()
 	results := validateExecutableSchemaExtensionBatch(t, []executableSchemaExtensionCase{{Name: "single", Payload: payload}}, binding, repositoryRoot)
@@ -850,21 +1004,9 @@ json.dump({"results": results}, sys.stdout)
 		}
 		t.Fatalf("executable Schema extension batch failed: %v stderr=%s", err, stderr.String())
 	}
-	var response struct {
-		Results []executableSchemaExtensionResult `json:"results"`
-	}
-	if err := json.Unmarshal(output, &response); err != nil {
+	results, err := decodeExecutableSchemaExtensionBatchResponse(cases, output)
+	if err != nil {
 		t.Fatalf("decode executable Schema extension batch result: %v output=%s", err, output)
-	}
-	results := make(map[string]executableSchemaExtensionResult, len(response.Results))
-	for _, result := range response.Results {
-		if _, expected := caseNames[result.Name]; !expected {
-			t.Fatalf("executable Schema extension returned unexpected case %q", result.Name)
-		}
-		if _, duplicate := results[result.Name]; duplicate {
-			t.Fatalf("executable Schema extension returned duplicate case %q", result.Name)
-		}
-		results[result.Name] = result
 	}
 	if len(results) != len(caseNames) {
 		t.Fatalf("executable Schema extension returned %d cases, want %d", len(results), len(caseNames))
