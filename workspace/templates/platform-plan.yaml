@@ -1,4 +1,4 @@
-platform_plan_schema_version: 1
+platform_plan_schema_version: 2
 plan_id:
 version:
 created_at:
@@ -48,6 +48,25 @@ execution:
   requested_model_alias:
   alias_status: not_requested|pending_human_decision|confirmed_and_registered
   parallelism: serial|disjoint_parallel
+  orchestration_mode: native_subagent|standalone_thread
+  max_parallel_children: 1
+  fanout_batch_id:
+  fanout_preflight:
+    status: pending|passed|blocked
+    dependencies_verified_by_parent: false
+    write_set_prefix_conflicts: []
+    shared_resource_conflicts: []
+    evidence:
+  parent_report:
+    required: true
+    transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
+    terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
+  fan_in:
+    required: true
+    status: pending|blocked|passed
+    verifier: parent_thread
+    conflict_check_required: true
+    aggregate_tests_required: true
   execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown
   host_id:
   project_id:
@@ -90,6 +109,15 @@ execution:
         scope_compatible: false
         active_heartbeat: unknown
       depends_on: []
+      fanout_batch_id:
+      write_set: []
+      shared_contract_refs: []
+      shared_registry_refs: []
+      shared_template_refs: []
+      parent_report:
+        required: true
+        transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
+        terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
       allowed_modules: []
       allowed_paths: []
       forbidden_changes: []
@@ -108,6 +136,13 @@ verification:
   operational_preflight: required|not_applicable|pending
   independent_qa: required|conditional|not_required
   acceptance_criteria: []
+  fan_in:
+    required: true
+    verifier: parent_thread
+    all_terminal_handoffs_required: true
+    parent_acknowledgements_required: true
+    write_set_conflict_check_required: true
+    aggregate_tests: []
 artifacts:
   plan:
     path:

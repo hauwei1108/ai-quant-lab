@@ -43,6 +43,14 @@ Connector 能力不是由 Thread 是否「遠端連到 Desktop」單獨決定，
 
 目前治理擴充的 Plan 版本為 `workspace/plans/platform-plan-to-execution-model-separation-1.1.0.yaml`。
 
+## 子 Thread型態、回報與批次並行
+
+- `Native Subagent`：同一父工作項目、同一 Host／Project且父 Thread需要自動收斂結果時優先使用。其終局 return／notification是 Parent Report的傳遞方式。
+- `Standalone Thread`：跨 Host、跨 Project、不同 execution surface或長期獨立工作時使用。它沒有可推定的自動 callback；子 Thread必須以正式訊息回報，或父 Thread必須 polling並留下 acknowledgement。
+- `Repository Handoff`是正式可稽核證據；Parent Report只是終態通知與摘要，不能取代 Handoff、確定性驗證或父 Thread驗收。
+- `Fan-out Batch`是同一 Frozen Plan中可安全並行的一組子任務。Frozen Plan必須固定`orchestration_mode`、`max_parallel_children`、`fanout_batch_id`、每個 child的`write_set`與共享 contract／registry／template references。
+- 每個`complete`、`blocked`、`needs_scope_change`及`needs_verification`終態都必須附帶 Parent Report。少一份終態報告即 fail closed。
+
 ## 狀態機
 
 ```text
@@ -50,8 +58,10 @@ INTAKE
   → PLAN_DRAFT
   → HUMAN_DECISION_REQUIRED
   → PLAN_FROZEN
+  → FANOUT_PREFLIGHT
   → CHILD_EXECUTING
-  → CHILD_HANDOFF
+  → CHILD_REPORTING
+  → FANIN_VERIFYING
   → VERIFYING
   → [CONDITIONAL_REVIEW]
   → RELEASE_READY
@@ -113,7 +123,7 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 
 每個子 Thread 必須收到一份不可變 Execution Envelope，至少包含：
 
-`plan_id`、`plan_sha256`、`scope_id`、`parent_thread_id`、`child_thread_id`、`task_id`、`agent_role`、`model`、`skill_refs`、`execution_surface`、`host_id`、`project_id`、`working_directory`、`required_connectors`、`connector_preflight`、`thread_reuse`、`allowed_paths`、`forbidden_changes`、`contract_refs`、`test_commands`、`stop_conditions`。
+`plan_id`、`plan_sha256`、`scope_id`、`parent_thread_id`、`child_thread_id`、`task_id`、`agent_role`、`model`、`skill_refs`、`execution_surface`、`host_id`、`project_id`、`working_directory`、`required_connectors`、`connector_preflight`、`thread_reuse`、`orchestration_mode`、`fanout_batch_id`、`write_set`、`shared_contract_refs`、`shared_registry_refs`、`shared_template_refs`、`parent_report`、`allowed_paths`、`forbidden_changes`、`contract_refs`、`test_commands`、`stop_conditions`。
 
 #### Connector Preflight 與 Thread 重用
 
@@ -136,13 +146,26 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 - 若需要新增檔案、改變契約、擴張範圍或改用 Luna，立即停止並回傳 `needs_scope_change`。
 - 若 Connector Preflight 失敗、Required Handler 未掛載、Surface／Host／Project／工作目錄或 Thread 重用條件不符，立即停止並回傳 `handler_unavailable_failed_closed` 或 `blocked`。
 
-### 6. CHILD_HANDOFF：子 Thread 交接
+### 6. CHILD_REPORTING：子 Thread回報與交接
 
-子 Thread 必須使用 `workspace/templates/platform-execution-handoff.md` 產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
+子 Thread必須使用schema v2的`workspace/templates/platform-execution-handoff.md`產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
+
+子 Thread同時產生 Parent Report：`required`、`transport`、`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`evidence`、Handoff路徑與SHA-256、阻塞與下一步。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
 
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
-### 7. VERIFYING：主 Thread 與獨立驗證
+### 7. FANIN_VERIFYING：父 Thread收斂與驗證
+
+父 Thread是唯一 fan-in驗收者，必須：
+
+1. 等待同一`fanout_batch_id`的全部子任務達到終態並收到每一份 Parent Report。
+2. 重新讀取全部 Handoff，確認`parent_acknowledgement`由父 Thread填入，且不把子 Thread的自評當作驗收。
+3. 重新計算每份`changed_files_sha256`，檢查最終 write set沒有路徑或祖先／子孫前綴衝突，並確認沒有未序列化的共享 Contract／Registry／Template寫入。
+4. 執行 Frozen Plan要求的 aggregate tests、Audit及適用的 Decision Impact Rescan。
+
+若任一依賴未滿足、write set重疊、共享資源未序列化、Handoff缺失、Parent Report缺失或未達終態，fan-in狀態為`blocked`；不得由任何子 Thread宣稱批次或總任務完成。
+
+### 8. VERIFYING：主 Thread 與獨立驗證
 
 主 Thread 依 Handoff 重新讀取實際檔案與雜湊，執行確定性測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與適用的 Decision Impact Rescan。
 
@@ -154,7 +177,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 - 修改 Model Routing、成本、權限、部署或復原策略。
 - 修改 Connector Handler、Surface／Host Binding 或 Thread 重用／建立控制。
 
-### 8. RELEASE_READY／COMPLETE：版本控制同步
+### 9. RELEASE_READY／COMPLETE：版本控制同步
 
 只有驗證成功、第二次 Impact Scan 的 `unresolved_items: 0`、適用的 Release Gate 完成，且版本控制同步確認本機與遠端 SHA 一致後，主 Thread 才能回報完成。
 
@@ -162,14 +185,18 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 ## 平行化規則
 
-- 預設序列執行；只有不同 Module、不同檔案路徑、無共享 Contract／Registry／Template 依賴時才可平行。
-- Plan 先列出 blocking edges；後續子 Thread 只能依賴已完成且已驗證的 Handoff。
+- 預設序列執行。父 Thread只能在`FANOUT_PREFLIGHT`確認所有依賴已由父層驗證、write set完全分離、且沒有共享 Contract／Registry／Template後，依 Plan-bound `max_parallel_children`啟動同批次子任務。
+- write set以路徑前綴判定衝突；`a/b`與`a/b/c`視為衝突。共享 Contract、Registry或Template一律序列化，不能以事後合併處理。
+- 目前唯讀 discovery的治理預設批次上限是2；它不是全域 Codex capacity或設定。寫入型工作仍預設序列，除非 Frozen Plan明確通過上述檢查。
+- Plan 先列出 blocking edges；後續子 Thread只能依賴已完成、已由父 Thread驗證並有 Handoff／Parent Report的前置任務。
 - 主 Thread 在子 Thread 修改期間不得同時修改相同路徑。
 - 任何合併衝突視為 `needs_scope_change` 或重新規劃，不由子 Thread 自行選擇保留哪一邊。
 
 ## 停止條件
 
 - Plan、Scope、Decision 或 Handoff 雜湊不一致。
+- `orchestration_mode`、`fanout_batch_id`、`write_set`、共享資源參照或 Parent Report transport缺失或不一致。
+- 任一依賴未經父 Thread驗證、write set重疊、共享 Contract／Registry／Template未序列化，或任何終態子任務缺少 Parent Report／Handoff。
 - 子 Thread 的實際 Model、Skill、Thread ID 或路徑不符合 Envelope。
 - Connector Preflight 未通過，或實際 Surface、Host、Project、`working_directory`、Required Handler 與 Envelope 不一致。
 - 重用中的 Thread 有 active Heartbeat、Scope 不相容或狀態無法驗證。

@@ -1,11 +1,13 @@
 ---
-platform_handoff_schema_version: 1
+platform_handoff_schema_version: 2
 handoff_id:
 plan_id:
 plan_sha256:
 task_id:
 parent_thread_id:
 child_thread_id:
+orchestration_mode: native_subagent|standalone_thread
+fanout_batch_id:
 created_at:
 execution_surface: mobile_direct|desktop_windows|remote_windows|cloud|unknown
 host_id:
@@ -31,6 +33,10 @@ model_alias:
 model_alias_status: not_requested|pending_human_decision|confirmed_and_registered
 skill_refs: []
 allowed_paths: []
+write_set: []
+shared_contract_refs: []
+shared_registry_refs: []
+shared_template_refs: []
 changed_paths: []
 contract_refs: []
 changed_files_sha256: []
@@ -41,6 +47,22 @@ tests:
 scope_drift:
   detected: false
   details:
+parent_report:
+  required: true
+  transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
+  terminal_status:
+  child_thread_id:
+  fanout_batch_id:
+  evidence: []
+  handoff_path:
+  handoff_sha256: pending_parent_recalculation_after_final_git_commit
+  parent_acknowledgement:
+    status: pending_parent_fan_in|acknowledged|rejected
+    acknowledged_by:
+    acknowledged_at:
+    evidence:
+blockers: []
+next_step:
 ---
 
 # 平台子 Thread 執行 Handoff
@@ -60,6 +82,14 @@ scope_drift:
 若有任何未列在 Execution Envelope 的檔案、Module、Contract、Model 或權限變更，狀態必須是`needs_scope_change`或`blocked`。
 
 ## 接收者下一步
+
+## Parent Report
+
+列出`required`、`transport`、終態、`child_thread_id`、`fanout_batch_id`、變更雜湊、驗證證據、Handoff路徑與雜湊、阻塞和下一步。Native Subagent以終局return／notification回傳；Standalone Thread以正式訊息或父Thread polling acknowledgement回傳。此段不能取代Repository Handoff或父Thread的fan-in驗收。
+
+## Fan-in 限制
+
+子Thread只可回報自己任務。只有父Thread可確認全部子任務終態、Handoff、write set衝突檢查與aggregate tests，並寫入父層acknowledgement；在此之前不得宣稱批次或總任務完成。
 
 ## Connector Preflight 與 Thread 重用
 

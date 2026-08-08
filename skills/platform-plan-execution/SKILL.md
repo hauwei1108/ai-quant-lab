@@ -45,6 +45,15 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - 子任務依賴、平行化條件與 blocking edges。
 - 若工作依賴 Connector，`execution_surface`、`host_id`、`project_id`、`working_directory`、`required_connectors`、Preflight 狀態與 Thread 重用政策。
 - 人類決策、第一次 Impact Scan 與 `confirmation_status: confirmed`。
+- `orchestration_mode`、`max_parallel_children`與`fanout_batch_id`；前兩者必須由 Frozen Plan 綁定，後者必須可將同批次子任務唯一關聯。
+- 每個子任務的`write_set`、`shared_contract_refs`、`shared_registry_refs`、`shared_template_refs`、依賴與 Parent Report 傳遞方式。
+
+## 子 Thread 型態與完成回報
+
+- `Native Subagent`適用於同一父工作項目、同一 Host／Project、範圍有界且父 Thread必須自動收到結果的工作。子任務達到終態時，必須透過原生終局 return／notification 回傳 Parent Report。
+- `Standalone Thread`適用於跨 Host、跨 Project、不同 execution surface 或長期獨立工作。它不可以假設有自動 callback；必須由子 Thread以正式訊息回報，或由父 Thread polling後留下明確 acknowledgement。
+- 無論型態為何，Repository Handoff都是可稽核的正式交接證據。Parent Report只負責終態通知與摘要，不能取代 Handoff、測試、Audit或父 Thread驗收。
+- `complete`只代表該子任務完成。只有父 Thread在 fan-in重新驗證全部 Handoff與聚合測試後，才可以宣稱批次或總工作完成。
 
 主 Thread 不得在子 Thread 執行期間口頭擴張 Plan；任何改變必須建立新 Plan 版本並重新 Freeze。
 
@@ -58,12 +67,29 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 4. 只執行已指定的 Skill 與測試命令。
 5. 發現契約、架構、Model、權限、Connector 或範圍變更時立即停止。
 6. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
+7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，至少包含`task_id`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_files_sha256`、驗證證據、Handoff路徑與雜湊、阻塞與下一步。
 
 子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
 
+## Fan-out 與 fan-in 閘門
+
+父 Thread在建立子任務前必須進入`FANOUT_PREFLIGHT`，逐一確認：
+
+1. 每個依賴都已由父 Thread驗證，而非只有子 Thread口頭宣稱完成。
+2. 同批次寫入任務的`write_set`沒有相同路徑或祖先／子孫前綴重疊。
+3. 同批次沒有同時寫入相同`shared_contract_refs`、`shared_registry_refs`或`shared_template_refs`。發現共享資源時必須序列化，不能用合併承諾取代鎖定。
+4. `max_parallel_children`只限制該 Frozen Plan的批次；目前唯讀 discovery的治理預設上限為2，這是 Plan記錄，不是全域 Codex容量或設定。
+5. 每個子任務都已有可用的 Parent Report transport。transport不明時 fail closed。
+
+狀態依序為`FANOUT_PREFLIGHT → CHILD_EXECUTING → CHILD_REPORTING → FANIN_VERIFYING`。任一依賴未滿足、write set重疊、共享資源未序列化或缺少終局 Parent Report時，維持／回到`BLOCKED`，不得開始或完成該批次。
+
+fan-in只由父 Thread執行：等待所有子任務終態、重新讀取每份 Handoff、確認父層 acknowledgement、執行衝突檢查與 aggregate tests，並完成適用的 Impact Rescan。子 Thread不得驗收自己或其他子任務，也不得宣稱整批完成。
+
 ## Handoff 最低內容
 
-Handoff 必須包含：`plan_id`、`task_id`、父／子 Thread ID、實際 Model、Skill、Execution Surface、Host／Project／`working_directory`、Required Connector、Preflight 與 Thread 重用結果、完成與未完成檔案、測試結果、SHA-256、範圍偏差、阻塞原因及接收者下一步。
+Handoff schema v2必須包含：`plan_id`、`task_id`、父／子 Thread ID、`fanout_batch_id`、實際 Model、Skill、Execution Surface、Host／Project／`working_directory`、Required Connector、Preflight 與 Thread 重用結果、完成與未完成檔案、測試結果、SHA-256、範圍偏差、阻塞原因及接收者下一步。
+
+其中`parent_report`必須有`required`、`transport`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`evidence`與`parent_acknowledgement`。Native Subagent以終局 return／notification傳遞；Standalone Thread以明確訊息或父 Thread polling acknowledgement傳遞。Handoff建立時`parent_acknowledgement`可以是`pending_parent_fan_in`，但不能偽稱已驗收。
 
 ## 驗證與收尾
 
