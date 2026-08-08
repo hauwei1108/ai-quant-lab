@@ -24,7 +24,15 @@ func (OSResolver) ResolveExisting(path string) (string, bool, error) {
 		}
 		return "", false, err
 	}
-	resolved, err := filepath.EvalSymlinks(path)
+
+	resolved := path
+	if target, err := os.Readlink(path); err == nil {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		resolved = target
+	}
+	resolved, err := filepath.EvalSymlinks(resolved)
 	if err != nil {
 		return "", false, err
 	}

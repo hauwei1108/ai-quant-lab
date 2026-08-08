@@ -1034,25 +1034,90 @@ func TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup(t *testing.T) {
 	}
 	targetFile := filepath.Join(target, "x.txt")
 	aliasFile := filepath.Join(root, "alias.txt")
-	symlinkErr := os.Symlink(targetFile, aliasFile)
-	if symlinkErr == nil {
+	if err := os.Symlink(targetFile, aliasFile); err == nil {
 		conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
-		if err == nil && conflict {
-			return
+		if err != nil || !conflict {
+			t.Fatalf("OSResolver symlink canonical conflict=%t err=%v", conflict, err)
 		}
-		symlinkErr = errors.New("created but failed OSResolver verification")
-		if err := os.Remove(aliasFile); err != nil {
-			t.Fatalf("remove failed symlink before junction fallback: %v", err)
-		}
+	} else {
+		t.Logf("file symlink unavailable; junction remains mandatory OSResolver integration evidence: %v", err)
 	}
+
 	alias := filepath.Join(root, "alias")
-	output, junctionErr := exec.Command("cmd", "/c", "mklink", "/J", alias, target).CombinedOutput()
-	if junctionErr != nil {
-		t.Fatalf("OS alias integration requires verified symlink or junction; symlink=%v junction=%v output=%s", symlinkErr, junctionErr, output)
-	}
+	createJunction(t, alias, target)
 	conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"alias/x.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
 	if err != nil || !conflict {
 		t.Fatalf("OSResolver junction canonical conflict=%t err=%v", conflict, err)
+	}
+}
+
+func TestOSResolverResolvesRelativeTargetAndRejectsOutsideRepository(t *testing.T) {
+	root := t.TempDir()
+	targetDir := filepath.Join(root, "target")
+	if err := os.MkdirAll(filepath.Join(root, "links"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(targetDir, "x.txt")
+	if err := os.WriteFile(targetFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	relativeAlias := filepath.Join(root, "links", "relative.txt")
+	if err := os.Symlink(filepath.Join("..", "target", "x.txt"), relativeAlias); err == nil {
+		resolved, exists, err := (orchestration.OSResolver{}).ResolveExisting(relativeAlias)
+		if err != nil || !exists || !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(targetFile)) {
+			t.Fatalf("relative symlink target resolved=%q exists=%t err=%v", resolved, exists, err)
+		}
+		conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"links/relative.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
+		if err != nil || !conflict {
+			t.Fatalf("relative symlink canonical conflict=%t err=%v", conflict, err)
+		}
+	} else {
+		t.Logf("relative symlink unavailable; its target resolution remains covered when the filesystem permits it: %v", err)
+	}
+
+	junctionAlias := filepath.Join(root, "links", "junction")
+	createJunction(t, junctionAlias, targetDir)
+	resolved, exists, err := (orchestration.OSResolver{}).ResolveExisting(junctionAlias)
+	if err != nil || !exists || !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(targetDir)) {
+		t.Fatalf("junction target resolved=%q exists=%t err=%v", resolved, exists, err)
+	}
+	conflict, err := orchestration.DetectWriteSetConflicts(root, []string{"links/junction/x.txt"}, []string{"target/x.txt"}, orchestration.OSResolver{})
+	if err != nil || !conflict {
+		t.Fatalf("junction canonical conflict=%t err=%v", conflict, err)
+	}
+
+	direct, exists, err := (orchestration.OSResolver{}).ResolveExisting(targetFile)
+	if err != nil || !exists || !strings.EqualFold(filepath.Clean(direct), filepath.Clean(targetFile)) {
+		t.Fatalf("ordinary file resolved=%q exists=%t err=%v", direct, exists, err)
+	}
+
+	outsideRoot := t.TempDir()
+	outsideFile := filepath.Join(outsideRoot, "outside.txt")
+	if err := os.WriteFile(outsideFile, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideAlias := filepath.Join(root, "outside")
+	createJunction(t, outsideAlias, outsideRoot)
+	if _, err := orchestration.CanonicalRepositoryPath(root, "outside/outside.txt", orchestration.OSResolver{}); err == nil {
+		t.Fatal("resolved target outside repository must fail closed")
+	}
+
+	brokenAlias := filepath.Join(root, "broken")
+	createJunction(t, brokenAlias, filepath.Join(root, "missing-target"))
+	if _, exists, err := (orchestration.OSResolver{}).ResolveExisting(brokenAlias); err == nil || exists {
+		t.Fatalf("broken junction must fail closed: exists=%t err=%v", exists, err)
+	}
+}
+
+func createJunction(t *testing.T, alias, target string) {
+	t.Helper()
+	output, err := exec.Command("cmd", "/c", "mklink", "/J", alias, target).CombinedOutput()
+	if err != nil {
+		t.Fatalf("OSResolver integration requires a junction: %v output=%s", err, output)
 	}
 }
 
