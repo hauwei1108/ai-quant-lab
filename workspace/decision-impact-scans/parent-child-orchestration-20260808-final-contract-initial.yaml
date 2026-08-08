@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T19:55:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.4雙軸審查發現批次層級binding、Schema雙向驗證與歷史回歸案例缺口
+decision_summary: 維持既有人類決定，補齊最後批次與Schema測試契約
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_local_implementation_detail, source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: 固定重複工作由Go程式執行且父Thread安全fan-out與唯一fan-in, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.4.yaml, sha256: 693bbc0fd3aa1130c3f8ab9165ee3c401f283ecb64c3fe59cf72eb0788ba1c13}
+  required_sessions: [day, night, cross_midnight]
+  task_context: {path: workspace/context/current-task.yaml, sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa, sessions: [day]}
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本變更只治理平台Agent協調與測試，不產生任何Session投資或營運結論。]
+surfaces: {rules: checked, mandate_and_policies: checked, contexts_and_selectors: checked, agents: update_required, skills: update_required, workflows: update_required, strategies_and_lifecycle: no_change, cli_tools_and_registry: no_change, templates_artifacts_and_reports: update_required, automations_hashes_and_schedules: no_change, tests_audit_notifications_and_live_gates: go_and_jsonschema_tests_required}
+findings:
+  - {id: fan_in_batch_level_binding_missing, status: planned}
+  - {id: schema_go_bidirectional_semantic_drift, status: planned}
+  - {id: plan_handoff_report_test_same_source_constant, status: planned}
+  - {id: historical_security_regressions_removed, status: planned}
+updates_required:
+  - {surface: deterministic_gate, action: 依Frozen Plan 1.0.5補批次層級binding與完整歷史regression。, status: pending_execution}
+  - {surface: parent_report_schema, action: 以標準conditionals與同payload jsonschema_Go矩陣完成雙向一致。, status: pending_execution}
+  - {surface: parent_fan_in, action: 父Thread重跑全部驗證與雙軸review後建立canonical final rescan receipt。, status: pending_execution}
+no_update_rationale: 不新增產品Dependency、CLI、Connector、服務或排程；不修改投資Policy、Context、Automation、Paper、Live、Risk、Broker與交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.4.md, sha256: 923ac66d7aefc74a5e0df693038240486232d6c6e8d822413e1f73bc12357e7e, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.5.md}
+tool_gaps: []
+verification:
+  current_head: ebd39813ec4d0cac636a08d70b2e5b2e81b8af72
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan:
+  completed_at:
+  newly_discovered_items: [fan_in_batch_level_binding_missing, schema_go_bidirectional_semantic_drift, plan_handoff_report_test_same_source_constant, historical_security_regressions_removed]
+  unresolved_items: 4
+impact_scan_status: in_progress
