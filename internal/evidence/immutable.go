@@ -5,16 +5,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
-	"strconv"
-	"strings"
 )
 
 // ErrorKind 識別確定性 Artifact 失敗，且不授予任何權限。
@@ -85,128 +79,6 @@ func ReadSnapshot(path string) (ByteSnapshot, error) {
 		return ByteSnapshot{}, &ArtifactError{Kind: kind, Path: path, Err: err}
 	}
 	return ByteSnapshot{Path: path, content: append([]byte(nil), content...), SHA256: DigestBytes(content)}, nil
-}
-
-// CanonicalJSON 使用標準函式庫產生可供雜湊綁定的 canonical JSON 位元組。
-func CanonicalJSON(value any) ([]byte, error) {
-	var output bytes.Buffer
-	if err := writeCanonicalJSON(&output, reflect.ValueOf(value)); err != nil {
-		return nil, err
-	}
-	return output.Bytes(), nil
-}
-
-func writeCanonicalJSON(output *bytes.Buffer, value reflect.Value) error {
-	if !value.IsValid() {
-		output.WriteString("null")
-		return nil
-	}
-	for value.Kind() == reflect.Interface || value.Kind() == reflect.Pointer {
-		if value.IsNil() {
-			output.WriteString("null")
-			return nil
-		}
-		value = value.Elem()
-	}
-
-	switch value.Kind() {
-	case reflect.Bool:
-		output.WriteString(strconv.FormatBool(value.Bool()))
-		return nil
-	case reflect.String:
-		return writeJSONString(output, value.String())
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		output.WriteString(strconv.FormatInt(value.Int(), 10))
-		return nil
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		output.WriteString(strconv.FormatUint(value.Uint(), 10))
-		return nil
-	case reflect.Float32, reflect.Float64:
-		encoded, err := formatPythonFloat(value.Float(), value.Type().Bits())
-		if err != nil {
-			return err
-		}
-		output.WriteString(encoded)
-		return nil
-	case reflect.Slice, reflect.Array:
-		if value.Kind() == reflect.Slice && value.IsNil() {
-			output.WriteString("null")
-			return nil
-		}
-		if value.Type().Elem().Kind() == reflect.Uint8 {
-			return errors.New("CanonicalJSON 不支援位元組序列")
-		}
-		output.WriteByte('[')
-		for index := 0; index < value.Len(); index++ {
-			if index > 0 {
-				output.WriteByte(',')
-			}
-			if err := writeCanonicalJSON(output, value.Index(index)); err != nil {
-				return err
-			}
-		}
-		output.WriteByte(']')
-		return nil
-	case reflect.Map:
-		if value.IsNil() {
-			output.WriteString("null")
-			return nil
-		}
-		if value.Type().Key().Kind() != reflect.String {
-			return errors.New("CanonicalJSON 的 map 鍵必須是字串")
-		}
-		keys := value.MapKeys()
-		sort.Slice(keys, func(left, right int) bool {
-			return keys[left].String() < keys[right].String()
-		})
-		output.WriteByte('{')
-		for index, key := range keys {
-			if index > 0 {
-				output.WriteByte(',')
-			}
-			if err := writeJSONString(output, key.String()); err != nil {
-				return err
-			}
-			output.WriteByte(':')
-			if err := writeCanonicalJSON(output, value.MapIndex(key)); err != nil {
-				return err
-			}
-		}
-		output.WriteByte('}')
-		return nil
-	default:
-		return fmt.Errorf("CanonicalJSON 不支援型別 %s", value.Type())
-	}
-}
-
-func writeJSONString(output *bytes.Buffer, value string) error {
-	start := output.Len()
-	encoder := json.NewEncoder(output)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return err
-	}
-	output.Truncate(output.Len() - 1)
-	if output.Len() <= start {
-		return errors.New("CanonicalJSON 字串編碼失敗")
-	}
-	return nil
-}
-
-func formatPythonFloat(value float64, bitSize int) (string, error) {
-	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return "", errors.New("CanonicalJSON 不接受 NaN 或無限大")
-	}
-	abs := math.Abs(value)
-	format := byte('g')
-	if abs >= 1e-4 && abs < 1e16 {
-		format = 'f'
-	}
-	encoded := strconv.FormatFloat(value, format, -1, bitSize)
-	if !strings.ContainsAny(encoded, ".eE") {
-		encoded += ".0"
-	}
-	return encoded, nil
 }
 
 // PublishImmutable 以 append-only 語意發布完整位元組，絕不覆寫既有 Artifact。

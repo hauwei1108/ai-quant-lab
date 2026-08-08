@@ -149,27 +149,46 @@ func TestByteSnapshotDoesNotExposeMutableContent(t *testing.T) {
 }
 
 func TestCanonicalJSONMatchesPythonContract(t *testing.T) {
-	first, err := evidence.CanonicalJSON(map[string]any{"中文": "臺灣", "html": "<>&", "b": 1.0, "a": 1})
+	value := map[string]any{
+		"中文":             "臺灣",
+		"html":           "<>&",
+		"separators":     "  ",
+		"control":        "\b\t\n\f\r\x00\x1f",
+		"one":            1.0,
+		"negative_zero":  math.Copysign(0, -1),
+		"small_positive": 1e-7,
+		"small_negative": -1e-7,
+		"large_positive": 1e16,
+		"large_negative": -1e16,
+		"a":              1,
+	}
+	first, err := evidence.CanonicalJSON(value)
 	if err != nil {
 		t.Fatalf("第一次 CanonicalJSON() 回傳錯誤：%v", err)
 	}
-	second, err := evidence.CanonicalJSON(map[string]any{"a": 1, "b": 1.0, "html": "<>&", "中文": "臺灣"})
+	second, err := evidence.CanonicalJSON(map[string]any{"a": 1, "large_negative": -1e16, "large_positive": 1e16, "small_negative": -1e-7, "small_positive": 1e-7, "negative_zero": math.Copysign(0, -1), "one": 1.0, "control": "\b\t\n\f\r\x00\x1f", "separators": "  ", "html": "<>&", "中文": "臺灣"})
 	if err != nil {
 		t.Fatalf("第二次 CanonicalJSON() 回傳錯誤：%v", err)
 	}
-	expected := `{"a":1,"b":1.0,"html":"<>&","中文":"臺灣"}`
-	if !bytes.Equal(first, second) || string(first) != expected {
-		t.Fatalf("canonical JSON 不符合 Python 位元組契約：%q / %q", first, second)
+	expected := []byte(`{"a":1,"control":"\b\t\n\f\r\u0000\u001f","html":"<>&","large_negative":-1e+16,"large_positive":1e+16,"negative_zero":-0.0,"one":1.0,"separators":"  ","small_negative":-1e-07,"small_positive":1e-07,"中文":"臺灣"}`)
+	if !bytes.Equal(first, second) || !bytes.Equal(first, expected) {
+		t.Fatalf("正規 JSON 不符合 Python 位元組契約：%q / %q", first, second)
 	}
 	if evidence.DigestBytes(first) != evidence.DigestBytes(second) {
-		t.Fatal("canonical JSON 的 SHA-256 必須一致")
+		t.Fatal("正規 JSON 的 SHA-256 必須一致")
+	}
+}
+
+func TestCanonicalJSONRejectsInvalidUTF8(t *testing.T) {
+	if _, err := evidence.CanonicalJSON(string([]byte{0xff})); err == nil {
+		t.Fatal("無效 UTF-8 必須失敗即拒絕")
 	}
 }
 
 func TestCanonicalJSONRejectsNonStandardFloats(t *testing.T) {
 	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		if _, err := evidence.CanonicalJSON(value); err == nil {
-			t.Fatal("NaN 與正負無限大必須 fail closed")
+			t.Fatal("NaN 與正負無限大必須失敗即拒絕")
 		}
 	}
 }
