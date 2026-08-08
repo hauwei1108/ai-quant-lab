@@ -105,8 +105,10 @@ func CanonicalRepositoryPath(repositoryRoot, rawPath string, resolver Resolver) 
 	if !isWithinWindowsPath(root, current) {
 		return "", errors.New("路徑離開Repository")
 	}
-	canonical := strings.TrimPrefix(normalizedPhysical(current), root)
-	canonical = strings.Trim(canonical, "/")
+	canonical, err := repositoryRelativePhysicalPath(root, current)
+	if err != nil {
+		return "", err
+	}
 	if canonical == "" {
 		return "", errors.New("write set不得指向Repository根目錄")
 	}
@@ -126,6 +128,9 @@ func relativeComponents(rawPath string) ([]string, error) {
 			}
 			components = components[:len(components)-1]
 		default:
+			if strings.Contains(part, ":") {
+				return nil, errors.New("Repository相對路徑不得包含ADS colon")
+			}
 			components = append(components, part)
 		}
 	}
@@ -133,6 +138,22 @@ func relativeComponents(rawPath string) ([]string, error) {
 		return nil, errors.New("write set路徑不得為空或Repository根目錄")
 	}
 	return components, nil
+}
+
+func repositoryRelativePhysicalPath(root, candidate string) (string, error) {
+	root = normalizedPhysical(root)
+	candidate = normalizedPhysical(candidate)
+	if !isWithinWindowsPath(root, candidate) {
+		return "", errors.New("路徑離開Repository")
+	}
+	if len(candidate) < len(root) {
+		return "", errors.New("Repository相對路徑無效")
+	}
+	relative := strings.Trim(candidate[len(root):], "/")
+	if relative == "" {
+		return "", errors.New("write set不得指向Repository根目錄")
+	}
+	return relative, nil
 }
 
 func isAbsoluteWindowsPath(value string) bool {

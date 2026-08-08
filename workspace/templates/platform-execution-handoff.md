@@ -55,6 +55,8 @@ parent_report_contract:
   required: true
   schema_path: workspace/templates/platform-parent-report.yaml
   gate_package: internal/orchestration
+  strict_validator: DecodeAndValidateParentReport
+  expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
   transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
   required_fields: [task_id, status, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
 blockers: []
@@ -81,7 +83,7 @@ next_step:
 
 ## Parent Report契約
 
-Handoff封存後，外部Parent Report必須直接列出所有`parent_report_contract.required_fields`，符合`schema_path`，並由`gate_package`的Validator以本檔唯一頂層`status`驗證其`terminal_status`。它傳遞封存後計算的`handoff_sha256`。本檔不得記錄自身SHA-256、Parent Report結果、父層acknowledgement或fan-in結果。
+Handoff封存後，外部Parent Report必須直接列出所有`parent_report_contract.required_fields`，符合`schema_path`，並只由`strict_validator`連同父Thread建立的完整expected binding驗證。本檔頂層`status`、path與封存後計算的`handoff_sha256`都是該binding的一部分。本檔不得記錄自身SHA-256、Parent Report結果、父層acknowledgement或fan-in結果。
 
 ## Fan-in 限制
 

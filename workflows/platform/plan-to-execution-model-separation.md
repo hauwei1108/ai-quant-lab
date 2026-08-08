@@ -153,7 +153,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 子 Thread在Handoff封存後同時產生外部 Parent Report：`task_id`、`status`、`terminal_status`、`child_thread_id`、`fanout_batch_id`、`changed_paths`、`changed_files_sha256`、`tests`、`blockers`、`handoff_path`、`handoff_sha256`、`commit_sha`、`remote_sha`與`next_step`。`terminal_status`必須與Handoff唯一的頂層`status`相等；`complete`只允許全數passed tests與空blockers，其他終態必須有blocker或failed/not_run evidence。Native Subagent必須由原生終局 return／notification回傳；Standalone Thread必須使用訊息或父 Thread polling acknowledgement。聊天回報不能取代Handoff。
 
-若Frozen Plan啟用可執行Gate，External Parent Report必須是嚴格JSON並符合`workspace/templates/platform-parent-report.yaml`，由`internal/orchestration.DecodeAndValidateParentReport`以封存Handoff的canonical status驗證；未知欄位、trailing value、所有report path的Repository escape、SHA雙射、commit／remote binding或transport未知時，必須fail closed。
+若Frozen Plan啟用可執行Gate，父Thread必須為每個child建立`ExpectedParentReportBinding`，External Parent Report必須是嚴格JSON並符合`workspace/templates/platform-parent-report.yaml`，只可由`internal/orchestration.DecodeAndValidateParentReport`連同完整expected binding驗證。未知欄位、trailing value、identity mismatch、raw noncanonical／ADS path、Repository escape、SHA雙射、commit／remote binding或transport未知時，必須fail closed。
 
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
@@ -162,7 +162,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 父 Thread是唯一 fan-in驗收者，必須：
 
 1. 等待同一`fanout_batch_id`的全部子任務達到終態並收到每一份完整外部 Parent Report。
-2. 重新讀取全部封存Handoff，重新計算Handoff與每份`changed_files_sha256`，確認Parent Report的終態與Handoff唯一頂層`status`一致，且不把子 Thread的自評當作驗收。
+2. 重新讀取全部封存Handoff，建立每個`ExpectedChildEvidence`並重新計算Handoff與每份`changed_files_sha256`；確認task、child、batch、終態、Handoff path與SHA皆精確一致，且不把子 Thread的自評當作驗收。
 3. 依本Workflow的canonical repository-relative component path契約正規化最終write set，檢查沒有component相等或祖先／子孫衝突，並確認沒有未序列化的共享 Contract／Registry／Template寫入。
 4. 執行 Frozen Plan要求的 aggregate tests、Audit及適用的 Decision Impact Rescan。
 

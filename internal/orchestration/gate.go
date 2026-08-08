@@ -66,10 +66,24 @@ func EvaluateFanOutPreflight(input FanOutPreflight, resolver Resolver) FanOutPre
 
 // FanInVerification 是父Thread在子任務終態後使用的聚合輸入。
 type FanInVerification struct {
-	RepositoryRoot     string
-	ExpectedChildCount int
-	HandoffStatuses    []string
-	ParentReports      [][]byte
+	RepositoryRoot   string
+	ExpectedChildren []ExpectedChildEvidence
+	ParentReports    [][]byte
+}
+
+// ExpectedParentReportBinding 是父Thread為單一終態child凍結的身份綁定。
+type ExpectedParentReportBinding struct {
+	TaskID        string
+	ChildThreadID string
+	FanoutBatchID string
+	HandoffStatus string
+	HandoffPath   string
+	HandoffSHA256 string
+}
+
+// ExpectedChildEvidence 將child的唯一身份與其封存Handoff收斂為fan-in輸入。
+type ExpectedChildEvidence struct {
+	ParentReport ExpectedParentReportBinding
 }
 type FanInVerificationResult struct {
 	Allowed bool
@@ -78,14 +92,21 @@ type FanInVerificationResult struct {
 
 // EvaluateFanInVerification 只在fan-in檢查終態Handoff與Report數量及binding。
 func EvaluateFanInVerification(input FanInVerification, resolver Resolver) FanInVerificationResult {
-	if input.ExpectedChildCount <= 0 || len(input.HandoffStatuses) != input.ExpectedChildCount || len(input.ParentReports) != input.ExpectedChildCount {
+	if len(input.ExpectedChildren) == 0 || len(input.ParentReports) != len(input.ExpectedChildren) {
 		return FanInVerificationResult{Reasons: []string{"terminal_evidence_count_mismatch"}}
 	}
-	for i, status := range input.HandoffStatuses {
-		if !isTerminalStatus(status) {
-			return FanInVerificationResult{Reasons: []string{"invalid_handoff_status"}}
+	seenTask := map[string]bool{}
+	seenChild := map[string]bool{}
+	seenHandoff := map[string]bool{}
+	for i, evidence := range input.ExpectedChildren {
+		binding := evidence.ParentReport
+		if seenTask[binding.TaskID] || seenChild[binding.ChildThreadID] || seenHandoff[binding.HandoffPath] {
+			return FanInVerificationResult{Reasons: []string{"duplicate_expected_child_evidence"}}
 		}
-		if _, err := DecodeAndValidateParentReport(input.ParentReports[i], status, input.RepositoryRoot, resolver); err != nil {
+		seenTask[binding.TaskID] = true
+		seenChild[binding.ChildThreadID] = true
+		seenHandoff[binding.HandoffPath] = true
+		if _, err := DecodeAndValidateParentReport(input.ParentReports[i], binding, input.RepositoryRoot, resolver); err != nil {
 			return FanInVerificationResult{Reasons: []string{"parent_report_invalid"}}
 		}
 	}
