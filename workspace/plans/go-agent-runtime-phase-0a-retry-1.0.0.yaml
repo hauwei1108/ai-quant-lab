@@ -1,0 +1,126 @@
+platform_plan_schema_version: 1
+plan_id: go-agent-runtime-phase-0a-retry
+version: 1.0.0
+created_at: 2026-08-08T16:50:46+08:00
+owner: AI Hedge Fund Manager
+status: frozen
+parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
+work_item_id: go-agent-runtime-phase-0a-retry-20260808
+retry_of:
+  plan_path: workspace/plans/go-agent-runtime-migration-1.0.1.yaml
+  plan_sha256: 8264419fa03f8ed0079215c05521213fefbc3644bcc0022c2c5c2a2fc1080fab
+  handoff_path: workspace/handoffs/go-agent-runtime-phase-0a.md
+  handoff_sha256: e1138e54fa2dec818d7b86704120f81df0995bd3f8807aed5e2e5fe2c9e45100
+  previous_status: needs_scope_change
+  retry_basis: winget前端逾時後Windows Installer實際完成安裝；直接驗證已取得go1.26.5 windows/amd64，原blocked Handoff保持不可變
+decision:
+  decision_id: go-agent-runtime-architecture-20260808
+  decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+  decision_sha256: 2a7f30fc3c523546446ec6a8d0c0d435410ed00a22310a87d7fb76750b759b10
+  status: approved
+  scope_id: ai-quant-lab-go-agent-runtime
+  scope_path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.0.0.yaml
+  scope_sha256: 5c5f95952d299214018499c9f144da884312ed6f6a54478c1202e5f9118d42ab
+  orchestration_decision:
+    path: workspace/decisions/2026-08-08-parent-child-orchestration.md
+    sha256: 755ee1b841be51679d193cf127fa57969c14df184176dbc3662a08879f8120cf
+  orchestration_scope:
+    path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.0.yaml
+    sha256: 5d67d58e9b4cdae31224f4a2b39553a9355957efe3a0b119828613fb7b4e437a
+implementation_choices:
+  - choice_id: language_and_runtime
+    concern: runtime
+    current_state: 官方Go 1.26.5已安裝於C:\Program Files\Go；既有父工作階段PATH尚未刷新
+    proposed_options: [使用已安裝Go_1.26.5, 重新安裝, 更換版本]
+    recommended_option: 使用已安裝Go_1.26.5
+    selected_option: 直接驗證C:\Program Files\Go\bin\go.exe為go1.26.5，子Agent命令工作階段可將該bin暫時加入PATH
+    decision_status: existing_contract_only
+    decision_source: Go Scope的人類決定與本輪直接版本驗證
+    decided_at: 2026-08-08T16:50:46+08:00
+    affected_scope: [phase_0a_build_and_test]
+    out_of_scope: [重新安裝Go, 更換Go版本, 修改系統PATH]
+  - choice_id: orchestration
+    concern: deployment
+    current_state: Standalone Thread已留下blocked Handoff；本輪Native Subagent能力與父Thread終態通知已live驗證
+    proposed_options: [native_subagent, standalone_thread, parent_inline_execution]
+    recommended_option: native_subagent
+    selected_option: 使用單一Terra/high Native Subagent執行Phase 0a，終態自動回傳父Thread並另寫新Handoff
+    decision_status: human_confirmed
+    decision_source: 使用者本輪明確要求子Agent完成後回報父Thread
+    decided_at: 2026-08-08T16:50:46+08:00
+    affected_scope: [phase_0a_retry]
+    out_of_scope: [Phase_0b, 平行寫入共享Foundation]
+scope:
+  objective: 使用已驗證的Go 1.26.5完成原Phase 0a Foundation，不覆寫blocked歷史Handoff
+  allowed_modules: [Go_module_bootstrap, contract_interface, cli_foundation, evidence_foundation, provenance_foundation]
+  allowed_paths: [go.mod, go.sum, internal/contract/, internal/cli/, internal/evidence/, internal/provenance/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md]
+  forbidden_paths: [tools/, workspace/automation/, workspace/releases/, workspace/risk/, workspace/broker/, workspace/context/, rules/, agents/, skills/, workflows/, workspace/handoffs/go-agent-runtime-phase-0a.md]
+  existing_contracts: [workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md, rules/tool-boundaries.md, rules/session-scope-integrity.md]
+  non_goals: [重新安裝Go, 新增dependency, 建立contractprobe, 修改既有Python_CMD_SQL或CLI行為, 選擇SQLite_Driver, 加入OpenAI_SDK或Shioaji, 安裝或啟動Windows_Service, 變更Automation_Paper_Live_Risk或Broker]
+  required_sessions: [day, night, cross_midnight]
+planning:
+  agent_role: platform-planner
+  model_route: governance_review_agent
+  model: gpt-5.6-sol
+  reasoning_effort: high
+  skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design, tdd]
+  model_policy: {path: rules/model-routing-policy-1.5.0.yaml, sha256: dc9c49e26ae1cbbfd5ab27cbf862486047eacf3e4c75f167cc67d3f195f177b2}
+  cost_policy: {path: rules/ai-cost-policy-1.3.0.yaml, sha256: 556238c3841baf885c300a3642c5fae603ae5cbe05981b1cc8070a636ec89342}
+  skill_sha256: 2672c999c93a90af6bef7a949011384de656cf8d319191e1deb43bdb3b097060
+  workflow_sha256: 60477279e82a9ea48756f25379e881e2079aa89039d09c153d7c9f087a037153
+  plan_sha256: recorded_after_git_freeze
+execution:
+  default_agent_role: platform-implementation
+  default_model: gpt-5.6-terra
+  requested_model_alias: Terra
+  alias_status: confirmed_and_registered
+  parallelism: serial
+  orchestration_mode: native_subagent
+  max_parallel_children: 1
+  fanout_batch_id: null
+  fan_in_verification_required: true
+  execution_surface: desktop_windows
+  host_id: local
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  working_directory: 'C:\repos\AI Quant Lab'
+  required_connectors: []
+  connector_preflight: {status: not_required, checked_at: '2026-08-08T16:50:46+08:00', evidence_ref: Native Subagent shares the current local project and Phase 0a has no external Connector dependency, handler_names: []}
+  thread_reuse: {policy: new_thread, candidate_thread_id: null, candidate_host_id: null, candidate_status: blocked_standalone_thread_not_reused, scope_compatible: false, active_heartbeat: none}
+  parent_report:
+    required: true
+    transport: native_subagent_return
+    terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]
+    required_fields: [task_id, terminal_status, changed_paths, tests, blockers, handoff_path, handoff_sha256, next_step]
+  child_tasks:
+    - task_id: phase-0a-go-toolchain-and-foundation-retry-1
+      child_thread_id: assigned_by_native_spawn
+      agent_role: platform-implementation
+      model_route: platform_implementation_integrated
+      model: gpt-5.6-terra
+      reasoning_effort: high
+      skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design, tdd]
+      depends_on: []
+      write_set: [go.mod, go.sum, internal/contract/, internal/cli/, internal/evidence/, internal/provenance/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md]
+      shared_contract_refs: [workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md]
+      shared_registry_refs: []
+      shared_template_refs: []
+      allowed_paths: [go.mod, go.sum, internal/contract/, internal/cli/, internal/evidence/, internal/provenance/, tests/contract/, workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md]
+      forbidden_changes: [existing_Python, CMD_wrappers, SQL_migrations, SQLite_driver, OpenAI_SDK, Shioaji, Windows_Service, Automation, Paper, Live, Risk, Broker, Plan, Scope, Policy, Registry, historical_Evidence, blocked_handoff, preexisting_untracked_artifacts]
+      contract_refs: [workspace/decisions/2026-08-03-architecture-convergence-preserve-contracts.md, tools/common/tests/test_cli_contract_baseline.py, tools/common/cli_contract.py, tools/common/evidence.py, tools/common/provenance.py]
+      test_commands: ['C:\Program Files\Go\bin\go.exe version', 'go test ./...', 'python -m unittest tools.common.tests.test_cli_contract_baseline', 'git diff --check']
+      stop_conditions: [go_version_not_exactly_1.26.5_windows_amd64, needs_new_dependency, external_contract_change, scope_drift, preexisting_untracked_artifact_collision, test_failure, parent_report_unavailable]
+      handoff_path: workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md
+verification:
+  required_tests: [exact_Go_1.26.5, Go_unit_tests, existing_CLI_contract_baseline, YAML_parse, SHA_256, secret_scan, git_diff_check, report_audit, parent_fan_in]
+  contract_baseline_required: true
+  yaml_json_validation_required: true
+  audit_required: true
+  impact_rescan_required: true
+  architecture_review: required
+  operational_preflight: not_applicable
+  independent_qa: conditional
+  acceptance_criteria: [新Handoff為終態且Parent Report已送達, Foundation只在write_set內, 所有測試通過, local_tracking_remote_SHA一致, Phase_0b仍須等待父Thread驗證]
+artifacts:
+  plan: {path: workspace/plans/go-agent-runtime-phase-0a-retry-1.0.0.yaml, sha256: recorded_after_git_freeze}
+  handoffs: [workspace/handoffs/go-agent-runtime-phase-0a.md, workspace/handoffs/go-agent-runtime-phase-0a-retry-1.md]
+  unresolved_items: 0

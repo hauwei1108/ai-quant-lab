@@ -1,0 +1,110 @@
+platform_plan_schema_version: 1
+plan_id: parent-child-orchestration-governance
+version: 1.0.0
+created_at: 2026-08-08T16:50:46+08:00
+owner: AI Hedge Fund Manager
+status: frozen
+parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
+work_item_id: parent-child-orchestration-governance-20260808
+decision:
+  decision_id: parent-child-orchestration-20260808
+  decision_source: workspace/decisions/2026-08-08-parent-child-orchestration.md
+  decision_sha256: 755ee1b841be51679d193cf127fa57969c14df184176dbc3662a08879f8120cf
+  status: approved
+  scope_id: platform-parent-child-orchestration
+  scope_path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.0.yaml
+  scope_sha256: 5d67d58e9b4cdae31224f4a2b39553a9355957efe3a0b119828613fb7b4e437a
+implementation_choices:
+  - choice_id: orchestration_surface
+    concern: deployment
+    current_state: Native Subagent與Standalone Thread均可用，但既有治理未區分兩者回報語意
+    proposed_options: [native_first_with_standalone_exception, standalone_only, repository_polling_only]
+    recommended_option: native_first_with_standalone_exception
+    selected_option: 同一父工作項目優先Native Subagent；跨Host、跨Project、不同Surface或長期獨立工作使用Standalone Thread
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求完成回報與父Thread多任務派發
+    decided_at: 2026-08-08T16:50:46+08:00
+    affected_scope: [platform_planner, platform_implementation, platform_handoff]
+    out_of_scope: [investment_agents, Automation, Paper, Live, Risk, Broker]
+  - choice_id: concurrency_and_fan_in
+    concern: deployment
+    current_state: 既有Workflow只有文字式disjoint parallelism，沒有批次欄位與Parent Report Gate
+    proposed_options: [plan_bound_fan_out_fan_in, unrestricted_parallelism, serial_only]
+    recommended_option: plan_bound_fan_out_fan_in
+    selected_option: Plan-bound fan-out/fan-in；依賴、write set與共享資源Preflight通過後才可平行，父Thread是唯一fan-in驗收者
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求父Thread可同時派出多個子任務
+    decided_at: 2026-08-08T16:50:46+08:00
+    affected_scope: [platform_plan, execution_envelope, handoff, verification]
+    out_of_scope: [全域Codex concurrency設定, 無界平行]
+scope:
+  objective: 升版平台Plan、Skill、Workflow、Agent與Handoff契約，正式支援Parent Report與安全fan-out/fan-in
+  allowed_modules: [platform_plan_contract, child_execution_contract, parent_report_contract, fan_out_preflight, fan_in_verification]
+  allowed_paths: [skills/platform-plan-execution/SKILL.md, workflows/platform/plan-to-execution-model-separation.md, agents/platform-planner/AGENT.md, agents/platform-implementation/AGENT.md, workspace/templates/platform-plan.yaml, workspace/templates/platform-execution-handoff.md, workspace/handoffs/parent-child-orchestration-governance-1.0.0.md]
+  forbidden_paths: [rules/, tools/, workspace/context/, workspace/automation/, workspace/releases/, workspace/risk/, workspace/broker/, workspace/plans/, workspace/decisions/, workspace/governance/operating-scope/, workspace/decision-impact-scans/]
+  existing_contracts: [skills/platform-plan-execution/SKILL.md, workflows/platform/plan-to-execution-model-separation.md, workspace/templates/platform-plan.yaml, workspace/templates/platform-execution-handoff.md]
+  non_goals: [修改Codex全域設定, 實作自訂MCP或Connector, 修改Model或Cost Policy, 變更Automation_Paper_Live_Risk_Broker, 修改Go_Foundation]
+  required_sessions: [day, night, cross_midnight]
+planning:
+  agent_role: platform-planner
+  model_route: governance_review_agent
+  model: gpt-5.6-sol
+  reasoning_effort: high
+  skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design]
+  model_policy: {path: rules/model-routing-policy-1.5.0.yaml, sha256: dc9c49e26ae1cbbfd5ab27cbf862486047eacf3e4c75f167cc67d3f195f177b2}
+  cost_policy: {path: rules/ai-cost-policy-1.3.0.yaml, sha256: 556238c3841baf885c300a3642c5fae603ae5cbe05981b1cc8070a636ec89342}
+  frozen_input_hashes:
+    skill: 2672c999c93a90af6bef7a949011384de656cf8d319191e1deb43bdb3b097060
+    workflow: 60477279e82a9ea48756f25379e881e2079aa89039d09c153d7c9f087a037153
+    planner_agent: 875585c11c0317f729a6d1b590155d99ce0c227e6ee7d09419edaa10aca14bdf
+    implementation_agent: 96b82f6b5f0b8755342c52d7a6e068120715811914135f6a36faac4afbdb636f
+    handoff_template: 5c3b6dbc02643d0edca0b79539e7e9b60b37e0083426708cba916ced01e032c8
+    plan_template: 8a6aba66ca86c9610d9a1a9114acbc18934036994e680ef16f40d8f5d3fdccc0
+  plan_sha256: recorded_after_git_freeze
+execution:
+  default_agent_role: platform-implementation
+  default_model: gpt-5.6-terra
+  requested_model_alias: Terra
+  alias_status: confirmed_and_registered
+  parallelism: serial
+  orchestration_mode: native_subagent
+  max_parallel_children: 1
+  fan_in_verification_required: true
+  execution_surface: desktop_windows
+  host_id: local
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  working_directory: 'C:\repos\AI Quant Lab'
+  required_connectors: []
+  parent_report: {required: true, transport: native_subagent_return, terminal_statuses: [complete, blocked, needs_scope_change, needs_verification]}
+  child_tasks:
+    - task_id: implement-parent-child-orchestration-governance
+      child_thread_id: assigned_by_native_spawn
+      agent_role: platform-implementation
+      model_route: platform_implementation_integrated
+      model: gpt-5.6-terra
+      reasoning_effort: high
+      skill_refs: [skills/platform-plan-execution/SKILL.md, codebase-design]
+      depends_on: [go-agent-runtime-phase-0a-retry-parent-verification]
+      write_set: [skills/platform-plan-execution/SKILL.md, workflows/platform/plan-to-execution-model-separation.md, agents/platform-planner/AGENT.md, agents/platform-implementation/AGENT.md, workspace/templates/platform-plan.yaml, workspace/templates/platform-execution-handoff.md, workspace/handoffs/parent-child-orchestration-governance-1.0.0.md]
+      shared_contract_refs: [skills/platform-plan-execution/SKILL.md, workflows/platform/plan-to-execution-model-separation.md]
+      shared_registry_refs: []
+      shared_template_refs: [workspace/templates/platform-plan.yaml, workspace/templates/platform-execution-handoff.md]
+      allowed_paths: [skills/platform-plan-execution/SKILL.md, workflows/platform/plan-to-execution-model-separation.md, agents/platform-planner/AGENT.md, agents/platform-implementation/AGENT.md, workspace/templates/platform-plan.yaml, workspace/templates/platform-execution-handoff.md, workspace/handoffs/parent-child-orchestration-governance-1.0.0.md]
+      forbidden_changes: [Plan, Decision, Scope, Policy, Registry, tools, Go_Foundation, Automation, Paper, Live, Risk, Broker, historical_Evidence, preexisting_untracked_artifacts]
+      test_commands: ['YAML frontmatter and template parse', 'reference search', 'python -m unittest tools.common.tests.test_cli_contract_baseline', 'git diff --check', 'report audit --cycle 2026-08-08']
+      stop_conditions: [phase_0a_retry_not_parent_verified, needs_new_tool_or_dependency, external_contract_change, scope_drift, test_failure, parent_report_unavailable]
+      handoff_path: workspace/handoffs/parent-child-orchestration-governance-1.0.0.md
+verification:
+  required_tests: [Handoff_schema_v2_parse, Parent_Report_required_for_terminal_status, fan_out_dependency_gate, write_set_prefix_conflict_gate, shared_resource_gate, fan_in_all_terminal_handoffs_gate, existing_CLI_contract_baseline, report_audit, decision_impact_rescan]
+  contract_baseline_required: true
+  yaml_json_validation_required: true
+  audit_required: true
+  impact_rescan_required: true
+  architecture_review: required
+  operational_preflight: not_applicable
+  independent_qa: conditional
+  acceptance_criteria: [Native與Standalone回報語意分離, Handoff不被聊天回傳取代, fan_out只允許安全獨立任務, 父Thread是唯一fan_in驗收者, 不改變任何投資或營運權限]
+artifacts:
+  plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.0.yaml, sha256: recorded_after_git_freeze}
+  handoffs: [workspace/handoffs/parent-child-orchestration-governance-1.0.0.md]
+  unresolved_items: 0

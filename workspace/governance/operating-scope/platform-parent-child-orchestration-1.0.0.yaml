@@ -1,0 +1,61 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.0
+created_at: 2026-08-08T16:50:46+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求子Agent終態後回報父Thread。
+  - 使用者明確要求父Thread可同時派出多個子任務。
+objective: 建立可稽核的Native Subagent與Standalone Thread分流、Parent Report、fan-out preflight及fan-in verification契約
+applies_to: [platform_planning, platform_implementation, platform_review]
+orchestration:
+  native_subagent:
+    preferred_when: [same_parent_work_item, same_host_and_project, bounded_task, automatic_parent_result_required]
+    parent_report_transport: native_subagent_return
+  standalone_thread:
+    preferred_when: [cross_host, cross_project, long_lived_independent_work, different_execution_surface]
+    parent_report_transport: codex_app_message_or_parent_polling_acknowledgement
+  repository_handoff_required: true
+  parent_report_replaces_handoff: false
+  fan_in_owner: parent_thread
+fan_out_gate:
+  dependencies_satisfied_required: true
+  disjoint_write_set_required: true
+  shared_contract_parallel_write: forbidden
+  shared_registry_parallel_write: forbidden
+  shared_template_parallel_write: forbidden
+  max_parallel_children: plan_bound
+  current_read_only_discovery_batch_max_parallel_children: 2
+  write_heavy_default: serial
+required_terminal_reports: [complete, blocked, needs_scope_change, needs_verification]
+required_parent_report_fields: [task_id, terminal_status, changed_paths, tests, blockers, handoff_path, handoff_sha256, next_step]
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: 本Scope只治理平台開發Agent協調，不產生投資、交易、Automation、Paper或Live結論；營運Session仍由既有Operating Scope治理。
+authority_and_operational_effect:
+  investment_authority_change: false
+  risk_or_broker_authority_change: false
+  automation_state_change: false
+  paper_or_live_state_change: false
+implementation_choices:
+  - choice_id: child_execution_surface
+    concern: deployment
+    selected_option: 同一父任務優先Native Subagent；跨Host、跨Project或長期獨立工作使用Standalone Thread
+    decision_status: human_confirmed
+    decision_source: 使用者本輪Parent Report與多子任務明確要求，加上本輪可驗證Codex Surface能力
+  - choice_id: completion_transport
+    concern: other
+    selected_option: Native Subagent使用原生return；Standalone Thread使用codex_app訊息或父Thread polling acknowledgement；兩者均保留Repository Handoff
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求子Agent完成後回報父Thread
+  - choice_id: concurrency_model
+    concern: deployment
+    selected_option: Plan-bound fan-out/fan-in；只有依賴完成、write set分離且無共享Contract／Registry／Template才可平行
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求父Thread可同時派出多個子任務
+pending_human_decisions: []
