@@ -159,6 +159,8 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 ### 7. FANIN_VERIFYING：父 Thread收斂與驗證
 
+父 Thread 在 `EvaluateFanInVerification` 提交 `FanInVerification.ExpectedFanoutBatchID`；所有 child binding 與 Report 的 `fanout_batch_id` 必須與其相等。JSON Schema Draft 2020-12 與 `DecodeAndValidateParentReport` 必須共同驗證同一 payload matrix，拒絕 required arrays 的 `null`，且保存 task、child、Handoff 三種獨立 duplicate regression。
+
 父 Thread是唯一 fan-in驗收者，必須：
 
 1. 等待同一`fanout_batch_id`的全部子任務達到終態並收到每一份完整外部 Parent Report。

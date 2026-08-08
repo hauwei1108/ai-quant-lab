@@ -58,6 +58,7 @@ func DetectWriteSetConflicts(repositoryRoot string, left, right []string, resolv
 
 // CanonicalRepositoryPath 將Windows風格的Repository相對路徑轉成小寫、/分隔的實體component路徑。
 // 任一絕對路徑、Repository escape或實體解析不確定都會fail closed。
+// Parent Report raw paths must already equal this output so strict report and fan-in use one canonical contract.
 func CanonicalRepositoryPath(repositoryRoot, rawPath string, resolver Resolver) (string, error) {
 	if resolver == nil {
 		return "", errors.New("缺少檔案系統Resolver")

@@ -57,6 +57,7 @@ parent_report_contract:
   gate_package: internal/orchestration
   strict_validator: DecodeAndValidateParentReport
   expected_binding_fields: [task_id, child_thread_id, fanout_batch_id, handoff_status, handoff_path, handoff_sha256]
+  expected_fanout_batch_id: FanInVerification.ExpectedFanoutBatchID
   transport: native_subagent_return|standalone_message|parent_polling_acknowledgement
   required_fields: [task_id, status, terminal_status, child_thread_id, fanout_batch_id, changed_paths, changed_files_sha256, tests, blockers, handoff_path, handoff_sha256, commit_sha, remote_sha, next_step]
 blockers: []

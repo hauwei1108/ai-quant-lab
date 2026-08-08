@@ -67,6 +67,7 @@ execution:
   fan_in_policy:
     required: true
     verifier: parent_thread
+    expected_fanout_batch_id: FanInVerification.ExpectedFanoutBatchID
     conflict_check_required: true
     aggregate_tests_required: true
   execution_surface: plan_bound|mobile_direct|desktop_windows|remote_windows|cloud|unknown

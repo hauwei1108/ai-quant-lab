@@ -117,11 +117,24 @@ func validateRequiredParentReportFields(data []byte) error {
 		return err
 	}
 	for _, field := range []string{"task_id", "status", "terminal_status", "child_thread_id", "fanout_batch_id", "changed_paths", "changed_files_sha256", "tests", "blockers", "handoff_path", "handoff_sha256", "commit_sha", "remote_sha", "next_step"} {
-		if _, exists := fields[field]; !exists {
+		value, exists := fields[field]
+		if exists && isRequiredArrayField(field) && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return errors.New("Parent Report required array must not be null")
+		}
+		if !exists {
 			return errors.New("Parent Report缺少必要欄位")
 		}
 	}
 	return nil
+}
+
+func isRequiredArrayField(field string) bool {
+	switch field {
+	case "changed_paths", "changed_files_sha256", "tests", "blockers":
+		return true
+	default:
+		return false
+	}
 }
 
 func canonicalRawPath(repositoryRoot, rawPath string, resolver Resolver) (string, error) {

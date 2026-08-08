@@ -21,11 +21,12 @@
     "next_step":{"type":"string","minLength":1}
   },
   "allOf":[
-    {"if":{"properties":{"terminal_status":{"const":"complete"}}},"then":{"properties":{"changed_files_sha256":{"minItems":1},"tests":{"minItems":1},"blockers":{"maxItems":0}}}},
+    {"if":{"properties":{"terminal_status":{"const":"complete"}}},"then":{"properties":{"changed_files_sha256":{"minItems":1},"tests":{"minItems":1,"items":{"properties":{"status":{"const":"passed"}},"required":["status"]}},"blockers":{"maxItems":0}}}},
     {"if":{"properties":{"terminal_status":{"enum":["blocked","needs_scope_change","needs_verification"]}}},"then":{"anyOf":[{"properties":{"blockers":{"minItems":1}}},{"properties":{"tests":{"contains":{"properties":{"status":{"enum":["failed","not_run"]}},"required":["status"]}}}}]}}
   ],
   "x-invariants":[
     "expected_binding_task_child_batch_handoff_status_path_sha",
+    "fan_in_expected_fanout_batch_id_must_match_every_child_and_report",
     "changed_files_sha256_exactly_matches_non_handoff_changed_paths",
     "raw_report_paths_must_equal_canonical_repository_relative_paths",
     "complete_requires_at_least_one_passed_test_and_no_blockers",

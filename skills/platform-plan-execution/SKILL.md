@@ -108,4 +108,8 @@ Handoff不得包含自身SHA-256、父層acknowledgement、fan-in結果或可變
 
 ## 驗證與收尾
 
+### 批次層級嚴格契約
+
+可執行 fan-in 必須以 `FanInVerification.ExpectedFanoutBatchID` 固定唯一批次；每個 `ExpectedChildEvidence` 與每份 External Parent Report 的 `fanout_batch_id` 都必須精確相等，跨批次資料一律 fail closed。`workspace/templates/platform-parent-report.yaml` 的 Draft 2020-12 conditional 與 `DecodeAndValidateParentReport` 必須用同一 payload matrix 驗證；required array 不得為 `null`，僅 non-complete no-change Report 可依契約使用空陣列。
+
 主 Thread 必須重新讀取子 Thread 實際檔案，執行相關測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與第二次 Decision Impact Scan。涉及 Automation、Paper、Live、Risk、Broker、部署或 Release 時，另依既有 Operational Preflight 與獨立 QA Workflow；本 Skill 不得縮減那些 Gate。

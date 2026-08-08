@@ -1,8 +1,12 @@
 package orchestration_test
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -158,7 +162,7 @@ func TestStrictDecoderRejectsUnknownTrailingAndEveryNestedFieldBreak(t *testing.
 func TestFanInRejectsWrongBatchDuplicatesAndWrongEvidenceCount(t *testing.T) {
 	report, _ := json.Marshal(validReport("complete"))
 	child := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
-	valid := orchestration.FanInVerification{RepositoryRoot: `C:\repo`, ExpectedChildren: []orchestration.ExpectedChildEvidence{child}, ParentReports: [][]byte{report}}
+	valid := orchestration.FanInVerification{RepositoryRoot: `C:\repo`, ExpectedFanoutBatchID: contractBatch, ExpectedChildren: []orchestration.ExpectedChildEvidence{child}, ParentReports: [][]byte{report}}
 	if !orchestration.EvaluateFanInVerification(valid, resolver()).Allowed {
 		t.Fatal("完整的預期child evidence必須可fan-in")
 	}
@@ -182,6 +186,42 @@ func TestFanInRejectsWrongBatchDuplicatesAndWrongEvidenceCount(t *testing.T) {
 	extra.ParentReports = append(extra.ParentReports, report)
 	if orchestration.EvaluateFanInVerification(extra, resolver()).Allowed {
 		t.Fatal("多Report必須拒絕")
+	}
+}
+
+func TestFanInRejectsDuplicateTaskOnly(t *testing.T) {
+	report, _ := json.Marshal(validReport("complete"))
+	first := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second.ParentReport.ChildThreadID = "019fe0dd-8fde-7693-8bee-645cee0fbb58"
+	second.ParentReport.HandoffPath = "workspace/handoffs/second.md"
+	input := orchestration.FanInVerification{RepositoryRoot: `C:\repo`, ExpectedFanoutBatchID: contractBatch, ExpectedChildren: []orchestration.ExpectedChildEvidence{first, second}, ParentReports: [][]byte{report, report}}
+	if orchestration.EvaluateFanInVerification(input, resolver()).Allowed {
+		t.Fatal("duplicate task only must be rejected")
+	}
+}
+
+func TestFanInRejectsDuplicateChildOnly(t *testing.T) {
+	report, _ := json.Marshal(validReport("complete"))
+	first := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second.ParentReport.TaskID = "second-task"
+	second.ParentReport.HandoffPath = "workspace/handoffs/second.md"
+	input := orchestration.FanInVerification{RepositoryRoot: `C:\repo`, ExpectedFanoutBatchID: contractBatch, ExpectedChildren: []orchestration.ExpectedChildEvidence{first, second}, ParentReports: [][]byte{report, report}}
+	if orchestration.EvaluateFanInVerification(input, resolver()).Allowed {
+		t.Fatal("duplicate child only must be rejected")
+	}
+}
+
+func TestFanInRejectsDuplicateHandoffOnly(t *testing.T) {
+	report, _ := json.Marshal(validReport("complete"))
+	first := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second := orchestration.ExpectedChildEvidence{ParentReport: expected("complete")}
+	second.ParentReport.TaskID = "second-task"
+	second.ParentReport.ChildThreadID = "019fe0dd-8fde-7693-8bee-645cee0fbb58"
+	input := orchestration.FanInVerification{RepositoryRoot: `C:\repo`, ExpectedFanoutBatchID: contractBatch, ExpectedChildren: []orchestration.ExpectedChildEvidence{first, second}, ParentReports: [][]byte{report, report}}
+	if orchestration.EvaluateFanInVerification(input, resolver()).Allowed {
+		t.Fatal("duplicate handoff only must be rejected")
 	}
 }
 
@@ -416,4 +456,145 @@ func TestTemplatesKeepExactFieldsAndOneCanonicalReceipt(t *testing.T) {
 	if strings.Count(string(plan), "fan_in_receipt:") != 1 || !strings.Contains(string(plan), "artifact_path: workspace/decision-impact-scans/parent-child-orchestration-20260808-final-rescan.yaml") {
 		t.Fatal("Frozen Plan只可保留一個canonical fan-in receipt path")
 	}
+}
+
+func TestGovernanceContractsRequireBatchLevelStrictValidation(t *testing.T) {
+	for _, path := range []string{
+		"../../skills/platform-plan-execution/SKILL.md",
+		"../../workflows/platform/plan-to-execution-model-separation.md",
+		"../../agents/platform-planner/AGENT.md",
+		"../../agents/platform-implementation/AGENT.md",
+		"../../workspace/templates/platform-plan.yaml",
+		"../../workspace/templates/platform-execution-handoff.md",
+	} {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), "ExpectedFanoutBatchID") {
+			t.Fatalf("%s must require ExpectedFanoutBatchID", path)
+		}
+	}
+}
+
+func TestArchivedPlanHandoffAndIndependentReportFixtureShareBatch(t *testing.T) {
+	plan, err := os.ReadFile(`../../workspace/plans/parent-child-orchestration-governance-1.0.4.yaml`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := os.ReadFile(`../../workspace/handoffs/parent-child-orchestration-governance-1.0.4.md`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planBatch := yamlScalar(t, plan, "fanout_batch_id")
+	handoffBatch := yamlScalar(t, handoff, "fanout_batch_id")
+	const independentReportFixture = `{"task_id":"close-orchestration-gate-contract","status":"ready_for_parent_fan_in","terminal_status":"complete","child_thread_id":"019fe0dd-8fde-7693-8bee-645cee0fbb59","fanout_batch_id":"parent-child-orchestration-governance-20260808-contract-closure-1","changed_paths":["internal/orchestration/path.go","workspace/handoffs/parent-child-orchestration-governance-1.0.4.md"],"changed_files_sha256":[{"path":"internal/orchestration/path.go","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"tests":[{"command":"go test","status":"passed","evidence":"ok"}],"blockers":[],"handoff_path":"workspace/handoffs/parent-child-orchestration-governance-1.0.4.md","handoff_sha256":"923ac66d7aefc74a5e0df693038240486232d6c6e8d822413e1f73bc12357e7e","commit_sha":"cccccccccccccccccccccccccccccccccccccccc","remote_sha":"cccccccccccccccccccccccccccccccccccccccc","next_step":"parent fan-in"}`
+	var report orchestration.ParentReport
+	if err := json.Unmarshal([]byte(independentReportFixture), &report); err != nil {
+		t.Fatal(err)
+	}
+	if planBatch != handoffBatch || handoffBatch != report.FanoutBatchID {
+		t.Fatalf("independent Plan/Handoff/Report batches differ: %q %q %q", planBatch, handoffBatch, report.FanoutBatchID)
+	}
+	actualHandoffHash := sha256.Sum256(handoff)
+	if got := hex.EncodeToString(actualHandoffHash[:]); got != report.HandoffSHA256 {
+		t.Fatalf("immutable Handoff hash mismatch: %s", got)
+	}
+	binding := orchestration.ExpectedParentReportBinding{TaskID: rootYAMLScalar(t, handoff, "task_id"), ChildThreadID: rootYAMLScalar(t, handoff, "child_thread_id"), FanoutBatchID: handoffBatch, HandoffStatus: rootYAMLScalar(t, handoff, "status"), HandoffPath: report.HandoffPath, HandoffSHA256: report.HandoffSHA256}
+	if _, err := orchestration.DecodeAndValidateParentReport([]byte(independentReportFixture), binding, `C:\repo`, resolver()); err != nil {
+		t.Fatalf("independent archive fixture must pass strict seam: %v", err)
+	}
+}
+
+func yamlScalar(t *testing.T, content []byte, key string) string {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(key) + `:\s*([^\s#]+)\s*$`)
+	match := re.FindSubmatch(content)
+	if len(match) != 2 {
+		t.Fatalf("missing YAML scalar %q", key)
+	}
+	return string(match[1])
+}
+
+func rootYAMLScalar(t *testing.T, content []byte, key string) string {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:\s*([^\s#]+)\s*$`)
+	match := re.FindSubmatch(content)
+	if len(match) != 2 {
+		t.Fatalf("missing root YAML scalar %q", key)
+	}
+	return string(match[1])
+}
+
+func TestSchemaAndStrictSeamAgreeOnPayloadMatrix(t *testing.T) {
+	schema, err := os.ReadFile(`../../workspace/templates/platform-parent-report.yaml`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedNoChange := validReport("blocked")
+	blockedNoChange.ChangedPaths = []string{"workspace/handoffs/example.md"}
+	blockedNoChange.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{}
+	blockedNoChange.Tests = []orchestration.ParentReportTest{}
+	blockedNoChange.Blockers = []string{"frozen binding mismatch"}
+	blockedWithoutEvidence := blockedNoChange
+	blockedWithoutEvidence.Blockers = []string{}
+	blockedWithFailedTest := blockedNoChange
+	blockedWithFailedTest.Blockers = []string{}
+	blockedWithFailedTest.Tests = []orchestration.ParentReportTest{{Command: "go test", Status: "failed", Evidence: "failed as expected"}}
+	blockedNullChangedPaths := blockedNoChange
+	blockedNullChangedPaths.ChangedPaths = nil
+	blockedNullDigests := blockedNoChange
+	blockedNullDigests.ChangedFilesSHA256 = nil
+	blockedNullTests := blockedNoChange
+	blockedNullTests.Tests = nil
+	blockedNullBlockers := blockedWithFailedTest
+	blockedNullBlockers.Blockers = nil
+
+	cases := []struct {
+		name   string
+		report orchestration.ParentReport
+		want   bool
+	}{
+		{"complete_valid", validReport("complete"), true},
+		{"complete_failed_test", func() orchestration.ParentReport {
+			r := validReport("complete")
+			r.Tests[0].Status = "failed"
+			return r
+		}(), false},
+		{"blocked_no_change", blockedNoChange, true},
+		{"blocked_without_evidence", blockedWithoutEvidence, false},
+		{"blocked_failed_test_evidence", blockedWithFailedTest, true},
+		{"null_changed_paths", blockedNullChangedPaths, false},
+		{"null_changed_files_sha256", blockedNullDigests, false},
+		{"null_tests", blockedNullTests, false},
+		{"null_blockers", blockedNullBlockers, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			payload, err := json.Marshal(test.report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schemaValid := validatesWithDraft202012(t, schema, payload)
+			_, goErr := orchestration.DecodeAndValidateParentReport(payload, expected(test.report.TerminalStatus), `C:\repo`, resolver())
+			goValid := goErr == nil
+			if schemaValid != goValid {
+				t.Fatalf("schema=%t Go=%t must agree: %v", schemaValid, goValid, goErr)
+			}
+			if goValid != test.want {
+				t.Fatalf("valid=%t want=%t err=%v", goValid, test.want, goErr)
+			}
+		})
+	}
+}
+
+func validatesWithDraft202012(t *testing.T, schema, payload []byte) bool {
+	t.Helper()
+	envelope, err := json.Marshal(map[string]json.RawMessage{"schema": schema, "payload": payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("python", "-c", `import json,sys; from jsonschema import Draft202012Validator; value=json.load(sys.stdin); sys.exit(0 if not list(Draft202012Validator(value["schema"]).iter_errors(value["payload"])) else 1)`)
+	command.Stdin = bytes.NewReader(envelope)
+	return command.Run() == nil
 }

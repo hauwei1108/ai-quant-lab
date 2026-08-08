@@ -66,9 +66,10 @@ func EvaluateFanOutPreflight(input FanOutPreflight, resolver Resolver) FanOutPre
 
 // FanInVerification 是父Thread在子任務終態後使用的聚合輸入。
 type FanInVerification struct {
-	RepositoryRoot   string
-	ExpectedChildren []ExpectedChildEvidence
-	ParentReports    [][]byte
+	RepositoryRoot        string
+	ExpectedFanoutBatchID string
+	ExpectedChildren      []ExpectedChildEvidence
+	ParentReports         [][]byte
 }
 
 // ExpectedParentReportBinding 是父Thread為單一終態child凍結的身份綁定。
@@ -95,11 +96,17 @@ func EvaluateFanInVerification(input FanInVerification, resolver Resolver) FanIn
 	if len(input.ExpectedChildren) == 0 || len(input.ParentReports) != len(input.ExpectedChildren) {
 		return FanInVerificationResult{Reasons: []string{"terminal_evidence_count_mismatch"}}
 	}
+	if blank(input.ExpectedFanoutBatchID) {
+		return FanInVerificationResult{Reasons: []string{"expected_fanout_batch_missing"}}
+	}
 	seenTask := map[string]bool{}
 	seenChild := map[string]bool{}
 	seenHandoff := map[string]bool{}
 	for i, evidence := range input.ExpectedChildren {
 		binding := evidence.ParentReport
+		if binding.FanoutBatchID != input.ExpectedFanoutBatchID {
+			return FanInVerificationResult{Reasons: []string{"expected_child_cross_batch"}}
+		}
 		if seenTask[binding.TaskID] || seenChild[binding.ChildThreadID] || seenHandoff[binding.HandoffPath] {
 			return FanInVerificationResult{Reasons: []string{"duplicate_expected_child_evidence"}}
 		}
