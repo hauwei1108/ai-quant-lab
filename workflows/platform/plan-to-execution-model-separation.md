@@ -17,10 +17,11 @@ Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策�
 | 階段 | Agent | Model | 權限與責任 |
 | --- | --- | --- | --- |
 | 規劃 | `platform-planner` | 活動 Policy 的 `governance_review_agent`，目前為 `gpt-5.6-sol`／high | 讀取、分析、提出方案、建立 Plan；不得直接固定未批准的實作選擇或修改程式 |
-| 執行 | `platform-implementation` | Plan 明確綁定的已註冊執行 Model；目前預設 `gpt-5.6-terra`／medium | 只修改凍結範圍內的程式與測試；不得改 Plan、Scope、Model、契約或權限 |
+| 執行（整合／高風險） | `platform-implementation` | 活動或Plan-bound Policy的`platform_implementation_integrated`，目前 `gpt-5.6-terra`／high | 修改共享Seam、Runtime、部署、Broker、Risk或遷移切換；不得改 Plan、Scope、Model、契約或權限 |
+| 執行（有界模組） | `platform-implementation` | 活動或Plan-bound Policy的`platform_implementation_bounded`，目前 `gpt-5.6-luna`／medium | 只修改凍結範圍內的有界模組與測試；不得修改共享Contract或擴張範圍 |
 | 驗證 | 主 Thread 的確定性 CLI／測試；必要時 `review_agent` 或獨立 Operational QA | 依活動 Model Routing Policy | 驗證契約、測試、雜湊、Audit 與 Release Gate；修復者不得擔任自己的獨立 QA |
 
-`Luna` 目前不是 Repository 活動 Model Policy 中的正式模型名稱。Workflow 不得只因 Thread 或 Prompt 寫了 `Luna` 就視為可執行；必須先有可驗證的 Model Routing Policy、Registry 與成本路由。未完成前，執行路由使用已註冊的 `gpt-5.6-terra`，並在 Plan 記錄 `requested_model_alias: Luna` 及 `alias_status: pending_human_decision`。
+`Luna` 只可透過活動Policy或經人類批准且由Frozen Plan綁定SHA-256的versioned Policy之`platform_implementation_bounded`路由使用；不得把它當成Terra的隱藏別名，也不得指派共享Seam、Runtime、部署、Broker、Risk或遷移切換。Plan-bound Policy不得切換投資營運活動Selector；整合型任務必須使用`platform_implementation_integrated`的Terra路由。
 
 ## Connector Surface／Host Binding
 
@@ -172,7 +173,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 - 子 Thread 的實際 Model、Skill、Thread ID 或路徑不符合 Envelope。
 - Connector Preflight 未通過，或實際 Surface、Host、Project、`working_directory`、Required Handler 與 Envelope 不一致。
 - 重用中的 Thread 有 active Heartbeat、Scope 不相容或狀態無法驗證。
-- 發現未授權 implementation choice 或 Luna 尚未註冊卻被要求啟用。
+- 發現未授權 implementation choice，或Luna／Terra任務類型與活動Model路由不符。
 - 測試、Contract Baseline、Audit、Impact Rescan 或必要 Release Gate 失敗。
 - 需要 Risk、Broker、Paper／Live 或 Automation 權限但未完成對應治理。
 

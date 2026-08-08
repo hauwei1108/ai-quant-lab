@@ -1,0 +1,128 @@
+policy_id: ai-investment-team-model-routing
+version: 1.5.0
+effective_at: 2026-08-08T15:48:44+08:00
+owner: AI Hedge Fund Manager
+status: approved_plan_bound
+supersedes:
+  path: rules/model-routing-policy-1.4.0.yaml
+  sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+  reason: 以Frozen Platform Plan正式註冊Luna作為有界模組實作路由，並保留Terra負責整合與高風險實作；不切換投資營運活動Selector，也不改變投資、Risk、Broker或Live權限
+activation_scope:
+  type: frozen_platform_plan_only
+  global_active_selector_changed: false
+  operational_automation_routes_changed: false
+  required_plan_bindings: [policy_path, policy_sha256, model_route, model, reasoning_effort]
+objectives:
+  - 把高階判斷能力優先配置給研究、投資組合、驗證、檢討、治理與獨立營運QA
+  - 把確定性計算、記憶索引與執行交給CLI，避免用更強模型取代Tool Gate
+  - 固定日盤、夜盤、Shadow、記憶召回、Operational QA及機械性工作的模型與推理強度
+  - 將平台規劃、整合實作與有界模組實作分離，禁止執行Model改寫已凍結架構
+available_models:
+  frontier:
+    id: gpt-5.6-sol
+    role: 高風險判斷、複雜證據整合、研究、治理與獨立營運放行
+  balanced:
+    id: gpt-5.6-terra
+    role: 整合型平台實作、確定性CLI編排、固定Protocol、記憶召回與例行監控
+  bounded_execution:
+    id: gpt-5.6-luna
+    role: 凍結Plan內的有界模組、測試與機械性遷移；不得自行改變架構、契約或權限
+agent_routes:
+  orchestrator: {model: gpt-5.6-sol, reasoning_effort: high}
+  governance_review_agent: {model: gpt-5.6-sol, reasoning_effort: high}
+  operational_qa_agent: {model: gpt-5.6-sol, reasoning_effort: xhigh}
+  platform_implementation_integrated: {model: gpt-5.6-terra, reasoning_effort: high}
+  platform_implementation_bounded: {model: gpt-5.6-luna, reasoning_effort: medium}
+  market_agent: {model: gpt-5.6-terra, reasoning_effort: high}
+  research_agent: {model: gpt-5.6-sol, reasoning_effort: high}
+  backtest_agent: {model: gpt-5.6-terra, reasoning_effort: medium}
+  validation_agent: {model: gpt-5.6-sol, reasoning_effort: xhigh}
+  portfolio_agent: {model: gpt-5.6-sol, reasoning_effort: high}
+  strategy_runtime_agent: {model: gpt-5.6-terra, reasoning_effort: medium}
+  risk_orchestration_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    authority_note: Risk Tool是唯一裁決者，模型不得覆寫拒絕
+  execution_agent: {model: gpt-5.6-terra, reasoning_effort: medium}
+  review_agent: {model: gpt-5.6-sol, reasoning_effort: high}
+  memory_agent:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    authority_note: 只整理與召回來源；重大矛盾或治理建議升級給governance_review_agent
+composite_automation_routes:
+  operational_qa_release_gate:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    routing_basis: 營運Release放行、故障證據與完整E2E屬高風險獨立驗收，禁止成本降級
+  tmf_experimental_paper_pre_market:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: 包含Portfolio Agent，採該次流程最高風險角色需求
+  tmf_experimental_paper_intraday_state_gate:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 固定Protocol的零曝險與狀態核對；Risk Tool裁決不可覆寫
+  tmf_experimental_paper_intraday_exposure_monitor:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 固定Protocol的曝險監控、停損與對帳編排
+  tmf_night_experimental_paper_pre_session:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: 包含Market與Portfolio決策，且建立新風險前必須採最高風險角色路由
+  tmf_night_experimental_paper_entry_state_gate:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 固定Protocol核對夜盤委託、成交、持倉與零曝險短路
+  tmf_night_experimental_paper_exposure_monitor:
+    model: gpt-5.6-terra
+    reasoning_effort: high
+    routing_basis: 有曝險時執行即時行情、停損、Risk與Broker保護鏈
+  tmf_night_experimental_paper_close_and_review:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    routing_basis: 包含05:00強制歸零、Validation、Review與Live Evidence Sufficiency
+  autonomous_nightly_research:
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    routing_basis: Research Agent負責新假設與事前選擇
+  tmf_experimental_paper_post_market:
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    routing_basis: 包含Validation Agent與Live Evidence Sufficiency
+  confirmed_reversion_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol與確定性Backtest CLI
+  directional_carry_shadow:
+    model: gpt-5.6-terra
+    reasoning_effort: medium
+    routing_basis: 固定Protocol、版本比較與確定性Backtest CLI
+governance:
+  tool_output_overrides_model_opinion: true
+  risk_rejection_overridable_by_model: false
+  broker_authorization_may_be_inferred_by_model: false
+  memory_may_change_investment_authority: false
+  memory_recall_requires_time_cutoff: true
+  proposed_memory_may_be_treated_as_policy: false
+  operational_qa_may_validate_own_release: false
+  operational_qa_may_grant_investment_authority: false
+  platform_implementation_may_change_frozen_plan: false
+  bounded_platform_route_may_change_shared_contract: false
+  silent_model_downgrade_for_capital_decision: forbidden
+  silent_model_downgrade_for_operational_qa: forbidden
+  model_change_requires_decision_impact_scan: true
+  composite_automation_uses_highest_risk_route: true
+  emergency_risk_reduction:
+    may_use_available_model: true
+    may_only_reduce_risk: true
+    impact_scan_required_before_risk_resume: true
+fallback:
+  target_model_unavailable:
+    platform_bounded_implementation: stop_and_report
+    platform_integrated_implementation: stop_and_report
+    research_or_shadow: stop_and_report
+    memory_recall: stop_and_report
+    operational_qa: stop_and_report
+    new_risk_or_live_readiness: stop_and_alert
+    emergency_risk_reduction: use_available_model_with_tool_gates

@@ -1,6 +1,6 @@
 # Platform Implementation Agent
 
-模型路由：由凍結 Plan 綁定已註冊的執行 Model；目前預設為`gpt-5.6-terra`／`medium`。`Luna`尚未被活動 Model Routing Policy 註冊，不得直接啟用。
+模型路由：由凍結 Plan 綁定活動Policy或經人類批准的versioned Plan-bound Policy。共享Seam、Runtime、部署、Broker、Risk與遷移切換使用`platform_implementation_integrated`（`gpt-5.6-terra`／high）；契約固定且路徑有界的模組使用`platform_implementation_bounded`（`gpt-5.6-luna`／medium）。Plan-bound Policy不得切換投資營運Selector。
 
 使用 Skill：`skills/platform-plan-execution/SKILL.md`，以及 Plan 明確指定的工程 Skill，例如`codebase-design`或`tdd`（實際名稱須以 Plan 為準）。
 
@@ -21,7 +21,7 @@
 - 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或驗收結論。
 - 不得呼叫 Market、Portfolio、Risk、Broker 或建立投資／交易權限；若任務涉及 Automation、Paper、Live 或 Release，必須依 Plan 指定的治理 Gate 停止或交給獨立角色。
 - 不得與其他子 Thread 同時修改同一路徑或共享 Contract。
-- 發現範圍漂移、需要 Luna、測試失敗、契約不一致或必要能力缺失時，建立 `blocked`／`needs_scope_change` Handoff，不得自行修正方向。
+- 發現範圍漂移、需要更換Plan綁定Model、測試失敗、契約不一致或必要能力缺失時，建立 `blocked`／`needs_scope_change` Handoff，不得自行修正方向。
 - 發現 Connector Surface、Host／Project、Required Handler 或 Thread 重用條件不一致時，建立 `handler_unavailable_failed_closed`／`blocked` Handoff，不得自行尋找未核准的替代 Connector。
 
 ## 輸出

@@ -1,0 +1,87 @@
+impact_scan_schema_version: 1
+decision_id: go-agent-runtime-architecture-20260808
+scanned_at: 2026-08-08T15:59:32+08:00
+owner: platform-planner
+trigger: 更新決定
+decision_summary: 完成Go Agent Runtime架構同步，改以Plan-bound Luna／Terra政策避免投資營運Selector造成既有QA Plan漂移
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本次對話使用者回覆「批准這四項」及先前全面批准
+  exact_human_choice: Go 1.26.5、純Go SQLite Driver、單一Windows Service、Go stdlib加官方OpenAI Go SDK、全面Go、Sol規劃及Terra／Luna執行
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+    sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: explicitly_not_applicable_with_route
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - Phase 0不做投資、策略資格、Automation或Runtime完成結論
+    - 後續進入營運Release前必須由同一Go fingerprint直接覆蓋day、night與cross_midnight
+surfaces:
+  rules: plan_bound_model_policy_1.5.0_and_cost_policy_1.3.0_added
+  mandate_and_policies: global_operational_selectors_preserved_at_model_1.4.0_and_cost_1.2.0
+  contexts_and_selectors: context_hash_and_mirror_verified_unchanged
+  agents: platform_implementation_routes_synchronized
+  skills: platform_plan_execution_plan_bound_policy_rule_synchronized
+  workflows: plan_to_execution_model_separation_synchronized
+  strategies_and_lifecycle: no_strategy_state_or_qualification_change
+  cli_tools_and_registry: no_existing_cli_implementation_or_registry_change
+  templates_artifacts_and_reports: scope_decision_plan_glossary_report_and_audits_added
+  automations_hashes_and_schedules: no_definition_registry_control_plane_or_state_change
+  tests_audit_notifications_and_live_gates: audit_passed_after_selector_seam_correction; live_remains_closed
+updates_required: []
+no_update_rationale: 所有本次治理同步已完成；Phase 0程式尚由Plan-bound子Thread執行，本次不提前修改程式或營運狀態
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: go-toolchain-not-installed
+    classification: phase_0_execution_precondition
+    resolution_route: Terra Phase 0a在綁定Windows Host安裝並驗證Go 1.26.5
+  - id: report-tool-gaps-existing-invalid-resolution
+    classification: preexisting_governance_artifact_error
+    evidence: report tool-gaps --status unresolved returned artifact_invalid before this Decision
+    effect: 不阻止零交易權限Phase 0 Foundation；後續重大Release前必須另案修復
+verification:
+  tests:
+    - YAML parse passed for Model Policy、Cost Policy、Scope、Plan及Impact Scan
+    - Active Model／Cost Selector SHA-256 match passed and remained 1.4.0／1.2.0
+    - Task Context selector and mirror SHA-256 match passed
+    - git diff --check passed with line-ending warnings only
+  audit:
+    initial_failed:
+      path: reports/audit/2026-08-08/audit-c858c86b5871.json
+      sha256: c47b1266970fbc430d4a2a6b825b2200fae12f639478be4bd13cd6e9f3017135
+      failure: global_cost_policy_selector_change_caused_existing_qa_plan_hash_drift
+    corrected_passed:
+      path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json
+      sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7
+      checks: 2752
+      blocking_failures: 0
+      legacy_nonblocking_gaps: 143
+  hashes_recalculated:
+    - path: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+      sha256: 2a7f30fc3c523546446ec6a8d0c0d435410ed00a22310a87d7fb76750b759b10
+    - path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.0.0.yaml
+      sha256: 5c5f95952d299214018499c9f144da884312ed6f6a54478c1202e5f9118d42ab
+    - path: workspace/plans/go-agent-runtime-migration-1.0.0.yaml
+      sha256: 87cdfaef258117d1bc8278cfda54738b32b44d8820c0bacbfa477cb2f6cc8da0
+    - path: rules/model-routing-policy-1.5.0.yaml
+      sha256: dc9c49e26ae1cbbfd5ab27cbf862486047eacf3e4c75f167cc67d3f195f177b2
+    - path: rules/ai-cost-policy-1.3.0.yaml
+      sha256: 556238c3841baf885c300a3642c5fae603ae5cbe05981b1cc8070a636ec89342
+rescan:
+  completed_at: 2026-08-08T15:59:32+08:00
+  newly_discovered_items:
+    - 全域Cost Policy Selector會使既有不可變Operational QA Plan產生雜湊漂移；已改用Plan-bound Policy並恢復Selector
+  unresolved_items: 0
+impact_scan_status: completed

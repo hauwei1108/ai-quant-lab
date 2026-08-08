@@ -24,7 +24,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 
 - `platform-planner` 使用活動 `governance_review_agent` 路由，現行為 `gpt-5.6-sol`／high；只做規劃、比較、風險揭露與 Plan 草稿。
 - `platform-implementation` 使用 Plan 明確指定的已註冊執行 Model；現行預設為 `gpt-5.6-terra`／medium。
-- `Luna` 不是目前 Repository 的活動 Model 名稱；沒有 Model Policy、Registry、成本路由與可驗證來源前，必須 fail closed，不得把 `Luna` 當成 Terra 或其他模型的隱藏別名。
+- `Luna` 已由人類批准的versioned Plan-bound Model Policy之`platform_implementation_bounded`正式註冊，只能執行凍結Plan內契約固定、路徑有界的模組；共享Seam、Runtime、部署、Broker、Risk與遷移切換使用`platform_implementation_integrated`的Terra路由。Plan-bound Policy不得切換或覆寫投資營運的活動Selector。
 - Model 輸出永遠是 Recommendation 或執行結果；不得自行取得 Architecture、投資、Risk、Broker 或 Live 權限。
 
 ## Connector Surface／Host Binding

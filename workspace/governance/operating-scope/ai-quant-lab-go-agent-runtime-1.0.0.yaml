@@ -1,0 +1,201 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.0.0
+created_at: 2026-08-08T15:48:44+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求全部第一方可執行程式轉為Go，並反對未經討論沿用Python。
+  - 使用者批准Investment Policy Lease、Strategy Ensemble、確定性Runtime與Agent分層方向。
+  - 使用者批准Go 1.26最新安全修補版、純Go SQLite Driver、單一常駐Windows Service及Go標準函式庫加官方OpenAI Go SDK。
+  - 使用者批准由Sol主Thread規劃、Luna與Terra子Thread執行，且獨立QA不得由建置者自驗。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  relationship: 本Scope固定目標架構與遷移邊界，不啟用或覆寫現行Paper營運Scope
+markets: [台灣期貨]
+products: [TMF]
+brokers: [永豐證券Shioaji]
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden
+modes:
+  research: true
+  backtest: true
+  paper: true
+  simulation: false
+  live: false
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  current_risk_policy: {id: taiwan-futures-mandate-risk, version: 1.3.0}
+  future_live_experiment:
+    enabled_by_this_scope: false
+    pause_new_risk_loss_twd: 20000
+    terminate_experiment_loss_twd: 30000
+    global_hard_stop_equity_twd: 100000
+    global_hard_stop_peak_drawdown_ratio: 0.50
+    equity_measurement: 即時總權益，包含未實現損益與成本
+    restart_requirements: [問題診斷, 回測, 短期Paper, 人類重新批准]
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  investment_agent_output: investment_policy_lease
+  deterministic_runtime_may_make_investment_judgment: false
+  development_models_create_investment_authority: false
+  human_approval_events:
+    - 啟用Live、首次入金或正式下單能力
+    - 提高資金、口數或Risk上限
+    - 實盤實驗停止後追加資金或恢復實盤
+    - 變更市場、商品、券商或required Session
+strategy_lifecycle:
+  unvalidated_live_forbidden: true
+  selection_owner: Investment Agent within a versioned Investment Policy Lease
+  eligible_set_source: 已通過資格的版本化策略與現金選項
+  signal_shopping_forbidden: true
+  counterfactuals_required: [固定基準策略, 現金]
+  review_report_required: true
+  ai_control_fallback: 若預先定義容忍度內持續劣於固定基準，降級為研究與建議角色
+implementation_choices:
+  - choice_id: first_party_language
+    concern: language
+    current_state: 目前36個Python檔、9個CMD wrapper及既有SQL構成主要執行面，沒有Go檔案
+    proposed_options: [全面Go目標並分階段遷移, Python與Go長期混合, 維持Python]
+    recommended_option: 全面Go目標並分階段遷移
+    selected_option: 所有第一方可執行程式以Go為目標；不新增Python，舊Python只作遷移基線
+    decision_status: human_confirmed
+    decision_source: 本對話使用者明確要求程式部分全部轉成Go並批准四項實作選擇
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [tools, root_cli_wrappers, runtime, scheduler, tests]
+    out_of_scope: [第三方Shioaji本地Server內部實作, 歷史不可變Evidence]
+    authority_or_operational_impact: 遷移本身不啟用Paper或Live；每個Runtime fingerprint需重新驗證
+  - choice_id: go_toolchain
+    concern: runtime
+    current_state: 目前Windows Host找不到go命令
+    proposed_options: [Go_1.26_latest_patch, Go_1.25_supported_line, floating_latest]
+    recommended_option: Go_1.26_latest_patch
+    selected_option: Go 1.26.5；後續修補版升級需重新固定Release fingerprint
+    decision_status: human_confirmed
+    decision_source: 使用者於本對話批准Go 1.26最新安全修補版，目前為1.26.5
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [build, test, windows_runtime]
+    out_of_scope: [自動追隨Go_1.27, 未經驗證自動升級]
+    authority_or_operational_impact: Toolchain安裝不授予投資、Risk、Broker、Paper或Live權限
+  - choice_id: database_engine_and_driver_class
+    concern: database
+    current_state: 現行Runtime使用SQLite與Python stdlib sqlite3
+    proposed_options: [SQLite純GoDriver, SQLite_CGO_Driver, 變更資料庫]
+    recommended_option: SQLite純GoDriver
+    selected_option: 保留SQLite語意與檔案契約，Go端使用純Go Driver且禁止CGO
+    decision_status: human_confirmed
+    decision_source: 使用者於本對話批准純Go SQLite Driver且不依賴CGO
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [ops_runtime, migrations, evidence_outbox]
+    out_of_scope: [本Plan第一個Foundation子任務不選Driver套件或修改DB]
+    authority_or_operational_impact: 具體Driver套件在進入DB模組前另列版本化主要依賴，不得由子Thread偷渡
+  - choice_id: framework_and_openai_client
+    concern: framework
+    current_state: 目前沒有Go Framework或Go SDK
+    proposed_options: [Go標準函式庫加官方OpenAI_Go_SDK, 第三方Agent_Framework, 自建HTTP_Client]
+    recommended_option: Go標準函式庫加官方OpenAI_Go_SDK
+    selected_option: Go標準函式庫加官方OpenAI Go SDK；不引入應用或Agent Framework
+    decision_status: human_confirmed
+    decision_source: 使用者於本對話批准第四項
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [investment_agent_adapter, runtime_http, testing]
+    out_of_scope: [Codex_app_server作為production_runtime, 額外Web_Framework]
+    authority_or_operational_impact: OpenAI輸出仍須通過Policy Lease Schema與Tool Gate
+  - choice_id: deployment_and_process_model
+    concern: deployment
+    current_state: 固定作業主要由Codex Automation與CMD啟動Python CLI
+    proposed_options: [單一常駐Windows_Service加受限工作, 多微服務, 每次由Task_Scheduler啟動]
+    recommended_option: 單一常駐Windows_Service加受限工作
+    selected_option: 單一常駐Windows Service；以有界工作併發處理排程，不拆微服務
+    decision_status: human_confirmed
+    decision_source: 使用者於本對話批准第三項
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [scheduler, watchdog, runtime_lifecycle, recovery]
+    out_of_scope: [容器叢集, Kubernetes, 多服務分散式部署]
+    authority_or_operational_impact: Service不因常駐而取得投資判斷；交易仍需Risk與Broker Tool
+  - choice_id: architecture_seams
+    concern: module_interface_seam_adapter
+    current_state: Python CLI與大型單檔Implementation混合契約、Domain、Evidence與Adapter責任
+    proposed_options: [Policy_Lease與Deterministic_Runtime分層, Agent逐筆直接交易, 單體延續]
+    recommended_option: Policy_Lease與Deterministic_Runtime分層
+    selected_option: Investment Agent只輸出有界且到期的Policy Lease；Go Runtime負責訊號、Portfolio Target、Risk、Execution、Schedule、Reconcile與Evidence
+    decision_status: human_confirmed
+    decision_source: 使用者批准Agent每日策略選擇、固定程式執行與架構分層
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [agent, strategy, portfolio, risk, broker, ops, report]
+    out_of_scope: [Agent覆寫Risk拒絕, Agent直接持有券商憑證]
+    authority_or_operational_impact: Agent自主權受Lease、Risk與Broker seam限制
+  - choice_id: migration
+    concern: migration
+    current_state: 外部CLI與Evidence Contract已由Decision要求保留
+    proposed_options: [expand_migrate_contract加雙跑, 一次性重寫切換, 永久雙Runtime]
+    recommended_option: expand_migrate_contract加雙跑
+    selected_option: 凍結Python功能、建立Go contract parity、shadow雙跑、分Module切換；全部Caller與Release Gate通過後才刪除舊Python
+    decision_status: human_confirmed
+    decision_source: 使用者批准全面Go與分階段遷移；既有Decision固定外部Contract
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [all_first_party_executables, tests, wrappers, release_fingerprint]
+    out_of_scope: [改寫歷史Evidence, 未分類檔案直接刪除]
+    authority_or_operational_impact: 切換前維持Paper新風險Freeze；Live保持關閉
+  - choice_id: development_model_routes
+    concern: model
+    current_state: Sol與Terra已註冊，Luna尚未在1.4.0活動Policy註冊
+    proposed_options: [Sol規劃_Terra整合_Luna有界, 全部Sol, 全部Terra]
+    recommended_option: Sol規劃_Terra整合_Luna有界
+    selected_option: Sol/high規劃；Terra/high處理共享Seam與整合；Luna/medium處理契約固定有界模組
+    decision_status: human_confirmed
+    decision_source: 使用者明確指定主Thread用Sol、子任務用Luna或Terra並批准路由
+    decided_at: 2026-08-08T15:48:44+08:00
+    affected_scope: [platform_planning, child_threads, independent_review]
+    out_of_scope: [投資Agent模型路由變更, 子Thread自選模型]
+    authority_or_operational_impact: 開發Model不取得投資、Risk、Broker或QA放行權
+data_and_costs:
+  market_data_sources:
+    - source: Shioaji HTTP/SSE本地Server
+      role: Go Market與Broker Adapter的可替換外部Seam
+    - source: FinMind歷史資料
+      role: 歷史回測、研究與延遲對帳
+  immutable_snapshot_required: true
+  fee_evidence_status: assumption_only
+execution_and_recovery:
+  broker_tool_only: true
+  stop_and_force_flat_required: true
+  crash_recovery_required: true
+  partial_fill_model: fail_closed
+  status_then_reconcile_before_retry: true
+  windows_service:
+    single_process: true
+    bounded_concurrency: true
+    no_microservices: true
+  operational_effect_before_release_gate: none
+automation_and_notifications:
+  target_schedules:
+    deterministic_fixed_jobs: Go Windows Service
+    investment_policy_refresh: 每Session一次加事件驅動，不作固定五分鐘無狀態輪詢
+    codex_automation_target_role: 非交易必要的研究或治理入口；逐步退出固定交易Runtime
+  current_automation_state_change_by_this_scope: none
+  anomaly_channel: Gmail OAuth Connector
+acceptance:
+  offline_scenarios_required: true
+  external_cli_contract_parity_required: true
+  complete_runtime_cycles_required: 3
+  operational_paper_cycles_may_be_short: true
+  investment_validation_is_separate: true
+  day_night_cross_midnight_required: true
+  independent_operational_qa_required: true
+  live_requires_separate_human_approval: true
+  python_removal_gate: 所有Caller遷移、Go parity、Artifact分類、Release Gate與Rollback證據完成
+phase_0_scope:
+  objective: 安裝與固定Go 1.26.5、建立Go Module、CLI／Evidence Contract characterization與共用Foundation seam
+  allowed_to_modify: [go.mod, go.sum, cmd/contractprobe, internal/contract, internal/cli, internal/evidence, internal/provenance, tests/contract]
+  forbidden: [SQLite_Driver選擇, Runtime_DB修改, Automation狀態, Paper, Live, Risk, Broker, Python刪除]
+pending_human_decisions: []
