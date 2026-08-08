@@ -1,0 +1,68 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T18:56:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.2雙軸審查發現fan-out與fan-in時間相位、真實Windows adapter及strict report驗證缺口
+decision_summary: 維持既有人類決定，修正Go Gate相位與實體執行能力並統一Schema契約
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction_with_local_implementation_detail
+  source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md
+  exact_human_choice: 固定重複工作由Go程式執行；子Thread終態回報父Thread；父Thread安全fan-out與唯一fan-in
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.2.yaml, sha256: b24039cf5f745a195d2ac19b5f9c47c8bf4623bd131467cf39b08128ab7fc0f1}
+  required_sessions: [day, night, cross_midnight]
+  task_context: {path: workspace/context/current-task.yaml, sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa, sessions: [day]}
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本變更只治理平台Agent協調與測試，不產生任何Session投資或營運結論。]
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: update_required
+  skills: update_required
+  workflows: update_required
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: no_change
+  templates_artifacts_and_reports: update_required
+  automations_hashes_and_schedules: no_change
+  tests_audit_notifications_and_live_gates: go_tests_required
+findings:
+  - {id: terminal_report_required_before_fan_out, status: planned}
+  - {id: max_parallel_children_not_enforced, status: planned}
+  - {id: production_windows_resolver_missing, status: planned}
+  - {id: parent_report_paths_and_hash_bijection_missing, status: planned}
+  - {id: strict_unknown_field_decode_missing, status: planned}
+  - {id: shared_refs_alias_and_cross_category_bypass, status: planned}
+  - {id: complete_report_accepts_failed_tests, status: planned}
+  - {id: schema_validator_required_field_drift, status: planned}
+  - {id: handoff_thread_reuse_evidence_incorrect, status: planned}
+updates_required:
+  - {surface: deterministic_gate, action: 依Frozen Plan 1.0.3以TDD修正Go fan-out與fan-in seams、OSResolver及strict Parent Report驗證。, status: pending_execution}
+  - {surface: platform_execution_governance, action: 同步Skill Workflow Agents與Templates且建立superseding Handoff 1.0.3。, status: pending_execution}
+  - {surface: parent_fan_in, action: 父Thread重跑Go/Schema/Audit並由兩個Sol reviewer驗收後在final rescan記錄acknowledgement。, status: pending_execution}
+no_update_rationale: 不新增CLI、Connector、服務、排程或第三方依賴；不修改投資Policy、Context、Automation、Paper、Live、Risk、Broker與交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.2.md, sha256: 56879298bf54689d8c1a5a16a5d0619da6eb55b8e0339f50f1aca3229e13f296, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.3.md}
+tool_gaps: []
+verification:
+  current_head: 88bc0c687cb5f696eb3067ec82518d2a2ef4f061
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan:
+  completed_at:
+  newly_discovered_items:
+    - terminal_report_required_before_fan_out
+    - max_parallel_children_not_enforced
+    - production_windows_resolver_missing
+    - parent_report_paths_and_hash_bijection_missing
+    - strict_unknown_field_decode_missing
+    - shared_refs_alias_and_cross_category_bypass
+    - complete_report_accepts_failed_tests
+    - schema_validator_required_field_drift
+    - handoff_thread_reuse_evidence_incorrect
+  unresolved_items: 9
+impact_scan_status: in_progress

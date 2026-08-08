@@ -1,0 +1,125 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.2
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.1.yaml
+created_at: 2026-08-08T18:56:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求子Thread終態回報父Thread並允許父Thread安全平行派工。
+  - 使用者明確要求固定重複工作由程式執行，且程式部分使用Go。
+objective: 以Go標準函式庫建立可在真實Windows Repository執行的fan-out與fan-in Gate
+applies_to: [platform_planning, platform_implementation, platform_review]
+deterministic_gate:
+  language: Go
+  runtime: go1.26.5
+  dependencies: standard_library_only
+  module: internal/orchestration
+  interfaces:
+    - OSResolver
+    - CanonicalRepositoryPath
+    - DetectWriteSetConflicts
+    - EvaluateFanOutPreflight
+    - DecodeAndValidateParentReport
+    - ValidateParentReport
+    - EvaluateFanInVerification
+  cli_added: false
+  scheduler_added: false
+  service_added: false
+phase_contract:
+  fan_out_preflight:
+    validates: [dependencies, max_parallel_children, canonical_write_sets, canonical_shared_resources, parent_report_transport]
+    terminal_parent_report_required: false
+  fan_in_verification:
+    validates: [expected_child_count, terminal_handoff_count, terminal_parent_report_count, strict_parent_report_decode, handoff_status_binding, aggregate_test_status]
+parent_report_contract:
+  template: workspace/templates/platform-parent-report.yaml
+  serialization: JSON
+  template_encoding: JSON_document_valid_as_YAML
+  unknown_fields: rejected
+  repository_paths: canonical_and_inside_repository
+  changed_path_hash_binding: every_non_handoff_changed_path_exactly_once
+  complete_requires_all_tests_passed: true
+  required_fields:
+    - task_id
+    - status
+    - terminal_status
+    - child_thread_id
+    - fanout_batch_id
+    - changed_paths
+    - changed_files_sha256
+    - tests
+    - blockers
+    - handoff_path
+    - handoff_sha256
+    - commit_sha
+    - remote_sha
+    - next_step
+path_contract:
+  operating_system: Windows
+  production_resolver: OSResolver_using_filepath_EvalSymlinks
+  comparisons: canonical_repository_relative_components_OrdinalIgnoreCase
+  unknown_behavior: fail_closed
+  shared_resource_comparison: merge_contract_registry_template_per_child_then_compare_across_children
+fan_in_receipt:
+  canonical_owner: parent_thread
+  canonical_location: verification.fan_in_receipt.artifact_path
+  result_storage: decision_impact_rescan
+  duplicate_location_forbidden: true
+allowed_modules:
+  - platform_plan_contract
+  - child_execution_contract
+  - parent_report_contract
+  - fan_out_preflight
+  - fan_in_verification
+  - internal_orchestration_gate
+allowed_paths:
+  - skills/platform-plan-execution/SKILL.md
+  - workflows/platform/plan-to-execution-model-separation.md
+  - agents/platform-planner/AGENT.md
+  - agents/platform-implementation/AGENT.md
+  - workspace/templates/platform-plan.yaml
+  - workspace/templates/platform-execution-handoff.md
+  - workspace/templates/platform-parent-report.yaml
+  - internal/orchestration/path.go
+  - internal/orchestration/gate.go
+  - internal/orchestration/parent_report.go
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.3.md
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: 本Scope只治理平台Agent協調，不產生投資、交易、Automation、Paper或Live結論。
+authority_and_operational_effect:
+  investment_authority_change: false
+  risk_or_broker_authority_change: false
+  automation_state_change: false
+  paper_or_live_state_change: false
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: 使用者明確要求程式部分全部轉為Go}
+  - {choice_id: runtime, concern: runtime, selected_option: go1.26.5, decision_status: existing_contract_only, decision_source: 已驗證Go Foundation且不新增Runtime}
+  - choice_id: phase_seams
+    concern: module_interface_seam
+    selected_option: 分離EvaluateFanOutPreflight與EvaluateFanInVerification
+    decision_status: implementation_detail
+    decision_source: 修正時間相位錯置，不變更已確認的父層唯一fan-in外部契約
+  - choice_id: filesystem_adapter
+    concern: adapter
+    selected_option: OSResolver正式adapter加可注入Resolver測試seam
+    decision_status: implementation_detail
+    decision_source: 讓已確認Windows path Gate可對真實Repository執行，不新增外部服務
+  - choice_id: parent_report_schema_encoding
+    concern: data_format
+    selected_option: 現有yaml路徑保存JSON文件，使其同時是合法YAML且可由Go標準函式庫解析
+    decision_status: implementation_detail
+    decision_source: 保持既有路徑與契約，避免新增第三方YAML dependency
+  - choice_id: dependency_strategy
+    concern: framework
+    selected_option: Go標準函式庫
+    decision_status: implementation_detail
+    decision_source: 無需第三方Framework或資料庫
+pending_human_decisions: []
+out_of_scope: [CLI, Connector, Codex_global_concurrency, Runtime_scheduler, background_service, Automation, Paper, Live, Risk, Broker]
