@@ -1,0 +1,66 @@
+impact_scan_schema_version: 1
+decision_id: go-trading-runtime-phase-1a-20260809
+scanned_at: 2026-08-09T07:41:39+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者明確要求平行開發真正的Go交易Runtime
+decision_summary: 在既有批准架構內建立離線Policy Lease、Runtime Cycle及整合Go Runtime，不啟用任何營運交易能力。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本Thread使用者指示與workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+  exact_human_choice: 請平行開發真正的 Go 交易 Runtime
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.1.0.yaml
+    sha256: recorded_after_git_freeze
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - Policy Lease與Cycle契約明確攜帶Session，測試矩陣將覆蓋day、night及cross_midnight。
+    - 本批次不讀即時Session資料、不啟用排程、不建立市場或交易結論。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - surface: runtime_scope
+    action: 建立ai-quant-lab-go-agent-runtime-1.1.0.yaml，新增離線Phase 1a範圍。
+    status: completed
+  - surface: immutable_platform_plan
+    action: 建立go-trading-runtime-phase-1a-1.0.0.yaml並凍結平行write set與串行整合依賴。
+    status: completed
+  - surface: Go_runtime_modules
+    action: 依Frozen Plan實作及驗證。
+    status: in_progress
+no_update_rationale: 現行Context、Policy、Strategy Library、CLI Registry、Automation、Release、Paper、Live、Risk、Broker與歷史Evidence皆不變。
+immutable_artifacts_to_supersede:
+  - workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.0.0.yaml
+tool_gaps: []
+verification:
+  tests:
+    - Phase 0a parent fan-in與go test ./...已於2026-08-09通過。
+  audit: pending_after_implementation
+  hashes_recalculated: []
+rescan:
+  completed_at: pending_after_implementation
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: in_progress

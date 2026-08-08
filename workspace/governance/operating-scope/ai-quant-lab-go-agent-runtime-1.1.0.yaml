@@ -1,0 +1,123 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.1.0
+created_at: 2026-08-09T07:41:39+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.0.0.yaml
+  sha256: 5c5f95952d299214018499c9f144da884312ed6f6a54478c1202e5f9118d42ab
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者已批准Investment Policy Lease、Strategy Ensemble、確定性Runtime與Agent分層。
+  - 使用者已批准全部第一方可執行程式以Go為目標、Go 1.26.5、單一常駐Windows Service及Sol規劃與Luna／Terra執行。
+  - 使用者本輪明確要求平行開發真正的Go交易Runtime。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  relationship: 本Scope只建立離線Go Runtime，不啟用或覆寫現行Paper營運Scope。
+markets: [台灣期貨]
+products: [TMF]
+brokers: [永豐證券Shioaji]
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden
+modes:
+  research: true
+  backtest: true
+  paper: true
+  simulation: false
+  live: false
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  drawdown_boundary: 觸及即時總權益100000停止實盤並重跑Paper；觸及50000同樣停止；本Scope不啟用上述營運動作。
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  investment_agent_output: investment_policy_lease
+  deterministic_runtime_may_make_investment_judgment: false
+  human_approval_events: [啟用Live, 首次入金或正式下單能力, 提高資金口數或Risk上限, 重大虧損後追加資金或恢復實盤, 變更市場商品券商或required Session]
+strategy_lifecycle:
+  unvalidated_live_forbidden: true
+  selection_owner: Investment Agent within a versioned Investment Policy Lease
+  eligible_set_source: 已通過資格的版本化策略與現金選項
+  signal_shopping_forbidden: true
+  counterfactuals_required: [固定基準策略, 現金]
+implementation_choices:
+  - choice_id: first_party_language_and_toolchain
+    concern: language
+    current_state: Go Foundation已完成，既有Python仍是未切換的遷移基線。
+    proposed_options: [Go_all_first_party_target, long_term_mixed_runtime, retain_Python]
+    recommended_option: Go_all_first_party_target
+    selected_option: 所有新增第一方Runtime程式使用Go 1.26.5；不新增Python。
+    decision_status: human_confirmed
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md與使用者本輪指示
+    decided_at: 2026-08-09T07:41:39+08:00
+    affected_scope: [policy_lease, runtime_cycle, deterministic_runtime, offline_runtime_cli]
+    out_of_scope: [刪除Python, 切換既有CMD Caller]
+    authority_or_operational_impact: 無；本批次離線且不取得Paper／Live／Risk／Broker權限。
+  - choice_id: phase_1a_contract_encoding
+    concern: module_interface_seam_adapter
+    current_state: Go Foundation只使用標準函式庫；既有策略Library主要為YAML。
+    proposed_options: [stdlib_JSON_contract, third_party_YAML_dependency, hardcoded_runtime_config]
+    recommended_option: stdlib_JSON_contract
+    selected_option: Policy Lease及離線Runtime輸入輸出使用標準函式庫JSON；既有策略YAML移植另批處理。
+    decision_status: implementation_detail
+    decision_source: 既有JSON CLI／Evidence契約及本批次不新增依賴的最小實作範圍
+    decided_at: 2026-08-09T07:41:39+08:00
+    affected_scope: [phase_1a_offline_contracts]
+    out_of_scope: [選擇YAML parser, 改寫既有YAML Artifact]
+    authority_or_operational_impact: 無；序列化格式不增加投資或交易權限。
+  - choice_id: architecture_seams
+    concern: module_interface_seam_adapter
+    current_state: Policy Lease與Deterministic Runtime邊界已由架構Decision批准。
+    proposed_options: [policy_lease_plus_cycle_plus_runtime, agent_direct_ordering, monolithic_port]
+    recommended_option: policy_lease_plus_cycle_plus_runtime
+    selected_option: 分為Policy Lease驗證、Runtime Cycle狀態機及整合Runtime；外部市場、策略、風控、Broker與Evidence以可替換介面注入。
+    decision_status: existing_contract_only
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+    decided_at: 2026-08-09T07:41:39+08:00
+    affected_scope: [internal/policylease, internal/runtimecycle, internal/runtime, cmd/quant-runtime]
+    out_of_scope: [微服務, Agent逐筆直接下單, 外部Adapter實作]
+    authority_or_operational_impact: Runtime只能執行Lease，Risk拒絕不可覆寫，Broker仍是唯一券商出口。
+  - choice_id: storage_database_and_deployment
+    concern: deployment
+    current_state: SQLite純Go Driver套件尚未選定，Windows Service尚未安裝。
+    proposed_options: [in_memory_offline_adapters, select_database_driver_now, activate_service_now]
+    recommended_option: in_memory_offline_adapters
+    selected_option: Phase 1a只使用記憶體與暫存目錄Adapter，不加入Driver、不安裝或啟動Service。
+    decision_status: existing_contract_only
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md的DB與Release邊界
+    decided_at: 2026-08-09T07:41:39+08:00
+    affected_scope: [offline_runtime_tests, offline_runtime_cli]
+    out_of_scope: [SQLite_driver, migration, WAL, Windows_Service, Automation, Paper, Live]
+    authority_or_operational_impact: 無營運狀態變更。
+data_and_costs:
+  market_data_sources: [離線版本化JSON fixture]
+  fee_evidence_status: assumption_only
+execution_and_recovery:
+  broker_tool_only: true
+  stop_and_force_flat_required: true
+  crash_recovery_required: true
+  phase_1a_execution_adapter: deterministic_simulation_only
+automation_and_notifications:
+  schedules: []
+  retry_policy: 不建立營運重試；離線Run失敗即fail_closed。
+  anomaly_channel: none_for_offline_development
+acceptance:
+  offline_scenarios_required: true
+  complete_runtime_cycles_required: 3
+  required_scenarios: [risk_approved_simulated_fill, explicit_cash_no_trade, risk_rejected_no_execution]
+  day_night_cross_midnight_contract_preserved: true
+  external_cli_contract_foundation_reused: true
+  live_requires_separate_human_approval: true
+phase_1a_scope:
+  objective: 建立可執行的離線Go交易Runtime垂直切片，驗證Lease到Evidence終態的確定性流程。
+  allowed_to_modify: [internal/policylease, internal/runtimecycle, internal/runtime, cmd/quant-runtime, tests/policylease, tests/runtimecycle, tests/runtime, workspace/handoffs, workspace/plans, workspace/decision-impact-scans, reports/architecture]
+  forbidden: [新增外部Dependency, SQLite_Driver, Runtime_DB, Windows_Service安裝或啟動, 外部Market或Shioaji呼叫, Automation狀態, Paper, Live, workspace/risk, workspace/broker, Python或CMD修改刪除, 歷史Evidence修改刪除]
+pending_human_decisions: []
