@@ -6,12 +6,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -38,6 +43,102 @@ type stdinParentReportEnvelope struct {
 	Report          json.RawMessage                  `json:"report"`
 	ExpectedBinding stdinExpectedParentReportBinding `json:"expected_binding"`
 	RepositoryRoot  string                           `json:"repository_root"`
+}
+
+type targetedTestContract struct {
+	packagePath string
+	sourcePath  string
+	regex       string
+	expected    []string
+}
+
+func TestTargetedTestContractsDiscoverExactNamesAndCounts(t *testing.T) {
+	for _, contract := range []targetedTestContract{
+		{
+			packagePath: "./internal/orchestration",
+			sourcePath:  "../../internal/orchestration/path_test.go",
+			regex:       `^(TestResolveExistingFailsClosedWhenKnownReparseCannotReadlink|TestResolveExistingResolvesRelativeReparseTargetWithoutHostPrivilege)$`,
+			expected:    []string{"TestResolveExistingFailsClosedWhenKnownReparseCannotReadlink", "TestResolveExistingResolvesRelativeReparseTargetWithoutHostPrivilege"},
+		},
+		{
+			packagePath: "./tests/orchestration",
+			sourcePath:  "../../tests/orchestration/gate_test.go",
+			regex:       `^(TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup|TestOSResolverResolvesJunctionTargetAndRejectsOutsideRepository|TestSchemaExtensionAndGoRejectWindowsComponentAliases)$`,
+			expected:    []string{"TestRestoredHistoricalOSResolverSymlinkOrJunctionGroup", "TestOSResolverResolvesJunctionTargetAndRejectsOutsideRepository", "TestSchemaExtensionAndGoRejectWindowsComponentAliases"},
+		},
+	} {
+		assertTargetedTestContract(t, contract)
+	}
+}
+
+func assertTargetedTestContract(t *testing.T, contract targetedTestContract) {
+	t.Helper()
+	if len(contract.expected) == 0 {
+		t.Fatal("targeted test contract must have a nonzero expected count")
+	}
+	matcher, err := regexp.Compile(contract.regex)
+	if err != nil {
+		t.Fatalf("compile anchored target regex: %v", err)
+	}
+	sourceNames := testFunctionNamesFromAST(t, contract.sourcePath, matcher)
+	assertExactTargetNames(t, "AST source discovery", sourceNames, contract.expected)
+
+	repositoryRoot, err := filepath.Abs(`../..`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(goToolPath(), "test", "-list", contract.regex, contract.packagePath)
+	command.Dir = repositoryRoot
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go test -list target discovery failed: %v output=%s", err, output)
+	}
+	if strings.Contains(strings.ToLower(string(output)), "no tests to run") {
+		t.Fatalf("go test -list target discovery must reject no tests to run: %s", output)
+	}
+	listNames := make([]string, 0, len(contract.expected))
+	for _, line := range strings.Split(string(output), "\n") {
+		line = strings.TrimSpace(line)
+		if matcher.MatchString(line) {
+			listNames = append(listNames, line)
+		}
+	}
+	assertExactTargetNames(t, "go test -list", listNames, contract.expected)
+}
+
+func testFunctionNamesFromAST(t *testing.T, sourcePath string, matcher *regexp.Regexp) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), sourcePath, nil, 0)
+	if err != nil {
+		t.Fatalf("parse test source %s: %v", sourcePath, err)
+	}
+	names := make([]string, 0)
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if ok && function.Recv == nil && matcher.MatchString(function.Name.Name) {
+			names = append(names, function.Name.Name)
+		}
+	}
+	return names
+}
+
+func assertExactTargetNames(t *testing.T, source string, actual, expected []string) {
+	t.Helper()
+	actual = append([]string(nil), actual...)
+	expected = append([]string(nil), expected...)
+	sort.Strings(actual)
+	sort.Strings(expected)
+	if len(actual) == 0 || len(actual) != len(expected) || !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("%s target names=%v expected=%v", source, actual, expected)
+	}
+}
+
+func goToolPath() string {
+	name := "go"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(runtime.GOROOT(), "bin", name)
 }
 
 func (r fakeResolver) ResolveExisting(path string) (string, bool, error) {
