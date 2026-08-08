@@ -1,0 +1,88 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.5
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.4.yaml
+created_at: 2026-08-08T20:28:40+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求子 Thread 完成後回報父 Thread，並允許父 Thread 安全平行派工。
+  - 使用者明確要求固定重複工作由程式執行，且程式部分使用 Go。
+objective: 完成可執行的 Schema／Go 全語意一致驗證，並恢復全部歷史 fail-closed 安全回歸案例
+applies_to: [platform_planning, platform_implementation, platform_review]
+deterministic_gate:
+  language: Go
+  runtime: go1.26.5
+  product_dependencies: standard_library_only
+  verification_tools:
+    python_jsonschema:
+      version: 4.25.1
+      usage: test_only_existing_environment_capability
+      repository_dependency_added: false
+  module: internal/orchestration
+  public_interfaces: [OSResolver, CanonicalRepositoryPath, DetectWriteSetConflicts, EvaluateFanOutPreflight, DecodeAndValidateParentReport, EvaluateFanInVerification]
+parent_report_schema_contract:
+  template: workspace/templates/platform-parent-report.yaml
+  draft: https://json-schema.org/draft/2020-12/schema
+  standard_keywords_must_execute: true
+  expressible_constraints:
+    - thread_id_lowercase_hex_shape
+    - sha_lowercase_hex_shape
+    - canonical_repository_relative_path_shape
+    - complete_and_non_complete_conditionals
+  external_binding_extension:
+    executable: required
+    test_only: true
+    responsibilities: [expected_identity_binding, commit_remote_equality, canonical_resolver_check, changed_path_digest_bijection]
+  same_payload_schema_extension_and_go_matrix: required
+  adversarial_cases: [invalid_child_thread_id, invalid_sha, commit_remote_mismatch, non_canonical_path, missing_digest, extra_digest, duplicate_digest_alias]
+regression_preservation:
+  all_historical_security_cases_required: true
+  historical_reference_commit: 74052c7
+  required_groups:
+    - max_parallel_zero_negative_and_child_count_limit
+    - dependency_and_parent_report_transport_failure
+    - write_set_alias_escape_unknown_boundary
+    - shared_contract_registry_template_cross_category_alias
+    - production_and_fake_resolver_including_symlink_or_junction
+    - strict_json_unknown_trailing_and_required_null
+    - report_path_escape_canonical_digest_bijection
+    - complete_and_non_complete_states
+    - fan_in_count_identity_duplicate_cross_batch
+    - go_json_tags_equal_schema_fields
+    - required_fields_template_present_and_exact
+fan_in_receipt:
+  only_plan_field: verification.fan_in_receipt.artifact_path
+  result_storage: decision_impact_rescan
+allowed_modules: [platform_plan_contract, child_execution_contract, parent_report_contract, fan_out_preflight, fan_in_verification, internal_orchestration_gate]
+allowed_paths:
+  - skills/platform-plan-execution/SKILL.md
+  - workflows/platform/plan-to-execution-model-separation.md
+  - agents/platform-planner/AGENT.md
+  - agents/platform-implementation/AGENT.md
+  - workspace/templates/platform-plan.yaml
+  - workspace/templates/platform-execution-handoff.md
+  - workspace/templates/platform-parent-report.yaml
+  - internal/orchestration/path.go
+  - internal/orchestration/gate.go
+  - internal/orchestration/parent_report.go
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.6.md
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: 本 Scope 只治理平台 Agent 協調與驗證，不產生投資或營運結論。
+authority_and_operational_effect:
+  investment_authority_change: false
+  risk_or_broker_authority_change: false
+  automation_state_change: false
+  paper_or_live_state_change: false
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: 使用者明確要求程式部分全部轉為Go}
+  - {choice_id: schema_validation, concern: adapter, selected_option: Draft2020_12加可執行test_only_binding_extension, decision_status: implementation_detail, decision_source: 靜態Schema無法表達外部binding與集合雙射}
+  - {choice_id: dependencies, concern: framework, selected_option: Go標準函式庫產品程式, decision_status: implementation_detail, decision_source: 不新增產品第三方依賴}
+pending_human_decisions: []
+out_of_scope: [CLI, Connector, Codex_global_concurrency, Runtime_scheduler, background_service, Automation, Paper, Live, Risk, Broker]
