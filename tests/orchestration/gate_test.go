@@ -656,7 +656,7 @@ def canonical(path):
     if not isinstance(path, str) or path != path.lower() or "\\" in path or ":" in path:
         return False
     try:
-        return (root / path).resolve().relative_to(root).as_posix() == path
+        return (root / path).resolve().relative_to(root).as_posix().lower() == path
     except ValueError:
         return False
 paths = report.get("changed_paths", [])
@@ -815,6 +815,47 @@ func executableReport(binding orchestration.ExpectedParentReportBinding) orchest
 		CommitSHA:          strings.Repeat("c", 40),
 		RemoteSHA:          strings.Repeat("c", 40),
 		NextStep:           "parent fan-in",
+	}
+}
+
+func TestExecutableExtensionAndOSResolverAcceptLowercaseReportPathForUppercasePhysicalFile(t *testing.T) {
+	repositoryRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repositoryRoot, "skills", "platform-plan-execution"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repositoryRoot, "workspace", "handoffs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repositoryRoot, "skills", "platform-plan-execution", "SKILL.md"), []byte("skill"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repositoryRoot, "workspace", "handoffs", "child.md"), []byte("handoff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(`../../workspace/templates/platform-parent-report.yaml`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := orchestration.ExpectedParentReportBinding{
+		TaskID:        "windows-canonical-test",
+		ChildThreadID: "019fe0dd-8fde-7693-8bee-645cee0fbb59",
+		FanoutBatchID: "windows-canonical-batch",
+		HandoffStatus: "complete",
+		HandoffPath:   "workspace/handoffs/child.md",
+		HandoffSHA256: strings.Repeat("a", 64),
+	}
+	report := executableReport(binding)
+	report.ChangedPaths = []string{"skills/platform-plan-execution/skill.md", binding.HandoffPath}
+	report.ChangedFilesSHA256 = []orchestration.ChangedFileSHA256{{Path: "skills/platform-plan-execution/skill.md", SHA256: strings.Repeat("b", 64)}}
+	payload, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validatesWithExecutableSchemaExtension(t, schema, payload, binding, repositoryRoot) {
+		t.Fatal("Python extension must accept canonical lowercase report path for uppercase physical filename")
+	}
+	if _, err := orchestration.DecodeAndValidateParentReport(payload, binding, repositoryRoot, orchestration.OSResolver{}); err != nil {
+		t.Fatalf("Go OSResolver must accept canonical lowercase report path for uppercase physical filename: %v", err)
 	}
 }
 
