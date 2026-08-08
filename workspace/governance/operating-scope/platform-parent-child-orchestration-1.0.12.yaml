@@ -1,0 +1,38 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.12
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.11.yaml
+created_at: 2026-08-08T23:39:41+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - The user approved child-to-parent terminal reporting and safe parallel fan-out.
+  - The user requires deterministic program code to use Go.
+objective: Make the batched executable-Schema child response fail closed on malformed, incomplete, duplicated, unexpected, or trailing output.
+applies_to: [platform_planning, platform_implementation, platform_review]
+product_boundary: {product_code_change: false, dependency_change: false, public_API_change: false}
+strict_batch_response_gate:
+  finding: Missing accepted or error fields currently decode to Go zero values and can spoof a Schema rejection.
+  requirements:
+    - require exactly one top-level results field and no trailing JSON value or non-whitespace output
+    - require every result to contain exactly name, accepted, and error with correct JSON types
+    - require every rejected result to contain a non-empty reason
+    - reject duplicate, unexpected, and missing case names
+    - add deterministic adversarial tests for all malformed response classes
+    - retain one bounded Python process, the full alias case table, per-case Go and Schema validation, exact target count gate, and aggregate 120-second completion
+allowed_paths:
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.13.md
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: This scope changes only platform verification tests and produces no investment or operational conclusion.
+authority_and_operational_effect: {investment_authority_change: false, risk_or_broker_authority_change: false, automation_state_change: false, paper_or_live_state_change: false}
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: User explicitly requires all program code to migrate to Go.}
+  - {choice_id: batch_response_decoder, concern: verification_integrity, selected_option: strict_closed_protocol, decision_status: implementation_detail, decision_source: Independent Standards review found missing-field zero-value spoofing.}
+pending_human_decisions: []
+out_of_scope: [product_code, Schema, CLI, Connector, scheduler, Automation, Paper, Live, Risk, Broker]

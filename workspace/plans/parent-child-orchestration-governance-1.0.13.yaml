@@ -1,0 +1,101 @@
+platform_plan_schema_version: 1
+plan_id: parent-child-orchestration-governance
+version: 1.0.13
+supersedes: workspace/plans/parent-child-orchestration-governance-1.0.12.yaml
+created_at: 2026-08-08T23:39:41+08:00
+owner: AI Hedge Fund Manager
+status: frozen
+parent_thread_id: 019fdd64-adf2-7800-8adc-d8c3c8c6ac57
+work_item_id: parent-child-orchestration-strict-batch-response-20260808
+decision:
+  decision_id: parent-child-orchestration-20260808
+  decision_source: workspace/decisions/2026-08-08-parent-child-orchestration.md
+  decision_sha256: 755ee1b841be51679d193cf127fa57969c14df184176dbc3662a08879f8120cf
+  status: approved
+  scope_id: platform-parent-child-orchestration
+  scope_path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.12.yaml
+  scope_sha256: b95d9d7da47e6f666a170b3ceb403ab5ec4d558b4dda6bf7a20425d3693eb5b7
+corrective_findings:
+  - {id: missing_batch_response_fields_spoof_rejection, severity: medium}
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: User explicitly requires all program code to migrate to Go.}
+  - {choice_id: batch_response_decoder, concern: verification_integrity, selected_option: strict_closed_protocol, decision_status: implementation_detail, decision_source: Independent Standards review.}
+scope:
+  allowed_paths: [tests/orchestration/gate_test.go, workspace/handoffs/parent-child-orchestration-governance-1.0.13.md]
+  forbidden_paths: [rules/, tools/, cmd/, go.mod, go.sum, skills/, workflows/, agents/, internal/, workspace/templates/, workspace/context/, workspace/automation/, workspace/releases/, workspace/risk/, workspace/broker/, workspace/plans/, workspace/decisions/, workspace/governance/operating-scope/, workspace/decision-impact-scans/]
+  non_goals: [product_change, Schema_change, dependency_change, CLI, Connector, scheduler, Automation, Paper, Live, Risk, Broker]
+planning:
+  agent_role: platform-planner
+  model: gpt-5.6-sol
+  reasoning_effort: high
+  skill_refs: [skills/platform-plan-execution/SKILL.md, tdd, code-review]
+  frozen_input_hashes:
+    gate_test_go: 8b4fb3c2ea9360e3168e47ce7b88e96d1e6b4fd1f706146f16d571359fe8e79b
+    superseded_handoff: 2fb551eaed0e476ee5afef9bc97c80257ff7844f0d91e0cda3fb3e24dc76fb13
+execution:
+  orchestration_mode: native_subagent
+  default_agent_role: platform-implementation
+  default_model: gpt-5.6-terra
+  reasoning_effort: high
+  parallelism: serial
+  max_parallel_children: 1
+  fanout_batch_id: parent-child-orchestration-governance-20260808-strict-batch-response-1
+  execution_surface: desktop_windows
+  host_id: local
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  working_directory: 'C:\repos\AI Quant Lab'
+  required_connectors: []
+  thread_reuse:
+    requested: true
+    candidate_child_thread_id: 019fe0dd-8fde-7693-8bee-645cee0fbb59
+    previous_handoff_status: complete
+    previous_parent_fan_in_status: blocked
+    required_preflight: [previous_handoff_terminal, previous_parent_fan_in_terminal, idle, no_active_heartbeat, same_project, same_working_directory, compatible_scope]
+  child_tasks:
+    - task_id: close-strict-batch-response-gate
+      child_thread_id: 019fe0dd-8fde-7693-8bee-645cee0fbb59
+      agent_role: platform-implementation
+      model: gpt-5.6-terra
+      reasoning_effort: high
+      skill_refs: [skills/platform-plan-execution/SKILL.md, tdd]
+      depends_on: [parent_rejection_of_1.0.12_standards_review]
+      write_set: [tests/orchestration/gate_test.go, workspace/handoffs/parent-child-orchestration-governance-1.0.13.md]
+      shared_contract_refs: []
+      shared_registry_refs: []
+      shared_template_refs: []
+      stop_conditions: [frozen_input_hash_mismatch, scope_drift, malformed_response_accepted, lost_case_coverage, test_failure, exact_parent_report_rejected]
+      handoff_path: workspace/handoffs/parent-child-orchestration-governance-1.0.13.md
+design_contract:
+  response_topology: {top_level_exact_fields: [results], trailing_json_or_output: rejected}
+  result_topology: {exact_fields: [name, accepted, error], required_presence: true, correct_types: true}
+  semantic_rules:
+    - rejected result requires non-empty error reason
+    - result names form an exact bijection with requested case names
+    - duplicate, unexpected, and missing results are rejected
+  adversarial_tests: [missing_name, missing_accepted, missing_error, unknown_top_level_field, unknown_result_field, wrong_type, duplicate_result, unexpected_result, missing_result, empty_rejection_reason, trailing_json, trailing_non_whitespace]
+  preserved_contracts: [single_bounded_python_process, exact_existing_invalid_alias_table, every_case_go_and_schema_validation, per_case_failure_attribution, targeted_exact_name_and_count, aggregate_120_second_gate]
+  handoff: {supersedes: workspace/handoffs/parent-child-orchestration-governance-1.0.12.md, required_fanout_batch_id: parent-child-orchestration-governance-20260808-strict-batch-response-1, reused_existing_thread: true}
+verification:
+  fan_in_receipt:
+    artifact_path: workspace/decision-impact-scans/parent-child-orchestration-20260808-final-rescan.yaml
+    required_evidence: [handoff_path, handoff_sha256, exact_parent_report_stdin_dual_acceptance, strict_response_adversarial_matrix, preserved_case_count, bounded_batch_process, target_name_sets, positive_match_counts, aggregate_tests, standards_review, spec_review, remote_sha]
+  required_tests:
+    - gofmt -d tests/orchestration/gate_test.go
+    - strict_batch_response_adversarial_matrix
+    - go test -count=1 -timeout 120s -run '^TestSchemaExtensionAndGoRejectWindowsComponentAliases$' ./tests/orchestration
+    - targeted_test_source_and_list_exact_match_gate
+    - both_targeted_run_commands
+    - go test -count=1 -timeout 120s ./internal/orchestration ./tests/orchestration
+    - go test -count=1 -timeout 120s ./...
+    - go vet ./...
+    - python -m unittest tools.common.tests.test_cli_contract_baseline
+    - stdin_exact_parent_report_python_extension_and_go_osresolver
+    - git diff --check
+    - report audit --cycle 2026-08-08
+  independent_review: {standards: required, spec: required}
+  decision_impact_rescan_required: true
+artifacts:
+  plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.13.yaml, sha256: recorded_after_git_freeze}
+  superseded_handoff: {path: workspace/handoffs/parent-child-orchestration-governance-1.0.12.md, sha256: 2fb551eaed0e476ee5afef9bc97c80257ff7844f0d91e0cda3fb3e24dc76fb13}
+  replacement_handoff: workspace/handoffs/parent-child-orchestration-governance-1.0.13.md
+unresolved_items: 0
