@@ -1,0 +1,37 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T21:18:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 1.0.7 雙軸審查發現路徑同位、alias整合、治理狀態傳輸與Handoff/fan-in語意缺口
+decision_summary: 維持既有架構決定，完成驗證契約的最後邊界收斂
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_local_implementation_detail, source_reference: 本次對話及workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: Go程式執行固定工作且父子Thread具備安全派工回報, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.7.yaml, sha256: df0587b43f25235243c8a6138f42a5ffdbb8452e076b104e5f2d4c1c59376e3b}
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [本修正只影響平台編排治理與test-only驗證，不產生投資或營運結論。]
+surfaces: {rules: checked_no_change, policies: checked_no_change, contexts: checked_no_change, agents: update_required, skills: update_required, workflows: update_required, templates: update_required, product_code: checked_no_change, tests: update_required, automation_paper_live_risk_broker: no_change}
+findings:
+  - {id: dot_leading_canonical_component_rejected_by_schema, status: planned}
+  - {id: os_alias_integration_skipped, status: planned}
+  - {id: previous_handoff_and_parent_fan_in_status_conflated, status: planned}
+  - {id: governance_state_transported_in_environment_variables, status: planned}
+  - {id: deterministic_fake_write_set_alias_regression_missing, status: planned}
+updates_required:
+  - {surface: schema_and_tests, action: 修正合法點開頭component並維持所有非法raw path拒絕。, status: pending_execution}
+  - {surface: exact_replay, action: 由環境變數改為test-only stdin JSON envelope。, status: pending_execution}
+  - {surface: alias_regression, action: 補不可跳過fake seam測試及symlink到junction的OS fallback。, status: pending_execution}
+  - {surface: state_semantics, action: 明確分離previous_handoff_status=complete與previous_parent_fan_in_status=blocked。, status: pending_execution}
+no_update_rationale: 不修改產品Go、CLI、Connector、Automation、Paper、Live、Risk、Broker或交易狀態。
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.7.md, sha256: 90ead27b6dc229b78d2c27af68dfd5cb688afa7c0619b66f45dd72abe04d55c7, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.8.md}
+tool_gaps: []
+verification:
+  current_head: 79a705b00fabb9d8d2716abb6da64d516013b850
+  frozen_plan: {path: workspace/plans/parent-child-orchestration-governance-1.0.8.yaml, sha256: 07fbe0ee59e4b59cce73f308f0686261745834f56cedda4923495f6cb2169a9d}
+  audit: {status: passed_with_legacy_gaps, path: reports/audit/2026-08-08/audit-07dbe8ed94cc.json, sha256: 31920f929d8c5e22d846c4665cecbe05c9172a31a751a68c73c48d8a4eca6bd7, blocking_failures: 0, legacy_non_blocking_gaps: 143}
+  parent_reverification_required: true
+rescan: {completed_at: null, newly_discovered_items: [dot_leading_canonical_component_rejected_by_schema, os_alias_integration_skipped, previous_handoff_and_parent_fan_in_status_conflated, governance_state_transported_in_environment_variables, deterministic_fake_write_set_alias_regression_missing], unresolved_items: 5}
+impact_scan_status: in_progress
