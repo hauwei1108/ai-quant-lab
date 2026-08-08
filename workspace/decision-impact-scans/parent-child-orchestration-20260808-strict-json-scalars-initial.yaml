@@ -1,0 +1,29 @@
+impact_scan_schema_version: 1
+decision_id: parent-child-orchestration-20260808
+scanned_at: 2026-08-08T23:54:10+08:00
+owner: AI Hedge Fund Manager
+trigger: Parent inspection found that accepted:null decodes without error into a false Go boolean and can spoof Schema rejection.
+decision_summary: Enforce non-null exact JSON scalar types for every batch result field and prove all null/wrong-type variants fail closed.
+risk_or_authority_change: false
+decision_provenance: {source_type: explicit_human_instruction_with_parent_verification_finding, source_reference: current conversation and workspace/decisions/2026-08-08-parent-child-orchestration.md, exact_human_choice: Go executes deterministic work and parent-child Threads use safe dispatch and reporting, implementation_choice_inventory_complete: true, unauthorized_inference_detected: false}
+session_scope_check:
+  operating_scope: {path: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.13.yaml, sha256: 46176b4b9a541e2a30af86991cb45bd88a48eacca053e2ec0d8f6bbc990c04c0}
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix: {day: explicitly_not_applicable_with_route, night: explicitly_not_applicable_with_route, cross_midnight: explicitly_not_applicable_with_route}
+  omission_check: passed
+  evidence: [This correction changes platform tests only and produces no investment or operational conclusion.]
+surfaces: {rules: checked_no_change, policies: checked_no_change, contexts: checked_no_change, product_code_and_schema: checked_no_change, tests: update_required, automation_paper_live_risk_broker: no_change}
+findings:
+  - {id: accepted_null_spoofs_false_rejection, status: planned}
+updates_required:
+  - {surface: strict_scalar_decoder, action: Reject null and every wrong JSON type for name, accepted, and error., status: pending_execution}
+  - {surface: adversarial_tests, action: Add the complete per-field null and wrong-type matrix while preserving all prior tests., status: pending_execution}
+no_update_rationale: No product Go, Schema, dependency, CLI, Connector, Automation, Paper, Live, Risk, Broker, or trading-state change is authorized.
+immutable_artifacts_to_supersede:
+  - {path: workspace/handoffs/parent-child-orchestration-governance-1.0.13.md, sha256: eb42477b65c272db7a69dd5594c882a68a3c0247752c94c77f97fc52b0aa48b3, replacement: workspace/handoffs/parent-child-orchestration-governance-1.0.14.md}
+tool_gaps: []
+verification:
+  current_head: 2e1d1a4b43852f4d94c9811a8b414c8456e8ec2b
+  parent_reverification_required: true
+rescan: {completed_at: null, newly_discovered_items: [accepted_null_spoofs_false_rejection], unresolved_items: 1}
+impact_scan_status: in_progress

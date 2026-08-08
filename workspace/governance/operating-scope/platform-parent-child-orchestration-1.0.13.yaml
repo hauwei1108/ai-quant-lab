@@ -1,0 +1,37 @@
+architecture_scope_schema_version: 1
+scope_id: platform-parent-child-orchestration
+version: 1.0.13
+supersedes: workspace/governance/operating-scope/platform-parent-child-orchestration-1.0.12.yaml
+created_at: 2026-08-08T23:54:10+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - The user approved child-to-parent terminal reporting and safe parallel fan-out.
+  - The user requires deterministic program code to use Go.
+objective: Close JSON null and wrong-type coercion gaps in the strict executable-Schema batch response decoder.
+applies_to: [platform_planning, platform_implementation, platform_review]
+product_boundary: {product_code_change: false, dependency_change: false, public_API_change: false}
+strict_scalar_type_gate:
+  finding: json.Unmarshal of null into a non-pointer bool succeeds and preserves false, allowing accepted:null to spoof a valid rejection.
+  requirements:
+    - name must be a present non-null JSON string
+    - accepted must be a present non-null JSON boolean
+    - error must be a present non-null JSON string
+    - test null and wrong JSON types independently for all three fields
+    - retain every 1.0.13 strict topology, semantic, bijection, trailing-output, batch, case-coverage, target-count, and timeout gate
+allowed_paths:
+  - tests/orchestration/gate_test.go
+  - workspace/handoffs/parent-child-orchestration-governance-1.0.14.md
+required_sessions: [day, night, cross_midnight]
+session_applicability:
+  day: explicitly_not_applicable_with_route
+  night: explicitly_not_applicable_with_route
+  cross_midnight: explicitly_not_applicable_with_route
+  route: This scope changes only platform verification tests and produces no investment or operational conclusion.
+authority_and_operational_effect: {investment_authority_change: false, risk_or_broker_authority_change: false, automation_state_change: false, paper_or_live_state_change: false}
+implementation_choices:
+  - {choice_id: language, concern: language, selected_option: Go, decision_status: human_confirmed, decision_source: User explicitly requires all program code to migrate to Go.}
+  - {choice_id: scalar_decoder, concern: verification_integrity, selected_option: non_null_exact_json_types, decision_status: implementation_detail, decision_source: Parent independent inspection of Go JSON null semantics.}
+pending_human_decisions: []
+out_of_scope: [product_code, Schema, CLI, Connector, scheduler, Automation, Paper, Live, Risk, Broker]
