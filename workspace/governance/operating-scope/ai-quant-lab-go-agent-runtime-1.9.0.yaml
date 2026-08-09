@@ -1,0 +1,79 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.9.0
+created_at: 2026-08-09T18:27:27+08:00
+owner: AI Hedge Fund Manager
+status: approved
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.8.0.yaml
+  sha256: 10dfb1f36f483e396b25d553897c42a0c2bfdda218a741a6b5e4234913fd9271
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確批准版本化 JSON Schedule Manifest、啟動時載入一次與 Go 內部 Timer。
+  - 既有 go-agent-runtime-architecture-20260808 已批准單一常駐 Windows Runtime Host、有界併發與 Go Runtime 邊界。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  relationship: 本 Scope 不啟用或覆寫現行 Paper 營運 Scope。
+markets: [台灣期貨]
+products: [TMF]
+sessions: {day: required, night: required, cross_midnight: required}
+modes: {research: true, backtest: true, paper: true, live: false}
+implementation_choices:
+  language: {selected: Go_1.26.5, decision_status: human_confirmed}
+  database: {selected: existing_SQLite_schema, decision_status: human_confirmed}
+  sqlite_driver: {selected: modernc.org/sqlite_v1.56.0, decision_status: human_confirmed}
+  framework: {selected: none_database_sql_and_stdlib, decision_status: human_confirmed}
+  deployment: {selected: single_Windows_Runtime_Host_candidate_not_installed, decision_status: human_confirmed}
+  concurrency: {selected: bounded_existing_unique_and_lease_semantics, decision_status: existing_contract_only}
+  job_source: {selected: versioned_JSON_schedule_manifest_loaded_once_at_startup, decision_status: human_confirmed}
+  timer: {selected: Go_stdlib_internal_timer_without_polling, decision_status: human_confirmed}
+  modules: {selected: [schedulemanifest, integratedruntime, runtimeexecutor, runtimetask], decision_status: human_confirmed}
+  seams: {selected: [strict_manifest_decode, scheduler_structured_terminal_result, runtime_task_complete_execution], decision_status: human_confirmed}
+  opsruntime_status_query: {selected: readonly_existing_schedule_lifecycle_query, decision_status: implementation_detail}
+  migration: {selected: expand_migrate_keep_Python_as_Oracle, decision_status: human_confirmed}
+phase_2b_scope:
+  verification_stage: milestone_verification
+  allowed_to_modify:
+    - internal/schedulemanifest
+    - internal/integratedruntime
+    - internal/runtimeexecutor
+    - internal/runtimetask
+    - internal/opsruntime
+    - internal/scheduler
+    - internal/runtimehost
+    - cmd/quant-runtime
+    - cmd/quant-runtime-service
+    - tests
+    - workspace/decisions
+    - workspace/governance/operating-scope
+    - workspace/plans
+    - workspace/decision-impact-scans
+    - reports/architecture
+  read_only_contracts:
+    - tools/ops/bin/ops.py
+    - tools/ops/migrations/001_initial.sql
+    - tools/ops/migrations/002_operational_qa_gate.sql
+  forbidden:
+    - modify_existing_SQL_migrations
+    - modify_workspace_runtime_database
+    - recurring_calendar_rule
+    - Automation
+    - Paper_state_change
+    - Live
+    - Risk
+    - Broker
+    - formal_schedule
+    - install_or_register_Windows_Service
+acceptance:
+  cgo_forbidden: true
+  manifest_loaded_once_at_startup: true
+  runtime_polling_forbidden: true
+  real_strategy_runtime_execution_required: true
+  structured_terminal_result_required: true
+  duplicate_completed_job_suppression_required: true
+  active_or_expired_claim_fail_closed: true
+  restart_event_chain_verification_required: true
+  day_night_cross_midnight_offline_coverage_required: true
+  operational_effect: none
+  offline_milestone_status: verified
+pending_human_decisions: []

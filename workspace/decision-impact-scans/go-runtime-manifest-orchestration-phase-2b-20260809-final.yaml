@@ -1,0 +1,71 @@
+impact_scan_schema_version: 1
+decision_id: go-runtime-manifest-orchestration-phase-2b-20260809
+scanned_at: 2026-08-09T19:00:52+08:00
+owner: AI Hedge Fund Manager
+trigger: Phase 2b milestone verification final rescan
+decision_summary: 以版本化 JSON Manifest、啟動時單次載入與 Go Timer 完成離線 Runtime Host 全鏈，不使用持續輪詢。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 使用者「批准」
+  exact_human_choice: versioned_JSON_manifest_loaded_once_and_internal_timer
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.9.0.yaml
+    sha256: 67ef9cea8574a97b00c6a0d595d6ab5c08ab205efd99b13b1e7d3a1891e92179
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+    relationship: 活動 Paper Context 只定義目前營運窗口，不縮減本平台離線 E2E 範圍。
+  coverage_matrix:
+    day: production_market_and_Go_strategy_engine_through_full_task_chain
+    night: production_market_and_Go_strategy_engine_through_full_task_chain
+    cross_midnight: fixed_offline_market_input_and_actual_Go_cross_session_engine_through_full_task_chain
+  omission_check: passed
+  evidence:
+    - tests/runtimetask/e2e_test.go
+    - internal/runtimetask/task_test.go
+    - tests/runtime/runtime_test.go
+surfaces:
+  rules: checked_no_update
+  mandate_and_policies: checked_no_update
+  contexts_and_selectors: checked_hash_and_mirror_match_no_update
+  agents: checked_no_update
+  skills: checked_no_update
+  workflows: checked_no_update
+  strategies_and_lifecycle: cross_session_backtested_gate_preserved_no_state_change
+  cli_tools_and_registry: quant_runtime_integrated_CLI_reuses_same_caller_no_operational_switch
+  SQLite_schema_and_migrations: checked_hashes_unchanged
+  templates_artifacts_and_reports: updated
+  automations_hashes_and_schedules: checked_no_change
+  tests_notifications_and_live_gates: offline_tests_passed_no_notification_or_live_change
+updates_required: []
+no_update_rationale: 受影響面只包含離線 Go Manifest、Caller、Executor、Task、既有 OpsRuntime 唯讀查詢、測試及本 Decision／Scope／Plan／Report；沒有營運 Caller、正式排程或權限變更。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests:
+    - CGO_ENABLED=0 go test ./...
+    - go vet ./...
+    - CGO_ENABLED=0 go build ./cmd/quant-runtime ./cmd/quant-runtime-service
+    - day night cross_midnight offline E2E with actual Go Strategy Engine paths
+    - restart terminal suppression and active expired fail closed
+    - manifest loaded once between timer jobs
+    - Standards and Spec dual-axis review blocking findings remediated
+  contract_checks:
+    - tools/ops/migrations/001_initial.sql SHA-256 preserved
+    - tools/ops/migrations/002_operational_qa_gate.sql SHA-256 preserved
+    - quant-runtime run-integrated regression tests passed
+    - no runIntegratedLegacy or idleTask remains
+  limitations:
+    - 正式 cross-session Strategy State 仍為 backtested；本階段用固定離線市場輸入驗證實際 Go Cross-session Engine，不改寫 State 或放寬 Lifecycle Gate。
+    - 本階段不安裝 Service、不建立循環規則，也不執行 Operational Release Gate。
+rescan:
+  completed_at: 2026-08-09T19:00:52+08:00
+  newly_discovered_items: []
+  unresolved_items: 0
+impact_scan_status: completed

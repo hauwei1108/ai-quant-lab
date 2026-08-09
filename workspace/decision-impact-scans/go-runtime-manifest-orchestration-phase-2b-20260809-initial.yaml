@@ -1,0 +1,47 @@
+impact_scan_schema_version: 1
+decision_id: go-runtime-manifest-orchestration-phase-2b-20260809
+scanned_at: 2026-08-09T18:27:27+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者批准版本化 JSON Schedule Manifest、啟動時載入一次與內部 Timer
+decision_summary: 以有限版本化 JSON Job、單次載入與 Go Timer 接通離線 Runtime Host 全鏈，不使用持續輪詢。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 使用者「批准」
+  exact_human_choice: versioned_JSON_manifest_loaded_once_and_internal_timer
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  omission_check: passed
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked_no_change
+  agents_and_parent_child_route: checked
+  skills_and_workflows: checked
+  existing_SQLite_contract: checked_no_change
+  Go_runtime_modules: update_required
+  CLI_and_Evidence_contract: regression_verification_required
+  Automation: no_change
+  Paper: no_change
+  Live: no_change
+  Risk: no_change
+  Broker: no_change
+updates_required:
+  - add strict versioned Schedule Manifest module
+  - extract reusable in-process integrated Runtime caller
+  - return real Runtime terminal results through Scheduler and OpsRuntime
+  - replace idle service Task with finite manifest Runtime Task
+  - add read-only opsruntime schedule lifecycle status for restart classification without changing schema
+  - add restart and required Session offline tests
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  development_tests: pending
+  milestone_verification: pending
+rescan:
+  completed_at: pending
+  newly_discovered_items: []
+  unresolved_items: 5
+impact_scan_status: in_progress

@@ -99,6 +99,30 @@ func TestLifecycleRejectsDuplicateWrongTokenAndExpiredLease(t *testing.T) {
 	}
 }
 
+func TestScheduleStatusClassifiesTerminalActiveExpiredAndMissingReadOnly(t *testing.T) {
+	store, cycle, base := newStoreCycle(t, "status-release", "2026-08-10")
+	defer store.Close()
+	terminal, err := store.Claim(context.Background(), opsruntime.ClaimInput{CycleID: cycle.CycleID, ScheduleID: "terminal", Attempt: 1, Claimant: "test", ScheduledAt: base, At: base, Lease: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Terminal(context.Background(), opsruntime.TerminalInput{CycleID: cycle.CycleID, ScheduleID: "terminal", Attempt: 1, Token: terminal.Token, Outcome: "no_trade", TransactionState: "transaction_safe", GovernanceState: "development", At: base.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Claim(context.Background(), opsruntime.ClaimInput{CycleID: cycle.CycleID, ScheduleID: "active", Attempt: 1, Claimant: "test", ScheduledAt: base, At: base, Lease: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Claim(context.Background(), opsruntime.ClaimInput{CycleID: cycle.CycleID, ScheduleID: "expired", Attempt: 1, Claimant: "test", ScheduledAt: base, At: base, Lease: 15 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct{ scheduleID, want string }{{"terminal", "terminal"}, {"active", "active"}, {"expired", "expired"}, {"missing", "missing"}} {
+		got, err := store.ScheduleStatus(context.Background(), opsruntime.ScheduleStatusInput{CycleID: cycle.CycleID, ScheduleID: scenario.scheduleID, At: base.Add(time.Minute)})
+		if err != nil || got.State != scenario.want {
+			t.Fatalf("%s: got=%#v err=%v", scenario.scheduleID, got, err)
+		}
+	}
+}
+
 func TestClaimAndHeartbeatRejectLeaseOutsideFifteenToThirtySixHundredSeconds(t *testing.T) {
 	store, cycle, base := newStoreCycle(t, "lease-bounds", "2026-08-10")
 	defer store.Close()

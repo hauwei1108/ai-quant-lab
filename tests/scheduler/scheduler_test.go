@@ -85,10 +85,10 @@ type testExecutor struct {
 	clock   *testClock
 }
 
-func (e *testExecutor) Execute(_ context.Context, _ scheduler.Execution) error {
+func (e *testExecutor) Execute(_ context.Context, _ scheduler.Execution) (scheduler.TerminalResult, error) {
 	e.calls++
 	e.clock.value = e.clock.value.Add(e.advance)
-	return nil
+	return scheduler.TerminalResult{Outcome: "no_trade", TransactionState: "transaction_safe", GovernanceState: "development"}, nil
 }
 func mustTime(value string) time.Time {
 	parsed, err := time.Parse(time.RFC3339, value)

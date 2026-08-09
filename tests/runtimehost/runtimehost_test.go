@@ -26,10 +26,30 @@ func TestHostStartsStopsAndReportsOfflineHealth(t *testing.T) {
 	}
 }
 
+func TestHostWaitReturnsWhenFiniteTaskCompletes(t *testing.T) {
+	host, err := runtimehost.New(finiteTask{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = host.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err = host.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.Health().State; got != "stopped" {
+		t.Fatalf("state = %s", got)
+	}
+}
+
 type blockingTask struct{ started chan struct{} }
 
 func newBlockingTask() *blockingTask                  { return &blockingTask{started: make(chan struct{})} }
 func (t *blockingTask) Run(ctx context.Context) error { close(t.started); <-ctx.Done(); return nil }
+
+type finiteTask struct{}
+
+func (finiteTask) Run(context.Context) error { return nil }
 func eventually(t *testing.T, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)

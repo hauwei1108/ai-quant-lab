@@ -1,6 +1,5 @@
-// Package runtimehost provides the in-process lifecycle of the offline Go
-// runtime candidate.  It deliberately contains no Windows Service installer or
-// registry mutation.
+// Package runtimehost 提供離線 Go Runtime 候選的程序內生命週期；
+// 它不包含 Windows Service 安裝器或 Registry 變更。
 package runtimehost
 
 import (
@@ -20,6 +19,7 @@ type Host struct {
 	task   Task
 	mu     sync.RWMutex
 	state  string
+	runErr error
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -64,6 +64,24 @@ func (h *Host) Stop(ctx context.Context) error {
 	}
 }
 
+// Wait 等待有限候選任務結束；它不安裝 Service，也不建立循環 Host loop。
+func (h *Host) Wait(ctx context.Context) error {
+	h.mu.RLock()
+	done, state := h.done, h.state
+	h.mu.RUnlock()
+	if state == "new" || done == nil {
+		return fmt.Errorf("runtime host has not started")
+	}
+	select {
+	case <-done:
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		return h.runErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (h *Host) Health() Health {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -73,6 +91,7 @@ func (h *Host) Health() Health {
 func (h *Host) run(ctx context.Context, done chan struct{}) {
 	err := h.task.Run(ctx)
 	h.mu.Lock()
+	h.runErr = err
 	if err != nil {
 		h.state = "failed"
 	} else {

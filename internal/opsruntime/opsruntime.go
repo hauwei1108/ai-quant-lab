@@ -1,6 +1,5 @@
-// Package opsruntime owns the offline SQLite operational lifecycle.  Its
-// interface intentionally exposes lifecycle operations rather than SQL,
-// migrations, transactions, tokens, event-chain hashing, or outbox details.
+// Package opsruntime 擁有離線 SQLite 營運生命週期；公開介面只暴露生命週期操作，
+// 不揭露 SQL、Migration、Transaction、Token、Event Chain Hash 或 Outbox 細節。
 package opsruntime
 
 import (
@@ -94,6 +93,21 @@ type Recovery struct {
 	PendingArtifacts  int
 }
 
+// ScheduleStatusInput 在指定離線時間識別一組已持久化的 Schedule Attempt；
+// 它只讀且永不變更 Lease 狀態。
+type ScheduleStatusInput struct {
+	CycleID, ScheduleID string
+	At                  time.Time
+}
+
+// ScheduleStatus 只暴露 Runtime Task 重啟判斷所需資訊。
+// State 只會是 missing、terminal、active 或 expired。
+type ScheduleStatus struct {
+	State      string
+	Attempt    int
+	LeaseUntil time.Time
+}
+
 type eventChain struct {
 	Valid bool
 	Count int
@@ -151,8 +165,8 @@ func (s *Store) Close() error {
 	return s.closeErr
 }
 
-// OpenCycle establishes an in-process, rehearsal-only cycle.  It neither
-// changes any external release nor enables an operational schedule.
+// OpenCycle 建立僅供程序內演練的 Cycle；它不變更外部 Release，
+// 也不啟用任何營運排程。
 func (s *Store) OpenCycle(ctx context.Context, input CycleInput) (Cycle, error) {
 	if err := validCycleInput(input); err != nil {
 		return Cycle{}, err
@@ -388,6 +402,40 @@ func (s *Store) Recover(ctx context.Context) (Recovery, error) {
 		return Recovery{}, err
 	}
 	return Recovery{IntegrityVerified: chain.Valid, EventCount: chain.Count, PendingArtifacts: pending}, nil
+}
+
+// ScheduleStatus 讀取最新 Attempt，不記錄 Event、不寫入 Lease，
+// 也不修改既有 SQLite Schema。
+func (s *Store) ScheduleStatus(ctx context.Context, input ScheduleStatusInput) (ScheduleStatus, error) {
+	if ctx.Err() != nil {
+		return ScheduleStatus{}, ctx.Err()
+	}
+	if input.CycleID == "" || !validIdentifier(input.ScheduleID) || input.At.IsZero() {
+		return ScheduleStatus{}, fmt.Errorf("schedule status input is invalid")
+	}
+	var state, leaseUntil string
+	var attempt int
+	err := s.db.QueryRowContext(ctx, `SELECT state,attempt,lease_until FROM schedule_runs WHERE cycle_id=? AND schedule_id=? ORDER BY attempt DESC LIMIT 1`, input.CycleID, input.ScheduleID).Scan(&state, &attempt, &leaseUntil)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ScheduleStatus{State: "missing"}, nil
+	}
+	if err != nil {
+		return ScheduleStatus{}, err
+	}
+	if state == "terminal" {
+		return ScheduleStatus{State: "terminal", Attempt: attempt}, nil
+	}
+	if state != "claimed" && state != "running" && state != "expired" {
+		return ScheduleStatus{}, fmt.Errorf("schedule status is invalid")
+	}
+	until, err := parseDBTime("lease_until", leaseUntil)
+	if err != nil {
+		return ScheduleStatus{}, err
+	}
+	if state == "expired" || until.Before(input.At) {
+		return ScheduleStatus{State: "expired", Attempt: attempt, LeaseUntil: until}, nil
+	}
+	return ScheduleStatus{State: "active", Attempt: attempt, LeaseUntil: until}, nil
 }
 
 func (s *Store) begin(ctx context.Context) (*sql.Tx, error) {
