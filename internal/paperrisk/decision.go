@@ -53,11 +53,13 @@ type Decision struct {
 	allowed    bool
 	reasonCode string
 	evidence   EvidenceIdentity
+	riskState  RiskState
 }
 
 func (d Decision) Allowed() bool              { return d.allowed }
 func (d Decision) ReasonCode() string         { return d.reasonCode }
 func (d Decision) Evidence() EvidenceIdentity { return d.evidence }
+func (d Decision) RiskState() RiskState       { return d.riskState }
 
 // Evaluate 不執行外部 Risk Tool；它只把完整、已判定的前提封裝為不可覆寫的決定。
 // 正式 adapter 未加入前，缺少任何治理前提必定 fail closed。

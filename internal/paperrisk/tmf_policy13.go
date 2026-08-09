@@ -1,0 +1,217 @@
+package paperrisk
+
+import (
+	"context"
+	"math"
+)
+
+const (
+	TMFCapitalTWD                = 200_000.0
+	TMFMaxContracts              = 1
+	TMFMaxPlannedLossPerTradeTWD = 4_000.0
+	TMFDailyNewRiskStopTWD       = 10_000.0
+	TMFDailyForcedPauseTWD       = 15_000.0
+	TMFMajorAnomalyLossTWD       = 20_000.0
+	TMFDrawdownWarningTWD        = 20_000.0
+	TMFDrawdownDeRiskTWD         = 30_000.0
+	TMFDrawdownHumanRestartTWD   = 40_000.0
+	TMFMaxMarginUtilization      = 0.40
+	ReasonSnapshotUnverified     = "snapshot_unverified"
+	ReasonSnapshotNotCurrent     = "snapshot_not_current"
+	ReasonActiveStop             = "active_stop"
+	ReasonInvalidPositionEffect  = "invalid_position_effect"
+	ReasonInvalidQuantity        = "invalid_quantity"
+	ReasonCloseExposureMissing   = "close_exposure_missing"
+	ReasonOrderLimitExceeded     = "order_limit_exceeded"
+	ReasonPlannedLossExceeded    = "planned_loss_exceeded"
+	ReasonMarginExceeded         = "margin_exceeded"
+	ReasonDailyNewRiskBlocked    = "daily_new_risk_blocked"
+	ReasonDailyForcedPause       = "daily_forced_pause"
+	ReasonMajorAnomaly           = "major_anomaly"
+	ReasonDrawdownWarning        = "drawdown_warning"
+	ReasonDrawdownDeRisk         = "drawdown_de_risk"
+	ReasonHumanRestartRequired   = "human_restart_required"
+	ReasonApproved               = "approved"
+)
+
+type PositionEffect string
+
+const (
+	PositionEffectOpen  PositionEffect = "Open"
+	PositionEffectClose PositionEffect = "Close"
+)
+
+type OrderSide string
+
+const (
+	OrderSideBuy  OrderSide = "Buy"
+	OrderSideSell OrderSide = "Sell"
+)
+
+// RiskState is the observable Policy 1.3 account state. It does not grant a
+// caller permission to override a rejected decision.
+type RiskState string
+
+const (
+	RiskStateNormal         RiskState = "normal"
+	RiskStateWarning        RiskState = "warning"
+	RiskStateNewRiskBlocked RiskState = "new_risk_blocked"
+	RiskStateForcedPause    RiskState = "forced_pause"
+	RiskStateDeRisk         RiskState = "de_risk"
+	RiskStateHumanRestart   RiskState = "human_restart"
+	RiskStateMajorAnomaly   RiskState = "major_anomaly"
+)
+
+// TMFAccountSnapshot is the verified, current account view required for a policy decision.
+type TMFAccountSnapshot struct {
+	Verified              bool
+	Current               bool
+	EquityTWD             float64
+	AccountHighWaterTWD   float64
+	AvailableMarginTWD    float64
+	CurrentTotalContracts int
+	DailyRealizedPNLTWD   float64
+	DailyUnrealizedPNLTWD float64
+}
+
+// TMFOrder contains only the order facts the fixed Policy 1.3 evaluator requires.
+type TMFOrder struct {
+	Quantity           int
+	Side               OrderSide
+	PositionEffect     PositionEffect
+	PlannedLossTWD     float64
+	EntryPriceTWD      float64
+	ProtectiveStopTWD  float64
+	PointValueTWD      float64
+	CostsTWD           float64
+	EstimatedMarginTWD float64
+	ActiveStop         bool
+}
+
+// TMFPolicy13Request is a deterministic, side-effect-free evaluation request.
+type TMFPolicy13Request struct {
+	Snapshot TMFAccountSnapshot
+	Order    TMFOrder
+	Evidence EvidenceIdentity
+}
+
+// EvaluateTMFPolicy13 evaluates the approved absolute TMF Paper limits. It neither
+// connects to a broker nor changes account state. A Close may pass while new risk is
+// blocked, but never bypasses evidence, snapshot, active-stop, or exposure checks.
+func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return Decision{reasonCode: ReasonRejected}, err
+	}
+	if !request.Evidence.Present() {
+		return rejected(ReasonDecisionEvidenceMissing), nil
+	}
+	if !validPolicySnapshot(request.Snapshot) {
+		return decision(ReasonSnapshotUnverified, request.Evidence), nil
+	}
+	if !request.Snapshot.Verified {
+		return decision(ReasonSnapshotUnverified, request.Evidence), nil
+	}
+	if !request.Snapshot.Current {
+		return decision(ReasonSnapshotNotCurrent, request.Evidence), nil
+	}
+	if request.Order.ActiveStop {
+		return decision(ReasonActiveStop, request.Evidence), nil
+	}
+	if !validTMFOrderNumbers(request.Order) || request.Order.Quantity <= 0 {
+		return decision(ReasonInvalidQuantity, request.Evidence), nil
+	}
+	if request.Order.PositionEffect != PositionEffectOpen && request.Order.PositionEffect != PositionEffectClose {
+		return decision(ReasonInvalidPositionEffect, request.Evidence), nil
+	}
+	state := tmfRiskState(request.Snapshot)
+	if request.Order.PositionEffect == PositionEffectClose {
+		if request.Snapshot.CurrentTotalContracts < request.Order.Quantity {
+			return decision(ReasonCloseExposureMissing, request.Evidence), nil
+		}
+		return allowedInState(request.Evidence, state), nil
+	}
+	if request.Order.Side != OrderSideBuy && request.Order.Side != OrderSideSell {
+		return decision(ReasonInvalidPositionEffect, request.Evidence), nil
+	}
+	if (request.Order.Side == OrderSideBuy && request.Order.ProtectiveStopTWD >= request.Order.EntryPriceTWD) || (request.Order.Side == OrderSideSell && request.Order.ProtectiveStopTWD <= request.Order.EntryPriceTWD) {
+		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
+	}
+	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > TMFMaxContracts {
+		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
+	}
+	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*request.Order.PointValueTWD*float64(request.Order.Quantity) + request.Order.CostsTWD
+	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD <= 0 || request.Order.CostsTWD < 0 || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > TMFMaxPlannedLossPerTradeTWD {
+		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
+	}
+	usedMargin := request.Snapshot.EquityTWD - request.Snapshot.AvailableMarginTWD
+	if request.Order.EstimatedMarginTWD <= 0 || usedMargin+request.Order.EstimatedMarginTWD > request.Snapshot.EquityTWD*TMFMaxMarginUtilization {
+		return decision(ReasonMarginExceeded, request.Evidence), nil
+	}
+	switch state {
+	case RiskStateMajorAnomaly:
+		return decisionInState(ReasonMajorAnomaly, request.Evidence, state), nil
+	case RiskStateForcedPause:
+		return decisionInState(ReasonDailyForcedPause, request.Evidence, state), nil
+	case RiskStateNewRiskBlocked:
+		return decisionInState(ReasonDailyNewRiskBlocked, request.Evidence, state), nil
+	case RiskStateHumanRestart:
+		return decisionInState(ReasonHumanRestartRequired, request.Evidence, state), nil
+	case RiskStateDeRisk:
+		return decisionInState(ReasonDrawdownDeRisk, request.Evidence, state), nil
+	case RiskStateWarning:
+		return allowedInState(request.Evidence, state), nil
+	}
+	return allowedInState(request.Evidence, state), nil
+}
+
+func decision(reason string, evidence EvidenceIdentity) Decision {
+	return Decision{reasonCode: reason, evidence: evidence, riskState: RiskStateNormal}
+}
+func decisionInState(reason string, evidence EvidenceIdentity, state RiskState) Decision {
+	return Decision{reasonCode: reason, evidence: evidence, riskState: state}
+}
+func allowed(evidence EvidenceIdentity) Decision {
+	return allowedInState(evidence, RiskStateNormal)
+}
+func allowedInState(evidence EvidenceIdentity, state RiskState) Decision {
+	reason := ReasonApproved
+	if state == RiskStateWarning {
+		reason = ReasonDrawdownWarning
+	}
+	return Decision{allowed: true, reasonCode: reason, evidence: evidence, riskState: state}
+}
+func validPolicySnapshot(snapshot TMFAccountSnapshot) bool {
+	return snapshot.CurrentTotalContracts >= 0 && finitePositive(snapshot.EquityTWD) && finitePositive(snapshot.AccountHighWaterTWD) && finiteNonNegative(snapshot.AvailableMarginTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
+}
+func validTMFOrderNumbers(order TMFOrder) bool {
+	return finite(order.PlannedLossTWD) && finite(order.EntryPriceTWD) && finite(order.ProtectiveStopTWD) && finite(order.PointValueTWD) && finite(order.CostsTWD) && finite(order.EstimatedMarginTWD)
+}
+func finite(value float64) bool            { return !math.IsNaN(value) && !math.IsInf(value, 0) }
+func finitePositive(value float64) bool    { return finite(value) && value > 0 }
+func finiteNonNegative(value float64) bool { return finite(value) && value >= 0 }
+func tmfRiskState(snapshot TMFAccountSnapshot) RiskState {
+	loss := negativeLoss(snapshot.DailyRealizedPNLTWD + snapshot.DailyUnrealizedPNLTWD)
+	drawdown := negativeLoss(snapshot.EquityTWD - snapshot.AccountHighWaterTWD)
+	switch {
+	case loss >= TMFMajorAnomalyLossTWD:
+		return RiskStateMajorAnomaly
+	case drawdown >= TMFDrawdownHumanRestartTWD:
+		return RiskStateHumanRestart
+	case loss >= TMFDailyForcedPauseTWD:
+		return RiskStateForcedPause
+	case drawdown >= TMFDrawdownDeRiskTWD:
+		return RiskStateDeRisk
+	case loss >= TMFDailyNewRiskStopTWD:
+		return RiskStateNewRiskBlocked
+	case drawdown >= TMFDrawdownWarningTWD:
+		return RiskStateWarning
+	default:
+		return RiskStateNormal
+	}
+}
+func negativeLoss(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return 0
+}

@@ -22,6 +22,9 @@ var (
 
 type orderState uint8
 
+var ErrPartialFillUnsupported = errors.New("paper broker TMF partial fill unsupported")
+var ErrTMFOpenOrderPending = errors.New("paper broker TMF open order pending")
+
 const (
 	stateSubmitted orderState = iota + 1
 	stateSettled
@@ -141,20 +144,45 @@ type LocalLedger struct {
 	stops                  map[string]Receipt
 	reconciliations        map[string]Reconciliation
 	snapshots              map[string]Snapshot
+	tmfOrders              map[string]tmfOrder
+	tmfSubmits             map[string]TMFSubmitRequest
+	tmfSubmitReceipts      map[string]TMFReceipt
+	tmfSnapshots           map[string]TMFAccountSnapshot
+	tmfPosition            int
+	tmfEntryPrice          float64
+	tmfRealizedPNLTWD      float64
+	tmfFeesTWD             float64
+	tmfHighWaterTWD        float64
+	tmfStopReceipts        map[string]TMFStopReceipt
+	tmfForceRequests       map[string]TMFForceFlatRequest
+	tmfForceReceipts       map[string]TMFForceFlatReceipt
+	tmfAuditEvents         []TMFAuditEvent
+	tmfLastOrderID         string
+	tmfLastSide            TMFSide
+	tmfLastQuantity        int
+	tmfLastRiskEvidence    tmfAuditEvidence
 	events                 []Event
 }
 
 func NewLocalLedger() *LocalLedger {
 	return &LocalLedger{
-		orders:          make(map[string]order),
-		submits:         make(map[string]SubmitRequest),
-		submitReceipts:  make(map[string]Receipt),
-		stopRequests:    make(map[string]StopRequest),
-		closes:          make(map[string]Receipt),
-		closeRequests:   make(map[string]CloseRequest),
-		stops:           make(map[string]Receipt),
-		reconciliations: make(map[string]Reconciliation),
-		snapshots:       make(map[string]Snapshot),
+		orders:            make(map[string]order),
+		submits:           make(map[string]SubmitRequest),
+		submitReceipts:    make(map[string]Receipt),
+		stopRequests:      make(map[string]StopRequest),
+		closes:            make(map[string]Receipt),
+		closeRequests:     make(map[string]CloseRequest),
+		stops:             make(map[string]Receipt),
+		reconciliations:   make(map[string]Reconciliation),
+		snapshots:         make(map[string]Snapshot),
+		tmfOrders:         make(map[string]tmfOrder),
+		tmfSubmits:        make(map[string]TMFSubmitRequest),
+		tmfSubmitReceipts: make(map[string]TMFReceipt),
+		tmfSnapshots:      make(map[string]TMFAccountSnapshot),
+		tmfStopReceipts:   make(map[string]TMFStopReceipt),
+		tmfForceRequests:  make(map[string]TMFForceFlatRequest),
+		tmfForceReceipts:  make(map[string]TMFForceFlatReceipt),
+		tmfHighWaterTWD:   TMFInitialEquityTWD,
 	}
 }
 
