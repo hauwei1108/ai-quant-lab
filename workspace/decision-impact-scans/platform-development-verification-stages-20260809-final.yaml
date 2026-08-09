@@ -1,0 +1,76 @@
+impact_scan_schema_version: 1
+decision_id: platform-development-verification-stages-20260809
+scanned_at: 2026-08-09T12:17:08+08:00
+owner: AI Hedge Fund Manager
+trigger: 三階段治理里程碑完成、獨立Review修正閉環且實作commit已同步遠端
+decision_summary: 平台開發改為Development目標驗證、Milestone集中完整驗證、Operational Release完整營運Gate；只刪除可證明重建的快取。
+risk_or_authority_change: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: governance_only_route_to_operational_release
+    night: governance_only_route_to_operational_release
+    cross_midnight: governance_only_route_to_operational_release
+  omission_check: passed
+surfaces:
+  rules: synchronized
+  agents: synchronized
+  skills: synchronized
+  workflows: synchronized
+  templates: synchronized
+  tests: synchronized
+  reports: synchronized
+  automations: unchanged
+  paper_live_risk_broker: unchanged
+review_closure:
+  standards: {P0: 0, P1: 0, P2: 1, remaining: central_rule_summary_duplication_judgement_call}
+  spec_pre_sync: {P0: 0, P1: 1, P2: 0, remaining_at_review_time: terminal_git_sync_only}
+  terminal_git_sync_resolution:
+    implementation_commit: ef1792b30094d31fa4268c02cc558f6217797ba3
+    local_tracking_remote_equal: true
+    branch: main
+    remote: origin
+  corrected_findings:
+    - 全域Handoff規則改為Development Receipt與嚴格Handoff分級
+    - Operational Gate觸發補齊Risk、Broker、正式部署與實際排程
+    - Development Receipt綁定精確人類決策來源
+    - 未決事項與待傳播工作分離
+verification:
+  targeted_development_check: passed_3.1_to_3.4_seconds
+  go_test_all: passed_74.16_seconds
+  go_vet_all: passed_1.31_seconds
+  cli_contract_baseline: passed_2_tests_4.66_seconds
+  yaml_parse: passed
+  diff_and_secret_scan: passed
+  audit:
+    status: passed_with_legacy_gaps
+    run_id: 2555cfc9b45d4ccf8fd403dc85e3cf01
+    path: reports/audit/2026-08-09/audit-07dbe8ed94cc.json
+    sha256: d3884325510cc229598d624c6ff020532164f313ba4c5be714dc05c334f8d253
+    checks: 2752
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 143
+cleanup:
+  deleted_disposable: {directories: 22, files: 32, bytes: 2896360}
+  deleted_tracked_or_historical_evidence: 0
+  retained_historical_untracked: {files: 1087, bytes: 10734067}
+  retained_unknown:
+    - {path: .pytest_cache, reason: Windows_ACL_denied_read_takeown_and_delete, status: isolated_and_git_ignored}
+hashes_recalculated:
+  - {path: AGENTS.md, sha256: 901e931006a5deaf2052d68e1113216f18c9123bd59a45d96d4a893a2b833528}
+  - {path: rules/platform-development-verification-stages.md, sha256: d3395a72880e8eefc31f26c83fdea78ef50436a55b1d803f5b23fed7fd252c92}
+  - {path: skills/platform-plan-execution/SKILL.md, sha256: 024d178157d9a8be4c73ff1d2ad02d629eefe35bd0c8a3541b6026e2d62fc2fb}
+  - {path: workflows/platform/plan-to-execution-model-separation.md, sha256: 5a7f1deff83e8baaf1c1c973b0c2f6cba5c04f83bcbee508e32eba339e1e1723}
+  - {path: workspace/templates/platform-development-receipt.yaml, sha256: 9de68bfccffe1ce03d2239ec254cef9ff16993576cd83d2e070d7eb73588cdf9}
+  - {path: tests/orchestration/gate_test.go, sha256: 0790525ae364be5883abf12d1a9b620a2e8fe17eb7b2beba7243314580475e6f}
+  - {path: workspace/decisions/2026-08-09-platform-development-verification-stages.md, sha256: 22af1ab49090b0f0951691043b1cfb39181706859d35a37a2eff8748e9ff3f8c}
+  - {path: workspace/governance/operating-scope/ai-quant-lab-platform-development-governance-1.0.0.yaml, sha256: 4976bf2c5132c3849309e362250804ead2809a9a98eb0b3f0827caacfe37d7bb}
+  - {path: workspace/plans/platform-development-verification-stages-1.0.0.yaml, sha256: 7841c4a11249593be33b5f8713f092d78fb8a723b9a10ae7ce3f03b9307084ce}
+  - {path: reports/architecture/2026-08-09-platform-development-verification-and-cleanup.md, sha256: 7e85cde63242a0b3938a0e490dc8ff91ed039ce5431d7c48a30097ff179c0915}
+rescan:
+  completed_at: 2026-08-09T12:17:08+08:00
+  newly_discovered_items:
+    - 歷史未追蹤Artifact是Evidence負擔而非測試主要耗時來源，已改由Development scoped scan避免展開。
+    - 根目錄.pytest_cache因ACL不可驗證，依Unknown規則保留而非冒險刪除。
+  unresolved_items: 0
+impact_scan_status: completed

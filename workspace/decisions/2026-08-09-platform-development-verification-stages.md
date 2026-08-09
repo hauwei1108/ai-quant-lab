@@ -3,9 +3,9 @@ decision_schema_version: 1
 decision_id: platform-development-verification-stages-20260809
 created_at: 2026-08-09T13:10:00+08:00
 owner: AI Hedge Fund Manager
-status: approved_pending_propagation
+status: approved
 decision_type: platform_development_completion_standard
-impact_scan_status: in_progress
+impact_scan_status: completed
 unresolved_items: 0
 decision_source: 使用者明確要求開發完成後統一驗證，並要求調整流程與清除殘留檔案
 authority_effect: none
