@@ -34,6 +34,29 @@ func TestLocalLedgerTMFDayLimitLifecycleAndSnapshot(t *testing.T) {
 	if !snapshot.Verified() || !snapshot.Current() || snapshot.Position() != 1 || snapshot.ReservedMarginTWD() != 31_800 || snapshot.CumulativeFeesTWD() != 40 || snapshot.EquityTWD() != 199_960 || snapshot.AccountHighWaterTWD() != 200_000 || snapshot.DrawdownTWD() != 40 {
 		t.Fatalf("snapshot = %+v, want verified TMF account values", snapshot)
 	}
+	if snapshot.AsOf() != at.Add(2*time.Hour) || snapshot.RiskSnapshot().AsOf != snapshot.AsOf() {
+		t.Fatalf("snapshot AsOf=%v risk AsOf=%v", snapshot.AsOf(), snapshot.RiskSnapshot().AsOf)
+	}
+}
+
+func TestLocalLedgerTMFSnapshotDerivesFreshnessFromObservedTime(t *testing.T) {
+	ledger := NewLocalLedger()
+	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "tmf-stale", CycleID: "cycle-stale", Session: TMFSessionDay, Side: TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), EventAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observedAt := at.Add(time.Hour)
+	if _, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("stale-fill", TMFSessionDay, observedAt, 45_000, 44_900, 45_100, 45_000, true), EventAt: observedAt}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "cycle-stale", Market: tmfMarket("stale-snapshot", TMFSessionDay, observedAt, 45_000, 45_000, 45_000, 45_000, true), EventAt: observedAt.Add(16 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Current() || snapshot.AsOf() != observedAt {
+		t.Fatalf("current=%v AsOf=%v", snapshot.Current(), snapshot.AsOf())
+	}
 }
 
 func TestLocalLedgerTMFExpiresUntouchedAndRejectsPartialFill(t *testing.T) {

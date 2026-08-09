@@ -25,6 +25,7 @@ const (
 	ReasonActiveStop             = "active_stop"
 	ReasonInvalidIdentity        = "invalid_identity"
 	ReasonInvalidStrategy        = "invalid_strategy"
+	ReasonInvalidSession         = "invalid_session"
 	ReasonInvalidOvernightStress = "invalid_overnight_stress"
 	ReasonInvalidPositionEffect  = "invalid_position_effect"
 	ReasonInvalidQuantity        = "invalid_quantity"
@@ -76,6 +77,12 @@ type TMFStrategyID string
 type TMFStrategyVersion string
 type TMFStrategyStatus string
 type TMFSnapshotSource string
+type TMFTradingSession string
+
+const (
+	TMFTradingSessionDay   TMFTradingSession = "day"
+	TMFTradingSessionNight TMFTradingSession = "night"
+)
 
 // TMFProposalIdentity binds a risk proposal to the exact Paper context. The
 // evaluator accepts only the fixed TMF/Paper strategy lifecycle values.
@@ -119,6 +126,7 @@ type TMFOvernightStress struct {
 
 // TMFOrder contains only the order facts the fixed Policy 1.3 evaluator requires.
 type TMFOrder struct {
+	Session            TMFTradingSession
 	Quantity           int
 	Side               OrderSide
 	PositionEffect     PositionEffect
@@ -180,11 +188,17 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if request.Order.Side != OrderSideBuy && request.Order.Side != OrderSideSell {
 		return decision(ReasonInvalidPositionEffect, request.Evidence), nil
 	}
+	if request.Order.Session != TMFTradingSessionDay && request.Order.Session != TMFTradingSessionNight {
+		return decision(ReasonInvalidSession, request.Evidence), nil
+	}
 	if (request.Order.Side == OrderSideBuy && request.Order.ProtectiveStopTWD >= request.Order.EntryPriceTWD) || (request.Order.Side == OrderSideSell && request.Order.ProtectiveStopTWD <= request.Order.EntryPriceTWD) {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > TMFMaxContracts {
 		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
+	}
+	if request.Order.Session == TMFTradingSessionNight && !request.Order.OvernightPosition {
+		return decision(ReasonInvalidOvernightStress, request.Evidence), nil
 	}
 	if request.Order.OvernightPosition && !validOvernightStress(request.Proposal, request.Stress) {
 		return decision(ReasonInvalidOvernightStress, request.Evidence), nil

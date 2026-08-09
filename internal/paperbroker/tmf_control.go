@@ -175,7 +175,7 @@ type TMFTaskSnapshot struct {
 	Session           TMFSession
 	TradingDate       string
 	Verified          bool
-	Current           bool
+	AsOf              time.Time
 	InitialEquityTWD  float64
 	EquityTWD         float64
 	RealizedPNLTWD    float64
@@ -188,6 +188,7 @@ type TMFAggregateRequest struct {
 	ExpectedTaskIDs   []string
 	Snapshots         []TMFTaskSnapshot
 	PriorHighWaterTWD float64
+	EvaluatedAt       time.Time
 }
 type TMFAggregate struct {
 	equityTWD         float64
@@ -209,7 +210,7 @@ func (a TMFAggregate) FeesTWD() float64             { return a.feesTWD }
 func (a TMFAggregate) AccountHighWaterTWD() float64 { return a.highWaterTWD }
 func (a TMFAggregate) DrawdownTWD() float64         { return a.drawdownTWD }
 func AggregateTMFAccount(request TMFAggregateRequest) (TMFAggregate, error) {
-	if len(request.ExpectedTaskIDs) != len(request.Snapshots) || len(request.Snapshots) < 2 || !finite(request.PriorHighWaterTWD) || request.PriorHighWaterTWD < TMFInitialEquityTWD {
+	if len(request.ExpectedTaskIDs) != len(request.Snapshots) || len(request.Snapshots) < 2 || request.EvaluatedAt.IsZero() || !finite(request.PriorHighWaterTWD) || request.PriorHighWaterTWD < TMFInitialEquityTWD {
 		return TMFAggregate{}, ErrInvalidLifecycleRequest
 	}
 	seen := map[string]bool{}
@@ -224,7 +225,7 @@ func AggregateTMFAccount(request TMFAggregateRequest) (TMFAggregate, error) {
 		expected[task] = true
 	}
 	for _, snapshot := range request.Snapshots {
-		if !expected[snapshot.TaskID] || seen[snapshot.TaskID] || !snapshot.Verified || !snapshot.Current || snapshot.TradingDate == "" || (snapshot.Session != TMFSessionDay && snapshot.Session != TMFSessionNight) || snapshot.Contracts < 0 || !finitePrice(snapshot.InitialEquityTWD) || !finite(snapshot.EquityTWD) || !finite(snapshot.RealizedPNLTWD) || !finite(snapshot.UnrealizedPNLTWD) || !finiteNonNegativeFloat(snapshot.ReservedMarginTWD) || !finiteNonNegativeFloat(snapshot.FeesTWD) {
+		if !expected[snapshot.TaskID] || seen[snapshot.TaskID] || !snapshot.Verified || snapshot.AsOf.IsZero() || snapshot.AsOf.After(request.EvaluatedAt) || request.EvaluatedAt.Sub(snapshot.AsOf) > TMFMaxSnapshotAge || snapshot.TradingDate == "" || (snapshot.Session != TMFSessionDay && snapshot.Session != TMFSessionNight) || snapshot.Contracts < 0 || !finitePrice(snapshot.InitialEquityTWD) || !finite(snapshot.EquityTWD) || !finite(snapshot.RealizedPNLTWD) || !finite(snapshot.UnrealizedPNLTWD) || !finiteNonNegativeFloat(snapshot.ReservedMarginTWD) || !finiteNonNegativeFloat(snapshot.FeesTWD) {
 			return TMFAggregate{}, ErrInvalidLifecycleRequest
 		}
 		if snapshot.Session == TMFSessionDay && snapshot.Contracts != 0 {

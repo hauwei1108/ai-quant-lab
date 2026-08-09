@@ -13,6 +13,7 @@ const (
 	TMFContractMultiplier = 10.0
 	TMFFeePerContractSide = 40.0
 	TMFEstimatedMarginTWD = 31_800.0
+	TMFMaxSnapshotAge     = 15 * time.Minute
 )
 
 type TMFSession string
@@ -88,9 +89,12 @@ func (r TMFReceipt) Event() Event         { return r.event }
 type TMFAccountSnapshot struct {
 	verified          bool
 	current           bool
+	asOf              time.Time
 	position          int
 	reservedMarginTWD float64
 	cumulativeFeesTWD float64
+	realizedPNLTWD    float64
+	unrealizedPNLTWD  float64
 	equityTWD         float64
 	highWaterTWD      float64
 	drawdownTWD       float64
@@ -99,6 +103,7 @@ type TMFAccountSnapshot struct {
 
 func (s TMFAccountSnapshot) Verified() bool               { return s.verified }
 func (s TMFAccountSnapshot) Current() bool                { return s.current }
+func (s TMFAccountSnapshot) AsOf() time.Time              { return s.asOf }
 func (s TMFAccountSnapshot) Position() int                { return s.position }
 func (s TMFAccountSnapshot) ReservedMarginTWD() float64   { return s.reservedMarginTWD }
 func (s TMFAccountSnapshot) CumulativeFeesTWD() float64   { return s.cumulativeFeesTWD }
@@ -106,6 +111,22 @@ func (s TMFAccountSnapshot) EquityTWD() float64           { return s.equityTWD }
 func (s TMFAccountSnapshot) AccountHighWaterTWD() float64 { return s.highWaterTWD }
 func (s TMFAccountSnapshot) DrawdownTWD() float64         { return s.drawdownTWD }
 func (s TMFAccountSnapshot) Event() Event                 { return s.event }
+
+// RiskSnapshot binds the Broker projection to the typed Policy 1.3 input. Its
+// AsOf timestamp remains authoritative; Risk independently rechecks freshness.
+func (s TMFAccountSnapshot) RiskSnapshot() paperrisk.TMFAccountSnapshot {
+	return paperrisk.TMFAccountSnapshot{
+		SourceTool:            "broker",
+		Verified:              s.verified,
+		AsOf:                  s.asOf,
+		EquityTWD:             s.equityTWD,
+		AccountHighWaterTWD:   s.highWaterTWD,
+		AvailableMarginTWD:    s.equityTWD - s.reservedMarginTWD,
+		CurrentTotalContracts: int(math.Abs(float64(s.position))),
+		DailyRealizedPNLTWD:   s.realizedPNLTWD,
+		DailyUnrealizedPNLTWD: s.unrealizedPNLTWD,
+	}
+}
 
 type tmfOrder struct {
 	request TMFSubmitRequest
@@ -249,7 +270,20 @@ func (l *LocalLedger) SnapshotTMF(ctx context.Context, request TMFSnapshotReques
 	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: TMFAuditSnapshot, cycleID: request.CycleID, orderID: l.tmf.lastOrderID, session: request.Market.Session, side: l.tmf.lastSide, quantity: l.tmf.lastQuantity, positionAfter: l.tmf.position, fillPriceTWD: request.Market.Close, marketEvidenceID: request.Market.EvidenceID, riskEvidence: l.tmf.lastRiskEvidence, observedAt: request.Market.ObservedAt, eventAt: request.EventAt}); err != nil {
 		return TMFAccountSnapshot{}, err
 	}
-	snapshot := TMFAccountSnapshot{verified: true, current: true, position: l.tmf.position, reservedMarginTWD: reserved, cumulativeFeesTWD: l.tmf.feesTWD, equityTWD: equity, highWaterTWD: l.tmf.highWaterTWD, drawdownTWD: drawdown, event: event}
+	snapshot := TMFAccountSnapshot{
+		verified:          true,
+		current:           request.EventAt.Sub(request.Market.ObservedAt) <= TMFMaxSnapshotAge,
+		asOf:              request.Market.ObservedAt,
+		position:          l.tmf.position,
+		reservedMarginTWD: reserved,
+		cumulativeFeesTWD: l.tmf.feesTWD,
+		realizedPNLTWD:    l.tmf.realizedPNLTWD,
+		unrealizedPNLTWD:  unrealized,
+		equityTWD:         equity,
+		highWaterTWD:      l.tmf.highWaterTWD,
+		drawdownTWD:       drawdown,
+		event:             event,
+	}
 	l.tmf.snapshots[key] = snapshot
 	return snapshot, nil
 }

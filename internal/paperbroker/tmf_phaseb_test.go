@@ -124,7 +124,8 @@ func TestTMFNightForceFlatAcceptsFresh0455QuoteAsRiskReducingException(t *testin
 }
 
 func TestAggregateTMFAccountEnforcesSharedRiskAndHighWater(t *testing.T) {
-	request := TMFAggregateRequest{ExpectedTaskIDs: []string{"day", "night"}, PriorHighWaterTWD: 200_000, Snapshots: []TMFTaskSnapshot{{TaskID: "day", Session: TMFSessionDay, TradingDate: "2026-07-27", Verified: true, Current: true, InitialEquityTWD: 200_000, EquityTWD: 198_000, RealizedPNLTWD: -2_000}, {TaskID: "night", Session: TMFSessionNight, TradingDate: "2026-07-27", Verified: true, Current: true, InitialEquityTWD: 200_000, EquityTWD: 199_000, RealizedPNLTWD: -1_000, UnrealizedPNLTWD: 100, Contracts: 1, ReservedMarginTWD: 31_800, FeesTWD: 40}}}
+	evaluatedAt := tmfAt(12, 0)
+	request := TMFAggregateRequest{ExpectedTaskIDs: []string{"day", "night"}, PriorHighWaterTWD: 200_000, EvaluatedAt: evaluatedAt, Snapshots: []TMFTaskSnapshot{{TaskID: "day", Session: TMFSessionDay, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 200_000, EquityTWD: 198_000, RealizedPNLTWD: -2_000}, {TaskID: "night", Session: TMFSessionNight, TradingDate: "2026-07-27", Verified: true, AsOf: evaluatedAt.Add(-time.Minute), InitialEquityTWD: 200_000, EquityTWD: 199_000, RealizedPNLTWD: -1_000, UnrealizedPNLTWD: 100, Contracts: 1, ReservedMarginTWD: 31_800, FeesTWD: 40}}}
 	aggregate, err := AggregateTMFAccount(request)
 	if err != nil || aggregate.EquityTWD() != 197_000 || aggregate.Contracts() != 1 || aggregate.AccountHighWaterTWD() != 200_000 || aggregate.DrawdownTWD() != 3_000 {
 		t.Fatalf("aggregate=%+v err=%v", aggregate, err)
@@ -139,6 +140,11 @@ func TestAggregateTMFAccountEnforcesSharedRiskAndHighWater(t *testing.T) {
 		t.Fatalf("margin cap=%v", err)
 	}
 	request.Snapshots[1].ReservedMarginTWD = 31_800
+	request.Snapshots[1].AsOf = evaluatedAt.Add(-16 * time.Minute)
+	if _, err := AggregateTMFAccount(request); !errors.Is(err, ErrInvalidLifecycleRequest) {
+		t.Fatalf("stale snapshot=%v", err)
+	}
+	request.Snapshots[1].AsOf = evaluatedAt.Add(-time.Minute)
 	request.Snapshots[1].TradingDate = "2026-07-28"
 	if _, err := AggregateTMFAccount(request); !errors.Is(err, ErrInvalidLifecycleRequest) {
 		t.Fatalf("trading date mismatch=%v", err)
