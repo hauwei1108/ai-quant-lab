@@ -19,18 +19,7 @@ func main() { os.Exit(run(os.Args[1:])) }
 
 func run(arguments []string) int {
 	if configPath, ok := parseServiceArguments(arguments); ok {
-		candidate, err := serviceruntime.LoadCandidate(configPath)
-		if err != nil {
-			return 1
-		}
-		controller, err := windowsscm.NewController(candidate)
-		if err != nil {
-			return 1
-		}
-		if err = windowsscm.RunNative("AIQuantLabRuntime", controller); err != nil {
-			return 1
-		}
-		return 0
+		return runService(configPath, windowsscm.NativeAdapter{})
 	}
 	manifestPath, dbPath, ok := parseArguments(arguments)
 	if !ok {
@@ -61,6 +50,33 @@ func run(arguments []string) int {
 		return 0
 	}
 	return 1
+}
+
+func runService(configPath string, scm windowsscm.Adapter) int {
+	candidate, err := serviceruntime.LoadCandidate(configPath)
+	if err != nil {
+		return 1
+	}
+	return runServiceCandidate(candidate, scm)
+}
+
+type serviceCandidate interface {
+	windowsscm.Runtime
+	StartAuthorized() bool
+}
+
+func runServiceCandidate(candidate serviceCandidate, scm windowsscm.Adapter) int {
+	if candidate == nil || scm == nil || !candidate.StartAuthorized() {
+		return 1
+	}
+	controller, err := windowsscm.NewController(candidate)
+	if err != nil {
+		return 1
+	}
+	if err = scm.Run("AIQuantLabRuntime", controller); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func parseServiceArguments(arguments []string) (string, bool) {

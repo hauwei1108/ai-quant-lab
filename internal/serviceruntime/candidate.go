@@ -1,6 +1,6 @@
-// Package serviceruntime owns the stopped Phase 3b Windows Service candidate.
-// It validates and freezes the complete annual Schedule Plan at process startup,
-// but cannot execute a trigger until Phase 3c supplies an Operational QA gate.
+// Package serviceruntime 擁有維持 Stopped 的 Phase 3b Windows Service 候選。
+// 它在程序啟動時驗證並凍結完整年度 Schedule Plan；Phase 3c 提供
+// Operational QA Gate 前，不能執行任何 trigger。
 package serviceruntime
 
 import (
@@ -37,11 +37,12 @@ func LoadCandidate(configPath string) (*Candidate, error) {
 	return &Candidate{plans: plans, jobCount: jobs}, nil
 }
 
-func (c *Candidate) PlanCount() int { return len(c.plans) }
-func (c *Candidate) JobCount() int  { return c.jobCount }
+func (c *Candidate) PlanCount() int        { return len(c.plans) }
+func (c *Candidate) JobCount() int         { return c.jobCount }
+func (c *Candidate) StartAuthorized() bool { return false }
 
-// Run intentionally fails closed. Phase 3c must replace this gate with a
-// hash-bound Operational QA decision before any scheduled trigger can execute.
+// Run 固定 fail closed。Phase 3c 必須以 hash-bound Operational QA Decision
+// 取代此 Gate，任何 Schedule trigger 才能開始執行。
 func (c *Candidate) Run(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

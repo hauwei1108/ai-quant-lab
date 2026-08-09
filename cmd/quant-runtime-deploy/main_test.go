@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/windowsscm"
 )
 
 func TestStageDryRunProducesReceiptWithoutWriting(t *testing.T) {
@@ -33,6 +35,21 @@ func TestStageDryRunProducesReceiptWithoutWriting(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "staging", "phase-3b")); !os.IsNotExist(err) {
 		t.Fatal("dry-run wrote staging bundle")
 	}
+}
+
+func TestVerifyUsesReplaceableReadOnlySCMSeam(t *testing.T) {
+	var output bytes.Buffer
+	code := runWithSCM([]string{"verify", "--service", "AIQuantLabRuntime"}, &output, fakeInspector{})
+	if code != 0 || output.Len() == 0 {
+		t.Fatalf("code=%d output=%q", code, output.String())
+	}
+}
+
+type fakeInspector struct{}
+
+func (fakeInspector) Run(string, *windowsscm.Controller) error { return nil }
+func (fakeInspector) Inspect(name string) (windowsscm.Registration, error) {
+	return windowsscm.Registration{Name: name, ServiceType: "WIN32_OWN_PROCESS", CommandLine: `C:\ProgramData\AIQuantLab\bin\quant-runtime-service.exe --service --config C:\ProgramData\AIQuantLab\config\runtime.json`, Account: `NT AUTHORITY\LocalService`, StartType: "Manual", State: "Stopped"}, nil
 }
 
 func TestStageParserRejectsApplyOrStartSurface(t *testing.T) {

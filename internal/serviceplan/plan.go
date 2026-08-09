@@ -19,10 +19,6 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
-type Source struct {
-	Path   string
-	SHA256 string
-}
 type Template struct {
 	ScheduleID     string
 	Session        string
@@ -40,6 +36,10 @@ type Job struct {
 	TriggerKind   string
 	CrossMidnight bool
 }
+type Occurrence struct {
+	ID string
+	At time.Time
+}
 type Plan struct {
 	TradingDate string
 	Jobs        []Job
@@ -47,7 +47,6 @@ type Plan struct {
 type Loaded struct {
 	calendar  tradingcalendar.Calendar
 	templates []Template
-	registry  Source
 	startDate time.Time
 	endDate   time.Time
 }
@@ -133,6 +132,9 @@ func Decode(base string, content []byte) (Loaded, error) {
 	if err := verifyHash(registryPath, *raw.Registry.SHA256); err != nil {
 		return Loaded{}, fmt.Errorf("registry hash binding: %w", err)
 	}
+	if err := verifyRegistryProjection(registryPath); err != nil {
+		return Loaded{}, err
+	}
 	calendar, err := tradingcalendar.Load(calendarPath)
 	if err != nil {
 		return Loaded{}, err
@@ -148,7 +150,7 @@ func Decode(base string, content []byte) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
-	return Loaded{calendar: calendar, templates: templates, registry: Source{Path: registryPath, SHA256: *raw.Registry.SHA256}, startDate: startDate, endDate: endDate}, nil
+	return Loaded{calendar: calendar, templates: templates, startDate: startDate, endDate: endDate}, nil
 }
 func (l Loaded) Templates() []Template { return append([]Template(nil), l.templates...) }
 func (l Loaded) ExpandRange() ([]Plan, error) {
@@ -194,7 +196,7 @@ func (l Loaded) Expand(date time.Time) (Plan, error) {
 		at := scheduledAt(local, template.ScheduledTime, template.CycleDayOffset)
 		jobs = append(jobs, Job{ScheduleID: template.ScheduleID, Session: template.Session, ScheduledAt: at, TradingDate: tradingDate, Attempt: 1, TriggerKind: "primary", CrossMidnight: template.CycleDayOffset == 1})
 		if retry, ok := retryAt(template.ScheduleID, local); ok {
-			jobs = append(jobs, Job{ScheduleID: template.ScheduleID, Session: template.Session, ScheduledAt: retry, TradingDate: tradingDate, Attempt: 0, TriggerKind: "missing_start_retry", CrossMidnight: template.CycleDayOffset == 1})
+			jobs = append(jobs, Job{ScheduleID: template.ScheduleID, Session: template.Session, ScheduledAt: retry, TradingDate: tradingDate, Attempt: 1, TriggerKind: "missing_start_retry", CrossMidnight: template.CycleDayOffset == 1})
 		}
 	}
 	sort.SliceStable(jobs, func(i, j int) bool {
@@ -207,6 +209,43 @@ func (l Loaded) Expand(date time.Time) (Plan, error) {
 		return jobs[i].ScheduledAt.Before(jobs[j].ScheduledAt)
 	})
 	return Plan{TradingDate: tradingDate, Jobs: jobs}, nil
+}
+
+// ResolveAttempt 將 retry trigger 轉成 Ops Claim attempt。缺 Start 時仍使用
+// attempt 1；先前 lease expired 時才使用 attempt 2；其他狀態一律短路。
+func (j Job) ResolveAttempt(state string, priorAttempt int) (int, bool) {
+	if j.TriggerKind != "missing_start_retry" {
+		return j.Attempt, j.Attempt >= 1
+	}
+	switch state {
+	case "missing":
+		return 1, true
+	case "expired":
+		if priorAttempt == 1 {
+			return 2, true
+		}
+	}
+	return 0, false
+}
+
+// Occurrences 為 monitor window 產生程序內唯一 wake identity；整個 window
+// 仍只取得一筆 Ops Claim，避免重複 schedule_id 撞上 SQLite 唯一鍵。
+func (j Job) Occurrences() []Occurrence {
+	if j.TriggerKind != "monitor_window" {
+		return []Occurrence{{ID: occurrenceID(j.ScheduleID, j.ScheduledAt), At: j.ScheduledAt}}
+	}
+	if j.Cadence <= 0 || j.WindowEnd.Before(j.ScheduledAt) {
+		return nil
+	}
+	items := make([]Occurrence, 0, int(j.WindowEnd.Sub(j.ScheduledAt)/j.Cadence)+1)
+	for at := j.ScheduledAt; !at.After(j.WindowEnd); at = at.Add(j.Cadence) {
+		items = append(items, Occurrence{ID: occurrenceID(j.ScheduleID, at), At: at})
+	}
+	return items
+}
+
+func occurrenceID(scheduleID string, at time.Time) string {
+	return scheduleID + "@" + at.Format(time.RFC3339)
 }
 func (p Plan) Runnable(primaryTerminal func(string) bool) []Job {
 	jobs := make([]Job, 0, len(p.Jobs))
@@ -300,6 +339,58 @@ func verifyHash(path, want string) error {
 		return errors.New("sha256 drift")
 	}
 	return nil
+}
+func verifyRegistryProjection(path string) error {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read registry projection: %w", err)
+	}
+	requiredSections := map[string][]string{
+		"tmf_experimental_paper_intraday_exposure_monitor": {
+			"exposure_wake_interval_minutes: 5",
+			"schedule_rule: FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8,9,10,11,12,13;BYMINUTE=0,5,10,15,20,25,30,35,40,45,50,55",
+			"external_market_window: 台北時間有交易工作日08:45–13:45",
+		},
+		"tmf_night_experimental_paper_exposure_monitor": {
+			"exposure_wake_interval_minutes: 5",
+			"schedule_window: 有效夜盤15:00至次日04:45，04:45後由分層歸零接管",
+		},
+	}
+	for key, expected := range requiredSections {
+		section := registrySection(string(content), key)
+		if section == nil {
+			return fmt.Errorf("registry schedule section is missing: %s", key)
+		}
+		for _, line := range expected {
+			if _, ok := section[line]; !ok {
+				return fmt.Errorf("registry schedule projection drift: %s", key)
+			}
+		}
+	}
+	return nil
+}
+func registrySection(content, key string) map[string]struct{} {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	start := -1
+	for index, line := range lines {
+		if line == "  "+key+":" {
+			start = index + 1
+			break
+		}
+	}
+	if start < 0 {
+		return nil
+	}
+	section := map[string]struct{}{}
+	for _, line := range lines[start:] {
+		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "    ") && strings.HasSuffix(strings.TrimSpace(line), ":") {
+			break
+		}
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			section[trimmed] = struct{}{}
+		}
+	}
+	return section
 }
 func resolve(base, path string) string {
 	if filepath.IsAbs(path) {

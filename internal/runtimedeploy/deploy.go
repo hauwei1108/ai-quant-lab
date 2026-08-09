@@ -7,11 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/serviceplan"
 )
 
 var ErrPreflightAuthorizationRequired = errors.New("Phase 3c operational preflight authorization is required")
@@ -77,6 +80,7 @@ func Stage(request StageRequest) (StageResult, error) {
 	if err != nil {
 		return StageResult{}, err
 	}
+	defer os.RemoveAll(temporary)
 	for _, file := range request.Files {
 		content, readErr := os.ReadFile(file.Source)
 		if readErr != nil {
@@ -92,6 +96,13 @@ func Stage(request StageRequest) (StageResult, error) {
 	}
 	if err = os.WriteFile(filepath.Join(temporary, "manifest.json"), content, 0o600); err != nil {
 		return StageResult{}, err
+	}
+	loaded, err := serviceplan.Load(filepath.Join(temporary, "config", "runtime.json"))
+	if err != nil {
+		return StageResult{}, fmt.Errorf("candidate bundle is not self-contained: %w", err)
+	}
+	if _, err = loaded.ExpandRange(); err != nil {
+		return StageResult{}, fmt.Errorf("candidate bundle schedule plan is invalid: %w", err)
 	}
 	if _, err = os.Stat(result.BundlePath); err == nil {
 		return StageResult{}, errors.New("candidate bundle already exists")
@@ -154,6 +165,10 @@ func VerifyRegistration(value ServiceRegistration) error {
 }
 func Apply() error { return ErrPreflightAuthorizationRequired }
 func manifestFiles(files []BundleFile) ([]manifestFile, error) {
+	requiredNames := map[string]struct{}{"bin/quant-runtime-service.exe": {}, "config/runtime.json": {}, "config/contract.yaml": {}, "config/calendar.json": {}, "config/REGISTRY.yaml": {}}
+	if len(files) != len(requiredNames) {
+		return nil, errors.New("candidate bundle file set is incomplete")
+	}
 	seen := map[string]struct{}{}
 	result := make([]manifestFile, 0, len(files))
 	for _, file := range files {
@@ -163,6 +178,9 @@ func manifestFiles(files []BundleFile) ([]manifestFile, error) {
 		}
 		if _, ok := seen[cleanName]; ok {
 			return nil, errors.New("duplicate bundle file")
+		}
+		if _, ok := requiredNames[cleanName]; !ok {
+			return nil, errors.New("candidate bundle file is not allowlisted")
 		}
 		content, err := os.ReadFile(file.Source)
 		if err != nil {

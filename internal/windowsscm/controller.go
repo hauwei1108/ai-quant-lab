@@ -53,6 +53,21 @@ type Registration struct {
 	StartType   string
 	State       string
 }
+
+// Adapter 是可替換、可模擬的 Windows SCM seam。正式環境使用
+// NativeAdapter；測試可使用不具外部副作用的記憶體 adapter。
+type Adapter interface {
+	Run(string, *Controller) error
+	Inspect(string) (Registration, error)
+}
+
+type NativeAdapter struct{}
+
+func (NativeAdapter) Run(name string, controller *Controller) error {
+	return RunNative(name, controller)
+}
+func (NativeAdapter) Inspect(name string) (Registration, error) { return Inspect(name) }
+
 type Controller struct {
 	runtime Runtime
 	mu      sync.RWMutex

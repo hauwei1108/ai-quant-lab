@@ -82,7 +82,7 @@ func RunNative(name string, controller *Controller) error {
 	return nil
 }
 
-// Inspect reads SCM registration without offering any state transition.
+// Inspect 唯讀取得 SCM Registration，不提供任何狀態轉移。
 func Inspect(name string) (Registration, error) {
 	if name == "" {
 		return Registration{}, errors.New("SCM service name is required")

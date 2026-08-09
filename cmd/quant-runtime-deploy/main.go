@@ -1,4 +1,4 @@
-// quant-runtime-deploy 只提供 Phase 3b candidate staging 與 SCM read-only verify。
+// quant-runtime-deploy 只提供 Phase 3b 候選封裝與 SCM 唯讀驗證。
 // 它沒有 install、start、automatic 或 ProgramData apply 命令。
 package main
 
@@ -14,8 +14,12 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout)) }
 
 func run(arguments []string, output io.Writer) int {
+	return runWithSCM(arguments, output, windowsscm.NativeAdapter{})
+}
+
+func runWithSCM(arguments []string, output io.Writer, scm windowsscm.Adapter) int {
 	if len(arguments) == 3 && arguments[0] == "verify" && arguments[1] == "--service" && arguments[2] != "" {
-		registration, err := windowsscm.Inspect(arguments[2])
+		registration, err := scm.Inspect(arguments[2])
 		if err != nil {
 			return 1
 		}
