@@ -1,0 +1,284 @@
+package runtime_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	cliBinary string
+	repoRoot  string
+)
+
+func TestMain(m *testing.M) {
+	var err error
+	repoRoot, err = findRepositoryRoot()
+	if err != nil {
+		panic(err)
+	}
+	directory, err := os.MkdirTemp("", "quant-runtime-cli-")
+	if err != nil {
+		panic(err)
+	}
+	cliBinary = filepath.Join(directory, "quant-runtime.exe")
+	goExecutable := filepath.Join(goruntime.GOROOT(), "bin", "go.exe")
+	command := exec.Command(goExecutable, "build", "-o", cliBinary, "./cmd/quant-runtime")
+	command.Dir = repoRoot
+	if output, err := command.CombinedOutput(); err != nil {
+		panic(string(output))
+	}
+	code := m.Run()
+	_ = os.RemoveAll(directory)
+	os.Exit(code)
+}
+
+func TestCLIApprovedAndRiskRejectedProtocol(t *testing.T) {
+	approved := writeFixture(t, fixture("day-cycle", "day", false, []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "direction": 1}}, true, 1))
+	output := filepath.Join(t.TempDir(), "approved.json")
+	stdout, stderr, code := runCLI(t, "run", "--input", approved, "--output", output)
+	if code != 0 || len(stderr) != 0 {
+		t.Fatalf("approved code=%d stderr=%q", code, stderr)
+	}
+	envelope := decodeOnlyJSON(t, stdout)
+	if envelope["tool"] != "quant-runtime" || envelope["command"] != "run" || envelope["run_id"] != "day-cycle" || envelope["status"] != "ok" {
+		t.Fatalf("envelope=%#v", envelope)
+	}
+	assertEnvelopeEvidence(t, envelope, false)
+
+	rejected := writeFixture(t, fixture("cross-cycle", "cross_midnight", false, []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "direction": -1}}, false, -1))
+	stdout, _, code = runCLI(t, "run", "--input", rejected, "--output", filepath.Join(t.TempDir(), "rejected.json"))
+	if code != 5 {
+		t.Fatalf("risk rejection exit=%d", code)
+	}
+	rejectedEnvelope := decodeOnlyJSON(t, stdout)
+	if got := rejectedEnvelope["status"]; got != "rejected" {
+		t.Fatalf("status=%v", got)
+	}
+	assertEnvelopeEvidence(t, rejectedEnvelope, false)
+}
+
+func TestCLIRejectsUnknownJSONArgumentsAndOutputPath(t *testing.T) {
+	unknown := writeFixture(t, []byte(`{"cycle_id":"x","unknown":true}`))
+	stdout, _, code := runCLI(t, "run", "--input", unknown, "--output", filepath.Join(t.TempDir(), "unknown.json"))
+	if code != 2 {
+		t.Fatalf("unknown JSON exit=%d", code)
+	}
+	unknownEnvelope := decodeOnlyJSON(t, stdout)
+	if got := unknownEnvelope["status"]; got != "invalid" {
+		t.Fatalf("status=%v", got)
+	}
+	if len(unknownEnvelope["evidence"].([]any)) != 0 {
+		t.Fatalf("invalid evidence=%#v", unknownEnvelope)
+	}
+
+	stdout, _, code = runCLI(t, "run", "--unknown")
+	if code != 2 {
+		t.Fatalf("unknown args exit=%d", code)
+	}
+	invalidEnvelope := decodeOnlyJSON(t, stdout)
+	if invalidEnvelope["run_id"] == "" {
+		t.Fatalf("unsafe run id: %#v", invalidEnvelope)
+	}
+	if _, err := time.Parse(time.RFC3339, invalidEnvelope["timestamp"].(string)); err != nil {
+		t.Fatalf("unsafe timestamp: %v", err)
+	}
+	stdout, _, code = runCLI(t, "run", "--unknown")
+	if code != 2 {
+		t.Fatalf("second invalid args exit=%d", code)
+	}
+	secondInvalid := decodeOnlyJSON(t, stdout)
+	if secondInvalid["run_id"] == "" || secondInvalid["run_id"] == invalidEnvelope["run_id"] {
+		t.Fatalf("invalid run ids are not unique: %#v %#v", invalidEnvelope, secondInvalid)
+	}
+
+	valid := writeFixture(t, fixture("path-cycle", "day", false, []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "direction": 1}}, true, 1))
+	stdout, _, code = runCLI(t, "run", "--input", valid, "--output", filepath.Join(repoRoot, "not-allowed-artifact.json"))
+	if code != 2 {
+		t.Fatalf("output rejection exit=%d", code)
+	}
+	decodeOnlyJSON(t, stdout)
+}
+
+func TestCLIStrictReconciliationFixtureAndFailureData(t *testing.T) {
+	base := fixture("strict-cycle", "day", false, []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "direction": 1}}, true, 1)
+	for _, mutate := range []func(map[string]any){
+		func(value map[string]any) { delete(value, "simulated_reconciliation") },
+		func(value map[string]any) { value["simulated_reconciliation"].(map[string]any)["unknown"] = true },
+	} {
+		value := fixtureObject(t, base)
+		mutate(value)
+		encoded, _ := json.Marshal(value)
+		stdout, _, code := runCLI(t, "run", "--input", writeFixture(t, encoded), "--output", filepath.Join(t.TempDir(), "strict.json"))
+		if code != 2 {
+			t.Fatalf("strict fixture exit=%d", code)
+		}
+		decodeOnlyJSON(t, stdout)
+	}
+	stdout, _, code := runCLI(t, "run", "--input", writeFixture(t, append(base, []byte(" {}")...)), "--output", filepath.Join(t.TempDir(), "trailing.json"))
+	if code != 2 {
+		t.Fatalf("trailing JSON exit=%d", code)
+	}
+	decodeOnlyJSON(t, stdout)
+
+	path := filepath.Join(t.TempDir(), "conflict.json")
+	first := writeFixture(t, fixture("first", "night", true, nil, false, 0))
+	_, _, code = runCLI(t, "run", "--input", first, "--output", path)
+	if code != 0 {
+		t.Fatal(code)
+	}
+	second := writeFixture(t, fixture("second", "night", true, nil, false, 0))
+	stdout, _, code = runCLI(t, "run", "--input", second, "--output", path)
+	if code != 6 {
+		t.Fatalf("conflict exit=%d", code)
+	}
+	data := decodeOnlyJSON(t, stdout)["data"].(map[string]any)
+	if data["governance_pending"] != true || data["cycle"].(map[string]any)["state"] != "reconciled" {
+		t.Fatalf("failure data=%#v", data)
+	}
+}
+
+func TestCLIImmutableReplayAndConflict(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "immutable.json")
+	first := writeFixture(t, fixture("immutable-cycle", "night", true, nil, false, 0))
+	for attempt := 0; attempt < 2; attempt++ {
+		stdout, _, code := runCLI(t, "run", "--input", first, "--output", path)
+		if code != 0 {
+			t.Fatalf("replay %d exit=%d stdout=%s", attempt, code, stdout)
+		}
+		envelope := decodeOnlyJSON(t, stdout)
+		assertEnvelopeEvidence(t, envelope, attempt == 1)
+	}
+	conflict := writeFixture(t, fixture("different-cycle", "night", true, nil, false, 0))
+	stdout, _, code := runCLI(t, "run", "--input", conflict, "--output", path)
+	if code != 6 {
+		t.Fatalf("conflict exit=%d stdout=%s", code, stdout)
+	}
+	conflictEnvelope := decodeOnlyJSON(t, stdout)
+	if len(conflictEnvelope["evidence"].([]any)) != 0 {
+		t.Fatalf("runtime failure evidence=%#v", conflictEnvelope)
+	}
+}
+
+func assertEnvelopeEvidence(t *testing.T, envelope map[string]any, replayed bool) {
+	t.Helper()
+	evidence := envelope["evidence"].([]any)
+	if len(evidence) != 1 {
+		t.Fatalf("evidence=%#v", envelope)
+	}
+	entry := evidence[0].(map[string]any)
+	data := envelope["data"].(map[string]any)
+	inner := data["evidence"].(map[string]any)
+	if entry["path"] != inner["path"] || entry["sha256"] != inner["sha256"] || entry["replayed"] != replayed || inner["replayed"] != replayed {
+		t.Fatalf("top-level/data evidence differ: %#v %#v", entry, inner)
+	}
+}
+
+func runCLI(t *testing.T, arguments ...string) ([]byte, []byte, int) {
+	t.Helper()
+	command := exec.Command(cliBinary, arguments...)
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	if err == nil {
+		return stdout.Bytes(), stderr.Bytes(), 0
+	}
+	if exited, ok := err.(*exec.ExitError); ok {
+		return stdout.Bytes(), stderr.Bytes(), exited.ExitCode()
+	}
+	t.Fatalf("CLI did not start: %v", err)
+	return nil, nil, -1
+}
+
+func decodeOnlyJSON(t *testing.T, value []byte) map[string]any {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	var decoded map[string]any
+	if err := decoder.Decode(&decoded); err != nil {
+		t.Fatalf("stdout is not JSON: %q (%v)", value, err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		t.Fatalf("stdout contains trailing data: %q", value)
+	}
+	return decoded
+}
+
+func writeFixture(t *testing.T, value []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fixture.json")
+	if err := os.WriteFile(path, value, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func fixture(cycleID, session string, noTrade bool, signals []map[string]any, allowed bool, fill int) []byte {
+	max := 1
+	allocations := []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "weight_bps": 10000}}
+	if noTrade {
+		max, allocations = 0, []map[string]any{}
+	}
+	if signals == nil {
+		signals = []map[string]any{}
+	}
+	value := map[string]any{
+		"cycle_id": cycleID, "at": "2026-08-10T23:30:00+08:00",
+		"policy_lease": map[string]any{"schema_version": 1, "lease_id": "cli-lease-" + cycleID, "lease_version": "1", "issued_at": "2026-08-10T00:00:00+08:00", "expires_at": "2026-08-11T00:00:00+08:00", "session": session, "strategy_allocations": allocations, "risk_budget": map[string]any{"max_contracts": max}, "no_trade": noTrade, "invalidation_conditions": []map[string]any{{"code": "offline", "description": "test"}}},
+		"market":       map[string]any{"frame_id": "frame-" + session, "session": session}, "strategy_signals": signals,
+		"risk_decision":            map[string]any{"allowed": allowed, "reason_code": "offline_test"},
+		"simulated_receipt":        map[string]any{"order_id": "order-" + cycleID, "target": fill, "filled_contracts": fill, "reason_code": "offline_fill"},
+		"simulated_reconciliation": map[string]any{"actual_position": reconciliationPosition(noTrade, allowed, fill), "reconciled": true, "reason_code": "offline_reconciled"},
+	}
+	encoded, _ := json.Marshal(value)
+	return encoded
+}
+
+func fixtureObject(t *testing.T, encoded []byte) map[string]any {
+	t.Helper()
+	var value map[string]any
+	if err := json.Unmarshal(encoded, &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func reconciliationPosition(noTrade, allowed bool, fill int) int {
+	if noTrade || !allowed {
+		return 0
+	}
+	return fill
+}
+
+func findRepositoryRoot() (string, error) {
+	directory, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(directory, "go.mod")); err == nil {
+			return directory, nil
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return "", os.ErrNotExist
+		}
+		directory = parent
+	}
+}
+
+func TestCLIOutputIsOneJSONValue(t *testing.T) {
+	fixturePath := writeFixture(t, fixture("json-cycle", "day", false, []map[string]any{{"strategy_id": "alpha", "strategy_version": "1", "direction": 1}}, true, 1))
+	stdout, _, code := runCLI(t, "run", "--input", fixturePath, "--output", filepath.Join(t.TempDir(), "json.json"))
+	if code != 0 || strings.Contains(string(stdout), "\n") {
+		t.Fatalf("code=%d stdout=%q", code, stdout)
+	}
+	decodeOnlyJSON(t, stdout)
+}

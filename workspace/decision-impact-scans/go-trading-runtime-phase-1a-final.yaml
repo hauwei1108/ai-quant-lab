@@ -1,0 +1,104 @@
+impact_scan_schema_version: 1
+decision_id: go-trading-runtime-phase-1a-20260809
+scanned_at: 2026-08-09T08:35:22+08:00
+owner: AI Hedge Fund Manager
+trigger: Go Trading Runtime Phase 1a implementation completed and independently reviewed
+decision_summary: 完成offline-only Go Policy Lease、Runtime Cycle、Deterministic Runtime、Replay／Evidence Adapter與quant-runtime CLI。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 使用者本Thread指示、workspace/decisions/2026-08-08-go-agent-runtime-architecture.md與Frozen Phase 1a Plan
+  exact_human_choice: 請平行開發真正的 Go 交易 Runtime
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.1.0.yaml
+    sha256: 53e0bbf1c6ef8d275d725e6d52a61df5efb076e8a8ae81b91c9c4757bf0061cd
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - day approved simulated fill完成Lease、Signal、Target、Risk、Submit、Reconcile與Evidence。
+    - night explicit no-trade完成零曝險Reconcile與Evidence，沒有Submit。
+    - cross_midnight risk-rejected完成零曝險Reconcile與Evidence，沒有Submit。
+    - 全部只代表offline rehearsal，不代表營運Session Evidence。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - surface: policy_lease_module
+    action: 新增strict JSON Lease與fail-closed驗證。
+    status: completed
+  - surface: runtime_cycle_module
+    action: 新增forward-only狀態機及cash/risk-rejected mandatory reconciliation。
+    status: completed
+  - surface: deterministic_runtime
+    action: 新增sealed offline ports、固定執行順序、position reconciliation與publish-before-complete。
+    status: completed
+  - surface: offline_runtime_cli
+    action: 新增strict fixture、TempDir immutable Evidence與CLI envelope／exit code。
+    status: completed
+  - surface: tests_and_review
+    action: 完成三Session情境、fail-closed、CLI黑箱、independent Standards／Spec closure review。
+    status: completed
+  - surface: architecture_report
+    action: 建立reports/architecture/2026-08-09-go-trading-runtime-phase-1a.md。
+    status: completed
+no_update_rationale: 現行Context、Policy selector、Strategy Library、CLI Registry、Automation、Release、Paper、Live、Risk、Broker、SQLite與歷史Evidence均未變更。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: preexisting-report-tool-gap-inventory-invalid-resolution
+    status: existing_external_blocker
+    evidence: report tool-gaps --status unresolved returned artifact_invalid because workspace/tool-gaps/resolutions/2026-08-03-rc24-audit-lifecycle-policy.yaml is invalid YAML at line 14.
+    disposition: 不阻擋offline Phase 1a；阻擋任何後續Operational Release前的完整Tool Gap inventory，須另案修正歷史治理Artifact。
+verification:
+  tests:
+    - go1.26.5 windows/amd64 verified
+    - go test -count=1 ./... passed
+    - go vet ./... passed
+    - python -m unittest tools.common.tests.test_cli_contract_baseline passed 2 tests
+    - git diff --check passed
+    - independent Standards closure review P0/P1 equals 0
+    - independent Spec closure review P0/P1 equals 0 and no scope creep
+  audit:
+    status: passed_with_legacy_gaps
+    path: reports/audit/2026-08-09/audit-07dbe8ed94cc.json
+    sha256: d3884325510cc229598d624c6ff020532164f313ba4c5be714dc05c334f8d253
+    check_count: 2752
+    blocking_failures: 0
+    legacy_non_blocking_gaps: 143
+  hashes_recalculated:
+    - {path: internal/policylease/policylease.go, sha256: fc840ff39c033d5b32fa936ebb3dc7147307a18f5754e4ceb43e630028cfae9a}
+    - {path: internal/runtimecycle/cycle.go, sha256: 51325bc81f19a1904c2a2cd576d3bff8782b9af362dc946653adf760900c5b72}
+    - {path: internal/runtime/runtime.go, sha256: ed82fdde47f793b034e92c7161ac2bc6e9446086869e241c864cd429c1f1fce5}
+    - {path: internal/runtime/replay.go, sha256: cd6aca1be9998c5ca9f807e2585d8cdb3c0c62fb4f8f1d65fe5ae972fe517422}
+    - {path: internal/runtime/evidence.go, sha256: 080d9871df998ddeda792f7ccb2862767d625c266b507a1159599b9039de8a06}
+    - {path: cmd/quant-runtime/main.go, sha256: c5102a37e65249b8967e3610ecbe0383fec6d29ee2cb77e6c25248f664932c64}
+    - {path: tests/runtime/runtime_test.go, sha256: f9bfb0d74446e037dca4b8173b514a9ed76a4c43ddef369fc0c32617348992b5}
+    - {path: tests/runtime/cli_test.go, sha256: 7eb67e872f3696cfab3841088a71228a13926ec459cfbcd1d6ec1b0af79aeb4a}
+    - {path: workspace/handoffs/go-trading-runtime-phase-1a-integration.md, sha256: fd979cbcd551a244a18874a1ccdf6fd8ac9a517cd1627b72bb0b5772989ef89a}
+    - {path: reports/architecture/2026-08-09-go-trading-runtime-phase-1a.md, sha256: 514e09287d2d8bb45fb03c1c03c04f8d0bab1868fd3c4384933038a8e536cf43}
+rescan:
+  completed_at: 2026-08-09T08:35:22+08:00
+  newly_discovered_items:
+    - preexisting malformed Tool Gap Resolution blocks report tool-gaps inventory
+  unresolved_items: 0
+  rationale: 本次Go Runtime影響面已完整同步；既有Tool Gap Resolution另案處理且明確阻擋operational release，不影響offline-only artifact。
+impact_scan_status: completed
