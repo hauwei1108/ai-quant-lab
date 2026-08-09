@@ -12,7 +12,7 @@
   - `tests/runtimecycle/runtimecycle_test.go`
   - `workspace/handoffs/go-trading-runtime-phase-1a-runtime-cycle.md`
 - tests:
-  - `C:\Program Files\Go\bin\go.exe test ./tests/runtimecycle ./internal/runtimecycle` — passed; includes fail-closed rejection of whitespace-only `cycleID` and `ReasonCode` via `strings.TrimSpace`, signal-conflict/cash no-trade after `signal_computed`, and zero-target cash no-trade after `target_planned`
+  - `C:\Program Files\Go\bin\go.exe test ./tests/runtimecycle ./internal/runtimecycle` — passed; includes fail-closed whitespace validation, signal-conflict/cash and zero-target cash no-trade, mandatory zero-exposure reconciliation, and direct-completion rejection from `no_trade`/`risk_rejected`
   - `git diff --check` — passed
 - blockers: none
 - handoff_path: `workspace/handoffs/go-trading-runtime-phase-1a-runtime-cycle.md`
@@ -32,3 +32,7 @@
 - `Snapshot` 回傳 defensive copy。
 
 本子任務未加入 dependency、未修改 shared foundation、未接觸檔案／網路／資料庫／Broker／Risk／Paper／Live／Automation，且未 commit 或 push。
+
+## Fan-in review correction
+
+`StateNoTrade` 與 `StateRiskRejected` 現在必須經過 `EventReconciled` → `StateReconciled`，再由 `EventCompleted` 結束。所有 cash／no-trade 與 risk-rejected 測試均驗證 history 含 reconciliation 且不含 `execution_submitted`；直接 completed 會 fail closed。

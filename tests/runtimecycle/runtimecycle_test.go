@@ -53,11 +53,10 @@ func TestNoTradePath(t *testing.T) {
 	applyEvents(t, cycle,
 		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
 		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "cash_fallback"},
+		runtimecycle.Event{Type: runtimecycle.EventReconciled, ReasonCode: "zero_exposure_reconciled"},
 		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
 	)
-	if got := cycle.Snapshot().State; got != runtimecycle.StateCompleted {
-		t.Fatalf("state = %q, want %q", got, runtimecycle.StateCompleted)
-	}
+	assertCompletedWithoutExecution(t, cycle)
 }
 
 func TestSignalConflictCashNoTradeCompletesWithoutExecution(t *testing.T) {
@@ -66,6 +65,7 @@ func TestSignalConflictCashNoTradeCompletesWithoutExecution(t *testing.T) {
 		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
 		runtimecycle.Event{Type: runtimecycle.EventSignalComputed, ReasonCode: "signal_conflict_cash"},
 		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "signal_conflict_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventReconciled, ReasonCode: "zero_exposure_reconciled"},
 		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
 	)
 	assertCompletedWithoutExecution(t, cycle)
@@ -78,6 +78,7 @@ func TestZeroTargetCashNoTradeCompletesWithoutExecution(t *testing.T) {
 		runtimecycle.Event{Type: runtimecycle.EventSignalComputed, ReasonCode: "signal_ready"},
 		runtimecycle.Event{Type: runtimecycle.EventTargetPlanned, ReasonCode: "zero_target_cash"},
 		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "zero_target_cash"},
+		runtimecycle.Event{Type: runtimecycle.EventReconciled, ReasonCode: "zero_exposure_reconciled"},
 		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
 	)
 	assertCompletedWithoutExecution(t, cycle)
@@ -97,9 +98,14 @@ func TestRiskRejectedPathCannotExecute(t *testing.T) {
 	if got := cycle.Snapshot().State; got != runtimecycle.StateRiskRejected {
 		t.Fatalf("state = %q, want %q", got, runtimecycle.StateRiskRejected)
 	}
-	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"}); err != nil {
-		t.Fatalf("completion after risk rejection error = %v", err)
+	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"}); err == nil {
+		t.Fatal("direct completion after risk rejection unexpectedly succeeded")
 	}
+	applyEvents(t, cycle,
+		runtimecycle.Event{Type: runtimecycle.EventReconciled, ReasonCode: "zero_exposure_reconciled"},
+		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
+	)
+	assertCompletedWithoutExecution(t, cycle)
 }
 
 func TestIllegalTransitionsAndInvalidInputsFailClosed(t *testing.T) {
@@ -128,19 +134,42 @@ func TestTerminalIdempotencyAndConflict(t *testing.T) {
 	applyEvents(t, cycle,
 		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
 		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "cash_fallback"},
+		runtimecycle.Event{Type: runtimecycle.EventReconciled, ReasonCode: "zero_exposure_reconciled"},
 		runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"},
 	)
 	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"}); err != nil {
 		t.Fatalf("exact terminal replay error = %v", err)
 	}
-	if got := len(cycle.Snapshot().Events); got != 3 {
-		t.Fatalf("event count after replay = %d, want 3", got)
+	if got := len(cycle.Snapshot().Events); got != 4 {
+		t.Fatalf("event count after replay = %d, want 4", got)
 	}
 	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "different"}); err == nil {
 		t.Fatal("conflicting terminal replay unexpectedly accepted")
 	}
 	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventFailed, ReasonCode: "late_failure"}); err == nil {
 		t.Fatal("non-matching terminal event unexpectedly accepted")
+	}
+}
+
+func TestDirectCompletedFromNoTradeAndRiskRejectedIsRejected(t *testing.T) {
+	noTrade := newCycle(t, "day")
+	applyEvents(t, noTrade,
+		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
+		runtimecycle.Event{Type: runtimecycle.EventNoTrade, ReasonCode: "cash_fallback"},
+	)
+	if err := noTrade.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"}); err == nil {
+		t.Fatal("direct completion from no-trade unexpectedly succeeded")
+	}
+
+	riskRejected := newCycle(t, "night")
+	applyEvents(t, riskRejected,
+		runtimecycle.Event{Type: runtimecycle.EventLeaseValidated, ReasonCode: "lease_valid"},
+		runtimecycle.Event{Type: runtimecycle.EventSignalComputed, ReasonCode: "signal_ready"},
+		runtimecycle.Event{Type: runtimecycle.EventTargetPlanned, ReasonCode: "target_ready"},
+		runtimecycle.Event{Type: runtimecycle.EventRiskRejected, ReasonCode: "risk_limit"},
+	)
+	if err := riskRejected.Apply(runtimecycle.Event{Type: runtimecycle.EventCompleted, ReasonCode: "cycle_complete"}); err == nil {
+		t.Fatal("direct completion from risk rejection unexpectedly succeeded")
 	}
 }
 
@@ -206,10 +235,17 @@ func assertCompletedWithoutExecution(t *testing.T, cycle *runtimecycle.Cycle) {
 	if snapshot.State != runtimecycle.StateCompleted {
 		t.Fatalf("state = %q, want %q", snapshot.State, runtimecycle.StateCompleted)
 	}
+	reconciled := false
 	for _, event := range snapshot.Events {
 		if event.Type == runtimecycle.EventExecutionSubmitted {
 			t.Fatal("no-trade path recorded execution submission")
 		}
+		if event.Type == runtimecycle.EventReconciled {
+			reconciled = true
+		}
+	}
+	if !reconciled {
+		t.Fatal("completed no-trade or risk-rejected path omitted reconciliation")
 	}
 	if err := cycle.Apply(runtimecycle.Event{Type: runtimecycle.EventExecutionSubmitted, ReasonCode: "late_order"}); err == nil {
 		t.Fatal("execution after completed no-trade path unexpectedly succeeded")

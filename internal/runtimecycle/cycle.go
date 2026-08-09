@@ -203,7 +203,11 @@ func transition(state State, event EventType) (State, bool) {
 		if event == EventReconciled {
 			return StateReconciled, true
 		}
-	case StateReconciled, StateNoTrade, StateRiskRejected:
+	case StateNoTrade, StateRiskRejected:
+		if event == EventReconciled {
+			return StateReconciled, true
+		}
+	case StateReconciled:
 		if event == EventCompleted {
 			return StateCompleted, true
 		}
