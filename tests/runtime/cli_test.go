@@ -315,6 +315,51 @@ func TestCLIIntegratedManifestIsStrict(t *testing.T) {
 	decodeOnlyJSON(t, stdout)
 }
 
+func TestCLIIntegratedRejectsInvalidRequiredTextAtManifestBoundary(t *testing.T) {
+	base := integratedFixture(t, "semantic-integrated", "cross_midnight", true, nil)
+	for _, scenario := range []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"empty cycle id", func(value map[string]any) { value["cycle_id"] = "" }},
+		{"blank cycle id", func(value map[string]any) { value["cycle_id"] = " \t" }},
+		{"leading cycle id whitespace", func(value map[string]any) { value["cycle_id"] = " semantic-integrated" }},
+		{"trailing cycle id whitespace", func(value map[string]any) { value["cycle_id"] = "semantic-integrated " }},
+		{"blank risk reason", func(value map[string]any) {
+			value["replay"].(map[string]any)["risk_decision"].(map[string]any)["reason_code"] = " "
+		}},
+		{"blank receipt order id", func(value map[string]any) {
+			value["replay"].(map[string]any)["simulated_receipt"].(map[string]any)["order_id"] = "\t"
+		}},
+		{"trailing receipt reason whitespace", func(value map[string]any) {
+			value["replay"].(map[string]any)["simulated_receipt"].(map[string]any)["reason_code"] = "offline_fill "
+		}},
+		{"blank reconciliation reason", func(value map[string]any) {
+			value["replay"].(map[string]any)["simulated_reconciliation"].(map[string]any)["reason_code"] = ""
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			value := fixtureObject(t, base)
+			scenario.mutate(value)
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertIntegratedUsageError(t, encoded)
+		})
+	}
+}
+
+func TestCLIIntegratedRejectsTXOutsideOperatingScope(t *testing.T) {
+	value := fixtureObject(t, integratedFixture(t, "tx-integrated", "cross_midnight", true, nil))
+	value["product"] = "TX"
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIntegratedUsageError(t, encoded)
+}
+
 func TestCLIIntegratedCrossMidnightOfflineContract(t *testing.T) {
 	stdout, stderr, code := runCLI(t, "run-integrated", "--input", writeFixture(t, integratedFixture(t, "cross-integrated", "cross_midnight", true, nil)), "--output", filepath.Join(t.TempDir(), "cross.json"))
 	if code != 0 || len(stderr) != 0 {
@@ -398,6 +443,18 @@ func integratedFixture(t *testing.T, cycleID, session string, noTrade bool, conf
 		t.Fatal(err)
 	}
 	return encoded
+}
+
+func assertIntegratedUsageError(t *testing.T, manifest []byte) {
+	t.Helper()
+	stdout, _, code := runCLI(t, "run-integrated", "--input", writeFixture(t, manifest), "--output", filepath.Join(t.TempDir(), "rejected.json"))
+	if code != 2 {
+		t.Fatalf("integrated semantic rejection exit=%d stdout=%s", code, stdout)
+	}
+	envelope := decodeOnlyJSON(t, stdout)
+	if envelope["command"] != "run-integrated" || envelope["status"] != "invalid" || envelope["error"].(map[string]any)["code"] != "invalid_manifest" {
+		t.Fatalf("integrated semantic rejection envelope=%#v", envelope)
+	}
 }
 
 func signalTreeHash(t *testing.T) string {

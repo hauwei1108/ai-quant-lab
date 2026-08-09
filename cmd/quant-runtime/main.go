@@ -234,13 +234,16 @@ func decodeIntegratedManifest(content []byte) (integratedManifest, error) {
 	if raw.Replay.RiskDecision.Allowed == nil || raw.Replay.RiskDecision.ReasonCode == nil || raw.Replay.SimulatedReceipt.OrderID == nil || raw.Replay.SimulatedReceipt.Target == nil || raw.Replay.SimulatedReceipt.FilledContracts == nil || raw.Replay.SimulatedReceipt.ReasonCode == nil || raw.Replay.SimulatedReconciliation.ActualPosition == nil || raw.Replay.SimulatedReconciliation.Reconciled == nil || raw.Replay.SimulatedReconciliation.ReasonCode == nil {
 		return integratedManifest{}, errors.New("missing replay field")
 	}
+	if !validRequiredManifestText(*raw.CycleID, *raw.Replay.RiskDecision.ReasonCode, *raw.Replay.SimulatedReceipt.OrderID, *raw.Replay.SimulatedReceipt.ReasonCode, *raw.Replay.SimulatedReconciliation.ReasonCode) {
+		return integratedManifest{}, errors.New("required manifest text is invalid")
+	}
 	at, err := time.Parse(time.RFC3339, *raw.At)
 	if err != nil {
 		return integratedManifest{}, err
 	}
 	product := marketdata.Product(*raw.Product)
-	if product != marketdata.ProductTX && product != marketdata.ProductTMF {
-		return integratedManifest{}, errors.New("invalid product")
+	if product != marketdata.ProductTMF {
+		return integratedManifest{}, errors.New("product is outside the TMF operating scope")
 	}
 	lease, err := policylease.DecodeStrict(raw.PolicyLease)
 	if err != nil {
@@ -250,6 +253,15 @@ func decodeIntegratedManifest(content []byte) (integratedManifest, error) {
 		return integratedManifest{}, err
 	}
 	return integratedManifest{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), Product: product, Configurations: append([]rawStrategyConfiguration(nil), (*raw.StrategyConfigurations)...), PortfolioTarget: *raw.Replay.PortfolioTarget, Risk: runtime.RiskDecision{Allowed: *raw.Replay.RiskDecision.Allowed, ReasonCode: *raw.Replay.RiskDecision.ReasonCode}, Receipt: runtime.ExecutionReceipt{OrderID: *raw.Replay.SimulatedReceipt.OrderID, Target: *raw.Replay.SimulatedReceipt.Target, FilledContracts: *raw.Replay.SimulatedReceipt.FilledContracts, ReasonCode: *raw.Replay.SimulatedReceipt.ReasonCode}, Reconciliation: runtime.ReconciliationResult{ActualPosition: *raw.Replay.SimulatedReconciliation.ActualPosition, Reconciled: *raw.Replay.SimulatedReconciliation.Reconciled, ReasonCode: *raw.Replay.SimulatedReconciliation.ReasonCode}}, nil
+}
+
+func validRequiredManifestText(values ...string) bool {
+	for _, value := range values {
+		if value == "" || strings.TrimSpace(value) != value || strings.ContainsRune(value, '\x00') {
+			return false
+		}
+	}
+	return true
 }
 
 func validateIntegratedConfigurations(lease policylease.Lease, configurations []rawStrategyConfiguration) error {
