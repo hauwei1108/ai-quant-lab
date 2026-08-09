@@ -37,11 +37,9 @@ type Ports struct {
 // sealedOfflinePort 使交易相關 port 僅能由 runtime package 的 adapter 實作。
 type sealedOfflinePort interface{ offlineRuntimePort() }
 type MarketSnapshotPort interface {
-	sealedOfflinePort
 	Snapshot(context.Context, policylease.Lease) (MarketFrame, error)
 }
 type SignalCalculationPort interface {
-	sealedOfflinePort
 	Calculate(context.Context, MarketFrame, []policylease.StrategyAllocation) ([]StrategySignal, error)
 }
 type PortfolioTargetPort interface {
@@ -62,13 +60,26 @@ type PositionReconciliationPort interface {
 }
 
 type MarketFrame struct {
-	FrameID string `json:"frame_id"`
-	Session string `json:"session"`
+	FrameID  string           `json:"frame_id"`
+	Product  string           `json:"product,omitempty"`
+	Session  string           `json:"session"`
+	AsOf     string           `json:"as_of,omitempty"`
+	Evidence []SourceEvidence `json:"evidence,omitempty"`
 }
 type StrategySignal struct {
-	StrategyID      string `json:"strategy_id"`
-	StrategyVersion string `json:"strategy_version"`
-	Direction       int    `json:"direction"`
+	StrategyID      string           `json:"strategy_id"`
+	StrategyVersion string           `json:"strategy_version"`
+	Direction       int              `json:"direction"`
+	RawSignal       string           `json:"raw_signal,omitempty"`
+	EffectiveSignal string           `json:"effective_signal,omitempty"`
+	Evidence        []SourceEvidence `json:"evidence,omitempty"`
+}
+
+// SourceEvidence 是唯讀來源資料的可驗證參考；它不代表 Runtime 發布的 evidence。
+type SourceEvidence struct {
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
 }
 type TargetRequest struct {
 	CycleID         string `json:"cycle_id"`

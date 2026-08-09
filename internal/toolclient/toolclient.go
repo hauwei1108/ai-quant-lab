@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/contract"
@@ -54,6 +55,27 @@ type Runner interface {
 	Run(ctx context.Context, tool Tool, args ...string) (Result, error)
 }
 
+// StrategyEvaluateRequest 是固定 research dry-run evaluate 的唯一可變輸入。
+// Strategy 身分由 id/version 表示；CLI 會在既有 Repository 內定位其凍結定義。
+type StrategyEvaluateRequest struct {
+	StrategyID      string
+	StrategyVersion string
+	Product         string
+	ConfigPath      string
+	AsOf            string
+}
+
+// StrategyEvaluateRunner 是後續 Strategy evaluate adapter 使用的窄 seam。
+type StrategyEvaluateRunner interface {
+	Evaluate(context.Context, StrategyEvaluateRequest) (Result, error)
+}
+
+// ProductionAdapter 同時提供既有唯讀查詢及固定的 evaluate 呼叫。
+type ProductionAdapter interface {
+	Runner
+	StrategyEvaluateRunner
+}
+
 type productionAdapter struct {
 	repositoryRoot string
 	python         string
@@ -62,7 +84,7 @@ type productionAdapter struct {
 
 // NewProductionAdapter 建立只允許固定 Strategy／Market Python 腳本的無 shell Adapter。
 // Repository root、Python executable 與兩個腳本都在建立時驗證，後續不得由呼叫者替換。
-func NewProductionAdapter(repositoryRoot string) (Runner, error) {
+func NewProductionAdapter(repositoryRoot string) (ProductionAdapter, error) {
 	root, err := canonicalDirectory(repositoryRoot)
 	if err != nil {
 		return nil, fmt.Errorf("%w: Repository root 無法驗證", ErrConfiguration)
@@ -97,6 +119,11 @@ func (adapter *productionAdapter) Run(ctx context.Context, tool Tool, args ...st
 	script, exists := adapter.scripts[tool]
 	if !exists {
 		return Result{}, fmt.Errorf("%w: 不支援的工具", ErrConfiguration)
+	}
+	if command == "evaluate" {
+		if _, err := adapter.validateEvaluateArgs(args); err != nil {
+			return Result{}, err
+		}
 	}
 
 	runContext, cancel := context.WithCancel(ctx)
@@ -150,6 +177,25 @@ func (adapter *productionAdapter) Run(ctx context.Context, tool Tool, args ...st
 		ExitCode: process.ProcessState.ExitCode(),
 		Stderr:   string(diagnostics.data),
 	}, nil
+}
+
+// Evaluate 只允許既有 Strategy CLI 的 research dry-run evaluate 形狀。
+// 呼叫者不能選擇 purpose、寫入 artifact 或附加任意命令列參數。
+func (adapter *productionAdapter) Evaluate(ctx context.Context, request StrategyEvaluateRequest) (Result, error) {
+	configPath, err := adapter.repositoryRelativeFile(request.ConfigPath)
+	if err != nil {
+		return Result{}, err
+	}
+	args := []string{
+		"evaluate", "--id", request.StrategyID,
+		"--version", request.StrategyVersion,
+		"--data", request.Product,
+		"--config", configPath,
+		"--as-of", request.AsOf,
+		"--purpose", "research",
+		"--dry-run",
+	}
+	return adapter.Run(ctx, Strategy, args...)
 }
 
 // fixedUTF8Process 建立固定 Python `-B` 腳本的無 shell 程序，並覆寫大小寫不分的
@@ -333,6 +379,9 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 		if matchesOptions(args, "show", []string{"--id", "--version"}, nil) {
 			return "show", nil
 		}
+		if matchesStrategyEvaluate(args) {
+			return "evaluate", nil
+		}
 	case Market:
 		if matchesOptions(args, "data", []string{"--product"}, map[string][]string{"--product": {"TX", "TMF"}}) {
 			return "data status", nil
@@ -341,18 +390,71 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 			return "summary", nil
 		}
 	}
-	return "", fmt.Errorf("%w: 僅允許 Strategy list/show 與 Market data status/summary 的固定唯讀引數", ErrConfiguration)
+	return "", fmt.Errorf("%w: 僅允許固定的 Strategy／Market 唯讀引數與 research dry-run evaluate", ErrConfiguration)
 }
 
 func isPermittedIdentity(tool Tool, command string) bool {
 	switch tool {
 	case Strategy:
-		return command == "list" || command == "show"
+		return command == "list" || command == "show" || command == "evaluate"
 	case Market:
 		return command == "data status" || command == "summary"
 	default:
 		return false
 	}
+}
+
+func matchesStrategyEvaluate(args []string) bool {
+	if len(args) != 14 || args[0] != "evaluate" || args[1] != "--id" || args[3] != "--version" || args[5] != "--data" || args[7] != "--config" || args[9] != "--as-of" || args[11] != "--purpose" || args[12] != "research" || args[13] != "--dry-run" {
+		return false
+	}
+	if !safeIdentityPart(args[2]) || !safeIdentityPart(args[4]) || !contains([]string{"TX", "TMF"}, args[6]) {
+		return false
+	}
+	if strings.TrimSpace(args[8]) == "" || strings.ContainsRune(args[8], '\x00') || strings.TrimSpace(args[10]) != args[10] {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", args[10])
+	return err == nil
+}
+
+func safeIdentityPart(value string) bool {
+	return strings.TrimSpace(value) == value && value != "" && value != "." && value != ".." && !strings.ContainsAny(value, `/\\`) && !strings.ContainsRune(value, '\x00')
+}
+
+func (adapter *productionAdapter) validateEvaluateArgs(args []string) (string, error) {
+	if !matchesStrategyEvaluate(args) {
+		return "", fmt.Errorf("%w: evaluate 必須是固定 research dry-run 契約", ErrConfiguration)
+	}
+	strategyPath := filepath.ToSlash(filepath.Join("strategies", "library", args[2], args[4]+".yaml"))
+	if _, err := adapter.repositoryRelativeFile(strategyPath); err != nil {
+		return "", fmt.Errorf("%w: strategy 定義不可驗證", ErrConfiguration)
+	}
+	return adapter.repositoryRelativeFile(args[8])
+}
+
+func (adapter *productionAdapter) repositoryRelativeFile(value string) (string, error) {
+	if strings.TrimSpace(value) == "" || strings.TrimSpace(value) != value || strings.ContainsRune(value, '\x00') || filepath.IsAbs(value) || filepath.VolumeName(value) != "" {
+		return "", fmt.Errorf("%w: config 必須是安全的 repository-relative path", ErrConfiguration)
+	}
+	cleaned := filepath.Clean(value)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: config 必須留在 Repository root", ErrConfiguration)
+	}
+	candidate := filepath.Join(adapter.repositoryRoot, cleaned)
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", fmt.Errorf("%w: config 無法解析", ErrConfiguration)
+	}
+	relative, err := filepath.Rel(adapter.repositoryRoot, resolved)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+		return "", fmt.Errorf("%w: config 離開 Repository root", ErrConfiguration)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: config 不可驗證", ErrConfiguration)
+	}
+	return filepath.ToSlash(cleaned), nil
 }
 
 func matchesOptions(args []string, command string, required []string, values map[string][]string) bool {

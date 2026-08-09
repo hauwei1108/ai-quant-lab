@@ -10,8 +10,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
+
+func TestReadOnlyPortsAreOpenAndCarryIntegrationMetadata(t *testing.T) {
+	t.Parallel()
+	market := externalReadOnlyMarket{}
+	signals := externalReadOnlySignals{}
+	var ports runtime.Ports
+	ports.Market = market
+	ports.Signals = signals
+	if ports.Market == nil || ports.Signals == nil {
+		t.Fatal("唯讀 ports 未能由 runtime package 外實作")
+	}
+	frame, err := ports.Market.Snapshot(context.Background(), policylease.Lease{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calculated, err := ports.Signals.Calculate(context.Background(), frame, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Product != "TMF" || frame.Session != "day" || frame.AsOf != "2026-08-09" || len(frame.Evidence) != 1 {
+		t.Fatalf("MarketFrame metadata = %#v", frame)
+	}
+	if len(calculated) != 1 || calculated[0].StrategyID != "alpha" || calculated[0].RawSignal != "long" || calculated[0].EffectiveSignal != "flat" || len(calculated[0].Evidence) != 1 {
+		t.Fatalf("StrategySignal metadata = %#v", calculated)
+	}
+}
+
+type externalReadOnlyMarket struct{}
+
+func (externalReadOnlyMarket) Snapshot(context.Context, policylease.Lease) (runtime.MarketFrame, error) {
+	return runtime.MarketFrame{FrameID: "market-day", Product: "TMF", Session: "day", AsOf: "2026-08-09", Evidence: []runtime.SourceEvidence{{Type: "market_snapshot", Path: "workspace/data/day.json", SHA256: "abc"}}}, nil
+}
+
+type externalReadOnlySignals struct{}
+
+func (externalReadOnlySignals) Calculate(context.Context, runtime.MarketFrame, []policylease.StrategyAllocation) ([]runtime.StrategySignal, error) {
+	return []runtime.StrategySignal{{StrategyID: "alpha", StrategyVersion: "1", Direction: 0, RawSignal: "long", EffectiveSignal: "flat", Evidence: []runtime.SourceEvidence{{Type: "strategy_evaluate", Path: "workspace/research/evaluate.json", SHA256: "def"}}}}, nil
+}
 
 func TestRunRequiredScenariosReachCompleted(t *testing.T) {
 	t.Parallel()

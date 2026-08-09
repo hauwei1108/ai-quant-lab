@@ -210,6 +210,82 @@ raise SystemExit(2)
 	}
 }
 
+func TestProductionAdapterRunsOnlyFixedResearchDryRunEvaluation(t *testing.T) {
+	repositoryRoot := fixtureRepository(t, `
+import json, os, sys
+arguments = sys.argv[1:]
+expected = ["evaluate", "--id", "alpha", "--version", "1", "--data", "TMF", "--config", "workspace/configs/alpha.yaml", "--as-of", "2026-08-09", "--purpose", "research", "--dry-run"]
+if arguments == expected:
+    if os.path.exists(os.path.join(os.getcwd(), "workspace", "signals")):
+        print("signal artifact directory exists", file=sys.stderr)
+        raise SystemExit(2)
+    print(json.dumps({"schema_version":"1","tool":"strategy","command":"evaluate","run_id":"evaluate-1","timestamp":"2026-08-09T00:00:00+08:00","status":"ok","data":{"purpose":"research","dry_run":True},"evidence":[],"warnings":[],"error":None}, separators=(",", ":")))
+    raise SystemExit(0)
+print("unexpected arguments: " + repr(arguments), file=sys.stderr)
+raise SystemExit(2)
+`)
+	configPath := filepath.Join(repositoryRoot, "workspace", "configs", "alpha.yaml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("frozen: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	strategyPath := filepath.Join(repositoryRoot, "strategies", "library", "alpha", "1.yaml")
+	if err := os.MkdirAll(filepath.Dir(strategyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(strategyPath, []byte("id: alpha\nversion: '1'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := toolclient.NewProductionAdapter(repositoryRoot)
+	if err != nil {
+		t.Fatalf("NewProductionAdapter() error = %v", err)
+	}
+	result, err := runner.Evaluate(context.Background(), toolclient.StrategyEvaluateRequest{
+		StrategyID: "alpha", StrategyVersion: "1", Product: "TMF", ConfigPath: "workspace/configs/alpha.yaml", AsOf: "2026-08-09",
+	})
+	if err != nil {
+		t.Fatalf("Evaluate() error = %v", err)
+	}
+	if result.ExitCode != 0 || result.Envelope.Command != "evaluate" || result.Envelope.Data.(map[string]any)["purpose"] != "research" {
+		t.Fatalf("Evaluate() result = %#v", result)
+	}
+
+	for name, call := range map[string]func() error{
+		"設定路徑離開 repository": func() error {
+			_, err := runner.Evaluate(context.Background(), toolclient.StrategyEvaluateRequest{StrategyID: "alpha", StrategyVersion: "1", Product: "TMF", ConfigPath: "../alpha.yaml", AsOf: "2026-08-09"})
+			return err
+		},
+		"設定路徑為絕對路徑": func() error {
+			_, err := runner.Evaluate(context.Background(), toolclient.StrategyEvaluateRequest{StrategyID: "alpha", StrategyVersion: "1", Product: "TMF", ConfigPath: configPath, AsOf: "2026-08-09"})
+			return err
+		},
+		"策略定義必須位於 repository": func() error {
+			_, err := runner.Evaluate(context.Background(), toolclient.StrategyEvaluateRequest{StrategyID: "missing", StrategyVersion: "1", Product: "TMF", ConfigPath: "workspace/configs/alpha.yaml", AsOf: "2026-08-09"})
+			return err
+		},
+		"拒絕非 research purpose": func() error {
+			_, err := runner.Run(context.Background(), toolclient.Strategy, "evaluate", "--id", "alpha", "--version", "1", "--data", "TMF", "--config", "workspace/configs/alpha.yaml", "--as-of", "2026-08-09", "--purpose", "paper", "--dry-run")
+			return err
+		},
+		"拒絕遺漏 dry run": func() error {
+			_, err := runner.Run(context.Background(), toolclient.Strategy, "evaluate", "--id", "alpha", "--version", "1", "--data", "TMF", "--config", "workspace/configs/alpha.yaml", "--as-of", "2026-08-09", "--purpose", "research")
+			return err
+		},
+		"拒絕額外參數": func() error {
+			_, err := runner.Run(context.Background(), toolclient.Strategy, "evaluate", "--id", "alpha", "--version", "1", "--data", "TMF", "--config", "workspace/configs/alpha.yaml", "--as-of", "2026-08-09", "--purpose", "research", "--dry-run", "--output", "signal.json")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := call(); !errors.Is(err, toolclient.ErrConfiguration) {
+				t.Fatalf("受限 evaluate 應拒絕，error = %v", err)
+			}
+		})
+	}
+}
+
 func fixtureRepository(t *testing.T, program string) string {
 	t.Helper()
 	if _, err := os.Stat(pythonExecutable(t)); err != nil {
