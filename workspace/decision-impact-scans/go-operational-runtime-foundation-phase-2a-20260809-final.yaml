@@ -43,10 +43,7 @@ surfaces:
 updates_required: []
 no_update_rationale: 受影響面已限制於離線 Go dependency、opsruntime、scheduler、runtimehost、測試與本 Decision／Scope／Plan／Report；沒有營運 Caller 或權限變更。
 immutable_artifacts_to_supersede: []
-tool_gaps:
-  - id: go_race_detector_environment
-    status: non_blocking_offline_milestone
-    detail: Windows 主機沒有 gcc，無法連結 Go race detector；CGO=0 為本 Runtime 的正式建置契約。
+tool_gaps: []
 verification:
   tests:
     - CGO_ENABLED=0 go test -count=1 ./...
@@ -54,6 +51,8 @@ verification:
     - CGO_ENABLED=0 go build ./cmd/quant-runtime-service
     - Python ops db verify against Go-written event chain
     - Standards and Spec dual-axis review findings remediated
+  limitations:
+    - Windows 主機沒有 gcc，因此未執行需要 CGO 的 Go race detector；CGO=0 是本 Runtime 的正式建置契約，這不是營運放行證據。
   audit:
     passed: true
     check_count: 2752
