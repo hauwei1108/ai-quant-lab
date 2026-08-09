@@ -1,0 +1,108 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.2.0
+created_at: 2026-08-09T08:47:30+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.1.0.yaml
+  sha256: 53e0bbf1c6ef8d275d725e6d52a61df5efb076e8a8ae81b91c9c4757bf0061cd
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者已批准所有第一方可執行程式以Go為目標及expand-migrate-contract遷移。
+  - 使用者本輪明確要求執行Phase 1b，移植正式策略與市場契約並建立production adapters。
+  - 本Scope只建立讀取既有正式CLI JSON契約的Go相容Adapter，不新增Python、不解析或改寫YAML。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  relationship: 本Scope不啟用或覆寫現行Paper營運Scope。
+markets: [台灣期貨]
+products: [TMF]
+brokers: [永豐證券Shioaji]
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden
+modes: {research: true, backtest: true, paper: true, simulation: false, live: false}
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  drawdown_boundary: 本Scope不改變或啟用營運風險動作。
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  deterministic_runtime_may_make_investment_judgment: false
+implementation_choices:
+  - choice_id: first_party_language_and_toolchain
+    concern: language
+    current_state: Go Runtime Phase 1a已完成；正式Strategy與Market CLI仍由既有Python實作。
+    proposed_options: [Go_expand_migrate_contract, immediate_big_bang_rewrite, retain_mixed_runtime]
+    recommended_option: Go_expand_migrate_contract
+    selected_option: 新增程式全部使用Go 1.26.5；既有Python只作未切換相容基線，不新增Python。
+    decision_status: human_confirmed
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md及使用者本輪「請做」
+    decided_at: 2026-08-09T08:47:30+08:00
+    affected_scope: [tool_client, strategy_catalog_adapter, market_data_adapter, contractprobe]
+    out_of_scope: [刪除Python, 切換CMD Caller, 宣稱全Go遷移完成]
+  - choice_id: strategy_contract_source
+    concern: module_interface_seam_adapter
+    current_state: Strategy Library為YAML，但既有strategy list/show已提供正式JSON envelope。
+    proposed_options: [consume_existing_JSON_CLI_contract, add_YAML_parser, rewrite_strategy_artifacts_as_JSON]
+    recommended_option: consume_existing_JSON_CLI_contract
+    selected_option: Go Strategy Catalog Adapter只消費既有strategy list/show JSON契約；不直接解析YAML。
+    decision_status: existing_contract_only
+    decision_source: tools/common/CLI_PROTOCOL.md、tools/strategy/CLI.md及已批准CLI Contract Module遷移seam
+    decided_at: 2026-08-09T08:47:30+08:00
+    affected_scope: [internal/strategycatalog]
+    out_of_scope: [YAML_parser選擇, Strategy Library資料格式遷移, evaluate與Signal寫入]
+  - choice_id: market_contract_source
+    concern: module_interface_seam_adapter
+    current_state: Market CLI可由本地不可變FinMind snapshot回傳data status與summary JSON envelope。
+    proposed_options: [consume_existing_JSON_CLI_contract, direct_JSONL_reimplementation, external_market_source]
+    recommended_option: consume_existing_JSON_CLI_contract
+    selected_option: Go Market Data Adapter只消費既有market data status與summary JSON契約。
+    decision_status: existing_contract_only
+    decision_source: tools/common/CLI_PROTOCOL.md、tools/market/CLI.md及已批准CLI Contract Module遷移seam
+    decided_at: 2026-08-09T08:47:30+08:00
+    affected_scope: [internal/marketdata]
+    out_of_scope: [FinMind同步, Shioaji, 即時行情, session-evidence, reconcile, margin, news]
+  - choice_id: compatibility_process_adapter
+    concern: migration
+    current_state: 既有CMD wrapper啟動目前的Python CLI實作。
+    proposed_options: [no_shell_existing_script_adapter, shell_CMD_adapter, duplicate_domain_parser]
+    recommended_option: no_shell_existing_script_adapter
+    selected_option: Go使用無shell且工具路徑固定的子程序Adapter呼叫既有CLI實作，並嚴格驗證stdout JSON及exit code；後續Go Tool切換時替換Adapter。
+    decision_status: existing_contract_only
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md的expand-migrate-contract與tools/common/CLI_PROTOCOL.md的無shellCLI execution seam
+    decided_at: 2026-08-09T08:47:30+08:00
+    affected_scope: [internal/toolclient]
+    out_of_scope: [任意命令執行, shell字串拼接, 新Python程式, Caller切換]
+  - choice_id: phase_1b_public_seams
+    concern: module_interface_seam_adapter
+    current_state: Phase 1a Runtime ports仍為sealed offline ports，尚無正式Strategy／Market讀取Adapter。
+    proposed_options: [read_only_catalog_and_market_modules, unseal_trading_runtime_ports_now, monolithic_runtime_adapter]
+    recommended_option: read_only_catalog_and_market_modules
+    selected_option: 建立Strategy Catalog與Market Data兩個小Interface；本批不解除Risk、Execution或Runtime port封裝。
+    decision_status: implementation_detail
+    decision_source: 不改外部CLI、投資權限、Runtime執行順序或營運狀態，且可由移除新增package完整回復
+    decided_at: 2026-08-09T08:47:30+08:00
+    affected_scope: [internal/strategycatalog, internal/marketdata]
+    out_of_scope: [signal_evaluate, Runtime wiring, Risk, Broker, Paper, Live]
+phase_1b_scope:
+  objective: 建立正式Strategy／Market唯讀JSON契約的Go相容Adapter與黑箱contractprobe，使用真實Repository資料驗證遷移seam。
+  allowed_to_modify: [internal/toolclient, internal/strategycatalog, internal/marketdata, cmd/contractprobe, tests/toolclient, tests/strategycatalog, tests/marketdata, tests/contractprobe, workspace/handoffs, workspace/plans, workspace/decision-impact-scans, reports/architecture]
+  forbidden: [新增外部Dependency, go.mod或go.sum變更, YAML解析或改寫, Strategy evaluate或生命週期寫入, Market同步或外部來源, Runtime交易port解除封裝, SQLite, Windows_Service, Automation, Paper, Live, workspace/risk, workspace/broker, Python或CMD修改刪除, 歷史Evidence修改刪除]
+acceptance:
+  strict_top_level_JSON_envelope: true
+  production_repository_data_read_only_probe: true
+  strategy_commands: [list, show]
+  market_commands: [data_status, summary]
+  no_shell_execution: true
+  no_external_dependency: true
+  runtime_integration: deferred_to_later_phase
+  day_night_cross_midnight_contract_preserved: true
+  live_requires_separate_human_approval: true
+pending_human_decisions: []

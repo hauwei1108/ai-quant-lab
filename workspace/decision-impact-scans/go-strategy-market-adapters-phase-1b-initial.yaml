@@ -1,0 +1,65 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-market-adapters-phase-1b-20260809
+scanned_at: 2026-08-09T08:47:30+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者明確要求執行Phase 1b正式策略與市場契約及production adapters
+decision_summary: 以既有JSON CLI契約建立Go唯讀Strategy Catalog、Market Data相容Adapter及contractprobe，不直接解析YAML或切換營運Caller。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 使用者本Thread「請做」及workspace/decisions/2026-08-08-go-agent-runtime-architecture.md
+  exact_human_choice: 規劃Phase 1b，移植正式策略／市場契約並建立production adapters；請做。
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.2.0.yaml
+    sha256: recorded_after_git_freeze
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: explicitly_not_applicable_with_route
+    cross_midnight: explicitly_not_applicable_with_route
+  omission_check: passed
+  evidence:
+    - Strategy list/show契約本身包含策略Session欄位且不執行交易。
+    - Market summary Adapter接受day/night/all但本批只做唯讀契約；夜盤與跨午夜營運E2E保留給後續Runtime release。
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: checked
+  automations_hashes_and_schedules: checked
+  tests_audit_notifications_and_live_gates: checked
+updates_required:
+  - {surface: architecture_scope, action: 新增ai-quant-lab-go-agent-runtime-1.2.0.yaml, status: completed}
+  - {surface: frozen_plan, action: 建立go-strategy-market-adapters-phase-1b-1.0.0.yaml, status: pending_freeze}
+  - {surface: go_tool_client, action: 建立strict JSON與無shell相容執行seam, status: pending}
+  - {surface: strategy_catalog, action: 建立list/show正式契約Adapter, status: pending}
+  - {surface: market_data, action: 建立data status/summary正式契約Adapter, status: pending}
+  - {surface: contractprobe, action: 建立唯讀黑箱probe, status: pending}
+no_update_rationale: Strategy Library YAML、現行CLI、Context、Automation、Paper、Live、Risk、Broker及歷史Evidence均不修改。
+immutable_artifacts_to_supersede: []
+tool_gaps:
+  - id: preexisting-report-tool-gap-inventory-invalid-resolution
+    status: existing_external_blocker
+    evidence: workspace/tool-gaps/resolutions/2026-08-03-rc24-audit-lifecycle-policy.yaml既有YAML錯誤。
+    disposition: 不阻擋offline/read-only Phase 1b；阻擋任何Operational Release。
+verification:
+  tests: [pending]
+  audit: pending
+  hashes_recalculated: []
+rescan:
+  completed_at: pending
+  newly_discovered_items: []
+  unresolved_items: 4
+impact_scan_status: in_progress
