@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-engine-parity-phase-1d-20260809
+scanned_at: 2026-08-09T12:58:13+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者要求開始最後一個 stateful tx-directional-carry，並確認 Luna／Terra 子 Thread workflow
+decision_summary: 保留 Engine.Evaluate 方法，由 Luna 固定 golden contract，Terra 移植 stateful transition，父 Thread fan-in。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread「請開始 另外想確認開發都是由子THREAD MODEL LUNA/TERRA來做對嗎?」
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: directional_golden_passed
+    night: covered_by_tx_day_price_shock_night_reversal_golden_passed_in_phase_1d_batch_2
+    cross_midnight: covered_by_tx_day_price_shock_cross_session_reversal_golden_passed_in_phase_1d_batch_2
+surfaces:
+  architecture_scope: update_completed
+  strategy_engine: implementation_completed
+  tests: luna_golden_and_parent_12_case_oracle_passed
+  runtime_caller: no_change
+  operational_controls: no_change
+updates_required:
+  - {surface: directional_typed_contract, action: 加入 pair、settlement、stateful parameters 與結果欄位, status: completed}
+  - {surface: directional_state_machine, action: 移植 open／hold／exit／pair change／max holding transition, status: completed}
+  - {surface: child_thread_fan_in, action: 收到 Luna 與 Terra Development Receipts 並由父 Thread重驗, status: completed}
+tool_gaps:
+  - id: go_historical_curve_repository_adapter
+    status: deferred_out_of_scope
+    disposition: 後續 caller wiring Phase 處理。
+verification:
+  tests:
+    - go test -count=1 ./internal/strategyengine ./tests/strategyengine
+    - go vet ./internal/strategyengine ./tests/strategyengine
+    - direct Python oracle replay of twelve directional-carry golden cases; receipt: reports/architecture/2026-08-09-go-strategy-engine-directional-carry-oracle-receipt.json
+  unresolved_items: 0
+impact_scan_status: development_scope_complete

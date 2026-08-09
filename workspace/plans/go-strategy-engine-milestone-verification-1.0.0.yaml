@@ -1,0 +1,37 @@
+platform_plan_schema_version: 2
+plan_id: go-strategy-engine-milestone-verification
+version: 1.0.0
+created_at: 2026-08-09T13:12:00+08:00
+owner: AI Hedge Fund Manager
+status: completed
+verification_stage: milestone_verification
+fixed_point: ef7dad677acf0b6f1f9c387390a5476d7b3a42d7
+scope_id: ai-quant-lab-go-agent-runtime-1.6.0
+scope:
+  objective: 集中驗證 Phase 1d 全部 Go Strategy Engine 數學與治理固定點。
+  included_engines: [tx-directional-carry, tx-prior-day-carry-intraday, tx-prior-day-price-shock-intraday-reversal, tx-day-price-shock-night-reversal, tx-day-price-shock-cross-session-reversal]
+  non_goals: [Runtime_caller_switch, historical_market_repository_adapter, Automation, Paper, Live, Risk, Broker, operational_ready]
+verification:
+  required:
+    - go_test_all
+    - go_vet_all
+    - Python_Go_golden_oracle_parity
+    - directional_carry_12_case_oracle_receipt
+    - existing_CLI_contract_baseline
+    - YAML_JSON_parse
+    - SHA_256_and_secret_scan
+    - git_diff_check
+    - report_audit
+    - Standards_review
+    - Spec_review
+    - parent_child_fan_in
+    - final_decision_impact_scan
+    - local_tracking_remote_SHA_match
+  operational_preflight: not_applicable_offline_only
+  result: offline_milestone_verified
+artifacts:
+  directional_carry_oracle_receipt: reports/architecture/2026-08-09-go-strategy-engine-directional-carry-oracle-receipt.json
+  directional_carry_oracle_replay_script: tests/strategyengine/directional_carry_oracle.py
+  directional_carry_oracle_binding_test: tests/strategyengine/oracle_receipt_test.go
+  final_impact_scan: workspace/decision-impact-scans/go-strategy-engine-phase-1d-milestone-final.yaml
+  report: reports/architecture/2026-08-09-go-strategy-engine-phase-1d-milestone.md

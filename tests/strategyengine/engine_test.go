@@ -52,16 +52,16 @@ func TestPriorDayCarryIntradayMatchesPythonGoldenCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.RawSignal != tc.Expected.RawSignal || got.TargetPositionDuringSession != tc.Expected.Position || got.DecisionReason != tc.Expected.Reason {
-				t.Fatalf("signal/position/reason = %q/%d/%q", got.RawSignal, got.TargetPositionDuringSession, got.DecisionReason)
+			if got.Signal.RawSignal != tc.Expected.RawSignal || got.Position.DuringSession != tc.Expected.Position || got.Signal.Reason != tc.Expected.Reason {
+				t.Fatalf("signal/position/reason = %q/%d/%q", got.Signal.RawSignal, got.Position.DuringSession, got.Signal.Reason)
 			}
-			if got.ReferenceCount != tc.Expected.ReferenceCount || !sameFloat(got.LowerEntryBoundary, tc.Expected.LowerBoundary) || !sameFloat(got.UpperEntryBoundary, tc.Expected.UpperBoundary) {
-				t.Fatalf("reference = %d/%v/%v", got.ReferenceCount, got.LowerEntryBoundary, got.UpperEntryBoundary)
+			if got.TermStructure.ReferenceCount != tc.Expected.ReferenceCount || !sameFloat(got.TermStructure.Boundaries.LowerEntry, tc.Expected.LowerBoundary) || !sameFloat(got.TermStructure.Boundaries.UpperEntry, tc.Expected.UpperBoundary) {
+				t.Fatalf("reference = %d/%v/%v", got.TermStructure.ReferenceCount, got.TermStructure.Boundaries.LowerEntry, got.TermStructure.Boundaries.UpperEntry)
 			}
-			if got.CurveEligible != tc.Expected.CurveEligible || got.RegimeApplicableEvidence != tc.Expected.RegimeApplicable {
-				t.Fatalf("eligibility = %t/%t", got.CurveEligible, got.RegimeApplicableEvidence)
+			if got.TermStructure.CurveEligible != tc.Expected.CurveEligible || got.Regime.Applicable != tc.Expected.RegimeApplicable {
+				t.Fatalf("eligibility = %t/%t", got.TermStructure.CurveEligible, got.Regime.Applicable)
 			}
-			if got.AsOf != "2026-08-08" || got.EffectiveSession != "next_complete_day_session_open_to_close" || got.TargetPositionAfterSessionClose != 0 || got.OvernightPositionAllowed {
+			if got.AsOf != "2026-08-08" || got.Signal.EffectiveSession != "next_complete_day_session_open_to_close" || got.Position.AfterSessionClose != 0 || got.Session.OvernightPositionAllowed {
 				t.Fatalf("session invariants = %#v", got)
 			}
 		})
@@ -71,13 +71,13 @@ func TestPriorDayCarryIntradayMatchesPythonGoldenCorpus(t *testing.T) {
 func TestPriorDayCarryReferenceExcludesCurrentAndFutureObservations(t *testing.T) {
 	tc := goldenCase{PriorSlopes: []float64{0.01, 0.02, 0.03}, CurrentSlope: 0.005, Direction: "Sideway", Volatility: "Normal"}
 	request := validRequest("tx-prior-day-carry-intraday", tc)
-	request.Observations = append(request.Observations, eligibleObservation("2026-08-09", -99, "Sideway", "Normal"))
+	request.Inputs.TermStructure.Observations = append(request.Inputs.TermStructure.Observations, eligibleObservation("2026-08-09", -99, "Sideway", "Normal"))
 
 	got, err := strategyengine.New().Evaluate(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ReferenceCount != 3 || got.LowerEntryBoundary == nil || *got.LowerEntryBoundary != 0.012 {
+	if got.TermStructure.ReferenceCount != 3 || got.TermStructure.Boundaries.LowerEntry == nil || *got.TermStructure.Boundaries.LowerEntry != 0.012 {
 		t.Fatalf("future/current data leaked into reference distribution: %#v", got)
 	}
 }
@@ -85,7 +85,7 @@ func TestPriorDayCarryReferenceExcludesCurrentAndFutureObservations(t *testing.T
 func TestPriorDayCarryFailsClosedOnInvalidConfigurationAndMissingAsOf(t *testing.T) {
 	tc := goldenCase{PriorSlopes: []float64{0.01, 0.02, 0.03}, CurrentSlope: 0.005, Direction: "Sideway", Volatility: "Normal"}
 	request := validRequest("tx-prior-day-carry-intraday", tc)
-	request.Parameters.MinimumNextToNearVolumeRatio = 0
+	request.Inputs.Details.PriorDayCarry.MinimumNextToNearVolumeRatio = 0
 	if _, err := strategyengine.New().Evaluate(context.Background(), request); !errors.Is(err, strategyengine.ErrConfigInvalid) {
 		t.Fatalf("invalid config error = %v", err)
 	}
@@ -112,13 +112,13 @@ func TestEngineFailsClosedOnUnsupportedEngineCancellationAlignmentAndInvalidRefe
 	}
 
 	request = validRequest("tx-prior-day-carry-intraday", tc)
-	request.Observations[len(request.Observations)-1].RegimeDirection = ""
+	request.Inputs.TermStructure.Observations[len(request.Inputs.TermStructure.Observations)-1].RegimeDirection = ""
 	if _, err := strategyengine.New().Evaluate(context.Background(), request); !errors.Is(err, strategyengine.ErrRegimeAlignment) {
 		t.Fatalf("regime alignment error = %v", err)
 	}
 
 	request = validRequest("tx-prior-day-carry-intraday", tc)
-	request.Observations[0].MonthlySlope = nil
+	request.Inputs.TermStructure.Observations[0].MonthlySlope = nil
 	if _, err := strategyengine.New().Evaluate(context.Background(), request); !errors.Is(err, strategyengine.ErrObservationInvalid) {
 		t.Fatalf("invalid reference error = %v", err)
 	}
@@ -138,17 +138,19 @@ func validRequest(engineID string, tc goldenCase) strategyengine.Request {
 	return strategyengine.Request{
 		EngineID: engineID,
 		AsOf:     "2026-08-08",
-		Parameters: strategyengine.PriorDayCarryParameters{
-			ReferenceObservations:              5,
-			MinimumReferenceObservations:       3,
-			LowerEntryPercentile:               0.1,
-			UpperEntryPercentile:               0.9,
-			MinimumNextToNearVolumeRatio:       0.01,
-			MaximumNextToNearVolumeRatio:       1.0,
-			MinimumTradingDaysToLastTradingDay: 1,
+		Inputs: strategyengine.StrategyInputs{
+			TermStructure: strategyengine.TermStructureEvidence{Observations: observations},
+			Regime:        strategyengine.RegimeEvidence{Eligibility: []strategyengine.RegimeRule{{Direction: "Sideway", Volatility: []string{"Normal"}, AllowedPositions: []string{"long", "short"}}}},
+			Details: strategyengine.StrategyDetails{PriorDayCarry: &strategyengine.PriorDayCarryParameters{
+				ReferenceObservations:              5,
+				MinimumReferenceObservations:       3,
+				LowerEntryPercentile:               0.1,
+				UpperEntryPercentile:               0.9,
+				MinimumNextToNearVolumeRatio:       0.01,
+				MaximumNextToNearVolumeRatio:       1.0,
+				MinimumTradingDaysToLastTradingDay: 1,
+			}},
 		},
-		RegimeEligibility: []strategyengine.RegimeRule{{Direction: "Sideway", Volatility: []string{"Normal"}, AllowedPositions: []string{"long", "short"}}},
-		Observations:      observations,
 	}
 }
 

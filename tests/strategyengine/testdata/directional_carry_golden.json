@@ -1,0 +1,109 @@
+{
+  "oracle": "tools/backtest/bin/backtest.py:evaluate_directional_carry_signal",
+  "engine_id": "tx-directional-carry",
+  "evaluation_start_date": "2020-01-04",
+  "parameters": {
+    "reference_observations": 5,
+    "minimum_reference_observations": 3,
+    "lower_entry_percentile": 0.1,
+    "upper_entry_percentile": 0.9,
+    "lower_exit_percentile": 0.3,
+    "upper_exit_percentile": 0.7,
+    "minimum_next_to_near_volume_ratio": 0.01,
+    "maximum_next_to_near_volume_ratio": 1.0,
+    "minimum_trading_days_to_last_trading_day": 1,
+    "max_holding_days": 10,
+    "comparison_warmup": 4
+  },
+  "cases": [
+    {
+      "name": "open_long",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02],
+      "as_of": "2020-01-05",
+      "regime_direction": "Sideway",
+      "expected": {"action": "open_long", "from_position": 0, "target_position": 1, "target_contract": "202001", "raw_signal": "long", "decision_reason": "long_calendar_spread_entry", "holding_periods_after_signal": 1, "reference_count": 4, "lower_entry_boundary": -0.0085, "upper_entry_boundary": -0.0015, "lower_exit_boundary": -0.0055, "upper_exit_boundary": -0.0045, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "open_short",
+      "slopes": [-0.01, -0.005, 0, -0.005, 0.02],
+      "as_of": "2020-01-05",
+      "regime_direction": "Sideway",
+      "expected": {"action": "open_short", "from_position": 0, "target_position": -1, "target_contract": "202001", "raw_signal": "short", "decision_reason": "short_calendar_spread_entry", "holding_periods_after_signal": 1, "reference_count": 4, "lower_entry_boundary": -0.0085, "upper_entry_boundary": -0.0015, "lower_exit_boundary": -0.0055, "upper_exit_boundary": -0.0045, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "short_hold",
+      "slopes": [-0.01, -0.005, 0, -0.005, 0.02, 0.02],
+      "as_of": "2020-01-06",
+      "regime_direction": "Sideway",
+      "expected": {"action": "hold_short", "from_position": -1, "target_position": -1, "target_contract": "202001", "raw_signal": "short", "decision_reason": "hold", "holding_periods_after_signal": 2, "reference_count": 5, "lower_entry_boundary": -0.008, "upper_entry_boundary": 0.012000000000000002, "lower_exit_boundary": -0.005, "upper_exit_boundary": -0.0010000000000000009, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "short_curve_convergence_exit",
+      "slopes": [-0.01, -0.005, 0, -0.005, 0.02, -0.002],
+      "as_of": "2020-01-06",
+      "regime_direction": "Sideway",
+      "expected": {"action": "exit", "from_position": -1, "target_position": 0, "target_contract": null, "raw_signal": "flat", "decision_reason": "curve_convergence_exit", "holding_periods_after_signal": 0, "reference_count": 5, "lower_entry_boundary": -0.008, "upper_entry_boundary": 0.012000000000000002, "lower_exit_boundary": -0.005, "upper_exit_boundary": -0.0010000000000000009, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "hold_long",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, -0.02],
+      "as_of": "2020-01-06",
+      "regime_direction": "Sideway",
+      "expected": {"action": "hold_long", "from_position": 1, "target_position": 1, "target_contract": "202001", "raw_signal": "long", "decision_reason": "hold", "holding_periods_after_signal": 2, "reference_count": 5, "lower_entry_boundary": -0.016, "upper_entry_boundary": -0.002, "lower_exit_boundary": -0.009, "upper_exit_boundary": -0.005, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "exit_by_convergence",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, 0],
+      "as_of": "2020-01-06",
+      "regime_direction": "Sideway",
+      "expected": {"action": "exit", "from_position": 1, "target_position": 0, "target_contract": null, "raw_signal": "flat", "decision_reason": "curve_convergence_exit", "holding_periods_after_signal": 0, "reference_count": 5, "lower_entry_boundary": -0.016, "upper_entry_boundary": -0.002, "lower_exit_boundary": -0.009, "upper_exit_boundary": -0.005, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "exit_by_max_holding",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, -0.021, -0.022, -0.023, -0.024, -0.025, -0.026, -0.027, -0.028, -0.029, -0.03],
+      "as_of": "2020-01-15",
+      "regime_direction": "Sideway",
+      "expected": {"action": "exit", "from_position": 1, "target_position": 0, "target_contract": null, "raw_signal": "flat", "decision_reason": "max_holding_exit", "holding_periods_after_signal": 0, "reference_count": 5, "lower_entry_boundary": -0.0286, "upper_entry_boundary": -0.0254, "lower_exit_boundary": -0.0278, "upper_exit_boundary": -0.0262, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "pair_change_exits_without_reversal",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, 0.02],
+      "as_of": "2020-01-06",
+      "pair_change_at": 5,
+      "regime_direction": "Sideway",
+      "expected": {"action": "exit", "from_position": 1, "target_position": 0, "target_contract": null, "raw_signal": "flat", "decision_reason": "contract_pair_change_exit", "holding_periods_after_signal": 0, "reference_count": 5, "lower_entry_boundary": -0.016, "upper_entry_boundary": -0.002, "lower_exit_boundary": -0.009, "upper_exit_boundary": -0.005, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "pair_change_missing_held_near_fails_closed",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, 0.02],
+      "as_of": "2020-01-06",
+      "pair_change_at": 5,
+      "missing_near_settlement_at": 5,
+      "regime_direction": "Sideway",
+      "expected_error_code": "held_contract_price_missing"
+    },
+    {
+      "name": "regime_cash",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02],
+      "as_of": "2020-01-05",
+      "regime_direction": "uncertain",
+      "expected": {"action": "cash", "from_position": 0, "target_position": 0, "target_contract": null, "raw_signal": "flat", "decision_reason": "regime_cash", "holding_periods_after_signal": 0, "reference_count": 4, "lower_entry_boundary": -0.0085, "upper_entry_boundary": -0.0015, "lower_exit_boundary": -0.0055, "upper_exit_boundary": -0.0045, "expiry_safe": true, "regime_applicable": false, "effective_session": "next_complete_day_session"}
+    },
+    {
+      "name": "held_near_settlement_missing_fails_closed",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02, -0.02],
+      "as_of": "2020-01-06",
+      "missing_near_settlement_at": 5,
+      "regime_direction": "Sideway",
+      "expected_error_code": "held_contract_price_missing"
+    },
+    {
+      "name": "as_of_ignores_future_observation",
+      "slopes": [-0.01, -0.005, 0, -0.005, -0.02],
+      "future_slopes": [9.0],
+      "as_of": "2020-01-05",
+      "regime_direction": "Sideway",
+      "expected": {"action": "open_long", "from_position": 0, "target_position": 1, "target_contract": "202001", "raw_signal": "long", "decision_reason": "long_calendar_spread_entry", "holding_periods_after_signal": 1, "reference_count": 4, "lower_entry_boundary": -0.0085, "upper_entry_boundary": -0.0015, "lower_exit_boundary": -0.0055, "upper_exit_boundary": -0.0045, "expiry_safe": true, "regime_applicable": true, "effective_session": "next_complete_day_session"}
+    }
+  ]
+}

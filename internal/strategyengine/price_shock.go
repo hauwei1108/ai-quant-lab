@@ -22,30 +22,24 @@ type priceShockRecord struct {
 }
 
 func evaluatePriceShockIntraday(request Request) (Result, error) {
-	parameters := request.PriceShock
+	parameters := request.Inputs.Details.PriceShock
 	if parameters == nil || !validPriceShockParameters(*parameters) {
 		return Result{}, ErrConfigInvalid
 	}
-	asOfIndex := -1
-	for index, observation := range request.Observations {
-		if observation.Date == request.AsOf {
-			asOfIndex = index
-			break
-		}
-	}
+	asOfIndex := observationIndex(request.Inputs.TermStructure.Observations, request.AsOf)
 	if asOfIndex < 0 {
 		return Result{}, ErrSignalDateUnavailable
 	}
-	observation := request.Observations[asOfIndex]
-	if strings.TrimSpace(observation.RegimeDirection) == "" || strings.TrimSpace(observation.RegimeVolatility) == "" {
-		return Result{}, ErrRegimeAlignment
+	observation := request.Inputs.TermStructure.Observations[asOfIndex]
+	if err := validateRegimeAlignment(request.Inputs.TermStructure.Observations[asOfIndex : asOfIndex+1]); err != nil {
+		return Result{}, err
 	}
-	records, err := buildPriceShockRecords(request.Observations[:asOfIndex+1], *parameters)
+	records, err := buildPriceShockRecords(request.Inputs.TermStructure.Observations[:asOfIndex+1], *parameters)
 	if err != nil {
 		return Result{}, err
 	}
 	shock := records[len(records)-1]
-	regimeIsApplicable := regimeApplicable(observation, request.RegimeEligibility)
+	regimeIsApplicable := regimeApplicable(observation, request.Inputs.Regime.Eligibility)
 	shockTriggered := shock.absoluteIntradayReturn != nil && shock.shockBoundary != nil && *shock.absoluteIntradayReturn >= *shock.shockBoundary
 	rangeFilterPassed := shock.trueRangeATRRatio != nil && *shock.trueRangeATRRatio >= parameters.MinimumTrueRangeATRRatio
 
@@ -91,10 +85,10 @@ func evaluatePriceShockNight(request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result.EffectiveSession = "same_trading_date_night_session_1500_to_0500"
-	result.CalendarMidnightWithinSession = true
-	if result.TargetPositionDuringSession != 0 {
-		result.Action = "open_at_same_trading_date_night_session_then_force_close_0500"
+	result.Signal.EffectiveSession = "same_trading_date_night_session_1500_to_0500"
+	result.Session.CalendarMidnightWithinSession = true
+	if result.Position.DuringSession != 0 {
+		result.Signal.Action = "open_at_same_trading_date_night_session_then_force_close_0500"
 	}
 	return result, nil
 }
@@ -104,77 +98,50 @@ func evaluatePriceShockCrossSession(request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result.EffectiveSession = "same_trading_date_night_1500_through_next_complete_day_1345"
-	result.OvernightPositionAllowed = true
-	result.CalendarMidnightWithinSession = true
-	result.PostSessionPositionAllowed = true
-	calendarDecisionRequired := result.SignalContractEligible && result.IntradayReturn != nil && result.RegimeApplicableEvidence && result.ReferenceReady && result.ShockTriggered && result.TrueRangeFilterPassed
+	result.Signal.EffectiveSession = "same_trading_date_night_1500_through_next_complete_day_1345"
+	result.Session.OvernightPositionAllowed = true
+	result.Session.CalendarMidnightWithinSession = true
+	result.Session.PostSessionPositionAllowed = true
+	calendarDecisionRequired := result.Contracts.SignalEligible && result.PriceShock.IntradayReturn != nil && result.Regime.Applicable && result.PriceShock.ReferenceReady && result.PriceShock.Triggered && result.PriceShock.TrueRangeFilterPassed
 	if !calendarDecisionRequired {
 		return result, nil
 	}
-	if request.NextCalendarDayTrading == nil {
+	if request.Inputs.Session.NextCalendarDayTrading == nil {
 		return Result{}, ErrOfficialCalendarRequired
 	}
-	if !*request.NextCalendarDayTrading {
-		result.RawSignal = "flat"
-		result.Action = "cash"
-		result.TargetPositionDuringSession = 0
-		result.DecisionReason = "next_calendar_day_non_trading_cash"
+	if !*request.Inputs.Session.NextCalendarDayTrading {
+		result.Signal.RawSignal = "flat"
+		result.Signal.Action = "cash"
+		result.Position.DuringSession = 0
+		result.Signal.Reason = "next_calendar_day_non_trading_cash"
 		return result, nil
 	}
-	if result.TargetPositionDuringSession == 0 {
+	if result.Position.DuringSession == 0 {
 		return result, nil
 	}
-	position := result.TargetPositionDuringSession
-	result.Action = "open_at_same_trading_date_night_then_hold_to_next_day_close"
-	result.TargetPositionAfterSessionClose = position
-	result.TargetPositionAfterNightClose = position
-	result.TargetPositionDuringClosedInterval = position
-	result.TargetPositionDuringNextDaySession = position
+	position := result.Position.DuringSession
+	result.Signal.Action = "open_at_same_trading_date_night_then_hold_to_next_day_close"
+	result.Position.AfterSessionClose = position
+	result.Position.AfterNightClose = position
+	result.Position.DuringClosedInterval = position
+	result.Position.DuringNextDaySession = position
 	if position < 0 {
-		result.DecisionReason = "positive_shock_cross_session_short"
+		result.Signal.Reason = "positive_shock_cross_session_short"
 	} else {
-		result.DecisionReason = "negative_shock_cross_session_long"
+		result.Signal.Reason = "negative_shock_cross_session_long"
 	}
 	return result, nil
 }
 
 func priceShockResult(observation Observation, shock priceShockRecord, regimeIsApplicable, shockTriggered, rangeFilterPassed bool, position int, rawSignal, action, reason string) Result {
 	return Result{
-		AsOf:                               observation.Date,
-		EffectiveSession:                   "next_complete_day_session_open_to_close",
-		RawSignal:                          rawSignal,
-		Action:                             action,
-		TargetPositionDuringSession:        position,
-		TargetPositionAfterSessionClose:    0,
-		TargetPositionAfterNightClose:      0,
-		TargetPositionDuringClosedInterval: 0,
-		TargetPositionDuringNextDaySession: 0,
-		TargetPositionAfterNextDayClose:    0,
-		SignalNearContract:                 shock.nearContract,
-		ExecutionContractRule:              "same_explicit_near_contract_if_still_near_and_expiry_safe",
-		IntradayReturn:                     shock.intradayReturn,
-		AbsoluteIntradayReturn:             shock.absoluteIntradayReturn,
-		TrueRange:                          shock.trueRange,
-		PreviousContractClose:              shock.previousContractClose,
-		ShockReferenceCount:                shock.shockReferenceCount,
-		ShockBoundary:                      shock.shockBoundary,
-		ATRReferenceCount:                  shock.atrReferenceCount,
-		PriorATR:                           shock.priorATR,
-		TrueRangeATRRatio:                  shock.trueRangeATRRatio,
-		SignalContractEligible:             shock.signalContractEligible,
-		ReferenceReady:                     shock.referenceReady,
-		ShockTriggered:                     shockTriggered,
-		TrueRangeFilterPassed:              rangeFilterPassed,
-		RegimeDirectionEvidence:            observation.RegimeDirection,
-		RegimeVolatilityEvidence:           observation.RegimeVolatility,
-		RegimeApplicableEvidence:           regimeIsApplicable,
-		OvernightPositionAllowed:           false,
-		CalendarMidnightWithinSession:      false,
-		PostSessionPositionAllowed:         false,
-		WeekendOrHolidayPositionAllowed:    false,
-		FutureExecutionPricesRead:          false,
-		DecisionReason:                     reason,
+		AsOf:       observation.Date,
+		Signal:     SignalDecision{EffectiveSession: "next_complete_day_session_open_to_close", RawSignal: rawSignal, Action: action, Reason: reason},
+		Position:   PositionPath{DuringSession: position},
+		Contracts:  ContractEvidence{SignalNearContract: shock.nearContract, ExecutionContractRule: "same_explicit_near_contract_if_still_near_and_expiry_safe", SignalEligible: shock.signalContractEligible},
+		PriceShock: PriceShockResult{IntradayReturn: shock.intradayReturn, AbsoluteIntradayReturn: shock.absoluteIntradayReturn, TrueRange: shock.trueRange, PreviousContractClose: shock.previousContractClose, ReferenceCount: shock.shockReferenceCount, ShockBoundary: shock.shockBoundary, ATRReferenceCount: shock.atrReferenceCount, PriorATR: shock.priorATR, TrueRangeATRRatio: shock.trueRangeATRRatio, ReferenceReady: shock.referenceReady, Triggered: shockTriggered, TrueRangeFilterPassed: rangeFilterPassed},
+		Regime:     RegimeDecision{Direction: observation.RegimeDirection, Volatility: observation.RegimeVolatility, Applicable: regimeIsApplicable},
+		Session:    SessionResult{FutureExecutionPricesRead: false},
 	}
 }
 

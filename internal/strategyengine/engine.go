@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	DirectionalCarryEngineID           = "tx-directional-carry"
 	PriorDayCarryIntradayEngineID      = "tx-prior-day-carry-intraday"
 	PriorDayPriceShockIntradayEngineID = "tx-prior-day-price-shock-intraday-reversal"
 	DayPriceShockNightEngineID         = "tx-day-price-shock-night-reversal"
@@ -21,6 +22,9 @@ var (
 	ErrEngineUnsupported        = errors.New("strategyengine: engine unsupported")
 	ErrObservationInvalid       = errors.New("strategyengine: observation invalid")
 	ErrSignalDateUnavailable    = errors.New("strategyengine: signal date unavailable")
+	ErrInsufficientHistory      = errors.New("strategyengine: insufficient history")
+	ErrSignalPeriodEmpty        = errors.New("strategyengine: signal period empty")
+	ErrHeldContractPriceMissing = errors.New("strategyengine: held contract price missing")
 	ErrRegimeAlignment          = errors.New("strategyengine: regime alignment failed")
 	ErrOfficialCalendarRequired = errors.New("strategyengine: official calendar required")
 )
@@ -32,13 +36,63 @@ type Engine interface {
 
 // Request 是單一策略引擎在固定 as-of 的完整、唯讀輸入。
 type Request struct {
-	EngineID               string
-	AsOf                   string
-	Parameters             PriorDayCarryParameters
-	PriceShock             *PriceShockParameters
+	EngineID string
+	AsOf     string
+	Inputs   StrategyInputs
+}
+
+// StrategyInputs groups all evidence and frozen strategy details required at
+// the Evaluate seam. Engine-specific data stays behind its domain grouping
+// rather than becoming another top-level Request field.
+type StrategyInputs struct {
+	EvaluationWindow EvaluationWindow
+	TermStructure    TermStructureEvidence
+	Regime           RegimeEvidence
+	Session          SessionEvidence
+	Details          StrategyDetails
+}
+
+type EvaluationWindow struct {
+	StartDate string
+}
+
+type TermStructureEvidence struct {
+	Observations []Observation
+}
+
+type RegimeEvidence struct {
+	Eligibility []RegimeRule
+}
+
+type SessionEvidence struct {
 	NextCalendarDayTrading *bool
-	RegimeEligibility      []RegimeRule
-	Observations           []Observation
+}
+
+type StrategyDetails struct {
+	PriorDayCarry    *PriorDayCarryParameters
+	DirectionalCarry *DirectionalCarryParameters
+	PriceShock       *PriceShockParameters
+}
+
+// DirectionalCarryParameters 固定 Directional Carry 的進出場、流動性與持倉限制。
+type DirectionalCarryParameters struct {
+	ReferenceObservations              int     `json:"reference_observations"`
+	MinimumReferenceObservations       int     `json:"minimum_reference_observations"`
+	LowerEntryPercentile               float64 `json:"lower_entry_percentile"`
+	UpperEntryPercentile               float64 `json:"upper_entry_percentile"`
+	LowerExitPercentile                float64 `json:"lower_exit_percentile"`
+	UpperExitPercentile                float64 `json:"upper_exit_percentile"`
+	MinimumNextToNearVolumeRatio       float64 `json:"minimum_next_to_near_volume_ratio"`
+	MaximumNextToNearVolumeRatio       float64 `json:"maximum_next_to_near_volume_ratio"`
+	MinimumTradingDaysToLastTradingDay int     `json:"minimum_trading_days_to_last_trading_day"`
+	MaxHoldingDays                     int     `json:"max_holding_days"`
+	ComparisonWarmup                   int     `json:"comparison_warmup"`
+}
+
+// ContractPair 是當日可交易相鄰月份的固定識別。
+type ContractPair struct {
+	Near string
+	Next string
 }
 
 // PriorDayCarryParameters 合併既有 strategy frozen parameters 與 evaluate config。
@@ -81,6 +135,10 @@ type Observation struct {
 	TradingDaysToLastTradingDay         *int
 	MonthlySlope                        *float64
 	NearContract                        *string
+	NextContract                        *string
+	Pair                                *ContractPair
+	SettlementByContract                map[string]float64
+	ExpiryCalendarStatus                *string
 	OperationalContractIdentityVerified bool
 	OpenByContract                      map[string]float64
 	HighByContract                      map[string]float64
@@ -92,52 +150,118 @@ type Observation struct {
 
 // Result 保留 Python evaluate 既有決策欄位，使後續 Adapter 可做逐欄 parity。
 type Result struct {
-	AsOf                               string
-	EffectiveSession                   string
-	RawSignal                          string
-	Action                             string
-	TargetPositionDuringSession        int
-	TargetPositionAfterSessionClose    int
-	SignalNearContract                 *string
-	ExecutionContractRule              string
-	MonthlySlope                       *float64
-	VolumeRatio                        *float64
-	ReferenceCount                     int
-	LowerEntryBoundary                 *float64
-	UpperEntryBoundary                 *float64
-	CurveEligible                      bool
-	RegimeDirectionEvidence            string
-	RegimeVolatilityEvidence           string
-	RegimeApplicableEvidence           bool
-	OvernightPositionAllowed           bool
-	DecisionReason                     string
-	IntradayReturn                     *float64
-	AbsoluteIntradayReturn             *float64
-	TrueRange                          *float64
-	PreviousContractClose              *float64
-	ShockReferenceCount                int
-	ShockBoundary                      *float64
-	ATRReferenceCount                  int
-	PriorATR                           *float64
-	TrueRangeATRRatio                  *float64
-	SignalContractEligible             bool
-	ReferenceReady                     bool
-	ShockTriggered                     bool
-	TrueRangeFilterPassed              bool
-	TargetPositionAfterNightClose      int
-	TargetPositionDuringClosedInterval int
-	TargetPositionDuringNextDaySession int
-	TargetPositionAfterNextDayClose    int
-	CalendarMidnightWithinSession      bool
-	PostSessionPositionAllowed         bool
-	WeekendOrHolidayPositionAllowed    bool
-	FutureExecutionPricesRead          bool
+	AsOf          string
+	Signal        SignalDecision
+	Position      PositionPath
+	Contracts     ContractEvidence
+	TermStructure TermStructureResult
+	Regime        RegimeDecision
+	PriceShock    PriceShockResult
+	Session       SessionResult
+}
+
+type SignalDecision struct {
+	EffectiveSession string
+	RawSignal        string
+	Action           string
+	Reason           string
+}
+
+type PositionPath struct {
+	From                      int
+	Target                    int
+	DuringSession             int
+	AfterSessionClose         int
+	AfterNightClose           int
+	DuringClosedInterval      int
+	DuringNextDaySession      int
+	AfterNextDayClose         int
+	HoldingPeriodsAfterSignal int
+}
+
+type ContractEvidence struct {
+	SignalNearContract          *string
+	TargetContract              *string
+	NearContract                *string
+	NextContract                *string
+	ExecutionContractRule       string
+	SignalEligible              bool
+	ExpirySafe                  bool
+	ExpiryCalendarStatus        *string
+	VerifiedLastTradingDay      *string
+	TradingDaysToLastTradingDay *int
+}
+
+type TermStructureResult struct {
+	MonthlySlope   *float64
+	VolumeRatio    *float64
+	ReferenceCount int
+	Boundaries     BoundaryEvidence
+	CurveEligible  bool
+}
+
+type BoundaryEvidence struct {
+	LowerEntry *float64
+	UpperEntry *float64
+	LowerExit  *float64
+	UpperExit  *float64
+}
+
+type RegimeDecision struct {
+	Direction  string
+	Volatility string
+	Applicable bool
+}
+
+type PriceShockResult struct {
+	IntradayReturn         *float64
+	AbsoluteIntradayReturn *float64
+	TrueRange              *float64
+	PreviousContractClose  *float64
+	ReferenceCount         int
+	ShockBoundary          *float64
+	ATRReferenceCount      int
+	PriorATR               *float64
+	TrueRangeATRRatio      *float64
+	ReferenceReady         bool
+	Triggered              bool
+	TrueRangeFilterPassed  bool
+}
+
+type SessionResult struct {
+	OvernightPositionAllowed        bool
+	CalendarMidnightWithinSession   bool
+	PostSessionPositionAllowed      bool
+	WeekendOrHolidayPositionAllowed bool
+	FutureExecutionPricesRead       bool
 }
 
 type deterministicEngine struct{}
 
 // New 建立沒有外部相依與可變狀態的策略引擎。
 func New() Engine { return deterministicEngine{} }
+
+// observationIndex locates the requested as-of observation without exposing a
+// second evaluation seam. Callers must reject a missing as-of date.
+func observationIndex(observations []Observation, asOf string) int {
+	for index, observation := range observations {
+		if observation.Date == asOf {
+			return index
+		}
+	}
+	return -1
+}
+
+// validateRegimeAlignment rejects incomplete regime evidence. Strategies pass
+// exactly the portion of their evaluation window that their contract requires.
+func validateRegimeAlignment(observations []Observation) error {
+	for _, observation := range observations {
+		if strings.TrimSpace(observation.RegimeDirection) == "" || strings.TrimSpace(observation.RegimeVolatility) == "" {
+			return ErrRegimeAlignment
+		}
+	}
+	return nil
+}
 
 func (deterministicEngine) Evaluate(ctx context.Context, request Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -152,6 +276,9 @@ func (deterministicEngine) Evaluate(ctx context.Context, request Request) (Resul
 	if request.EngineID == DayPriceShockCrossSessionEngineID {
 		return evaluatePriceShockCrossSession(request)
 	}
+	if request.EngineID == DirectionalCarryEngineID {
+		return evaluateDirectionalCarry(ctx, request)
+	}
 	if request.EngineID != PriorDayCarryIntradayEngineID {
 		return Result{}, ErrEngineUnsupported
 	}
@@ -159,28 +286,22 @@ func (deterministicEngine) Evaluate(ctx context.Context, request Request) (Resul
 }
 
 func evaluatePriorDayCarryIntraday(request Request) (Result, error) {
-	parameters := request.Parameters
-	if !validParameters(parameters) {
+	parameters := request.Inputs.Details.PriorDayCarry
+	if parameters == nil || !validParameters(*parameters) {
 		return Result{}, ErrConfigInvalid
 	}
-	asOfIndex := -1
-	for index, observation := range request.Observations {
-		if observation.Date == request.AsOf {
-			asOfIndex = index
-			break
-		}
-	}
+	asOfIndex := observationIndex(request.Inputs.TermStructure.Observations, request.AsOf)
 	if asOfIndex < 0 {
 		return Result{}, ErrSignalDateUnavailable
 	}
-	observation := request.Observations[asOfIndex]
-	if strings.TrimSpace(observation.RegimeDirection) == "" || strings.TrimSpace(observation.RegimeVolatility) == "" {
-		return Result{}, ErrRegimeAlignment
+	observation := request.Inputs.TermStructure.Observations[asOfIndex]
+	if err := validateRegimeAlignment(request.Inputs.TermStructure.Observations[asOfIndex : asOfIndex+1]); err != nil {
+		return Result{}, err
 	}
 
 	priorSlopes := make([]float64, 0, parameters.ReferenceObservations)
-	for _, item := range request.Observations[:asOfIndex] {
-		if eligible(item, parameters) {
+	for _, item := range request.Inputs.TermStructure.Observations[:asOfIndex] {
+		if priorDayCarryEligible(item, *parameters) {
 			if item.MonthlySlope == nil || math.IsNaN(*item.MonthlySlope) || math.IsInf(*item.MonthlySlope, 0) {
 				return Result{}, ErrObservationInvalid
 			}
@@ -199,8 +320,8 @@ func evaluatePriorDayCarryIntraday(request Request) (Result, error) {
 		lowerBoundary = &lower
 		upperBoundary = &upper
 	}
-	curveEligible := eligible(observation, parameters)
-	regimeApplicable := regimeApplicable(observation, request.RegimeEligibility)
+	curveEligible := priorDayCarryEligible(observation, *parameters)
+	regimeApplicable := regimeApplicable(observation, request.Inputs.Regime.Eligibility)
 
 	position := 0
 	reason := "cash"
@@ -229,25 +350,12 @@ func evaluatePriorDayCarryIntraday(request Request) (Result, error) {
 		action = "open_at_next_day_session_then_force_close"
 	}
 	return Result{
-		AsOf:                            observation.Date,
-		EffectiveSession:                "next_complete_day_session_open_to_close",
-		RawSignal:                       rawSignal,
-		Action:                          action,
-		TargetPositionDuringSession:     position,
-		TargetPositionAfterSessionClose: 0,
-		SignalNearContract:              observation.NearContract,
-		ExecutionContractRule:           "same_explicit_near_contract_if_still_near_and_expiry_safe",
-		MonthlySlope:                    observation.MonthlySlope,
-		VolumeRatio:                     observation.VolumeRatio,
-		ReferenceCount:                  len(priorSlopes),
-		LowerEntryBoundary:              lowerBoundary,
-		UpperEntryBoundary:              upperBoundary,
-		CurveEligible:                   curveEligible,
-		RegimeDirectionEvidence:         observation.RegimeDirection,
-		RegimeVolatilityEvidence:        observation.RegimeVolatility,
-		RegimeApplicableEvidence:        regimeApplicable,
-		OvernightPositionAllowed:        false,
-		DecisionReason:                  reason,
+		AsOf:          observation.Date,
+		Signal:        SignalDecision{EffectiveSession: "next_complete_day_session_open_to_close", RawSignal: rawSignal, Action: action, Reason: reason},
+		Position:      PositionPath{DuringSession: position},
+		Contracts:     ContractEvidence{SignalNearContract: observation.NearContract, ExecutionContractRule: "same_explicit_near_contract_if_still_near_and_expiry_safe"},
+		TermStructure: TermStructureResult{MonthlySlope: observation.MonthlySlope, VolumeRatio: observation.VolumeRatio, ReferenceCount: len(priorSlopes), Boundaries: BoundaryEvidence{LowerEntry: lowerBoundary, UpperEntry: upperBoundary}, CurveEligible: curveEligible},
+		Regime:        RegimeDecision{Direction: observation.RegimeDirection, Volatility: observation.RegimeVolatility, Applicable: regimeApplicable},
 	}, nil
 }
 
@@ -264,16 +372,24 @@ func validParameters(parameters PriorDayCarryParameters) bool {
 		math.Abs(parameters.LowerEntryPercentile+parameters.UpperEntryPercentile-1) <= 1e-12
 }
 
-func eligible(observation Observation, parameters PriorDayCarryParameters) bool {
-	return observation.Complete &&
-		observation.NearOpenInterest != nil &&
-		observation.NextOpenInterest != nil &&
-		observation.VolumeRatio != nil &&
-		*observation.VolumeRatio >= parameters.MinimumNextToNearVolumeRatio &&
-		*observation.VolumeRatio < parameters.MaximumNextToNearVolumeRatio &&
-		observation.VerifiedLastTradingDay != nil &&
-		observation.TradingDaysToLastTradingDay != nil &&
-		*observation.TradingDaysToLastTradingDay > parameters.MinimumTradingDaysToLastTradingDay
+func priorDayCarryEligible(observation Observation, parameters PriorDayCarryParameters) bool {
+	return liquidAndExpiryEligible(observation, liquidityExpiryRequirements{
+		minimumVolumeRatio: parameters.MinimumNextToNearVolumeRatio,
+		maximumVolumeRatio: parameters.MaximumNextToNearVolumeRatio,
+		minimumExpiryDays:  parameters.MinimumTradingDaysToLastTradingDay,
+	})
+}
+
+type liquidityExpiryRequirements struct {
+	minimumVolumeRatio float64
+	maximumVolumeRatio float64
+	minimumExpiryDays  int
+}
+
+func liquidAndExpiryEligible(observation Observation, requirements liquidityExpiryRequirements) bool {
+	return observation.Complete && observation.NearOpenInterest != nil && observation.NextOpenInterest != nil && observation.VolumeRatio != nil &&
+		finite(*observation.VolumeRatio) && *observation.VolumeRatio >= requirements.minimumVolumeRatio && *observation.VolumeRatio < requirements.maximumVolumeRatio &&
+		expirySafe(observation, requirements.minimumExpiryDays)
 }
 
 func regimeApplicable(observation Observation, rules []RegimeRule) bool {

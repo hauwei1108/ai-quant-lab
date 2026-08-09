@@ -58,19 +58,19 @@ func TestPriceShockThreeEnginesMatchPythonGoldenCorpus(t *testing.T) {
 			request := priceShockRequest(tc.EngineID, tc.Returns)
 			if tc.EngineID == strategyengine.DayPriceShockCrossSessionEngineID {
 				nextDayTrading := true
-				request.NextCalendarDayTrading = &nextDayTrading
+				request.Inputs.Session.NextCalendarDayTrading = &nextDayTrading
 			}
 			got, err := strategyengine.New().Evaluate(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.RawSignal != tc.RawSignal || got.TargetPositionDuringSession != tc.Position || got.DecisionReason != tc.Reason || got.EffectiveSession != tc.EffectiveSession || got.Action != tc.Action {
+			if got.Signal.RawSignal != tc.RawSignal || got.Position.DuringSession != tc.Position || got.Signal.Reason != tc.Reason || got.Signal.EffectiveSession != tc.EffectiveSession || got.Signal.Action != tc.Action {
 				t.Fatalf("signal/session = %#v", got)
 			}
-			if got.TargetPositionAfterNightClose != tc.AfterNight || got.TargetPositionDuringClosedInterval != tc.DuringClosed || got.TargetPositionDuringNextDaySession != tc.DuringNextDay || got.TargetPositionAfterNextDayClose != 0 {
+			if got.Position.AfterNightClose != tc.AfterNight || got.Position.DuringClosedInterval != tc.DuringClosed || got.Position.DuringNextDaySession != tc.DuringNextDay || got.Position.AfterNextDayClose != 0 {
 				t.Fatalf("position path = %#v", got)
 			}
-			if got.OvernightPositionAllowed != tc.Overnight || got.CalendarMidnightWithinSession != tc.CalendarMidnight || got.PostSessionPositionAllowed != tc.PostSession || got.WeekendOrHolidayPositionAllowed || got.FutureExecutionPricesRead {
+			if got.Session.OvernightPositionAllowed != tc.Overnight || got.Session.CalendarMidnightWithinSession != tc.CalendarMidnight || got.Session.PostSessionPositionAllowed != tc.PostSession || got.Session.WeekendOrHolidayPositionAllowed || got.Session.FutureExecutionPricesRead {
 				t.Fatalf("session evidence = %#v", got)
 			}
 			assertPriceShockMetrics(t, got, tc.Returns[len(tc.Returns)-1], tc.TrueRange, tc.ShockCount, tc.ShockBoundary, tc.ATRCount, tc.PriorATR, tc.RangeRatio)
@@ -85,10 +85,10 @@ func TestPriceShockDayPositiveShockMatchesPythonGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RawSignal != "short" || got.TargetPositionDuringSession != -1 || got.DecisionReason != "positive_shock_intraday_short_next_session" {
-		t.Fatalf("signal = %q/%d/%q", got.RawSignal, got.TargetPositionDuringSession, got.DecisionReason)
+	if got.Signal.RawSignal != "short" || got.Position.DuringSession != -1 || got.Signal.Reason != "positive_shock_intraday_short_next_session" {
+		t.Fatalf("signal = %q/%d/%q", got.Signal.RawSignal, got.Position.DuringSession, got.Signal.Reason)
 	}
-	if got.EffectiveSession != "next_complete_day_session_open_to_close" || got.Action != "open_at_next_day_session_then_force_close" || got.TargetPositionAfterSessionClose != 0 || got.OvernightPositionAllowed {
+	if got.Signal.EffectiveSession != "next_complete_day_session_open_to_close" || got.Signal.Action != "open_at_next_day_session_then_force_close" || got.Position.AfterSessionClose != 0 || got.Session.OvernightPositionAllowed {
 		t.Fatalf("day session contract = %#v", got)
 	}
 	assertPriceShockMetrics(t, got, 0.050000000000000044, 54, 4, 0.0020000000000000018, 3, 5.666666666666629, 9.529411764705946)
@@ -101,10 +101,10 @@ func TestPriceShockNightUsesSameTradingDateAndFlattensAt0500(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RawSignal != "short" || got.TargetPositionDuringSession != -1 || got.DecisionReason != "positive_shock_intraday_short_next_session" {
-		t.Fatalf("signal = %q/%d/%q", got.RawSignal, got.TargetPositionDuringSession, got.DecisionReason)
+	if got.Signal.RawSignal != "short" || got.Position.DuringSession != -1 || got.Signal.Reason != "positive_shock_intraday_short_next_session" {
+		t.Fatalf("signal = %q/%d/%q", got.Signal.RawSignal, got.Position.DuringSession, got.Signal.Reason)
 	}
-	if got.EffectiveSession != "same_trading_date_night_session_1500_to_0500" || got.Action != "open_at_same_trading_date_night_session_then_force_close_0500" || got.TargetPositionAfterNightClose != 0 || !got.CalendarMidnightWithinSession || got.OvernightPositionAllowed || got.PostSessionPositionAllowed {
+	if got.Signal.EffectiveSession != "same_trading_date_night_session_1500_to_0500" || got.Signal.Action != "open_at_same_trading_date_night_session_then_force_close_0500" || got.Position.AfterNightClose != 0 || !got.Session.CalendarMidnightWithinSession || got.Session.OvernightPositionAllowed || got.Session.PostSessionPositionAllowed {
 		t.Fatalf("night session contract = %#v", got)
 	}
 	assertPriceShockMetrics(t, got, 0.050000000000000044, 54, 4, 0.0020000000000000018, 3, 5.666666666666629, 9.529411764705946)
@@ -113,31 +113,31 @@ func TestPriceShockNightUsesSameTradingDateAndFlattensAt0500(t *testing.T) {
 func TestPriceShockCrossSessionHoldsThroughCloseAndRequiresTradingCalendar(t *testing.T) {
 	request := priceShockRequest(strategyengine.DayPriceShockCrossSessionEngineID, []float64{0.001, -0.001, 0.002, -0.002, 0.001, 0.050})
 	nextDayTrading := true
-	request.NextCalendarDayTrading = &nextDayTrading
+	request.Inputs.Session.NextCalendarDayTrading = &nextDayTrading
 
 	got, err := strategyengine.New().Evaluate(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RawSignal != "short" || got.TargetPositionDuringSession != -1 || got.DecisionReason != "positive_shock_cross_session_short" {
-		t.Fatalf("signal = %q/%d/%q", got.RawSignal, got.TargetPositionDuringSession, got.DecisionReason)
+	if got.Signal.RawSignal != "short" || got.Position.DuringSession != -1 || got.Signal.Reason != "positive_shock_cross_session_short" {
+		t.Fatalf("signal = %q/%d/%q", got.Signal.RawSignal, got.Position.DuringSession, got.Signal.Reason)
 	}
-	if got.EffectiveSession != "same_trading_date_night_1500_through_next_complete_day_1345" || got.Action != "open_at_same_trading_date_night_then_hold_to_next_day_close" || got.TargetPositionAfterNightClose != -1 || got.TargetPositionDuringClosedInterval != -1 || got.TargetPositionDuringNextDaySession != -1 || got.TargetPositionAfterNextDayClose != 0 || !got.OvernightPositionAllowed || !got.CalendarMidnightWithinSession || !got.PostSessionPositionAllowed {
+	if got.Signal.EffectiveSession != "same_trading_date_night_1500_through_next_complete_day_1345" || got.Signal.Action != "open_at_same_trading_date_night_then_hold_to_next_day_close" || got.Position.AfterNightClose != -1 || got.Position.DuringClosedInterval != -1 || got.Position.DuringNextDaySession != -1 || got.Position.AfterNextDayClose != 0 || !got.Session.OvernightPositionAllowed || !got.Session.CalendarMidnightWithinSession || !got.Session.PostSessionPositionAllowed {
 		t.Fatalf("cross-session contract = %#v", got)
 	}
 	assertPriceShockMetrics(t, got, 0.050000000000000044, 54, 4, 0.0020000000000000018, 3, 5.666666666666629, 9.529411764705946)
 
 	nextDayTrading = false
-	request.NextCalendarDayTrading = &nextDayTrading
+	request.Inputs.Session.NextCalendarDayTrading = &nextDayTrading
 	got, err = strategyengine.New().Evaluate(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RawSignal != "flat" || got.DecisionReason != "next_calendar_day_non_trading_cash" {
-		t.Fatalf("non-trading day = %q/%q", got.RawSignal, got.DecisionReason)
+	if got.Signal.RawSignal != "flat" || got.Signal.Reason != "next_calendar_day_non_trading_cash" {
+		t.Fatalf("non-trading day = %q/%q", got.Signal.RawSignal, got.Signal.Reason)
 	}
 
-	request.NextCalendarDayTrading = nil
+	request.Inputs.Session.NextCalendarDayTrading = nil
 	if _, err := strategyengine.New().Evaluate(context.Background(), request); !errors.Is(err, strategyengine.ErrOfficialCalendarRequired) {
 		t.Fatalf("missing calendar error = %v", err)
 	}
@@ -153,13 +153,13 @@ func TestPriceShockCrossSessionRequiresCalendarBeforeZeroReturnDecision(t *testi
 
 func TestPriceShockReferenceDistributionExcludesCurrentAndFuture(t *testing.T) {
 	request := priceShockRequest(strategyengine.PriorDayPriceShockIntradayEngineID, []float64{0.001, -0.001, 0.002, -0.002, 0.001, 0.050, 0.99})
-	request.AsOf = request.Observations[5].Date
+	request.AsOf = request.Inputs.TermStructure.Observations[5].Date
 
 	got, err := strategyengine.New().Evaluate(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ShockReferenceCount != 4 || got.ShockBoundary == nil || math.Abs(*got.ShockBoundary-0.0020000000000000018) > 1e-12 {
+	if got.PriceShock.ReferenceCount != 4 || got.PriceShock.ShockBoundary == nil || math.Abs(*got.PriceShock.ShockBoundary-0.0020000000000000018) > 1e-12 {
 		t.Fatalf("current/future data leaked into shock distribution: %#v", got)
 	}
 }
@@ -172,16 +172,18 @@ func TestPriceShockFailClosedCashReasonsPreserveGateOrder(t *testing.T) {
 		reason string
 	}{
 		{"contract ineligible", func(request *strategyengine.Request) {
-			request.Observations[len(request.Observations)-1].NearOpenInterest = nil
+			request.Inputs.TermStructure.Observations[len(request.Inputs.TermStructure.Observations)-1].NearOpenInterest = nil
 		}, "signal_contract_ineligible_cash"},
 		{"OHLC incomplete", func(request *strategyengine.Request) {
-			request.Observations[len(request.Observations)-1].HighByContract = nil
+			request.Inputs.TermStructure.Observations[len(request.Inputs.TermStructure.Observations)-1].HighByContract = nil
 		}, "signal_ohlc_incomplete_cash"},
 		{"regime cash", func(request *strategyengine.Request) {
-			request.Observations[len(request.Observations)-1].RegimeVolatility = "Low"
+			request.Inputs.TermStructure.Observations[len(request.Inputs.TermStructure.Observations)-1].RegimeVolatility = "Low"
 		}, "regime_cash"},
-		{"reference warmup", func(request *strategyengine.Request) { request.PriceShock.MinimumReferenceObservations = 5 }, "reference_warmup_cash"},
-		{"range filter", func(request *strategyengine.Request) { request.PriceShock.MinimumTrueRangeATRRatio = 10 }, "true_range_filter_cash"},
+		{"reference warmup", func(request *strategyengine.Request) {
+			request.Inputs.Details.PriceShock.MinimumReferenceObservations = 5
+		}, "reference_warmup_cash"},
+		{"range filter", func(request *strategyengine.Request) { request.Inputs.Details.PriceShock.MinimumTrueRangeATRRatio = 10 }, "true_range_filter_cash"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,8 +193,8 @@ func TestPriceShockFailClosedCashReasonsPreserveGateOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.RawSignal != "flat" || got.DecisionReason != tc.reason {
-				t.Fatalf("cash reason = %q/%q", got.RawSignal, got.DecisionReason)
+			if got.Signal.RawSignal != "flat" || got.Signal.Reason != tc.reason {
+				t.Fatalf("cash reason = %q/%q", got.Signal.RawSignal, got.Signal.Reason)
 			}
 		})
 	}
@@ -227,16 +229,18 @@ func priceShockRequest(engineID string, returns []float64) strategyengine.Reques
 	return strategyengine.Request{
 		EngineID: engineID,
 		AsOf:     observations[len(observations)-1].Date,
-		PriceShock: &strategyengine.PriceShockParameters{
-			ReferenceObservations:              5,
-			MinimumReferenceObservations:       3,
-			ShockPercentile:                    0.8,
-			ATRLookback:                        3,
-			MinimumTrueRangeATRRatio:           0.5,
-			MinimumTradingDaysToLastTradingDay: 1,
+		Inputs: strategyengine.StrategyInputs{
+			TermStructure: strategyengine.TermStructureEvidence{Observations: observations},
+			Regime:        strategyengine.RegimeEvidence{Eligibility: []strategyengine.RegimeRule{{Direction: "Sideway", Volatility: []string{"Normal"}, AllowedPositions: []string{"long", "short"}}}},
+			Details: strategyengine.StrategyDetails{PriceShock: &strategyengine.PriceShockParameters{
+				ReferenceObservations:              5,
+				MinimumReferenceObservations:       3,
+				ShockPercentile:                    0.8,
+				ATRLookback:                        3,
+				MinimumTrueRangeATRRatio:           0.5,
+				MinimumTradingDaysToLastTradingDay: 1,
+			}},
 		},
-		RegimeEligibility: []strategyengine.RegimeRule{{Direction: "Sideway", Volatility: []string{"Normal"}, AllowedPositions: []string{"long", "short"}}},
-		Observations:      observations,
 	}
 }
 
@@ -247,18 +251,18 @@ func assertPriceShockMetrics(t *testing.T, got strategyengine.Result, intradayRe
 		got  *float64
 		want float64
 	}{
-		{"intraday return", got.IntradayReturn, intradayReturn},
-		{"true range", got.TrueRange, trueRange},
-		{"shock boundary", got.ShockBoundary, shockBoundary},
-		{"prior ATR", got.PriorATR, priorATR},
-		{"true range ATR ratio", got.TrueRangeATRRatio, rangeRatio},
+		{"intraday return", got.PriceShock.IntradayReturn, intradayReturn},
+		{"true range", got.PriceShock.TrueRange, trueRange},
+		{"shock boundary", got.PriceShock.ShockBoundary, shockBoundary},
+		{"prior ATR", got.PriceShock.PriorATR, priorATR},
+		{"true range ATR ratio", got.PriceShock.TrueRangeATRRatio, rangeRatio},
 	}
 	for _, check := range checks {
 		if check.got == nil || math.Abs(*check.got-check.want) > 1e-12 {
 			t.Fatalf("%s = %v, want %.15f", check.name, check.got, check.want)
 		}
 	}
-	if got.ShockReferenceCount != shockCount || got.ATRReferenceCount != atrCount || !got.SignalContractEligible || !got.ReferenceReady || !got.ShockTriggered || !got.TrueRangeFilterPassed || got.FutureExecutionPricesRead {
+	if got.PriceShock.ReferenceCount != shockCount || got.PriceShock.ATRReferenceCount != atrCount || !got.Contracts.SignalEligible || !got.PriceShock.ReferenceReady || !got.PriceShock.Triggered || !got.PriceShock.TrueRangeFilterPassed || got.Session.FutureExecutionPricesRead {
 		t.Fatalf("price shock evidence = %#v", got)
 	}
 }

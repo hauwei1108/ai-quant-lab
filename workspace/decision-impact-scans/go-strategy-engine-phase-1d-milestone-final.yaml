@@ -1,0 +1,70 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-engine-parity-phase-1d-milestone-20260809
+scanned_at: 2026-08-09T13:45:30+08:00
+owner: AI Hedge Fund Manager
+trigger: 完成 Phase 1d 三批 Strategy Engine 數學移植後執行集中 Milestone Verification
+decision_summary: 將既有 Python 策略數學移植至 Go 並維持 Engine.Evaluate 為唯一公開 seam；本里程碑不切換 Runtime caller，也不授權任何營運狀態。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread「請繼續」與「請開始」
+  unauthorized_inference_detected: false
+fixed_point: ef7dad677acf0b6f1f9c387390a5476d7b3a42d7
+scope_id: ai-quant-lab-go-agent-runtime-1.6.0
+engines_verified:
+  - tx-prior-day-carry-intraday
+  - tx-prior-day-price-shock-intraday-reversal
+  - tx-day-price-shock-night-reversal
+  - tx-day-price-shock-cross-session-reversal
+  - tx-directional-carry
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: prior_day_carry_price_shock_and_directional_carry_golden_passed
+    night: day_price_shock_night_reversal_golden_passed
+    cross_midnight: day_price_shock_cross_session_reversal_golden_passed
+surfaces:
+  architecture_scope: updated_to_1.6.0
+  strategy_engine: milestone_candidate_verified
+  runtime_caller: unchanged
+  historical_market_repository_adapter: deferred_out_of_scope
+  Automation: unchanged
+  Paper: unchanged
+  Live: unchanged
+  Risk: unchanged
+  Broker: unchanged
+review_findings_resolved:
+  - Oracle replay 固定為 Repository 內可直接執行的 12-case 腳本並綁定 SHA-256。
+  - 補齊 short hold、short convergence exit 與 effective session 驗證。
+  - pair change 時仍驗證既有持倉近月結算價並 fail closed。
+  - Regime alignment 與 as-of observation index 收斂為共用私有 helper。
+  - Phase plan、Operating Scope、Development Receipt 與 Impact Scan 統一為 12 cases 與實際路徑。
+verification:
+  go_test_all: passed
+  go_vet_all: passed
+  python_go_oracle: {status: passed, case_count: 12, command: python tests/strategyengine/directional_carry_oracle.py}
+  cli_contract_baseline: {status: passed, test_count: 2}
+  yaml_json_parse: {status: passed, artifact_count: 6}
+  staged_secret_scan: passed
+  oversized_file_scan: passed
+  git_diff_check: passed
+  report_audit:
+    status: passed
+    check_count: 2752
+    failure_count: 0
+    legacy_gap_count: 143
+    legacy_gaps_blocking: false
+    artifact: reports/audit/2026-08-09/audit-07dbe8ed94cc.json
+    sha256: d3884325510cc229598d624c6ff020532164f313ba4c5be714dc05c334f8d253
+  standards_review:
+    status: passed
+    model: gpt-5.6-luna
+    agent_id: 019fe50f-1bef-7cc3-916a-133980224115
+    blocking_findings: 0
+  spec_review:
+    status: passed
+    model: gpt-5.6-terra
+    agent_id: 019fe50f-1ff2-7b40-8e15-6267d02dd4d0
+    blocking_findings: 0
+unresolved_items: 0
+impact_scan_status: milestone_verification_complete
