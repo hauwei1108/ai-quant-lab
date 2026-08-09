@@ -10,7 +10,7 @@ resolution:
   code_paths:
   - tools/report/bin/report.py
   policy_path: workspace/governance/audit/global-audit-lifecycle-policy-1.0.0.yaml
-policy_sha256: c99f15f5d29ee9c24f989f9131a1d097a54b33ec83060b256fba7392d1981cfe
+  policy_sha256: c99f15f5d29ee9c24f989f9131a1d097a54b33ec83060b256fba7392d1981cfe
   behavior: explicit_retired_or_superseded_only_nonblocking
   immutable_history_mutated: false
   current_unmatched_failures_remain_blocking: true
