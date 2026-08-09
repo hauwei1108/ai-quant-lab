@@ -11,10 +11,10 @@ func TestProjectTMFAuditEventsMatchesStopSnapshot(t *testing.T) {
 	submitted := submitDayTMF(t, ledger, "audit-stop")
 	fillDayTMF(t, ledger, submitted, 45_000)
 	market := tmfMarket("audit-stop-market", TMFSessionDay, tmfAt(13, 0), 44_750, 44_700, 44_900, 44_800, true)
-	if _, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: market, At: tmfAt(13, 0)}); err != nil {
+	if _, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: market, EventAt: tmfAt(13, 0)}); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "audit-stop-snapshot", Market: market, At: tmfAt(13, 1)})
+	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "audit-stop-snapshot", Market: market, EventAt: tmfAt(13, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,17 +38,17 @@ func TestProjectTMFAuditEventsMatchesStopSnapshot(t *testing.T) {
 func TestTMFAuditChainPreservesNightTradingDateAndExactReplayDoesNotAppend(t *testing.T) {
 	ledger := NewLocalLedger()
 	at := tmfAt(15, 0).AddDate(0, 0, -14)
-	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "audit-night", CycleID: "audit-night-cycle", Session: TMFSessionNight, Side: TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: TMFEstimatedMarginTWD, RiskAuthorization: tmfAuthorization(t), At: at})
+	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "audit-night", CycleID: "audit-night-cycle", Session: TMFSessionNight, Side: TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: TMFEstimatedMarginTWD, RiskAuthorization: tmfAuthorization(t), EventAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fill := tmfMarket("audit-night-fill", TMFSessionNight, at.Add(5*time.Minute), 45_000, 44_900, 45_100, 45_000, true)
-	if _, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: fill, At: at.Add(5 * time.Minute)}); err != nil {
+	if _, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: fill, EventAt: at.Add(5 * time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	quoteAt := time.Date(2026, time.July, 28, 2, 0, 0, 0, taipeiLocation)
 	quote := tmfMarket("audit-night-0200", TMFSessionNight, quoteAt, 45_000, 44_900, 45_100, 45_000, false)
-	first, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: quote, At: quoteAt})
+	first, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: quote, EventAt: quoteAt})
 	if err != nil || first.Triggered() {
 		t.Fatalf("first monitor = %+v, %v", first, err)
 	}
@@ -57,7 +57,7 @@ func TestTMFAuditChainPreservesNightTradingDateAndExactReplayDoesNotAppend(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: quote, At: quoteAt})
+	replay, err := ledger.MonitorTMFStop(context.Background(), TMFStopRequest{OrderID: submitted.OrderID(), Market: quote, EventAt: quoteAt})
 	if err != nil || !replay.Replayed() {
 		t.Fatalf("replay monitor = %+v, %v", replay, err)
 	}
@@ -74,7 +74,7 @@ func TestTMFAuditChainPreservesNightTradingDateAndExactReplayDoesNotAppend(t *te
 func TestTMFAuditIncompleteUntouchedQuoteDoesNotAppend(t *testing.T) {
 	ledger := NewLocalLedger()
 	submitted := submitDayTMF(t, ledger, "audit-untouched")
-	if _, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("audit-untouched-market", TMFSessionDay, tmfAt(10, 0), 45_050, 45_001, 45_100, 45_050, false), At: tmfAt(10, 0)}); err != nil {
+	if _, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("audit-untouched-market", TMFSessionDay, tmfAt(10, 0), 45_050, 45_001, 45_100, 45_050, false), EventAt: tmfAt(10, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	if events := ledger.TMFAuditEvents(); len(events) != 1 || events[0].Kind() != TMFAuditSubmitted {

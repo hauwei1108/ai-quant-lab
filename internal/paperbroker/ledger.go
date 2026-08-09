@@ -129,6 +129,28 @@ type order struct {
 	settle  Receipt
 }
 
+// tmfLedgerState keeps the TMF-specific lifecycle isolated from the generic
+// Phase 3a1 ledger. Generic state remains intentionally unchanged.
+type tmfLedgerState struct {
+	orders           map[string]tmfOrder
+	submits          map[string]TMFSubmitRequest
+	submitReceipts   map[string]TMFReceipt
+	snapshots        map[string]TMFAccountSnapshot
+	position         int
+	entryPrice       float64
+	realizedPNLTWD   float64
+	feesTWD          float64
+	highWaterTWD     float64
+	stopReceipts     map[string]TMFStopReceipt
+	forceRequests    map[string]TMFForceFlatRequest
+	forceReceipts    map[string]TMFForceFlatReceipt
+	auditEvents      []TMFAuditEvent
+	lastOrderID      string
+	lastSide         TMFSide
+	lastQuantity     int
+	lastRiskEvidence tmfAuditEvidence
+}
+
 // LocalLedger 是唯一 Phase 3a1 paper broker adapter：只保存記憶體中的本地 Paper 狀態，
 // 不含網路、憑證、正式券商 endpoint 或 Live 權限。
 type LocalLedger struct {
@@ -144,45 +166,25 @@ type LocalLedger struct {
 	stops                  map[string]Receipt
 	reconciliations        map[string]Reconciliation
 	snapshots              map[string]Snapshot
-	tmfOrders              map[string]tmfOrder
-	tmfSubmits             map[string]TMFSubmitRequest
-	tmfSubmitReceipts      map[string]TMFReceipt
-	tmfSnapshots           map[string]TMFAccountSnapshot
-	tmfPosition            int
-	tmfEntryPrice          float64
-	tmfRealizedPNLTWD      float64
-	tmfFeesTWD             float64
-	tmfHighWaterTWD        float64
-	tmfStopReceipts        map[string]TMFStopReceipt
-	tmfForceRequests       map[string]TMFForceFlatRequest
-	tmfForceReceipts       map[string]TMFForceFlatReceipt
-	tmfAuditEvents         []TMFAuditEvent
-	tmfLastOrderID         string
-	tmfLastSide            TMFSide
-	tmfLastQuantity        int
-	tmfLastRiskEvidence    tmfAuditEvidence
+	tmf                    tmfLedgerState
 	events                 []Event
 }
 
 func NewLocalLedger() *LocalLedger {
 	return &LocalLedger{
-		orders:            make(map[string]order),
-		submits:           make(map[string]SubmitRequest),
-		submitReceipts:    make(map[string]Receipt),
-		stopRequests:      make(map[string]StopRequest),
-		closes:            make(map[string]Receipt),
-		closeRequests:     make(map[string]CloseRequest),
-		stops:             make(map[string]Receipt),
-		reconciliations:   make(map[string]Reconciliation),
-		snapshots:         make(map[string]Snapshot),
-		tmfOrders:         make(map[string]tmfOrder),
-		tmfSubmits:        make(map[string]TMFSubmitRequest),
-		tmfSubmitReceipts: make(map[string]TMFReceipt),
-		tmfSnapshots:      make(map[string]TMFAccountSnapshot),
-		tmfStopReceipts:   make(map[string]TMFStopReceipt),
-		tmfForceRequests:  make(map[string]TMFForceFlatRequest),
-		tmfForceReceipts:  make(map[string]TMFForceFlatReceipt),
-		tmfHighWaterTWD:   TMFInitialEquityTWD,
+		orders:          make(map[string]order),
+		submits:         make(map[string]SubmitRequest),
+		submitReceipts:  make(map[string]Receipt),
+		stopRequests:    make(map[string]StopRequest),
+		closes:          make(map[string]Receipt),
+		closeRequests:   make(map[string]CloseRequest),
+		stops:           make(map[string]Receipt),
+		reconciliations: make(map[string]Reconciliation),
+		snapshots:       make(map[string]Snapshot),
+		tmf: tmfLedgerState{
+			orders: make(map[string]tmfOrder), submits: make(map[string]TMFSubmitRequest), submitReceipts: make(map[string]TMFReceipt), snapshots: make(map[string]TMFAccountSnapshot),
+			stopReceipts: make(map[string]TMFStopReceipt), forceRequests: make(map[string]TMFForceFlatRequest), forceReceipts: make(map[string]TMFForceFlatReceipt), highWaterTWD: TMFInitialEquityTWD,
+		},
 	}
 }
 

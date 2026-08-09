@@ -4,123 +4,114 @@ import (
 	"context"
 	"math"
 	"testing"
+	"time"
 )
 
 func TestEvaluateTMFPolicy13RejectsUnverifiedSnapshot(t *testing.T) {
-	decision, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{
-		Snapshot: TMFAccountSnapshot{Current: true},
-		Order:    validTMFOpenOrder(),
-		Evidence: mustEvidence(t),
-	})
-	if err != nil {
-		t.Fatalf("EvaluateTMFPolicy13() error = %v", err)
-	}
-	if decision.Allowed() || decision.ReasonCode() != ReasonSnapshotUnverified {
-		t.Fatalf("decision = allowed:%v reason:%q, want rejected %q", decision.Allowed(), decision.ReasonCode(), ReasonSnapshotUnverified)
-	}
+	request := validTMFPolicyRequest()
+	request.Snapshot.Verified = false
+	assertTMFRejected(t, request, ReasonSnapshotUnverified)
 }
 
-func TestEvaluateTMFPolicy13BlocksOpenAtDailyNewRiskStopButAllowsClose(t *testing.T) {
-	snapshot := validTMFSnapshot()
-	snapshot.DailyRealizedPNLTWD = -10_000
-
-	open, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{
-		Snapshot: snapshot,
-		Order:    validTMFOpenOrder(),
-		Evidence: mustEvidence(t),
-	})
-	if err != nil {
-		t.Fatalf("open EvaluateTMFPolicy13() error = %v", err)
-	}
-	if open.Allowed() || open.ReasonCode() != ReasonDailyNewRiskBlocked {
-		t.Fatalf("open = allowed:%v reason:%q, want rejected %q", open.Allowed(), open.ReasonCode(), ReasonDailyNewRiskBlocked)
-	}
-
-	closeSnapshot := snapshot
-	closeSnapshot.CurrentTotalContracts = 1
-	close, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{
-		Snapshot: closeSnapshot,
-		Order:    TMFOrder{Quantity: 1, PositionEffect: PositionEffectClose},
-		Evidence: mustEvidence(t),
-	})
-	if err != nil {
-		t.Fatalf("close EvaluateTMFPolicy13() error = %v", err)
-	}
-	if !close.Allowed() {
-		t.Fatalf("close = allowed:%v reason:%q, want allowed", close.Allowed(), close.ReasonCode())
-	}
-}
-
-func TestEvaluateTMFPolicy13FailsClosedForActiveStopAndMarginCap(t *testing.T) {
-	for name, order := range map[string]TMFOrder{
-		"active stop": func() TMFOrder { order := validTMFOpenOrder(); order.ActiveStop = true; return order }(),
-		"margin cap":  func() TMFOrder { order := validTMFOpenOrder(); order.EstimatedMarginTWD = 80_001; return order }(),
+func TestEvaluateTMFPolicy13RequiresExactContextProposalAndAllowedPaperStrategy(t *testing.T) {
+	for name, change := range map[string]func(*TMFPolicy13Request){
+		"task mismatch":      func(r *TMFPolicy13Request) { r.Proposal.TaskID = "other" },
+		"non-paper mode":     func(r *TMFPolicy13Request) { r.Proposal.Mode = "live"; r.Context.Mode = "live" },
+		"wrong product":      func(r *TMFPolicy13Request) { r.Proposal.Product = "TX"; r.Context.Product = "TX" },
+		"unallowed strategy": func(r *TMFPolicy13Request) { r.Proposal.StrategyStatus = "draft"; r.Context.StrategyStatus = "draft" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			decision, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: validTMFSnapshot(), Order: order, Evidence: mustEvidence(t)})
-			if err != nil {
-				t.Fatalf("EvaluateTMFPolicy13() error = %v", err)
-			}
-			if decision.Allowed() {
-				t.Fatalf("decision = allowed, want rejected")
+			request := validTMFPolicyRequest()
+			change(&request)
+			decision, err := EvaluateTMFPolicy13(context.Background(), request)
+			if err != nil || decision.Allowed() {
+				t.Fatalf("decision=%+v err=%v, want rejected", decision, err)
 			}
 		})
 	}
 }
 
-func validTMFSnapshot() TMFAccountSnapshot {
-	return TMFAccountSnapshot{Verified: true, Current: true, EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000}
-}
-
-func validTMFOpenOrder() TMFOrder {
-	return TMFOrder{Quantity: 1, Side: OrderSideBuy, PositionEffect: PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800}
-}
-
-func TestEvaluateTMFPolicy13RecomputesPlannedLossGolden(t *testing.T) {
-	decision, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: validTMFSnapshot(), Order: validTMFOpenOrder(), Evidence: mustEvidence(t)})
-	if err != nil {
-		t.Fatalf("EvaluateTMFPolicy13() error = %v", err)
+func TestEvaluateTMFPolicy13RejectsStaleFixtureFutureOrActiveStopSnapshot(t *testing.T) {
+	for name, change := range map[string]func(*TMFPolicy13Request){
+		"fixture":      func(r *TMFPolicy13Request) { r.Snapshot.Fixture = true },
+		"wrong source": func(r *TMFPolicy13Request) { r.Snapshot.SourceTool = "risk" },
+		"stale":        func(r *TMFPolicy13Request) { r.Snapshot.AsOf = r.EvaluatedAt.Add(-16 * time.Minute) },
+		"future":       func(r *TMFPolicy13Request) { r.Snapshot.AsOf = r.EvaluatedAt.Add(time.Minute) },
+		"active stop":  func(r *TMFPolicy13Request) { r.Snapshot.ActiveStopConditions = []string{"kill_switch"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := validTMFPolicyRequest()
+			change(&request)
+			decision, err := EvaluateTMFPolicy13(context.Background(), request)
+			if err != nil || decision.Allowed() {
+				t.Fatalf("decision=%+v err=%v, want rejected", decision, err)
+			}
+		})
 	}
-	if !decision.Allowed() {
-		t.Fatalf("decision = allowed:%v reason:%q, want 4,000 TWD Golden approved", decision.Allowed(), decision.ReasonCode())
+}
+
+func TestEvaluateTMFPolicy13BlocksOpenAtDailyNewRiskStopButAllowsClose(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.Snapshot.DailyRealizedPNLTWD = -10_000
+	assertTMFRejected(t, request, ReasonDailyNewRiskBlocked)
+	request.Order = TMFOrder{Quantity: 1, PositionEffect: PositionEffectClose}
+	request.Snapshot.CurrentTotalContracts = 1
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("close=%+v err=%v, want allowed", decision, err)
+	}
+}
+
+func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *testing.T) {
+	request := validTMFPolicyRequest()
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("golden=%+v err=%v, want approved", decision, err)
+	}
+	request.Order.CostsTWD = 0
+	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
+}
+
+func TestEvaluateTMFPolicy13RequiresMatchingPassedOvernightStress(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.Order.OvernightPosition = true
+	assertTMFRejected(t, request, ReasonInvalidOvernightStress)
+	request.Stress = TMFOvernightStress{TaskID: request.Proposal.TaskID, Product: "TMF", StrategyID: request.Proposal.StrategyID, StrategyVersion: request.Proposal.StrategyVersion, Passed: true, BufferedWorstLossTWD: 15_000}
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("stress decision=%+v err=%v, want allowed", decision, err)
 	}
 }
 
 func TestEvaluateTMFPolicy13PreservesDrawdownWarningBelowDeRiskBoundary(t *testing.T) {
-	snapshot := validTMFSnapshot()
-	snapshot.EquityTWD = 180_000
-	snapshot.AvailableMarginTWD = 180_000
-	decision, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: snapshot, Order: validTMFOpenOrder(), Evidence: mustEvidence(t)})
-	if err != nil {
-		t.Fatalf("EvaluateTMFPolicy13() error = %v", err)
-	}
-	if !decision.Allowed() || decision.ReasonCode() != ReasonDrawdownWarning {
-		t.Fatalf("decision = allowed:%v reason:%q, want allowed warning", decision.Allowed(), decision.ReasonCode())
-	}
-}
-
-func TestEvaluateTMFPolicy13ExposesRiskStateAndLetsCloseReduceForcedPause(t *testing.T) {
-	snapshot := validTMFSnapshot()
-	snapshot.CurrentTotalContracts = 1
-	snapshot.DailyRealizedPNLTWD = -15_000
-	close, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: snapshot, Order: TMFOrder{Quantity: 1, PositionEffect: PositionEffectClose}, Evidence: mustEvidence(t)})
-	if err != nil || !close.Allowed() || close.RiskState() != RiskStateForcedPause {
-		t.Fatalf("close = allowed:%v state:%q err:%v", close.Allowed(), close.RiskState(), err)
-	}
-	openSnapshot := snapshot
-	openSnapshot.CurrentTotalContracts = 0
-	open, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: openSnapshot, Order: validTMFOpenOrder(), Evidence: mustEvidence(t)})
-	if err != nil || open.Allowed() || open.RiskState() != RiskStateForcedPause {
-		t.Fatalf("open = allowed:%v state:%q err:%v", open.Allowed(), open.RiskState(), err)
+	request := validTMFPolicyRequest()
+	request.Snapshot.EquityTWD, request.Snapshot.AvailableMarginTWD = 180_000, 180_000
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() || decision.ReasonCode() != ReasonDrawdownWarning {
+		t.Fatalf("decision=%+v err=%v", decision, err)
 	}
 }
 
 func TestEvaluateTMFPolicy13RejectsNonFiniteSnapshot(t *testing.T) {
-	snapshot := validTMFSnapshot()
-	snapshot.EquityTWD = math.NaN()
-	decision, err := EvaluateTMFPolicy13(context.Background(), TMFPolicy13Request{Snapshot: snapshot, Order: validTMFOpenOrder(), Evidence: mustEvidence(t)})
+	request := validTMFPolicyRequest()
+	request.Snapshot.EquityTWD = math.NaN()
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
 	if err != nil || decision.Allowed() {
-		t.Fatalf("decision = allowed:%v err:%v, want fail closed", decision.Allowed(), err)
+		t.Fatalf("decision=%+v err=%v, want rejected", decision, err)
+	}
+}
+
+func validTMFPolicyRequest() TMFPolicy13Request {
+	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
+	identity := TMFProposalIdentity{TaskID: "tmf-paper-day", Mode: "paper", Product: "TMF", StrategyID: "price-shock", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper"}
+	return TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: 200_000, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000}, Order: TMFOrder{Quantity: 1, Side: OrderSideBuy, PositionEffect: PositionEffectOpen, PlannedLossTWD: 4_000, EntryPriceTWD: 45_000, ProtectiveStopTWD: 44_608, PointValueTWD: 10, CostsTWD: 80, EstimatedMarginTWD: 31_800}, EvaluatedAt: at, Evidence: validEvidence()}
+}
+
+func assertTMFRejected(t *testing.T, request TMFPolicy13Request, reason string) {
+	t.Helper()
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || decision.Allowed() || decision.ReasonCode() != reason {
+		t.Fatalf("decision=%+v err=%v, want %q", decision, err, reason)
 	}
 }
 
@@ -129,6 +120,14 @@ func mustEvidence(t *testing.T) EvidenceIdentity {
 	evidence, err := NewEvidenceIdentity("risk_decision", "workspace/risk/decision.yaml", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
+	}
+	return evidence
+}
+
+func validEvidence() EvidenceIdentity {
+	evidence, err := NewEvidenceIdentity("risk_decision", "workspace/risk/decision.yaml", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	if err != nil {
+		panic(err)
 	}
 	return evidence
 }

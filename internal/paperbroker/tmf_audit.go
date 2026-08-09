@@ -198,11 +198,11 @@ func (l *LocalLedger) appendTMFAudit(m tmfAuditMutation) (TMFAuditEvent, error) 
 		return TMFAuditEvent{}, ErrInvalidLifecycleRequest
 	}
 	previous := ""
-	if count := len(l.tmfAuditEvents); count > 0 {
-		previous = l.tmfAuditEvents[count-1].currentSHA256
+	if count := len(l.tmf.auditEvents); count > 0 {
+		previous = l.tmf.auditEvents[count-1].currentSHA256
 	}
 	event := TMFAuditEvent{
-		sequence:            uint64(len(l.tmfAuditEvents) + 1),
+		sequence:            uint64(len(l.tmf.auditEvents) + 1),
 		kind:                m.kind,
 		cycleID:             m.cycleID,
 		orderID:             m.orderID,
@@ -227,7 +227,7 @@ func (l *LocalLedger) appendTMFAudit(m tmfAuditMutation) (TMFAuditEvent, error) 
 		return TMFAuditEvent{}, err
 	}
 	event.currentSHA256 = digest
-	l.tmfAuditEvents = append(l.tmfAuditEvents, event)
+	l.tmf.auditEvents = append(l.tmf.auditEvents, event)
 	return event, nil
 }
 
@@ -273,7 +273,7 @@ func tmfAuditDigest(event TMFAuditEvent) (string, error) {
 func (l *LocalLedger) TMFAuditEvents() []TMFAuditEvent {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]TMFAuditEvent(nil), l.tmfAuditEvents...)
+	return append([]TMFAuditEvent(nil), l.tmf.auditEvents...)
 }
 
 // TMFAuditProjection is the deterministic account reconstruction produced by

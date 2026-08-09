@@ -17,11 +17,11 @@ func TestJournaledTMFLedgerFailsClosedAfterJournalFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ledger.Submit(context.Background(), paperbroker.TMFSubmitRequest{CommandID: "journal-down", CycleID: "journal-down-cycle", Session: paperbroker.TMFSessionDay, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: journalDecision(t), At: journalAt(9, 0)})
+	_, err = ledger.Submit(context.Background(), paperbroker.TMFSubmitRequest{CommandID: "journal-down", CycleID: "journal-down-cycle", Session: paperbroker.TMFSessionDay, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: journalDecision(t), EventAt: journalAt(9, 0)})
 	if err == nil || !ledger.GovernancePending() {
 		t.Fatalf("first submit err=%v pending=%v", err, ledger.GovernancePending())
 	}
-	_, err = ledger.Submit(context.Background(), paperbroker.TMFSubmitRequest{CommandID: "blocked-after-journal", CycleID: "journal-down-cycle", Session: paperbroker.TMFSessionDay, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: journalDecision(t), At: journalAt(10, 0)})
+	_, err = ledger.Submit(context.Background(), paperbroker.TMFSubmitRequest{CommandID: "blocked-after-journal", CycleID: "journal-down-cycle", Session: paperbroker.TMFSessionDay, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: journalDecision(t), EventAt: journalAt(10, 0)})
 	if !errors.Is(err, paperruntime.ErrTMFJournalUnavailable) {
 		t.Fatalf("subsequent submit err=%v", err)
 	}

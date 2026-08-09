@@ -3,6 +3,8 @@ package paperrisk
 import (
 	"context"
 	"math"
+	"strings"
+	"time"
 )
 
 const (
@@ -16,9 +18,14 @@ const (
 	TMFDrawdownDeRiskTWD         = 30_000.0
 	TMFDrawdownHumanRestartTWD   = 40_000.0
 	TMFMaxMarginUtilization      = 0.40
+	TMFPointValueTWD             = 10.0
+	TMFRoundTripCostsTWD         = 80.0
 	ReasonSnapshotUnverified     = "snapshot_unverified"
 	ReasonSnapshotNotCurrent     = "snapshot_not_current"
 	ReasonActiveStop             = "active_stop"
+	ReasonInvalidIdentity        = "invalid_identity"
+	ReasonInvalidStrategy        = "invalid_strategy"
+	ReasonInvalidOvernightStress = "invalid_overnight_stress"
 	ReasonInvalidPositionEffect  = "invalid_position_effect"
 	ReasonInvalidQuantity        = "invalid_quantity"
 	ReasonCloseExposureMissing   = "close_exposure_missing"
@@ -62,16 +69,52 @@ const (
 	RiskStateMajorAnomaly   RiskState = "major_anomaly"
 )
 
-// TMFAccountSnapshot is the verified, current account view required for a policy decision.
+type TMFTaskID string
+type TMFMode string
+type TMFProduct string
+type TMFStrategyID string
+type TMFStrategyVersion string
+type TMFStrategyStatus string
+type TMFSnapshotSource string
+
+// TMFProposalIdentity binds a risk proposal to the exact Paper context. The
+// evaluator accepts only the fixed TMF/Paper strategy lifecycle values.
+type TMFProposalIdentity struct {
+	TaskID          TMFTaskID
+	Mode            TMFMode
+	Product         TMFProduct
+	StrategyID      TMFStrategyID
+	StrategyVersion TMFStrategyVersion
+	StrategyStatus  TMFStrategyStatus
+}
+
+// TMFAccountSnapshot is a broker-originated account view. The metadata is
+// deliberately part of the typed request so callers cannot substitute a
+// fixture or stale snapshot for a live Paper decision.
 type TMFAccountSnapshot struct {
+	SourceTool            TMFSnapshotSource
 	Verified              bool
-	Current               bool
+	Fixture               bool
+	AsOf                  time.Time
 	EquityTWD             float64
 	AccountHighWaterTWD   float64
 	AvailableMarginTWD    float64
 	CurrentTotalContracts int
 	DailyRealizedPNLTWD   float64
 	DailyUnrealizedPNLTWD float64
+	ActiveStopConditions  []string
+}
+
+// TMFOvernightStress is required only for an opening order that can remain
+// open overnight. It is identity-bound to prevent reusing another strategy's
+// stress evidence.
+type TMFOvernightStress struct {
+	TaskID               TMFTaskID
+	Product              TMFProduct
+	StrategyID           TMFStrategyID
+	StrategyVersion      TMFStrategyVersion
+	Passed               bool
+	BufferedWorstLossTWD float64
 }
 
 // TMFOrder contains only the order facts the fixed Policy 1.3 evaluator requires.
@@ -85,19 +128,23 @@ type TMFOrder struct {
 	PointValueTWD      float64
 	CostsTWD           float64
 	EstimatedMarginTWD float64
-	ActiveStop         bool
+	OvernightPosition  bool
 }
 
 // TMFPolicy13Request is a deterministic, side-effect-free evaluation request.
 type TMFPolicy13Request struct {
-	Snapshot TMFAccountSnapshot
-	Order    TMFOrder
-	Evidence EvidenceIdentity
+	Context     TMFProposalIdentity
+	Proposal    TMFProposalIdentity
+	Snapshot    TMFAccountSnapshot
+	Order       TMFOrder
+	Stress      TMFOvernightStress
+	EvaluatedAt time.Time
+	Evidence    EvidenceIdentity
 }
 
 // EvaluateTMFPolicy13 evaluates the approved absolute TMF Paper limits. It neither
 // connects to a broker nor changes account state. A Close may pass while new risk is
-// blocked, but never bypasses evidence, snapshot, active-stop, or exposure checks.
+// blocked, but never bypasses identity, snapshot, active-stop, or exposure checks.
 func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{reasonCode: ReasonRejected}, err
@@ -105,16 +152,16 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if !request.Evidence.Present() {
 		return rejected(ReasonDecisionEvidenceMissing), nil
 	}
-	if !validPolicySnapshot(request.Snapshot) {
+	if !validProposalIdentity(request.Context) || !validProposalIdentity(request.Proposal) || request.Context != request.Proposal {
+		return decision(ReasonInvalidIdentity, request.Evidence), nil
+	}
+	if !paperAllowedStrategyStatus(request.Proposal.StrategyStatus) {
+		return decision(ReasonInvalidStrategy, request.Evidence), nil
+	}
+	if !validPolicySnapshot(request.Snapshot, request.EvaluatedAt) {
 		return decision(ReasonSnapshotUnverified, request.Evidence), nil
 	}
-	if !request.Snapshot.Verified {
-		return decision(ReasonSnapshotUnverified, request.Evidence), nil
-	}
-	if !request.Snapshot.Current {
-		return decision(ReasonSnapshotNotCurrent, request.Evidence), nil
-	}
-	if request.Order.ActiveStop {
+	if hasActiveStop(request.Snapshot.ActiveStopConditions) {
 		return decision(ReasonActiveStop, request.Evidence), nil
 	}
 	if !validTMFOrderNumbers(request.Order) || request.Order.Quantity <= 0 {
@@ -139,8 +186,11 @@ func EvaluateTMFPolicy13(ctx context.Context, request TMFPolicy13Request) (Decis
 	if request.Order.Quantity > TMFMaxContracts || request.Snapshot.CurrentTotalContracts+request.Order.Quantity > TMFMaxContracts {
 		return decision(ReasonOrderLimitExceeded, request.Evidence), nil
 	}
-	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*request.Order.PointValueTWD*float64(request.Order.Quantity) + request.Order.CostsTWD
-	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD <= 0 || request.Order.CostsTWD < 0 || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > TMFMaxPlannedLossPerTradeTWD {
+	if request.Order.OvernightPosition && !validOvernightStress(request.Proposal, request.Stress) {
+		return decision(ReasonInvalidOvernightStress, request.Evidence), nil
+	}
+	recomputedLoss := math.Abs(request.Order.EntryPriceTWD-request.Order.ProtectiveStopTWD)*TMFPointValueTWD*float64(request.Order.Quantity) + TMFRoundTripCostsTWD
+	if request.Order.PlannedLossTWD <= 0 || request.Order.EntryPriceTWD <= 0 || request.Order.ProtectiveStopTWD <= 0 || request.Order.PointValueTWD != TMFPointValueTWD || request.Order.CostsTWD != TMFRoundTripCostsTWD || math.Abs(request.Order.PlannedLossTWD-recomputedLoss) > 0.000001 || recomputedLoss > TMFMaxPlannedLossPerTradeTWD {
 		return decision(ReasonPlannedLossExceeded, request.Evidence), nil
 	}
 	usedMargin := request.Snapshot.EquityTWD - request.Snapshot.AvailableMarginTWD
@@ -170,9 +220,6 @@ func decision(reason string, evidence EvidenceIdentity) Decision {
 func decisionInState(reason string, evidence EvidenceIdentity, state RiskState) Decision {
 	return Decision{reasonCode: reason, evidence: evidence, riskState: state}
 }
-func allowed(evidence EvidenceIdentity) Decision {
-	return allowedInState(evidence, RiskStateNormal)
-}
 func allowedInState(evidence EvidenceIdentity, state RiskState) Decision {
 	reason := ReasonApproved
 	if state == RiskStateWarning {
@@ -180,8 +227,34 @@ func allowedInState(evidence EvidenceIdentity, state RiskState) Decision {
 	}
 	return Decision{allowed: true, reasonCode: reason, evidence: evidence, riskState: state}
 }
-func validPolicySnapshot(snapshot TMFAccountSnapshot) bool {
-	return snapshot.CurrentTotalContracts >= 0 && finitePositive(snapshot.EquityTWD) && finitePositive(snapshot.AccountHighWaterTWD) && finiteNonNegative(snapshot.AvailableMarginTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
+func validProposalIdentity(identity TMFProposalIdentity) bool {
+	return requiredPolicyString(string(identity.TaskID)) && identity.Mode == "paper" && identity.Product == "TMF" && requiredPolicyString(string(identity.StrategyID)) && requiredPolicyString(string(identity.StrategyVersion)) && requiredPolicyString(string(identity.StrategyStatus))
+}
+func paperAllowedStrategyStatus(status TMFStrategyStatus) bool {
+	switch status {
+	case "experimental_paper", "validated_candidate", "paper", "live_eligible", "live":
+		return true
+	default:
+		return false
+	}
+}
+func validPolicySnapshot(snapshot TMFAccountSnapshot, evaluatedAt time.Time) bool {
+	return snapshot.SourceTool == "broker" && snapshot.Verified && !snapshot.Fixture && !snapshot.AsOf.IsZero() && !evaluatedAt.IsZero() && !snapshot.AsOf.After(evaluatedAt) && evaluatedAt.Sub(snapshot.AsOf) <= 15*time.Minute && snapshot.CurrentTotalContracts >= 0 && finitePositive(snapshot.EquityTWD) && snapshot.AccountHighWaterTWD >= TMFCapitalTWD && finiteNonNegative(snapshot.AvailableMarginTWD) && snapshot.AvailableMarginTWD <= snapshot.EquityTWD && finite(snapshot.DailyRealizedPNLTWD) && finite(snapshot.DailyUnrealizedPNLTWD)
+}
+func hasActiveStop(conditions []string) bool {
+	for _, condition := range conditions {
+		if !requiredPolicyString(condition) {
+			return true
+		}
+		return true
+	}
+	return false
+}
+func validOvernightStress(proposal TMFProposalIdentity, stress TMFOvernightStress) bool {
+	return stress.TaskID == proposal.TaskID && stress.Product == proposal.Product && stress.StrategyID == proposal.StrategyID && stress.StrategyVersion == proposal.StrategyVersion && stress.Passed && finiteNonNegative(stress.BufferedWorstLossTWD) && stress.BufferedWorstLossTWD <= TMFDailyForcedPauseTWD
+}
+func requiredPolicyString(value string) bool {
+	return strings.TrimSpace(value) != "" && strings.TrimSpace(value) == value
 }
 func validTMFOrderNumbers(order TMFOrder) bool {
 	return finite(order.PlannedLossTWD) && finite(order.EntryPriceTWD) && finite(order.ProtectiveStopTWD) && finite(order.PointValueTWD) && finite(order.CostsTWD) && finite(order.EstimatedMarginTWD)

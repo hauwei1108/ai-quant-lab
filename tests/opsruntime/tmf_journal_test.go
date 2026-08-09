@@ -36,14 +36,14 @@ func TestJournaledTMFLedgerProjectsDayNightAndKeepsQAGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-fill", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 10, 0), 45_000, 44_900, 45_100, 45_000, true), At: tmfTime(2026, time.July, 27, 10, 0)}); err != nil {
+	if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-fill", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 10, 0), 45_000, 44_900, 45_100, 45_000, true), EventAt: tmfTime(2026, time.July, 27, 10, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	stop := tmfMarket("day-stop", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 0), 44_750, 44_500, 44_900, 44_800, true)
-	if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, At: stop.ObservedAt}); err != nil {
+	if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, EventAt: stop.ObservedAt}); err != nil {
 		t.Fatal(err)
 	}
-	daySnapshot, err := ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, At: stop.ObservedAt.Add(time.Minute)})
+	daySnapshot, err := ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, EventAt: stop.ObservedAt.Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,19 +52,19 @@ func TestJournaledTMFLedgerProjectsDayNightAndKeepsQAGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: night.OrderID(), RequestedQuantity: 1, Market: tmfMarket("night-fill", paperbroker.TMFSessionNight, nightAt.Add(5*time.Minute), 45_000, 44_900, 45_100, 45_000, true), At: nightAt.Add(5 * time.Minute)}); err != nil {
+	if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: night.OrderID(), RequestedQuantity: 1, Market: tmfMarket("night-fill", paperbroker.TMFSessionNight, nightAt.Add(5*time.Minute), 45_000, 44_900, 45_100, 45_000, true), EventAt: nightAt.Add(5 * time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	quoteAt := tmfTime(2026, time.July, 28, 4, 55)
 	quote := tmfMarket("night-close", paperbroker.TMFSessionNight, quoteAt, 44_990, 44_990, 44_990, 44_990, false)
-	if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: night.OrderID(), Market: quote, At: quoteAt}); err != nil {
+	if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: night.OrderID(), Market: quote, EventAt: quoteAt}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ledger.ForceFlat(context.Background(), paperbroker.TMFForceFlatRequest{CommandID: "night-flat", OrderID: night.OrderID(), Market: quote, At: quoteAt}); err != nil {
+	if _, err = ledger.ForceFlat(context.Background(), paperbroker.TMFForceFlatRequest{CommandID: "night-flat", OrderID: night.OrderID(), Market: quote, EventAt: quoteAt}); err != nil {
 		t.Fatal(err)
 	}
 	end := tmfMarket("night-snapshot", paperbroker.TMFSessionNight, tmfTime(2026, time.July, 28, 5, 0), 44_990, 44_990, 44_990, 44_990, true)
-	if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: end, At: end.ObservedAt}); err != nil {
+	if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: end, EventAt: end.ObservedAt}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := store.TMFProjection(context.Background(), cycle.CycleID)
@@ -78,7 +78,7 @@ func TestJournaledTMFLedgerProjectsDayNightAndKeepsQAGate(t *testing.T) {
 	if err != nil || ready.Ready || ready.ReasonCode != "operational_qa_required" {
 		t.Fatalf("readiness=%+v err=%v", ready, err)
 	}
-	if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: end, At: end.ObservedAt}); err != nil {
+	if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: end, EventAt: end.ObservedAt}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", dbPath)
@@ -167,11 +167,11 @@ func TestJournaledTMFLedgerReplaysExistingAuditChainWithoutAppending(t *testing.
 		t.Fatal(err)
 	}
 	fill := tmfMarket("replay-fill", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 10, 0), 45_000, 44_900, 45_100, 45_000, true)
-	if _, err = raw.SettleTMF(context.Background(), paperbroker.TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: fill, At: fill.ObservedAt}); err != nil {
+	if _, err = raw.SettleTMF(context.Background(), paperbroker.TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: fill, EventAt: fill.ObservedAt}); err != nil {
 		t.Fatal(err)
 	}
 	snapshotMarket := tmfMarket("replay-snapshot", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 0), 45_000, 45_000, 45_000, 45_000, true)
-	snapshotRequest := paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: snapshotMarket, At: snapshotMarket.ObservedAt}
+	snapshotRequest := paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: snapshotMarket, EventAt: snapshotMarket.ObservedAt}
 	if _, err = raw.SnapshotTMF(context.Background(), snapshotRequest); err != nil {
 		t.Fatal(err)
 	}
@@ -239,14 +239,14 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 			t.Fatal(err)
 		}
 		fill := tmfMarket("day-terminal-fill", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 10, 0), 45_000, 44_900, 45_100, 45_000, true)
-		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: fill, At: fill.ObservedAt}); err != nil {
+		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: fill, EventAt: fill.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		stop := tmfMarket("day-terminal-stop", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 0), 44_750, 44_500, 44_900, 44_800, true)
-		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, At: stop.ObservedAt}); err != nil {
+		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, EventAt: stop.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, At: stop.ObservedAt}); err != nil {
+		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, EventAt: stop.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		late, err := ledger.Submit(context.Background(), tmfSubmit("day-late", cycle.CycleID, paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 30)))
@@ -254,7 +254,7 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 			t.Fatal(err)
 		}
 		expired := tmfMarket("day-late-expired", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 40), 45_050, 45_001, 45_100, 45_050, true)
-		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: late.OrderID(), RequestedQuantity: 1, Market: expired, At: expired.ObservedAt}); err != nil {
+		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: late.OrderID(), RequestedQuantity: 1, Market: expired, EventAt: expired.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		projection, err := store.TMFProjection(context.Background(), cycle.CycleID)
@@ -272,18 +272,18 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 			t.Fatal(err)
 		}
 		fill := tmfMarket("cross-terminal-fill", paperbroker.TMFSessionNight, start.Add(5*time.Minute), 45_000, 44_900, 45_100, 45_000, true)
-		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: night.OrderID(), RequestedQuantity: 1, Market: fill, At: fill.ObservedAt}); err != nil {
+		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: night.OrderID(), RequestedQuantity: 1, Market: fill, EventAt: fill.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		closeAt := tmfTime(2026, time.July, 28, 4, 55)
 		close := tmfMarket("cross-terminal-close", paperbroker.TMFSessionNight, closeAt, 44_990, 44_990, 44_990, 44_990, true)
-		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: night.OrderID(), Market: close, At: closeAt}); err != nil {
+		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: night.OrderID(), Market: close, EventAt: closeAt}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = ledger.ForceFlat(context.Background(), paperbroker.TMFForceFlatRequest{CommandID: "cross-terminal-flat", OrderID: night.OrderID(), Market: close, At: closeAt}); err != nil {
+		if _, err = ledger.ForceFlat(context.Background(), paperbroker.TMFForceFlatRequest{CommandID: "cross-terminal-flat", OrderID: night.OrderID(), Market: close, EventAt: closeAt}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: close, At: closeAt}); err != nil {
+		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: close, EventAt: closeAt}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = ledger.Submit(context.Background(), tmfSubmit("cross-late", cycle.CycleID, paperbroker.TMFSessionNight, closeAt.Add(time.Minute))); err != nil {
@@ -303,14 +303,14 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 			t.Fatal(err)
 		}
 		fill := tmfMarket("multiple-date-fill", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 10, 0), 45_000, 44_900, 45_100, 45_000, true)
-		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: fill, At: fill.ObservedAt}); err != nil {
+		if _, err = ledger.Settle(context.Background(), paperbroker.TMFSettleRequest{OrderID: day.OrderID(), RequestedQuantity: 1, Market: fill, EventAt: fill.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		stop := tmfMarket("multiple-date-stop", paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 13, 0), 44_750, 44_500, 44_900, 44_800, true)
-		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, At: stop.ObservedAt}); err != nil {
+		if _, err = ledger.MonitorStop(context.Background(), paperbroker.TMFStopRequest{OrderID: day.OrderID(), Market: stop, EventAt: stop.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, At: stop.ObservedAt}); err != nil {
+		if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: stop, EventAt: stop.ObservedAt}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = ledger.Submit(context.Background(), tmfSubmit("multiple-date-night", cycle.CycleID, paperbroker.TMFSessionNight, tmfTime(2026, time.July, 28, 15, 0))); err != nil {
@@ -362,7 +362,7 @@ func tmfAuditCounts(t *testing.T, dbPath string) (int, int) {
 }
 
 func tmfSubmit(command, cycle string, session paperbroker.TMFSession, at time.Time) paperbroker.TMFSubmitRequest {
-	return paperbroker.TMFSubmitRequest{CommandID: command, CycleID: cycle, Session: session, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: tmfDecision(), At: at}
+	return paperbroker.TMFSubmitRequest{CommandID: command, CycleID: cycle, Session: session, Side: paperbroker.TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD, RiskAuthorization: tmfDecision(), EventAt: at}
 }
 func tmfDecision() paperrisk.Decision {
 	e, _ := paperrisk.NewEvidenceIdentity("risk_decision", "memory://tmf", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")

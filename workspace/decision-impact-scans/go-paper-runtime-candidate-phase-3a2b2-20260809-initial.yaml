@@ -15,7 +15,7 @@ decision_provenance:
   unauthorized_inference_detected: false
 scope:
   path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-2.0.0.yaml
-  stage: development
+  stage: operational_release
   operational_effect: none
   new_risk: false
 fixed_contracts:

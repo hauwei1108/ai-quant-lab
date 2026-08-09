@@ -47,7 +47,7 @@ type TMFSubmitRequest struct {
 	ProtectiveStopTWD  float64
 	EstimatedMarginTWD float64
 	RiskAuthorization  paperrisk.Decision
-	At                 time.Time
+	EventAt            time.Time
 }
 type TMFMarketSummary struct {
 	EvidenceID string
@@ -63,12 +63,12 @@ type TMFSettleRequest struct {
 	OrderID           string
 	RequestedQuantity int
 	Market            TMFMarketSummary
-	At                time.Time
+	EventAt           time.Time
 }
 type TMFSnapshotRequest struct {
 	CycleID string
 	Market  TMFMarketSummary
-	At      time.Time
+	EventAt time.Time
 }
 
 type TMFReceipt struct {
@@ -124,39 +124,39 @@ func (l *LocalLedger) SubmitTMF(ctx context.Context, request TMFSubmitRequest) (
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if prior, ok := l.tmfSubmits[request.CommandID]; ok {
+	if prior, ok := l.tmf.submits[request.CommandID]; ok {
 		if prior != request {
 			return TMFReceipt{}, ErrCommandConflict
 		}
-		receipt := l.tmfSubmitReceipts[request.CommandID]
+		receipt := l.tmf.submitReceipts[request.CommandID]
 		receipt.replayed = true
 		return receipt, nil
 	}
-	if _, err := TMFTradingDate(request.Session, request.At); err != nil {
+	if _, err := TMFTradingDate(request.Session, request.EventAt); err != nil {
 		return TMFReceipt{}, ErrInvalidLifecycleRequest
 	}
-	if l.reconciliationRequired || l.tmfPosition != 0 {
+	if l.reconciliationRequired || l.tmf.position != 0 {
 		return TMFReceipt{}, ErrReconciliationRequired
 	}
-	for _, existing := range l.tmfOrders {
+	for _, existing := range l.tmf.orders {
 		if existing.state == TMFOrderSubmitted {
 			return TMFReceipt{}, ErrTMFOpenOrderPending
 		}
 	}
 	orderID := "tmf-" + request.CommandID
 	target := signedTMFQuantity(request.Side, request.Quantity)
-	event, err := l.appendEvent("tmf_submitted", request.CycleID, orderID, target, request.At)
+	event, err := l.appendEvent("tmf_submitted", request.CycleID, orderID, target, request.EventAt)
 	if err != nil {
 		return TMFReceipt{}, err
 	}
 	riskEvidence := tmfAuditEvidenceFromRisk(request.RiskAuthorization)
-	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: TMFAuditSubmitted, cycleID: request.CycleID, orderID: orderID, session: request.Session, side: request.Side, quantity: request.Quantity, positionAfter: l.tmfPosition, riskEvidence: riskEvidence, observedAt: request.At, eventAt: request.At}); err != nil {
+	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: TMFAuditSubmitted, cycleID: request.CycleID, orderID: orderID, session: request.Session, side: request.Side, quantity: request.Quantity, positionAfter: l.tmf.position, riskEvidence: riskEvidence, observedAt: request.EventAt, eventAt: request.EventAt}); err != nil {
 		return TMFReceipt{}, err
 	}
 	receipt := TMFReceipt{orderID: orderID, state: TMFOrderSubmitted, event: event}
-	l.tmfSubmits[request.CommandID], l.tmfSubmitReceipts[request.CommandID] = request, receipt
-	l.tmfOrders[orderID] = tmfOrder{request: request, state: TMFOrderSubmitted, submit: receipt}
-	l.tmfLastOrderID, l.tmfLastSide, l.tmfLastQuantity, l.tmfLastRiskEvidence = orderID, request.Side, request.Quantity, riskEvidence
+	l.tmf.submits[request.CommandID], l.tmf.submitReceipts[request.CommandID] = request, receipt
+	l.tmf.orders[orderID] = tmfOrder{request: request, state: TMFOrderSubmitted, submit: receipt}
+	l.tmf.lastOrderID, l.tmf.lastSide, l.tmf.lastQuantity, l.tmf.lastRiskEvidence = orderID, request.Side, request.Quantity, riskEvidence
 	return receipt, nil
 }
 
@@ -165,12 +165,12 @@ func (l *LocalLedger) SettleTMF(ctx context.Context, request TMFSettleRequest) (
 	if err := ctx.Err(); err != nil {
 		return TMFReceipt{}, err
 	}
-	if !validID(request.OrderID) || request.At.IsZero() || !validTMFMarketAt(request.Market, request.At) {
+	if !validID(request.OrderID) || request.EventAt.IsZero() || !validTMFMarketAt(request.Market, request.EventAt) {
 		return TMFReceipt{}, ErrInvalidLifecycleRequest
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	order, ok := l.tmfOrders[request.OrderID]
+	order, ok := l.tmf.orders[request.OrderID]
 	if !ok {
 		return TMFReceipt{}, ErrUnknownOrder
 	}
@@ -193,24 +193,24 @@ func (l *LocalLedger) SettleTMF(ctx context.Context, request TMFSettleRequest) (
 		state, price, eventType = TMFOrderFilled, order.request.LimitPrice, "tmf_filled"
 	}
 	target := signedTMFQuantity(order.request.Side, order.request.Quantity)
-	event, err := l.appendEvent(eventType, order.request.CycleID, request.OrderID, target, request.At)
+	event, err := l.appendEvent(eventType, order.request.CycleID, request.OrderID, target, request.EventAt)
 	if err != nil {
 		return TMFReceipt{}, err
 	}
-	positionAfter, feeDelta := l.tmfPosition, 0.0
+	positionAfter, feeDelta := l.tmf.position, 0.0
 	kind := TMFAuditExpired
 	if state == TMFOrderFilled {
 		positionAfter, feeDelta, kind = target, float64(order.request.Quantity)*TMFFeePerContractSide, TMFAuditFilled
 	}
-	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: kind, cycleID: order.request.CycleID, orderID: request.OrderID, session: request.Market.Session, side: order.request.Side, quantity: order.request.Quantity, positionAfter: positionAfter, fillPriceTWD: price, feeDeltaTWD: feeDelta, marketEvidenceID: request.Market.EvidenceID, riskEvidence: tmfAuditEvidenceFromRisk(order.request.RiskAuthorization), observedAt: request.Market.ObservedAt, eventAt: request.At}); err != nil {
+	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: kind, cycleID: order.request.CycleID, orderID: request.OrderID, session: request.Market.Session, side: order.request.Side, quantity: order.request.Quantity, positionAfter: positionAfter, fillPriceTWD: price, feeDeltaTWD: feeDelta, marketEvidenceID: request.Market.EvidenceID, riskEvidence: tmfAuditEvidenceFromRisk(order.request.RiskAuthorization), observedAt: request.Market.ObservedAt, eventAt: request.EventAt}); err != nil {
 		return TMFReceipt{}, err
 	}
 	receipt := TMFReceipt{orderID: request.OrderID, state: state, fillPrice: price, event: event}
 	order.state, order.settle = state, receipt
-	l.tmfOrders[request.OrderID] = order
+	l.tmf.orders[request.OrderID] = order
 	if state == TMFOrderFilled {
-		l.tmfPosition, l.tmfEntryPrice = target, price
-		l.tmfFeesTWD += float64(order.request.Quantity) * TMFFeePerContractSide
+		l.tmf.position, l.tmf.entryPrice = target, price
+		l.tmf.feesTWD += float64(order.request.Quantity) * TMFFeePerContractSide
 	}
 	return receipt, nil
 }
@@ -220,42 +220,42 @@ func (l *LocalLedger) SnapshotTMF(ctx context.Context, request TMFSnapshotReques
 	if err := ctx.Err(); err != nil {
 		return TMFAccountSnapshot{}, err
 	}
-	if !validID(request.CycleID) || request.At.IsZero() || !request.Market.Completed || request.Market.Close <= 0 || !validID(request.Market.EvidenceID) || request.Market.ObservedAt.IsZero() || request.At.Before(request.Market.ObservedAt) {
+	if !validID(request.CycleID) || request.EventAt.IsZero() || !request.Market.Completed || request.Market.Close <= 0 || !validID(request.Market.EvidenceID) || request.Market.ObservedAt.IsZero() || request.EventAt.Before(request.Market.ObservedAt) {
 		return TMFAccountSnapshot{}, ErrInvalidLifecycleRequest
 	}
 	if _, err := TMFTradingDate(request.Market.Session, request.Market.ObservedAt); err != nil {
 		return TMFAccountSnapshot{}, ErrInvalidLifecycleRequest
 	}
-	key := request.CycleID + "\x00tmf\x00" + request.At.Format(time.RFC3339Nano)
+	key := request.CycleID + "\x00tmf\x00" + request.EventAt.Format(time.RFC3339Nano)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if prior, ok := l.tmfSnapshots[key]; ok {
+	if prior, ok := l.tmf.snapshots[key]; ok {
 		return prior, nil
 	}
-	if !l.tmfLastRiskEvidence.present() || !validID(l.tmfLastOrderID) || l.tmfLastQuantity != 1 {
+	if !l.tmf.lastRiskEvidence.present() || !validID(l.tmf.lastOrderID) || l.tmf.lastQuantity != 1 {
 		return TMFAccountSnapshot{}, ErrInvalidLifecycleRequest
 	}
-	unrealized := float64(l.tmfPosition) * (request.Market.Close - l.tmfEntryPrice) * TMFContractMultiplier
-	equity := TMFInitialEquityTWD + l.tmfRealizedPNLTWD + unrealized - l.tmfFeesTWD
-	if equity > l.tmfHighWaterTWD {
-		l.tmfHighWaterTWD = equity
+	unrealized := float64(l.tmf.position) * (request.Market.Close - l.tmf.entryPrice) * TMFContractMultiplier
+	equity := TMFInitialEquityTWD + l.tmf.realizedPNLTWD + unrealized - l.tmf.feesTWD
+	if equity > l.tmf.highWaterTWD {
+		l.tmf.highWaterTWD = equity
 	}
-	reserved := math.Abs(float64(l.tmfPosition)) * TMFEstimatedMarginTWD
-	drawdown := l.tmfHighWaterTWD - equity
-	event, err := l.appendEvent("tmf_snapshotted", request.CycleID, "", l.tmfPosition, request.At)
+	reserved := math.Abs(float64(l.tmf.position)) * TMFEstimatedMarginTWD
+	drawdown := l.tmf.highWaterTWD - equity
+	event, err := l.appendEvent("tmf_snapshotted", request.CycleID, "", l.tmf.position, request.EventAt)
 	if err != nil {
 		return TMFAccountSnapshot{}, err
 	}
-	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: TMFAuditSnapshot, cycleID: request.CycleID, orderID: l.tmfLastOrderID, session: request.Market.Session, side: l.tmfLastSide, quantity: l.tmfLastQuantity, positionAfter: l.tmfPosition, fillPriceTWD: request.Market.Close, marketEvidenceID: request.Market.EvidenceID, riskEvidence: l.tmfLastRiskEvidence, observedAt: request.Market.ObservedAt, eventAt: request.At}); err != nil {
+	if _, err := l.appendTMFAudit(tmfAuditMutation{kind: TMFAuditSnapshot, cycleID: request.CycleID, orderID: l.tmf.lastOrderID, session: request.Market.Session, side: l.tmf.lastSide, quantity: l.tmf.lastQuantity, positionAfter: l.tmf.position, fillPriceTWD: request.Market.Close, marketEvidenceID: request.Market.EvidenceID, riskEvidence: l.tmf.lastRiskEvidence, observedAt: request.Market.ObservedAt, eventAt: request.EventAt}); err != nil {
 		return TMFAccountSnapshot{}, err
 	}
-	snapshot := TMFAccountSnapshot{verified: true, current: true, position: l.tmfPosition, reservedMarginTWD: reserved, cumulativeFeesTWD: l.tmfFeesTWD, equityTWD: equity, highWaterTWD: l.tmfHighWaterTWD, drawdownTWD: drawdown, event: event}
-	l.tmfSnapshots[key] = snapshot
+	snapshot := TMFAccountSnapshot{verified: true, current: true, position: l.tmf.position, reservedMarginTWD: reserved, cumulativeFeesTWD: l.tmf.feesTWD, equityTWD: equity, highWaterTWD: l.tmf.highWaterTWD, drawdownTWD: drawdown, event: event}
+	l.tmf.snapshots[key] = snapshot
 	return snapshot, nil
 }
 
 func validTMFSubmit(r TMFSubmitRequest) bool {
-	return validCommand(r.CommandID) && validID(r.CycleID) && (r.Session == TMFSessionDay || r.Session == TMFSessionNight) && (r.Side == TMFBuy || r.Side == TMFSell) && r.Quantity == 1 && r.LimitPrice > 0 && r.ProtectiveStopTWD > 0 && r.EstimatedMarginTWD == TMFEstimatedMarginTWD && !r.At.IsZero()
+	return validCommand(r.CommandID) && validID(r.CycleID) && (r.Session == TMFSessionDay || r.Session == TMFSessionNight) && (r.Side == TMFBuy || r.Side == TMFSell) && r.Quantity == 1 && r.LimitPrice > 0 && r.ProtectiveStopTWD > 0 && r.EstimatedMarginTWD == TMFEstimatedMarginTWD && !r.EventAt.IsZero()
 }
 func signedTMFQuantity(side TMFSide, quantity int) int {
 	if side == TMFSell {

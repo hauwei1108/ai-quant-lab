@@ -12,7 +12,7 @@ decision:
   decision_source: 使用者明確回覆「批准修正版順序」
 scope:
   path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-2.0.0.yaml
-  stage: development
+  stage: operational_release
   objective: 以既有 SQLite runtime_events 與 artifact_outbox 建立全 Go Candidate Event Replay、Cash／Risk-Rejected 週期及三 Session Readiness fail-closed 基礎
   storage_choice: existing_append_only_event_chain_and_transactional_outbox
   storage_choice_source: 已批准 Scope 2.0.0 的 existing_SQLite_schema_pure_Go_driver 與既有 Ops Runtime 契約

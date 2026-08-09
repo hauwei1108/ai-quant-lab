@@ -13,13 +13,13 @@ func TestLocalLedgerTMFDayLimitLifecycleAndSnapshot(t *testing.T) {
 	ledger := NewLocalLedger()
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{
-		CommandID: "tmf-day-buy-001", CycleID: "cycle-day-001", Session: TMFSessionDay, Side: TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), At: at,
+		CommandID: "tmf-day-buy-001", CycleID: "cycle-day-001", Session: TMFSessionDay, Side: TMFBuy, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 44_608, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), EventAt: at,
 	})
 	if err != nil {
 		t.Fatalf("SubmitTMF() error = %v", err)
 	}
 	settled, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{
-		OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-fill-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_900, 45_100, 45_000, true), At: at.Add(time.Hour),
+		OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-fill-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_900, 45_100, 45_000, true), EventAt: at.Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("SettleTMF() error = %v", err)
@@ -27,7 +27,7 @@ func TestLocalLedgerTMFDayLimitLifecycleAndSnapshot(t *testing.T) {
 	if settled.State() != TMFOrderFilled || settled.FillPrice() != 45_000 {
 		t.Fatalf("settled = state:%q fill:%v, want filled at limit", settled.State(), settled.FillPrice())
 	}
-	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "cycle-day-001", Market: tmfMarket("day-snapshot-001", TMFSessionDay, at.Add(2*time.Hour), 45_000, 45_000, 45_000, 45_000, true), At: at.Add(2 * time.Hour)})
+	snapshot, err := ledger.SnapshotTMF(context.Background(), TMFSnapshotRequest{CycleID: "cycle-day-001", Market: tmfMarket("day-snapshot-001", TMFSessionDay, at.Add(2*time.Hour), 45_000, 45_000, 45_000, 45_000, true), EventAt: at.Add(2 * time.Hour)})
 	if err != nil {
 		t.Fatalf("SnapshotTMF() error = %v", err)
 	}
@@ -39,15 +39,15 @@ func TestLocalLedgerTMFDayLimitLifecycleAndSnapshot(t *testing.T) {
 func TestLocalLedgerTMFExpiresUntouchedAndRejectsPartialFill(t *testing.T) {
 	ledger := NewLocalLedger()
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "tmf-day-sell-001", CycleID: "cycle-day-002", Session: TMFSessionDay, Side: TMFSell, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 45_392, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), At: at})
+	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "tmf-day-sell-001", CycleID: "cycle-day-002", Session: TMFSessionDay, Side: TMFSell, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 45_392, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), EventAt: at})
 	if err != nil {
 		t.Fatalf("SubmitTMF() error = %v", err)
 	}
-	_, err = ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 0, Market: tmfMarket("day-partial-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_000, 46_000, 45_000, true), At: at.Add(time.Hour)})
+	_, err = ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 0, Market: tmfMarket("day-partial-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_000, 46_000, 45_000, true), EventAt: at.Add(time.Hour)})
 	if !errors.Is(err, ErrPartialFillUnsupported) {
 		t.Fatalf("partial SettleTMF() error = %v, want %v", err, ErrPartialFillUnsupported)
 	}
-	settled, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-expire-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_000, 44_999, 45_000, true), At: at.Add(time.Hour)})
+	settled, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-expire-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_000, 44_999, 45_000, true), EventAt: at.Add(time.Hour)})
 	if err != nil {
 		t.Fatalf("SettleTMF() error = %v", err)
 	}
@@ -59,11 +59,11 @@ func TestLocalLedgerTMFExpiresUntouchedAndRejectsPartialFill(t *testing.T) {
 func TestLocalLedgerTMFSellFillsAtLimitWhenSessionHighTouches(t *testing.T) {
 	ledger := NewLocalLedger()
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "tmf-day-sell-touch-001", CycleID: "cycle-day-003", Session: TMFSessionDay, Side: TMFSell, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 45_392, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), At: at})
+	submitted, err := ledger.SubmitTMF(context.Background(), TMFSubmitRequest{CommandID: "tmf-day-sell-touch-001", CycleID: "cycle-day-003", Session: TMFSessionDay, Side: TMFSell, Quantity: 1, LimitPrice: 45_000, ProtectiveStopTWD: 45_392, EstimatedMarginTWD: 31_800, RiskAuthorization: tmfAuthorization(t), EventAt: at})
 	if err != nil {
 		t.Fatalf("SubmitTMF() error = %v", err)
 	}
-	settled, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-sell-fill-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_800, 45_000, 45_000, true), At: at.Add(time.Hour)})
+	settled, err := ledger.SettleTMF(context.Background(), TMFSettleRequest{OrderID: submitted.OrderID(), RequestedQuantity: 1, Market: tmfMarket("day-sell-fill-001", TMFSessionDay, at.Add(time.Hour), 45_000, 44_800, 45_000, 45_000, true), EventAt: at.Add(time.Hour)})
 	if err != nil {
 		t.Fatalf("SettleTMF() error = %v", err)
 	}
