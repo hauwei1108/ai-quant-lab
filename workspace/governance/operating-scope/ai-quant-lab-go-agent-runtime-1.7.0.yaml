@@ -1,0 +1,66 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.7.0
+created_at: 2026-08-09T14:24:19+08:00
+owner: AI Hedge Fund Manager
+status: approved_pending_propagation
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.6.0.yaml
+  sha256: e363eed4aff91b676ecaa609966146dcc4f434616b8685217a4257d4d3ecc92e
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求執行 Go 歷史期限結構與 Regime Repository Adapter及離線 Caller 切換。
+  - 使用者既有決定要求所有第一方可執行程式轉為 Go。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  relationship: 本 Scope 不啟用或覆寫現行 Paper 營運 Scope。
+markets: [台灣期貨]
+products: [TMF]
+sessions: {day: required, night: required, cross_midnight: required}
+modes: {research: true, backtest: true, paper: true, live: false}
+agent_authority:
+  deterministic_runtime_may_make_investment_judgment: false
+  risk_rejection_overridable: false
+  broker_tool_only: true
+implementation_choices:
+  language: {selected: Go, decision_status: human_confirmed}
+  runtime: {selected: existing_quant_runtime_run_integrated, decision_status: human_confirmed}
+  database: {selected: none_manifest_bound_jsonl_read_only, decision_status: existing_contract}
+  framework: {selected: none, decision_status: existing_contract}
+  deployment: {selected: unchanged, decision_status: existing_contract}
+  concurrency: {selected: unchanged, decision_status: implementation_detail}
+  seams:
+    selected: [runtimeintegration.EvaluationSource.Evaluate, strategyengine.Engine.Evaluate, quant-runtime_run-integrated]
+    decision_status: human_confirmed
+  adapters:
+    selected: [Go_historical_market_repository, Go_strategy_request_builder]
+    decision_status: human_confirmed
+  migration:
+    selected: offline_caller_to_Go_keep_Python_as_Oracle
+    decision_status: human_confirmed
+phase_1e_scope:
+  objective: 完成 Go 歷史期限結構與 trailing Regime Repository、strategyengine.Request 轉換及離線 Caller 切換。
+  verification_stage: milestone_verification
+  allowed_to_modify:
+    - internal/strategyrepository
+    - internal/strategyengineadapter
+    - internal/runtimeintegration
+    - cmd/quant-runtime
+    - tests/strategyengine
+    - tests/runtimeintegration
+    - workspace/decisions
+    - workspace/governance/operating-scope
+    - workspace/plans
+    - workspace/decision-impact-scans
+    - reports/architecture
+  forbidden: [Automation, Paper_state_change, Live, Risk, Broker, formal_deployment, Python_deletion]
+acceptance:
+  manifest_and_dataset_sha256_verified: true
+  observations_use_no_future_data: true
+  regime_is_trailing_only: true
+  existing_evaluation_seams_preserved: true
+  run_integrated_no_longer_uses_Python_strategy_evaluate: true
+  Python_oracle_retained: true
+  full_Go_tests_and_vet: true
+  operational_effect: none
+pending_human_decisions: []

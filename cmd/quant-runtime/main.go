@@ -20,7 +20,9 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
-	"github.com/hauwei1108/ai-quant-lab/internal/strategyeval"
+	"github.com/hauwei1108/ai-quant-lab/internal/strategyengine"
+	"github.com/hauwei1108/ai-quant-lab/internal/strategyengineadapter"
+	"github.com/hauwei1108/ai-quant-lab/internal/strategyrepository"
 	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
 )
 
@@ -162,7 +164,17 @@ func runIntegrated(inputPath, outputPath string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "唯讀 market adapter 無法建立")
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-integrated", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
 	}
-	readOnly, err := runtimeintegration.NewAdapter(manifest.Product, data, strategyeval.NewAdapter(tools), configurations)
+	repository, err := strategyrepository.New(root)
+	if err != nil {
+		fmt.Fprintln(stderr, "Go strategy repository 無法建立")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-integrated", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
+	}
+	source, err := strategyengineadapter.New(repository, strategyengine.New())
+	if err != nil {
+		fmt.Fprintln(stderr, "Go strategy evaluation adapter 無法建立")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-integrated", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
+	}
+	readOnly, err := runtimeintegration.NewAdapter(manifest.Product, data, source, configurations)
 	if err != nil {
 		fmt.Fprintln(stderr, "唯讀 runtime integration adapter 無法建立")
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-integrated", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))

@@ -1,0 +1,58 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-runtime-caller-switch-20260809
+scanned_at: 2026-08-09T14:24:19+08:00
+owner: AI Hedge Fund Manager
+trigger: 新決定
+decision_summary: 建立 Go 歷史市場／Regime Adapter 並切換離線 Runtime 訊號 Caller，Python 只保留為 Oracle。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 註解所列下一批工作與使用者「請做」
+  exact_human_choice: Go Repository Adapter、strategyengine.Request、runtimeintegration Go Caller、Python Oracle
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.7.0.yaml
+    sha256: pending_until_finalized
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered_by_shared_repository_and_existing_night_engine_tests
+    cross_midnight: directly_covered_by_shared_repository_and_existing_cross_session_engine_tests
+  omission_check: passed
+  evidence:
+    - workspace/decision-impact-scans/go-strategy-engine-phase-1d-milestone-final.yaml
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents: checked
+  skills: checked
+  workflows: checked
+  strategies_and_lifecycle: checked
+  cli_tools_and_registry: checked
+  templates_artifacts_and_reports: pending
+  automations_hashes_and_schedules: no_change
+  tests_audit_notifications_and_live_gates: pending
+updates_required:
+  - Go Repository Adapter與Request Builder
+  - run-integrated Caller wiring
+  - 公開 seam與Oracle測試
+  - 最終報告及影響重掃
+no_update_rationale: Automation、Paper、Live、Risk、Broker 與通知權限均不變。
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  tests: [pending]
+  audit: pending
+  hashes_recalculated: []
+rescan:
+  completed_at: pending
+  newly_discovered_items: []
+  unresolved_items: 4
+impact_scan_status: in_progress
