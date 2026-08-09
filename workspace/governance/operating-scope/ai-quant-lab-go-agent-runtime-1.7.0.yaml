@@ -3,7 +3,7 @@ scope_id: ai-quant-lab-go-agent-runtime
 version: 1.7.0
 created_at: 2026-08-09T14:24:19+08:00
 owner: AI Hedge Fund Manager
-status: approved_pending_propagation
+status: active
 supersedes:
   path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.6.0.yaml
   sha256: e363eed4aff91b676ecaa609966146dcc4f434616b8685217a4257d4d3ecc92e
@@ -25,9 +25,9 @@ agent_authority:
 implementation_choices:
   language: {selected: Go, decision_status: human_confirmed}
   runtime: {selected: existing_quant_runtime_run_integrated, decision_status: human_confirmed}
-  database: {selected: none_manifest_bound_jsonl_read_only, decision_status: existing_contract}
-  framework: {selected: none, decision_status: existing_contract}
-  deployment: {selected: unchanged, decision_status: existing_contract}
+  database: {selected: none_manifest_bound_jsonl_read_only, decision_status: existing_contract_only}
+  framework: {selected: none, decision_status: existing_contract_only}
+  deployment: {selected: unchanged, decision_status: existing_contract_only}
   concurrency: {selected: unchanged, decision_status: implementation_detail}
   seams:
     selected: [runtimeintegration.EvaluationSource.Evaluate, strategyengine.Engine.Evaluate, quant-runtime_run-integrated]
@@ -47,6 +47,7 @@ phase_1e_scope:
     - internal/runtimeintegration
     - cmd/quant-runtime
     - tests/strategyengine
+    - tests/runtime
     - tests/runtimeintegration
     - workspace/decisions
     - workspace/governance/operating-scope
@@ -61,6 +62,6 @@ acceptance:
   existing_evaluation_seams_preserved: true
   run_integrated_no_longer_uses_Python_strategy_evaluate: true
   Python_oracle_retained: true
-  full_Go_tests_and_vet: true
+  full_go_tests_and_vet_required: true
   operational_effect: none
 pending_human_decisions: []

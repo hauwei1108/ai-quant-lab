@@ -3,9 +3,9 @@ decision_schema_version: 1
 decision_id: go-strategy-runtime-caller-switch-20260809
 created_at: 2026-08-09T14:24:19+08:00
 owner: AI Hedge Fund Manager
-status: approved_pending_propagation
-impact_scan_status: in_progress
-unresolved_items: 4
+status: approved
+impact_scan_status: completed
+unresolved_items: 0
 decision_type: platform_runtime_caller_migration
 decision_source: 使用者明確指示執行 Go 歷史期限結構與 Regime Repository Adapter、strategyengine.Request 轉換及離線 Runtime caller 切換
 authority_effect: none

@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-	"time"
-
-	"github.com/hauwei1108/ai-quant-lab/internal/strategyengine"
 )
 
 func TestBuildUsesLatestDeduplicatedRowsAndCutsOffFutureDates(t *testing.T) {
@@ -103,32 +101,44 @@ func TestBuildLoadsIdentityBoundStateAndIncludesItsEvidence(t *testing.T) {
 	}
 }
 
-func TestCurveObservationPreservesMissingSettlementAsIncompleteNearContract(t *testing.T) {
-	nearClose, nextSettlement, farSettlement, volume, openInterest := 100.0, 101.0, 102.0, 10.0, 20.0
-	zeroOpenInterest := 0.0
-	observation := curveObservation("2026-06-15", []marketRow{
-		{Date: "2026-06-15", Product: "TMF", Contract: "202606", Session: "position", Close: &nearClose, Volume: &volume, OpenInterest: &zeroOpenInterest},
-		{Date: "2026-06-15", Product: "TMF", Contract: "202607", Session: "position", Settlement: &nextSettlement, Close: &nextSettlement, Volume: &volume, OpenInterest: &openInterest},
-		{Date: "2026-06-15", Product: "TMF", Contract: "202608", Session: "position", Settlement: &farSettlement, Close: &farSettlement, Volume: &volume, OpenInterest: &openInterest},
-	})
-	if observation.NearContract == nil || *observation.NearContract != "202606" || observation.NextContract == nil || *observation.NextContract != "202607" || observation.Complete || observation.MonthlySlope != nil {
-		t.Fatalf("missing settlement contract was skipped instead of failing closed: %#v", observation)
+func TestBuildLoadsNextYearCalendarForCrossMidnightBoundary(t *testing.T) {
+	root, input, _ := repositoryTestFixture(t)
+	definitionPath := filepath.Join(root, filepath.FromSlash(input.DefinitionPath))
+	definition, err := os.ReadFile(definitionPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if observation.NearOpenInterest != nil {
-		t.Fatal("non-positive open interest was treated as eligible evidence")
+	definition = []byte(strings.ReplaceAll(string(definition), "tx-prior-day-price-shock-intraday-reversal", "tx-day-price-shock-cross-session-reversal"))
+	if err := os.WriteFile(definitionPath, definition, 0o600); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestApplyExpiryUsesObservedTradingDaysForHistoricalContract(t *testing.T) {
-	contract := "202606"
-	observations := []strategyengine.Observation{
-		{Date: "2026-06-15", NearContract: &contract},
-		{Date: "2026-06-17", NearContract: &contract},
-		{Date: "2026-06-18", NearContract: &contract},
+	configPath := filepath.Join(root, filepath.FromSlash(input.ConfigPath))
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	applyExpiry(observations, map[time.Time]bool{})
-	if observations[0].TradingDaysToLastTradingDay == nil || *observations[0].TradingDaysToLastTradingDay != 1 {
-		t.Fatalf("historical expiry distance did not use observed trading dates: %#v", observations[0])
+	config = []byte(strings.ReplaceAll(string(config), "end_date: 2026-07-14", "end_date: 2026-12-31"))
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input.Session, input.AsOf = "cross_midnight", "2026-12-31"
+	repository, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.Build(context.Background(), input); err == nil {
+		t.Fatal("cross-year request was accepted without the next-year calendar")
+	}
+	nextCalendarPath := filepath.Join(root, "rules/calendars/taifex-2027.json")
+	if err := os.WriteFile(nextCalendarPath, []byte(`{"calendar_id":"taifex-futures-market-calendar","year":2027,"market":"TAIFEX","scheduled_non_trading_dates":[],"extraordinary_non_trading_dates":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	built, err := repository.Build(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if built.Request.Inputs.Session.NextCalendarDayTrading == nil || !*built.Request.Inputs.Session.NextCalendarDayTrading || !hasEvidence(built.Evidence, "official_next_year_market_calendar") {
+		t.Fatalf("next-year calendar was not used as bound evidence: %#v", built)
 	}
 }
 

@@ -86,6 +86,10 @@ func (r *Repository) Build(ctx context.Context, input BuildInput) (BuildResult, 
 	if strategy.ID != input.StrategyID || strategy.Version != input.StrategyVersion || strategy.Product != input.Product || !supportedEngine(strategy.EngineID) {
 		return BuildResult{}, fmt.Errorf("%w: frozen strategy", ErrConfiguration)
 	}
+	expectedSession, ok := engineSession(strategy.EngineID)
+	if !ok || input.Session != expectedSession {
+		return BuildResult{}, fmt.Errorf("%w: strategy engine/session mismatch", ErrConfiguration)
+	}
 	statePath, stateBytes, err := r.readRelative(filepath.ToSlash(filepath.Join("strategies", "state", input.StrategyID, input.StrategyVersion+".json")), ".json")
 	if err != nil {
 		return BuildResult{}, err
@@ -124,6 +128,24 @@ func (r *Repository) Build(ctx context.Context, input BuildInput) (BuildResult, 
 	if err != nil {
 		return BuildResult{}, err
 	}
+	requestCalendar := calendar
+	calendarEvidence := []Evidence{{"official_market_calendar", relative(r.root, calendarPath), hash(calendarBytes)}}
+	if strategy.EngineID == strategyengine.DayPriceShockCrossSessionEngineID {
+		asOf, _ := time.Parse("2006-01-02", input.AsOf)
+		nextDate := asOf.AddDate(0, 0, 1)
+		if nextDate.Year() != asOf.Year() {
+			nextYear := strconv.Itoa(nextDate.Year())
+			nextCalendarPath, nextCalendarBytes, err := r.readRelative(filepath.ToSlash(filepath.Join("rules", "calendars", "taifex-"+nextYear+".json")), ".json")
+			if err != nil {
+				return BuildResult{}, err
+			}
+			requestCalendar, err = parseCalendar(nextCalendarBytes, nextYear)
+			if err != nil {
+				return BuildResult{}, err
+			}
+			calendarEvidence = append(calendarEvidence, Evidence{"official_next_year_market_calendar", relative(r.root, nextCalendarPath), hash(nextCalendarBytes)})
+		}
+	}
 	rows, evidence, err := r.loadRows(input.Product)
 	if err != nil {
 		return BuildResult{}, err
@@ -154,10 +176,12 @@ func (r *Repository) Build(ctx context.Context, input BuildInput) (BuildResult, 
 	}}
 	if strategy.EngineID == strategyengine.DayPriceShockCrossSessionEngineID {
 		asOf, _ := time.Parse("2006-01-02", input.AsOf)
-		nextCalendarDayTrading := isTradingDay(asOf.AddDate(0, 0, 1), calendar)
+		nextCalendarDayTrading := isTradingDay(asOf.AddDate(0, 0, 1), requestCalendar)
 		request.Inputs.Session.NextCalendarDayTrading = &nextCalendarDayTrading
 	}
-	evidence = append([]Evidence{{"strategy", relative(r.root, definitionPath), hash(definitionBytes)}, {"strategy_state", relative(r.root, statePath), hash(stateBytes)}, {"config", relative(r.root, configPath), hash(configBytes)}, {"regime_spec", relative(r.root, regimePath), hash(regimeBytes)}, {"product_spec", relative(r.root, productPath), hash(productBytes)}, {"official_market_calendar", relative(r.root, calendarPath), hash(calendarBytes)}}, evidence...)
+	prefixEvidence := []Evidence{{"strategy", relative(r.root, definitionPath), hash(definitionBytes)}, {"strategy_state", relative(r.root, statePath), hash(stateBytes)}, {"config", relative(r.root, configPath), hash(configBytes)}, {"regime_spec", relative(r.root, regimePath), hash(regimeBytes)}, {"product_spec", relative(r.root, productPath), hash(productBytes)}}
+	prefixEvidence = append(prefixEvidence, calendarEvidence...)
+	evidence = append(prefixEvidence, evidence...)
 	return BuildResult{Request: request, ConfigStartDate: config.StartDate, ConfigEndDate: config.EndDate, LifecycleStage: lifecycleStage, Evidence: evidence}, nil
 }
 
@@ -975,6 +999,18 @@ func supportedEngine(value string) bool {
 		return true
 	}
 	return false
+}
+
+func engineSession(value string) (string, bool) {
+	switch value {
+	case strategyengine.DirectionalCarryEngineID, strategyengine.PriorDayCarryIntradayEngineID, strategyengine.PriorDayPriceShockIntradayEngineID:
+		return "day", true
+	case strategyengine.DayPriceShockNightEngineID:
+		return "night", true
+	case strategyengine.DayPriceShockCrossSessionEngineID:
+		return "cross_midnight", true
+	}
+	return "", false
 }
 func firstError(errors ...error) error {
 	for _, err := range errors {

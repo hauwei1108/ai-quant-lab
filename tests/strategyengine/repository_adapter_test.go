@@ -84,6 +84,25 @@ func TestRepositoryMapsEachGoEngineFromFrozenTMFStrategyAndConfig(t *testing.T) 
 	}
 }
 
+func TestRepositoryRejectsStrategySessionMismatch(t *testing.T) {
+	repository, err := strategyrepository.New(repositoryRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repository.Build(context.Background(), strategyrepository.BuildInput{
+		StrategyID:      "tmf-prior-day-carry-intraday",
+		StrategyVersion: "0.1.0",
+		DefinitionPath:  "strategies/library/tmf-prior-day-carry-intraday/0.1.0.yaml",
+		ConfigPath:      "workspace/research/cycles/research-20260725-prior-day-carry-intraday/tmf-prior-day-carry-intraday-exploratory.yaml",
+		Product:         "TMF",
+		Session:         "night",
+		AsOf:            "2026-07-24",
+	})
+	if err == nil {
+		t.Fatal("day strategy was accepted for the night session")
+	}
+}
+
 func repositoryFixture(t *testing.T) string {
 	t.Helper()
 	return t.TempDir()

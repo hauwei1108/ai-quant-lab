@@ -3,7 +3,7 @@ plan_id: go-strategy-runtime-caller-switch
 version: 1.0.0
 created_at: 2026-08-09T14:24:19+08:00
 owner: AI Hedge Fund Manager
-status: active
+status: completed
 verification_stage: milestone_verification
 scope_id: ai-quant-lab-go-agent-runtime-1.7.0
 objective: 將離線 Runtime 訊號 Caller 從 Python strategyeval 切換到 Go strategyengine。
@@ -31,3 +31,9 @@ milestone_verification:
   - standards_and_spec_review
   - final_decision_impact_scan
 non_goals: [Automation, Paper, Live, Risk, Broker, operational_release, new_strategy_registration]
+completion:
+  candidate_fixed_point: b449cb3
+  caller_switch: completed
+  required_session_coverage: [day, night, cross_midnight]
+  Python_role: Oracle_only
+  operational_effect: none
