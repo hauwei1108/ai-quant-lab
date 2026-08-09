@@ -2,7 +2,7 @@
 
 ## 結論
 
-Phase 3a1 已完成全 Go Paper Runtime Candidate 的三個 foundation seam，狀態為 `paper_runtime_candidate_slice_verified`。所有路徑維持 `operational_effect=none`、`new_risk=false`，未安裝或啟動 Windows Service，未變更 Automation、Paper、Risk、Broker 或 Live 狀態。
+Phase 3a1 已完成全 Go Paper Runtime Candidate 的三個 foundation seam，狀態為 `paper_runtime_candidate_slice_verified`。所有路徑維持 `operational_effect=none`、`new_risk=false`；本切片未變更既有 Windows Service Registration，服務維持 `Manual／Stopped／LocalService`，亦未變更 Automation、Paper、Risk、Broker 或 Live 狀態。
 
 ## RED → GREEN 證據
 
@@ -10,6 +10,10 @@ Phase 3a1 已完成全 Go Paper Runtime Candidate 的三個 foundation seam，�
 - GREEN：`go test ./tests/paperruntime` 通過。
 - Offline regression：`go test ./tests/runtime` 通過。
 - 新 package 編譯：`go test ./internal/paperruntime ./internal/paperrisk ./internal/paperbroker` 通過。
+- 父任務 fan-in：`CGO_ENABLED=0 go test -count=1 ./...` 與 `CGO_ENABLED=0 go vet ./...` 通過。
+- 正式 package 掃描：未發現 Python、shell、`os/exec`、網路或正式券商相依。
+- Repository Audit：`report audit --cycle 2026-08-09` 通過，2,752 項檢查、0 項阻斷失敗；143 項既有歷史完整性缺口均依 lifecycle policy 分類為非阻斷。
+- Windows 的 Go race detector 需要 CGO；本專案禁止 CGO，因此未以放寬架構決策的方式執行 `-race`。
 
 ## 實作結果
 

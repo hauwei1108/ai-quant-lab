@@ -1,0 +1,67 @@
+impact_scan_schema_version: 1
+decision_id: go-paper-runtime-candidate-phase-3a1-20260809
+scanned_at: 2026-08-09T20:13:12+08:00
+owner: AI Hedge Fund Manager
+trigger: Phase 3a1 parent fan-in final rescan
+decision_summary: 以全 Go 垂直切片建立 Paper Runtime Candidate 的受限模式、不可覆寫 Risk Decision 與本地 Paper Broker lifecycle seam。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 使用者「批准修正版順序」
+  exact_human_choice: phase_3a_then_phase_3b_then_phase_3c
+  service_operation_authorized: true
+  service_activation_gate_waived: false
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-2.0.0.yaml
+  stage: operational_release
+  slice: phase_3a1_paper_runtime_risk_and_broker_foundation
+  completion_status: paper_runtime_candidate_slice_verified
+  operational_effect: none
+  new_risk: false
+implementation_items:
+  - {id: phase_3a1, status: completed}
+  - {id: phase_3a2, status: pending}
+  - {id: phase_3b, status: pending}
+  - {id: phase_3c, status: pending}
+surfaces:
+  code:
+    - internal/paperruntime/mode.go
+    - internal/paperrisk/decision.go
+    - internal/paperrisk/errors.go
+    - internal/paperbroker/ledger.go
+  tests:
+    - tests/paperruntime/seams_test.go
+  reports:
+    - reports/architecture/2026-08-09-go-paper-runtime-candidate-phase-3a1.md
+  automation: checked_unchanged
+  paper_risk_broker_live_state: checked_unchanged
+  service_registration: preexisting_manual_stopped_localservice_unchanged
+  database_and_migrations: checked_unchanged
+  required_sessions: [day, night, cross_midnight]
+verification:
+  passed:
+    - CGO_ENABLED=0 go test -count=1 ./tests/paperruntime ./internal/paperruntime ./internal/paperrisk ./internal/paperbroker ./tests/runtime
+    - CGO_ENABLED=0 go test -count=1 ./...
+    - CGO_ENABLED=0 go vet ./...
+    - production package dependency scan found no Python shell process network or formal broker path
+    - report audit --cycle 2026-08-09 passed 2752 checks with 0 blocking failures
+    - local HEAD and origin/main matched implementation commit before final scan update
+  non_blocking_legacy_gaps:
+    count: 143
+    classification: governed_historical_integrity
+    audit_artifact: reports/audit/2026-08-09/audit-07dbe8ed94cc.json
+    sha256: d3884325510cc229598d624c6ff020532164f313ba4c5be714dc05c334f8d253
+  not_applicable:
+    - Go race detector on Windows requires CGO and CGO is forbidden by the approved architecture
+  deferred:
+    - persistent pure-Go SQLite Paper state
+    - formal Portfolio Risk Paper Broker Ops and Report wiring
+    - day night cross_midnight operational E2E
+    - Windows SCM adapter and deployment
+    - operational preflight independent QA and Paper Canary
+updates_required: []
+newly_discovered_items: []
+unresolved_items: 0
+impact_scan_status: completed
