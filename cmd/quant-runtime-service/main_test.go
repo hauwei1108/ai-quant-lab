@@ -11,3 +11,15 @@ func TestParseArgumentsRequiresExplicitManifestAndDatabase(t *testing.T) {
 		t.Fatal("partial arguments were accepted")
 	}
 }
+
+func TestParseServiceArgumentsRequiresExplicitConfig(t *testing.T) {
+	config, ok := parseServiceArguments([]string{"--service", "--config", "runtime.json"})
+	if !ok || config != "runtime.json" {
+		t.Fatalf("config=%q ok=%v", config, ok)
+	}
+	for _, arguments := range [][]string{{"--service"}, {"--service", "--config", ""}, {"--config", "runtime.json", "--service"}} {
+		if _, ok = parseServiceArguments(arguments); ok {
+			t.Fatalf("accepted %#v", arguments)
+		}
+	}
+}

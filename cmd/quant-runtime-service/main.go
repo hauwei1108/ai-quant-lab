@@ -1,5 +1,5 @@
-// quant-runtime-service 只是離線候選 Host；它執行一份有限 Manifest，
-// 永不安裝 Windows Service 或正式排程。
+// quant-runtime-service 同時保留離線 Manifest Host，並提供 Phase 3b
+// Windows SCM candidate mode。candidate mode 在 Phase 3c QA 前必定 fail closed。
 package main
 
 import (
@@ -11,11 +11,27 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimehost"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimetask"
+	"github.com/hauwei1108/ai-quant-lab/internal/serviceruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/windowsscm"
 )
 
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(arguments []string) int {
+	if configPath, ok := parseServiceArguments(arguments); ok {
+		candidate, err := serviceruntime.LoadCandidate(configPath)
+		if err != nil {
+			return 1
+		}
+		controller, err := windowsscm.NewController(candidate)
+		if err != nil {
+			return 1
+		}
+		if err = windowsscm.RunNative("AIQuantLabRuntime", controller); err != nil {
+			return 1
+		}
+		return 0
+	}
 	manifestPath, dbPath, ok := parseArguments(arguments)
 	if !ok {
 		return 2
@@ -45,6 +61,13 @@ func run(arguments []string) int {
 		return 0
 	}
 	return 1
+}
+
+func parseServiceArguments(arguments []string) (string, bool) {
+	if len(arguments) != 3 || arguments[0] != "--service" || arguments[1] != "--config" || arguments[2] == "" {
+		return "", false
+	}
+	return arguments[2], true
 }
 
 func parseArguments(arguments []string) (manifestPath, dbPath string, ok bool) {
