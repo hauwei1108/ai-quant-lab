@@ -1,0 +1,55 @@
+{
+  "oracle": "tools/backtest/bin/backtest.py:evaluate_prior_day_intraday_signal",
+  "engine_id": "tx-prior-day-carry-intraday",
+  "cases": [
+    {
+      "name": "lower tail opens long next day session",
+      "prior_slopes": [0.01, 0.02, 0.03, 0.04, 0.05],
+      "current_slope": 0.005,
+      "direction": "Sideway",
+      "volatility": "Normal",
+      "expected": {"raw_signal": "long", "position": 1, "reason": "intraday_long_next_session", "reference_count": 5, "lower_boundary": 0.014, "upper_boundary": 0.046, "curve_eligible": true, "regime_applicable": true}
+    },
+    {
+      "name": "upper tail opens short next day session",
+      "prior_slopes": [0.01, 0.02, 0.03, 0.04, 0.05],
+      "current_slope": 0.06,
+      "direction": "Sideway",
+      "volatility": "Normal",
+      "expected": {"raw_signal": "short", "position": -1, "reason": "intraday_short_next_session", "reference_count": 5, "lower_boundary": 0.014, "upper_boundary": 0.046, "curve_eligible": true, "regime_applicable": true}
+    },
+    {
+      "name": "middle distribution stays flat",
+      "prior_slopes": [0.01, 0.02, 0.03, 0.04, 0.05],
+      "current_slope": 0.03,
+      "direction": "Sideway",
+      "volatility": "Normal",
+      "expected": {"raw_signal": "flat", "position": 0, "reason": "cash", "reference_count": 5, "lower_boundary": 0.014, "upper_boundary": 0.046, "curve_eligible": true, "regime_applicable": true}
+    },
+    {
+      "name": "reference warmup stays flat",
+      "prior_slopes": [0.01, 0.02],
+      "current_slope": 0.005,
+      "direction": "Sideway",
+      "volatility": "Normal",
+      "expected": {"raw_signal": "flat", "position": 0, "reason": "reference_warmup_cash", "reference_count": 2, "lower_boundary": null, "upper_boundary": null, "curve_eligible": true, "regime_applicable": true}
+    },
+    {
+      "name": "ineligible current curve stays flat",
+      "prior_slopes": [0.01, 0.02, 0.03, 0.04, 0.05],
+      "current_slope": 0.005,
+      "current_volume_ratio": 1.0,
+      "direction": "Sideway",
+      "volatility": "Normal",
+      "expected": {"raw_signal": "flat", "position": 0, "reason": "signal_curve_ineligible_cash", "reference_count": 5, "lower_boundary": 0.014, "upper_boundary": 0.046, "curve_eligible": false, "regime_applicable": true}
+    },
+    {
+      "name": "prohibited regime stays flat",
+      "prior_slopes": [0.01, 0.02, 0.03, 0.04, 0.05],
+      "current_slope": 0.005,
+      "direction": "Bull",
+      "volatility": "Low",
+      "expected": {"raw_signal": "flat", "position": 0, "reason": "regime_cash", "reference_count": 5, "lower_boundary": 0.014, "upper_boundary": 0.046, "curve_eligible": true, "regime_applicable": false}
+    }
+  ]
+}

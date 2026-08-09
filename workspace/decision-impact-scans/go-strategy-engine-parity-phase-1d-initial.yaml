@@ -1,0 +1,37 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-engine-parity-phase-1d-20260809
+scanned_at: 2026-08-09T12:32:26+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者批准並啟動 Phase 1d Go Strategy Engine parity
+decision_summary: 新增純 Go typed Strategy Engine seam，先移植 tx-prior-day-carry-intraday，維持 Runtime caller 與營運狀態不變。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread「請開始任務」及前文批准 Go Strategy Engine Phase 1d
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: first_engine_applicable
+    night: explicitly_not_applicable_first_engine_is_day_only
+    cross_midnight: explicitly_not_applicable_first_engine_forbids_overnight_position
+surfaces:
+  architecture_scope: update_required
+  strategy_engine: implementation_required
+  tests: golden_contract_required
+  runtime_caller: no_change
+  operational_controls: no_change
+updates_required:
+  - {surface: architecture_scope, action: 建立 1.4.0 Development Scope, status: completed}
+  - {surface: strategy_engine, action: 建立公開 Evaluate seam 與第一個引擎, status: completed}
+  - {surface: golden_tests, action: 固定 long short flat warmup ineligible 與無效輸入案例, status: completed}
+tool_gaps:
+  - id: go_historical_curve_repository_adapter
+    status: deferred_out_of_scope
+    disposition: 在後續 caller wiring Phase 處理；本批不虛構 Market Summary 已具備歷史資料。
+verification:
+  tests:
+    - go test -count=1 ./tests/strategyengine
+    - direct Python oracle replay of six golden cases
+  unresolved_items: 0
+impact_scan_status: development_scope_complete
