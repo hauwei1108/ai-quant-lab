@@ -1,0 +1,38 @@
+impact_scan_schema_version: 1
+decision_id: go-strategy-engine-parity-phase-1d-20260809
+scanned_at: 2026-08-09T12:45:46+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者要求繼續移植三個 Price Shock 策略共用 Go 訊號核心
+decision_summary: 保留 Engine.Evaluate 方法，擴充 typed request/result，新增三個 Price Shock EngineID 與共用 private 數學。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 對下一步建議回覆「請繼續」
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: golden_passed
+    night: golden_passed
+    cross_midnight: golden_passed
+surfaces:
+  architecture_scope: update_completed
+  strategy_engine: implementation_completed
+  tests: golden_contract_passed
+  runtime_caller: no_change
+  operational_controls: no_change
+updates_required:
+  - {surface: strategyengine_typed_contract, action: 加入 OHLC、Price Shock parameters 與結果證據欄位, status: completed}
+  - {surface: price_shock_common_core, action: 移植 shock distribution、ATR、Regime 與方向數學, status: completed}
+  - {surface: session_variants, action: 固定 day、night、cross-session 部位與日曆契約, status: completed}
+tool_gaps:
+  - id: go_historical_curve_repository_adapter
+    status: deferred_out_of_scope
+    disposition: 後續 caller wiring Phase 處理。
+verification:
+  tests:
+    - go test -count=1 ./internal/strategyengine ./tests/strategyengine
+    - go vet ./internal/strategyengine ./tests/strategyengine
+    - direct Python oracle replay of six price-shock golden cases
+  unresolved_items: 0
+impact_scan_status: development_scope_complete

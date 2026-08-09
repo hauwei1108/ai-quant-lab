@@ -9,14 +9,20 @@ import (
 	"strings"
 )
 
-const PriorDayCarryIntradayEngineID = "tx-prior-day-carry-intraday"
+const (
+	PriorDayCarryIntradayEngineID      = "tx-prior-day-carry-intraday"
+	PriorDayPriceShockIntradayEngineID = "tx-prior-day-price-shock-intraday-reversal"
+	DayPriceShockNightEngineID         = "tx-day-price-shock-night-reversal"
+	DayPriceShockCrossSessionEngineID  = "tx-day-price-shock-cross-session-reversal"
+)
 
 var (
-	ErrConfigInvalid         = errors.New("strategyengine: config invalid")
-	ErrEngineUnsupported     = errors.New("strategyengine: engine unsupported")
-	ErrObservationInvalid    = errors.New("strategyengine: observation invalid")
-	ErrSignalDateUnavailable = errors.New("strategyengine: signal date unavailable")
-	ErrRegimeAlignment       = errors.New("strategyengine: regime alignment failed")
+	ErrConfigInvalid            = errors.New("strategyengine: config invalid")
+	ErrEngineUnsupported        = errors.New("strategyengine: engine unsupported")
+	ErrObservationInvalid       = errors.New("strategyengine: observation invalid")
+	ErrSignalDateUnavailable    = errors.New("strategyengine: signal date unavailable")
+	ErrRegimeAlignment          = errors.New("strategyengine: regime alignment failed")
+	ErrOfficialCalendarRequired = errors.New("strategyengine: official calendar required")
 )
 
 // Engine 是策略數學的公開 seam。它只接受 typed observations 並回傳 raw signal。
@@ -26,11 +32,13 @@ type Engine interface {
 
 // Request 是單一策略引擎在固定 as-of 的完整、唯讀輸入。
 type Request struct {
-	EngineID          string
-	AsOf              string
-	Parameters        PriorDayCarryParameters
-	RegimeEligibility []RegimeRule
-	Observations      []Observation
+	EngineID               string
+	AsOf                   string
+	Parameters             PriorDayCarryParameters
+	PriceShock             *PriceShockParameters
+	NextCalendarDayTrading *bool
+	RegimeEligibility      []RegimeRule
+	Observations           []Observation
 }
 
 // PriorDayCarryParameters 合併既有 strategy frozen parameters 與 evaluate config。
@@ -44,6 +52,16 @@ type PriorDayCarryParameters struct {
 	MinimumTradingDaysToLastTradingDay int
 }
 
+// PriceShockParameters 固定價格衝擊分位、ATR 與到期安全門檻。
+type PriceShockParameters struct {
+	ReferenceObservations              int
+	MinimumReferenceObservations       int
+	ShockPercentile                    float64
+	ATRLookback                        int
+	MinimumTrueRangeATRRatio           float64
+	MinimumTradingDaysToLastTradingDay int
+}
+
 // RegimeRule 是允許策略同時持有 long 與 short 能力的事前狀態規則。
 type RegimeRule struct {
 	Direction        string
@@ -54,40 +72,66 @@ type RegimeRule struct {
 // Observation 是已由上游對齊期限結構與 Regime 的單日觀察。
 // 指標使用 pointer 表示來源缺值，避免以零值冒充有效資料。
 type Observation struct {
-	Date                        string
-	Complete                    bool
-	NearOpenInterest            *float64
-	NextOpenInterest            *float64
-	VolumeRatio                 *float64
-	VerifiedLastTradingDay      *string
-	TradingDaysToLastTradingDay *int
-	MonthlySlope                *float64
-	NearContract                *string
-	RegimeDirection             string
-	RegimeVolatility            string
+	Date                                string
+	Complete                            bool
+	NearOpenInterest                    *float64
+	NextOpenInterest                    *float64
+	VolumeRatio                         *float64
+	VerifiedLastTradingDay              *string
+	TradingDaysToLastTradingDay         *int
+	MonthlySlope                        *float64
+	NearContract                        *string
+	OperationalContractIdentityVerified bool
+	OpenByContract                      map[string]float64
+	HighByContract                      map[string]float64
+	LowByContract                       map[string]float64
+	CloseByContract                     map[string]float64
+	RegimeDirection                     string
+	RegimeVolatility                    string
 }
 
 // Result 保留 Python evaluate 既有決策欄位，使後續 Adapter 可做逐欄 parity。
 type Result struct {
-	AsOf                            string
-	EffectiveSession                string
-	RawSignal                       string
-	Action                          string
-	TargetPositionDuringSession     int
-	TargetPositionAfterSessionClose int
-	SignalNearContract              *string
-	ExecutionContractRule           string
-	MonthlySlope                    *float64
-	VolumeRatio                     *float64
-	ReferenceCount                  int
-	LowerEntryBoundary              *float64
-	UpperEntryBoundary              *float64
-	CurveEligible                   bool
-	RegimeDirectionEvidence         string
-	RegimeVolatilityEvidence        string
-	RegimeApplicableEvidence        bool
-	OvernightPositionAllowed        bool
-	DecisionReason                  string
+	AsOf                               string
+	EffectiveSession                   string
+	RawSignal                          string
+	Action                             string
+	TargetPositionDuringSession        int
+	TargetPositionAfterSessionClose    int
+	SignalNearContract                 *string
+	ExecutionContractRule              string
+	MonthlySlope                       *float64
+	VolumeRatio                        *float64
+	ReferenceCount                     int
+	LowerEntryBoundary                 *float64
+	UpperEntryBoundary                 *float64
+	CurveEligible                      bool
+	RegimeDirectionEvidence            string
+	RegimeVolatilityEvidence           string
+	RegimeApplicableEvidence           bool
+	OvernightPositionAllowed           bool
+	DecisionReason                     string
+	IntradayReturn                     *float64
+	AbsoluteIntradayReturn             *float64
+	TrueRange                          *float64
+	PreviousContractClose              *float64
+	ShockReferenceCount                int
+	ShockBoundary                      *float64
+	ATRReferenceCount                  int
+	PriorATR                           *float64
+	TrueRangeATRRatio                  *float64
+	SignalContractEligible             bool
+	ReferenceReady                     bool
+	ShockTriggered                     bool
+	TrueRangeFilterPassed              bool
+	TargetPositionAfterNightClose      int
+	TargetPositionDuringClosedInterval int
+	TargetPositionDuringNextDaySession int
+	TargetPositionAfterNextDayClose    int
+	CalendarMidnightWithinSession      bool
+	PostSessionPositionAllowed         bool
+	WeekendOrHolidayPositionAllowed    bool
+	FutureExecutionPricesRead          bool
 }
 
 type deterministicEngine struct{}
@@ -98,6 +142,15 @@ func New() Engine { return deterministicEngine{} }
 func (deterministicEngine) Evaluate(ctx context.Context, request Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if request.EngineID == PriorDayPriceShockIntradayEngineID {
+		return evaluatePriceShockIntraday(request)
+	}
+	if request.EngineID == DayPriceShockNightEngineID {
+		return evaluatePriceShockNight(request)
+	}
+	if request.EngineID == DayPriceShockCrossSessionEngineID {
+		return evaluatePriceShockCrossSession(request)
 	}
 	if request.EngineID != PriorDayCarryIntradayEngineID {
 		return Result{}, ErrEngineUnsupported
