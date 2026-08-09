@@ -2,8 +2,10 @@ package schedulertest
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,11 +14,13 @@ import (
 )
 
 func TestRunExecutesDueRequiredSessionsOnceAndFailsClosedWhenLeaseExpires(t *testing.T) {
-	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: filepath.Join(t.TempDir(), "scheduler.db")})
+	dbPath := filepath.Join(t.TempDir(), "scheduler.db")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	seedEligibleRelease(t, dbPath, "scheduler-release")
 	base := mustTime("2026-08-10T09:00:00+08:00")
 	cycle, err := store.OpenCycle(context.Background(), opsruntime.CycleInput{ReleaseID: "scheduler-release", TradingDate: "2026-08-10", At: base})
 	if err != nil {
@@ -55,6 +59,19 @@ func TestRunExecutesDueRequiredSessionsOnceAndFailsClosedWhenLeaseExpires(t *tes
 	result, err := runner.Run(context.Background(), []scheduler.Job{expiring})
 	if !errors.Is(err, opsruntime.ErrExpired) || result.Expired != 1 {
 		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func seedEligibleRelease(t *testing.T, dbPath, releaseID string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	timestamp := "2026-08-10T08:00:00+08:00"
+	if _, err = db.Exec(`INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,'frozen',?,?,?,?,?)`, releaseID, "offline-test", "offline-test.yaml", strings.Repeat("0", 64), strings.Repeat("0", 64), timestamp, timestamp); err != nil {
+		t.Fatal(err)
 	}
 }
 

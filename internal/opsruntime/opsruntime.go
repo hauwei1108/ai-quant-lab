@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -28,7 +29,10 @@ var (
 	ErrToken    = errors.New("opsruntime claim token invalid")
 )
 
-var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var (
+	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
 type migrationSpec struct {
 	Name string
@@ -41,11 +45,14 @@ var expectedMigrations = map[int]migrationSpec{
 }
 
 type OpenConfig struct {
-	Path          string
-	MigrationsDir string
+	Path string
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db        *sql.DB
+	closeOnce sync.Once
+	closeErr  error
+}
 
 type CycleInput struct {
 	ReleaseID, TradingDate string
@@ -77,32 +84,35 @@ type TerminalInput struct {
 	CycleID, ScheduleID, Token                 string
 	Attempt                                    int
 	Outcome, TransactionState, GovernanceState string
+	ArtifactPath, ArtifactSHA256               string
 	At                                         time.Time
 }
 
-type EventChain struct {
+type Recovery struct {
+	IntegrityVerified bool
+	EventCount        int
+	PendingArtifacts  int
+}
+
+type eventChain struct {
 	Valid bool
 	Count int
 }
 
-type Recovery struct {
-	EventChain    EventChain
-	PendingOutbox int
+func Open(ctx context.Context, config OpenConfig) (*Store, error) {
+	migrationsDir, err := defaultMigrationsDir()
+	if err != nil {
+		return nil, err
+	}
+	return open(ctx, config, migrationsDir)
 }
 
-func Open(ctx context.Context, config OpenConfig) (*Store, error) {
+func open(ctx context.Context, config OpenConfig, migrationsDir string) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(config.Path) == "" {
 		return nil, fmt.Errorf("opsruntime database path is required")
-	}
-	if config.MigrationsDir == "" {
-		var err error
-		config.MigrationsDir, err = defaultMigrationsDir()
-		if err != nil {
-			return nil, err
-		}
 	}
 	if err := os.MkdirAll(filepath.Dir(config.Path), 0o755); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
@@ -126,7 +136,7 @@ func Open(ctx context.Context, config OpenConfig) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("enable WAL: %w", err)
 	}
-	if err := store.applyAndVerifyMigrations(ctx, config.MigrationsDir); err != nil {
+	if err := store.applyAndVerifyMigrations(ctx, migrationsDir); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -137,9 +147,8 @@ func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	err := s.db.Close()
-	s.db = nil
-	return err
+	s.closeOnce.Do(func() { s.closeErr = s.db.Close() })
+	return s.closeErr
 }
 
 // OpenCycle establishes an in-process, rehearsal-only cycle.  It neither
@@ -154,6 +163,17 @@ func (s *Store) OpenCycle(ctx context.Context, input CycleInput) (Cycle, error) 
 		return Cycle{}, err
 	}
 	defer rollback(tx)
+	var releaseState string
+	err = tx.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", input.ReleaseID).Scan(&releaseState)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Cycle{}, fmt.Errorf("%w: release does not exist", ErrConflict)
+	}
+	if err != nil {
+		return Cycle{}, err
+	}
+	if releaseState != "frozen" && releaseState != "canary" && releaseState != "operational_ready" {
+		return Cycle{}, fmt.Errorf("%w: release is not rehearsal eligible", ErrConflict)
+	}
 	var state string
 	err = tx.QueryRowContext(ctx, "SELECT state FROM cycles WHERE cycle_id=?", cycleID).Scan(&state)
 	if err == nil {
@@ -163,21 +183,14 @@ func (s *Store) OpenCycle(ctx context.Context, input CycleInput) (Cycle, error) 
 		return Cycle{}, err
 	}
 	timestamp := stamp(input.At)
-	var releaseVersion, releaseState string
-	err = tx.QueryRowContext(ctx, "SELECT version,state FROM releases WHERE release_id=?", input.ReleaseID).Scan(&releaseVersion, &releaseState)
-	if errors.Is(err, sql.ErrNoRows) {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,'draft',?,?,?, ?,?)`, input.ReleaseID, "offline-candidate", "offline://candidate", "offline", "offline", timestamp, timestamp); err != nil {
-			return Cycle{}, fmt.Errorf("create offline release: %w", err)
-		}
-	} else if err != nil {
-		return Cycle{}, err
-	} else if releaseVersion != "offline-candidate" || releaseState != "draft" {
-		return Cycle{}, fmt.Errorf("%w: release is not the offline candidate", ErrConflict)
-	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO cycles(cycle_id,release_id,trading_date,state,runtime_mode,required_sessions_json,canary_eligible,created_at,updated_at) VALUES(?,?,?,'running','rehearsal','["day","night","cross_midnight"]',0,?,?)`, cycleID, input.ReleaseID, input.TradingDate, timestamp, timestamp); err != nil {
 		return Cycle{}, fmt.Errorf("create cycle: %w", err)
 	}
-	if err = s.recordEvent(ctx, tx, "cycle.opened", input.ReleaseID, cycleID, "", map[string]any{"snapshot": map[string]string{"cycle_id": cycleID, "state": "running"}}, input.At); err != nil {
+	snapshot, err := rowSnapshot(ctx, tx, "SELECT * FROM cycles WHERE cycle_id=?", cycleID)
+	if err != nil {
+		return Cycle{}, err
+	}
+	if err = s.recordEvent(ctx, tx, "cycle.opened", input.ReleaseID, cycleID, "", map[string]any{"snapshot": map[string]any{"cycle": snapshot}}, input.At); err != nil {
 		return Cycle{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -226,7 +239,11 @@ func (s *Store) Claim(ctx context.Context, input ClaimInput) (Claim, error) {
 	if err != nil {
 		return Claim{}, fmt.Errorf("claim schedule: %w", err)
 	}
-	if err = s.recordEvent(ctx, tx, "schedule.claimed", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "claimed"}}, input.At); err != nil {
+	snapshot, err := scheduleSnapshot(ctx, tx, input.CycleID, input.ScheduleID, input.Attempt)
+	if err != nil {
+		return Claim{}, err
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.claimed", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"schedule": snapshot}}, input.At); err != nil {
 		return Claim{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -279,7 +296,11 @@ func (s *Store) Heartbeat(ctx context.Context, input HeartbeatInput) (Claim, err
 	if _, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET state='running',last_heartbeat_at=?,lease_until=?,updated_at=? WHERE schedule_run_id=?", stamp(input.At), stamp(until), stamp(input.At), runID); err != nil {
 		return Claim{}, err
 	}
-	if err = s.recordEvent(ctx, tx, "schedule.heartbeat", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "running"}}, input.At); err != nil {
+	snapshot, err := scheduleSnapshot(ctx, tx, input.CycleID, input.ScheduleID, input.Attempt)
+	if err != nil {
+		return Claim{}, err
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.heartbeat", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"schedule": snapshot}}, input.At); err != nil {
 		return Claim{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -292,6 +313,12 @@ func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error)
 	if strings.TrimSpace(input.Outcome) == "" || strings.TrimSpace(input.TransactionState) == "" || strings.TrimSpace(input.GovernanceState) == "" {
 		return false, fmt.Errorf("terminal fields are required")
 	}
+	if (input.ArtifactPath == "") != (input.ArtifactSHA256 == "") {
+		return false, fmt.Errorf("terminal artifact path and sha256 must be provided together")
+	}
+	if input.ArtifactSHA256 != "" && !sha256Pattern.MatchString(input.ArtifactSHA256) {
+		return false, fmt.Errorf("terminal artifact sha256 is invalid")
+	}
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return false, err
@@ -301,12 +328,12 @@ func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	var state, claimedAt, leaseUntil, outcome, transaction, governance string
-	if err = tx.QueryRowContext(ctx, "SELECT state,claimed_at,lease_until,COALESCE(outcome,''),COALESCE(transaction_state,''),COALESCE(governance_state,'') FROM schedule_runs WHERE schedule_run_id=?", runID).Scan(&state, &claimedAt, &leaseUntil, &outcome, &transaction, &governance); err != nil {
+	var state, claimedAt, leaseUntil, outcome, transaction, governance, artifactPath, artifactSHA string
+	if err = tx.QueryRowContext(ctx, "SELECT state,claimed_at,lease_until,COALESCE(outcome,''),COALESCE(transaction_state,''),COALESCE(governance_state,''),COALESCE(artifact_path,''),COALESCE(artifact_sha256,'') FROM schedule_runs WHERE schedule_run_id=?", runID).Scan(&state, &claimedAt, &leaseUntil, &outcome, &transaction, &governance, &artifactPath, &artifactSHA); err != nil {
 		return false, err
 	}
 	if state == "terminal" {
-		if outcome == input.Outcome && transaction == input.TransactionState && governance == input.GovernanceState {
+		if outcome == input.Outcome && transaction == input.TransactionState && governance == input.GovernanceState && artifactSHA == input.ArtifactSHA256 {
 			if err = tx.Commit(); err != nil {
 				return false, err
 			}
@@ -329,10 +356,14 @@ func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error)
 		return false, err
 	}
 	late := leaseTime.Before(input.At)
-	if _, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET state='terminal',terminal_at=?,late=?,outcome=?,transaction_state=?,governance_state=?,updated_at=? WHERE schedule_run_id=?", stamp(input.At), boolInt(late), input.Outcome, input.TransactionState, input.GovernanceState, stamp(input.At), runID); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET state='terminal',terminal_at=?,late=?,outcome=?,transaction_state=?,governance_state=?,artifact_path=?,artifact_sha256=?,updated_at=? WHERE schedule_run_id=?", stamp(input.At), boolInt(late), input.Outcome, input.TransactionState, input.GovernanceState, nullString(input.ArtifactPath), nullString(input.ArtifactSHA256), stamp(input.At), runID); err != nil {
 		return false, err
 	}
-	if err = s.recordEvent(ctx, tx, "schedule.terminal", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "terminal", "late": late, "outcome": input.Outcome}}, input.At); err != nil {
+	snapshot, err := scheduleSnapshot(ctx, tx, input.CycleID, input.ScheduleID, input.Attempt)
+	if err != nil {
+		return false, err
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.terminal", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"schedule": snapshot}}, input.At); err != nil {
 		return false, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -356,7 +387,7 @@ func (s *Store) Recover(ctx context.Context) (Recovery, error) {
 	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM artifact_outbox WHERE status='pending'").Scan(&pending); err != nil {
 		return Recovery{}, err
 	}
-	return Recovery{EventChain: chain, PendingOutbox: pending}, nil
+	return Recovery{IntegrityVerified: chain.Valid, EventCount: chain.Count, PendingArtifacts: pending}, nil
 }
 
 func (s *Store) begin(ctx context.Context) (*sql.Tx, error) {
@@ -468,15 +499,58 @@ func (s *Store) authenticate(ctx context.Context, tx *sql.Tx, cycleID, scheduleI
 	}
 	return releaseID, runID, nil
 }
+
+func scheduleSnapshot(ctx context.Context, tx *sql.Tx, cycleID, scheduleID string, attempt int) (map[string]any, error) {
+	return rowSnapshot(ctx, tx, "SELECT * FROM schedule_runs WHERE cycle_id=? AND schedule_id=? AND attempt=?", cycleID, scheduleID, attempt)
+}
+
+func rowSnapshot(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[string]any, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	if !rows.Next() {
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, sql.ErrNoRows
+	}
+	values := make([]any, len(columns))
+	pointers := make([]any, len(columns))
+	for index := range values {
+		pointers[index] = &values[index]
+	}
+	if err = rows.Scan(pointers...); err != nil {
+		return nil, err
+	}
+	snapshot := make(map[string]any, len(columns))
+	for index, column := range columns {
+		if bytes, ok := values[index].([]byte); ok {
+			snapshot[column] = string(bytes)
+		} else {
+			snapshot[column] = values[index]
+		}
+	}
+	return snapshot, rows.Err()
+}
 func (s *Store) expire(ctx context.Context, tx *sql.Tx, releaseID, cycleID, scheduleID, runID string, attempt int, at time.Time) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE schedule_runs SET state='expired',updated_at=? WHERE schedule_run_id=?", stamp(at), runID); err != nil {
 		return err
 	}
-	return s.recordEvent(ctx, tx, "schedule.expired", releaseID, cycleID, scheduleID, map[string]any{"snapshot": map[string]any{"attempt": attempt, "state": "expired"}}, at)
+	snapshot, err := scheduleSnapshot(ctx, tx, cycleID, scheduleID, attempt)
+	if err != nil {
+		return err
+	}
+	return s.recordEvent(ctx, tx, "schedule.expired", releaseID, cycleID, scheduleID, map[string]any{"snapshot": map[string]any{"schedule": snapshot}}, at)
 }
 
 func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseID, cycleID, scheduleID string, payload map[string]any, at time.Time) error {
-	payloadJSON, err := json.Marshal(payload)
+	payloadJSON, err := canonicalJSON(payload)
 	if err != nil {
 		return err
 	}
@@ -492,24 +566,27 @@ func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseI
 	eventID += token
 	created := stamp(at)
 	previousHash := previous.String
-	eventHash := eventDigest(eventID, eventType, releaseID, cycleID, scheduleID, string(payloadJSON), previousHash, created)
+	eventHash := eventDigest(eventID, eventType, releaseID, cycleID, scheduleID, payloadJSON, previousHash, created)
 	result, err := tx.ExecContext(ctx, `INSERT INTO runtime_events(event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, eventID, eventType, nullString(releaseID), nullString(cycleID), nullString(scheduleID), string(payloadJSON), nullString(previousHash), eventHash, created)
 	if err != nil {
 		return err
 	}
-	sequence, _ := result.LastInsertId()
-	event := map[string]any{"runtime_event_schema_version": 1, "event_sequence": sequence, "event_id": eventID, "event_type": eventType, "release_id": releaseID, "cycle_id": cycleID, "schedule_id": scheduleID, "payload": payload, "previous_event_hash": nullValue(previousHash), "event_hash": eventHash, "created_at": created}
-	encoded, err := json.Marshal(event)
+	sequence, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("read runtime event sequence: %w", err)
+	}
+	event := map[string]any{"runtime_event_schema_version": 1, "event_sequence": sequence, "event_id": eventID, "event_type": eventType, "release_id": nullValue(releaseID), "cycle_id": nullValue(cycleID), "schedule_id": nullValue(scheduleID), "payload": payload, "previous_event_hash": nullValue(previousHash), "event_hash": eventHash, "created_at": created}
+	encoded, err := canonicalJSON(event)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_outbox(outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,created_at) VALUES(?,?,?,?,?,'pending',?)`, `ops-outbox-`+eventHash[:20], `runtime_event:`+eventID, eventID, "runtime_event", string(encoded), created)
 	return err
 }
-func (s *Store) verifyEventChain(ctx context.Context) (EventChain, error) {
+func (s *Store) verifyEventChain(ctx context.Context) (eventChain, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events ORDER BY event_sequence")
 	if err != nil {
-		return EventChain{}, err
+		return eventChain{}, err
 	}
 	defer rows.Close()
 	previous := ""
@@ -518,15 +595,15 @@ func (s *Store) verifyEventChain(ctx context.Context) (EventChain, error) {
 		var id, typ, payload, hash, created string
 		var release, cycle, schedule, storedPrevious sql.NullString
 		if err = rows.Scan(&id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
-			return EventChain{}, err
+			return eventChain{}, err
 		}
 		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
-			return EventChain{Valid: false, Count: count + 1}, nil
+			return eventChain{Valid: false, Count: count + 1}, nil
 		}
 		previous = hash
 		count++
 	}
-	return EventChain{Valid: true, Count: count}, rows.Err()
+	return eventChain{Valid: true, Count: count}, rows.Err()
 }
 
 func validCycleInput(input CycleInput) error {
@@ -555,7 +632,7 @@ func defaultMigrationsDir() (string, error) {
 	}
 }
 func validClaimInput(input ClaimInput) error {
-	if !validIdentifier(input.CycleID) || !validIdentifier(input.ScheduleID) || !validIdentifier(input.Claimant) || input.Attempt < 1 || !validLease(input.Lease) || input.At.IsZero() || input.ScheduledAt.IsZero() {
+	if input.CycleID == "" || !validIdentifier(input.ScheduleID) || !validIdentifier(input.Claimant) || input.Attempt < 1 || !validLease(input.Lease) || input.At.IsZero() || input.ScheduledAt.IsZero() {
 		return fmt.Errorf("claim input is invalid")
 	}
 	return nil
@@ -575,10 +652,22 @@ func digest(value string) string      { return digestBytes([]byte(value)) }
 func digestBytes(value []byte) string { sum := sha256.Sum256(value); return hex.EncodeToString(sum[:]) }
 func eventDigest(eventID, eventType, releaseID, cycleID, scheduleID, payload, previous, created string) string {
 	value := map[string]any{"event_id": eventID, "event_type": eventType, "release_id": nullValue(releaseID), "cycle_id": nullValue(cycleID), "schedule_id": nullValue(scheduleID), "payload_json": payload, "previous_event_hash": nullValue(previous), "created_at": created}
-	encoded, _ := json.Marshal(value)
-	return digestBytes(encoded)
+	encoded, _ := canonicalJSON(value)
+	return digestBytes([]byte(encoded))
 }
-func stamp(value time.Time) string { return value.Format(time.RFC3339) }
+func stamp(value time.Time) string {
+	taipei := time.FixedZone("Asia/Taipei", 8*60*60)
+	return value.In(taipei).Truncate(time.Microsecond).Format("2006-01-02T15:04:05.999999Z07:00")
+}
+func canonicalJSON(value any) (string, error) {
+	var builder strings.Builder
+	encoder := json.NewEncoder(&builder)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(builder.String(), "\n"), nil
+}
 func parseDBTime(field, value string) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339, value)
 	if err != nil {

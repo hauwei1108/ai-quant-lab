@@ -3,7 +3,7 @@ scope_id: ai-quant-lab-go-agent-runtime
 version: 1.8.0
 created_at: 2026-08-09T16:18:47+08:00
 owner: AI Hedge Fund Manager
-status: approved_pending_propagation
+status: approved
 supersedes:
   path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.7.0.yaml
   sha256: ac5529aab0355fde359ca0390168ea80b9003a81842dedcd993bfaadf9494d5d
@@ -28,7 +28,7 @@ implementation_choices:
   seams: {selected: [existing_ops_CLI_contract, scheduler_Run_lifecycle, runtimehost_start_stop_health], decision_status: human_confirmed}
   migration: {selected: expand_migrate_keep_Python_ops_as_Oracle, decision_status: human_confirmed}
 phase_2a_scope:
-  verification_stage: development
+  verification_stage: milestone_verification
   allowed_to_modify:
     - go.mod
     - go.sum
@@ -68,4 +68,5 @@ acceptance:
   restart_recovery_required: true
   day_night_cross_midnight_offline_coverage_required: true
   operational_effect: none
+  offline_milestone_status: verified
 pending_human_decisions: []

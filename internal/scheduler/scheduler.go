@@ -16,6 +16,10 @@ type Clock interface{ Now() time.Time }
 type Executor interface {
 	Execute(context.Context, Execution) error
 }
+type LifecycleStore interface {
+	Claim(context.Context, opsruntime.ClaimInput) (opsruntime.Claim, error)
+	Terminal(context.Context, opsruntime.TerminalInput) (bool, error)
+}
 
 type Job struct {
 	CycleID, ScheduleID, Session string
@@ -31,12 +35,12 @@ type Execution struct {
 type Result struct{ Executed, NotDue, Duplicate, Expired int }
 
 type Scheduler struct {
-	store    *opsruntime.Store
+	store    LifecycleStore
 	clock    Clock
 	executor Executor
 }
 
-func New(store *opsruntime.Store, clock Clock, executor Executor) (*Scheduler, error) {
+func New(store LifecycleStore, clock Clock, executor Executor) (*Scheduler, error) {
 	if store == nil || clock == nil || executor == nil {
 		return nil, fmt.Errorf("scheduler requires store, clock, and executor")
 	}

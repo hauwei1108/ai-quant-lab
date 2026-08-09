@@ -3,9 +3,9 @@ decision_schema_version: 1
 decision_id: go-operational-runtime-foundation-phase-2a-20260809
 created_at: 2026-08-09T16:18:47+08:00
 owner: AI Hedge Fund Manager
-status: approved_pending_propagation
-impact_scan_status: in_progress
-unresolved_items: 4
+status: approved
+impact_scan_status: completed
+unresolved_items: 0
 decision_type: platform_runtime_storage_scheduler_host_migration
 decision_source: 使用者在本 Thread 明確批准 Phase 2a Driver 與 Module／Interface／Seam 選擇
 authority_effect: none
@@ -51,3 +51,9 @@ live_effect: none
 - Verification stage：`development`，里程碑結束時集中升級為 `milestone_verification`。
 - 禁止修改 Automation、Paper、Live、Risk、Broker、既有 SQL Migration、正式 SQLite DB、Windows Service Registry 或排程控制面。
 - 本 Decision 不構成 `operational_ready`、Canary 或 Live 批准。
+
+## Milestone Result
+
+- Phase 2a 已完成離線 Go SQLite、Schedule Run 與 Runtime Host 基礎。
+- Python `ops` 驗證器可重算並通過 Go 寫入的事件鏈；完整 Event／Outbox snapshot、Asia／Taipei timestamp、Terminal artifact 冪等與既有 Lease 語意已固定。
+- 本結果僅為 `offline_milestone_verified`，沒有正式 Scheduler、Service 安裝或任何投資／交易權限效果。
