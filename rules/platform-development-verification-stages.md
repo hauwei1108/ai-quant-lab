@@ -55,6 +55,11 @@ Development Receipt 至少包含 `task_id`、`status`、`changed_paths`、`targe
 - Sol 用於新架構、重大取捨、里程碑 Plan 與 Scope Freeze；已凍結範圍內的每個小步驟不重跑 Sol 規劃。
 - Terra 負責共享 Seam、Runtime、部署與高風險整合；Luna 負責契約固定、路徑有界的 Module。
 - Development 子任務在 write set 無重疊、共享 Contract 不被同時修改且依賴已滿足時可平行執行。
+- 一個小型 Development Batch 最多啟動兩個開發子任務，且預設只有一個主要實作子任務；共享 Seam 或整合型 Go 工作由 Terra 一次完成實作與目標測試。
+- Luna 只在 Oracle／Golden、獨立有界模組或里程碑最終 Review 能與 Terra 的 write set 分離時使用；不得為了形式上的父子分工強制啟動。
+- 父 Thread 每個 Development Batch 只做一次 fan-in：重新讀取實際變更並重跑目標測試。一般整合差異優先退回原子任務做一次有界修正，不另開 review → remediation → review 鏈。
+- 同一批次若一次有界修正後仍有 blocking finding，停止該批並升級規劃或 Milestone Verification；不得持續增加修正 Agent。
+- 多個局部功能先累積 Development Receipt；完整測試、雙軸 Review、Repository Audit、治理文件定稿與 Git 同步只在里程碑邊界集中執行一次。
 - 嚴格 Repository Handoff、Expected Parent Report Binding、`ExpectedFanoutBatchID` 與 fan-in Evidence 只在 Milestone Verification、Operational Release，或 Plan 明確要求的高風險跨 Thread 交接使用。
 
 ## Artifact 與掃描範圍

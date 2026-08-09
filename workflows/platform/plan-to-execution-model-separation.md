@@ -14,6 +14,8 @@ Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策�
 
 同一Frozen Plan內的Development子任務不重建Plan、Decision、Scope、Repository Handoff、嚴格Parent Report、Audit或Impact Scan；它們使用`workspace/templates/platform-development-receipt.yaml`，由父Thread重新讀取變更與目標測試。以下完整Handoff、Expected Binding與fan-in契約只在Milestone Verification、Operational Release或Plan明確指定的高風險交接適用。
 
+Development Fast Path 採單輪節奏：一個小型批次最多兩個開發子任務、預設一個主要實作者；Terra 對共享 Seam／Runtime 工作同時負責實作與目標測試，Luna 只承接 write set 分離的 Oracle／Golden、有界模組或里程碑 Review。父 Thread只做一次 fan-in；一般修正退回原子任務一次，仍未通過就停止並升級，不建立多輪 review／remediation Agent 鏈。治理定稿、完整測試、雙軸 Review、Audit與Git同步累積到Milestone一次執行。
+
 ## 角色與 Model 路由
 
 | 階段 | Agent | Model | 權限與責任 |
@@ -169,6 +171,8 @@ Development只回傳輕量Receipt，父Thread驗證後納入同一批次；不�
 `complete` 只代表子任務完成，不代表架構、Release、Automation、Paper 或 Live 已放行。
 
 ### 7. FANIN_VERIFYING：父 Thread收斂與驗證
+
+Development Fast Path 每批只執行一次輕量 fan-in：驗證 Development Receipt、重新讀取 changed paths、確認 write set 與執行目標測試。若只發現已凍結契約內的局部整合差異，父 Thread可退回原子任務做一次有界修正；第二次仍失敗即停止並升級，不新增修正子任務。以下嚴格 fan-in 步驟只適用 Milestone／Operational Strict Path。
 
 父 Thread 在 `EvaluateFanInVerification` 提交 `FanInVerification.ExpectedFanoutBatchID`；所有 child binding 與 Report 的 `fanout_batch_id` 必須與其相等。JSON Schema Draft 2020-12 `pattern`／conditional、test-only `Draft202012Validator` executable extension 與 `DecodeAndValidateParentReport` 必須共同驗證同一 payload matrix；extension 必須實際驗證 expected binding、canonical resolver、commit/remote equality 與 digest 雙射，拒絕 required arrays 的 `null`，且保存 task、child、Handoff 三種獨立 duplicate regression。
 
