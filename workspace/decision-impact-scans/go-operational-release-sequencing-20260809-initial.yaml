@@ -1,0 +1,31 @@
+decision_impact_scan_schema_version: 1
+scan_id: go-operational-release-sequencing-20260809-initial
+created_at: 2026-08-09T19:59:36+08:00
+decision:
+  path: workspace/decisions/2026-08-09-go-operational-release-sequencing.md
+  status: approved
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-2.0.0.yaml
+confirmation:
+  human_decision_source: 使用者明確回覆「批准修正版順序」
+  pending_human_decisions: 0
+affected:
+  code: [internal/runtime, internal/paperruntime, internal/paperrisk, internal/paperbroker, internal/opsruntime, internal/evidence]
+  contracts: [runtime_mode, risk_decision, paper_broker_event_chain, ops_terminal, report_preflight]
+  sessions: [day, night, cross_midnight]
+  deployment: [future_Windows_Service_not_modified_in_phase_3a]
+unaffected:
+  - active_Task_Context
+  - capital_and_Risk_limits
+  - existing_Automation_status
+  - existing_Paper_state
+  - Live
+  - real_Broker
+  - historical_Evidence
+implementation_items:
+  - {id: phase_3a1, status: in_progress}
+  - {id: phase_3a2, status: pending}
+  - {id: phase_3b, status: pending}
+  - {id: phase_3c, status: pending}
+unresolved_items: 0
+
