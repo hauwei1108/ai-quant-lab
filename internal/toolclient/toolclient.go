@@ -1,0 +1,410 @@
+// Package toolclient 提供既有 Strategy 與 Market 唯讀 CLI 的受限相容 Adapter。
+package toolclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/contract"
+)
+
+const (
+	// MaxStdoutBytes 防止外部 CLI 非預期輸出耗盡 Runtime 記憶體。
+	MaxStdoutBytes int64 = 1 << 20
+	// MaxStderrBytes 保留受限診斷訊息而不讓錯誤輸出無界成長。
+	MaxStderrBytes int64 = 64 << 10
+)
+
+var (
+	// ErrConfiguration 表示呼叫者要求不在凍結相容範圍內的工具或命令。
+	ErrConfiguration = errors.New("toolclient 設定無效")
+	// ErrContract 表示外部 CLI 沒有回傳唯一且身分一致的 JSON envelope。
+	ErrContract = errors.New("toolclient CLI 契約失敗")
+	// ErrProcess 表示程序無法安全啟動或無法取得受限輸出。
+	ErrProcess = errors.New("toolclient 程序執行失敗")
+)
+
+// Tool 是目前可相容的既有 CLI 身分。
+type Tool string
+
+const (
+	Strategy Tool = "strategy"
+	Market   Tool = "market"
+)
+
+// Result 保留通過嚴格驗證的外殼、實際退出碼與受限 stderr。
+// 非零退出碼搭配有效 envelope 不是 Go 層的錯誤，交由上層依自身領域政策判斷。
+type Result struct {
+	Envelope contract.Envelope
+	ExitCode int
+	Stderr   string
+}
+
+// Runner 是既有唯讀 CLI 的唯一公開執行 seam。
+type Runner interface {
+	Run(ctx context.Context, tool Tool, args ...string) (Result, error)
+}
+
+type productionAdapter struct {
+	repositoryRoot string
+	python         string
+	scripts        map[Tool]string
+}
+
+// NewProductionAdapter 建立只允許固定 Strategy／Market Python 腳本的無 shell Adapter。
+// Repository root、Python executable 與兩個腳本都在建立時驗證，後續不得由呼叫者替換。
+func NewProductionAdapter(repositoryRoot string) (Runner, error) {
+	root, err := canonicalDirectory(repositoryRoot)
+	if err != nil {
+		return nil, fmt.Errorf("%w: Repository root 無法驗證", ErrConfiguration)
+	}
+	python, err := canonicalPython()
+	if err != nil {
+		return nil, err
+	}
+	scripts := make(map[Tool]string, 2)
+	for tool, parts := range map[Tool][]string{
+		Strategy: {"tools", "strategy", "bin", "strategy.py"},
+		Market:   {"tools", "market", "bin", "market.py"},
+	} {
+		script, scriptErr := canonicalScript(root, parts...)
+		if scriptErr != nil {
+			return nil, scriptErr
+		}
+		scripts[tool] = script
+	}
+	return &productionAdapter{repositoryRoot: root, python: python, scripts: scripts}, nil
+}
+
+// Run 只執行凍結的唯讀命令，並嚴格驗證其 stdout envelope。
+func (adapter *productionAdapter) Run(ctx context.Context, tool Tool, args ...string) (Result, error) {
+	if ctx == nil {
+		return Result{}, fmt.Errorf("%w: context 不可為 nil", ErrConfiguration)
+	}
+	command, err := permittedCommand(tool, args)
+	if err != nil {
+		return Result{}, err
+	}
+	script, exists := adapter.scripts[tool]
+	if !exists {
+		return Result{}, fmt.Errorf("%w: 不支援的工具", ErrConfiguration)
+	}
+
+	runContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	process := fixedUTF8Process(runContext, adapter.python, script, args)
+	process.Dir = adapter.repositoryRoot
+	stdout, err := process.StdoutPipe()
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: 無法建立 stdout pipe", ErrProcess)
+	}
+	stderr, err := process.StderrPipe()
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: 無法建立 stderr pipe", ErrProcess)
+	}
+	if err := process.Start(); err != nil {
+		return Result{}, fmt.Errorf("%w: 無法啟動固定 CLI", ErrProcess)
+	}
+
+	stdoutResult := make(chan boundedOutput, 1)
+	stderrResult := make(chan boundedOutput, 1)
+	go readBounded(stdout, MaxStdoutBytes, cancel, stdoutResult)
+	go readBounded(stderr, MaxStderrBytes, cancel, stderrResult)
+	waitErr := process.Wait()
+	output := <-stdoutResult
+	diagnostics := <-stderrResult
+	if output.tooLarge || diagnostics.tooLarge {
+		return Result{}, fmt.Errorf("%w: stdout 或 stderr 超過上限", ErrContract)
+	}
+	if output.err != nil || diagnostics.err != nil {
+		return Result{}, fmt.Errorf("%w: 無法讀取 CLI 輸出", ErrProcess)
+	}
+	if !utf8.Valid(output.data) || !utf8.Valid(diagnostics.data) {
+		return Result{}, fmt.Errorf("%w: stdout 或 stderr 不是有效 UTF-8", ErrContract)
+	}
+	if ctx.Err() != nil {
+		return Result{}, ctx.Err()
+	}
+	if waitErr != nil {
+		var exitError *exec.ExitError
+		if !errors.As(waitErr, &exitError) {
+			return Result{}, fmt.Errorf("%w: 固定 CLI 未正常結束", ErrProcess)
+		}
+	}
+
+	envelope, err := Decode(output.data, tool, command)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{
+		Envelope: envelope,
+		ExitCode: process.ProcessState.ExitCode(),
+		Stderr:   string(diagnostics.data),
+	}, nil
+}
+
+// fixedUTF8Process 建立固定 Python `-B` 腳本的無 shell 程序，並覆寫大小寫不分的
+// Python UTF-8 環境鍵，讓既有 CLI 維持固定 UTF-8 JSON／stderr 契約。
+func fixedUTF8Process(ctx context.Context, python, script string, args []string) *exec.Cmd {
+	process := exec.CommandContext(ctx, python, append([]string{"-B", script}, args...)...)
+	process.Env = fixedUTF8Environment(os.Environ())
+	return process
+}
+
+func fixedUTF8Environment(environment []string) []string {
+	filtered := make([]string, 0, len(environment)+2)
+	for _, entry := range environment {
+		key, _, hasValue := strings.Cut(entry, "=")
+		if hasValue && (strings.EqualFold(key, "PYTHONUTF8") || strings.EqualFold(key, "PYTHONIOENCODING")) {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	return append(filtered, "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+}
+
+// Decode 只接受單一 schema_version=1 的 JSON envelope，且要求工具與命令身分完全相符。
+func Decode(data []byte, expectedTool Tool, expectedCommand string) (contract.Envelope, error) {
+	if !isPermittedIdentity(expectedTool, expectedCommand) {
+		return contract.Envelope{}, fmt.Errorf("%w: 預期工具或命令不在相容範圍", ErrConfiguration)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	var raw rawEnvelope
+	if err := decoder.Decode(&raw); err != nil {
+		return contract.Envelope{}, fmt.Errorf("%w: stdout 不是嚴格 JSON envelope", ErrContract)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return contract.Envelope{}, fmt.Errorf("%w: stdout 含有 trailing JSON", ErrContract)
+	}
+	if err := raw.validate(expectedTool, expectedCommand); err != nil {
+		return contract.Envelope{}, err
+	}
+	dataValue, err := decodeValue(raw.Data)
+	if err != nil {
+		return contract.Envelope{}, err
+	}
+	errorValue, err := decodeValue(raw.Error)
+	if err != nil {
+		return contract.Envelope{}, err
+	}
+	return contract.Envelope{
+		SchemaVersion: *raw.SchemaVersion,
+		Tool:          *raw.Tool,
+		ToolVersion:   raw.ToolVersion,
+		Command:       *raw.Command,
+		RunID:         *raw.RunID,
+		Timestamp:     *raw.Timestamp,
+		Status:        *raw.Status,
+		Data:          dataValue,
+		Evidence:      *raw.Evidence,
+		Warnings:      *raw.Warnings,
+		Error:         errorValue,
+	}, nil
+}
+
+type rawEnvelope struct {
+	SchemaVersion *string           `json:"schema_version"`
+	Tool          *string           `json:"tool"`
+	ToolVersion   *string           `json:"tool_version,omitempty"`
+	Command       *string           `json:"command"`
+	RunID         *string           `json:"run_id"`
+	Timestamp     *string           `json:"timestamp"`
+	Status        *string           `json:"status"`
+	Data          json.RawMessage   `json:"data"`
+	Evidence      *[]map[string]any `json:"evidence"`
+	Warnings      *[]any            `json:"warnings"`
+	Error         json.RawMessage   `json:"error"`
+}
+
+func (raw rawEnvelope) validate(expectedTool Tool, expectedCommand string) error {
+	if raw.SchemaVersion == nil || raw.Tool == nil || raw.Command == nil || raw.RunID == nil || raw.Timestamp == nil || raw.Status == nil || len(raw.Data) == 0 || raw.Evidence == nil || raw.Warnings == nil || len(raw.Error) == 0 {
+		return fmt.Errorf("%w: envelope 缺少必要欄位", ErrContract)
+	}
+	if *raw.SchemaVersion != "1" || *raw.Tool != string(expectedTool) || *raw.Command != expectedCommand {
+		return fmt.Errorf("%w: envelope 工具、命令或版本身分不符", ErrContract)
+	}
+	return nil
+}
+
+func decodeValue(raw json.RawMessage) (any, error) {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return nil, fmt.Errorf("%w: envelope 值無法解析", ErrContract)
+	}
+	return value, nil
+}
+
+type boundedOutput struct {
+	data     []byte
+	tooLarge bool
+	err      error
+}
+
+func readBounded(reader io.Reader, maximum int64, cancel context.CancelFunc, result chan<- boundedOutput) {
+	data, err := io.ReadAll(io.LimitReader(reader, maximum+1))
+	if err != nil {
+		result <- boundedOutput{err: err}
+		return
+	}
+	if int64(len(data)) > maximum {
+		cancel()
+		result <- boundedOutput{tooLarge: true}
+		return
+	}
+	result <- boundedOutput{data: data}
+}
+
+func canonicalDirectory(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("空路徑")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("不是目錄")
+	}
+	return resolved, nil
+}
+
+func canonicalPython() (string, error) {
+	python, err := exec.LookPath("python")
+	if err != nil {
+		return "", fmt.Errorf("%w: 找不到 python executable", ErrConfiguration)
+	}
+	abs, err := filepath.Abs(python)
+	if err != nil {
+		return "", fmt.Errorf("%w: Python executable 路徑無效", ErrConfiguration)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("%w: Python executable 無法解析", ErrConfiguration)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: Python executable 不可驗證", ErrConfiguration)
+	}
+	return resolved, nil
+}
+
+func canonicalScript(root string, parts ...string) (string, error) {
+	candidate := filepath.Join(append([]string{root}, parts...)...)
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", fmt.Errorf("%w: 固定腳本無法解析", ErrConfiguration)
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+		return "", fmt.Errorf("%w: 固定腳本離開 Repository root", ErrConfiguration)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: 固定腳本不可驗證", ErrConfiguration)
+	}
+	return resolved, nil
+}
+
+func permittedCommand(tool Tool, args []string) (string, error) {
+	switch tool {
+	case Strategy:
+		if len(args) == 1 && args[0] == "list" {
+			return "list", nil
+		}
+		if matchesOptions(args, "show", []string{"--id", "--version"}, nil) {
+			return "show", nil
+		}
+	case Market:
+		if matchesOptions(args, "data", []string{"--product"}, map[string][]string{"--product": {"TX", "TMF"}}) {
+			return "data status", nil
+		}
+		if matchesOptions(args, "summary", []string{"--product", "--session"}, map[string][]string{"--product": {"TX", "TMF"}, "--session": {"day", "night", "all"}}) {
+			return "summary", nil
+		}
+	}
+	return "", fmt.Errorf("%w: 僅允許 Strategy list/show 與 Market data status/summary 的固定唯讀引數", ErrConfiguration)
+}
+
+func isPermittedIdentity(tool Tool, command string) bool {
+	switch tool {
+	case Strategy:
+		return command == "list" || command == "show"
+	case Market:
+		return command == "data status" || command == "summary"
+	default:
+		return false
+	}
+}
+
+func matchesOptions(args []string, command string, required []string, values map[string][]string) bool {
+	if len(args) < 1 || args[0] != command {
+		return false
+	}
+	index := 1
+	if command == "data" {
+		if len(args) < 2 || args[1] != "status" {
+			return false
+		}
+		index = 2
+	}
+	seen := make(map[string]string, len(required))
+	for index < len(args) {
+		if index+1 >= len(args) || strings.HasPrefix(args[index+1], "--") {
+			return false
+		}
+		flag, value := args[index], args[index+1]
+		if _, allowed := optionSet(required)[flag]; !allowed || strings.TrimSpace(value) == "" || strings.ContainsRune(value, '\x00') {
+			return false
+		}
+		if _, duplicate := seen[flag]; duplicate {
+			return false
+		}
+		if allowedValues, restricted := values[flag]; restricted && !contains(allowedValues, value) {
+			return false
+		}
+		seen[flag] = value
+		index += 2
+	}
+	for _, flag := range required {
+		if _, present := seen[flag]; !present {
+			return false
+		}
+	}
+	return true
+}
+
+func optionSet(options []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(options))
+	for _, option := range options {
+		set[option] = struct{}{}
+	}
+	return set
+}
+
+func contains(values []string, expected string) bool {
+	for _, value := range values {
+		if value == expected {
+			return true
+		}
+	}
+	return false
+}
