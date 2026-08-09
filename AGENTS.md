@@ -17,12 +17,12 @@
 3. 讀取 `rules/active-model-routing-policy.yaml` 指向的版本化政策；每個Agent使用指定模型與推理強度，複合Automation採其中最高風險角色的路由。
 4. 讀取 `rules/active-ai-cost-policy.yaml` 指向的版本化政策；確定性CLI與狀態短路優先，高風險角色不得為成本無聲降級，Recurring Automation依成本治理Workflow保存可驗證Observation。
 5. 只透過 `market`、`strategy`、`backtest`、`portfolio`、`risk`、`broker`、`report`、`memory`、`ops` CLI 使用外部能力、封存營運決策、管理可驗證組織記憶與營運Release；Operational QA另可使用正式Automation控制面的受限測試與唯讀證據。
-6. 將跨 Agent 交接寫入 `workspace/handoffs/`。
+6. 跨 Agent 交接依`rules/platform-development-verification-stages.md`分級：Development使用外部輕量Receipt；Milestone Verification、Operational Release或Plan指定的高風險交接才寫入`workspace/handoffs/`。
 7. 將重大決策寫入 `workspace/decisions/`。
-8. 每次開始平台開發或架構調整前，依`rules/human-decision-and-implementation-choice.md`盤點語言、Runtime、資料庫、Framework、部署、Module／Interface／Seam／Adapter與遷移策略；現況、慣例或 Agent 建議不得冒充人類決定，未有明確來源的項目必須停在`pending_human_decision`。
-9. 每次做出或更新任何決定，都依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 重新掃描全部影響面；完成同步後必須再掃一次，未處理項目不為零時不得宣稱決策已完整生效。
+8. 平台工作先依`rules/platform-development-verification-stages.md`宣告`development`、`milestone_verification`或`operational_release`。建立新架構／里程碑前，依`rules/human-decision-and-implementation-choice.md`盤點語言、Runtime、資料庫、Framework、部署、Module／Interface／Seam／Adapter與遷移策略；已批准Scope內的局部`implementation_detail`引用既有清單，不重做完整架構規劃。現況、慣例或 Agent 建議不得冒充人類決定，未有明確來源的項目必須停在`pending_human_decision`。
+9. 架構、政策、外部契約、營運或里程碑決定依 `rules/decision-change-control.md` 與 `workflows/governance/decision-impact-scan.md` 執行完整影響掃描與固定點；已批准Plan內的Development局部變更只做範圍差異檢查，於Milestone Verification集中重掃。未處理項目不為零時不得宣稱決策已完整生效。
 10. 任何會固定市場、商品、日夜盤、跨Session、Paper／Live、資金、Agent自主權、排程或完成標準的重大架構決定，先依`rules/architecture-and-operational-release-gates.md`與`workflows/governance/architecture-scope-review.md`完成基金經理人範圍確認；不得從沉默推定不需要某個Session或能力。已確認 Operating Scope 的 required Session 必須依`rules/session-scope-integrity.md`與`workflows/governance/session-coverage-gate.md`逐項處理；單一日盤／夜盤 Task Context 只定義工作窗口，絕不代表平台範圍縮減。
-11. 任何可能進入Automation、Paper或Live的變更，先依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；再由未參與該Release建置的Operational QA Agent依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、故障告警及日夜盤／跨午夜E2E。離線測試、設定、Runtime與投資驗證不得互相冒充；QA未通過不得啟用Canary、恢復新風險排程或宣稱operational_ready。
+11. 任何可能進入Automation、Paper、Live、Risk、Broker、正式部署或實際排程的變更都必須進入`operational_release`，依`workflows/governance/operational-release-preflight.md`建立版本化情境矩陣並執行`report operational-preflight`；再由未參與該Release建置的Operational QA Agent依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、故障告警及日夜盤／跨午夜E2E。Development與Milestone離線驗證不得冒充營運放行；QA未通過不得啟用Canary、恢復新風險排程或宣稱operational_ready。
 12. 將成果寫入 `reports/`，先向使用者報告結論、風險及待批准事項。
 13. 若`workspace/checkpoints/latest.yaml`存在，驗證其SHA-256後只將Checkpoint作為導航；它不得覆寫活動Context、Policy、Decision、Risk Tool、Broker狀態或不可變Evidence。
 14. 每次任務完成前依 `rules/version-control.md` 與 `workflows/governance/version-control-sync.md` 檢查Repository變更；存在實質變更時，完成驗證後必須commit並push，確認本機與遠端SHA一致後才可宣稱任務完成。
@@ -74,7 +74,7 @@
 - 外部介面必須可替換、可模擬、可稽核。
 - Tool 不得包含 Agent 的投資判斷。
 - 券商 Tool 測試不得送出實盤委託。
-- Tool、Context、Policy或Automation變更完成後，必須重新計算所有受影響雜湊並執行決策影響重掃、相關測試及Audit。
+- Tool、Context、Policy或Automation變更依`rules/platform-development-verification-stages.md`執行；Development做受影響雜湊與目標測試，Milestone集中做完整重掃與Audit，Operational Release另執行全部營運Gate。
 - Cost Observation失敗不得阻止停損、取消委託、降低部位或Kill Switch；也不得因此擴大投資、Risk、Broker或Live權限。
 - 任何 Coverage、Backtest、Qualification、Automation 或「完整／E2E」結論，都必須先確認訊號與實際執行涉及的每個 required Session。日盤 Regime 或資料不可單獨充當夜盤／跨 Session 證據；缺少交集 Evidence 時建立 Tool Gap 並 fail closed。
 

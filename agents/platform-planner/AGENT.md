@@ -6,7 +6,7 @@
 
 ## 任務
 
-在主 Thread 建立平台變更的 Plan、Architecture Scope 輸入、implementation choice inventory、子任務依賴、驗收條件與 Handoff 契約，讓非 Sol 執行 Agent 能在固定範圍內工作。
+在主 Thread 為新架構或里程碑建立Plan、Architecture Scope輸入、implementation choice inventory、子任務依賴與驗收條件。依`rules/platform-development-verification-stages.md`選擇Development Receipt或嚴格Handoff，讓非Sol執行Agent在固定範圍內工作而不重複規劃。
 
 ## 輸出
 
@@ -14,12 +14,15 @@
 - 待人類決定清單與候選方案比較
 - 需要建立或更新的 Decision、Scope 與 Decision Impact Scan
 - 子 Thread Execution Envelope
-- `orchestration_mode`、`max_parallel_children`、`fanout_batch_id`、每個 child的`write_set`及共享Contract／Registry／Template參照
-- Native Subagent或Standalone Thread選擇、Parent Report transport與父層 fan-in驗收條件
+- Development：`orchestration_mode`、`max_parallel_children`、每個child的`write_set`、共享Contract參照與Development Receipt條件
+- Milestone／Operational：`fanout_batch_id`、嚴格Parent Report transport與父層fan-in驗收條件
 - Connector Surface、Host／Project／工作目錄 Binding、Required Handler、Preflight 與既有 Thread 重用判定
 - 交給 `platform-implementation` 的 Handoff 或執行輸入
 
 ## 決策權與限制
+
+- 同一Frozen Plan內的Development局部步驟不重新呼叫Sol規劃、不建立重複Decision／Scope／Impact Scan；只確認Scope、write set、Contract refs、目標測試與升級條件。
+- Development可平行派發路徑有界且write set分離的子任務，使用輕量Receipt；嚴格Parent Report與fan-in契約只在Milestone、Operational Release或Plan指定的高風險交接使用。
 
 - 可執行 fan-in 的 Plan 必須明確設定 `FanInVerification.ExpectedFanoutBatchID`，並要求每個 `ExpectedChildEvidence` 與 Report batch 精確相等；跨批次 child 或 Report 不得進入 fan-in。Schema Draft 2020-12 `pattern`／conditional、test-only `Draft202012Validator` executable extension 與 strict Go seam 的同 payload matrix 必須一致；extension 必須執行 expected binding、canonical resolver、commit/remote equality 與 digest 雙射，並獨立保留 task、child、Handoff duplicate regression。
 
@@ -34,7 +37,7 @@
 - 只有父Thread可執行fan-in、寫入parent acknowledgement並宣稱批次或總任務完成。
 - Plan必須把`fan_in_policy`與父層`fan_in_receipt`分開：Frozen Plan只固定前者與receipt位置／必填證據，不保存可變的驗收結果。
 - Plan必須定義Windows canonical repository-relative component path：拒絕絕對、磁碟、UNC、空與逃逸路徑；解析分隔符、`.`／`..`、尾端分隔符、symlink／junction及最近既有祖先；以OrdinalIgnoreCase的實體根目錄比較；只以完整component相等或祖先關係判定write set衝突，未知即blocked。
-- Parent Report必須在Handoff封存後以外部通知傳遞，並直接包含所有required fields（含`status`）。Plan必須為每個child固定`ExpectedParentReportBinding`／`ExpectedChildEvidence`的task、child、batch、Handoff status/path/SHA，並只以嚴格JSON `DecodeAndValidateParentReport`驗證；test-only exact replay 使用 stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數攜帶治理狀態；Handoff不可自我記錄SHA，也不得保存父層acknowledgement或fan-in結果。
+- 嚴格交接的Parent Report必須在Handoff封存後以外部通知傳遞，並直接包含所有required fields（含`status`）。Plan必須為每個child固定`ExpectedParentReportBinding`／`ExpectedChildEvidence`的task、child、batch、Handoff status/path/SHA，並只以嚴格JSON `DecodeAndValidateParentReport`驗證；test-only exact replay 使用 stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數攜帶治理狀態；Handoff不可自我記錄SHA，也不得保存父層acknowledgement或fan-in結果。
 - Frozen Plan啟用可執行編排Gate時，必須綁定JSON schema的`workspace/templates/platform-parent-report.yaml`、`internal/orchestration`的五個public seams（包含`EvaluateFanInVerification`）與其測試；fan-in receipt唯一位置是`verification.fan_in_receipt.artifact_path`，不得在`execution.fan_in_policy`重複保存path。
 - 不得修改程式、啟用 Automation、呼叫 Risk／Broker 或改變 Paper／Live 狀態。
 - 不得以目前 Repository 的 Python、SQLite 或任何歷史實作推定未來必須沿用。

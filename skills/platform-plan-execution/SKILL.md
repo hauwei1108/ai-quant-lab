@@ -1,13 +1,13 @@
 ---
 name: platform-plan-execution
-description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant Lab 平台架構與程式變更；將 Sol 規劃與非 Sol 執行分離，並以 Handoff、契約、測試與雜湊防止範圍漂移。
+description: 以 development、milestone_verification、operational_release 三階段執行 AI Quant Lab 平台變更；將 Sol 規劃與非 Sol 執行分離，並依風險選擇輕量Receipt或嚴格Handoff／Release Gate。
 ---
 
 # Platform Plan Execution Skill
 
 ## 目的
 
-將平台任務拆成可驗證的 Plan、凍結的 Execution Envelope、子 Thread 執行與主 Thread 驗證。Skill 是程序與檢查表，不授予 Agent 新權限，也不能取代人類 Decision、Architecture Scope、Risk Tool、Broker Tool 或 Release Gate。
+將平台任務拆成可驗證的 Plan、凍結的 Execution Envelope、子 Thread 執行與主 Thread 驗證，並依`rules/platform-development-verification-stages.md`避免在每個局部步驟重跑營運發布級Gate。Skill 是程序與檢查表，不授予 Agent 新權限，也不能取代人類 Decision、Architecture Scope、Risk Tool、Broker Tool 或 Release Gate。
 
 ## 必讀
 
@@ -19,6 +19,14 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 6. `workspace/context/active-task.yaml` 及其鏡像 `workspace/context/current-task.yaml`
 7. 活動 Model Routing Policy 與 AI Cost Policy
 8. 相關 Architecture Scope、Decision、CLI Contract 與既有 Handoff
+
+## 驗證階段
+
+- `development`：已批准Plan內的局部實作，只做目標編譯／單元／契約測試、格式、diff與範圍漂移檢查。可用外部Development Receipt回報，不建立每個child的Repository Handoff、Parent Report、Audit或Impact Scan。
+- `milestone_verification`：集中執行完整測試、vet、Contract parity、嚴格fan-in、Audit、Review、Impact Rescan及Git同步。
+- `operational_release`：在Milestone之外完整執行Preflight、正式Runtime、Operational QA、Session E2E、Risk、Broker與Live Gate。
+
+下文所有嚴格Handoff、Expected Binding、`ExpectedFanoutBatchID`、fan-in Receipt與完整Audit要求，只適用於`milestone_verification`、`operational_release`，或Frozen Plan明確標示的高風險跨Thread交接；不得反向擴張到一般Development子任務。
 
 ## Model 與角色規則
 
@@ -37,7 +45,7 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 
 ## 主 Thread 規則
 
-主 Thread 必須產生 `workspace/plans/<plan>.yaml`，且在 Freeze 前完成：
+新架構或里程碑的主 Thread 必須產生 `workspace/plans/<plan>.yaml`，且在 Freeze 前完成；同一Frozen Plan內的Development步驟直接引用，不建立重複Plan：
 
 - Fact、Existing Contract、Recommendation、Human Decision 分類。
 - `implementation_choices` inventory 與每項 decision source。
@@ -49,6 +57,8 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 - 每個子任務的`write_set`、`shared_contract_refs`、`shared_registry_refs`、`shared_template_refs`、依賴與 Parent Report 傳遞方式。
 
 ## 子 Thread 型態與完成回報
+
+Development子任務使用`workspace/templates/platform-development-receipt.yaml`的輕量Receipt，至少回傳`task_id`、`status`、`changed_paths`、`targeted_tests`、`blockers`與`next_step`；父Thread重新讀取變更並重跑目標測試。以下Repository Handoff與Parent Report規則只適用於嚴格交接階段。
 
 - `Native Subagent`適用於同一父工作項目、同一 Host／Project、範圍有界且父 Thread必須自動收到結果的工作。子任務達到終態時，必須透過原生終局 return／notification 回傳 Parent Report。
 - `Standalone Thread`適用於跨 Host、跨 Project、不同 execution surface 或長期獨立工作。它不可以假設有自動 callback；必須由子 Thread以正式訊息回報，或由父 Thread polling後留下明確 acknowledgement。
@@ -69,12 +79,14 @@ description: 以 Plan–Freeze–Child Execution–Verify 流程執行 AI Quant 
 3. 只修改 Envelope 授權的 Module 與檔案。
 4. 只執行已指定的 Skill 與測試命令。
 5. 發現契約、架構、Model、權限、Connector 或範圍變更時立即停止。
-6. 使用 `workspace/templates/platform-execution-handoff.md` 交接，不以聊天訊息代替。
-7. 對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態，產生 Plan 綁定的 Parent Report，直接包含模板定義的全部required fields（包括`status`）；`complete`只能附全數`passed`的tests且blockers為空，其餘終態必須附blocker或`failed`／`not_run`證據。exact replay 僅使用 test-only stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數傳遞治理狀態。
+6. Development使用`workspace/templates/platform-development-receipt.yaml`回報；嚴格交接使用`workspace/templates/platform-execution-handoff.md`，不以聊天摘要代替所選契約。
+7. 嚴格交接對每個`complete`、`blocked`、`needs_scope_change`或`needs_verification`終態產生Plan綁定的Parent Report，直接包含模板定義的全部required fields（包括`status`）；`complete`只能附全數`passed`的tests且blockers為空，其餘終態必須附blocker或`failed`／`not_run`證據。Development只需Receipt欄位。exact replay僅使用test-only stdin JSON envelope（`report`、`expected_binding`、`repository_root`），不得以環境變數傳遞治理狀態。
 
 子 Thread 不得修改 Plan、Scope、Policy、Registry、歷史 Evidence 或自己的驗收結論來排除失敗。
 
 ## Fan-out 與 fan-in 閘門
+
+Development仍須由父Thread確認依賴、write set與共享Contract沒有衝突，但不建立完整fan-in Evidence。以下可執行Gate用於里程碑、營運發布或Plan指定的嚴格交接。
 
 父 Thread在建立子任務前必須進入`FANOUT_PREFLIGHT`，逐一確認：
 
@@ -112,4 +124,4 @@ Handoff不得包含自身SHA-256、父層acknowledgement、fan-in結果或可變
 
 可執行 fan-in 必須以 `FanInVerification.ExpectedFanoutBatchID` 固定唯一批次；每個 `ExpectedChildEvidence` 與每份 External Parent Report 的 `fanout_batch_id` 都必須精確相等，跨批次資料一律 fail closed。`workspace/templates/platform-parent-report.yaml` 的 Draft 2020-12 `pattern`／conditional 與 `DecodeAndValidateParentReport` 必須用同一 payload matrix 驗證；`Draft202012Validator` test-only executable extension 必須執行 expected binding、canonical resolver、commit/remote equality 與 digest 雙射。required array 不得為 `null`，僅 non-complete no-change Report 可依契約使用空陣列。
 
-主 Thread 必須重新讀取子 Thread 實際檔案，執行相關測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與第二次 Decision Impact Scan。涉及 Automation、Paper、Live、Risk、Broker、部署或 Release 時，另依既有 Operational Preflight 與獨立 QA Workflow；本 Skill 不得縮減那些 Gate。
+Development由主Thread重新讀取實際檔案並執行目標測試。Milestone Verification才集中執行完整相關測試、YAML／JSON驗證、Contract Baseline、`report audit`、Review與第二次Decision Impact Scan。涉及Automation、Paper、Live、Risk、Broker、部署或Release時，另依既有Operational Preflight與獨立QA Workflow；本Skill不得縮減那些Gate。

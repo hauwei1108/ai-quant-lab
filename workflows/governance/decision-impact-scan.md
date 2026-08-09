@@ -2,9 +2,11 @@
 
 ## 觸發條件
 
-任何人類或 Agent 決定、Decision 更新、政策／Context／策略／風控／資金／商品／Tool／Workflow／Automation／通知變更，
+任何架構、里程碑或營運決定、Decision 更新、政策／Context／策略／風控／資金／商品／外部Tool契約／Workflow／Automation／通知變更，
 以及語言、Runtime、資料庫、Framework、部署、Module／Interface／Seam／Adapter、遷移策略等
 implementation choice 的選擇或變更，以及例行 Market、Portfolio、Validation、Execution、Review決定。
+
+已批准Scope與Frozen Plan內的`development`局部實作不逐步執行本Workflow；依`rules/platform-development-verification-stages.md`做範圍差異檢查，並在`milestone_verification`集中觸發本Workflow。任何外部Contract、共享Seam、權限或營運狀態變更不得使用此例外。
 
 ## 步驟
 
@@ -16,7 +18,7 @@ implementation choice 的選擇或變更，以及例行 Market、Portfolio、Val
    Fact，不能在掃描中被升格為人類授權。
 4. 對每個受影響項目指定處置：更新、新版本、重新計算SHA-256、更新Automation、增加測試、建立Tool Gap或明確不需修改。
 5. 完成允許範圍內的同步。不可變Artifact一律建立新版本，不覆寫歷史。
-6. 執行相關測試、YAML／JSON驗證與`report audit`。
+6. 在Milestone Verification執行完整相關測試、YAML／JSON驗證與`report audit`；Operational Release再加上全部營運Gate。
 7. 重新從第2步掃描一次。若發現新項目，回到第4步，直到`unresolved_items: 0`；未具人類來源的 implementation choice
    不得被標記為已完成，只能維持`pending_human_decision`或`blocked`。
 8. 將掃描結果寫入Decision、Handoff或該例行決策Artifact，並回報同步項目、未處理缺口與下一步。

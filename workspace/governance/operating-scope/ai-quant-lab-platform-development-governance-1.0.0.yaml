@@ -1,0 +1,51 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-platform-development-governance
+version: 1.0.0
+created_at: 2026-08-09T13:10:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者明確要求開發期間先完成實作，再集中做完整驗證。
+  - 使用者明確授權調整流程並清除已確認無用的殘留檔案。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.3.0.yaml
+  relationship: 本Scope只固定平台開發驗證節奏，不啟用或覆寫投資營運Scope
+verification_stages: [development, milestone_verification, operational_release]
+implementation_choices:
+  - choice_id: verification_cadence
+    concern: other
+    selected_option: development_targeted_then_milestone_full_then_operational_release
+    decision_status: human_confirmed
+    decision_source: 本Thread使用者明確批准
+  - choice_id: development_orchestration
+    concern: module_interface_seam_adapter
+    selected_option: bounded_parallel_children_with_lightweight_receipts
+    decision_status: human_confirmed
+    decision_source: 使用者先明確要求子Thread完成後回報父Thread及父Thread可平行派發，再明確要求開發先完成後統一驗證並指示「幫我調整一下」；輕量Receipt只用於Development，嚴格Handoff保留於Milestone與Operational Release
+  - choice_id: artifact_cleanup
+    concern: migration
+    selected_option: delete_disposable_only_preserve_immutable_evidence
+    decision_status: human_confirmed
+    decision_source: 使用者明確要求清除殘留檔案；既有Evidence完整性契約維持
+sessions:
+  day: explicitly_not_applicable_with_route_to_operational_release
+  night: explicitly_not_applicable_with_route_to_operational_release
+  cross_midnight: explicitly_not_applicable_with_route_to_operational_release
+allowed_paths:
+  - AGENTS.md
+  - rules/
+  - workflows/
+  - skills/platform-plan-execution/
+  - agents/platform-planner/
+  - agents/platform-implementation/
+  - workspace/templates/
+  - workspace/decisions/
+  - workspace/governance/operating-scope/
+  - workspace/decision-impact-scans/
+  - workspace/plans/
+  - reports/architecture/
+  - tests/orchestration/
+  - Disposable cache directories
+forbidden_effects: [Automation_state, Paper_state, Live_state, Risk_state, Broker_state, immutable_Evidence_deletion]
+pending_human_decisions: []

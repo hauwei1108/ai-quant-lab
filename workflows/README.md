@@ -10,7 +10,7 @@ Workflow 是 Agent 的可執行工作順序。總控 Skill 依使用者意圖選
 
 平台開發 Workflow：
 
-- `platform/plan-to-execution-model-separation.md`：由 Sol 規劃與 Freeze，將不可變 Execution Envelope 交給非 Sol 子 Thread 執行，再由主 Thread、確定性測試與必要的獨立 QA 驗證；未註冊的 Model alias 不得被 Thread 名稱默認啟用。
+- `platform/plan-to-execution-model-separation.md`：由 Sol 規劃與 Freeze；Development以目標測試與輕量Receipt平行執行，Milestone集中做完整fan-in／Audit／Review，Operational Release才執行營運QA；未註冊的 Model alias 不得被 Thread 名稱默認啟用。
 
 研究 Workflow：
 

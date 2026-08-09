@@ -4,6 +4,7 @@ version:
 created_at:
 owner: AI Hedge Fund Manager
 status: draft|human_decision_required|frozen|executing|blocked|verifying|complete|superseded
+verification_stage: development|milestone_verification|operational_release
 parent_thread_id:
 decision:
   decision_id:
@@ -142,6 +143,9 @@ execution:
       execution_envelope_sha256:
       handoff_path:
 verification:
+  development_checks: []
+  milestone_checks: []
+  operational_checks: []
   required_tests: []
   contract_baseline_required: true|false
   yaml_json_validation_required: true

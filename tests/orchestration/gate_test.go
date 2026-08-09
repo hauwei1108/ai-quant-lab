@@ -604,6 +604,56 @@ func TestGovernanceContractsRequireBatchLevelStrictValidation(t *testing.T) {
 	}
 }
 
+func TestDevelopmentVerificationStagesKeepFastPathAndReleaseBoundary(t *testing.T) {
+	checks := map[string][]string{
+		"../../AGENTS.md": {
+			"Development使用外部輕量Receipt",
+			"Automation、Paper、Live、Risk、Broker、正式部署或實際排程",
+		},
+		"../../rules/platform-development-verification-stages.md": {
+			"development",
+			"milestone_verification",
+			"operational_release",
+			"Development Receipt",
+			"report audit",
+			"Operational QA",
+		},
+		"../../skills/platform-plan-execution/SKILL.md": {
+			"platform-development-verification-stages.md",
+			"platform-development-receipt.yaml",
+			"不建立每個child的Repository Handoff",
+		},
+		"../../workflows/platform/plan-to-execution-model-separation.md": {
+			"DEVELOPMENT_FAST_PATH",
+			"MILESTONE／OPERATIONAL_STRICT_PATH",
+			"platform-development-receipt.yaml",
+		},
+		"../../workspace/templates/platform-plan.yaml": {
+			"verification_stage: development|milestone_verification|operational_release",
+			"development_checks:",
+			"milestone_checks:",
+			"operational_checks:",
+		},
+		"../../workspace/templates/platform-development-receipt.yaml": {
+			"verification_stage: development",
+			"changed_paths:",
+			"targeted_tests:",
+			"blockers:",
+		},
+	}
+	for path, required := range checks {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, marker := range required {
+			if !strings.Contains(string(content), marker) {
+				t.Fatalf("%s缺少三階段治理標記%q", path, marker)
+			}
+		}
+	}
+}
+
 func TestArchivedPlanHandoffAndIndependentReportFixtureShareBatch(t *testing.T) {
 	plan, err := os.ReadFile(`../../workspace/plans/parent-child-orchestration-governance-1.0.4.yaml`)
 	if err != nil {

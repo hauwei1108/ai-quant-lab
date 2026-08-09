@@ -12,6 +12,8 @@ Repository內只要存在本次任務產生的實質變更，Agent在宣稱任�
 
 `commit`與`push`是任務完成條件，不是可選的Session收尾動作。
 
+依`rules/platform-development-verification-stages.md`執行的同一開發批次，可由多個Development子任務先回傳輕量Receipt，再由父Thread於Milestone Verification統一驗證、commit與push。子任務Receipt不宣稱使用者任務完成，也不必各自製造中間commit；父Thread在結束本次使用者任務或里程碑時仍須完成本規則全部步驟。
+
 ## 提交邊界
 
 - 以完整、可驗證的任務結果為提交單位，不提交已知失敗或尚未完成的中間狀態。

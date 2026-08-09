@@ -2,7 +2,7 @@
 
 ## 目的
 
-將平台架構規劃與實際程式執行拆成可驗證的階段：主 Thread 負責規劃、決策整理與 Plan Freeze；子 Thread 只執行已凍結的 Plan；最後由主 Thread、確定性測試或獨立 QA 驗證結果。
+將平台架構規劃與實際程式執行拆成可驗證的階段：主 Thread 負責規劃、決策整理與 Plan Freeze；子 Thread 只執行已凍結的 Plan；依`rules/platform-development-verification-stages.md`在Development做目標驗證、Milestone集中完整驗證、Operational Release執行營運Gate。
 
 Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策來源是 Decision、Architecture Scope、凍結的 Platform Plan 與不可變 Handoff。
 
@@ -11,6 +11,8 @@ Thread 是上下文與執行紀錄的容器，不是決策來源。正式決策�
 適用於平台重構、Go／Python 遷移、Tool、Workflow、Agent、Skill、CLI 契約、Module／Interface／Seam／Adapter、部署或測試架構變更。
 
 若只是在已確認語言、Runtime、契約與權限邊界內做局部且可快速回復的 `implementation_detail`，可留在同一 Thread；仍須遵守版本控制與測試規則。
+
+同一Frozen Plan內的Development子任務不重建Plan、Decision、Scope、Repository Handoff、嚴格Parent Report、Audit或Impact Scan；它們使用`workspace/templates/platform-development-receipt.yaml`，由父Thread重新讀取變更與目標測試。以下完整Handoff、Expected Binding與fan-in契約只在Milestone Verification、Operational Release或Plan明確指定的高風險交接適用。
 
 ## 角色與 Model 路由
 
@@ -55,6 +57,11 @@ Connector 能力不是由 Thread 是否「遠端連到 Desktop」單獨決定，
 ## 狀態機
 
 ```text
+DEVELOPMENT_FAST_PATH
+  INTAKE → PLAN_SCOPE_CHECK → IMPLEMENTING → TARGETED_VERIFY → DEVELOPMENT_RECEIPT
+  → 返回同一開發批次，或升級至 MILESTONE_VERIFYING
+
+MILESTONE／OPERATIONAL_STRICT_PATH
 INTAKE
   → PLAN_DRAFT
   → HUMAN_DECISION_REQUIRED
@@ -105,7 +112,7 @@ Sol 的輸出在此階段只能是 `recommendation`；不得將它自己的偏�
 - 執行 Model 的正式路由；未註冊的 `Luna` 不可用沉默推定啟用。
 - Connector Surface、Host／Project 綁定、必要 Handler 與既有 Thread 重用條件。
 
-完成後建立或更新 Decision、Architecture Scope 與第一次 Decision Impact Scan。仍有 `pending_human_decision` 時，可以做比較與原型，但不得 Freeze 或啟動固定方向的子 Thread。
+新架構或里程碑完成後建立或更新Decision、Architecture Scope與第一次Decision Impact Scan。同一Frozen Plan內的Development局部步驟只驗證引用與範圍。仍有`pending_human_decision`時，可以做比較與原型，但不得Freeze或啟動固定方向的子Thread。
 
 ### 4. PLAN_FROZEN：凍結主 Thread 的執行契約
 
@@ -137,6 +144,8 @@ Freeze 後，主 Thread 不得在子 Thread 執行期間口頭追加範圍；任
 
 Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無法完成時，狀態必須為 `handler_unavailable_failed_closed` 或 `blocked`，並回傳 Handoff；不得要求以手動 TOML 或聊天訊息替代正式控制面。
 
+若`verification_stage: development`且不依賴Connector，Envelope可引用既有Frozen Plan並只列`task_id`、write set、Contract refs、目標測試與停止條件；終態使用Development Receipt。Connector或營運狀態不明時仍須使用嚴格失敗關閉路徑。
+
 子 Thread 的執行規則：
 
 - 只能讀取與修改 Envelope 授權的範圍。
@@ -148,6 +157,8 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 - 若 Connector Preflight 失敗、Required Handler 未掛載、Surface／Host／Project／工作目錄或 Thread 重用條件不符，立即停止並回傳 `handler_unavailable_failed_closed` 或 `blocked`。
 
 ### 6. CHILD_REPORTING：子 Thread回報與交接
+
+Development只回傳輕量Receipt，父Thread驗證後納入同一批次；不得將它當成Milestone或Release Evidence。以下段落適用嚴格交接。
 
 子 Thread必須使用schema v2的`workspace/templates/platform-execution-handoff.md`產生 Handoff，並回報：完成的檔案、未完成項目、實際使用 Model、Connector Surface／Host／Project、Preflight 與 Thread 重用結果、測試結果、變更雜湊、範圍偏差與下一步。
 
@@ -176,7 +187,7 @@ Handler 不存在、Host／Project 不符、Thread 狀態不明或 Preflight 無
 
 ### 8. VERIFYING：主 Thread 與獨立驗證
 
-主 Thread 依 Handoff 重新讀取實際檔案與雜湊，執行確定性測試、YAML／JSON 驗證、Contract Baseline、`report audit` 與適用的 Decision Impact Rescan。
+Development依Receipt重新讀取實際檔案並執行目標測試。Milestone Verification依Handoff重新讀取實際檔案與雜湊，集中執行完整確定性測試、YAML／JSON驗證、Contract Baseline、`report audit`、Review與Decision Impact Rescan。
 
 以下任一條件成立時，必須增加獨立 `review_agent` 或 Operational QA：
 

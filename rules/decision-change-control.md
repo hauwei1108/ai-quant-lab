@@ -2,9 +2,9 @@
 
 ## 不可跳過規則
 
-每一次人類或 Agent 做出決定、更新既有 Decision，或改變政策、Context、策略生命週期、風控、資金、商品、Tool 契約、Workflow、Automation、通知及報告方式時，都必須重新執行一次決策影響掃描。
+每一次人類或 Agent 做出架構、政策、Context、策略生命週期、風控、資金、商品、外部Tool契約、Workflow、Automation、通知或完成標準決定時，都必須重新執行決策影響掃描。
 
-不得因變更看似很小、先前掃描過、由人類直接指示或只是文字更新而略過。
+已批准Scope與Frozen Plan內的局部`implementation_detail`依`rules/platform-development-verification-stages.md`使用Development差異檢查，不為每個小步驟製造完整掃描Artifact；在Milestone Verification集中執行完整固定點。不得把外部契約、共享Seam、權限或營運狀態變更偽裝成局部實作。
 
 ## 重大架構先確認鐵律
 
@@ -22,7 +22,7 @@ Context、可用資料或既有 CLI 解讀為平台範圍縮減。任何 Coverag
 
 語言、Runtime、資料庫、Framework、部署、Concurrency、資料格式、Module／Interface／Seam／Adapter
 邊界與遷移策略也屬於需要治理的 implementation choice，不得因「只是實作」而跳過人類決定。
-每次平台開發或架構調整都必須依`rules/human-decision-and-implementation-choice.md`建立選項清單、記錄來源，
+每個新架構或里程碑Plan都必須依`rules/human-decision-and-implementation-choice.md`建立選項清單、記錄來源，
 並把沒有明確人類來源的項目標記為`pending_human_decision`；現有程式或歷史 Decision 只能證明 Fact 或既有契約，
 不能授權沿用其內部實作。
 
@@ -53,12 +53,12 @@ Context、可用資料或既有 CLI 解讀為平台範圍縮減。任何 Coverag
 9. Codex Automations、排程、Prompt內的路徑、版本及SHA-256。
 10. 測試、Audit、通知、費率、保證金、Kill Switch與Live安全閘門。
 
-例行 Market、Portfolio、Validation 或 Review 決定也必須記錄影響掃描。若不需要改治理或平台，仍要明確記錄 `updates_required: []`、掃描範圍與理由，不能省略。
+例行 Market、Portfolio、Validation 或 Review 決定仍須依其營運Workflow記錄影響掃描。平台Development局部步驟只記錄Plan範圍差異、受影響測試與是否需要升級；Milestone再掃描本節全部範圍。
 
 ## 固定點流程
 
 ```text
-提出或更新決定
+提出或更新架構／里程碑／營運決定
 → 第一次影響掃描
 → 列出所有需同步項目
 → 完成同步或記錄阻塞
@@ -68,6 +68,8 @@ Context、可用資料或既有 CLI 解讀為平台範圍縮減。任何 Coverag
 ```
 
 任何第二次掃描發現的新影響，都必須再完成同步並重掃，直到固定點。
+
+Development局部步驟不宣稱Decision已完整生效；它們累積到Milestone Verification後才進入上述固定點。
 
 ## 狀態規則
 

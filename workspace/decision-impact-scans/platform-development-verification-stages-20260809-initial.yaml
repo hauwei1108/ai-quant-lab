@@ -1,0 +1,40 @@
+impact_scan_schema_version: 1
+decision_id: platform-development-verification-stages-20260809
+scanned_at: 2026-08-09T13:10:00+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者批准調整平台開發驗證節奏並清除Disposable殘留檔
+decision_summary: 建立development、milestone_verification及operational_release三階段，避免每個局部步驟重跑完整Release Gate。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本Thread使用者指示
+  exact_human_choice: 開發先完成並做目標測試，里程碑統一完整驗證，營運發布保留全部安全Gate。
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  coverage_matrix:
+    day: not_applicable_governance_only_route_to_operational_release
+    night: not_applicable_governance_only_route_to_operational_release
+    cross_midnight: not_applicable_governance_only_route_to_operational_release
+  omission_check: passed
+surfaces:
+  rules: update_required
+  agents: update_required
+  skills: update_required
+  workflows: update_required
+  templates: update_required
+  tests: update_required
+  runtime_and_investment_state: no_change
+updates_required:
+  - {surface: central_rule, action: 建立平台開發三階段驗證規則。, status: completed}
+  - {surface: agent_constitution, action: 引用三階段規則並區分開發與營運Gate。, status: pending}
+  - {surface: platform_skill_and_workflow, action: 加入Development Receipt與里程碑集中驗證。, status: pending}
+  - {surface: agent_roles, action: 調整Planner與Implementation輸出責任。, status: pending}
+  - {surface: templates_and_tests, action: 固定verification_stage與防退化測試。, status: pending}
+  - {surface: disposable_cleanup, action: 刪除已驗證的Python測試快取。, status: pending}
+no_update_rationale: Go Runtime、CLI Contract、Context、Model／Cost Policy、Automation、Paper、Live、Risk、Broker與歷史Evidence均不修改。
+propagation_items_remaining: 5
+verification: {tests: pending, audit: pending}
+rescan: {completed_at: pending, newly_discovered_items: [], unresolved_items: 0}
+impact_scan_status: in_progress
