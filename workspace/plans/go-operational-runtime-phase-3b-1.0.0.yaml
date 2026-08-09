@@ -54,11 +54,11 @@ seams:
     tests: [dry_run_no_write, stopped_manual_localservice_required, atomic_replace_and_rollback, service_never_started]
 batches:
   - id: phase_3b1_calendar_and_schedule_plan
-    status: in_progress
+    status: completed
   - id: phase_3b2_windows_scm_service_mode
-    status: pending
+    status: completed
   - id: phase_3b3_deployment_bundle_and_registration_verification
-    status: pending
+    status: completed
 allowed_paths:
   - cmd/quant-runtime-service
   - cmd/quant-runtime-deploy
@@ -101,5 +101,8 @@ verification:
   development: targeted_Go_tests_and_windows_cross_compile
   milestone: full_Go_tests_vet_audit_dual_axis_review_and_git_sync
   operational_preflight: pending_phase_3c_before_deployment_apply_or_service_start
+  milestone_status: passed
+  service_registration: configuration_verified_manual_stopped
+  deployment_apply: not_performed
 completion_status_maximum: windows_service_candidate_configuration_verified_stopped
 operational_effect: none

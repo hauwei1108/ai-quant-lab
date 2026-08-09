@@ -1,0 +1,101 @@
+impact_scan_schema_version: 1
+decision_id: go-operational-runtime-phase-3b-20260810
+scanned_at: 2026-08-10T06:03:37+08:00
+owner: AI Hedge Fund Manager
+trigger: Phase 3b 實作、雙軸審查、standalone Windows staging 與里程碑驗證完成
+decision_summary: 完成全 Go TAIFEX 年度 Schedule Plan、Windows SCM Service 候選、唯讀 Registration 驗證及自包含可回滾部署 bundle；維持 Service Manual／Stopped 且未部署至 ProgramData。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: workspace/decisions/2026-08-09-go-operational-release-sequencing.md
+  exact_human_choice: phase_3b_after_phase_3a_and_before_phase_3c
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-2.0.0.yaml
+  stage: operational_release
+  completion_status: windows_service_candidate_configuration_verified_stopped
+  operational_effect: none
+  new_risk: false
+  operational_ready: false
+implementation:
+  language: Go_1.26.5
+  cgo: forbidden
+  formal_runtime_python_or_shell_dependency: forbidden
+  database_change: none
+  dependency_change: none
+  sql_migration: none
+  commits: [680f285, 2bce1d8, 2a763e4]
+  modules: [tradingcalendar, serviceplan, serviceruntime, windowsscm, runtimedeploy]
+contracts:
+  schedule_contract:
+    path: workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml
+    sha256: 3a19331013de6a6713596fa136380c6af64f8a82b7f3c5d695421e9c6e03b6c4
+  calendar:
+    path: rules/calendars/taifex-2026.json
+    sha256: f0de2037ea514bfe464dc3ff6e4ce970c1e894ecf9db8647e749106e5e742f6e
+  registry:
+    path: tools/REGISTRY.yaml
+    sha256: 1b4dfe000f4307063546c98fc72e24ffce29b9c80ab61d62ed281788fe4520da
+coverage:
+  sessions: [day, night, cross_midnight]
+  monitor_windows:
+    day: 08:45-13:45_every_5_minutes
+    night: 15:00-04:45_every_5_minutes
+  monitor_claim_semantics: one_claim_per_window_with_unique_in_process_occurrence_identity
+  retry_semantics: missing_start_uses_attempt_1_expired_attempt_1_uses_attempt_2_terminal_or_active_short_circuits
+review:
+  standards_status: passed_after_remediation
+  spec_status: passed_after_remediation
+  resolved_findings:
+    - replaceable_mockable_SCM_adapter
+    - Traditional_Chinese_documentation
+    - remove_duplicate_candidate_schedule_config
+    - Registry_window_semantic_binding
+    - monitor_occurrence_identity_without_SQL_unique_key_collision
+    - retry_attempt_resolution
+    - self_contained_bundle_validation
+    - pre_dispatch_phase_3c_start_gate
+    - standalone_Windows_timezone_without_external_zoneinfo
+verification:
+  full_go_tests: passed
+  go_vet: passed
+  windows_cross_compile: passed
+  standalone_bundle_stage:
+    status: passed
+    manifest_sha256: 16e06a2e8acc979f4c2509d16e650632039ff240b734c3444060d0db8774f41a
+    service_binary_sha256: 2f41b9236ebf9ecfab8474d3d25bd89fb135ec032d83317a9540cc0aec3457d8
+    deploy_binary_sha256: f1feaa5e02e1c5254be7107fecb8ac5d8e145d0c456b04ee9d0021c448e160c8
+    location_classification: disposable_local_temp
+  repository_audit:
+    status: passed
+    run_id: 941759e15603407b87ec3a46ec28ea96
+    checks: 2752
+    failures: 0
+    legacy_nonblocking_gaps: 143
+    artifact: reports/audit/2026-08-10/audit-07dbe8ed94cc.json
+    sha256: 6cf8e924f2286e5165cfd22844a8fbb0bdf545f513a857ac811114af2b729234
+  sql_migration_hashes_unchanged: true
+service_state:
+  name: AIQuantLabRuntime
+  service_type: WIN32_OWN_PROCESS
+  account: NT AUTHORITY\LocalService
+  start_type: Manual
+  status: Stopped
+  registration_verified_read_only: true
+  programdata_binary_present: false
+  programdata_config_present: false
+  service_started: false
+  deployment_applied: false
+operational_gates:
+  phase_3c_operational_preflight: pending
+  phase_3c_independent_operational_qa: pending
+  phase_3c_day_night_cross_midnight_fault_E2E: pending
+  phase_3c_paper_canary: pending
+  unresolved_tool_gap_count: 10
+  live: disabled
+forbidden_changes_observed: []
+updates_required: []
+newly_discovered_items: []
+unresolved_items: 0
+impact_scan_status: completed
