@@ -14,8 +14,16 @@ import (
 
 const (
 	RuntimeModeOfflineRehearsal = "offline_rehearsal"
+	runtimeModePaperCandidate   = "paper_candidate"
 	OperationalEffectNone       = "none"
 )
+
+type runtimeIdentity struct {
+	mode              string
+	operationalEffect string
+}
+
+var offlineRehearsalIdentity = runtimeIdentity{mode: RuntimeModeOfflineRehearsal, operationalEffect: OperationalEffectNone}
 
 type RunInput struct {
 	CycleID      string
@@ -92,8 +100,9 @@ type RiskRequest struct {
 	Target  int    `json:"target"`
 }
 type RiskDecision struct {
-	Allowed    bool   `json:"allowed"`
-	ReasonCode string `json:"reason_code"`
+	Allowed    bool             `json:"allowed"`
+	ReasonCode string           `json:"reason_code"`
+	Evidence   []SourceEvidence `json:"evidence,omitempty"`
 }
 type ExecutionRequest struct {
 	CycleID string `json:"cycle_id"`
@@ -156,6 +165,10 @@ type RunResult struct {
 }
 
 func Run(ctx context.Context, input RunInput) (RunResult, error) {
+	return run(ctx, input, offlineRehearsalIdentity)
+}
+
+func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResult, error) {
 	lease, err := policylease.DecodeStrict(input.LeaseJSON)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("無法解析 policy lease: %w", err)
@@ -164,7 +177,7 @@ func Run(ctx context.Context, input RunInput) (RunResult, error) {
 	if err != nil {
 		return RunResult{}, fmt.Errorf("無法建立 runtime cycle: %w", err)
 	}
-	result := newResult(cycle, lease, input)
+	result := newResult(cycle, lease, input, identity)
 	if err := validateInput(ctx, input); err != nil {
 		return fail(cycle, result, "invalid_input", err)
 	}
@@ -386,8 +399,8 @@ func firstError(first, second error) error {
 func apply(cycle *runtimecycle.Cycle, event runtimecycle.EventType, reason string) error {
 	return cycle.Apply(runtimecycle.Event{Type: event, ReasonCode: reason})
 }
-func newResult(cycle *runtimecycle.Cycle, lease policylease.Lease, input RunInput) RunResult {
-	return RunResult{RuntimeMode: RuntimeModeOfflineRehearsal, OperationalEffect: OperationalEffectNone, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}}
+func newResult(cycle *runtimecycle.Cycle, lease policylease.Lease, input RunInput, identity runtimeIdentity) RunResult {
+	return RunResult{RuntimeMode: identity.mode, OperationalEffect: identity.operationalEffect, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}}
 }
 func fail(cycle *runtimecycle.Cycle, result RunResult, reason string, cause error) (RunResult, error) {
 	if !isTerminal(cycle.Snapshot().State) {

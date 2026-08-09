@@ -192,7 +192,15 @@ func (document EvidenceDocument) canonicalValue() map[string]any {
 		value["aggregate_weight"] = *result.AggregateWeight
 	}
 	if result.Risk != nil {
-		value["risk"] = map[string]any{"allowed": result.Risk.Allowed, "reason_code": result.Risk.ReasonCode}
+		risk := map[string]any{"allowed": result.Risk.Allowed, "reason_code": result.Risk.ReasonCode}
+		if len(result.Risk.Evidence) > 0 {
+			evidenceItems := make([]any, 0, len(result.Risk.Evidence))
+			for _, item := range result.Risk.Evidence {
+				evidenceItems = append(evidenceItems, map[string]any{"type": item.Type, "path": item.Path, "sha256": item.SHA256})
+			}
+			risk["evidence"] = evidenceItems
+		}
+		value["risk"] = risk
 	}
 	if result.Receipt != nil {
 		value["receipt"] = map[string]any{"order_id": result.Receipt.OrderID, "target": result.Receipt.Target, "filled_contracts": result.Receipt.FilledContracts, "reason_code": result.Receipt.ReasonCode}
