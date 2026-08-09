@@ -1,0 +1,45 @@
+impact_scan_schema_version: 1
+decision_id: go-operational-runtime-foundation-phase-2a-20260809
+scanned_at: 2026-08-09T16:18:47+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者批准 Phase 2a Driver 與 Module／Interface／Seam
+decision_summary: 以 modernc.org/sqlite v1.56.0 將既有 ops SQLite／Schedule 契約移植至離線 Go Operational Runtime Foundation。
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: 本 Thread 使用者「批准」
+  exact_human_choice: modernc.org/sqlite_v1.56.0_and_approved_phase_2a_modules_seams
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  required_sessions: [day, night, cross_midnight]
+  omission_check: passed
+surfaces:
+  rules: checked
+  mandate_and_policies: checked
+  contexts_and_selectors: checked
+  agents_and_parent_child_route: checked
+  skills_and_workflows: checked
+  existing_SQLite_contract: checked
+  Go_dependency_and_modules: update_required
+  Automation: no_change
+  Paper: no_change
+  Live: no_change
+  Risk: no_change
+  Broker: no_change
+updates_required:
+  - add pinned pure-Go SQLite dependency
+  - implement Go opsruntime deep Module
+  - implement offline Scheduler and Runtime Host candidate
+  - add public seam TDD and parity fixtures
+  - complete final report and impact rescan at milestone boundary
+immutable_artifacts_to_supersede: []
+tool_gaps: []
+verification:
+  development_tests: pending
+  milestone_verification: deferred
+rescan:
+  completed_at: pending
+  newly_discovered_items: []
+  unresolved_items: 4
+impact_scan_status: in_progress

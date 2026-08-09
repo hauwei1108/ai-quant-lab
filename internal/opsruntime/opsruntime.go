@@ -1,0 +1,606 @@
+// Package opsruntime owns the offline SQLite operational lifecycle.  Its
+// interface intentionally exposes lifecycle operations rather than SQL,
+// migrations, transactions, tokens, event-chain hashing, or outbox details.
+package opsruntime
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	ErrConflict = errors.New("opsruntime conflict")
+	ErrExpired  = errors.New("opsruntime lease expired")
+	ErrToken    = errors.New("opsruntime claim token invalid")
+)
+
+var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+type migrationSpec struct {
+	Name string
+	SHA  string
+}
+
+var expectedMigrations = map[int]migrationSpec{
+	1: {Name: "001_initial.sql", SHA: "3821ecbce0dafcb2590b4d69d23649d349968f702e95a09fa000201d09164910"},
+	2: {Name: "002_operational_qa_gate.sql", SHA: "c0f72137895c72e00016ecd08e2dd3f68d35a5144af85b7d0906d1065a5610a2"},
+}
+
+type OpenConfig struct {
+	Path          string
+	MigrationsDir string
+}
+
+type Store struct{ db *sql.DB }
+
+type CycleInput struct {
+	ReleaseID, TradingDate string
+	At                     time.Time
+}
+
+type Cycle struct{ CycleID, ReleaseID, State string }
+
+type ClaimInput struct {
+	CycleID, ScheduleID, Claimant string
+	Attempt                       int
+	ScheduledAt, At               time.Time
+	Lease                         time.Duration
+}
+
+type Claim struct {
+	Token      string
+	LeaseUntil time.Time
+}
+
+type HeartbeatInput struct {
+	CycleID, ScheduleID, Token string
+	Attempt                    int
+	At                         time.Time
+	Lease                      time.Duration
+}
+
+type TerminalInput struct {
+	CycleID, ScheduleID, Token                 string
+	Attempt                                    int
+	Outcome, TransactionState, GovernanceState string
+	At                                         time.Time
+}
+
+type EventChain struct {
+	Valid bool
+	Count int
+}
+
+type Recovery struct {
+	EventChain    EventChain
+	PendingOutbox int
+}
+
+func Open(ctx context.Context, config OpenConfig) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(config.Path) == "" {
+		return nil, fmt.Errorf("opsruntime database path is required")
+	}
+	if config.MigrationsDir == "" {
+		var err error
+		config.MigrationsDir, err = defaultMigrationsDir()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(config.Path), 0o755); err != nil {
+		return nil, fmt.Errorf("create database directory: %w", err)
+	}
+	db, err := sql.Open("sqlite", config.Path)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	store := &Store{db: db}
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("enable foreign keys: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("set busy timeout: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("enable WAL: %w", err)
+	}
+	if err := store.applyAndVerifyMigrations(ctx, config.MigrationsDir); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	err := s.db.Close()
+	s.db = nil
+	return err
+}
+
+// OpenCycle establishes an in-process, rehearsal-only cycle.  It neither
+// changes any external release nor enables an operational schedule.
+func (s *Store) OpenCycle(ctx context.Context, input CycleInput) (Cycle, error) {
+	if err := validCycleInput(input); err != nil {
+		return Cycle{}, err
+	}
+	cycleID := input.ReleaseID + ":" + input.TradingDate
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return Cycle{}, err
+	}
+	defer rollback(tx)
+	var state string
+	err = tx.QueryRowContext(ctx, "SELECT state FROM cycles WHERE cycle_id=?", cycleID).Scan(&state)
+	if err == nil {
+		return Cycle{CycleID: cycleID, ReleaseID: input.ReleaseID, State: state}, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Cycle{}, err
+	}
+	timestamp := stamp(input.At)
+	var releaseVersion, releaseState string
+	err = tx.QueryRowContext(ctx, "SELECT version,state FROM releases WHERE release_id=?", input.ReleaseID).Scan(&releaseVersion, &releaseState)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,'draft',?,?,?, ?,?)`, input.ReleaseID, "offline-candidate", "offline://candidate", "offline", "offline", timestamp, timestamp); err != nil {
+			return Cycle{}, fmt.Errorf("create offline release: %w", err)
+		}
+	} else if err != nil {
+		return Cycle{}, err
+	} else if releaseVersion != "offline-candidate" || releaseState != "draft" {
+		return Cycle{}, fmt.Errorf("%w: release is not the offline candidate", ErrConflict)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO cycles(cycle_id,release_id,trading_date,state,runtime_mode,required_sessions_json,canary_eligible,created_at,updated_at) VALUES(?,?,?,'running','rehearsal','["day","night","cross_midnight"]',0,?,?)`, cycleID, input.ReleaseID, input.TradingDate, timestamp, timestamp); err != nil {
+		return Cycle{}, fmt.Errorf("create cycle: %w", err)
+	}
+	if err = s.recordEvent(ctx, tx, "cycle.opened", input.ReleaseID, cycleID, "", map[string]any{"snapshot": map[string]string{"cycle_id": cycleID, "state": "running"}}, input.At); err != nil {
+		return Cycle{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Cycle{}, err
+	}
+	return Cycle{CycleID: cycleID, ReleaseID: input.ReleaseID, State: "running"}, nil
+}
+
+func (s *Store) Claim(ctx context.Context, input ClaimInput) (Claim, error) {
+	if err := validClaimInput(input); err != nil {
+		return Claim{}, err
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return Claim{}, err
+	}
+	defer rollback(tx)
+	var releaseID, state string
+	if err = tx.QueryRowContext(ctx, "SELECT release_id,state FROM cycles WHERE cycle_id=?", input.CycleID).Scan(&releaseID, &state); err != nil {
+		return Claim{}, fmt.Errorf("find cycle: %w", err)
+	}
+	if state != "running" {
+		return Claim{}, fmt.Errorf("%w: cycle is not running", ErrConflict)
+	}
+	var exists int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(1) FROM schedule_runs WHERE release_id=? AND cycle_id=? AND schedule_id=? AND attempt=?", releaseID, input.CycleID, input.ScheduleID, input.Attempt).Scan(&exists); err != nil {
+		return Claim{}, err
+	}
+	if exists != 0 {
+		return Claim{}, fmt.Errorf("%w: schedule attempt already claimed", ErrConflict)
+	}
+	if input.Attempt > 1 {
+		var prior string
+		if err = tx.QueryRowContext(ctx, "SELECT state FROM schedule_runs WHERE cycle_id=? AND schedule_id=? AND attempt=?", input.CycleID, input.ScheduleID, input.Attempt-1).Scan(&prior); err != nil || prior != "expired" {
+			return Claim{}, fmt.Errorf("%w: retry is not authorized", ErrConflict)
+		}
+	}
+	token, err := newToken()
+	if err != nil {
+		return Claim{}, err
+	}
+	leaseUntil := input.At.Add(input.Lease)
+	runID := "ops-schedule-" + digest(releaseID + "|" + input.CycleID + "|" + input.ScheduleID + fmt.Sprintf("|%d", input.Attempt))[:20]
+	ts := stamp(input.At)
+	_, err = tx.ExecContext(ctx, `INSERT INTO schedule_runs(schedule_run_id,release_id,cycle_id,schedule_id,attempt,scheduled_at,state,claimant,claim_token_hash,claimed_at,lease_until,created_at,updated_at) VALUES(?,?,?,?,?,?,'claimed',?,?,?,?,?,?)`, runID, releaseID, input.CycleID, input.ScheduleID, input.Attempt, stamp(input.ScheduledAt), input.Claimant, digest(token), ts, stamp(leaseUntil), ts, ts)
+	if err != nil {
+		return Claim{}, fmt.Errorf("claim schedule: %w", err)
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.claimed", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "claimed"}}, input.At); err != nil {
+		return Claim{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Claim{}, err
+	}
+	return Claim{Token: token, LeaseUntil: leaseUntil}, nil
+}
+
+func (s *Store) Heartbeat(ctx context.Context, input HeartbeatInput) (Claim, error) {
+	if !validLease(input.Lease) {
+		return Claim{}, fmt.Errorf("lease must be between 15 and 3600 seconds")
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return Claim{}, err
+	}
+	defer rollback(tx)
+	releaseID, runID, err := s.authenticate(ctx, tx, input.CycleID, input.ScheduleID, input.Attempt, input.Token)
+	if err != nil {
+		return Claim{}, err
+	}
+	var claimedAt, leaseUntil, state string
+	if err = tx.QueryRowContext(ctx, "SELECT claimed_at,lease_until,state FROM schedule_runs WHERE schedule_run_id=?", runID).Scan(&claimedAt, &leaseUntil, &state); err != nil {
+		return Claim{}, err
+	}
+	if state != "claimed" && state != "running" {
+		return Claim{}, fmt.Errorf("%w: schedule is not active", ErrConflict)
+	}
+	claimedTime, err := parseDBTime("claimed_at", claimedAt)
+	if err != nil {
+		return Claim{}, err
+	}
+	if input.At.Before(claimedTime) {
+		return Claim{}, fmt.Errorf("heartbeat precedes claim")
+	}
+	leaseTime, err := parseDBTime("lease_until", leaseUntil)
+	if err != nil {
+		return Claim{}, err
+	}
+	if leaseTime.Before(input.At) {
+		if err = s.expire(ctx, tx, releaseID, input.CycleID, input.ScheduleID, runID, input.Attempt, input.At); err != nil {
+			return Claim{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return Claim{}, err
+		}
+		return Claim{}, ErrExpired
+	}
+	until := input.At.Add(input.Lease)
+	if _, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET state='running',last_heartbeat_at=?,lease_until=?,updated_at=? WHERE schedule_run_id=?", stamp(input.At), stamp(until), stamp(input.At), runID); err != nil {
+		return Claim{}, err
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.heartbeat", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "running"}}, input.At); err != nil {
+		return Claim{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Claim{}, err
+	}
+	return Claim{LeaseUntil: until}, nil
+}
+
+func (s *Store) Terminal(ctx context.Context, input TerminalInput) (bool, error) {
+	if strings.TrimSpace(input.Outcome) == "" || strings.TrimSpace(input.TransactionState) == "" || strings.TrimSpace(input.GovernanceState) == "" {
+		return false, fmt.Errorf("terminal fields are required")
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer rollback(tx)
+	releaseID, runID, err := s.authenticate(ctx, tx, input.CycleID, input.ScheduleID, input.Attempt, input.Token)
+	if err != nil {
+		return false, err
+	}
+	var state, claimedAt, leaseUntil, outcome, transaction, governance string
+	if err = tx.QueryRowContext(ctx, "SELECT state,claimed_at,lease_until,COALESCE(outcome,''),COALESCE(transaction_state,''),COALESCE(governance_state,'') FROM schedule_runs WHERE schedule_run_id=?", runID).Scan(&state, &claimedAt, &leaseUntil, &outcome, &transaction, &governance); err != nil {
+		return false, err
+	}
+	if state == "terminal" {
+		if outcome == input.Outcome && transaction == input.TransactionState && governance == input.GovernanceState {
+			if err = tx.Commit(); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, fmt.Errorf("%w: terminal conflict", ErrConflict)
+	}
+	if state != "claimed" && state != "running" {
+		return false, fmt.Errorf("%w: schedule is not active", ErrConflict)
+	}
+	claimedTime, err := parseDBTime("claimed_at", claimedAt)
+	if err != nil {
+		return false, err
+	}
+	if input.At.Before(claimedTime) {
+		return false, fmt.Errorf("terminal precedes claim")
+	}
+	leaseTime, err := parseDBTime("lease_until", leaseUntil)
+	if err != nil {
+		return false, err
+	}
+	late := leaseTime.Before(input.At)
+	if _, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET state='terminal',terminal_at=?,late=?,outcome=?,transaction_state=?,governance_state=?,updated_at=? WHERE schedule_run_id=?", stamp(input.At), boolInt(late), input.Outcome, input.TransactionState, input.GovernanceState, stamp(input.At), runID); err != nil {
+		return false, err
+	}
+	if err = s.recordEvent(ctx, tx, "schedule.terminal", releaseID, input.CycleID, input.ScheduleID, map[string]any{"snapshot": map[string]any{"attempt": input.Attempt, "state": "terminal", "late": late, "outcome": input.Outcome}}, input.At); err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	if late {
+		return false, ErrExpired
+	}
+	return false, nil
+}
+
+func (s *Store) Recover(ctx context.Context) (Recovery, error) {
+	if err := ctx.Err(); err != nil {
+		return Recovery{}, err
+	}
+	chain, err := s.verifyEventChain(ctx)
+	if err != nil {
+		return Recovery{}, err
+	}
+	var pending int
+	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM artifact_outbox WHERE status='pending'").Scan(&pending); err != nil {
+		return Recovery{}, err
+	}
+	return Recovery{EventChain: chain, PendingOutbox: pending}, nil
+}
+
+func (s *Store) begin(ctx context.Context) (*sql.Tx, error) {
+	return s.db.BeginTx(ctx, &sql.TxOptions{})
+}
+func rollback(tx *sql.Tx) { _ = tx.Rollback() }
+
+func (s *Store) applyAndVerifyMigrations(ctx context.Context, root string) error {
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY,name TEXT NOT NULL,sha256 TEXT NOT NULL,applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return fmt.Errorf("read migrations: %w", err)
+	}
+	files := make(map[int]string, len(expectedMigrations))
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		var version int
+		if _, err := fmt.Sscanf(name, "%03d_", &version); err != nil {
+			return fmt.Errorf("migration name invalid: %s", name)
+		}
+		expected, known := expectedMigrations[version]
+		if !known || expected.Name != name || files[version] != "" {
+			return fmt.Errorf("migration version drift %d", version)
+		}
+		files[version] = filepath.Join(root, name)
+	}
+	versions := make([]int, 0, len(expectedMigrations))
+	for version := range expectedMigrations {
+		versions = append(versions, version)
+	}
+	sort.Ints(versions)
+	for _, version := range versions {
+		file := files[version]
+		if file == "" {
+			return fmt.Errorf("migration %d missing", version)
+		}
+		content, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		checksum := digestBytes(content)
+		if checksum != expectedMigrations[version].SHA {
+			return fmt.Errorf("migration %d hash mismatch", version)
+		}
+		var storedName, storedSHA string
+		err = s.db.QueryRowContext(ctx, "SELECT name,sha256 FROM schema_migrations WHERE version=?", version).Scan(&storedName, &storedSHA)
+		if errors.Is(err, sql.ErrNoRows) {
+			tx, txErr := s.begin(ctx)
+			if txErr != nil {
+				return txErr
+			}
+			if _, txErr = tx.ExecContext(ctx, string(content)); txErr != nil {
+				rollback(tx)
+				return fmt.Errorf("apply migration %d: %w", version, txErr)
+			}
+			if _, txErr = tx.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,sha256,applied_at) VALUES(?,?,?,?)", version, filepath.Base(file), checksum, stamp(time.Now())); txErr != nil {
+				rollback(tx)
+				return txErr
+			}
+			if txErr = tx.Commit(); txErr != nil {
+				return fmt.Errorf("commit migration %d: %w", version, txErr)
+			}
+		} else if err != nil {
+			return err
+		} else if storedName != expectedMigrations[version].Name || storedSHA != checksum {
+			return fmt.Errorf("migration %d stored contract mismatch", version)
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT version,name,sha256 FROM schema_migrations")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	seen := map[int]bool{}
+	for rows.Next() {
+		var version int
+		var name, checksum string
+		if err = rows.Scan(&version, &name, &checksum); err != nil {
+			return err
+		}
+		expected, ok := expectedMigrations[version]
+		if !ok || name != expected.Name || checksum != expected.SHA {
+			return fmt.Errorf("migration version drift %d", version)
+		}
+		seen[version] = true
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(seen) != len(expectedMigrations) {
+		return fmt.Errorf("migration version incomplete")
+	}
+	return nil
+}
+
+func (s *Store) authenticate(ctx context.Context, tx *sql.Tx, cycleID, scheduleID string, attempt int, token string) (string, string, error) {
+	var releaseID, runID, hash string
+	err := tx.QueryRowContext(ctx, "SELECT release_id,schedule_run_id,claim_token_hash FROM schedule_runs WHERE cycle_id=? AND schedule_id=? AND attempt=?", cycleID, scheduleID, attempt).Scan(&releaseID, &runID, &hash)
+	if err != nil {
+		return "", "", fmt.Errorf("find schedule run: %w", err)
+	}
+	if hash != digest(token) {
+		return "", "", ErrToken
+	}
+	return releaseID, runID, nil
+}
+func (s *Store) expire(ctx context.Context, tx *sql.Tx, releaseID, cycleID, scheduleID, runID string, attempt int, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE schedule_runs SET state='expired',updated_at=? WHERE schedule_run_id=?", stamp(at), runID); err != nil {
+		return err
+	}
+	return s.recordEvent(ctx, tx, "schedule.expired", releaseID, cycleID, scheduleID, map[string]any{"snapshot": map[string]any{"attempt": attempt, "state": "expired"}}, at)
+}
+
+func (s *Store) recordEvent(ctx context.Context, tx *sql.Tx, eventType, releaseID, cycleID, scheduleID string, payload map[string]any, at time.Time) error {
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var previous sql.NullString
+	if err = tx.QueryRowContext(ctx, "SELECT event_hash FROM runtime_events ORDER BY event_sequence DESC LIMIT 1").Scan(&previous); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	eventID := "ops-event-"
+	token, err := newToken()
+	if err != nil {
+		return err
+	}
+	eventID += token
+	created := stamp(at)
+	previousHash := previous.String
+	eventHash := eventDigest(eventID, eventType, releaseID, cycleID, scheduleID, string(payloadJSON), previousHash, created)
+	result, err := tx.ExecContext(ctx, `INSERT INTO runtime_events(event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, eventID, eventType, nullString(releaseID), nullString(cycleID), nullString(scheduleID), string(payloadJSON), nullString(previousHash), eventHash, created)
+	if err != nil {
+		return err
+	}
+	sequence, _ := result.LastInsertId()
+	event := map[string]any{"runtime_event_schema_version": 1, "event_sequence": sequence, "event_id": eventID, "event_type": eventType, "release_id": releaseID, "cycle_id": cycleID, "schedule_id": scheduleID, "payload": payload, "previous_event_hash": nullValue(previousHash), "event_hash": eventHash, "created_at": created}
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifact_outbox(outbox_id,idempotency_key,event_id,artifact_kind,payload_json,status,created_at) VALUES(?,?,?,?,?,'pending',?)`, `ops-outbox-`+eventHash[:20], `runtime_event:`+eventID, eventID, "runtime_event", string(encoded), created)
+	return err
+}
+func (s *Store) verifyEventChain(ctx context.Context) (EventChain, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at FROM runtime_events ORDER BY event_sequence")
+	if err != nil {
+		return EventChain{}, err
+	}
+	defer rows.Close()
+	previous := ""
+	count := 0
+	for rows.Next() {
+		var id, typ, payload, hash, created string
+		var release, cycle, schedule, storedPrevious sql.NullString
+		if err = rows.Scan(&id, &typ, &release, &cycle, &schedule, &payload, &storedPrevious, &hash, &created); err != nil {
+			return EventChain{}, err
+		}
+		if storedPrevious.String != previous || hash != eventDigest(id, typ, release.String, cycle.String, schedule.String, payload, storedPrevious.String, created) {
+			return EventChain{Valid: false, Count: count + 1}, nil
+		}
+		previous = hash
+		count++
+	}
+	return EventChain{Valid: true, Count: count}, rows.Err()
+}
+
+func validCycleInput(input CycleInput) error {
+	tradingDate, dateErr := time.Parse("2006-01-02", input.TradingDate)
+	if !validIdentifier(input.ReleaseID) || dateErr != nil || tradingDate.Format("2006-01-02") != input.TradingDate || input.At.IsZero() {
+		return fmt.Errorf("cycle input is required")
+	}
+	return nil
+}
+
+func defaultMigrationsDir() (string, error) {
+	current, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		candidate := filepath.Join(current, "tools", "ops", "migrations")
+		if info, statErr := os.Stat(candidate); statErr == nil && info.IsDir() {
+			return candidate, nil
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", fmt.Errorf("existing ops migrations not found from working directory")
+		}
+		current = parent
+	}
+}
+func validClaimInput(input ClaimInput) error {
+	if !validIdentifier(input.CycleID) || !validIdentifier(input.ScheduleID) || !validIdentifier(input.Claimant) || input.Attempt < 1 || !validLease(input.Lease) || input.At.IsZero() || input.ScheduledAt.IsZero() {
+		return fmt.Errorf("claim input is invalid")
+	}
+	return nil
+}
+func validIdentifier(value string) bool { return identifierPattern.MatchString(value) }
+func validLease(lease time.Duration) bool {
+	return lease >= 15*time.Second && lease <= 3600*time.Second
+}
+func newToken() (string, error) {
+	value := make([]byte, 16)
+	if _, err := rand.Read(value); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value), nil
+}
+func digest(value string) string      { return digestBytes([]byte(value)) }
+func digestBytes(value []byte) string { sum := sha256.Sum256(value); return hex.EncodeToString(sum[:]) }
+func eventDigest(eventID, eventType, releaseID, cycleID, scheduleID, payload, previous, created string) string {
+	value := map[string]any{"event_id": eventID, "event_type": eventType, "release_id": nullValue(releaseID), "cycle_id": nullValue(cycleID), "schedule_id": nullValue(scheduleID), "payload_json": payload, "previous_event_hash": nullValue(previous), "created_at": created}
+	encoded, _ := json.Marshal(value)
+	return digestBytes(encoded)
+}
+func stamp(value time.Time) string { return value.Format(time.RFC3339) }
+func parseDBTime(field, value string) (time.Time, error) {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s is invalid: %w", field, err)
+	}
+	return parsed, nil
+}
+func nullString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+func nullValue(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
