@@ -96,6 +96,8 @@ type rawSchedule struct {
 	CycleDayOffset *int    `json:"cycle_day_offset"`
 }
 
+var taipeiLocation = time.FixedZone("Asia/Taipei", 8*60*60)
+
 func Load(path string) (Loaded, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -413,9 +415,5 @@ func validSHA(value string) bool {
 	return true
 }
 func mustTaipei() *time.Location {
-	location, err := time.LoadLocation("Asia/Taipei")
-	if err != nil {
-		panic(err)
-	}
-	return location
+	return taipeiLocation
 }

@@ -15,6 +15,8 @@ import (
 
 const taipei = "Asia/Taipei"
 
+var taipeiLocation = time.FixedZone(taipei, 8*60*60)
+
 type Calendar struct {
 	id           string
 	version      string
@@ -146,19 +148,15 @@ func addClosed(values map[string]struct{}, value string, year int) error {
 	return nil
 }
 func parseDate(value string) (time.Time, error) {
-	date, err := time.ParseInLocation("2006-01-02", value, time.FixedZone(taipei, 8*60*60))
+	date, err := time.ParseInLocation("2006-01-02", value, taipeiLocation)
 	if err != nil || date.Format("2006-01-02") != value {
 		return time.Time{}, errors.New("invalid date")
 	}
 	return date, nil
 }
 func inTaipei(value time.Time) (time.Time, error) {
-	location, err := time.LoadLocation(taipei)
-	if err != nil {
-		return time.Time{}, err
-	}
-	local := value.In(location)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location), nil
+	local := value.In(taipeiLocation)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, taipeiLocation), nil
 }
 func required(value string) bool {
 	return value != "" && strings.TrimSpace(value) == value && !strings.ContainsRune(value, '\x00')
