@@ -1,0 +1,112 @@
+architecture_scope_schema_version: 1
+scope_id: ai-quant-lab-go-agent-runtime
+version: 1.3.0
+created_at: 2026-08-09T10:32:55+08:00
+owner: AI Hedge Fund Manager
+status: active
+supersedes:
+  path: workspace/governance/operating-scope/ai-quant-lab-go-agent-runtime-1.2.0.yaml
+  sha256: b0d012863683b24e722d3d8608d44164188a61fad391f1c0173dd5ad6290e05a
+confirmation_status: confirmed
+confirmation_basis:
+  - 使用者已批准所有第一方可執行程式以 Go 為目標及 expand-migrate-contract 遷移。
+  - 使用者本輪明確批准「把 strategy evaluate、交易訊號產生與 Runtime wiring 正式移植到 Go」並要求執行。
+  - 本 Scope 只建立 Go evaluate 契約 Adapter 與 offline Runtime wiring；不切換營運 Caller，不啟用 Automation、Paper、Live、Risk 或 Broker。
+current_operating_scope:
+  path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.5.0.yaml
+  sha256: 6e95305b73a2ac093606dfb5d1b8b032c0b4cdc1b2e189873b7578f7e5e8a281
+  relationship: 本 Scope 不啟用或覆寫現行 Paper 營運 Scope。
+markets: [台灣期貨]
+products: [TMF]
+brokers: [永豐證券Shioaji]
+sessions:
+  day: required
+  night: required
+  cross_midnight: required
+  closed_interval_position: forbidden_except_separately_approved_cross_session_strategy
+modes: {research: true, backtest: true, paper: true, simulation: false, live: false}
+capital_and_risk:
+  capital_twd: 200000
+  max_contracts: 1
+  drawdown_boundary: 本 Scope 不改變或啟用營運風險動作。
+  pending_items: []
+agent_authority:
+  autonomous_after_risk: true
+  risk_rejection_overridable: false
+  broker_tool_only: true
+  deterministic_runtime_may_make_investment_judgment: false
+implementation_choices:
+  - choice_id: first_party_language_and_toolchain
+    concern: language
+    current_state: Go Runtime Phase 1a 與 Strategy／Market Phase 1b 已完成；正式 evaluate 數學仍由既有 Python CLI 執行。
+    proposed_options: [Go_expand_migrate_contract, immediate_big_bang_engine_rewrite, retain_mixed_runtime]
+    recommended_option: Go_expand_migrate_contract
+    selected_option: 本批新增與修改的執行程式全部使用 Go 1.26.5；不新增 Python。
+    decision_status: human_confirmed
+    decision_source: workspace/decisions/2026-08-08-go-agent-runtime-architecture.md 及使用者本輪「請執行」
+    decided_at: 2026-08-09T10:32:55+08:00
+    affected_scope: [toolclient, strategy_evaluate_adapter, runtime_read_only_seams, runtime_integration, quant_runtime_integrated_command]
+    out_of_scope: [刪除Python, 原始Backtest數學重寫, Caller切換]
+  - choice_id: strategy_evaluate_contract_source
+    concern: module_interface_seam_adapter
+    current_state: strategy evaluate 已提供正式 JSON envelope，並由既有 deterministic Backtest Signal Runtime 產生 raw signal。
+    proposed_options: [consume_existing_evaluate_JSON_contract, duplicate_all_signal_math_now, parse_strategy_and_config_YAML_in_Go]
+    recommended_option: consume_existing_evaluate_JSON_contract
+    selected_option: Go Strategy Evaluate Adapter 只以 research purpose、dry-run 消費既有 evaluate JSON 契約，驗證 raw/effective signal、window、Evidence 與無權限欄位。
+    decision_status: existing_contract_only
+    decision_source: tools/strategy/CLI.md、tools/common/CLI_PROTOCOL.md 與已批准 expand-migrate-contract seam
+    decided_at: 2026-08-09T10:32:55+08:00
+    affected_scope: [internal/toolclient, internal/strategyeval]
+    out_of_scope: [Paper或Live purpose, Signal Artifact寫入, YAML parser, 原始策略數學Go重寫]
+  - choice_id: runtime_read_only_seams
+    concern: module_interface_seam_adapter
+    current_state: Phase 1a 的 Market 與 Signal ports 與交易 ports 一起被 sealed offline port 限制。
+    proposed_options: [open_only_read_only_market_and_signal_seams, import_domain_adapters_into_runtime, unseal_all_ports]
+    recommended_option: open_only_read_only_market_and_signal_seams
+    selected_option: 只開放 MarketSnapshotPort 與 SignalCalculationPort 給 Go read-only Adapter；Risk、Execution、Reconciliation ports 維持 sealed。
+    decision_status: human_confirmed
+    decision_source: 使用者明確批准 Runtime wiring；既有 Decision 固定 Risk／Broker 權限不可擴張
+    decided_at: 2026-08-09T10:32:55+08:00
+    affected_scope: [internal/runtime, internal/runtimeintegration]
+    out_of_scope: [Risk port, Execution port, Reconciliation port, Broker, Live]
+  - choice_id: integrated_offline_cli_contract
+    concern: other
+    current_state: quant-runtime run 只接受完全 replay fixture。
+    proposed_options: [add_run_integrated_strict_JSON_command, replace_existing_run, switch_operational_caller]
+    recommended_option: add_run_integrated_strict_JSON_command
+    selected_option: 保留既有 run，新增 run-integrated；使用 strict JSON manifest、真實唯讀 Market／Strategy Adapter及 replay Risk／Execution／Reconciliation。
+    decision_status: implementation_detail
+    decision_source: 新命令只產生 TempDir offline evidence、保留舊契約、無營運權限且可完整移除回復
+    decided_at: 2026-08-09T10:32:55+08:00
+    affected_scope: [cmd/quant-runtime, tests/runtime]
+    out_of_scope: [Automation, Paper, Live, Windows Service, Caller migration]
+  - choice_id: dependencies_and_data_format
+    concern: framework
+    current_state: Go module 無第三方依賴；Strategy／Config 資料仍由既有 CLI 解讀。
+    proposed_options: [stdlib_and_existing_JSON_envelopes, add_YAML_dependency, add_framework]
+    recommended_option: stdlib_and_existing_JSON_envelopes
+    selected_option: 不修改 go.mod／go.sum；Go 只處理 strict JSON envelope 與 integrated manifest。
+    decision_status: implementation_detail
+    decision_source: 本 Scope 不需要新依賴且不固定後續 YAML／Storage 遷移選擇
+    decided_at: 2026-08-09T10:32:55+08:00
+    affected_scope: [all_phase_1c_code]
+    out_of_scope: [YAML parser, SQLite driver, OpenAI SDK]
+phase_1c_scope:
+  objective: 建立 Go Strategy Evaluate 契約 Adapter，將真實唯讀 Market／Signal 接入 deterministic Runtime，並以 offline integrated CLI 驗證。
+  allowed_to_modify: [internal/toolclient, internal/runtime, internal/runtimeintegration, internal/strategyeval, cmd/quant-runtime, tests/toolclient, tests/runtime, tests/runtimeintegration, tests/strategyeval, workspace/handoffs, workspace/plans, workspace/decision-impact-scans, reports/architecture]
+  forbidden: [新增外部Dependency, go.mod或go.sum變更, YAML解析或改寫, 原始Backtest策略數學重寫, Strategy或Signal Artifact寫入, Market同步或外部網路, Risk或Execution或Reconciliation port解除封裝, SQLite, Windows_Service, Automation, Paper, Live, workspace/risk, workspace/broker, Python或CMD修改刪除, 歷史Evidence修改刪除]
+acceptance:
+  strict_strategy_evaluate_envelope: true
+  evaluate_purpose: research
+  evaluate_dry_run_required: true
+  signal_artifact_write_forbidden: true
+  real_repository_day_and_night_read_only_probe: true
+  cross_midnight_offline_contract_scenario: true
+  runtime_mode: offline_rehearsal
+  operational_effect: none
+  risk_execution_reconciliation_remain_replay_only: true
+  no_shell_execution: true
+  no_external_dependency: true
+  raw_strategy_math_go_rewrite: deferred_to_later_phase
+  live_requires_separate_human_approval: true
+pending_human_decisions: []
