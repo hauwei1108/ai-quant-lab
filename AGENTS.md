@@ -26,6 +26,15 @@
 4. 使用者表示看不懂時，必須立即改用具體情境、實例或二選一結果重新提問；不得只換一組近義術語，也不得因使用者不熟術語而替他默認重大選擇。
 5. Grill 不得延遲取消、停損、降低部位、強制歸零、Reconciliation 或 Kill Switch。緊急安全動作先依既有權限執行，安全後再補問非緊急的設計選擇。
 
+## Artifact 生命週期與零殘留鐵律
+
+1. 新檔案、格式、版本、路徑、流程或實作取代舊項目時，負責本次變更的 Agent 必須在同一次工作中刪除被取代的檔案、引用、測試、文件與產生器；不得建立「之後再清」的 backlog，也不得保留相容副本讓目前工作樹同時存在兩套真相。
+2. 判定一般檔案是否仍有用途時，至少檢查目前引用、Runtime reader、測試與現行流程。完成這些檢查仍找不到用途，就從目前工作樹刪除，不因檔名、年代或「可能以後有用」而保留。涉及 Risk、Broker、Secret、Kill Switch、Live、fail-closed 或資料庫 migration 的項目不得靠機率刪除；必須先確認安全效果仍由唯一且不可繞過的現行機制承接。
+3. Go Runtime 的 Agent Decision、Risk 結果、Order／Fill、Reconciliation 與 Review Evidence 必須寫入 SQLite，永久保存且 append-only。錯誤只能新增更正紀錄，不得就地修改或刪除原紀錄。暫存檔、重複鏡像、一般 heartbeat、除錯 log 與非 Evidence 中間產物不永久保存，也不得提交 Repository。
+4. Repository 可保留原始碼、測試、schema、migration、現行政策、現行決策及人工整理且仍有效的研究文件；不得提交 Runtime／Paper／QA 的逐次 Evidence、cache、log、本機資料庫或暫存 export。明確的備份、QA 或 Qualification 匯出只能存在於工作期間，目的完成後由產生它的工作移除。
+5. 一般工作只檢查並清理本次新增、產生、取代或直接影響的範圍；只有架構改版、資料目錄改造或生命週期規則改變時才掃描整個 Repository。自動檢查只攔截明確禁止的產物，不建立全檔案白名單、Artifact Registry、額外 Release Gate 或逐檔核准流程。
+6. 歷史只存在 Git commit，不在目前分支建立 `archive/`、歷史 Evidence 鏡像或退役檔案副本。工作完成前必須確認被取代項目已移除且窄範圍 Repository hygiene check 通過；否則不得宣稱完成。
+
 ## Agent 自行執行
 
 在已授權範圍內，Agent 必須使用目前可用的 Tool、CLI、App、Connector、正式控制面或本機能力完成工作，不得把可自行完成的步驟轉嫁給使用者。只有權限擴張、秘密輪替、實質風險選擇或法律／財務／本人行動才要求人類處理。

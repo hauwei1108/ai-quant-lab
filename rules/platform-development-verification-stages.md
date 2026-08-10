@@ -62,8 +62,9 @@ Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`
 
 - 日常 Development 先使用 tracked diff 與明確路徑，例如 `git status --short --untracked-files=no`；不得把歷史 Runtime Evidence 的未追蹤數量當成目前程式變更。
 - `workspace/automation/`、`workspace/qa/`、`workspace/release-preflight/`、`workspace/runs/`、`workspace/risk/`、`workspace/notifications/` 與 `workspace/memory/` 只有在本次工作直接影響它們或進入營運發布時才展開。
-- 目前工作樹只保留 Active Evidence；退役或被取代的 Evidence 移出目前工作樹，由 Git 歷史或明確外部備份保存。Unknown 先隔離，不得冒充活動狀態。
-- `__pycache__`、`.pytest_cache`、`.ruff_cache`、coverage、build 與 dist 輸出預設為 Disposable。Go Runtime 的 Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event 以 SQLite 為主資料源；只有明確備份、QA 或 Qualification 批次才建立匯出。
+- 新項目取代舊項目時，負責該變更的工作必須同次刪除舊檔案、引用、測試、文件與產生器。一般項目經引用、Runtime reader、測試及現行流程檢查後仍找不到用途，就從目前工作樹刪除；Risk、Broker、Secret、Kill Switch、Live、fail-closed 與資料庫 migration 必須先驗證安全承接，不得靠機率刪除。
+- `__pycache__`、`.pytest_cache`、`.ruff_cache`、coverage、build、dist、log、暫存 export 與重複鏡像皆為 Disposable。Go Runtime 的 Agent Decision、Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event 以 SQLite 為永久、append-only 主資料源；錯誤以新增更正紀錄處理，不覆寫或刪除原紀錄。只有明確備份、QA 或 Qualification 批次才建立暫時匯出，目的完成後由產生它的工作移除。
+- Repository 只保留原始碼、測試、schema、migration、現行政策、現行決策及人工整理且仍有效的研究文件。歷史只存在 Git commit；不得建立目前分支的 archive、副本或逐事件 Evidence 鏡像。
 
 ## 升級條件
 

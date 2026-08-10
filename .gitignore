@@ -17,15 +17,29 @@ build/
 *.pem
 *.key
 *.crt
-shioaji.log
+*.log
+*.tmp
+*.temp
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # 工作資料與執行狀態
 workspace/data/**
 workspace/state/**
 workspace/logs/**
-workspace/runtime/*.sqlite3
-workspace/runtime/*.sqlite3-wal
-workspace/runtime/*.sqlite3-shm
+workspace/runtime/**
+workspace/qa/**
+workspace/evidence/**
+workspace/exports/**
+workspace/release-preflight/**
+workspace/runs/**
+workspace/risk/**
+workspace/notifications/**
+workspace/memory/**
 reports/**
 !workspace/data/.gitkeep
 !workspace/state/.gitkeep
