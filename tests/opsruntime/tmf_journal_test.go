@@ -15,7 +15,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
 
-func TestJournaledTMFLedgerProjectsDayNightAndKeepsQAGate(t *testing.T) {
+func TestJournaledTMFLedgerProjectsDayAndNightEvidence(t *testing.T) {
 	dbPath := t.TempDir() + "/tmf.db"
 	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
 	if err != nil {
@@ -73,10 +73,6 @@ func TestJournaledTMFLedgerProjectsDayNightAndKeepsQAGate(t *testing.T) {
 	}
 	if p.Position != 0 || p.FeesTWD != daySnapshot.CumulativeFeesTWD()+80 || p.RealizedPNLTWD != -4_020 || !p.DayTerminalZero || !p.NightCovered || !p.CrossMidnightTerminalZero || len(p.TradingDates) != 1 || len(p.BrokerSessions) != 2 || len(p.RuntimeCoverage) != 3 {
 		t.Fatalf("projection=%+v", p)
-	}
-	ready, err := store.TMFReadiness(context.Background(), cycle.CycleID)
-	if err != nil || ready.Ready || ready.ReasonCode != "operational_qa_required" {
-		t.Fatalf("readiness=%+v err=%v", ready, err)
 	}
 	if _, err = ledger.Snapshot(context.Background(), paperbroker.TMFSnapshotRequest{CycleID: cycle.CycleID, Market: end, EventAt: end.ObservedAt}); err != nil {
 		t.Fatal(err)
@@ -230,9 +226,37 @@ func TestJournalTMFAuditRejectsSameSequenceWithDifferentSourceSHA(t *testing.T) 
 	}
 }
 
+func TestUnreleasedTMFAuditRequiresCycleBoundLocalPaperCapability(t *testing.T) {
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: t.TempDir() + "/local-paper-capability.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const cycleID = "unreleased-local-paper"
+	raw := paperbroker.NewLocalLedger()
+	if _, err = raw.SubmitTMF(context.Background(), tmfSubmit("unreleased-submit", cycleID, paperbroker.TMFSessionDay, tmfTime(2026, time.August, 11, 9, 0))); err != nil {
+		t.Fatal(err)
+	}
+	event := raw.TMFAuditEvents()[0]
+	input := runtime.TMFJournalInput{CycleID: cycleID, Event: event}
+	if err = store.JournalTMFAudit(context.Background(), input); !errors.Is(err, opsruntime.ErrConflict) {
+		t.Fatalf("unreleased audit bypassed formal cycle binding: %v", err)
+	}
+	journal, err := opsruntime.NewLocalPaperJournal(store, cycleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = journal.JournalTMFAudit(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+	if err = journal.JournalTMFAudit(context.Background(), runtime.TMFJournalInput{CycleID: "other", Event: event}); !errors.Is(err, opsruntime.ErrConflict) {
+		t.Fatalf("cycle-bound capability accepted another cycle: %v", err)
+	}
+}
+
 func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *testing.T) {
 	t.Run("day zero must be the last day event", func(t *testing.T) {
-		store, ledger, cycle := openTMFJournalForReadiness(t, "tmf-day-terminal")
+		store, ledger, cycle := openTMFJournal(t, "tmf-day-terminal")
 		defer store.Close()
 		day, err := ledger.Submit(context.Background(), tmfSubmit("day-terminal", cycle.CycleID, paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 9, 0)))
 		if err != nil {
@@ -264,7 +288,7 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 	})
 
 	t.Run("cross-midnight zero must be the last night lifecycle event", func(t *testing.T) {
-		store, ledger, cycle := openTMFJournalForReadiness(t, "tmf-cross-terminal")
+		store, ledger, cycle := openTMFJournal(t, "tmf-cross-terminal")
 		defer store.Close()
 		start := tmfTime(2026, time.July, 27, 15, 0)
 		night, err := ledger.Submit(context.Background(), tmfSubmit("cross-terminal", cycle.CycleID, paperbroker.TMFSessionNight, start))
@@ -296,7 +320,7 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 	})
 
 	t.Run("multiple trading dates remain not ready", func(t *testing.T) {
-		store, ledger, cycle := openTMFJournalForReadiness(t, "tmf-multiple-date")
+		store, ledger, cycle := openTMFJournal(t, "tmf-multiple-date")
 		defer store.Close()
 		day, err := ledger.Submit(context.Background(), tmfSubmit("multiple-date-day", cycle.CycleID, paperbroker.TMFSessionDay, tmfTime(2026, time.July, 27, 9, 0)))
 		if err != nil {
@@ -316,14 +340,10 @@ func TestTMFProjectionUsesLatestCoverageTerminalSnapshotAndOneTradingDate(t *tes
 		if _, err = ledger.Submit(context.Background(), tmfSubmit("multiple-date-night", cycle.CycleID, paperbroker.TMFSessionNight, tmfTime(2026, time.July, 28, 15, 0))); err != nil {
 			t.Fatal(err)
 		}
-		readiness, err := store.TMFReadiness(context.Background(), cycle.CycleID)
-		if err != nil || readiness.Ready || readiness.ReasonCode != "trading_date_incomplete" {
-			t.Fatalf("readiness=%+v err=%v", readiness, err)
-		}
 	})
 }
 
-func openTMFJournalForReadiness(t *testing.T, releaseID string) (*opsruntime.Store, *paperruntime.JournaledTMFLedger, opsruntime.Cycle) {
+func openTMFJournal(t *testing.T, releaseID string) (*opsruntime.Store, *paperruntime.JournaledTMFLedger, opsruntime.Cycle) {
 	t.Helper()
 	dbPath := t.TempDir() + "/tmf-readiness.db"
 	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})

@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 )
 
 var (
@@ -282,6 +285,85 @@ func TestCLIOutputIsOneJSONValue(t *testing.T) {
 		t.Fatalf("code=%d stdout=%q", code, stdout)
 	}
 	decodeOnlyJSON(t, stdout)
+}
+
+func TestCLIRunPaperUsesNormalRuntimeEntryAndPersistsFlatReview(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "paper.sqlite3")
+	manifest := writeFixture(t, paperFixture("cli-local-paper", true))
+	stdout, stderr, code := runCLI(t, "run-paper", "--input", manifest, "--db", dbPath)
+	if code != 0 || len(stderr) != 0 {
+		t.Fatalf("code=%d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	envelope := decodeOnlyJSON(t, stdout)
+	data := envelope["data"].(map[string]any)
+	if envelope["command"] != "run-paper" || envelope["status"] != "ok" || data["final_position"] != float64(0) || data["final_reconciled"] != true {
+		t.Fatalf("envelope=%#v", envelope)
+	}
+	runtimeResult := data["runtime"].(map[string]any)
+	if runtimeResult["runtime_mode"] != "local_paper" || runtimeResult["target"] != float64(1) || runtimeResult["new_risk"] != true || runtimeResult["broker_access"] != true || runtimeResult["canary_eligible"] != false {
+		t.Fatalf("runtime=%#v", runtimeResult)
+	}
+	review := data["review"].(map[string]any)
+	if review["execution_integrity"] != "passed" || review["edge_qualification"] != "UNKNOWN" {
+		t.Fatalf("review=%#v", review)
+	}
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	evidence, err := store.PaperCycleEvidence(context.Background(), "cli-local-paper")
+	if err != nil || evidence.BrokerEventCount != 6 || evidence.FinalPosition != 0 || !evidence.FinalReconciled {
+		t.Fatalf("evidence=%#v err=%v", evidence, err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code = runCLI(t, "review-paper", "--cycle-id", "cli-local-paper", "--db", dbPath)
+	if code != 0 || len(stderr) != 0 {
+		t.Fatalf("review code=%d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	reviewEnvelope := decodeOnlyJSON(t, stdout)
+	reviewData := reviewEnvelope["data"].(map[string]any)
+	if reviewEnvelope["command"] != "review-paper" || reviewData["broker_event_count"] != float64(6) || reviewData["final_position"] != float64(0) || reviewData["review"].(map[string]any)["edge_qualification"] != "UNKNOWN" {
+		t.Fatalf("review=%#v", reviewEnvelope)
+	}
+}
+
+func TestCLIRunPaperRiskRejectionNeverCallsBroker(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "rejected.sqlite3")
+	stdout, _, code := runCLI(t, "run-paper", "--input", writeFixture(t, paperFixture("cli-paper-rejected", false)), "--db", dbPath)
+	if code != 5 {
+		t.Fatalf("code=%d stdout=%s", code, stdout)
+	}
+	envelope := decodeOnlyJSON(t, stdout)
+	data := envelope["data"].(map[string]any)
+	runtimeResult := data["runtime"].(map[string]any)
+	calls := data["calls"].(map[string]any)
+	if runtimeResult["outcome"] != "risk_rejected" || runtimeResult["new_risk"] != false || calls["execution"] != float64(0) || data["final_position"] != float64(0) {
+		t.Fatalf("data=%#v", data)
+	}
+}
+
+func paperFixture(cycleID string, approved bool) []byte {
+	protectiveStop := 44_608
+	if !approved {
+		protectiveStop = 45_010
+	}
+	value := map[string]any{
+		"cycle_id": cycleID, "at": "2026-08-11T09:00:00+08:00",
+		"policy_lease":     map[string]any{"schema_version": 1, "lease_id": "lease-" + cycleID, "lease_version": "1", "issued_at": "2026-08-11T08:00:00+08:00", "expires_at": "2026-08-11T14:00:00+08:00", "session": "day", "strategy_allocations": []map[string]any{{"strategy_id": "controlled", "strategy_version": "1", "weight_bps": 10000}}, "risk_budget": map[string]any{"max_contracts": 1}, "no_trade": false, "invalidation_conditions": []map[string]any{{"code": "controlled", "description": "integration test"}}},
+		"market":           map[string]any{"frame_id": "controlled-day", "session": "day"},
+		"strategy_signals": []map[string]any{{"strategy_id": "controlled", "strategy_version": "1", "direction": 1}},
+		"risk":             map[string]any{"evidence": map[string]any{"kind": "risk_decision", "path": "memory://controlled-risk", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+		"broker": map[string]any{
+			"protective_stop_twd": protectiveStop,
+			"entry_market":        map[string]any{"evidence_id": "controlled-entry", "session": "day", "observed_at": "2026-08-11T09:00:00+08:00", "open": 45_000, "low": 44_900, "high": 45_100, "close": 45_000, "completed": true},
+			"exit_market":         map[string]any{"evidence_id": "controlled-exit", "session": "day", "observed_at": "2026-08-11T13:45:00+08:00", "open": 45_020, "low": 44_900, "high": 45_100, "close": 45_020, "completed": true},
+		},
+	}
+	encoded, _ := json.Marshal(value)
+	return encoded
 }
 
 func TestCLIIntegratedManifestIsStrict(t *testing.T) {

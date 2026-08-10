@@ -14,16 +14,21 @@ import (
 
 const (
 	RuntimeModeOfflineRehearsal = "offline_rehearsal"
-	runtimeModePaperCandidate   = "paper_candidate"
+	RuntimeModeLocalPaper       = "local_paper"
 	OperationalEffectNone       = "none"
+	OperationalEffectLocalPaper = "local_paper"
 )
 
 type runtimeIdentity struct {
 	mode              string
 	operationalEffect string
+	riskAccess        bool
+	brokerAccess      bool
+	executionReason   string
+	completionReason  string
 }
 
-var offlineRehearsalIdentity = runtimeIdentity{mode: RuntimeModeOfflineRehearsal, operationalEffect: OperationalEffectNone}
+var offlineRehearsalIdentity = runtimeIdentity{mode: RuntimeModeOfflineRehearsal, operationalEffect: OperationalEffectNone, executionReason: "offline_simulated", completionReason: "offline_completed"}
 
 type RunInput struct {
 	CycleID      string
@@ -189,7 +194,7 @@ func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResu
 	}
 	if lease.NoTrade {
 		result.Target, result.Outcome = 0, "no_trade"
-		return noTradeAndReconcile(ctx, cycle, result, input)
+		return noTradeAndReconcile(ctx, cycle, result, input, identity)
 	}
 
 	frame, err := input.Ports.Market.Snapshot(ctx, lease)
@@ -226,7 +231,7 @@ func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResu
 	}
 	if target == 0 {
 		result.Outcome = "no_trade"
-		return noTradeAndReconcile(ctx, cycle, result, input)
+		return noTradeAndReconcile(ctx, cycle, result, input, identity)
 	}
 
 	decision, err := input.Ports.Risk.Decide(ctx, RiskRequest{CycleID: input.CycleID, Target: target})
@@ -242,8 +247,9 @@ func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResu
 			return fail(cycle, result, "cycle_transition", err)
 		}
 		result.Outcome = "risk_rejected"
-		return reconcileAndPublish(ctx, cycle, result, input, 0, nil)
+		return reconcileAndPublish(ctx, cycle, result, input, 0, nil, identity)
 	}
+	result.NewRisk = identity.operationalEffect == OperationalEffectLocalPaper
 	if err := apply(cycle, runtimecycle.EventRiskApproved, decision.ReasonCode); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
@@ -255,20 +261,20 @@ func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResu
 		return fail(cycle, result, "receipt_mismatch", err)
 	}
 	result.Receipt = &receipt
-	if err := apply(cycle, runtimecycle.EventExecutionSubmitted, "offline_simulated"); err != nil {
+	if err := apply(cycle, runtimecycle.EventExecutionSubmitted, identity.executionReason); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
 	result.Outcome = "reconciled"
-	return reconcileAndPublish(ctx, cycle, result, input, target, &receipt)
+	return reconcileAndPublish(ctx, cycle, result, input, target, &receipt, identity)
 }
 
-func noTradeAndReconcile(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput) (RunResult, error) {
+func noTradeAndReconcile(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput, identity runtimeIdentity) (RunResult, error) {
 	if err := apply(cycle, runtimecycle.EventNoTrade, "offline_no_trade"); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
-	return reconcileAndPublish(ctx, cycle, result, input, 0, nil)
+	return reconcileAndPublish(ctx, cycle, result, input, 0, nil, identity)
 }
-func reconcileAndPublish(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput, expected int, receipt *ExecutionReceipt) (RunResult, error) {
+func reconcileAndPublish(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput, expected int, receipt *ExecutionReceipt, identity runtimeIdentity) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return fail(cycle, result, "context_cancelled", err)
 	}
@@ -283,11 +289,11 @@ func reconcileAndPublish(ctx context.Context, cycle *runtimecycle.Cycle, result 
 	if err := apply(cycle, runtimecycle.EventReconciled, reconciliation.ReasonCode); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
-	return publishThenComplete(ctx, cycle, result, input)
+	return publishThenComplete(ctx, cycle, result, input, identity)
 }
-func publishThenComplete(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput) (RunResult, error) {
+func publishThenComplete(ctx context.Context, cycle *runtimecycle.Cycle, result RunResult, input RunInput, identity runtimeIdentity) (RunResult, error) {
 	result.Cycle = snapshot(cycle.Snapshot())
-	predicted, err := projectedCompleted(result.Cycle)
+	predicted, err := projectedCompleted(result.Cycle, identity.completionReason)
 	if err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
@@ -298,7 +304,7 @@ func publishThenComplete(ctx context.Context, cycle *runtimecycle.Cycle, result 
 		result.GovernancePending = true
 		return result, fmt.Errorf("evidence publication 失敗: %w", firstError(err, ctx.Err()))
 	}
-	if err := apply(cycle, runtimecycle.EventCompleted, "offline_completed"); err != nil {
+	if err := apply(cycle, runtimecycle.EventCompleted, identity.completionReason); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
 	}
 	result.Cycle, result.Evidence, result.GovernancePending = snapshot(cycle.Snapshot()), reference, false
@@ -400,7 +406,7 @@ func apply(cycle *runtimecycle.Cycle, event runtimecycle.EventType, reason strin
 	return cycle.Apply(runtimecycle.Event{Type: event, ReasonCode: reason})
 }
 func newResult(cycle *runtimecycle.Cycle, lease policylease.Lease, input RunInput, identity runtimeIdentity) RunResult {
-	return RunResult{RuntimeMode: identity.mode, OperationalEffect: identity.operationalEffect, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}}
+	return RunResult{RuntimeMode: identity.mode, OperationalEffect: identity.operationalEffect, RiskAccess: identity.riskAccess, BrokerAccess: identity.brokerAccess, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}}
 }
 func fail(cycle *runtimecycle.Cycle, result RunResult, reason string, cause error) (RunResult, error) {
 	if !isTerminal(cycle.Snapshot().State) {
@@ -419,12 +425,12 @@ func snapshot(value runtimecycle.Snapshot) CycleSnapshot {
 	}
 	return CycleSnapshot{CycleID: value.CycleID, Session: string(value.Session), State: string(value.State), Events: events}
 }
-func projectedCompleted(value CycleSnapshot) (CycleSnapshot, error) {
+func projectedCompleted(value CycleSnapshot, reason string) (CycleSnapshot, error) {
 	if value.State != string(runtimecycle.StateReconciled) {
 		return CycleSnapshot{}, errors.New("只有 reconciled cycle 可預計完成")
 	}
 	predicted := value
-	predicted.Events = append(append([]CycleEvent(nil), value.Events...), CycleEvent{Sequence: uint64(len(value.Events) + 1), Type: string(runtimecycle.EventCompleted), ReasonCode: "offline_completed"})
+	predicted.Events = append(append([]CycleEvent(nil), value.Events...), CycleEvent{Sequence: uint64(len(value.Events) + 1), Type: string(runtimecycle.EventCompleted), ReasonCode: reason})
 	predicted.State = string(runtimecycle.StateCompleted)
 	return predicted, nil
 }

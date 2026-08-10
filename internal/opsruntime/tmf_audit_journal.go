@@ -21,6 +21,10 @@ type tmfAuditPayload struct {
 
 // JournalTMFAudit persists exactly one verified source audit event and its outbox envelope.
 func (s *Store) JournalTMFAudit(ctx context.Context, input traderuntime.TMFJournalInput) error {
+	return s.journalTMFAudit(ctx, input, false)
+}
+
+func (s *Store) journalTMFAudit(ctx context.Context, input traderuntime.TMFJournalInput, allowUnreleasedLocalPaper bool) error {
 	if ctx.Err() != nil || !validIdentifier(input.CycleID) || input.CycleID != input.Event.CycleID() {
 		return fmt.Errorf("TMF journal input 無效")
 	}
@@ -31,7 +35,10 @@ func (s *Store) JournalTMFAudit(ctx context.Context, input traderuntime.TMFJourn
 	defer rollback(tx)
 	var release string
 	if err = tx.QueryRowContext(ctx, "SELECT release_id FROM cycles WHERE cycle_id=?", input.CycleID).Scan(&release); err != nil {
-		return fmt.Errorf("%w：TMF Cycle 不存在", ErrConflict)
+		if !allowUnreleasedLocalPaper || err != sql.ErrNoRows {
+			return fmt.Errorf("%w: TMF cycle does not exist", ErrConflict)
+		}
+		release = ""
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT payload_json FROM runtime_events WHERE cycle_id=? AND event_type=? ORDER BY event_sequence", input.CycleID, tmfAuditEventType)
 	if err != nil {
@@ -93,7 +100,7 @@ func (s *Store) JournalTMFAudit(ctx context.Context, input traderuntime.TMFJourn
 		return err
 	}
 	hash := eventDigest(eventID, tmfAuditEventType, release, input.CycleID, "", raw, previous.String, created)
-	result, err := tx.ExecContext(ctx, `INSERT INTO runtime_events(event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, eventID, tmfAuditEventType, release, input.CycleID, nil, raw, nullString(previous.String), hash, created)
+	result, err := tx.ExecContext(ctx, `INSERT INTO runtime_events(event_id,event_type,release_id,cycle_id,schedule_id,payload_json,previous_event_hash,event_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, eventID, tmfAuditEventType, nullString(release), input.CycleID, nil, raw, nullString(previous.String), hash, created)
 	if err != nil {
 		return err
 	}
@@ -292,23 +299,4 @@ func tmfCoverage(e paperbroker.TMFAuditEvent) TMFCoverage {
 		return TMFCoverageNight
 	}
 	return TMFCoverageCrossMidnight
-}
-
-type TMFReadiness struct {
-	Ready      bool
-	ReasonCode string
-}
-
-func (s *Store) TMFReadiness(ctx context.Context, cycleID string) (TMFReadiness, error) {
-	p, err := s.TMFProjection(ctx, cycleID)
-	if err != nil {
-		return TMFReadiness{}, err
-	}
-	if len(p.TradingDates) != 1 || p.TradingDates[0] == "" {
-		return TMFReadiness{Ready: false, ReasonCode: "trading_date_incomplete"}, nil
-	}
-	if !p.DayTerminalZero || !p.NightCovered || !p.CrossMidnightTerminalZero {
-		return TMFReadiness{Ready: false, ReasonCode: "session_coverage_incomplete"}, nil
-	}
-	return TMFReadiness{Ready: false, ReasonCode: "operational_qa_required"}, nil
 }

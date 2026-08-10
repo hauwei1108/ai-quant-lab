@@ -1,4 +1,4 @@
-// Package paperrisk 定義不可覆寫、預設拒絕的 Paper Candidate Risk Decision seam。
+// Package paperrisk defines immutable, fail-closed local Paper risk decisions.
 package paperrisk
 
 import (

@@ -183,3 +183,4 @@ workspace/qa/issue-links/tmf-paper-rc-20260803-25-issue-lifecycle-triage.yaml -t
 workspace/decisions/2026-08-03-issue-lifecycle-convergence.md -text -diff
 workspace/decision-impact-scans/issue-lifecycle-convergence-20260803-final.yaml -text -diff
 reports/2026-08-03-issue-lifecycle-convergence.md -text -diff
+tools/ops/migrations/003_alert_delivery.sql -text

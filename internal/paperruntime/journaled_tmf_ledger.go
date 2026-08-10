@@ -32,6 +32,12 @@ func (l *JournaledTMFLedger) GovernancePending() bool {
 	return l.governancePending
 }
 
+func (l *JournaledTMFLedger) Position() int { return l.ledger.TMFPosition() }
+
+func (l *JournaledTMFLedger) AuditEvents() []paperbroker.TMFAuditEvent {
+	return l.ledger.TMFAuditEvents()
+}
+
 func (l *JournaledTMFLedger) Submit(ctx context.Context, r paperbroker.TMFSubmitRequest) (paperbroker.TMFReceipt, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -1,20 +1,28 @@
-// quant-runtime 僅執行離線確定性演練，不提供任何營運、風控或券商能力。
+// quant-runtime owns offline rehearsal and bounded local Paper execution. It
+// has no Live mode and no formal broker adapter.
 package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/cli"
 	"github.com/hauwei1108/ai-quant-lab/internal/contract"
 	"github.com/hauwei1108/ai-quant-lab/internal/integratedruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
+	"github.com/hauwei1108/ai-quant-lab/internal/paperruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
@@ -32,6 +40,12 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	}
 	if command == "run-integrated" {
 		return runIntegrated(inputPath, outputPath, stdout, stderr)
+	}
+	if command == "run-paper" {
+		return runPaper(inputPath, outputPath, stdout, stderr)
+	}
+	if command == "review-paper" {
+		return reviewPaper(inputPath, outputPath, stdout, stderr)
 	}
 	return runReplay(inputPath, outputPath, stdout, stderr)
 }
@@ -115,10 +129,94 @@ func parseArguments(arguments []string) (string, string, string, bool) {
 	if len(arguments) > 0 && arguments[0] == "run-integrated" {
 		command = "run-integrated"
 	}
+	if len(arguments) > 0 && arguments[0] == "run-paper" {
+		command = "run-paper"
+		if len(arguments) == 3 && arguments[1] == "--input" && arguments[2] != "" {
+			return command, arguments[2], "workspace/runtime/ai-quant-lab.sqlite3", true
+		}
+		if len(arguments) == 5 && arguments[1] == "--input" && arguments[2] != "" && arguments[3] == "--db" && arguments[4] != "" {
+			return command, arguments[2], arguments[4], true
+		}
+		return command, "", "", false
+	}
+	if len(arguments) > 0 && arguments[0] == "review-paper" {
+		command = "review-paper"
+		if len(arguments) == 3 && arguments[1] == "--cycle-id" && arguments[2] != "" {
+			return command, arguments[2], "workspace/runtime/ai-quant-lab.sqlite3", true
+		}
+		if len(arguments) == 5 && arguments[1] == "--cycle-id" && arguments[2] != "" && arguments[3] == "--db" && arguments[4] != "" {
+			return command, arguments[2], arguments[4], true
+		}
+		return command, "", "", false
+	}
 	if len(arguments) != 5 || (command != "run" && command != "run-integrated") || arguments[0] != command || arguments[1] != "--input" || arguments[3] != "--output" || arguments[2] == "" || arguments[4] == "" {
 		return command, "", "", false
 	}
 	return command, arguments[2], arguments[4], true
+}
+
+func reviewPaper(cycleID, dbPath string, stdout, stderr io.Writer) int {
+	store, err := opsruntime.Open(contextBackground{}, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		fmt.Fprintln(stderr, "Runtime SQLite 無法使用")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "review-paper", cycleID, "", "failed", nil, nil, errorValue("sqlite_unavailable"))
+	}
+	defer store.Close()
+	evidence, err := store.PaperCycleEvidence(contextBackground{}, cycleID)
+	if err != nil {
+		fmt.Fprintln(stderr, "Paper cycle evidence 不存在或無效")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "review-paper", cycleID, "", "failed", nil, nil, errorValue("evidence_unavailable"))
+	}
+	refs := []map[string]any{{"path": "sqlite://runtime_events/paper-cycle-" + digestForCLI(cycleID), "sha256": evidence.SHA256, "replayed": false}}
+	return writeEnvelope(stdout, cli.Success, "review-paper", cycleID, evidence.CreatedAt.Format(time.RFC3339), "ok", evidence, refs, nil)
+}
+
+func digestForCLI(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(digest[:])[:32]
+}
+
+func runPaper(inputPath, dbPath string, stdout, stderr io.Writer) int {
+	content, err := os.ReadFile(inputPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "無法讀取 local Paper manifest")
+		return writeEnvelope(stdout, cli.UsageError, "run-paper", "", "", "invalid", nil, nil, errorValue("invalid_manifest"))
+	}
+	manifest, err := decodePaperFixture(content)
+	if err != nil {
+		fmt.Fprintln(stderr, "local Paper manifest 無效")
+		return writeEnvelope(stdout, cli.UsageError, "run-paper", "", "", "invalid", nil, nil, errorValue("invalid_manifest"))
+	}
+	store, err := opsruntime.Open(contextBackground{}, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		fmt.Fprintln(stderr, "Runtime SQLite 無法使用")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("sqlite_unavailable"))
+	}
+	defer store.Close()
+	journal, err := opsruntime.NewLocalPaperJournal(store, manifest.CycleID)
+	if err != nil {
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
+	}
+	cycle, err := paperruntime.NewPaperCycle(journal)
+	if err != nil {
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
+	}
+	result, err := cycle.Run(contextBackground{}, paperruntime.PaperCycleRequest{CycleID: manifest.CycleID, At: manifest.At, LeaseJSON: manifest.LeaseJSON, Market: paperMarketPort{frame: manifest.Market}, Signals: paperSignalPort{signals: manifest.Signals}, Risk: manifest.Risk, EntryMarket: manifest.EntryMarket, ExitMarket: manifest.ExitMarket, ProtectiveStopTWD: manifest.ProtectiveStopTWD})
+	if err != nil {
+		fmt.Fprintln(stderr, "local Paper cycle fail closed")
+		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", result, paperEnvelopeEvidence(result), errorValue("runtime_failed"))
+	}
+	if result.Runtime.Outcome == "risk_rejected" {
+		return writeEnvelope(stdout, func(payload any) cli.Result { return cli.Result{Payload: payload, ExitCode: rejectedExitCode} }, "run-paper", manifest.CycleID, manifest.Timestamp, "rejected", result, paperEnvelopeEvidence(result), errorValue("risk_rejected"))
+	}
+	return writeEnvelope(stdout, cli.Success, "run-paper", manifest.CycleID, manifest.Timestamp, "ok", result, paperEnvelopeEvidence(result), nil)
+}
+
+func paperEnvelopeEvidence(result paperruntime.PaperCycleResult) []map[string]any {
+	if result.SQLiteEvidence.Path == "" || result.SQLiteEvidence.SHA256 == "" {
+		return []map[string]any{}
+	}
+	return []map[string]any{{"path": result.SQLiteEvidence.Path, "sha256": result.SQLiteEvidence.SHA256, "replayed": result.SQLiteEvidence.Replayed}}
 }
 
 func runIntegrated(inputPath, outputPath string, stdout, stderr io.Writer) int {
@@ -222,4 +320,134 @@ func decodeFixture(content []byte) (fixture, error) {
 		signals = append(signals, runtime.StrategySignal{StrategyID: *signal.StrategyID, StrategyVersion: *signal.StrategyVersion, Direction: *signal.Direction})
 	}
 	return fixture{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), Market: runtime.MarketFrame{FrameID: *raw.Market.FrameID, Session: *raw.Market.Session}, Signals: signals, Risk: runtime.RiskDecision{Allowed: *raw.RiskDecision.Allowed, ReasonCode: *raw.RiskDecision.ReasonCode}, Receipt: runtime.ExecutionReceipt{OrderID: *raw.SimulatedReceipt.OrderID, Target: *raw.SimulatedReceipt.Target, FilledContracts: *raw.SimulatedReceipt.FilledContracts, ReasonCode: *raw.SimulatedReceipt.ReasonCode}, Reconciliation: runtime.ReconciliationResult{ActualPosition: *raw.SimulatedReconciliation.ActualPosition, Reconciled: *raw.SimulatedReconciliation.Reconciled, ReasonCode: *raw.SimulatedReconciliation.ReasonCode}}, nil
+}
+
+type paperFixture struct {
+	CycleID           string
+	Timestamp         string
+	At                time.Time
+	LeaseJSON         []byte
+	Market            runtime.MarketFrame
+	Signals           []runtime.StrategySignal
+	Risk              paperrisk.TMFPolicy13Request
+	EntryMarket       paperbroker.TMFMarketSummary
+	ExitMarket        paperbroker.TMFMarketSummary
+	ProtectiveStopTWD float64
+}
+
+type rawPaperFixture struct {
+	CycleID         *string         `json:"cycle_id"`
+	At              *string         `json:"at"`
+	PolicyLease     json.RawMessage `json:"policy_lease"`
+	Market          *rawMarket      `json:"market"`
+	StrategySignals *[]rawSignal    `json:"strategy_signals"`
+	Risk            *rawPaperRisk   `json:"risk"`
+	Broker          *rawPaperBroker `json:"broker"`
+}
+
+type rawPaperBroker struct {
+	EntryMarket       *rawPaperTMFMarket `json:"entry_market"`
+	ExitMarket        *rawPaperTMFMarket `json:"exit_market"`
+	ProtectiveStopTWD *float64           `json:"protective_stop_twd"`
+}
+
+type rawPaperTMFMarket struct {
+	EvidenceID *string  `json:"evidence_id"`
+	Session    *string  `json:"session"`
+	ObservedAt *string  `json:"observed_at"`
+	Open       *float64 `json:"open"`
+	Low        *float64 `json:"low"`
+	High       *float64 `json:"high"`
+	Close      *float64 `json:"close"`
+	Completed  *bool    `json:"completed"`
+}
+
+type rawPaperRisk struct {
+	Evidence *rawPaperEvidence `json:"evidence"`
+}
+
+type rawPaperEvidence struct {
+	Kind   *string `json:"kind"`
+	Path   *string `json:"path"`
+	SHA256 *string `json:"sha256"`
+}
+
+func decodePaperFixture(content []byte) (paperFixture, error) {
+	var raw rawPaperFixture
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&raw); err != nil {
+		return paperFixture{}, err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return paperFixture{}, errors.New("trailing JSON")
+	}
+	if raw.CycleID == nil || raw.At == nil || len(raw.PolicyLease) == 0 || raw.Market == nil || raw.StrategySignals == nil || raw.Risk == nil || raw.Risk.Evidence == nil || raw.Market.FrameID == nil || raw.Market.Session == nil || raw.Risk.Evidence.Kind == nil || raw.Risk.Evidence.Path == nil || raw.Risk.Evidence.SHA256 == nil || raw.Broker == nil || raw.Broker.EntryMarket == nil || raw.Broker.ExitMarket == nil || raw.Broker.ProtectiveStopTWD == nil {
+		return paperFixture{}, errors.New("missing paper manifest field")
+	}
+	if *raw.CycleID == "" || *raw.Market.FrameID == "" || *raw.Market.Session != "day" {
+		return paperFixture{}, errors.New("invalid paper manifest value")
+	}
+	at, err := time.Parse(time.RFC3339, *raw.At)
+	if err != nil {
+		return paperFixture{}, err
+	}
+	lease, err := policylease.DecodeStrict(raw.PolicyLease)
+	if err != nil || lease.Session != policylease.SessionDay || lease.RiskBudget.MaxContracts != 1 || lease.NoTrade {
+		return paperFixture{}, errors.New("local paper requires one-contract day lease")
+	}
+	signals := make([]runtime.StrategySignal, 0, len(*raw.StrategySignals))
+	for _, signal := range *raw.StrategySignals {
+		if signal.StrategyID == nil || signal.StrategyVersion == nil || signal.Direction == nil {
+			return paperFixture{}, errors.New("missing paper signal field")
+		}
+		signals = append(signals, runtime.StrategySignal{StrategyID: *signal.StrategyID, StrategyVersion: *signal.StrategyVersion, Direction: *signal.Direction})
+	}
+	evidence, err := paperrisk.NewEvidenceIdentity(*raw.Risk.Evidence.Kind, *raw.Risk.Evidence.Path, *raw.Risk.Evidence.SHA256)
+	if err != nil {
+		return paperFixture{}, err
+	}
+	entry, err := decodePaperMarket(raw.Broker.EntryMarket)
+	if err != nil {
+		return paperFixture{}, err
+	}
+	exit, err := decodePaperMarket(raw.Broker.ExitMarket)
+	if err != nil {
+		return paperFixture{}, err
+	}
+	if len(signals) != 1 || signals[0].Direction == 0 {
+		return paperFixture{}, errors.New("controlled Paper requires one nonzero signal")
+	}
+	side := paperrisk.OrderSideBuy
+	if signals[0].Direction < 0 {
+		side = paperrisk.OrderSideSell
+	}
+	identity := paperrisk.TMFProposalIdentity{TaskID: paperrisk.TMFTaskID(*raw.CycleID), Mode: "paper", Product: "TMF", StrategyID: paperrisk.TMFStrategyID(signals[0].StrategyID), StrategyVersion: paperrisk.TMFStrategyVersion(signals[0].StrategyVersion), StrategyStatus: "experimental_paper"}
+	plannedLoss := math.Abs(entry.Close-*raw.Broker.ProtectiveStopTWD)*paperrisk.TMFPointValueTWD + paperrisk.TMFRoundTripCostsTWD
+	risk := paperrisk.TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: paperrisk.TMFCapitalTWD, AccountHighWaterTWD: paperrisk.TMFCapitalTWD, AvailableMarginTWD: paperrisk.TMFCapitalTWD}, Order: paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: side, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: plannedLoss, EntryPriceTWD: entry.Close, ProtectiveStopTWD: *raw.Broker.ProtectiveStopTWD, PointValueTWD: paperrisk.TMFPointValueTWD, CostsTWD: paperrisk.TMFRoundTripCostsTWD, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD}, EvaluatedAt: at, Evidence: evidence}
+	return paperFixture{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), Market: runtime.MarketFrame{FrameID: *raw.Market.FrameID, Session: *raw.Market.Session}, Signals: signals, Risk: risk, EntryMarket: entry, ExitMarket: exit, ProtectiveStopTWD: *raw.Broker.ProtectiveStopTWD}, nil
+}
+
+func decodePaperMarket(raw *rawPaperTMFMarket) (paperbroker.TMFMarketSummary, error) {
+	if raw == nil || raw.EvidenceID == nil || raw.Session == nil || raw.ObservedAt == nil || raw.Open == nil || raw.Low == nil || raw.High == nil || raw.Close == nil || raw.Completed == nil || *raw.EvidenceID == "" || *raw.Session != "day" {
+		return paperbroker.TMFMarketSummary{}, errors.New("invalid TMF market")
+	}
+	at, err := time.Parse(time.RFC3339, *raw.ObservedAt)
+	if err != nil {
+		return paperbroker.TMFMarketSummary{}, err
+	}
+	return paperbroker.TMFMarketSummary{EvidenceID: *raw.EvidenceID, Session: paperbroker.TMFSessionDay, ObservedAt: at, Open: *raw.Open, Low: *raw.Low, High: *raw.High, Close: *raw.Close, Completed: *raw.Completed}, nil
+}
+
+type paperMarketPort struct{ frame runtime.MarketFrame }
+
+func (p paperMarketPort) Snapshot(context.Context, policylease.Lease) (runtime.MarketFrame, error) {
+	return p.frame, nil
+}
+
+type paperSignalPort struct{ signals []runtime.StrategySignal }
+
+func (p paperSignalPort) Calculate(context.Context, runtime.MarketFrame, []policylease.StrategyAllocation) ([]runtime.StrategySignal, error) {
+	return append([]runtime.StrategySignal(nil), p.signals...), nil
 }
