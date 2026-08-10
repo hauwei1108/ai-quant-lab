@@ -1,0 +1,52 @@
+release_scoped_audit_manifest_schema_version: 2
+release_id: go-paper-runtime-rc-20260810-2
+cycle: '2026-08-10'
+scope_purpose: offline_release_candidate_audit
+change_set:
+  path: workspace/qa/change-sets/go-paper-runtime-rc-20260810-2-1.0.0.yaml
+  sha256: 00ce57800a8fb3254e428ab30bc4ccc016f0bc9d6f97cb67df5d8f324e137319
+artifact_inventory:
+  path: workspace/qa/artifact-lifecycle-inventory-20260810-go-paper-runtime-rc2-1.0.0.yaml
+  sha256: 33d5d7e1ae03c5f5f876a84bd4976ec59bb1194149688f64a5ce837f8cb039db
+safe_artifacts:
+- path: workspace/releases/go-paper-runtime-rc-20260810-2.yaml
+  sha256: 106195916caeb5fb2a40a232d969cfc0caf82b60f6bb058e7d1a99095e5066c2
+- path: workspace/releases/service-definitions/go-paper-runtime-rc-20260810-2-windows-service.yaml
+  sha256: 539b433503733e3a009aa7744d9c8c16685aff9e59914852770a049d4687bb3f
+- path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-2/bundle-manifest.json
+  sha256: d2d4463e4a53aa5dde5e341ce7d7ff2a135ecbfb2da96fd0ba4c0224ade5544c
+- path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-2/quant-runtime-service.exe
+  sha256: 488706e9c14ce1bb5c18891c85a7d583ea091f261e989b00f1e77672ae75aa26
+- path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-2/quant-runtime-deploy.exe
+  sha256: 14325a0abb150e29e4bfd2749774059e7f6d718b793d6717f576df0be851a10a
+- path: workspace/release-preflight/ops-manifests/go-paper-runtime-rc-20260810-2-builder-preflight-v2.yaml
+  sha256: 05165ea35085d27dc1f00b95941a6efe54e7a460e12dcbbbc8b97d8dff59f5cb
+- path: workspace/release-preflight/ops-results/ops-preflight-go-paper-runtime-rc-20260810-2-05165ea35085.json
+  sha256: 068cfce1e02ea903022dc5f07b420ab7e66ba81c35efbc06aa905abe56b5fc20
+- path: workspace/release-preflight/manifests/2026-08-10-go-paper-runtime-rc-20260810-2-offline.yaml
+  sha256: 007ce39166f59cd5b11e3fce850d4a53d1ad51248cc1b177c60d39786673572f
+- path: workspace/release-preflight/manifests/go-paper-runtime-rc-20260810-2-release-decision-receipt.yaml
+  sha256: ab559dddefce1788c9cabd0dd1f092d1d5b4a28d3058c72620e4816d210edd3e
+- path: workspace/release-preflight/results/operational-preflight-f997f3e6646a80bceb87.json
+  sha256: c3c38ed6d1b1e4369450fe4665feac6c32551812c21b7d8171e8111a10166438
+- path: workspace/qa/test-plans/sources/go-paper-runtime-rc-20260810-2-service-operational-qa-plan-1.0.0.yaml
+  sha256: bf3dd6f0eb3c9117934d4d8055b1a9d0a664b501153c21dc9d3ba0ccefcce104
+- path: workspace/qa/test-plans/operational-qa-plan-bf3dd6f0eb3c9117934d.json
+  sha256: ba435becc8076516bb58f8ad2fc692f52b62b5041bb51666c0e47b4d9857e3c8
+- path: workspace/qa/authorizations/go-paper-runtime-rc-20260810-2-pre-canary-smoke.json
+  sha256: 6ef2689be2a026ced0a902b6cb5fdc62ed3a7e30e08314497bfc86149899f052
+- path: workspace/qa/evidence/go-paper-runtime-rc-20260810-2/windows-service-runtime-receipt.json
+  sha256: 11f34e2e2795f69d9954e15406c8bb297d9548b4ea85c246fb2460bcbcba0856
+- path: workspace/qa/results/sources/go-paper-runtime-rc-20260810-2-canary-entry.yaml
+  sha256: cc2a2482c998ad70559ecb6c9a076e6bae3d19b364e2a687c54ad28ff8a2366b
+- path: workspace/qa/decisions/operational-qa-decision-92018baec466a56198d6.json
+  sha256: d45f83026d10ca0cf1158f578994c8d049cf3b600567557efaca95447d9ed514
+- path: reports/architecture/2026-08-10-go-operational-runtime-phase-3c.md
+  sha256: bedd3b4dd447dec4746972782b58eafa3f1c8bf5f5a4987dd6021e7e1f25b736
+quarantine_exclusions: []
+safety:
+  raw_quarantine_access: forbidden
+  canary_eligible: false
+  new_risk: false
+  live_effect: none
+  authority_effect: none

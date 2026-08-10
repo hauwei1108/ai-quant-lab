@@ -3710,12 +3710,30 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         "Release Decision",
         snapshot_cache=reference_snapshots,
     )
+    (
+        release_manifest_path,
+        release_manifest,
+        release_manifest_hash,
+    ) = verified_preflight_document_reference(
+        manifest.get("release_manifest"),
+        "Release Manifest",
+        format_hint="yaml",
+        snapshot_cache=reference_snapshots,
+    )
+    release_manifest_valid = (
+        release_manifest.get("operational_release_manifest_schema_version") in {1, 2}
+        and release_manifest.get("release_id") == manifest["release_id"]
+    )
     scope_sessions = (
         scope.get("sessions") if isinstance(scope.get("sessions"), dict) else {}
     )
+    scope_status_valid = scope.get("status") == "active" or (
+        args.target == "offline_release"
+        and scope.get("status") == "approved_pending_operational_release"
+    )
     scope_valid = (
         scope.get("architecture_scope_schema_version") == 1
-        and scope.get("status") == "active"
+        and scope_status_valid
         and scope.get("confirmation_status") == "confirmed"
         and scope.get("pending_human_decisions") == []
         and isinstance(scope.get("markets"), list)
@@ -3803,7 +3821,12 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         and not shared_scenario_evidence
         and not scenario_failures
     )
-    offline_complete = scope_valid and scenarios_complete and authority_unchanged
+    offline_complete = (
+        scope_valid
+        and release_manifest_valid
+        and scenarios_complete
+        and authority_unchanged
+    )
     runtime = manifest.get("runtime") if isinstance(manifest.get("runtime"), dict) else {}
     handler_status = runtime.get("handler_status")
     required_cycles = runtime.get("required_complete_cycles")
@@ -3927,6 +3950,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         exit_code = 5
     checks = [
         {"rule": "architecture_scope_confirmed", "passed": scope_valid},
+        {"rule": "release_manifest_bound", "passed": release_manifest_valid},
         {
             "rule": "required_offline_scenarios_exact_and_passed",
             "passed": scenarios_complete,
@@ -3967,6 +3991,10 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             "sha256": manifest_hash,
             "preflight_id": manifest["preflight_id"],
             "release_id": manifest["release_id"],
+        },
+        "release_manifest": {
+            "path": relative_repository_path(release_manifest_path),
+            "sha256": release_manifest_hash,
         },
         "scope": {"path": relative_repository_path(scope_path), "sha256": scope_hash},
         "release_decision": {
@@ -4050,6 +4078,7 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             {"type": "operational_preflight_manifest", "path": str(manifest_path), "sha256": manifest_hash},
             {"type": "architecture_scope", "path": str(scope_path), "sha256": scope_hash},
             {"type": "release_decision", "path": str(decision_path), "sha256": decision_hash},
+            {"type": "release_manifest", "path": str(release_manifest_path), "sha256": release_manifest_hash},
             {
                 "type": "operational_preflight_execution_receipt",
                 "path": str(receipt_target),
@@ -4068,6 +4097,8 @@ def operational_preflight_result_integrity(path: Path) -> tuple[dict, bool]:
         result.get("scope"),
         result.get("release_decision"),
     ]
+    if "release_manifest" in result:
+        references.append(result.get("release_manifest"))
     references_valid = True
     for reference in references:
         if not isinstance(reference, dict):
@@ -5203,20 +5234,104 @@ def operational_qa_file_reference(reference: Any, label: str) -> dict[str, str]:
 
 
 def validate_windows_service_definition(
-    document: dict[str, Any], *, release_id: str, service_name: str
+    document: dict[str, Any], *, release_id: str, qa_plan_id: str, service_name: str
 ) -> None:
+    plan_sha256 = document.get("plan_sha256")
+    bundle_manifest_sha256 = document.get("bundle_manifest_sha256")
     if (
         document.get("windows_service_definition_schema_version") != 1
         or document.get("release_id") != release_id
+        or document.get("qa_plan_id") != qa_plan_id
         or document.get("service_name") != service_name
         or document.get("service_type") != "WIN32_OWN_PROCESS"
         or document.get("account") != "NT AUTHORITY\\LocalService"
         or document.get("start_type") != "Manual"
         or document.get("zero_transaction_authority") is not True
+        or not isinstance(plan_sha256, str)
+        or re.fullmatch(r"[0-9a-f]{64}", plan_sha256) is None
+        or not isinstance(bundle_manifest_sha256, str)
+        or re.fullmatch(r"[0-9a-f]{64}", bundle_manifest_sha256) is None
     ):
         raise CliError(4, "operational_qa_service_definition_invalid", "Windows Service定義身分或零交易限制無效")
     for name in ("binary", "runtime_config", "handler"):
         operational_qa_file_reference(document.get(name), f"Windows Service {name}")
+
+
+def validate_windows_service_runtime_receipt(
+    receipt: Any, plan: dict[str, Any]
+) -> bool:
+    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    _, service_definition, _ = operational_qa_reference(
+        bindings.get("service_definition"),
+        "Windows Service Runtime Receipt Service Definition",
+    )
+    service = receipt.get("service") if isinstance(receipt, dict) else None
+    host = receipt.get("host") if isinstance(receipt, dict) else None
+    receipt_bindings = receipt.get("bindings") if isinstance(receipt, dict) else None
+
+    def valid_sha(value: Any) -> bool:
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    valid = (
+        isinstance(receipt, dict)
+        and receipt.get("windows_service_runtime_receipt_schema_version") == 1
+        and parse_aware_timestamp(str(receipt.get("created_at", "")), "Windows Service Runtime Receipt時間")
+        and receipt.get("release_id") == plan.get("release_id")
+        and receipt.get("qa_plan_id") == plan.get("qa_plan_id")
+        and receipt.get("scenario_id") == WINDOWS_SERVICE_RUNTIME_SCENARIO_ID
+        and valid_sha(receipt.get("authorization_sha256"))
+        and isinstance(service, dict)
+        and service.get("name") == "AIQuantLabRuntime"
+        and service.get("name") == service_definition.get("service_name")
+        and service.get("service_type") == "WIN32_OWN_PROCESS"
+        and service.get("service_type") == service_definition.get("service_type")
+        and service.get("account") == "NT AUTHORITY\\LocalService"
+        and service.get("account") == service_definition.get("account")
+        and service.get("start_type") == "Manual"
+        and service.get("start_type") == service_definition.get("start_type")
+        and service.get("state_before") == "Stopped"
+        and service.get("state_after") == "Stopped"
+        and service.get("binary_path")
+        == "C:\\ProgramData\\AIQuantLab\\bin\\quant-runtime-service.exe"
+        and type(service.get("process_id")) is int
+        and service["process_id"] > 0
+        and isinstance(host, dict)
+        and isinstance(host.get("host_id"), str)
+        and bool(host["host_id"].strip())
+        and valid_sha(host.get("installation_fingerprint_sha256"))
+        and isinstance(receipt_bindings, dict)
+        and receipt_bindings.get("plan_sha256")
+        == service_definition.get("plan_sha256")
+        and receipt_bindings.get("bundle_manifest_sha256")
+        == service_definition.get("bundle_manifest_sha256")
+        and receipt_bindings.get("runtime_config_sha256")
+        == service_definition.get("runtime_config", {}).get("sha256")
+        and receipt_bindings.get("handler_sha256")
+        == service_definition.get("handler", {}).get("sha256")
+        and all(
+            valid_sha(receipt_bindings.get(name))
+            for name in (
+                "plan_sha256",
+                "bundle_manifest_sha256",
+                "runtime_config_sha256",
+                "handler_sha256",
+            )
+        )
+        and receipt.get("zero_transaction_authority") is True
+        and receipt.get("schedule_triggers_started") is False
+        and receipt.get("investment_decision") is False
+        and receipt.get("risk_access") is False
+        and receipt.get("broker_access") is False
+        and receipt.get("new_risk") is False
+        and receipt.get("live_effect") == "none"
+    )
+    if not valid:
+        raise CliError(
+            4,
+            "operational_qa_windows_service_runtime_receipt_invalid",
+            "Windows Service Runtime Receipt 身分、Binding、SCM 終態或零交易限制無效",
+        )
+    return True
 
 
 def validate_paused_legacy_automation(
@@ -5305,7 +5420,12 @@ def validate_windows_service_operational_qa_plan_source(plan: dict) -> dict[str,
         binding_references[name] = reference
         binding_documents[name] = document
     service_definition = binding_documents["service_definition"]
-    validate_windows_service_definition(service_definition, release_id=release_id, service_name=service_name)
+    validate_windows_service_definition(
+        service_definition,
+        release_id=release_id,
+        qa_plan_id=plan["qa_plan_id"],
+        service_name=service_name,
+    )
     validate_paused_legacy_automation(
         binding_documents["legacy_automation_definition"],
         binding_documents["legacy_automation_observation"],
@@ -5988,11 +6108,22 @@ def operational_qa_post_runtime_pause_verified(
     )
 
 
+def operational_qa_target_layers(plan_schema_version: int, target: str) -> set[str]:
+    layers = (
+        WINDOWS_SERVICE_QA_LAYERS
+        if plan_schema_version == 2
+        else OPERATIONAL_QA_LAYERS
+    )
+    return set(layers) - ({"real_market_canary"} if target == "canary_entry" else set())
+
+
 def validate_operational_qa_result_source(
     result: dict,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    result_schema_version = result.get("operational_qa_result_schema_version")
     if (
-        result.get("operational_qa_result_schema_version") != 1
+        type(result_schema_version) is not int
+        or result_schema_version not in {1, 2}
         or not isinstance(result.get("qa_result_id"), str)
         or not result["qa_result_id"].strip()
         or result.get("target") not in {"canary_entry", "operational_ready"}
@@ -6029,16 +6160,26 @@ def validate_operational_qa_result_source(
             "QA Result Owner與Frozen Plan不一致",
         )
     plan_snapshot = plan.get("plan_snapshot")
+    plan_schema_version = (
+        plan_snapshot.get("operational_qa_test_plan_schema_version")
+        if isinstance(plan_snapshot, dict)
+        else None
+    )
+    if result_schema_version != plan_schema_version:
+        raise CliError(
+            4,
+            "operational_qa_result_plan_schema_mismatch",
+            "QA Result schema 必須與 Frozen Plan 控制面一致",
+        )
+    windows_service_result = plan_schema_version == 2
     scenarios = (
         plan_snapshot.get("scenarios")
         if isinstance(plan_snapshot, dict)
         and isinstance(plan_snapshot.get("scenarios"), list)
         else []
     )
-    target_layers = (
-        OPERATIONAL_QA_PRE_CANARY_LAYERS
-        if result["target"] == "canary_entry"
-        else OPERATIONAL_QA_LAYERS
+    target_layers = operational_qa_target_layers(
+        plan_schema_version, result["target"]
     )
     required_scenarios = {
         item["scenario_id"]: item
@@ -6069,6 +6210,7 @@ def validate_operational_qa_result_source(
     any_failed = False
     any_unknown = False
     post_runtime_paused_observation_verified = False
+    post_runtime_stopped_observation_verified = False
     for item in scenario_results:
         scenario_id = item["scenario_id"]
         status = item.get("status")
@@ -6109,8 +6251,18 @@ def validate_operational_qa_result_source(
                 if (
                     required_scenarios[scenario_id]["layer"]
                     == "real_market_canary"
-                    and reference.get("type") == "automation_canary"
-                    and document.get("automation_canary_schema_version") == 2
+                    and (
+                        (
+                            not windows_service_result
+                            and reference.get("type") == "automation_canary"
+                            and document.get("automation_canary_schema_version") == 2
+                        )
+                        or (
+                            windows_service_result
+                            and reference.get("type") == "windows_service_canary"
+                            and document.get("windows_service_canary_schema_version") == 1
+                        )
+                    )
                     and document.get("release_id") == plan["release_id"]
                     and document.get("decision") == "canary_passed"
                 ):
@@ -6138,7 +6290,26 @@ def validate_operational_qa_result_source(
             evidence_errors.append(
                 "required_same_release_same_plan_automation_canary_missing"
             )
-        if scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
+        if windows_service_result and scenario_id == WINDOWS_SERVICE_RUNTIME_SCENARIO_ID:
+            native_receipts = [
+                document
+                for evidence_type, document, _ in evidence_documents
+                if evidence_type == "windows_service_runtime_receipt"
+            ]
+            try:
+                post_runtime_stopped_observation_verified = (
+                    len(native_receipts) == 1
+                    and validate_windows_service_runtime_receipt(
+                        native_receipts[0], plan
+                    )
+                )
+            except (CliError, OSError, TypeError, ValueError):
+                post_runtime_stopped_observation_verified = False
+            if not post_runtime_stopped_observation_verified:
+                evidence_errors.append(
+                    "required_native_windows_service_stopped_receipt_missing_or_invalid"
+                )
+        elif not windows_service_result and scenario_id == AUTOMATION_RUNTIME_SCENARIO_ID:
             post_runtime_paused_observation_verified = (
                 operational_qa_post_runtime_pause_verified(
                     evidence_documents=evidence_documents,
@@ -6194,16 +6365,35 @@ def validate_operational_qa_result_source(
         "no_cycle_watchdog_verified",
         "independent_alert_delivery_verified",
         "day_night_cross_midnight_e2e_verified",
-        "post_runtime_paused_observation_verified",
         "regression_passed",
         "audit_passed",
     }
+    if windows_service_result:
+        pre_canary_criteria.update(
+            {
+                "post_runtime_stopped_observation_verified",
+                "legacy_automation_paused_verified",
+            }
+        )
+    else:
+        pre_canary_criteria.add("post_runtime_paused_observation_verified")
     required_criteria = set(pre_canary_criteria)
     if result["target"] == "operational_ready":
         required_criteria.add("real_market_canary_verified")
     criteria_passed = all(exit_criteria.get(name) is True for name in required_criteria)
     if (
-        exit_criteria.get("post_runtime_paused_observation_verified")
+        windows_service_result
+        and exit_criteria.get("post_runtime_stopped_observation_verified")
+        is not post_runtime_stopped_observation_verified
+    ):
+        raise CliError(
+            5,
+            "operational_qa_post_runtime_stop_mismatch",
+            "QA Exit Criteria 不得取代原生 Windows Service Stopped Receipt 驗證",
+        )
+    if (
+        not windows_service_result
+        and exit_criteria.get("post_runtime_paused_observation_verified")
         is not post_runtime_paused_observation_verified
     ):
         raise CliError(
@@ -6255,6 +6445,9 @@ def validate_operational_qa_result_source(
             "exit_criteria": exit_criteria,
             "post_runtime_paused_observation_verified": (
                 post_runtime_paused_observation_verified
+            ),
+            "post_runtime_stopped_observation_verified": (
+                post_runtime_stopped_observation_verified
             ),
             "blocking_defects": decision["blocking_defects"],
         },

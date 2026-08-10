@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-night_cash-46f934efc9c9-20260810T090528136463+0800-37ee6919",
+  "scenario_id": "night_cash",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc25/night_cash.yaml",
+    "sha256": "46f934efc9c90f2c10e075bfc5b3973107485794f88096492606cad88d354509"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper-4",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml",
+      "candidate_definition_bundle_sha256": "653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8",
+      "candidate_definition_sha256": "dcd1bfe8a7121da2450ddd000abc2b559b63d756b38bb5db3014e82beacbc231",
+      "candidate_prompt_sha256": "9a4e8b294fa3ded23ec1c448f865201d85f4fe6d5c450b4a3fbabb4bf7df415f",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "night_cash_e2e",
+      "type": "unittest",
+      "argv": [
+        "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.portfolio.tests.test_paper_flow_e2e.ExperimentalPaperFlowE2ETests.test_night_cash_short_circuits_before_risk_and_broker",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.292s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-10T09:05:28.136463+08:00"
+}

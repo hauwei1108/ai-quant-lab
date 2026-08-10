@@ -1,0 +1,28 @@
+operational_release_manifest_schema_version: 2
+release_id: go-paper-runtime-rc-20260810-1
+version: 1.0.0-rc1
+control_plane: {kind: windows_service}
+semantic_cross_binding_validation:
+  schema_version: 1
+  required: true
+bindings:
+- {name: contract, path: workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml, sha256: 3a19331013de6a6713596fa136380c6af64f8a82b7f3c5d695421e9c6e03b6c4}
+- {name: service_definition, path: workspace/releases/service-definitions/go-paper-runtime-rc-20260810-1-windows-service.yaml, sha256: d8080bf00ee51a40fa763de238ad8ed36169637394242473c1856d11a831f959}
+- {name: context, path: workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml, sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa}
+- {name: model_policy, path: rules/model-routing-policy-1.4.0.yaml, sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697}
+- {name: cost_policy, path: rules/ai-cost-policy-1.2.0.yaml, sha256: 91b6b31015fc4a6df854745be072a0fb261320fca10c1bb39fa45427a0b5d2f9}
+- {name: legacy_automation_definition, path: workspace/automation/definitions/rc25-operational-qa-runtime-definition-1.0.0.yaml, sha256: 3afad2835fb8c0c1bc38f54a0ddb6855235e2b34967030910135dff4d6cdd469}
+- {name: legacy_automation_observation, path: workspace/automation/control-plane/2026-08-03/automation-control-plane-858a76b6df15a7040377.json, sha256: 430cddfa37c67934ac9e14e885a272a9625eb628c91d6f19068f0eef4c9bdf8b}
+- {name: repository_agents, path: AGENTS.md, sha256: 901e931006a5deaf2052d68e1113216f18c9123bd59a45d96d4a893a2b833528}
+- {name: operating_scope, path: workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.6.0.yaml, sha256: ed40684b1748e75bb314a9ede1117d7c506e0becc2f93ad458cca59511dd4df1}
+- {name: release_decision, path: workspace/decisions/2026-08-09-go-operational-release-sequencing.md, sha256: d3a460ce77ba9f8084cc7b46f3adf46f17b8b58f8f8eca36ac8df4cd54465bba}
+- {name: implementation_plan, path: workspace/plans/go-operational-runtime-phase-3c-1.0.0.yaml, sha256: 134d0879ad7400cf9314509bd52bb37db5f5bec8c3270ccce0993d01405db7c2}
+- {name: bundle_manifest, path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-1/bundle-manifest.json, sha256: bccf4104a84b92fa85f9ffe343fff725c6800618e63edce7956ec31793ed6fc9}
+- {name: service_binary, path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-1/quant-runtime-service.exe, sha256: 64e904229d0ac8118572b307408914eafe56aa257ab932e289a960234c49f77d}
+- {name: deployment_cli_binary, path: workspace/releases/artifacts/go-paper-runtime-rc-20260810-1/quant-runtime-deploy.exe, sha256: 9581f71167c3efc34b78448a802003e2a7a93a4509e04b9012dce82156de7b25}
+- {name: tool.ops, path: tools/ops/bin/ops.py, sha256: b0c41a542092a71a3270de66276c5938e09b29cc9a75f7d0fa6cc18669700e54}
+- {name: tool.ops_cli_contract, path: tools/ops/CLI.md, sha256: 8cce0bed27d37d86f2e80c291209c6f6c161dcc70de1826e5f144f9f0ecf621e}
+- {name: tool.ops_tests, path: tools/ops/tests/test_ops_cli.py, sha256: 3f3665465889b5faff784cc54408d5eb596c56933637f7b5bb13f02786c7d8de}
+- {name: tool.report, path: tools/report/bin/report.py, sha256: ec0c044dac22eab69de589b62db3e519494790f274b2552cf726988358d9f78b}
+- {name: tool.report_cli_contract, path: tools/report/CLI.md, sha256: 8612a08a2762c1d2560d941eff07f9f46d14fe03586bb8d34462e08ae0723f85}
+- {name: tool.report_tests, path: tools/report/tests/test_report_cli.py, sha256: 44e8b75e1155cb2f55e6bbf011bfc0337fe431ac40e9f0efa59841e970c38194}

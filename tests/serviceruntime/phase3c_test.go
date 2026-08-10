@@ -25,16 +25,35 @@ func TestPreCanaryQASmokeRunsOnceWithZeroTransactionReceipt(t *testing.T) {
 	if err != nil || !candidate.StartAuthorized() {
 		t.Fatalf("candidate err=%v authorized=%v", err, candidate != nil && candidate.StartAuthorized())
 	}
-	sink := &receiptSink{}
+	sink := &receiptSink{written: make(chan serviceruntime.QASmokeReceipt, 1)}
 	candidate = candidate.WithQASmokeReceiptSink(sink)
-	if err = candidate.Run(context.Background()); err != nil {
+	executor := &recordingExecutor{}
+	candidate, err = candidate.WithFiniteScheduler(immediateClock{}, executor)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sink.receipts) != 1 || !sink.receipts[0].ZeroTransactionOnly || sink.receipts[0].Kind != "pre_canary_qa_smoke" {
-		t.Fatalf("receipts=%#v", sink.receipts)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	completed := make(chan error, 1)
+	go func() { completed <- candidate.Run(ctx) }()
+	receipt := <-sink.written
+	if !receipt.ZeroTransactionOnly || receipt.ScheduleTriggersStarted || receipt.Kind != "pre_canary_qa_smoke" {
+		t.Fatalf("receipt=%#v", receipt)
+	}
+	select {
+	case err = <-completed:
+		t.Fatalf("QA smoke ended before SCM cancellation: %v", err)
+	default:
 	}
 	if err = candidate.Run(context.Background()); !errors.Is(err, serviceruntime.ErrQASmokeAlreadyCompleted) {
 		t.Fatalf("second QA smoke error=%v", err)
+	}
+	cancel()
+	if err = <-completed; !errors.Is(err, context.Canceled) {
+		t.Fatalf("QA smoke cancellation error=%v", err)
+	}
+	if len(executor.ids) != 0 {
+		t.Fatalf("zero-transaction QA smoke started schedule triggers: %v", executor.ids)
 	}
 }
 
@@ -146,10 +165,14 @@ func configHash(t *testing.T, bundle string) string {
 
 type receiptSink struct {
 	receipts []serviceruntime.QASmokeReceipt
+	written  chan serviceruntime.QASmokeReceipt
 }
 
 func (s *receiptSink) Write(receipt serviceruntime.QASmokeReceipt) error {
 	s.receipts = append(s.receipts, receipt)
+	if s.written != nil {
+		s.written <- receipt
+	}
 	return nil
 }
 

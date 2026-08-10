@@ -29,6 +29,7 @@ ops release create --manifest <release.yaml>
 ops release diff --release-id <id>
 ops release freeze --release-id <id> --qa-plan <frozen-plan.json>
 ops release verify --release-id <id>
+ops release authorize-pre-canary-smoke --release-id <id> --bundle-manifest <manifest.json> --runtime-config <runtime.json> --preflight <offline-preflight.json> --actor <qa-owner> --output <workspace/qa/authorizations/name.json>
 ops release activate-canary --release-id <id> --preflight <result.json> --configuration-evidence <artifact> --qa-decision <canary-entry-decision.json>
 ops release promote-operational-ready --release-id <id> --qa-decision <operational-ready-decision.json>
 ops release retire --release-id <id>
@@ -239,11 +240,21 @@ QA Owner不同的Frozen Plan。Plan必須有五個必要Release Binding；另可
 同一Automation、`configuration_verified: true`、`runtime_verified: false`與`status: PAUSED`。
 Observation頂層`automation_definition`的path／SHA必須與Plan之版本化Definition綁定完全相同；
 
-Windows Service schema 2 Plan則改以`service_definition`取代`automation_definition`，並固定
-`control_plane.kind: windows_service`與Service name。`ops release freeze`會重新讀取Release Manifest、
-Scope、Contract、Context、Model／Cost Policy、Service Definition及其binary／runtime config／handler
-雜湊，且要求`formal-service-same-identity-runtime-smoke`與日盤、夜盤、跨午夜情境。可選舊Automation
-Binding只作PAUSED歷史觀測，不能提供Runtime Receipt或放行Canary。
+Windows Service schema 2 Plan改以`service_definition`取代`automation_definition`，並固定
+`control_plane.kind: windows_service`與Service name。Service Definition必須同時含`qa_plan_id`、
+`plan_sha256`與`bundle_manifest_sha256`（皆為64位SHA-256），以及binary／runtime config／handler
+Binding。`ops release freeze`會重新讀取Release Manifest、Scope、Contract、Context、Model／Cost Policy
+與上述Service Definition；必須存在`formal-service-same-identity-runtime-smoke`及日盤、夜盤、跨午夜情境。
+舊Automation Binding只作已驗證PAUSED的歷史觀測，不能提供Windows Service Runtime Receipt或放行Canary。
+`release authorize-pre-canary-smoke`只替同一個Frozen schema 2 Windows Service Release建立Go
+`LoadPreCanaryQASmoke`可讀取的不變JSON。命令重新驗證Frozen Plan、Semantic Cross-bindings、
+Service Definition，以及實際Bundle Manifest與Runtime Config的path／SHA；Bundle內的Release、Plan與
+`config/runtime.json`也必須一致。指定Operational Preflight必須是同Release、Target為`offline_release`、
+Decision為`offline_release_ready`且必要離線checks通過的正式schema 1 Result。`--actor`必須精確等於
+Frozen Plan的QA Owner，且不得與Release Builder相同。輸出固定為`pre_canary_qa_smoke`、
+`can_enter_canary: false`、`zero_transaction_only: true`、`release_canary_state: frozen`及全部零權限欄位；
+它不啟動Service、不寫ProgramData、不改Automation、Paper、Risk、Broker或Live。相同位元重跑為冪等，
+既有不同內容則拒絕覆寫。正式Operational QA由Sol／xhigh執行。
 設定exact SHA、config definition SHA及transition-lineage SHA都必須是有效SHA-256，動態欄位只能是
 `status`與`updated_at`，且`definition_sha256_matches_registry`檢查的actual／limit必須同時等於config
 definition SHA。每個required scenario的`prohibited_effects`都必須完整包含investment decision、
@@ -254,18 +265,17 @@ Release不得回填。
 尚未Freeze的Draft可以直接`retire`，且不要求不存在的Pre-Freeze QA Plan；曾經進入
 Frozen後才退役的Release仍必須保留並驗證原QA Plan，不能藉由退役移除歷史驗收綁定。
 
-`activate-canary`只接受由`report operational-qa`建立、Target為`canary_entry`、
-結果為`passed`且與Frozen Plan、Release、Contract完全一致的Decision。
-Decision的`post_runtime_paused_observation_verified: true`不能只信布林值：正式Runtime Scenario必須
-恰有一份schema 2 `ops_qa_runtime_smoke`與一份其後產生的schema 1
-`automation_config_inspection`。前者必須證明ACTIVE bounded trigger、權威凍結時序、雙雜湊域與
-完整lineage；後者必須回到PAUSED、綁定同一Definition與lineage，post exact SHA須同時不同於
-pre-trigger PAUSED exact SHA及Runtime ACTIVE current SHA，且觀測時間晚於Runtime
-captured／Artifact created時間。即使重算並重綁全部外層Evidence SHA，也不得把舊pre-trigger
-snapshot冒充post-runtime Observation。兩份Evidence都只接受嚴格
-UTF-8，任一required scenario為failed／unknown、缺件、重複、漂移或時序錯誤都fail closed。
-Decision本身以單一位元快照解析並計算SHA，防止驗證後重讀路徑造成TOCTOU；Runtime Scenario
-通過仍只代表該Scenario，最終Gate在post-run PAUSED語意證據完成前固定pending。
+`activate-canary`只接受Target為`canary_entry`、結果為`passed`且與Frozen Plan、Release、Contract
+完全一致的Decision。Automation schema 1維持既有的`post_runtime_paused_observation_verified`契約。
+Windows Service schema 2 Result／Decision改以`post_runtime_stopped_observation_verified`與
+`legacy_automation_paused_verified`為必要criteria；不得沿用Automation的post-runtime PAUSED criterion。
+正式Service Scenario必須恰有一份`windows_service_runtime_receipt`，其建立時間必須晚於Frozen Plan，
+且嚴格綁定Release、QA Plan、Service Definition、plan／bundle manifest、binary／runtime config／handler。
+Receipt的SCM前後狀態都必須是`Stopped`，Service必須是`WIN32_OWN_PROCESS`、
+`NT AUTHORITY\LocalService`、`Manual`，並明確證明所有零交易旗標、排程觸發、Risk、Broker、新風險與
+Live效果皆未啟用。`operational_ready`的實盤Canary Evidence只接受`windows_service_canary`；
+Automation Receipt或`automation_canary`不得冒充Windows Service Canary。所有Evidence採單一位元快照
+與嚴格UTF-8驗證；缺件、重複、漂移或時序錯誤一律fail closed。
 Cycle Readiness及Canary累積會重新驗證此Decision與全部Evidence SHA-256。
 
 `release verify`成功時同時輸出`semantic_cross_bindings`、該Release已綁定的

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -130,7 +129,7 @@ func (c *Candidate) Run(ctx context.Context) error {
 	}
 	switch c.kind {
 	case preCanaryQASmoke:
-		return c.runQASmoke()
+		return c.runQASmoke(ctx)
 	case canarySchedule:
 		if c.scheduler == nil {
 			return ErrProductionTriggerExecutorUnavailable
@@ -141,32 +140,32 @@ func (c *Candidate) Run(ctx context.Context) error {
 	}
 }
 
-func (c *Candidate) runQASmoke() error {
+func (c *Candidate) runQASmoke(ctx context.Context) error {
 	if c.sink == nil {
 		return ErrQASmokeReceiptSinkUnavailable
 	}
 	c.smoke.mu.Lock()
-	defer c.smoke.mu.Unlock()
 	if c.smoke.completed {
+		c.smoke.mu.Unlock()
 		return ErrQASmokeAlreadyCompleted
 	}
 	receipt := QASmokeReceipt{SchemaVersion: 1, Kind: "pre_canary_qa_smoke", Binding: c.binding, AuthorizationSHA256: c.qaAuthorizationSHA256, ZeroTransactionOnly: true, ScheduleTriggersStarted: false}
 	if err := c.sink.Write(receipt); err != nil {
+		c.smoke.mu.Unlock()
 		return err
 	}
 	c.smoke.completed = true
-	return nil
+	c.smoke.mu.Unlock()
+	<-ctx.Done()
+	return ctx.Err()
 }
 
-// NewFileQASmokeReceiptSink 只寫入 Service config 旁的零交易 QA receipt；內容含
-// authorization 與 bundle binding，可由獨立 QA 重新讀取與雜湊核對。
-func NewFileQASmokeReceiptSink(path string) QASmokeReceiptSink {
-	return fileQASmokeReceiptSink{path: path}
-}
+// NewExternalReceiptComposerSink 讓 Service 僅完成 bounded zero-transaction
+// smoke；正式 Windows Service receipt 必須由外部 SCM inspector 在 before／after
+// 都已觀察為 Stopped 後以 ComposeWindowsServiceRuntimeReceipt 組合，不能在
+// service process 內硬填 lifecycle 欄位。
+func NewExternalReceiptComposerSink() QASmokeReceiptSink { return externalReceiptComposerSink{} }
 
-type fileQASmokeReceiptSink struct{ path string }
+type externalReceiptComposerSink struct{}
 
-func (s fileQASmokeReceiptSink) Write(receipt QASmokeReceipt) error {
-	content := []byte(fmt.Sprintf(`{"schema_version":%d,"kind":%q,"release_id":%q,"plan_sha256":%q,"bundle_manifest_sha256":%q,"config_sha256":%q,"authorization_sha256":%q,"zero_transaction_only":%t,"schedule_triggers_started":%t}`+"\n", receipt.SchemaVersion, receipt.Kind, receipt.Binding.ReleaseID, receipt.Binding.PlanSHA256, receipt.Binding.BundleManifestSHA256, receipt.Binding.ConfigSHA256, receipt.AuthorizationSHA256, receipt.ZeroTransactionOnly, receipt.ScheduleTriggersStarted))
-	return os.WriteFile(s.path, content, 0o600)
-}
+func (externalReceiptComposerSink) Write(QASmokeReceipt) error { return nil }

@@ -1,0 +1,52 @@
+regression_inventory_schema_version: 1
+inventory_id: operational-regression-inventory
+version: 1.6.0
+created_at: '2026-08-10T09:02:00+08:00'
+status: go_paper_runtime_phase_3c_release_candidate
+supersedes:
+  path: workspace/release-preflight/inventories/operational-regression-inventory-1.5.0.yaml
+  sha256: 775087b6750da618df4c1360eea23e3f877fe9d2dd4695ded6efc784c20c48a8
+required_sessions: [day, night, cross_midnight]
+transition_history:
+- from_version: rc8-regression-96
+  from_expected_test_count: 96
+  to_version: rc9-regression-95
+  to_expected_test_count: 95
+  explanation: RC9 曾遺漏 Operational Cycle E2E；後續 inventory 固定以明確模組與精確計數防止覆蓋縮減。
+- from_version: 1.5.0-regression-187
+  from_expected_test_count: 187
+  to_version: 1.6.0-regression-199
+  to_expected_test_count: 199
+  explanation: Phase 3c 新增 Windows Service schema 2、原生 receipt、受控 pre-canary authorization 與 pending scope offline preflight 回歸；Ops 由 70 增至 78，Report 由 106 增至 110。
+source_bindings:
+- {path: tools/common/automation_control_plane.py, sha256: 2e716a0b010bf1fe0d3f3ac4d6596fedb37a442137da234223c22df189b94a69}
+- {path: tools/common/tests/test_automation_control_plane.py, sha256: 55e3b9bcaf95d6143513777016ff50533f786cfcfee699858907fb2d1136ea0b}
+- {path: tools/ops/bin/ops.py, sha256: 4a3f68efac9608ceb1074c2e8989bfe7aab0a0a4675ef3ede04fe3546ee75f8f}
+- {path: tools/ops/CLI.md, sha256: 8cce0bed27d37d86f2e80c291209c6f6c161dcc70de1826e5f144f9f0ecf621e}
+- {path: tools/ops/tests/test_ops_cli.py, sha256: 3c583cd47f077ac13fa44ce55886a11d91f16d7a2877b688b8ba18344a4ef3ea}
+- {path: tools/report/bin/report.py, sha256: 02f92c777cc5c1e98ddf7e58750076db35a928a78e8dc0040d41b1e2735c78f4}
+- {path: tools/report/CLI.md, sha256: 8612a08a2762c1d2560d941eff07f9f46d14fe03586bb8d34462e08ae0723f85}
+- {path: tools/report/tests/test_report_cli.py, sha256: c7de13b0625ce8b4e4569ff92b17dd835a7b269192b79ada850e83dbeb550fb1}
+- {path: tools/report/tests/test_operational_cycle_e2e.py, sha256: a5da49ea6eb14a09a0b6e10caffca3512b0ebea2360d76fed912092aa5fefdf9}
+test_modules:
+- module: tools.common.tests.test_automation_control_plane
+  expected_test_count: 5
+  coverage: [automation_registry_prompt_binding, automation_configuration_seam, strict_utf8_prompt_hash]
+- module: tools.ops.tests.test_ops_cli
+  expected_test_count: 78
+  coverage: [ops, sqlite, windows_service_schema_2, pre_canary_authorization, native_runtime_receipt]
+- module: tools.report.tests.test_report_cli
+  expected_test_count: 110
+  coverage: [report, operational_preflight, windows_service_operational_qa, single_snapshot_toctou]
+- module: tools.report.tests.test_operational_cycle_e2e
+  expected_test_count: 6
+  coverage: [day, night, cross_midnight, operational_cycle_e2e]
+expected_total_test_count: 199
+execution_contract:
+  command: python -m unittest tools.common.tests.test_automation_control_plane tools.ops.tests.test_ops_cli tools.report.tests.test_report_cli tools.report.tests.test_operational_cycle_e2e
+  all_modules_required: true
+  exact_count_required: true
+  test_clock_or_isolated_root_only: true
+  production_broker_access: false
+  risk_access: false
+  live_effect: none

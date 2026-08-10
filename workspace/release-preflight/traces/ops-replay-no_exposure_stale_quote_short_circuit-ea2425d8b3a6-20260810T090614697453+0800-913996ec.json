@@ -1,0 +1,49 @@
+{
+  "runtime_replay_trace_schema_version": 1,
+  "trace_id": "ops-replay-no_exposure_stale_quote_short_circuit-ea2425d8b3a6-20260810T090614697453+0800-913996ec",
+  "scenario_id": "no_exposure_stale_quote_short_circuit",
+  "scenario": {
+    "path": "workspace/release-preflight/scenarios-rc25/no_exposure_stale_quote_short_circuit.yaml",
+    "sha256": "ea2425d8b3a62e69eeddf04291766d8008d88ec88e35a2f3d7b4ecddf0ce1507"
+  },
+  "automation_prompt_bindings": [
+    {
+      "automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "source_automation_id": "ai-quant-lab-tmf-experimental-paper",
+      "binding_source": "versioned_candidate_definition",
+      "candidate_definition_bundle_path": "workspace/automation/definitions/tmf-paper-rc-20260803-25-candidate-definitions-1.0.0-v2.yaml",
+      "candidate_definition_bundle_sha256": "653ee6ff4072eb86eca253f42e351e44dea6a779da72682ce976c1103a72a1a8",
+      "candidate_definition_sha256": "719d2d0dd1d5a30b129bafe257dd7230fff4f6475ed2e72af084a4de87b9f4ef",
+      "candidate_prompt_sha256": "bed7a5aea311409888c6ff4a92088c392f4d44f7c9bf0f1c67f95765bf2e3364",
+      "candidate_definition_verified": true,
+      "configuration_verified": false,
+      "runtime_identity_verified": false
+    }
+  ],
+  "virtual_time_only": true,
+  "production_broker_access": false,
+  "live_effect": "none",
+  "regression_inventory": null,
+  "steps": [
+    {
+      "sequence": 1,
+      "step_id": "zero_exposure_short_circuit",
+      "type": "unittest",
+      "argv": [
+        "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions"
+      ],
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "passed": true,
+      "output": {
+        "status": "passed",
+        "test": "tools.broker.tests.test_broker_cli.BrokerCliTest.test_paper_stop_monitor_does_not_require_stale_quote_when_zero_open_positions",
+        "stdout": null,
+        "test_count": 1
+      },
+      "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.010s\n\nOK"
+    }
+  ],
+  "decision": "passed",
+  "created_at": "2026-08-10T09:06:14.697453+08:00"
+}

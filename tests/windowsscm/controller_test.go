@@ -8,6 +8,10 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/windowsscm"
 )
 
+func TestNativeAdapterImplementsBoundedQASCMSeam(t *testing.T) {
+	var _ windowsscm.QAAdapter = windowsscm.NativeAdapter{}
+}
+
 func TestStopAndShutdownCancelBoundedRuntime(t *testing.T) {
 	for _, control := range []windowsscm.Control{windowsscm.ControlStop, windowsscm.ControlShutdown} {
 		t.Run(control.String(), func(t *testing.T) {

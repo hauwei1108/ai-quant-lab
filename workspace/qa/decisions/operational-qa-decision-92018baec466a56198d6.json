@@ -1,0 +1,120 @@
+{
+  "blocking_defects": [
+    "post_plan_requirements_contract_cli_database_offline_replay_evidence_missing",
+    "production_independent_alert_transport_and_delivery_receipt_missing",
+    "production_fault_injection_and_no_cycle_watchdog_evidence_missing",
+    "accelerated_day_night_cross_midnight_e2e_not_executed",
+    "fresh_legacy_automation_paused_observation_missing"
+  ],
+  "can_be_operational_ready": false,
+  "can_enter_canary": false,
+  "capital_effect": "none",
+  "created_at": "2026-08-10T10:14:09.908714+08:00",
+  "evidence": [
+    {
+      "path": "workspace/qa/results/sources/go-paper-runtime-rc-20260810-2-canary-entry.yaml",
+      "sha256": "cc2a2482c998ad70559ecb6c9a076e6bae3d19b364e2a687c54ad28ff8a2366b",
+      "type": "operational_qa_result"
+    },
+    {
+      "path": "workspace/qa/evidence/go-paper-runtime-rc-20260810-2/windows-service-runtime-receipt.json",
+      "sha256": "11f34e2e2795f69d9954e15406c8bb297d9548b4ea85c246fb2460bcbcba0856",
+      "type": "windows_service_runtime_receipt"
+    }
+  ],
+  "execution_authorization": false,
+  "exit_criteria": {
+    "all_required_scenarios_passed": false,
+    "audit_passed": false,
+    "day_night_cross_midnight_e2e_verified": false,
+    "formal_runtime_identity_verified": true,
+    "independent_alert_delivery_verified": false,
+    "legacy_automation_paused_verified": false,
+    "no_cycle_watchdog_verified": false,
+    "post_runtime_stopped_observation_verified": true,
+    "regression_passed": false,
+    "retry_idempotency_verified": false,
+    "runtime_write_verified": false
+  },
+  "investment_decision": false,
+  "live_effect": "none",
+  "operational_qa_decision_artifact_schema_version": 1,
+  "paper_expansion_permitted": false,
+  "plan": {
+    "path": "workspace/qa/test-plans/operational-qa-plan-bf3dd6f0eb3c9117934d.json",
+    "qa_plan_id": "go-paper-runtime-rc-20260810-2-service-operational-qa-plan-1.0.0",
+    "sha256": "ba435becc8076516bb58f8ad2fc692f52b62b5041bb51666c0e47b4d9857e3c8"
+  },
+  "post_runtime_paused_observation_verified": false,
+  "qa_decision_id": "operational-qa-decision-92018baec466a56198d6",
+  "qa_owner": "Phase3c_Sol_Operational_QA_RC2",
+  "qa_result_id": "go-paper-runtime-rc-20260810-2-canary-entry-qa-result-1.0.0",
+  "release_id": "go-paper-runtime-rc-20260810-2",
+  "result": "unknown",
+  "risk_approval": false,
+  "scenario_results": [
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "requirements_and_contract",
+      "scenario_id": "requirements-and-contract",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "cli_and_database",
+      "scenario_id": "cli-and-database",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "offline_replay",
+      "scenario_id": "offline-replay",
+      "status": "unknown"
+    },
+    {
+      "evidence": [
+        {
+          "path": "workspace/qa/evidence/go-paper-runtime-rc-20260810-2/windows-service-runtime-receipt.json",
+          "sha256": "11f34e2e2795f69d9954e15406c8bb297d9548b4ea85c246fb2460bcbcba0856",
+          "type": "windows_service_runtime_receipt"
+        }
+      ],
+      "evidence_errors": [],
+      "layer": "formal_windows_service_runtime_smoke",
+      "scenario_id": "formal-service-same-identity-runtime-smoke",
+      "status": "passed"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "failure_injection_and_alerting",
+      "scenario_id": "failure-injection-and-independent-alerting",
+      "status": "unknown"
+    },
+    {
+      "evidence": [],
+      "evidence_errors": [
+        "required_evidence_missing"
+      ],
+      "layer": "accelerated_e2e",
+      "scenario_id": "accelerated-day-night-cross-midnight-e2e",
+      "status": "unknown"
+    }
+  ],
+  "source_result": {
+    "path": "workspace/qa/results/sources/go-paper-runtime-rc-20260810-2-canary-entry.yaml",
+    "sha256": "cc2a2482c998ad70559ecb6c9a076e6bae3d19b364e2a687c54ad28ff8a2366b"
+  },
+  "target": "canary_entry"
+}

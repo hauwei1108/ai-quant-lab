@@ -1,0 +1,22 @@
+{
+  "created_at": "2026-08-10T09:30:26.265037+08:00",
+  "decision": "offline_release_ready",
+  "live_effect": "none",
+  "manifest": {
+    "path": "workspace/release-preflight/manifests/2026-08-10-go-paper-runtime-rc-20260810-1-offline-v2.yaml",
+    "sha256": "f804c2e9a21943ec0fa46541c6f129fc727dc3880d1b506de0f265cab02ff1c0"
+  },
+  "new_risk_permitted": false,
+  "offline_verified": true,
+  "operational_preflight_execution_receipt_schema_version": 1,
+  "production_broker_access": false,
+  "receipt_id": "report-preflight-execution-1c93ecd7e262431c89748634a42796bc",
+  "release_id": "go-paper-runtime-rc-20260810-1",
+  "result": {
+    "path": "workspace/release-preflight/results/operational-preflight-193c016ce5d21a542694.json",
+    "sha256": "188cedbe663bf016066cdcb65bd839128e78941f7a0071f52c663e2f1b86bd69"
+  },
+  "runtime_verified": false,
+  "status": "passed",
+  "target": "offline_release"
+}

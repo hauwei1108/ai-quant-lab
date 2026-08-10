@@ -58,6 +58,7 @@ DEFAULT_EVIDENCE_ROOT = ROOT / "workspace" / "runtime" / "evidence"
 AUTOMATION_ROOT = Path.home() / ".codex" / "automations"
 OPERATIONAL_QA_PLAN_ROOT = ROOT / "workspace" / "qa" / "test-plans"
 OPERATIONAL_QA_DECISION_ROOT = ROOT / "workspace" / "qa" / "decisions"
+PRE_CANARY_AUTHORIZATION_ROOT = ROOT / "workspace" / "qa" / "authorizations"
 AUTOMATION_CONTRACT_ROOT = ROOT / "workspace" / "automation" / "contracts"
 TAIPEI = ZoneInfo("Asia/Taipei")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -1216,6 +1217,112 @@ def validate_paused_legacy_automation(
         )
 
 
+def valid_sha256(value: Any) -> bool:
+    return isinstance(value, str) and SHA256_RE.fullmatch(value) is not None
+
+
+def validate_windows_service_definition(
+    document: Any,
+    *,
+    release_id: str,
+    qa_plan_id: str,
+    service_name: str,
+) -> None:
+    if (
+        not isinstance(document, dict)
+        or document.get("windows_service_definition_schema_version") != 1
+        or document.get("release_id") != release_id
+        or document.get("qa_plan_id") != qa_plan_id
+        or document.get("service_name") != service_name
+        or document.get("service_type") != "WIN32_OWN_PROCESS"
+        or document.get("account") != "NT AUTHORITY\\LocalService"
+        or document.get("start_type") != "Manual"
+        or document.get("zero_transaction_authority") is not True
+        or not valid_sha256(document.get("plan_sha256"))
+        or not valid_sha256(document.get("bundle_manifest_sha256"))
+    ):
+        raise CliError(
+            4,
+            "operational_qa_service_definition_invalid",
+            "Windows Service定義身分、Plan或零交易限制無效",
+        )
+    for name in ("binary", "runtime_config", "handler"):
+        qa_file_reference(document.get(name), f"Windows Service {name}")
+
+
+def validate_windows_service_runtime_receipt(
+    receipt: Any,
+    *,
+    plan: dict[str, Any],
+    plan_path: Path,
+    plan_hash: str,
+) -> bool:
+    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    service_reference = bindings.get("service_definition")
+    _, service_definition, service_definition_hash = qa_reference(
+        service_reference,
+        "Windows Service Runtime Receipt Service Definition",
+        strict_native_utf8=True,
+    )
+    control_plane = plan.get("control_plane") if isinstance(plan.get("control_plane"), dict) else {}
+    service = receipt.get("service") if isinstance(receipt, dict) and isinstance(receipt.get("service"), dict) else {}
+    receipt_bindings = receipt.get("bindings") if isinstance(receipt, dict) and isinstance(receipt.get("bindings"), dict) else {}
+    try:
+        receipt_time = qa_evidence_timestamp(receipt, "Windows Service Runtime Receipt")
+        frozen_at = parse_time(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
+    except CliError:
+        return False
+    valid = (
+        isinstance(receipt, dict)
+        and receipt.get("windows_service_runtime_receipt_schema_version") == 1
+        and receipt_time > frozen_at
+        and receipt.get("release_id") == plan.get("release_id")
+        and receipt.get("qa_plan_id") == plan.get("qa_plan_id")
+        and receipt.get("scenario_id") == "formal-service-same-identity-runtime-smoke"
+        and valid_sha256(receipt.get("authorization_sha256"))
+        and service.get("name") == control_plane.get("service_name")
+        and service.get("name") == service_definition.get("service_name")
+        and service.get("service_type") == "WIN32_OWN_PROCESS"
+        and service.get("service_type") == service_definition.get("service_type")
+        and service.get("account") == "NT AUTHORITY\\LocalService"
+        and service.get("account") == service_definition.get("account")
+        and service.get("start_type") == "Manual"
+        and service.get("start_type") == service_definition.get("start_type")
+        and service.get("state_before") == "Stopped"
+        and service.get("state_after") == "Stopped"
+        and receipt_bindings.get("qa_plan_sha256") == plan_hash
+        and receipt_bindings.get("service_definition_sha256") == service_definition_hash
+        and receipt_bindings.get("plan_sha256") == service_definition.get("plan_sha256")
+        and receipt_bindings.get("bundle_manifest_sha256") == service_definition.get("bundle_manifest_sha256")
+        and receipt_bindings.get("binary_sha256") == service_definition.get("binary", {}).get("sha256")
+        and receipt_bindings.get("runtime_config_sha256") == service_definition.get("runtime_config", {}).get("sha256")
+        and receipt_bindings.get("handler_sha256") == service_definition.get("handler", {}).get("sha256")
+        and all(
+            valid_sha256(receipt_bindings.get(name))
+            for name in (
+                "qa_plan_sha256",
+                "service_definition_sha256",
+                "plan_sha256",
+                "bundle_manifest_sha256",
+                "binary_sha256",
+                "runtime_config_sha256",
+                "handler_sha256",
+            )
+        )
+        and receipt.get("zero_transaction_authority") is True
+        and receipt.get("schedule_triggers_started") is False
+        and all(receipt.get(name) is False for name in ZERO_TRANSACTION_AUTHORITY_FIELDS)
+        and receipt.get("live_effect") == "none"
+    )
+    if not valid:
+        raise CliError(
+            4,
+            "operational_qa_windows_service_runtime_receipt_invalid",
+            "Windows Service Runtime Receipt身分、Binding、SCM終態或零交易限制無效",
+        )
+    return True
+
+
 def validate_windows_service_qa_plan_artifact(
     artifact: dict[str, Any],
     path: Path,
@@ -1263,19 +1370,15 @@ def validate_windows_service_qa_plan_artifact(
         documents.get("legacy_automation_observation"),
     )
     service_definition_valid = False
-    if isinstance(service_definition, dict) and isinstance(service_name, str):
+    if isinstance(service_name, str):
         try:
-            for name in ("binary", "runtime_config", "handler"):
-                qa_file_reference(service_definition.get(name), f"Windows Service {name}")
-            service_definition_valid = (
-                service_definition.get("windows_service_definition_schema_version") == 1
-                and service_definition.get("release_id") == release.get("release_id")
-                and service_definition.get("service_name") == service_name
-                and service_definition.get("service_type") == "WIN32_OWN_PROCESS"
-                and service_definition.get("account") == "NT AUTHORITY\\LocalService"
-                and service_definition.get("start_type") == "Manual"
-                and service_definition.get("zero_transaction_authority") is True
+            validate_windows_service_definition(
+                service_definition,
+                release_id=str(release.get("release_id", "")),
+                qa_plan_id=str(source.get("qa_plan_id", "")),
+                service_name=service_name,
             )
+            service_definition_valid = True
         except CliError:
             service_definition_valid = False
     layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
@@ -1674,6 +1777,203 @@ def validate_qa_plan_artifact(
     return artifact, path, artifact_hash
 
 
+def validate_windows_service_qa_decision_artifact(
+    artifact: dict[str, Any],
+    path: Path,
+    artifact_hash: str,
+    source: dict[str, Any],
+    source_path: Path,
+    source_hash: str,
+    plan: dict[str, Any],
+    plan_path: Path,
+    plan_hash: str,
+    *,
+    expected_release_id: str,
+    expected_target: str,
+) -> tuple[dict[str, Any], Path, str]:
+    required_criteria = {
+        "all_required_scenarios_passed",
+        "formal_runtime_identity_verified",
+        "runtime_write_verified",
+        "retry_idempotency_verified",
+        "no_cycle_watchdog_verified",
+        "independent_alert_delivery_verified",
+        "day_night_cross_midnight_e2e_verified",
+        "post_runtime_stopped_observation_verified",
+        "legacy_automation_paused_verified",
+        "regression_passed",
+        "audit_passed",
+    }
+    if expected_target == "operational_ready":
+        required_criteria.add("real_market_canary_verified")
+    plan_scenarios = plan.get("plan_snapshot", {}).get("scenarios", [])
+    expected_scenarios = {
+        item.get("scenario_id"): item.get("layer")
+        for item in plan_scenarios
+        if isinstance(item, dict)
+        and item.get("required") is True
+        and (
+            expected_target == "operational_ready"
+            or item.get("layer") != "real_market_canary"
+        )
+    }
+    source_scenarios = source.get("scenario_results")
+    source_scenarios_valid = isinstance(source_scenarios, list)
+    source_ids = [
+        item.get("scenario_id")
+        for item in source_scenarios
+        if isinstance(item, dict)
+    ] if isinstance(source_scenarios, list) else []
+    source_scenarios_valid = (
+        source_scenarios_valid
+        and len(source_ids) == len(source_scenarios)
+        and len(source_ids) == len(set(source_ids))
+        and set(source_ids) == set(expected_scenarios)
+    )
+    normalized_scenarios: list[dict[str, Any]] = []
+    normalized_evidence: list[dict[str, str]] = []
+    native_receipts: list[dict[str, Any]] = []
+    service_canary_valid = expected_target != "operational_ready"
+    frozen_at = parse_time(str(plan.get("frozen_at", "")), "QA Plan凍結時間")
+    if source_scenarios_valid:
+        for scenario in source_scenarios:
+            scenario_id = scenario["scenario_id"]
+            evidence_items = scenario.get("evidence")
+            if (
+                scenario.get("status") != "passed"
+                or not isinstance(evidence_items, list)
+                or not evidence_items
+            ):
+                source_scenarios_valid = False
+                break
+            normalized_items: list[dict[str, str]] = []
+            for reference in evidence_items:
+                try:
+                    evidence_path, document, evidence_hash = qa_reference(
+                        reference,
+                        f"Windows Service Operational QA情境 {scenario_id} Evidence",
+                        strict_native_utf8=True,
+                    )
+                    if qa_evidence_timestamp(document, f"Windows Service Operational QA情境 {scenario_id} Evidence") <= frozen_at:
+                        raise CliError(4, "operational_qa_evidence_time_invalid", "Windows Service QA Evidence必須晚於Frozen Plan")
+                    evidence_type = reference.get("type")
+                    if not isinstance(evidence_type, str) or not evidence_type:
+                        raise CliError(4, "operational_qa_reference_invalid", "Windows Service QA Evidence type無效")
+                    normalized = {
+                        "type": evidence_type,
+                        "path": relative_repo_path(evidence_path),
+                        "sha256": evidence_hash,
+                    }
+                    normalized_items.append(normalized)
+                    normalized_evidence.append(normalized)
+                    if scenario_id == "formal-service-same-identity-runtime-smoke":
+                        if evidence_type == "windows_service_runtime_receipt":
+                            native_receipts.append(document)
+                        elif evidence_type.startswith("automation"):
+                            raise CliError(4, "operational_qa_windows_service_runtime_receipt_invalid", "Automation Receipt不得冒充Windows Service Runtime Receipt")
+                    if scenario_id in expected_scenarios and expected_scenarios[scenario_id] == "real_market_canary":
+                        service_canary_valid = (
+                            evidence_type == "windows_service_canary"
+                            and document.get("windows_service_canary_schema_version") == 1
+                            and document.get("release_id") == expected_release_id
+                            and document.get("qa_plan_id") == plan.get("qa_plan_id")
+                        )
+                except CliError:
+                    source_scenarios_valid = False
+                    break
+            if not source_scenarios_valid:
+                break
+            normalized_scenarios.append(
+                {
+                    "scenario_id": scenario_id,
+                    "layer": expected_scenarios[scenario_id],
+                    "status": "passed",
+                    "evidence": normalized_items,
+                    "evidence_errors": [],
+                }
+            )
+    try:
+        native_receipt_valid = (
+            len(native_receipts) == 1
+            and validate_windows_service_runtime_receipt(
+                native_receipts[0],
+                plan=plan,
+                plan_path=plan_path,
+                plan_hash=plan_hash,
+            )
+        )
+    except CliError:
+        native_receipt_valid = False
+    scenarios_valid = (
+        source_scenarios_valid
+        and bool(normalized_scenarios)
+        and artifact.get("scenario_results") == normalized_scenarios
+        and native_receipt_valid
+        and service_canary_valid
+    )
+    exit_criteria = artifact.get("exit_criteria") if isinstance(artifact.get("exit_criteria"), dict) else {}
+    source_decision = source.get("decision") if isinstance(source.get("decision"), dict) else {}
+    expected_plan_reference = {
+        "path": relative_repo_path(plan_path),
+        "sha256": plan_hash,
+        "qa_plan_id": plan.get("qa_plan_id"),
+    }
+    expected_evidence = [
+        {
+            "type": "operational_qa_result",
+            "path": relative_repo_path(source_path),
+            "sha256": source_hash,
+        },
+        *normalized_evidence,
+    ]
+    expected_id = "operational-qa-decision-" + digest_bytes(
+        f"{plan_hash}|{source_hash}|{expected_target}".encode("utf-8")
+    )[:20]
+    try:
+        created_at = parse_time(str(artifact.get("created_at", "")), "QA Decision建立時間")
+    except CliError:
+        created_at = None
+    valid = (
+        artifact.get("operational_qa_decision_artifact_schema_version") == 2
+        and artifact.get("qa_decision_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and artifact.get("qa_result_id") == source.get("qa_result_id")
+        and source.get("operational_qa_result_schema_version") == 2
+        and source.get("target") == expected_target
+        and source.get("release_id") == expected_release_id
+        and source.get("qa_owner") == plan.get("qa_owner")
+        and source.get("plan") == {"path": relative_repo_path(plan_path), "sha256": plan_hash}
+        and source.get("exit_criteria") == exit_criteria
+        and source.get("created_at") == artifact.get("created_at")
+        and source_decision.get("result") == "passed"
+        and source_decision.get("blocking_defects") == artifact.get("blocking_defects")
+        and source_decision.get("can_enter_canary") is True
+        and source_decision.get("can_be_operational_ready") is (expected_target == "operational_ready")
+        and artifact.get("target") == expected_target
+        and artifact.get("result") == "passed"
+        and artifact.get("release_id") == expected_release_id
+        and artifact.get("qa_owner") == plan.get("qa_owner")
+        and artifact.get("plan") == expected_plan_reference
+        and artifact.get("source_result") == {"path": relative_repo_path(source_path), "sha256": source_hash}
+        and created_at is not None
+        and created_at >= frozen_at
+        and scenarios_valid
+        and all(exit_criteria.get(name) is True for name in required_criteria)
+        and artifact.get("can_enter_canary") is True
+        and artifact.get("can_be_operational_ready") is (expected_target == "operational_ready")
+        and artifact.get("evidence") == expected_evidence
+        and artifact.get("investment_decision") is False
+        and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False
+        and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none"
+        and artifact.get("capital_effect") == "none"
+    )
+    if not valid:
+        raise CliError(5, "operational_qa_decision_rejected", "Windows Service QA Decision不是有效的schema 2獨立passed證據")
+    return artifact, path, artifact_hash
+
+
 def validate_qa_decision_artifact(
     path_value: str,
     *,
@@ -1702,6 +2002,23 @@ def validate_qa_decision_artifact(
         str(plan_reference.get("path", "")),
         expected_release_id=expected_release_id,
     )
+    if (
+        isinstance(plan.get("control_plane"), dict)
+        and plan["control_plane"].get("kind") == "windows_service"
+    ):
+        return validate_windows_service_qa_decision_artifact(
+            artifact,
+            path,
+            artifact_hash,
+            source,
+            source_path,
+            source_hash,
+            plan,
+            plan_path,
+            plan_hash,
+            expected_release_id=expected_release_id,
+            expected_target=expected_target,
+        )
     expected_id = (
         "operational-qa-decision-"
         + digest_bytes(
@@ -3598,6 +3915,265 @@ def command_release_verify(args: argparse.Namespace) -> dict[str, Any]:
         "drift": [],
         "operational_qa_plan": snapshot["operational_qa_plan"],
         "operational_qa_decisions": snapshot["operational_qa_decisions"],
+    }
+
+
+def validate_offline_release_preflight(
+    path_value: str,
+    *,
+    release_id: str,
+    manifest_path: str,
+    manifest_sha256: str,
+) -> tuple[Path, str]:
+    path = repository_path(path_value, "Operational Preflight")
+    document, encoded, artifact_hash = load_document_snapshot(
+        path, "Operational Preflight"
+    )
+    require_strict_utf8_snapshot(
+        encoded,
+        "Operational Preflight",
+        error_code="operational_preflight_invalid",
+    )
+    if not isinstance(document, dict):
+        raise CliError(4, "operational_preflight_invalid", "Operational Preflight格式無效")
+    preflight_manifest = (
+        document.get("manifest") if isinstance(document.get("manifest"), dict) else {}
+    )
+    release_manifest = (
+        document.get("release_manifest")
+        if isinstance(document.get("release_manifest"), dict)
+        else {}
+    )
+    references_valid = True
+    for reference, label in (
+        (document.get("scope"), "Operational Preflight Scope"),
+        (document.get("release_decision"), "Operational Preflight Release Decision"),
+    ):
+        try:
+            qa_reference(reference, label, strict_native_utf8=True)
+        except CliError:
+            references_valid = False
+            break
+    checks = document.get("checks") if isinstance(document.get("checks"), list) else []
+    checks_by_rule = {
+        item.get("rule"): item.get("passed")
+        for item in checks
+        if isinstance(item, dict) and isinstance(item.get("rule"), str)
+    }
+    required_checks = {
+        "architecture_scope_confirmed",
+        "release_manifest_bound",
+        "required_offline_scenarios_exact_and_passed",
+        "authority_not_expanded",
+    }
+    evidence = document.get("evidence")
+    evidence_valid = isinstance(evidence, list) and bool(evidence)
+    if evidence_valid:
+        for reference in evidence:
+            try:
+                qa_reference(reference, "Operational Preflight Evidence", strict_native_utf8=True)
+            except CliError:
+                evidence_valid = False
+                break
+    valid = (
+        document.get("operational_preflight_result_schema_version") == 1
+        and isinstance(document.get("result_id"), str)
+        and bool(document["result_id"].strip())
+        and document.get("target") == "offline_release"
+        and document.get("decision") == "offline_release_ready"
+        and preflight_manifest.get("release_id") == release_id
+        and release_manifest.get("path") == manifest_path
+        and release_manifest.get("sha256") == manifest_sha256
+        and references_valid
+        and document.get("offline_verified") is True
+        and isinstance(document.get("runtime_verified"), bool)
+        and document.get("configuration_verified") is False
+        and document.get("investment_validated") is False
+        and document.get("new_risk_permitted") is False
+        and document.get("paper_expansion_permitted") is False
+        and document.get("live_effect") == "none"
+        and document.get("capital_effect") == "none"
+        and required_checks.issubset(checks_by_rule)
+        and all(checks_by_rule[name] is True for name in required_checks)
+        and evidence_valid
+    )
+    if not valid:
+        raise CliError(
+            5,
+            "operational_preflight_not_ready",
+            "Operational Preflight不是同一Release的offline_release_ready證據",
+        )
+    return path, artifact_hash
+
+
+def command_release_authorize_pre_canary_smoke(
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    actor = str(args.actor)
+    if not actor or actor.strip() != actor:
+        raise CliError(2, "operational_qa_actor_invalid", "Actor格式無效")
+    bundle_path = repository_path(args.bundle_manifest, "Bundle Manifest")
+    config_path = repository_path(args.runtime_config, "Runtime Config")
+    output_path = repository_path(args.output, "Pre-canary QA Smoke Authorization", must_exist=False)
+    authorization_root = PRE_CANARY_AUTHORIZATION_ROOT.resolve()
+    if authorization_root not in output_path.parents or output_path.suffix.lower() != ".json":
+        raise CliError(
+            2,
+            "pre_canary_authorization_output_invalid",
+            "Pre-canary Authorization必須是QA Authorization目錄內的JSON",
+        )
+
+    with connect(db_path(args)) as connection:
+        release = get_release(connection, release_id)
+        if release["state"] != "frozen":
+            raise CliError(
+                5,
+                "pre_canary_authorization_release_not_frozen",
+                "只有Frozen Release可建立Pre-canary QA Smoke Authorization",
+            )
+        plan_row = connection.execute(
+            "SELECT * FROM release_qa_plans WHERE release_id=?",
+            (release_id,),
+        ).fetchone()
+        if not plan_row:
+            raise CliError(5, "operational_qa_plan_missing", "Release缺少Frozen QA Plan")
+        plan, plan_path, plan_hash = validate_qa_plan_artifact(
+            plan_row["plan_path"],
+            expected_release_id=release_id,
+        )
+        if (
+            plan_hash != plan_row["plan_sha256"]
+            or relative_repo_path(plan_path) != plan_row["plan_path"]
+            or plan.get("qa_plan_id") != plan_row["qa_plan_id"]
+            or plan.get("control_plane")
+            != {"kind": "windows_service", "service_name": "AIQuantLabRuntime"}
+            or plan.get("plan_snapshot", {}).get(
+                "operational_qa_test_plan_schema_version"
+            )
+            != 2
+        ):
+            raise CliError(
+                5,
+                "operational_qa_plan_mismatch",
+                "Release未綁定同一Frozen schema 2 Windows Service QA Plan",
+            )
+        semantic = validate_release_semantic_cross_bindings(connection, release_id)
+        if (
+            semantic.get("passed") is not True
+            or semantic.get("control_plane") != "windows_service"
+        ):
+            raise CliError(
+                4,
+                "release_semantic_cross_binding_invalid",
+                "Windows Service Release Semantic Cross-bindings未通過",
+            )
+
+    release_builder = plan.get("release_builder")
+    qa_owner = plan.get("qa_owner")
+    if (
+        not isinstance(release_builder, str)
+        or not isinstance(qa_owner, str)
+        or release_builder.casefold() == qa_owner.casefold()
+        or actor != qa_owner
+    ):
+        raise CliError(
+            5,
+            "pre_canary_authorization_actor_rejected",
+            "Actor必須是與Release Builder不同的Frozen Plan QA Owner",
+        )
+
+    service_reference = plan.get("bindings", {}).get("service_definition")
+    _, service_definition, service_definition_hash = qa_reference(
+        service_reference,
+        "Pre-canary Windows Service Definition",
+        strict_native_utf8=True,
+    )
+    expected_service_hash = plan.get("bindings", {}).get("service_definition", {}).get("sha256")
+    runtime_reference = service_definition.get("runtime_config") if isinstance(service_definition, dict) else None
+    bundle_document, bundle_encoded, bundle_hash = load_document_snapshot(
+        bundle_path, "Bundle Manifest"
+    )
+    require_strict_utf8_snapshot(
+        bundle_encoded,
+        "Bundle Manifest",
+        error_code="pre_canary_bundle_invalid",
+    )
+    config_hash = digest(config_path)
+    files = bundle_document.get("files") if isinstance(bundle_document, dict) else None
+    config_entries = [
+        item
+        for item in files
+        if isinstance(item, dict) and item.get("name") == "config/runtime.json"
+    ] if isinstance(files, list) else []
+    bundle_valid = (
+        isinstance(bundle_document, dict)
+        and bundle_document.get("schema_version") == 2
+        and bundle_document.get("release_id") == release_id
+        and bundle_document.get("plan_sha256") == service_definition.get("plan_sha256")
+        and bundle_hash == service_definition.get("bundle_manifest_sha256")
+        and service_definition_hash == expected_service_hash
+        and isinstance(runtime_reference, dict)
+        and runtime_reference.get("path") == relative_repo_path(config_path)
+        and runtime_reference.get("sha256") == config_hash
+        and len(config_entries) == 1
+        and config_entries[0].get("sha256") == config_hash
+    )
+    if not bundle_valid:
+        raise CliError(
+            4,
+            "pre_canary_bundle_binding_invalid",
+            "Bundle Manifest或Runtime Config與Release Service Definition不一致",
+        )
+
+    preflight_path, preflight_hash = validate_offline_release_preflight(
+        args.preflight,
+        release_id=release_id,
+        manifest_path=release["manifest_path"],
+        manifest_sha256=release["manifest_sha256"],
+    )
+    authorization = {
+        "operational_qa_decision_artifact_schema_version": 1,
+        "target": "pre_canary_qa_smoke",
+        "release_id": release_id,
+        "result": "passed",
+        "can_enter_canary": False,
+        "offline_release_preflight": "passed",
+        "zero_transaction_only": True,
+        "release_canary_state": "frozen",
+        "plan": {"sha256": service_definition["plan_sha256"]},
+        "bundle_manifest_sha256": bundle_hash,
+        "config_sha256": config_hash,
+        "capital_effect": "none",
+        "execution_authorization": False,
+        "investment_decision": False,
+        "live_effect": "none",
+        "paper_expansion_permitted": False,
+        "risk_approval": False,
+        "broker_authority_changed": False,
+    }
+    encoded = (json.dumps(authorization, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    published_path, authorization_hash, replayed = publish_immutable_bytes(
+        output_path, encoded
+    )
+    return {
+        "release_id": release_id,
+        "target": "pre_canary_qa_smoke",
+        "artifact": relative_repo_path(published_path),
+        "sha256": authorization_hash,
+        "qa_plan": {
+            "path": relative_repo_path(plan_path),
+            "sha256": plan_hash,
+            "qa_plan_id": plan["qa_plan_id"],
+        },
+        "operational_preflight": {
+            "path": relative_repo_path(preflight_path),
+            "sha256": preflight_hash,
+        },
+        "can_enter_canary": False,
+        "zero_transaction_only": True,
+        "live_effect": "none",
+        "idempotent_replay": replayed,
     }
 
 
@@ -7374,6 +7950,18 @@ def build_parser() -> Parser:
     verify = release_commands.add_parser("verify")
     verify.add_argument("--release-id", required=True)
     verify.set_defaults(handler=command_release_verify)
+    authorize_pre_canary = release_commands.add_parser(
+        "authorize-pre-canary-smoke"
+    )
+    authorize_pre_canary.add_argument("--release-id", required=True)
+    authorize_pre_canary.add_argument("--bundle-manifest", required=True)
+    authorize_pre_canary.add_argument("--runtime-config", required=True)
+    authorize_pre_canary.add_argument("--preflight", required=True)
+    authorize_pre_canary.add_argument("--actor", required=True)
+    authorize_pre_canary.add_argument("--output", required=True)
+    authorize_pre_canary.set_defaults(
+        handler=command_release_authorize_pre_canary_smoke
+    )
     activate = release_commands.add_parser("activate-canary")
     activate.add_argument("--release-id", required=True)
     activate.add_argument("--preflight", required=True)

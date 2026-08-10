@@ -16,6 +16,8 @@ var procRegisterServiceCtrlHandlerEx = advapi32.NewProc("RegisterServiceCtrlHand
 var procSetServiceStatus = advapi32.NewProc("SetServiceStatus")
 var procOpenSCManager = advapi32.NewProc("OpenSCManagerW")
 var procOpenService = advapi32.NewProc("OpenServiceW")
+var procStartService = advapi32.NewProc("StartServiceW")
+var procControlService = advapi32.NewProc("ControlService")
 var procQueryServiceConfig = advapi32.NewProc("QueryServiceConfigW")
 var procQueryServiceStatusEx = advapi32.NewProc("QueryServiceStatusEx")
 var procCloseServiceHandle = advapi32.NewProc("CloseServiceHandle")
@@ -118,7 +120,60 @@ func Inspect(name string) (Registration, error) {
 	if r == 0 {
 		return Registration{}, callErr
 	}
-	return Registration{Name: name, ServiceType: serviceTypeName(config.ServiceType), CommandLine: utf16String(config.BinaryPathName), Account: utf16String(config.ServiceStartName), StartType: startTypeName(config.StartType), State: stateName(process.CurrentState)}, nil
+	return Registration{Name: name, ServiceType: serviceTypeName(config.ServiceType), CommandLine: utf16String(config.BinaryPathName), Account: utf16String(config.ServiceStartName), StartType: startTypeName(config.StartType), State: stateName(process.CurrentState), ProcessID: int(process.ProcessID)}, nil
+}
+
+// StartNative 只送出 SCM Start control；bounded lifecycle、PID 觀察與 timeout
+// 由 serviceruntime 的外部 QA controller 負責。此處不呼叫 shell 或 sc.exe。
+func StartNative(name string) error {
+	if name == "" {
+		return errors.New("SCM service name is required")
+	}
+	manager, _, callErr := procOpenSCManager.Call(0, 0, 0x0001)
+	if manager == 0 {
+		return callErr
+	}
+	defer procCloseServiceHandle.Call(manager)
+	wide, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	service, _, callErr := procOpenService.Call(manager, uintptr(unsafe.Pointer(wide)), 0x0010|0x0004)
+	if service == 0 {
+		return callErr
+	}
+	defer procCloseServiceHandle.Call(service)
+	result, _, callErr := procStartService.Call(service, 0, 0)
+	if result == 0 {
+		return callErr
+	}
+	return nil
+}
+
+func StopNative(name string) error {
+	if name == "" {
+		return errors.New("SCM service name is required")
+	}
+	manager, _, callErr := procOpenSCManager.Call(0, 0, 0x0001)
+	if manager == 0 {
+		return callErr
+	}
+	defer procCloseServiceHandle.Call(manager)
+	wide, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	service, _, callErr := procOpenService.Call(manager, uintptr(unsafe.Pointer(wide)), 0x0020|0x0004)
+	if service == 0 {
+		return callErr
+	}
+	defer procCloseServiceHandle.Call(service)
+	var status serviceStatus
+	result, _, callErr := procControlService.Call(service, uintptr(ControlStop), uintptr(unsafe.Pointer(&status)))
+	if result == 0 {
+		return callErr
+	}
+	return nil
 }
 
 func utf16String(pointer *uint16) string {
@@ -149,6 +204,12 @@ func startTypeName(value uint32) string {
 func stateName(value uint32) string {
 	if value == 1 {
 		return "Stopped"
+	}
+	if value == 2 {
+		return "StartPending"
+	}
+	if value == 3 {
+		return "StopPending"
 	}
 	if value == 4 {
 		return "Running"

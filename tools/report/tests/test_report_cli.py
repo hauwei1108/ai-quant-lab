@@ -6307,6 +6307,20 @@ class OperationalPreflightReportTests(unittest.TestCase):
         self.decision = self.root / "workspace" / "decisions" / "release.md"
         self.decision.parent.mkdir(parents=True)
         self.decision.write_text("# Release Decision\n", encoding="utf-8")
+        self.release_manifest = (
+            self.root / "workspace" / "releases" / "release-test.yaml"
+        )
+        self.release_manifest.parent.mkdir(parents=True)
+        self.release_manifest.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "operational_release_manifest_schema_version": 2,
+                    "release_id": "release-test",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
         self.scenario_evidence = self.root / "workspace" / "runs" / "offline.yaml"
         self.scenario_evidence.parent.mkdir(parents=True)
         self.scenario_evidence.write_text(
@@ -6663,6 +6677,10 @@ class OperationalPreflightReportTests(unittest.TestCase):
                 "path": str(self.decision.relative_to(self.root)),
                 "sha256": REPORT.digest(self.decision),
             },
+            "release_manifest": {
+                "path": str(self.release_manifest.relative_to(self.root)),
+                "sha256": REPORT.digest(self.release_manifest),
+            },
             "offline_scenarios": scenarios,
             "runtime": {
                 "handler_status": handler_status,
@@ -6784,6 +6802,32 @@ class OperationalPreflightReportTests(unittest.TestCase):
         REPORT.audit_operational_preflight(checks)
         self.assertTrue(checks)
         self.assertTrue(all(item["passed"] for item in checks))
+
+    def test_confirmed_pending_scope_allows_offline_preflight_only(self):
+        scope = REPORT.yaml.safe_load(self.scope.read_text(encoding="utf-8"))
+        scope["status"] = "approved_pending_operational_release"
+        self.scope.write_text(
+            REPORT.yaml.safe_dump(scope, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        manifest = self.write_manifest()
+
+        offline, offline_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+        runtime, runtime_code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="paper_runtime")
+        )
+
+        self.assertEqual(offline_code, 0)
+        self.assertEqual(offline["data"]["decision"], "offline_release_ready")
+        self.assertEqual(runtime_code, 5)
+        runtime_scope = next(
+            item
+            for item in runtime["data"]["checks"]
+            if item["rule"] == "architecture_scope_confirmed"
+        )
+        self.assertFalse(runtime_scope["passed"])
 
     def test_offline_preflight_uses_one_snapshot_per_governed_input(self):
         manifest = self.write_manifest(dedicated_runtime_traces=True)
@@ -8245,11 +8289,14 @@ class WindowsServiceOperationalQAPlanContractTests(unittest.TestCase):
             {
                 "windows_service_definition_schema_version": 1,
                 "release_id": "service-release",
+                "qa_plan_id": "service-plan",
                 "service_name": "AIQuantLabRuntime",
                 "service_type": "WIN32_OWN_PROCESS",
                 "account": "NT AUTHORITY\\LocalService",
                 "start_type": "Manual",
                 "zero_transaction_authority": True,
+                "plan_sha256": "a" * 64,
+                "bundle_manifest_sha256": "b" * 64,
                 "binary": {"path": binary.relative_to(self.root).as_posix(), "sha256": REPORT.digest(binary)},
                 "runtime_config": {"path": config.relative_to(self.root).as_posix(), "sha256": REPORT.digest(config)},
                 "handler": {"path": handler.relative_to(self.root).as_posix(), "sha256": REPORT.digest(handler)},
@@ -8304,6 +8351,22 @@ class WindowsServiceOperationalQAPlanContractTests(unittest.TestCase):
         self.assertNotIn("automation_definition", artifact["bindings"])
         self.assertIn("legacy_automation_observation", artifact["bindings"])
 
+        incomplete_service = REPORT.yaml.safe_load(
+            service_definition.read_text(encoding="utf-8")
+        )
+        incomplete_service.pop("bundle_manifest_sha256")
+        with self.assertRaises(REPORT.CliError) as incomplete:
+            REPORT.validate_windows_service_definition(
+                incomplete_service,
+                release_id="service-release",
+                qa_plan_id="service-plan",
+                service_name="AIQuantLabRuntime",
+            )
+        self.assertEqual(
+            incomplete.exception.error_code,
+            "operational_qa_service_definition_invalid",
+        )
+
         active_observation = REPORT.yaml.safe_load(
             bindings["legacy_automation_observation"].read_text(encoding="utf-8")
         )
@@ -8341,6 +8404,104 @@ class WindowsServiceOperationalQAPlanContractTests(unittest.TestCase):
         self.assertEqual(
             active.exception.error_code,
             "operational_qa_legacy_automation_not_paused",
+        )
+
+    def test_native_windows_service_receipt_is_bound_to_frozen_plan_and_service(self):
+        sha_a = "a" * 64
+        sha_b = "b" * 64
+        sha_c = "c" * 64
+        sha_d = "d" * 64
+        sha_e = "e" * 64
+        service_definition = self._write(
+            "service-definition.yaml",
+            {
+                "windows_service_definition_schema_version": 1,
+                "release_id": "service-release",
+                "qa_plan_id": "service-plan",
+                "service_name": "AIQuantLabRuntime",
+                "service_type": "WIN32_OWN_PROCESS",
+                "account": "NT AUTHORITY\\LocalService",
+                "start_type": "Manual",
+                "zero_transaction_authority": True,
+                "plan_sha256": sha_a,
+                "bundle_manifest_sha256": sha_b,
+                "binary": {"path": "bin/service.exe", "sha256": sha_c},
+                "runtime_config": {"path": "config/runtime.json", "sha256": sha_d},
+                "handler": {"path": "handler.json", "sha256": sha_e},
+            },
+        )
+        plan = {
+            "release_id": "service-release",
+            "qa_plan_id": "service-plan",
+            "control_plane": {
+                "kind": "windows_service",
+                "service_name": "AIQuantLabRuntime",
+            },
+            "bindings": {
+                "service_definition": {
+                    "path": service_definition.relative_to(self.root).as_posix(),
+                    "sha256": REPORT.digest(service_definition),
+                }
+            },
+        }
+        receipt = {
+            "windows_service_runtime_receipt_schema_version": 1,
+            "created_at": "2026-08-10T09:00:00+08:00",
+            "release_id": "service-release",
+            "qa_plan_id": "service-plan",
+            "scenario_id": "formal-service-same-identity-runtime-smoke",
+            "authorization_sha256": "f" * 64,
+            "service": {
+                "name": "AIQuantLabRuntime",
+                "service_type": "WIN32_OWN_PROCESS",
+                "account": "NT AUTHORITY\\LocalService",
+                "start_type": "Manual",
+                "state_before": "Stopped",
+                "state_after": "Stopped",
+                "binary_path": "C:\\ProgramData\\AIQuantLab\\bin\\quant-runtime-service.exe",
+                "process_id": 1234,
+            },
+            "host": {
+                "host_id": "windows-host",
+                "installation_fingerprint_sha256": "1" * 64,
+            },
+            "bindings": {
+                "plan_sha256": sha_a,
+                "bundle_manifest_sha256": sha_b,
+                "runtime_config_sha256": sha_d,
+                "handler_sha256": sha_e,
+            },
+            "zero_transaction_authority": True,
+            "schedule_triggers_started": False,
+            "investment_decision": False,
+            "risk_access": False,
+            "broker_access": False,
+            "new_risk": False,
+            "live_effect": "none",
+        }
+
+        self.assertTrue(
+            REPORT.validate_windows_service_runtime_receipt(receipt, plan)
+        )
+        receipt["service"]["state_after"] = "Running"
+        with self.assertRaises(REPORT.CliError) as drift:
+            REPORT.validate_windows_service_runtime_receipt(receipt, plan)
+        self.assertEqual(
+            drift.exception.error_code,
+            "operational_qa_windows_service_runtime_receipt_invalid",
+        )
+
+    def test_schema2_canary_entry_uses_windows_service_pre_canary_layers(self):
+        self.assertEqual(
+            REPORT.operational_qa_target_layers(2, "canary_entry"),
+            {
+                "requirements_and_contract",
+                "cli_and_database",
+                "offline_replay",
+                "formal_windows_service_runtime_smoke",
+                "failure_injection_and_alerting",
+                "accelerated_e2e",
+            },
         )
 
 

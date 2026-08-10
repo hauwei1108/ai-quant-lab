@@ -1,0 +1,21 @@
+{
+  "ops_preflight_execution_receipt_schema_version": 1,
+  "receipt_id": "ops-preflight-execution-ad69146d5d444f5f94d797da810a953b",
+  "created_at": "2026-08-10T09:53:58.633161+08:00",
+  "release_id": "go-paper-runtime-rc-20260810-2",
+  "decision": "offline_verified",
+  "manifest": {
+    "path": "workspace/release-preflight/ops-manifests/go-paper-runtime-rc-20260810-2-builder-preflight.yaml",
+    "sha256": "f0f81a8fa368152f15db4c1fb943251bdde70cfa438b6d1db117e833e2cb1640"
+  },
+  "result": {
+    "path": "workspace/release-preflight/ops-results/ops-preflight-go-paper-runtime-rc-20260810-2-f0f81a8fa368.json",
+    "sha256": "d6adc6aeff958b069854c1d05b8c9c3fba234721324781500ae962e3639379d8"
+  },
+  "required_scenarios": [
+    "regression-95"
+  ],
+  "checks_passed": true,
+  "production_broker_access": false,
+  "live_effect": "none"
+}

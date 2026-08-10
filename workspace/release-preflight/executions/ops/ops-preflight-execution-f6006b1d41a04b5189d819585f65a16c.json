@@ -1,0 +1,52 @@
+{
+  "ops_preflight_execution_receipt_schema_version": 1,
+  "receipt_id": "ops-preflight-execution-f6006b1d41a04b5189d819585f65a16c",
+  "created_at": "2026-08-10T09:58:11.695144+08:00",
+  "release_id": "go-paper-runtime-rc-20260810-2",
+  "decision": "offline_verified",
+  "manifest": {
+    "path": "workspace/release-preflight/ops-manifests/go-paper-runtime-rc-20260810-2-builder-preflight-v2.yaml",
+    "sha256": "05165ea35085d27dc1f00b95941a6efe54e7a460e12dcbbbc8b97d8dff59f5cb"
+  },
+  "result": {
+    "path": "workspace/release-preflight/ops-results/ops-preflight-go-paper-runtime-rc-20260810-2-05165ea35085.json",
+    "sha256": "068cfce1e02ea903022dc5f07b420ab7e66ba81c35efbc06aa905abe56b5fc20"
+  },
+  "required_scenarios": [
+    "agent-crash-event-rebuild",
+    "automation_dependency_missing",
+    "automation_late_fail_closed",
+    "automation_missing_start_retry_once",
+    "context_and_strategy_identity",
+    "control_plane_unknown_blocks_new_risk",
+    "crash_recovery_after_submit",
+    "cross_midnight_session_mapping",
+    "day_cash",
+    "day_trade_round_trip",
+    "draft-retire",
+    "duplicate-trigger-atomic-claim",
+    "duplicate_trigger_short_circuit",
+    "execution_reconcile_before_retry",
+    "exposure_stale_quote_fail_closed",
+    "forced_flat",
+    "gate_missing_or_wrong_cycle",
+    "holiday_and_roll_fail_closed",
+    "night_cash",
+    "night_force_flat_independent_safety",
+    "night_force_flat_precheck",
+    "night_force_flat_primary_retry_once",
+    "night_trade_round_trip",
+    "night_zero_exposure_at_0500",
+    "no_exposure_stale_quote_short_circuit",
+    "paper_control_plane_confirmation",
+    "qa-native-evidence-handlers",
+    "readiness_rejects_semantic_failure",
+    "regression-95",
+    "secret_scan",
+    "transaction_terminal_async_governance",
+    "unsupported-partial-fill"
+  ],
+  "checks_passed": true,
+  "production_broker_access": false,
+  "live_effect": "none"
+}

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimedeploy"
@@ -85,9 +84,8 @@ func TestServiceRunsOnlyBoundedZeroTransactionPreCanaryQASmoke(t *testing.T) {
 	if code := runService(configPath, scm); code != 0 || scm.runCalls != 1 {
 		t.Fatalf("code=%d calls=%d", code, scm.runCalls)
 	}
-	receipt, err := os.ReadFile(filepath.Join(filepath.Dir(configPath), "pre-canary-qa-smoke-receipt.json"))
-	if err != nil || !strings.Contains(string(receipt), `"zero_transaction_only":true`) || !strings.Contains(string(receipt), `"schedule_triggers_started":false`) {
-		t.Fatalf("receipt=%q err=%v", receipt, err)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(configPath), "pre-canary-qa-smoke-receipt.json")); !os.IsNotExist(err) {
+		t.Fatalf("service wrote unproven lifecycle receipt: %v", err)
 	}
 }
 
@@ -98,7 +96,9 @@ func (s *startingSCM) Run(_ string, controller *windowsscm.Controller) error {
 	if err := controller.Start(context.Background()); err != nil {
 		return err
 	}
-	return controller.Wait(context.Background())
+	controller.Handle(windowsscm.ControlStop)
+	_ = controller.Wait(context.Background())
+	return nil
 }
 func (*startingSCM) Inspect(string) (windowsscm.Registration, error) {
 	return windowsscm.Registration{}, nil

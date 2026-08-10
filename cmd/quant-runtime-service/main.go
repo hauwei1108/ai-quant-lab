@@ -70,7 +70,9 @@ func runService(configPath string, scm windowsscm.Adapter) int {
 	if err != nil {
 		return 1
 	}
-	candidate = candidate.WithQASmokeReceiptSink(serviceruntime.NewFileQASmokeReceiptSink(filepath.Join(filepath.Dir(configPath), "pre-canary-qa-smoke-receipt.json")))
+	// 正式 receipt 只能由外部 bounded SCM inspector 組合；service 本身沒有可驗證的
+	// before／after Stopped lifecycle，故不在這裡寫入可被 QA parser 接受的 JSON。
+	candidate = candidate.WithQASmokeReceiptSink(serviceruntime.NewExternalReceiptComposerSink())
 	return runServiceCandidate(candidate, scm)
 }
 

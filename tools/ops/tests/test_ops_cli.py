@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import shutil
@@ -4652,11 +4653,13 @@ class WindowsServiceReleaseFreezeTests(unittest.TestCase):
         self.migrations.mkdir()
         for migration in (REPOSITORY_ROOT / "tools" / "ops" / "migrations").glob("*.sql"):
             shutil.copy2(migration, self.migrations / migration.name)
-        self.originals = {"ROOT": OPS.ROOT, "DEFAULT_DB": OPS.DEFAULT_DB, "MIGRATIONS_ROOT": OPS.MIGRATIONS_ROOT, "OPERATIONAL_QA_PLAN_ROOT": OPS.OPERATIONAL_QA_PLAN_ROOT}
+        self.originals = {"ROOT": OPS.ROOT, "DEFAULT_DB": OPS.DEFAULT_DB, "MIGRATIONS_ROOT": OPS.MIGRATIONS_ROOT, "OPERATIONAL_QA_PLAN_ROOT": OPS.OPERATIONAL_QA_PLAN_ROOT, "OPERATIONAL_QA_DECISION_ROOT": OPS.OPERATIONAL_QA_DECISION_ROOT, "PRE_CANARY_AUTHORIZATION_ROOT": OPS.PRE_CANARY_AUTHORIZATION_ROOT}
         OPS.ROOT = self.root
         OPS.DEFAULT_DB = self.db
         OPS.MIGRATIONS_ROOT = self.migrations
         OPS.OPERATIONAL_QA_PLAN_ROOT = self.root / "workspace" / "qa" / "test-plans"
+        OPS.OPERATIONAL_QA_DECISION_ROOT = self.root / "workspace" / "qa" / "decisions"
+        OPS.PRE_CANARY_AUTHORIZATION_ROOT = self.root / "workspace" / "qa" / "authorizations"
         OPS.command_db_init(Namespace(db=str(self.db)))
 
     def tearDown(self):
@@ -4673,10 +4676,33 @@ class WindowsServiceReleaseFreezeTests(unittest.TestCase):
             path.write_text(yaml.safe_dump(value, allow_unicode=True, sort_keys=False), encoding="utf-8")
         return path
 
-    def test_freeze_accepts_windows_service_plan_with_release_scope_and_policy_bindings(self):
+    def _create_windows_service_plan(self):
         binary = self._write("bin/runtime.exe", b"binary")
         config = self._write("config/runtime.json", b"{}\n")
         handler = self._write("handler.json", b"{}\n")
+        bundle_manifest = self._write(
+            "bundle/manifest.json",
+            (
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "version": "1.0.0-rc1",
+                        "release_id": "service-release",
+                        "plan_sha256": "a" * 64,
+                        "files": [
+                            {
+                                "name": "config/runtime.json",
+                                "sha256": OPS.digest(config),
+                                "bytes": config.stat().st_size,
+                            }
+                        ],
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                + "\n"
+            ).encode("utf-8"),
+        )
         bindings = {
             "contract": self._write("contract.yaml", {"id": "contract"}),
             "context": self._write("context.yaml", {"id": "context"}),
@@ -4703,11 +4729,14 @@ class WindowsServiceReleaseFreezeTests(unittest.TestCase):
         bindings["service_definition"] = self._write("service.yaml", {
             "windows_service_definition_schema_version": 1,
             "release_id": "service-release",
+            "qa_plan_id": "service-plan",
             "service_name": "AIQuantLabRuntime",
             "service_type": "WIN32_OWN_PROCESS",
             "account": "NT AUTHORITY\\LocalService",
             "start_type": "Manual",
             "zero_transaction_authority": True,
+            "plan_sha256": "a" * 64,
+            "bundle_manifest_sha256": OPS.digest(bundle_manifest),
             "binary": {"path": OPS.relative_repo_path(binary), "sha256": OPS.digest(binary)},
             "runtime_config": {"path": OPS.relative_repo_path(config), "sha256": OPS.digest(config)},
             "handler": {"path": OPS.relative_repo_path(handler), "sha256": OPS.digest(handler)},
@@ -4743,9 +4772,110 @@ class WindowsServiceReleaseFreezeTests(unittest.TestCase):
         source_hash = OPS.digest(source_path)
         artifact_id = f"operational-qa-plan-{source_hash[:20]}"
         artifact_path = OPS.OPERATIONAL_QA_PLAN_ROOT / f"{artifact_id}.json"
-        artifact_path.parent.mkdir(parents=True)
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
         artifact = {"operational_qa_plan_artifact_schema_version": 1, "qa_plan_artifact_id": artifact_id, "qa_plan_id": "service-plan", "created_at": "2026-08-10T08:00:00+08:00", "frozen_at": "2026-08-10T08:01:00+08:00", "status": "frozen", "release_id": "service-release", "release_manifest": source["release"]["manifest"], "release_builder": "terra", "qa_owner": "luna", "required_sessions": source["required_sessions"], "bindings": source["bindings"], "control_plane": source["control_plane"], "source_plan": {"path": OPS.relative_repo_path(source_path), "sha256": source_hash}, "plan_snapshot": source, "investment_decision": False, "risk_approval": False, "execution_authorization": False, "paper_expansion_permitted": False, "live_effect": "none", "capital_effect": "none"}
         artifact_path.write_text(json.dumps(artifact, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        return bindings, artifact_path
+
+    def _write_offline_preflight(self, plan_path):
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        manifest_reference = plan["release_manifest"]
+        preflight_source = self._write(
+            "preflight-source.yaml",
+            {
+                "operational_preflight_schema_version": 1,
+                "preflight_id": "service-release-offline",
+                "release_id": "service-release",
+            },
+        )
+        evidence = self._write(
+            "preflight-evidence.yaml",
+            {"created_at": "2026-08-10T08:02:00+08:00", "status": "passed"},
+        )
+        scope = self._write(
+            "preflight-scope.yaml",
+            {"created_at": "2026-08-10T08:02:00+08:00", "status": "approved"},
+        )
+        release_decision = self._write(
+            "preflight-release-decision.yaml",
+            {"created_at": "2026-08-10T08:02:00+08:00", "decision": "approved"},
+        )
+        return self._write(
+            "operational-preflight.yaml",
+            {
+                "operational_preflight_result_schema_version": 1,
+                "result_id": "operational-preflight-service-release",
+                "created_at": "2026-08-10T08:03:00+08:00",
+                "target": "offline_release",
+                "decision": "offline_release_ready",
+                "manifest": {
+                    "path": OPS.relative_repo_path(preflight_source),
+                    "sha256": OPS.digest(preflight_source),
+                    "preflight_id": "service-release-offline",
+                    "release_id": "service-release",
+                },
+                "release_manifest": manifest_reference,
+                "scope": {
+                    "path": OPS.relative_repo_path(scope),
+                    "sha256": OPS.digest(scope),
+                },
+                "release_decision": {
+                    "path": OPS.relative_repo_path(release_decision),
+                    "sha256": OPS.digest(release_decision),
+                },
+                "checks": [
+                    {"rule": "architecture_scope_confirmed", "passed": True},
+                    {"rule": "release_manifest_bound", "passed": True},
+                    {"rule": "required_offline_scenarios_exact_and_passed", "passed": True},
+                    {"rule": "authority_not_expanded", "passed": True},
+                ],
+                "evidence": [
+                    {
+                        "type": "operational_preflight_scenario",
+                        "path": OPS.relative_repo_path(evidence),
+                        "sha256": OPS.digest(evidence),
+                    }
+                ],
+                "offline_verified": True,
+                "configuration_verified": False,
+                "runtime_verified": False,
+                "investment_validated": False,
+                "new_risk_permitted": False,
+                "paper_expansion_permitted": False,
+                "live_effect": "none",
+                "capital_effect": "none",
+            },
+        )
+
+    def _pre_canary_args(self, *, freeze=True, actor="luna"):
+        bindings, plan_path = self._create_windows_service_plan()
+        if freeze:
+            OPS.command_release_freeze(
+                Namespace(
+                    db=str(self.db),
+                    release_id="service-release",
+                    qa_plan=str(plan_path),
+                )
+            )
+        service_definition = yaml.safe_load(
+            bindings["service_definition"].read_text(encoding="utf-8")
+        )
+        bundle_manifest = self.root / "bundle" / "manifest.json"
+        runtime_config = self.root / service_definition["runtime_config"]["path"]
+        preflight = self._write_offline_preflight(plan_path)
+        output = OPS.PRE_CANARY_AUTHORIZATION_ROOT / "service-release.json"
+        return Namespace(
+            db=str(self.db),
+            release_id="service-release",
+            bundle_manifest=str(bundle_manifest),
+            runtime_config=str(runtime_config),
+            preflight=str(preflight),
+            actor=actor,
+            output=str(output),
+        ), output
+
+    def test_freeze_accepts_windows_service_plan_with_release_scope_and_policy_bindings(self):
+        _, artifact_path = self._create_windows_service_plan()
         result = OPS.command_release_freeze(Namespace(db=str(self.db), release_id="service-release", qa_plan=str(artifact_path)))
         self.assertEqual(result["state"], "frozen")
         self.assertEqual(result["semantic_cross_bindings"]["service_name"], "AIQuantLabRuntime")
@@ -4759,6 +4889,274 @@ class WindowsServiceReleaseFreezeTests(unittest.TestCase):
         )
         with self.assertRaises(OPS.CliError):
             OPS.validate_qa_plan_artifact(str(artifact_path))
+
+    def test_authorize_pre_canary_smoke_writes_go_loadable_immutable_json(self):
+        args, output = self._pre_canary_args()
+        parsed = OPS.build_parser().parse_args(
+            [
+                "--db", str(self.db),
+                "release", "authorize-pre-canary-smoke",
+                "--release-id", args.release_id,
+                "--bundle-manifest", args.bundle_manifest,
+                "--runtime-config", args.runtime_config,
+                "--preflight", args.preflight,
+                "--actor", args.actor,
+                "--output", args.output,
+            ]
+        )
+        self.assertIs(parsed.handler, OPS.command_release_authorize_pre_canary_smoke)
+
+        result = OPS.command_release_authorize_pre_canary_smoke(args)
+
+        self.assertFalse(result["idempotent_replay"])
+        authorization = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(
+            authorization,
+            {
+                "operational_qa_decision_artifact_schema_version": 1,
+                "target": "pre_canary_qa_smoke",
+                "release_id": "service-release",
+                "result": "passed",
+                "can_enter_canary": False,
+                "offline_release_preflight": "passed",
+                "zero_transaction_only": True,
+                "release_canary_state": "frozen",
+                "plan": {"sha256": "a" * 64},
+                "bundle_manifest_sha256": OPS.digest(self.root / "bundle" / "manifest.json"),
+                "config_sha256": OPS.digest(self.root / "config" / "runtime.json"),
+                "capital_effect": "none",
+                "execution_authorization": False,
+                "investment_decision": False,
+                "live_effect": "none",
+                "paper_expansion_permitted": False,
+                "risk_approval": False,
+                "broker_authority_changed": False,
+            },
+        )
+        replay = OPS.command_release_authorize_pre_canary_smoke(args)
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(result["sha256"], replay["sha256"])
+
+        output.write_text("{}\n", encoding="utf-8")
+        with self.assertRaises(OPS.CliError):
+            OPS.command_release_authorize_pre_canary_smoke(args)
+
+    def test_authorize_pre_canary_smoke_rejects_missing_preflight_without_output(self):
+        args, output = self._pre_canary_args()
+        args.preflight = str(self.root / "missing-preflight.json")
+
+        with self.assertRaises(OPS.CliError):
+            OPS.command_release_authorize_pre_canary_smoke(args)
+
+        self.assertFalse(output.exists())
+
+    def test_authorize_pre_canary_smoke_rejects_non_frozen_release_without_output(self):
+        args, output = self._pre_canary_args(freeze=False)
+
+        with self.assertRaises(OPS.CliError):
+            OPS.command_release_authorize_pre_canary_smoke(args)
+
+        self.assertFalse(output.exists())
+
+    def test_authorize_pre_canary_smoke_rejects_actor_mismatch_without_output(self):
+        args, output = self._pre_canary_args(actor="terra")
+
+        with self.assertRaises(OPS.CliError):
+            OPS.command_release_authorize_pre_canary_smoke(args)
+
+        self.assertFalse(output.exists())
+
+    def test_authorize_pre_canary_smoke_rejects_bundle_or_config_hash_drift_without_output(self):
+        for drift in ("bundle", "config"):
+            with self.subTest(drift=drift):
+                args, output = self._pre_canary_args()
+                if drift == "bundle":
+                    args.bundle_manifest = str(
+                        self._write(f"wrong-{drift}.json", b"{}\n")
+                    )
+                else:
+                    args.runtime_config = str(
+                        self._write(f"wrong-{drift}.json", b"{}\n")
+                    )
+
+                with self.assertRaises(OPS.CliError):
+                    OPS.command_release_authorize_pre_canary_smoke(args)
+
+                self.assertFalse(output.exists())
+
+    def test_schema_2_service_decision_requires_native_stopped_receipt(self):
+        bindings, plan_path = self._create_windows_service_plan()
+        plan, _, plan_hash = OPS.validate_qa_plan_artifact(str(plan_path))
+        service_definition = yaml.safe_load(
+            bindings["service_definition"].read_text(encoding="utf-8")
+        )
+        receipt = {
+            "windows_service_runtime_receipt_schema_version": 1,
+            "created_at": "2026-08-10T08:02:00+08:00",
+            "release_id": "service-release",
+            "qa_plan_id": "service-plan",
+            "scenario_id": "formal-service-same-identity-runtime-smoke",
+            "authorization_sha256": "c" * 64,
+            "service": {
+                "name": "AIQuantLabRuntime",
+                "service_type": "WIN32_OWN_PROCESS",
+                "account": "NT AUTHORITY\\LocalService",
+                "start_type": "Manual",
+                "state_before": "Stopped",
+                "state_after": "Stopped",
+            },
+            "bindings": {
+                "qa_plan_sha256": plan_hash,
+                "service_definition_sha256": OPS.digest(bindings["service_definition"]),
+                "plan_sha256": service_definition["plan_sha256"],
+                "bundle_manifest_sha256": service_definition["bundle_manifest_sha256"],
+                "binary_sha256": service_definition["binary"]["sha256"],
+                "runtime_config_sha256": service_definition["runtime_config"]["sha256"],
+                "handler_sha256": service_definition["handler"]["sha256"],
+            },
+            "zero_transaction_authority": True,
+            "schedule_triggers_started": False,
+            **{name: False for name in OPS.ZERO_TRANSACTION_AUTHORITY_FIELDS},
+            "live_effect": "none",
+        }
+        receipt_path = self._write("receipt.yaml", receipt)
+        generic_path = self._write(
+            "generic-evidence.yaml",
+            {"created_at": "2026-08-10T08:02:00+08:00", "status": "passed"},
+        )
+        scenarios = []
+        for scenario in plan["plan_snapshot"]["scenarios"]:
+            if scenario["layer"] == "real_market_canary":
+                continue
+            evidence_path = receipt_path if scenario["scenario_id"] == receipt["scenario_id"] else generic_path
+            evidence_type = "windows_service_runtime_receipt" if evidence_path == receipt_path else "operational_qa_test_evidence"
+            scenarios.append(
+                {
+                    "scenario_id": scenario["scenario_id"],
+                    "status": "passed",
+                    "evidence": [{"type": evidence_type, "path": OPS.relative_repo_path(evidence_path), "sha256": OPS.digest(evidence_path)}],
+                }
+            )
+        criteria = {
+            "all_required_scenarios_passed": True,
+            "formal_runtime_identity_verified": True,
+            "runtime_write_verified": True,
+            "retry_idempotency_verified": True,
+            "no_cycle_watchdog_verified": True,
+            "independent_alert_delivery_verified": True,
+            "day_night_cross_midnight_e2e_verified": True,
+            "post_runtime_stopped_observation_verified": True,
+            "legacy_automation_paused_verified": True,
+            "regression_passed": True,
+            "audit_passed": True,
+        }
+        result = {
+            "operational_qa_result_schema_version": 2,
+            "qa_result_id": "service-result",
+            "created_at": "2026-08-10T08:03:00+08:00",
+            "target": "canary_entry",
+            "release_id": "service-release",
+            "qa_owner": "luna",
+            "plan": {"path": OPS.relative_repo_path(plan_path), "sha256": plan_hash},
+            "scenario_results": scenarios,
+            "exit_criteria": criteria,
+            "decision": {"result": "passed", "blocking_defects": [], "can_enter_canary": True, "can_be_operational_ready": False},
+        }
+        result_path = self._write("qa-result.yaml", result)
+        result_hash = OPS.digest(result_path)
+        decision_id = "operational-qa-decision-" + OPS.digest_bytes(f"{plan_hash}|{result_hash}|canary_entry".encode("utf-8"))[:20]
+        decision_path = OPS.OPERATIONAL_QA_DECISION_ROOT / f"{decision_id}.json"
+        decision_path.parent.mkdir(parents=True)
+        decision = {
+            "operational_qa_decision_artifact_schema_version": 2,
+            "qa_decision_id": decision_id,
+            "qa_result_id": "service-result",
+            "created_at": result["created_at"],
+            "target": "canary_entry",
+            "result": "passed",
+            "release_id": "service-release",
+            "qa_owner": "luna",
+            "plan": {"path": OPS.relative_repo_path(plan_path), "sha256": plan_hash, "qa_plan_id": "service-plan"},
+            "source_result": {"path": OPS.relative_repo_path(result_path), "sha256": result_hash},
+            "scenario_results": [{"scenario_id": item["scenario_id"], "layer": next(s["layer"] for s in plan["plan_snapshot"]["scenarios"] if s["scenario_id"] == item["scenario_id"]), "status": "passed", "evidence": item["evidence"], "evidence_errors": []} for item in scenarios],
+            "evidence": [{"type": "operational_qa_result", "path": OPS.relative_repo_path(result_path), "sha256": result_hash}, *[reference for item in scenarios for reference in item["evidence"]]],
+            "exit_criteria": criteria,
+            "blocking_defects": [],
+            "can_enter_canary": True,
+            "can_be_operational_ready": False,
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+            "paper_expansion_permitted": False,
+            "live_effect": "none",
+            "capital_effect": "none",
+        }
+        decision_path.write_text(json.dumps(decision, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+
+        artifact, _, _ = OPS.validate_qa_decision_artifact(
+            str(decision_path),
+            expected_release_id="service-release",
+            expected_target="canary_entry",
+        )
+        self.assertEqual(artifact["operational_qa_decision_artifact_schema_version"], 2)
+
+        receipt["service"]["state_after"] = "Running"
+        receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
+        with self.assertRaises(OPS.CliError):
+            OPS.validate_qa_decision_artifact(
+                str(decision_path),
+                expected_release_id="service-release",
+                expected_target="canary_entry",
+            )
+
+        receipt["service"]["state_after"] = "Stopped"
+        receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
+        automation_canary_path = self._write(
+            "automation-canary.yaml",
+            {
+                "created_at": "2026-08-10T08:04:00+08:00",
+                "automation_canary_schema_version": 2,
+                "release_id": "service-release",
+                "qa_plan_id": "service-plan",
+            },
+        )
+        rejected_result = copy.deepcopy(result)
+        rejected_result["target"] = "operational_ready"
+        rejected_result["exit_criteria"]["real_market_canary_verified"] = True
+        rejected_result["decision"]["can_be_operational_ready"] = True
+        rejected_result["scenario_results"].append(
+            {
+                "scenario_id": "scenario-real_market_canary",
+                "status": "passed",
+                "evidence": [{"type": "automation_canary", "path": OPS.relative_repo_path(automation_canary_path), "sha256": OPS.digest(automation_canary_path)}],
+            }
+        )
+        rejected_result_path = self._write("qa-result-operational-ready.yaml", rejected_result)
+        rejected_result_hash = OPS.digest(rejected_result_path)
+        rejected_id = "operational-qa-decision-" + OPS.digest_bytes(f"{plan_hash}|{rejected_result_hash}|operational_ready".encode("utf-8"))[:20]
+        rejected_path = OPS.OPERATIONAL_QA_DECISION_ROOT / f"{rejected_id}.json"
+        rejected_decision = copy.deepcopy(decision)
+        rejected_decision.update(
+            {
+                "qa_decision_id": rejected_id,
+                "target": "operational_ready",
+                "can_be_operational_ready": True,
+                "source_result": {"path": OPS.relative_repo_path(rejected_result_path), "sha256": rejected_result_hash},
+                "exit_criteria": rejected_result["exit_criteria"],
+                "scenario_results": [
+                    {"scenario_id": item["scenario_id"], "layer": next(s["layer"] for s in plan["plan_snapshot"]["scenarios"] if s["scenario_id"] == item["scenario_id"]), "status": "passed", "evidence": item["evidence"], "evidence_errors": []}
+                    for item in rejected_result["scenario_results"]
+                ],
+            }
+        )
+        rejected_decision["evidence"] = [{"type": "operational_qa_result", "path": OPS.relative_repo_path(rejected_result_path), "sha256": rejected_result_hash}, *[reference for item in rejected_result["scenario_results"] for reference in item["evidence"]]]
+        rejected_path.write_text(json.dumps(rejected_decision, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        with self.assertRaises(OPS.CliError):
+            OPS.validate_qa_decision_artifact(
+                str(rejected_path),
+                expected_release_id="service-release",
+                expected_target="operational_ready",
+            )
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@ type Registration struct {
 	Account     string
 	StartType   string
 	State       string
+	ProcessID   int
 }
 
 // Adapter 是可替換、可模擬的 Windows SCM seam。正式環境使用
@@ -61,12 +62,22 @@ type Adapter interface {
 	Inspect(string) (Registration, error)
 }
 
+// QAAdapter 是 external bounded zero-transaction smoke 唯一允許的 SCM control
+// surface。它只有 Inspect 與 Start，沒有安裝、Automatic、Canary 或交易操作。
+type QAAdapter interface {
+	Inspect(string) (Registration, error)
+	Start(string) error
+	Stop(string) error
+}
+
 type NativeAdapter struct{}
 
 func (NativeAdapter) Run(name string, controller *Controller) error {
 	return RunNative(name, controller)
 }
 func (NativeAdapter) Inspect(name string) (Registration, error) { return Inspect(name) }
+func (NativeAdapter) Start(name string) error                   { return StartNative(name) }
+func (NativeAdapter) Stop(name string) error                    { return StopNative(name) }
 
 type Controller struct {
 	runtime Runtime

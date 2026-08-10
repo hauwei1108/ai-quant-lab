@@ -84,7 +84,47 @@ type ApplyReceipt struct {
 	binding    releaseauth.Binding
 }
 
-func (r ApplyReceipt) BackupPath() string { return r.backupPath }
+func (r ApplyReceipt) BackupPath() string           { return r.backupPath }
+func (r ApplyReceipt) Binding() releaseauth.Binding { return r.binding }
+
+type persistedApplyReceipt struct {
+	BackupPath string              `json:"backup_path"`
+	Binding    releaseauth.Binding `json:"binding"`
+}
+
+// StoreApplyReceipt 只保存 rollback 必要的 non-secret binding。Rollback 仍會重新檢查
+// 同一份 PreCanary capability 與 SCM Manual／Stopped gate。
+func StoreApplyReceipt(path string, receipt ApplyReceipt) error {
+	if path == "" || receipt.backupPath == "" || !validApplyBinding(receipt.binding) {
+		return ErrPreflightAuthorizationRequired
+	}
+	content, err := json.Marshal(persistedApplyReceipt{BackupPath: receipt.backupPath, Binding: receipt.binding})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, content, 0o600)
+}
+
+func LoadApplyReceipt(path string) (ApplyReceipt, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return ApplyReceipt{}, err
+	}
+	var value persistedApplyReceipt
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&value); err != nil {
+		return ApplyReceipt{}, err
+	}
+	var trailing any
+	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return ApplyReceipt{}, errors.New("apply receipt has trailing JSON")
+	}
+	if value.BackupPath == "" || !validApplyBinding(value.Binding) {
+		return ApplyReceipt{}, ErrPreflightAuthorizationRequired
+	}
+	return ApplyReceipt{backupPath: value.BackupPath, binding: value.Binding}, nil
+}
 
 func Stage(request StageRequest) (StageResult, error) {
 	if !validVersion(request.Version) || !validReleaseID(request.ReleaseID) || !validSHA(request.PlanSHA256) || strings.TrimSpace(request.StagingRoot) == "" || len(request.Files) == 0 {
@@ -344,6 +384,9 @@ func validVersion(value string) bool {
 	return value != "" && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\\/:\x00")
 }
 func validReleaseID(value string) bool { return validVersion(value) }
+func validApplyBinding(value releaseauth.Binding) bool {
+	return validReleaseID(value.ReleaseID) && validSHA(value.PlanSHA256) && validSHA(value.BundleManifestSHA256) && validSHA(value.ConfigSHA256)
+}
 func validSHA(value string) bool {
 	if len(value) != 64 {
 		return false

@@ -1,0 +1,77 @@
+{
+  "automation_control_plane_observation_schema_version": 1,
+  "automation_definition": null,
+  "automation_id": "ai-quant-lab-tmf-experimental-paper-7",
+  "capital_effect": "none",
+  "checks": [
+    {
+      "actual": "tmf_night_experimental_paper_close_and_review",
+      "passed": true,
+      "rule": "registry_entry_present"
+    },
+    {
+      "actual": "0ec0c64b349e480c77edac835f6cd7b82a8a8a3a6fba0c9194b22341993af56d",
+      "limit": "585feb25b304862a858842b5f26ceb53ac640d27a1babeb5b5633adee0eafbea",
+      "passed": false,
+      "rule": "definition_sha256_matches_registry"
+    },
+    {
+      "actual": "97d16d12d2e965bf3df49dfa4651f59115b0ed1d3b4a497bca6fab02e4b8763e",
+      "limit": "c86463b7423e4bb0cb5febc754ece5bc910432a94cf6256d3b4faedfdddd9531",
+      "passed": false,
+      "rule": "configuration_sha256_matches_registry"
+    },
+    {
+      "actual": null,
+      "limit": {
+        "path": null,
+        "sha256": null
+      },
+      "passed": false,
+      "rule": "versioned_automation_definition_binding_verified"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "ACTIVE",
+      "passed": false,
+      "rule": "configured_status_matches_registry"
+    },
+    {
+      "actual": "PAUSED",
+      "limit": "PAUSED",
+      "passed": false,
+      "rule": "no_op_only_for_risk_reducing_paused_target"
+    }
+  ],
+  "configuration": {
+    "definition_sha256": "0ec0c64b349e480c77edac835f6cd7b82a8a8a3a6fba0c9194b22341993af56d",
+    "model": "gpt-5.6-sol",
+    "prompt_sha256": "12b96c19e7475f2c1ffa2e77546838e3515ef330dc2d0b9f8d18f3a60248e854",
+    "reasoning_effort": "xhigh",
+    "rrule": "FREQ=WEEKLY;BYDAY=TU,WE,TH,FR,SA;BYHOUR=5;BYMINUTE=10,14",
+    "sha256": "97d16d12d2e965bf3df49dfa4651f59115b0ed1d3b4a497bca6fab02e4b8763e",
+    "status": "PAUSED",
+    "transition_lineage_dynamic_fields": [
+      "status",
+      "updated_at"
+    ],
+    "transition_lineage_sha256": "c18e2ae8821266bf16ba2abd3319fc87034d197458af5a0a0eff1a539b109737"
+  },
+  "configuration_verified": false,
+  "control_plane_source": {
+    "kind": "main_registry",
+    "registry": {
+      "path": "tools/REGISTRY.yaml",
+      "sha256": "1b4dfe000f4307063546c98fc72e24ffce29b9c80ab61d62ed281788fe4520da"
+    },
+    "release_id": null
+  },
+  "new_risk_permitted": false,
+  "observation_id": "automation-control-plane-15d07709afccead9f545",
+  "observed_at": "2026-08-10T08:41:51.939995+08:00",
+  "registry_key": "tmf_night_experimental_paper_close_and_review",
+  "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
+  "runtime_status": "configuration_verified_state_transition_not_required",
+  "runtime_verified": false,
+  "state_transition_required": null
+}
