@@ -16,6 +16,14 @@
 8. 研究中間稿、例行報告與 Runtime observation 不因單一檔案產生而各自 commit／push；Source、Policy、Context、Strategy Version 與 Release 變更在可驗證里程碑集中同步。
 9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 保持唯讀；新流程不得為了相容舊治理而複製同類 artifact。
 
+## 新需求與設計變動 Grill 鐵律
+
+1. 使用者提出新需求，或需求會改變目標、範圍、行為、Interface、資料契約、Runtime、風險、完成標準或營運方式時，Agent 必須先調查現況，再主動 Grill 使用者。會實質改變結果的選擇尚未釐清前，不得直接進入設計或實作。
+2. Grill 必須使用一般人聽得懂的白話，一次只問一個重點，並說清楚「為什麼要問」、「不同答案會造成什麼差別」及「Agent 建議哪個選項與原因」。不得只丟 Governance、Architecture、Release、QA、Exposure、Seam 等術語、內部代碼或縮寫要求使用者選擇。
+3. 至少問清楚：真正想解決的問題、一定要保留的東西、可以不要的東西、最不能接受的失敗，以及怎樣才算完成。只問會改變方案的問題；能從 Repository、Tool、CLI、既有 Evidence 或安全唯讀檢查自行查證的事，不得轉問使用者。
+4. 使用者表示看不懂時，必須立即改用具體情境、實例或二選一結果重新提問；不得只換一組近義術語，也不得因使用者不熟術語而替他默認重大選擇。
+5. Grill 不得延遲取消、停損、降低部位、強制歸零、Reconciliation 或 Kill Switch。緊急安全動作先依既有權限執行，安全後再補問非緊急的設計選擇。
+
 ## Agent 自行執行
 
 在已授權範圍內，Agent 必須使用目前可用的 Tool、CLI、App、Connector、正式控制面或本機能力完成工作，不得把可自行完成的步驟轉嫁給使用者。只有權限擴張、秘密輪替、實質風險選擇或法律／財務／本人行動才要求人類處理。
