@@ -7,8 +7,11 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/releaseauth"
+	"github.com/hauwei1108/ai-quant-lab/internal/runtimedeploy"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimehost"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimetask"
 	"github.com/hauwei1108/ai-quant-lab/internal/serviceruntime"
@@ -53,10 +56,21 @@ func run(arguments []string) int {
 }
 
 func runService(configPath string, scm windowsscm.Adapter) int {
-	candidate, err := serviceruntime.LoadCandidate(configPath)
+	bundlePath := filepath.Dir(filepath.Dir(configPath))
+	binding, err := runtimedeploy.InspectBundle(bundlePath)
 	if err != nil {
 		return 1
 	}
+	authorizationPath := filepath.Join(filepath.Dir(configPath), "pre-canary-qa-smoke.json")
+	capability, err := releaseauth.LoadPreCanaryQASmoke(authorizationPath, binding)
+	if err != nil {
+		return 1
+	}
+	candidate, err := serviceruntime.LoadPreCanaryQASmokeCandidate(configPath, capability)
+	if err != nil {
+		return 1
+	}
+	candidate = candidate.WithQASmokeReceiptSink(serviceruntime.NewFileQASmokeReceiptSink(filepath.Join(filepath.Dir(configPath), "pre-canary-qa-smoke-receipt.json")))
 	return runServiceCandidate(candidate, scm)
 }
 

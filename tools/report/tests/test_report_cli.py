@@ -8183,5 +8183,166 @@ class AutomationRuntimeInspectorTests(unittest.TestCase):
         )
 
 
+class WindowsServiceOperationalQAPlanContractTests(unittest.TestCase):
+    """Schema 2 Windows Service QA plans must freeze without an Automation identity."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.originals = {
+            "ROOT": REPORT.ROOT,
+            "OPERATIONAL_QA_PLAN_ROOT": REPORT.OPERATIONAL_QA_PLAN_ROOT,
+        }
+        REPORT.ROOT = self.root
+        REPORT.OPERATIONAL_QA_PLAN_ROOT = self.root / "workspace" / "qa" / "test-plans"
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            setattr(REPORT, name, value)
+        self.temporary.cleanup()
+
+    def _write(self, relative, value):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(value, bytes):
+            path.write_bytes(value)
+        else:
+            path.write_text(
+                REPORT.yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+                encoding="utf-8",
+            )
+        return path
+
+    def test_windows_service_plan_freezes_with_native_binding_and_paused_legacy_automation(self):
+        binary = self._write("bin/quant-runtime-service.exe", b"test-binary")
+        config = self._write("config/runtime.json", b'{"mode":"qa"}\n')
+        handler = self._write("handler.json", b'{"handler":"service"}\n')
+        bindings = {
+            "contract": self._write("contract.yaml", {"id": "contract"}),
+            "context": self._write("context.yaml", {"id": "context"}),
+            "model_policy": self._write("model-policy.yaml", {"id": "model"}),
+            "cost_policy": self._write("cost-policy.yaml", {"id": "cost"}),
+            "legacy_automation_definition": self._write(
+                "legacy-automation-definition.yaml",
+                {
+                    "automation_definition_record_schema_version": 1,
+                    "automation": {"id": "legacy-paper-automation"},
+                },
+            ),
+            "legacy_automation_observation": self._write(
+                "legacy-automation-observation.yaml",
+                {
+                    "automation_control_plane_observation_schema_version": 1,
+                    "automation_id": "legacy-paper-automation",
+                    "configuration_verified": True,
+                    "runtime_verified": False,
+                    "configuration": {"status": "PAUSED"},
+                },
+            ),
+        }
+        service_definition = self._write(
+            "service-definition.yaml",
+            {
+                "windows_service_definition_schema_version": 1,
+                "release_id": "service-release",
+                "service_name": "AIQuantLabRuntime",
+                "service_type": "WIN32_OWN_PROCESS",
+                "account": "NT AUTHORITY\\LocalService",
+                "start_type": "Manual",
+                "zero_transaction_authority": True,
+                "binary": {"path": binary.relative_to(self.root).as_posix(), "sha256": REPORT.digest(binary)},
+                "runtime_config": {"path": config.relative_to(self.root).as_posix(), "sha256": REPORT.digest(config)},
+                "handler": {"path": handler.relative_to(self.root).as_posix(), "sha256": REPORT.digest(handler)},
+            },
+        )
+        bindings["service_definition"] = service_definition
+        scope = self._write("scope.yaml", {"scope_id": "service-qa"})
+        manifest = self._write(
+            "release.yaml",
+            {
+                "operational_release_manifest_schema_version": 2,
+                "release_id": "service-release",
+                "version": "1.0.0-rc1",
+                "control_plane": {"kind": "windows_service"},
+                "semantic_cross_binding_validation": {"schema_version": 1, "required": True},
+                "bindings": [
+                    {"name": name, "path": path.relative_to(self.root).as_posix(), "sha256": REPORT.digest(path)}
+                    for name, path in bindings.items()
+                ],
+            },
+        )
+        layers = [
+            "requirements_and_contract", "cli_and_database", "offline_replay",
+            "formal_windows_service_runtime_smoke", "failure_injection_and_alerting",
+            "accelerated_e2e", "real_market_canary",
+        ]
+        plan = {
+            "operational_qa_test_plan_schema_version": 2,
+            "qa_plan_id": "service-plan",
+            "created_at": "2026-08-10T08:00:00+08:00",
+            "owner": "Operational QA Agent",
+            "status": "frozen",
+            "independence": {"release_builder": "terra", "qa_owner": "luna", "same_actor": False, "verified": True},
+            "release": {"release_id": "service-release", "manifest": {"path": manifest.relative_to(self.root).as_posix(), "sha256": REPORT.digest(manifest)}},
+            "scope": {"path": scope.relative_to(self.root).as_posix(), "sha256": REPORT.digest(scope)},
+            "required_sessions": ["day", "night", "cross_midnight"],
+            "control_plane": {"kind": "windows_service", "service_name": "AIQuantLabRuntime"},
+            "bindings": {name: {"path": path.relative_to(self.root).as_posix(), "sha256": REPORT.digest(path)} for name, path in bindings.items()},
+            "layers": {layer: "planned" for layer in layers},
+            "scenarios": [
+                {"scenario_id": "formal-service-same-identity-runtime-smoke" if layer == "formal_windows_service_runtime_smoke" else f"scenario-{layer}", "layer": layer, "required": True, "execution_environment": "windows-service", "sessions": ["day", "night", "cross_midnight"], "expected_result": "fail closed without native receipt", "prohibited_effects": ["investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"], "status": "planned"}
+                for layer in layers
+            ],
+            "authority": {"capital_changed": False, "risk_limits_changed": False, "broker_authority_changed": False, "paper_scope_expanded": False, "live_authority_changed": False},
+        }
+        source = self._write("qa-plan.yaml", plan)
+        REPORT.now = lambda: "2026-08-10T08:01:00+08:00"
+        payload, code = REPORT.command_operational_qa_plan(Namespace(plan=str(source)))
+        self.assertEqual(code, 0)
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertEqual(artifact["control_plane"], plan["control_plane"])
+        self.assertNotIn("automation_definition", artifact["bindings"])
+        self.assertIn("legacy_automation_observation", artifact["bindings"])
+
+        active_observation = REPORT.yaml.safe_load(
+            bindings["legacy_automation_observation"].read_text(encoding="utf-8")
+        )
+        active_observation["configuration"]["status"] = "ACTIVE"
+        bindings["legacy_automation_observation"].write_text(
+            REPORT.yaml.safe_dump(
+                active_observation,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan["bindings"]["legacy_automation_observation"]["sha256"] = (
+            REPORT.digest(bindings["legacy_automation_observation"])
+        )
+        manifest_document = REPORT.yaml.safe_load(
+            manifest.read_text(encoding="utf-8")
+        )
+        for binding in manifest_document["bindings"]:
+            if binding["name"] == "legacy_automation_observation":
+                binding["sha256"] = plan["bindings"][
+                    "legacy_automation_observation"
+                ]["sha256"]
+        manifest.write_text(
+            REPORT.yaml.safe_dump(
+                manifest_document,
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        plan["release"]["manifest"]["sha256"] = REPORT.digest(manifest)
+        with self.assertRaises(REPORT.CliError) as active:
+            REPORT.validate_operational_qa_plan_source(plan)
+        self.assertEqual(
+            active.exception.error_code,
+            "operational_qa_legacy_automation_not_paused",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

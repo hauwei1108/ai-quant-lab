@@ -47,15 +47,15 @@ func runWithSCM(arguments []string, output io.Writer, scm windowsscm.Adapter) in
 }
 
 func parseStage(arguments []string) (runtimedeploy.StageRequest, bool) {
-	if len(arguments) != 15 && len(arguments) != 16 {
+	if len(arguments) != 19 && len(arguments) != 20 {
 		return runtimedeploy.StageRequest{}, false
 	}
-	if arguments[0] != "stage" || arguments[1] != "--version" || arguments[2] == "" || arguments[3] != "--root" || arguments[4] == "" || arguments[5] != "--binary" || arguments[6] == "" || arguments[7] != "--config" || arguments[8] == "" || arguments[9] != "--contract" || arguments[10] == "" || arguments[11] != "--calendar" || arguments[12] == "" || arguments[13] != "--registry" || arguments[14] == "" {
+	if arguments[0] != "stage" || arguments[1] != "--version" || arguments[2] == "" || arguments[3] != "--release" || arguments[4] == "" || arguments[5] != "--plan-sha256" || arguments[6] == "" || arguments[7] != "--root" || arguments[8] == "" || arguments[9] != "--binary" || arguments[10] == "" || arguments[11] != "--config" || arguments[12] == "" || arguments[13] != "--contract" || arguments[14] == "" || arguments[15] != "--calendar" || arguments[16] == "" || arguments[17] != "--registry" || arguments[18] == "" {
 		return runtimedeploy.StageRequest{}, false
 	}
-	dryRun := len(arguments) == 16 && arguments[15] == "--dry-run"
-	if len(arguments) == 16 && !dryRun {
+	dryRun := len(arguments) == 20 && arguments[19] == "--dry-run"
+	if len(arguments) == 20 && !dryRun {
 		return runtimedeploy.StageRequest{}, false
 	}
-	return runtimedeploy.StageRequest{Version: arguments[2], StagingRoot: arguments[4], Files: []runtimedeploy.BundleFile{{Name: "bin/quant-runtime-service.exe", Source: arguments[6]}, {Name: "config/runtime.json", Source: arguments[8]}, {Name: "config/contract.yaml", Source: arguments[10]}, {Name: "config/calendar.json", Source: arguments[12]}, {Name: "config/REGISTRY.yaml", Source: arguments[14]}}, DryRun: dryRun}, true
+	return runtimedeploy.StageRequest{Version: arguments[2], ReleaseID: arguments[4], PlanSHA256: arguments[6], StagingRoot: arguments[8], Files: []runtimedeploy.BundleFile{{Name: "bin/quant-runtime-service.exe", Source: arguments[10]}, {Name: "config/runtime.json", Source: arguments[12]}, {Name: "config/contract.yaml", Source: arguments[14]}, {Name: "config/calendar.json", Source: arguments[16]}, {Name: "config/REGISTRY.yaml", Source: arguments[18]}}, DryRun: dryRun}, true
 }

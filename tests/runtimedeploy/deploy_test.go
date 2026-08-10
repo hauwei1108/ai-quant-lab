@@ -16,7 +16,7 @@ func TestDryRunStagesNothing(t *testing.T) {
 	contract := write(t, dir, "contract.yaml", "contract")
 	calendar := write(t, dir, "calendar.json", "calendar")
 	registry := write(t, dir, "REGISTRY.yaml", "registry")
-	result, err := runtimedeploy.Stage(runtimedeploy.StageRequest{Version: "candidate-1", StagingRoot: filepath.Join(dir, "staging"), Files: []runtimedeploy.BundleFile{{Name: "bin/quant-runtime-service.exe", Source: binary}, {Name: "config/runtime.json", Source: config}, {Name: "config/contract.yaml", Source: contract}, {Name: "config/calendar.json", Source: calendar}, {Name: "config/REGISTRY.yaml", Source: registry}}, DryRun: true})
+	result, err := runtimedeploy.Stage(runtimedeploy.StageRequest{Version: "candidate-1", ReleaseID: "candidate-1", PlanSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", StagingRoot: filepath.Join(dir, "staging"), Files: []runtimedeploy.BundleFile{{Name: "bin/quant-runtime-service.exe", Source: binary}, {Name: "config/runtime.json", Source: config}, {Name: "config/contract.yaml", Source: contract}, {Name: "config/calendar.json", Source: calendar}, {Name: "config/REGISTRY.yaml", Source: registry}}, DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}

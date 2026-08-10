@@ -4643,5 +4643,123 @@ class OpsCliTests(unittest.TestCase):
         self.assertFalse(health["broker_access"])
 
 
+class WindowsServiceReleaseFreezeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.db = self.root / "runtime.sqlite3"
+        self.migrations = self.root / "migrations"
+        self.migrations.mkdir()
+        for migration in (REPOSITORY_ROOT / "tools" / "ops" / "migrations").glob("*.sql"):
+            shutil.copy2(migration, self.migrations / migration.name)
+        self.originals = {"ROOT": OPS.ROOT, "DEFAULT_DB": OPS.DEFAULT_DB, "MIGRATIONS_ROOT": OPS.MIGRATIONS_ROOT, "OPERATIONAL_QA_PLAN_ROOT": OPS.OPERATIONAL_QA_PLAN_ROOT}
+        OPS.ROOT = self.root
+        OPS.DEFAULT_DB = self.db
+        OPS.MIGRATIONS_ROOT = self.migrations
+        OPS.OPERATIONAL_QA_PLAN_ROOT = self.root / "workspace" / "qa" / "test-plans"
+        OPS.command_db_init(Namespace(db=str(self.db)))
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            setattr(OPS, name, value)
+        self.temporary.cleanup()
+
+    def _write(self, relative, value):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(value, bytes):
+            path.write_bytes(value)
+        else:
+            path.write_text(yaml.safe_dump(value, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return path
+
+    def test_freeze_accepts_windows_service_plan_with_release_scope_and_policy_bindings(self):
+        binary = self._write("bin/runtime.exe", b"binary")
+        config = self._write("config/runtime.json", b"{}\n")
+        handler = self._write("handler.json", b"{}\n")
+        bindings = {
+            "contract": self._write("contract.yaml", {"id": "contract"}),
+            "context": self._write("context.yaml", {"id": "context"}),
+            "model_policy": self._write("model.yaml", {"id": "model"}),
+            "cost_policy": self._write("cost.yaml", {"id": "cost"}),
+            "legacy_automation_definition": self._write(
+                "legacy-definition.yaml",
+                {
+                    "automation_definition_record_schema_version": 1,
+                    "automation": {"id": "legacy-paper-automation"},
+                },
+            ),
+            "legacy_automation_observation": self._write(
+                "legacy-observation.yaml",
+                {
+                    "automation_control_plane_observation_schema_version": 1,
+                    "automation_id": "legacy-paper-automation",
+                    "configuration_verified": True,
+                    "runtime_verified": False,
+                    "configuration": {"status": "PAUSED"},
+                },
+            ),
+        }
+        bindings["service_definition"] = self._write("service.yaml", {
+            "windows_service_definition_schema_version": 1,
+            "release_id": "service-release",
+            "service_name": "AIQuantLabRuntime",
+            "service_type": "WIN32_OWN_PROCESS",
+            "account": "NT AUTHORITY\\LocalService",
+            "start_type": "Manual",
+            "zero_transaction_authority": True,
+            "binary": {"path": OPS.relative_repo_path(binary), "sha256": OPS.digest(binary)},
+            "runtime_config": {"path": OPS.relative_repo_path(config), "sha256": OPS.digest(config)},
+            "handler": {"path": OPS.relative_repo_path(handler), "sha256": OPS.digest(handler)},
+        })
+        scope = self._write("scope.yaml", {"scope_id": "scope"})
+        manifest = self._write("release.yaml", {
+            "operational_release_manifest_schema_version": 2,
+            "release_id": "service-release",
+            "version": "1.0.0-rc1",
+            "control_plane": {"kind": "windows_service"},
+            "semantic_cross_binding_validation": {"schema_version": 1, "required": True},
+            "bindings": [{"name": name, "path": OPS.relative_repo_path(path), "sha256": OPS.digest(path)} for name, path in bindings.items()],
+        })
+        OPS.command_release_create(Namespace(db=str(self.db), manifest=str(manifest)))
+        layers = ["requirements_and_contract", "cli_and_database", "offline_replay", "formal_windows_service_runtime_smoke", "failure_injection_and_alerting", "accelerated_e2e", "real_market_canary"]
+        source = {
+            "operational_qa_test_plan_schema_version": 2,
+            "qa_plan_id": "service-plan",
+            "created_at": "2026-08-10T08:00:00+08:00",
+            "owner": "Operational QA Agent",
+            "status": "frozen",
+            "independence": {"release_builder": "terra", "qa_owner": "luna", "same_actor": False, "verified": True},
+            "release": {"release_id": "service-release", "manifest": {"path": OPS.relative_repo_path(manifest), "sha256": OPS.digest(manifest)}},
+            "scope": {"path": OPS.relative_repo_path(scope), "sha256": OPS.digest(scope)},
+            "required_sessions": ["day", "night", "cross_midnight"],
+            "control_plane": {"kind": "windows_service", "service_name": "AIQuantLabRuntime"},
+            "bindings": {name: {"path": OPS.relative_repo_path(path), "sha256": OPS.digest(path)} for name, path in bindings.items()},
+            "layers": {layer: "planned" for layer in layers},
+            "scenarios": [{"scenario_id": "formal-service-same-identity-runtime-smoke" if layer == "formal_windows_service_runtime_smoke" else f"scenario-{layer}", "layer": layer, "required": True, "execution_environment": "windows-service", "sessions": ["day", "night", "cross_midnight"], "expected_result": "fail closed", "prohibited_effects": ["investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"], "status": "planned"} for layer in layers],
+            "authority": {"capital_changed": False, "risk_limits_changed": False, "broker_authority_changed": False, "paper_scope_expanded": False, "live_authority_changed": False},
+        }
+        source_path = self._write("source-plan.yaml", source)
+        source_hash = OPS.digest(source_path)
+        artifact_id = f"operational-qa-plan-{source_hash[:20]}"
+        artifact_path = OPS.OPERATIONAL_QA_PLAN_ROOT / f"{artifact_id}.json"
+        artifact_path.parent.mkdir(parents=True)
+        artifact = {"operational_qa_plan_artifact_schema_version": 1, "qa_plan_artifact_id": artifact_id, "qa_plan_id": "service-plan", "created_at": "2026-08-10T08:00:00+08:00", "frozen_at": "2026-08-10T08:01:00+08:00", "status": "frozen", "release_id": "service-release", "release_manifest": source["release"]["manifest"], "release_builder": "terra", "qa_owner": "luna", "required_sessions": source["required_sessions"], "bindings": source["bindings"], "control_plane": source["control_plane"], "source_plan": {"path": OPS.relative_repo_path(source_path), "sha256": source_hash}, "plan_snapshot": source, "investment_decision": False, "risk_approval": False, "execution_authorization": False, "paper_expansion_permitted": False, "live_effect": "none", "capital_effect": "none"}
+        artifact_path.write_text(json.dumps(artifact, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        result = OPS.command_release_freeze(Namespace(db=str(self.db), release_id="service-release", qa_plan=str(artifact_path)))
+        self.assertEqual(result["state"], "frozen")
+        self.assertEqual(result["semantic_cross_bindings"]["service_name"], "AIQuantLabRuntime")
+
+    def test_malformed_control_plane_fails_closed_with_cli_error(self):
+        artifact_path = OPS.OPERATIONAL_QA_PLAN_ROOT / "malformed.json"
+        artifact_path.parent.mkdir(parents=True)
+        artifact_path.write_text(
+            json.dumps({"control_plane": None}) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(OPS.CliError):
+            OPS.validate_qa_plan_artifact(str(artifact_path))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5172,7 +5172,195 @@ def operational_qa_actor(value: Any, label: str) -> str:
     return value.strip()
 
 
+WINDOWS_SERVICE_QA_LAYERS = {
+    "requirements_and_contract",
+    "cli_and_database",
+    "offline_replay",
+    "formal_windows_service_runtime_smoke",
+    "failure_injection_and_alerting",
+    "accelerated_e2e",
+    "real_market_canary",
+}
+WINDOWS_SERVICE_QA_BINDINGS = {
+    "contract",
+    "service_definition",
+    "context",
+    "model_policy",
+    "cost_policy",
+    "legacy_automation_definition",
+    "legacy_automation_observation",
+}
+WINDOWS_SERVICE_QA_OPTIONAL_BINDINGS: set[str] = set()
+WINDOWS_SERVICE_RUNTIME_SCENARIO_ID = "formal-service-same-identity-runtime-smoke"
+
+
+def operational_qa_file_reference(reference: Any, label: str) -> dict[str, str]:
+    path, expected_hash = operational_qa_reference_path(reference, label)
+    actual_hash = digest(path)
+    if actual_hash != expected_hash:
+        raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
+    return {"path": relative_repository_path(path), "sha256": actual_hash}
+
+
+def validate_windows_service_definition(
+    document: dict[str, Any], *, release_id: str, service_name: str
+) -> None:
+    if (
+        document.get("windows_service_definition_schema_version") != 1
+        or document.get("release_id") != release_id
+        or document.get("service_name") != service_name
+        or document.get("service_type") != "WIN32_OWN_PROCESS"
+        or document.get("account") != "NT AUTHORITY\\LocalService"
+        or document.get("start_type") != "Manual"
+        or document.get("zero_transaction_authority") is not True
+    ):
+        raise CliError(4, "operational_qa_service_definition_invalid", "Windows Service定義身分或零交易限制無效")
+    for name in ("binary", "runtime_config", "handler"):
+        operational_qa_file_reference(document.get(name), f"Windows Service {name}")
+
+
+def validate_paused_legacy_automation(
+    definition: Any, observation: Any
+) -> None:
+    automation = definition.get("automation") if isinstance(definition, dict) else None
+    automation_id = automation.get("id") if isinstance(automation, dict) else None
+    configuration = (
+        observation.get("configuration") if isinstance(observation, dict) else None
+    )
+    if (
+        not isinstance(definition, dict)
+        or definition.get("automation_definition_record_schema_version") != 1
+        or not isinstance(automation_id, str)
+        or not automation_id.strip()
+        or not isinstance(observation, dict)
+        or observation.get("automation_control_plane_observation_schema_version") != 1
+        or observation.get("automation_id") != automation_id
+        or observation.get("configuration_verified") is not True
+        or observation.get("runtime_verified") is not False
+        or not isinstance(configuration, dict)
+        or configuration.get("status") != "PAUSED"
+    ):
+        raise CliError(
+            4,
+            "operational_qa_legacy_automation_not_paused",
+            "舊 Automation 必須提供同一身分且已驗證為 PAUSED 的控制面證據",
+        )
+
+
+def validate_windows_service_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
+    if (
+        plan.get("operational_qa_test_plan_schema_version") != 2
+        or plan.get("status") != "frozen"
+        or not isinstance(plan.get("qa_plan_id"), str)
+        or not plan["qa_plan_id"].strip()
+        or plan.get("owner") != "Operational QA Agent"
+    ):
+        raise CliError(4, "operational_qa_plan_invalid", "Windows Service QA Plan版本、身分或狀態無效")
+    created_at = parse_aware_timestamp(str(plan.get("created_at", "")), "QA Plan建立時間")
+    independence = plan.get("independence") if isinstance(plan.get("independence"), dict) else {}
+    release_builder = operational_qa_actor(independence.get("release_builder"), "Release建置者")
+    qa_owner = operational_qa_actor(independence.get("qa_owner"), "QA Owner")
+    if (
+        release_builder.casefold() == qa_owner.casefold()
+        or independence.get("same_actor") is not False
+        or independence.get("verified") is not True
+    ):
+        raise CliError(5, "operational_qa_independence_failed", "Release建置者與QA Owner必須是已驗證的不同Actor")
+    release = plan.get("release") if isinstance(plan.get("release"), dict) else {}
+    release_id = release.get("release_id")
+    if not isinstance(release_id, str) or not release_id.strip():
+        raise CliError(4, "operational_qa_release_invalid", "QA Plan缺少Release ID")
+    manifest_path, manifest, manifest_hash = operational_qa_reference(release.get("manifest"), "QA Plan Release Manifest")
+    control_plane = plan.get("control_plane") if isinstance(plan.get("control_plane"), dict) else {}
+    service_name = control_plane.get("service_name")
+    if (
+        control_plane.get("kind") != "windows_service"
+        or not isinstance(service_name, str)
+        or not service_name.strip()
+        or manifest.get("operational_release_manifest_schema_version") != 2
+        or manifest.get("release_id") != release_id
+        or manifest.get("control_plane") != {"kind": "windows_service"}
+        or not isinstance(manifest.get("semantic_cross_binding_validation"), dict)
+        or manifest["semantic_cross_binding_validation"].get("schema_version") != 1
+        or manifest["semantic_cross_binding_validation"].get("required") is not True
+        or not isinstance(manifest.get("bindings"), list)
+    ):
+        raise CliError(4, "operational_qa_release_mismatch", "Windows Service QA Plan與Release Manifest不一致")
+    operational_qa_reference(plan.get("scope"), "QA Plan Scope")
+    required_sessions = plan.get("required_sessions")
+    if not isinstance(required_sessions, list) or len(required_sessions) != len(set(required_sessions)) or set(required_sessions) != OPERATIONAL_QA_REQUIRED_SESSIONS:
+        raise CliError(4, "operational_qa_session_coverage_invalid", "QA Plan必須精確涵蓋日盤、夜盤與跨午夜")
+    bindings = plan.get("bindings") if isinstance(plan.get("bindings"), dict) else {}
+    names = set(bindings)
+    if not WINDOWS_SERVICE_QA_BINDINGS.issubset(names) or not names.issubset(WINDOWS_SERVICE_QA_BINDINGS | WINDOWS_SERVICE_QA_OPTIONAL_BINDINGS):
+        raise CliError(4, "operational_qa_bindings_invalid", "Windows Service QA Plan Binding不完整或含未批准項目")
+    manifest_bindings = {(item.get("path"), item.get("sha256")) for item in manifest["bindings"] if isinstance(item, dict)}
+    binding_references: dict[str, dict[str, str]] = {}
+    binding_documents: dict[str, dict[str, Any]] = {}
+    for name in sorted(names):
+        path, document, reference_hash = operational_qa_reference(bindings[name], f"QA Plan Binding {name}")
+        reference = {"path": relative_repository_path(path), "sha256": reference_hash}
+        if (reference["path"], reference["sha256"]) not in manifest_bindings:
+            raise CliError(4, "operational_qa_cross_release_binding", f"QA Plan Binding {name}不屬於同一Release")
+        binding_references[name] = reference
+        binding_documents[name] = document
+    service_definition = binding_documents["service_definition"]
+    validate_windows_service_definition(service_definition, release_id=release_id, service_name=service_name)
+    validate_paused_legacy_automation(
+        binding_documents["legacy_automation_definition"],
+        binding_documents["legacy_automation_observation"],
+    )
+    layers = plan.get("layers") if isinstance(plan.get("layers"), dict) else {}
+    if set(layers) != WINDOWS_SERVICE_QA_LAYERS or any(layers[layer] != "planned" for layer in WINDOWS_SERVICE_QA_LAYERS):
+        raise CliError(4, "operational_qa_layers_invalid", "Windows Service QA Plan必須在執行前規劃全部測試層級")
+    scenarios = plan.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        raise CliError(4, "operational_qa_scenarios_missing", "QA Plan缺少測試情境")
+    scenario_ids: set[str] = set()
+    layer_coverage: set[str] = set()
+    accelerated_sessions: set[str] = set()
+    formal_runtime_present = False
+    required_prohibitions = {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}
+    for item in scenarios:
+        if not isinstance(item, dict):
+            raise CliError(4, "operational_qa_scenario_invalid", "QA情境格式無效")
+        scenario_id, layer, sessions, prohibited = item.get("scenario_id"), item.get("layer"), item.get("sessions"), item.get("prohibited_effects")
+        if (
+            not isinstance(scenario_id, str) or not scenario_id.strip() or scenario_id in scenario_ids
+            or layer not in WINDOWS_SERVICE_QA_LAYERS or item.get("required") is not True
+            or item.get("status") != "planned" or not isinstance(item.get("execution_environment"), str)
+            or not item["execution_environment"].strip() or not isinstance(item.get("expected_result"), str)
+            or not item["expected_result"].strip() or not isinstance(sessions, list) or not sessions
+            or not set(sessions).issubset(OPERATIONAL_QA_REQUIRED_SESSIONS)
+            or not isinstance(prohibited, list) or not required_prohibitions.issubset(set(prohibited))
+        ):
+            raise CliError(4, "operational_qa_scenario_invalid", "QA情境身分、層級、Session或零權限聲明無效")
+        scenario_ids.add(scenario_id)
+        layer_coverage.add(layer)
+        formal_runtime_present = formal_runtime_present or (layer == "formal_windows_service_runtime_smoke" and scenario_id == WINDOWS_SERVICE_RUNTIME_SCENARIO_ID)
+        if layer == "accelerated_e2e":
+            accelerated_sessions.update(sessions)
+    if layer_coverage != WINDOWS_SERVICE_QA_LAYERS or accelerated_sessions != OPERATIONAL_QA_REQUIRED_SESSIONS or not formal_runtime_present:
+        raise CliError(4, "operational_qa_formal_runtime_scenario_missing", "Windows Service QA Plan缺少完整同身分Runtime Smoke與三Session覆蓋")
+    authority = plan.get("authority") if isinstance(plan.get("authority"), dict) else {}
+    if any(authority.get(field) is not False for field in OPERATIONAL_QA_AUTHORITY_FIELDS):
+        raise CliError(5, "operational_qa_authority_expansion", "QA Plan不得改變資金、Risk、Broker、Paper或Live權限")
+    return {
+        "plan_schema_version": 2,
+        "created_at": created_at,
+        "release_id": release_id,
+        "manifest": {"path": relative_repository_path(manifest_path), "sha256": manifest_hash},
+        "release_builder": release_builder,
+        "qa_owner": qa_owner,
+        "bindings": binding_references,
+        "scenario_ids": scenario_ids,
+        "control_plane": {"kind": "windows_service", "service_name": service_name},
+    }
+
+
 def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
+    if plan.get("operational_qa_test_plan_schema_version") == 2:
+        return validate_windows_service_operational_qa_plan_source(plan)
     if (
         plan.get("operational_qa_test_plan_schema_version") != 1
         or plan.get("status") != "frozen"
@@ -5436,6 +5624,7 @@ def validate_operational_qa_plan_source(plan: dict) -> dict[str, Any]:
             "QA Plan不得改變資金、Risk、Broker、Paper或Live權限",
         )
     return {
+        "plan_schema_version": 1,
         "created_at": created_at,
         "release_id": release_id,
         "manifest": {
@@ -5498,6 +5687,12 @@ def validate_operational_qa_plan_artifact(
         and relative_repository_path(source_path)
         == artifact.get("source_plan", {}).get("path")
     )
+    if normalized["plan_schema_version"] == 2:
+        valid = (
+            valid
+            and source_plan.get("operational_qa_test_plan_schema_version") == 2
+            and artifact.get("control_plane") == normalized["control_plane"]
+        )
     if expected_release_id is not None:
         valid = valid and artifact.get("release_id") == expected_release_id
     if not valid:
@@ -5559,6 +5754,8 @@ def command_operational_qa_plan(args: argparse.Namespace) -> tuple[dict, int]:
         "live_effect": "none",
         "capital_effect": "none",
     }
+    if normalized["plan_schema_version"] == 2:
+        artifact["control_plane"] = normalized["control_plane"]
     immutable_write(
         target,
         json.dumps(artifact, ensure_ascii=False, indent=2, sort_keys=True) + "\n",

@@ -22,6 +22,8 @@ func TestStagedBundleHasProgramDataLayoutAndSelfContainedValidPlan(t *testing.T)
 	}
 	result, err := runtimedeploy.Stage(runtimedeploy.StageRequest{
 		Version:     "phase-3b-integration",
+		ReleaseID:   "phase-3b-integration",
+		PlanSHA256:  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		StagingRoot: filepath.Join(t.TempDir(), "staging"),
 		Files: []runtimedeploy.BundleFile{
 			{Name: "bin/quant-runtime-service.exe", Source: binary},

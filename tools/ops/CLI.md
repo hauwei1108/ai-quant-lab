@@ -208,7 +208,7 @@ bindings:
 ```
 
 Binding路徑必須位於Repository內且建立Release時雜湊完全一致。Frozen Release不可原地修改。
-Release Manifest與Semantic Gate的`schema_version`都必須是精確整數型別；YAML布林值或浮點數即使與`1`／`2`比較相等也一律拒絕。
+Release Manifest與Semantic Gate的`schema_version`都必須是精確整數型別；YAML布林值或浮點數即使與`1`／`2`比較相等也一律拒絕。`control_plane.kind: windows_service`的schema 2 Release改用Service Semantic Gate：必須綁定`service_definition`、Contract、Context、Model／Cost Policy、舊Automation Definition與其已驗證為`PAUSED`的Observation，並驗證Service為`WIN32_OWN_PROCESS`、`NT AUTHORITY\LocalService`、`Manual`、零交易，以及binary／runtime config／handler的SHA-256；舊Automation證據只證明既有排程保持停用，不能充當Windows Service Runtime Receipt。
 新Release必須使用Manifest schema 2並加入`semantic_cross_binding_validation`；`release verify`
 與`release freeze`會進一步
 驗證`automation_definition`、`automation_prompt`、`automation_contract`、`tool_registry`、
@@ -238,6 +238,12 @@ QA Owner不同的Frozen Plan。Plan必須有五個必要Release Binding；另可
 `automation_config_observation`，其source與Artifact正規化reference必須完全一致，且內容必須是
 同一Automation、`configuration_verified: true`、`runtime_verified: false`與`status: PAUSED`。
 Observation頂層`automation_definition`的path／SHA必須與Plan之版本化Definition綁定完全相同；
+
+Windows Service schema 2 Plan則改以`service_definition`取代`automation_definition`，並固定
+`control_plane.kind: windows_service`與Service name。`ops release freeze`會重新讀取Release Manifest、
+Scope、Contract、Context、Model／Cost Policy、Service Definition及其binary／runtime config／handler
+雜湊，且要求`formal-service-same-identity-runtime-smoke`與日盤、夜盤、跨午夜情境。可選舊Automation
+Binding只作PAUSED歷史觀測，不能提供Runtime Receipt或放行Canary。
 設定exact SHA、config definition SHA及transition-lineage SHA都必須是有效SHA-256，動態欄位只能是
 `status`與`updated_at`，且`definition_sha256_matches_registry`檢查的actual／limit必須同時等於config
 definition SHA。每個required scenario的`prohibited_effects`都必須完整包含investment decision、

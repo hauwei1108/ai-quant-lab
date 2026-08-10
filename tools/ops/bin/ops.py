@@ -1154,6 +1154,214 @@ def qa_evidence_timestamp(document: dict[str, Any], label: str) -> datetime:
     )
 
 
+WINDOWS_SERVICE_QA_REQUIRED_BINDINGS = {
+    "contract",
+    "service_definition",
+    "context",
+    "model_policy",
+    "cost_policy",
+    "legacy_automation_definition",
+    "legacy_automation_observation",
+}
+WINDOWS_SERVICE_QA_OPTIONAL_BINDINGS: set[str] = set()
+WINDOWS_SERVICE_QA_LAYERS = {
+    "requirements_and_contract",
+    "cli_and_database",
+    "offline_replay",
+    "formal_windows_service_runtime_smoke",
+    "failure_injection_and_alerting",
+    "accelerated_e2e",
+    "real_market_canary",
+}
+
+
+def qa_file_reference(reference: Any, label: str) -> dict[str, str]:
+    if not isinstance(reference, dict):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用格式無效")
+    path_value, expected_hash = reference.get("path"), reference.get("sha256")
+    if not isinstance(path_value, str) or not isinstance(expected_hash, str) or not SHA256_RE.fullmatch(expected_hash):
+        raise CliError(4, "operational_qa_reference_invalid", f"{label}引用欄位無效")
+    path = repository_path(path_value, label)
+    actual_hash = digest(path)
+    if actual_hash != expected_hash:
+        raise CliError(4, "operational_qa_reference_drift", f"{label} SHA-256漂移")
+    return {"path": relative_repo_path(path), "sha256": actual_hash}
+
+
+def validate_paused_legacy_automation(
+    definition: Any, observation: Any
+) -> None:
+    automation = definition.get("automation") if isinstance(definition, dict) else None
+    automation_id = automation.get("id") if isinstance(automation, dict) else None
+    configuration = (
+        observation.get("configuration") if isinstance(observation, dict) else None
+    )
+    if (
+        not isinstance(definition, dict)
+        or definition.get("automation_definition_record_schema_version") != 1
+        or not isinstance(automation_id, str)
+        or not automation_id.strip()
+        or not isinstance(observation, dict)
+        or observation.get("automation_control_plane_observation_schema_version") != 1
+        or observation.get("automation_id") != automation_id
+        or observation.get("configuration_verified") is not True
+        or observation.get("runtime_verified") is not False
+        or not isinstance(configuration, dict)
+        or configuration.get("status") != "PAUSED"
+    ):
+        raise CliError(
+            4,
+            "operational_qa_legacy_automation_not_paused",
+            "舊 Automation 必須提供同一身分且已驗證為 PAUSED 的控制面證據",
+        )
+
+
+def validate_windows_service_qa_plan_artifact(
+    artifact: dict[str, Any],
+    path: Path,
+    artifact_hash: str,
+    *,
+    expected_release_id: str | None,
+) -> tuple[dict[str, Any], Path, str]:
+    source_path, source, source_hash = qa_reference(artifact.get("source_plan"), "Operational QA Plan來源")
+    release = source.get("release") if isinstance(source.get("release"), dict) else {}
+    control_plane = source.get("control_plane") if isinstance(source.get("control_plane"), dict) else {}
+    service_name = control_plane.get("service_name")
+    manifest_path, manifest, manifest_hash = qa_reference(artifact.get("release_manifest"), "Operational QA Release Manifest")
+    try:
+        scope_path, _, scope_hash = qa_reference(source.get("scope"), "Operational QA Scope")
+        scope_valid = source.get("scope") == {"path": relative_repo_path(scope_path), "sha256": scope_hash}
+    except CliError:
+        scope_valid = False
+    source_bindings = source.get("bindings") if isinstance(source.get("bindings"), dict) else {}
+    bindings = artifact.get("bindings") if isinstance(artifact.get("bindings"), dict) else {}
+    names = set(source_bindings)
+    binding_valid = (
+        WINDOWS_SERVICE_QA_REQUIRED_BINDINGS.issubset(names)
+        and names.issubset(WINDOWS_SERVICE_QA_REQUIRED_BINDINGS | WINDOWS_SERVICE_QA_OPTIONAL_BINDINGS)
+        and set(bindings) == names
+    )
+    normalized_bindings: dict[str, dict[str, str]] = {}
+    documents: dict[str, dict[str, Any]] = {}
+    manifest_bindings = {(item.get("path"), item.get("sha256")) for item in manifest.get("bindings", []) if isinstance(item, dict)}
+    if binding_valid:
+        for name, reference in source_bindings.items():
+            try:
+                binding_path, document, binding_hash = qa_reference(reference, f"Operational QA Binding {name}")
+                normalized = {"path": relative_repo_path(binding_path), "sha256": binding_hash}
+                if (normalized["path"], normalized["sha256"]) not in manifest_bindings:
+                    binding_valid = False
+                    break
+                normalized_bindings[name] = normalized
+                documents[name] = document
+            except CliError:
+                binding_valid = False
+                break
+    service_definition = documents.get("service_definition", {})
+    validate_paused_legacy_automation(
+        documents.get("legacy_automation_definition"),
+        documents.get("legacy_automation_observation"),
+    )
+    service_definition_valid = False
+    if isinstance(service_definition, dict) and isinstance(service_name, str):
+        try:
+            for name in ("binary", "runtime_config", "handler"):
+                qa_file_reference(service_definition.get(name), f"Windows Service {name}")
+            service_definition_valid = (
+                service_definition.get("windows_service_definition_schema_version") == 1
+                and service_definition.get("release_id") == release.get("release_id")
+                and service_definition.get("service_name") == service_name
+                and service_definition.get("service_type") == "WIN32_OWN_PROCESS"
+                and service_definition.get("account") == "NT AUTHORITY\\LocalService"
+                and service_definition.get("start_type") == "Manual"
+                and service_definition.get("zero_transaction_authority") is True
+            )
+        except CliError:
+            service_definition_valid = False
+    layers = source.get("layers") if isinstance(source.get("layers"), dict) else {}
+    scenarios = source.get("scenarios")
+    scenario_ids: set[str] = set()
+    scenario_layers: set[str] = set()
+    accelerated_sessions: set[str] = set()
+    scenario_valid = isinstance(scenarios, list) and bool(scenarios)
+    if scenario_valid:
+        for item in scenarios:
+            if not isinstance(item, dict):
+                scenario_valid = False
+                break
+            scenario_id, layer, sessions, prohibited = item.get("scenario_id"), item.get("layer"), item.get("sessions"), item.get("prohibited_effects")
+            if (
+                not isinstance(scenario_id, str) or not scenario_id.strip() or scenario_id in scenario_ids
+                or layer not in WINDOWS_SERVICE_QA_LAYERS or item.get("required") is not True
+                or item.get("status") != "planned" or not isinstance(item.get("execution_environment"), str)
+                or not item["execution_environment"].strip() or not isinstance(item.get("expected_result"), str)
+                or not item["expected_result"].strip() or not isinstance(sessions, list) or not sessions
+                or not set(sessions).issubset(set(REQUIRED_SESSIONS)) or not isinstance(prohibited, list)
+                or not {"investment_decision", "market", "portfolio", "risk", "broker", "simulation", "live"}.issubset(set(prohibited))
+            ):
+                scenario_valid = False
+                break
+            scenario_ids.add(scenario_id)
+            scenario_layers.add(layer)
+            if layer == "accelerated_e2e":
+                accelerated_sessions.update(sessions)
+    scenario_valid = (
+        scenario_valid and scenario_layers == WINDOWS_SERVICE_QA_LAYERS
+        and accelerated_sessions == set(REQUIRED_SESSIONS)
+        and "formal-service-same-identity-runtime-smoke" in scenario_ids
+    )
+    independence = source.get("independence") if isinstance(source.get("independence"), dict) else {}
+    authority = source.get("authority") if isinstance(source.get("authority"), dict) else {}
+    expected_id = f"operational-qa-plan-{source_hash[:20]}"
+    try:
+        frozen_at = parse_time(str(artifact.get("frozen_at", "")), "QA Plan凍結時間")
+        created_at = parse_time(str(source.get("created_at", "")), "QA Plan建立時間")
+        timestamp_valid = frozen_at >= created_at
+    except CliError:
+        timestamp_valid = False
+    valid = (
+        artifact.get("operational_qa_plan_artifact_schema_version") == 1
+        and artifact.get("qa_plan_artifact_id") == expected_id
+        and path.name == f"{expected_id}.json"
+        and source.get("operational_qa_test_plan_schema_version") == 2
+        and source.get("status") == "frozen"
+        and artifact.get("qa_plan_id") == source.get("qa_plan_id")
+        and artifact.get("status") == "frozen"
+        and artifact.get("release_id") == release.get("release_id")
+        and manifest.get("operational_release_manifest_schema_version") == 2
+        and manifest.get("release_id") == artifact.get("release_id")
+        and manifest.get("control_plane") == {"kind": "windows_service"}
+        and isinstance(manifest.get("semantic_cross_binding_validation"), dict)
+        and manifest["semantic_cross_binding_validation"].get("schema_version") == 1
+        and manifest["semantic_cross_binding_validation"].get("required") is True
+        and source.get("release", {}).get("manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and artifact.get("release_manifest") == {"path": relative_repo_path(manifest_path), "sha256": manifest_hash}
+        and control_plane == {"kind": "windows_service", "service_name": service_name}
+        and artifact.get("control_plane") == control_plane
+        and scope_valid and binding_valid and bindings == normalized_bindings and service_definition_valid
+        and isinstance(artifact.get("required_sessions"), list) and set(artifact["required_sessions"]) == set(REQUIRED_SESSIONS)
+        and source.get("required_sessions") == artifact.get("required_sessions")
+        and artifact.get("source_plan") == {"path": relative_repo_path(source_path), "sha256": source_hash}
+        and artifact.get("plan_snapshot") == source and timestamp_valid
+        and independence.get("same_actor") is False and independence.get("verified") is True
+        and isinstance(independence.get("release_builder"), str) and isinstance(independence.get("qa_owner"), str)
+        and independence["release_builder"].casefold() != independence["qa_owner"].casefold()
+        and artifact.get("release_builder") == independence["release_builder"]
+        and artifact.get("qa_owner") == independence["qa_owner"]
+        and set(layers) == WINDOWS_SERVICE_QA_LAYERS and all(layers.get(layer) == "planned" for layer in WINDOWS_SERVICE_QA_LAYERS)
+        and scenario_valid
+        and all(authority.get(field) is False for field in ("capital_changed", "risk_limits_changed", "broker_authority_changed", "paper_scope_expanded", "live_authority_changed"))
+        and artifact.get("investment_decision") is False and artifact.get("risk_approval") is False
+        and artifact.get("execution_authorization") is False and artifact.get("paper_expansion_permitted") is False
+        and artifact.get("live_effect") == "none" and artifact.get("capital_effect") == "none"
+    )
+    if expected_release_id is not None:
+        valid = valid and artifact.get("release_id") == expected_release_id
+    if not valid:
+        raise CliError(4, "operational_qa_plan_artifact_invalid", "Windows Service QA Plan Artifact身分、Binding或零權限欄位無效")
+    return artifact, path, artifact_hash
+
+
 def validate_qa_plan_artifact(
     path_value: str,
     *,
@@ -1167,6 +1375,17 @@ def validate_qa_plan_artifact(
     )
     if not isinstance(artifact, dict):
         raise CliError(4, "operational_qa_plan_artifact_invalid", "QA Plan Artifact格式無效")
+    artifact_control_plane = artifact.get("control_plane")
+    if (
+        isinstance(artifact_control_plane, dict)
+        and artifact_control_plane.get("kind") == "windows_service"
+    ):
+        return validate_windows_service_qa_plan_artifact(
+            artifact,
+            path,
+            artifact_hash,
+            expected_release_id=expected_release_id,
+        )
     source_path, source, source_hash = qa_reference(
         artifact.get("source_plan"), "Operational QA Plan來源"
     )
@@ -2328,6 +2547,72 @@ def validate_release_semantic_cross_bindings(
             "release_semantic_cross_binding_invalid",
             "Release Semantic Cross-binding Gate設定無效",
         )
+
+    if manifest.get("control_plane") == {"kind": "windows_service"}:
+        rows = {
+            row["binding_name"]: dict(row)
+            for row in connection.execute(
+                "SELECT * FROM release_bindings WHERE release_id=?", (release_id,)
+            ).fetchall()
+        }
+        missing = WINDOWS_SERVICE_QA_REQUIRED_BINDINGS - set(rows)
+        if missing:
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Windows Service Release缺少必要Binding")
+        checks: list[dict[str, Any]] = []
+        for name in sorted(WINDOWS_SERVICE_QA_REQUIRED_BINDINGS):
+            path = repository_path(rows[name]["path"], f"Windows Service Binding {name}")
+            if digest(path) != rows[name]["sha256"]:
+                raise CliError(4, "release_semantic_cross_binding_invalid", f"Windows Service Binding {name} SHA-256漂移")
+            checks.append({"rule": f"release_binding_sha256:{name}", "passed": True})
+        service_path = repository_path(rows["service_definition"]["path"], "Windows Service Definition")
+        service_definition, _, _ = load_document_snapshot(service_path, "Windows Service Definition")
+        if not isinstance(service_definition, dict):
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Windows Service Definition格式無效")
+        service_name = service_definition.get("service_name")
+        if (
+            service_definition.get("windows_service_definition_schema_version") != 1
+            or service_definition.get("release_id") != release_id
+            or not isinstance(service_name, str)
+            or not service_name.strip()
+            or service_definition.get("service_type") != "WIN32_OWN_PROCESS"
+            or service_definition.get("account") != "NT AUTHORITY\\LocalService"
+            or service_definition.get("start_type") != "Manual"
+            or service_definition.get("zero_transaction_authority") is not True
+        ):
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Windows Service身分或零交易限制無效")
+        try:
+            for name in ("binary", "runtime_config", "handler"):
+                qa_file_reference(service_definition.get(name), f"Windows Service {name}")
+        except CliError as exc:
+            raise CliError(4, "release_semantic_cross_binding_invalid", exc.message) from exc
+        legacy_definition_path = repository_path(
+            rows["legacy_automation_definition"]["path"],
+            "Legacy Automation Definition",
+        )
+        legacy_observation_path = repository_path(
+            rows["legacy_automation_observation"]["path"],
+            "Legacy Automation Observation",
+        )
+        legacy_definition, _, _ = load_document_snapshot(
+            legacy_definition_path, "Legacy Automation Definition"
+        )
+        legacy_observation, _, _ = load_document_snapshot(
+            legacy_observation_path, "Legacy Automation Observation"
+        )
+        validate_paused_legacy_automation(
+            legacy_definition, legacy_observation
+        )
+        checks.append({"rule": "windows_service_identity_and_bundle", "passed": True})
+        checks.append({"rule": "legacy_automation_paused", "passed": True})
+        return {
+            "required": True,
+            "schema_version": 1,
+            "status": "verified",
+            "passed": True,
+            "control_plane": "windows_service",
+            "service_name": service_name,
+            "checks": checks,
+        }
 
     checks: list[dict[str, Any]] = []
 

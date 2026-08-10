@@ -3,18 +3,22 @@
 package runtimedeploy
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/releaseauth"
 	"github.com/hauwei1108/ai-quant-lab/internal/serviceplan"
+	"github.com/hauwei1108/ai-quant-lab/internal/windowsscm"
 )
 
 var ErrPreflightAuthorizationRequired = errors.New("Phase 3c operational preflight authorization is required")
@@ -25,6 +29,8 @@ type BundleFile struct {
 }
 type StageRequest struct {
 	Version     string
+	ReleaseID   string
+	PlanSHA256  string
 	StagingRoot string
 	Files       []BundleFile
 	DryRun      bool
@@ -37,6 +43,8 @@ type StageResult struct {
 type manifest struct {
 	SchemaVersion int            `json:"schema_version"`
 	Version       string         `json:"version"`
+	ReleaseID     string         `json:"release_id"`
+	PlanSHA256    string         `json:"plan_sha256"`
 	Files         []manifestFile `json:"files"`
 }
 type manifestFile struct {
@@ -53,15 +61,40 @@ type ServiceRegistration struct {
 	State       string
 }
 
+// ProgramDataRequest 沒有 start／automatic 欄位；此 module 僅在 Service 已是
+// Manual／Stopped 時，才可由已核發 capability 替換 bundle。
+type ProgramDataRequest struct {
+	TargetPath       string
+	StagedBundlePath string
+	ServiceName      string
+}
+
+type BundleReplacer interface {
+	Replace(target, staged string) (string, error)
+	Rollback(target, backup string) error
+}
+type QASmokeAuthorizationWriter interface {
+	Store(path string, content []byte) error
+}
+
+// ApplyReceipt 將 replace 時驗證過的 immutable binding 留給同一 capability 的
+// rollback 使用；欄位不輸出，無法由 caller 偽造。
+type ApplyReceipt struct {
+	backupPath string
+	binding    releaseauth.Binding
+}
+
+func (r ApplyReceipt) BackupPath() string { return r.backupPath }
+
 func Stage(request StageRequest) (StageResult, error) {
-	if !validVersion(request.Version) || strings.TrimSpace(request.StagingRoot) == "" || len(request.Files) == 0 {
+	if !validVersion(request.Version) || !validReleaseID(request.ReleaseID) || !validSHA(request.PlanSHA256) || strings.TrimSpace(request.StagingRoot) == "" || len(request.Files) == 0 {
 		return StageResult{}, errors.New("invalid staging request")
 	}
 	files, err := manifestFiles(request.Files)
 	if err != nil {
 		return StageResult{}, err
 	}
-	content, err := json.Marshal(manifest{SchemaVersion: 1, Version: request.Version, Files: files})
+	content, err := json.Marshal(manifest{SchemaVersion: 2, Version: request.Version, ReleaseID: request.ReleaseID, PlanSHA256: request.PlanSHA256, Files: files})
 	if err != nil {
 		return StageResult{}, err
 	}
@@ -117,6 +150,9 @@ func ReplaceAtomically(target, staged string) (string, error) {
 	if isProgramData(target) || isProgramData(staged) {
 		return "", ErrPreflightAuthorizationRequired
 	}
+	return replaceUnchecked(target, staged)
+}
+func replaceUnchecked(target, staged string) (string, error) {
 	if target == "" || staged == "" {
 		return "", errors.New("target and staged bundle are required")
 	}
@@ -143,6 +179,9 @@ func Rollback(target, backup string) error {
 	if isProgramData(target) || isProgramData(backup) {
 		return ErrPreflightAuthorizationRequired
 	}
+	return rollbackUnchecked(target, backup)
+}
+func rollbackUnchecked(target, backup string) error {
 	if _, err := os.Stat(backup); err != nil {
 		return err
 	}
@@ -163,7 +202,115 @@ func VerifyRegistration(value ServiceRegistration) error {
 	}
 	return nil
 }
-func Apply() error { return ErrPreflightAuthorizationRequired }
+
+// InspectBundle 重新計算 manifest 與每個 allowlisted file 的 SHA-256，並驗證
+// staged bundle 能載入完整年度計畫。它不做任何 ProgramData 寫入。
+func InspectBundle(bundlePath string) (releaseauth.Binding, error) {
+	content, err := os.ReadFile(filepath.Join(bundlePath, "manifest.json"))
+	if err != nil {
+		return releaseauth.Binding{}, err
+	}
+	var value manifest
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&value); err != nil {
+		return releaseauth.Binding{}, err
+	}
+	var trailing any
+	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return releaseauth.Binding{}, errors.New("bundle manifest has trailing JSON")
+	}
+	if value.SchemaVersion != 2 || !validReleaseID(value.ReleaseID) || !validSHA(value.PlanSHA256) {
+		return releaseauth.Binding{}, errors.New("bundle manifest binding is invalid")
+	}
+	if err = verifyBundleFiles(bundlePath, value.Files); err != nil {
+		return releaseauth.Binding{}, err
+	}
+	loaded, err := serviceplan.Load(filepath.Join(bundlePath, "config", "runtime.json"))
+	if err != nil {
+		return releaseauth.Binding{}, fmt.Errorf("bundle schedule plan is invalid: %w", err)
+	}
+	if _, err = loaded.ExpandRange(); err != nil {
+		return releaseauth.Binding{}, fmt.Errorf("bundle schedule plan is invalid: %w", err)
+	}
+	configSHA, ok := manifestSHA(value.Files, "config/runtime.json")
+	if !ok {
+		return releaseauth.Binding{}, errors.New("bundle manifest config hash is missing")
+	}
+	sum := sha256.Sum256(content)
+	return releaseauth.Binding{ReleaseID: value.ReleaseID, PlanSHA256: value.PlanSHA256, BundleManifestSHA256: hex.EncodeToString(sum[:]), ConfigSHA256: configSHA}, nil
+}
+
+// ApplyProgramData 只允許 verified complete bundle、相同 canary capability 與
+// 已核對 Manual／Stopped SCM registration 同時存在時執行 replace。沒有 start。
+func ApplyProgramData(request ProgramDataRequest, capability releaseauth.PreCanaryQASmokeCapability, scm windowsscm.Adapter, replacer BundleReplacer, writer QASmokeAuthorizationWriter) (ApplyReceipt, error) {
+	if request.TargetPath != `C:\ProgramData\AIQuantLab` || request.StagedBundlePath == "" || request.ServiceName != "AIQuantLabRuntime" || scm == nil {
+		return ApplyReceipt{}, ErrPreflightAuthorizationRequired
+	}
+	registration, err := scm.Inspect(request.ServiceName)
+	if err != nil {
+		return ApplyReceipt{}, err
+	}
+	if err = VerifyRegistration(ServiceRegistration{Name: registration.Name, ServiceType: registration.ServiceType, CommandLine: registration.CommandLine, Account: registration.Account, StartType: registration.StartType, State: registration.State}); err != nil {
+		return ApplyReceipt{}, err
+	}
+	binding, err := InspectBundle(request.StagedBundlePath)
+	if err != nil {
+		return ApplyReceipt{}, fmt.Errorf("complete bundle is required: %w", err)
+	}
+	if !capability.Allows(binding) {
+		return ApplyReceipt{}, ErrPreflightAuthorizationRequired
+	}
+	if replacer == nil {
+		replacer = programDataReplacer{}
+	}
+	backup, err := replacer.Replace(request.TargetPath, request.StagedBundlePath)
+	if err != nil {
+		return ApplyReceipt{}, err
+	}
+	if writer == nil {
+		writer = fileQASmokeAuthorizationWriter{}
+	}
+	if err = writer.Store(filepath.Join(request.TargetPath, "config", "pre-canary-qa-smoke.json"), capability.Document()); err != nil {
+		_ = replacer.Rollback(request.TargetPath, backup)
+		return ApplyReceipt{}, err
+	}
+	return ApplyReceipt{backupPath: backup, binding: binding}, nil
+}
+
+// RollbackProgramData 再次確認同一 capability 與 SCM Stopped 狀態，才允許回復
+// ApplyReceipt 指向的先前 bundle。
+func RollbackProgramData(request ProgramDataRequest, receipt ApplyReceipt, capability releaseauth.PreCanaryQASmokeCapability, scm windowsscm.Adapter, replacer BundleReplacer) error {
+	if request.TargetPath != `C:\ProgramData\AIQuantLab` || request.ServiceName != "AIQuantLabRuntime" || receipt.backupPath == "" || !capability.Allows(receipt.binding) || scm == nil {
+		return ErrPreflightAuthorizationRequired
+	}
+	registration, err := scm.Inspect(request.ServiceName)
+	if err != nil {
+		return err
+	}
+	if err = VerifyRegistration(ServiceRegistration{Name: registration.Name, ServiceType: registration.ServiceType, CommandLine: registration.CommandLine, Account: registration.Account, StartType: registration.StartType, State: registration.State}); err != nil {
+		return err
+	}
+	if replacer == nil {
+		replacer = programDataReplacer{}
+	}
+	return replacer.Rollback(request.TargetPath, receipt.backupPath)
+}
+
+type programDataReplacer struct{}
+
+func (programDataReplacer) Replace(target, staged string) (string, error) {
+	return replaceUnchecked(target, staged)
+}
+func (programDataReplacer) Rollback(target, backup string) error {
+	return rollbackUnchecked(target, backup)
+}
+
+type fileQASmokeAuthorizationWriter struct{}
+
+func (fileQASmokeAuthorizationWriter) Store(path string, content []byte) error {
+	return os.WriteFile(path, content, 0o600)
+}
 func manifestFiles(files []BundleFile) ([]manifestFile, error) {
 	requiredNames := map[string]struct{}{"bin/quant-runtime-service.exe": {}, "config/runtime.json": {}, "config/contract.yaml": {}, "config/calendar.json": {}, "config/REGISTRY.yaml": {}}
 	if len(files) != len(requiredNames) {
@@ -196,7 +343,54 @@ func manifestFiles(files []BundleFile) ([]manifestFile, error) {
 func validVersion(value string) bool {
 	return value != "" && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\\/:\x00")
 }
+func validReleaseID(value string) bool { return validVersion(value) }
+func validSHA(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
 func isProgramData(path string) bool {
 	return strings.HasPrefix(strings.ToLower(normalize(path)), `c:\programdata\`)
 }
 func normalize(path string) string { return strings.ReplaceAll(filepath.Clean(path), "/", "\\") }
+
+func verifyBundleFiles(bundlePath string, files []manifestFile) error {
+	requiredNames := map[string]struct{}{"bin/quant-runtime-service.exe": {}, "config/runtime.json": {}, "config/contract.yaml": {}, "config/calendar.json": {}, "config/REGISTRY.yaml": {}}
+	if len(files) != len(requiredNames) {
+		return errors.New("bundle manifest file set is incomplete")
+	}
+	seen := map[string]struct{}{}
+	for _, file := range files {
+		if _, ok := requiredNames[file.Name]; !ok {
+			return errors.New("bundle manifest has unapproved file")
+		}
+		if _, ok := seen[file.Name]; ok || !validSHA(file.SHA256) || file.Bytes < 0 {
+			return errors.New("bundle manifest file is invalid")
+		}
+		content, err := os.ReadFile(filepath.Join(bundlePath, filepath.FromSlash(file.Name)))
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(content)
+		if hex.EncodeToString(sum[:]) != file.SHA256 || int64(len(content)) != file.Bytes {
+			return errors.New("bundle file hash drift")
+		}
+		seen[file.Name] = struct{}{}
+	}
+	return nil
+}
+
+func manifestSHA(files []manifestFile, name string) (string, bool) {
+	for _, file := range files {
+		if file.Name == name {
+			return file.SHA256, true
+		}
+	}
+	return "", false
+}

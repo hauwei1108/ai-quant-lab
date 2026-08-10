@@ -28,7 +28,7 @@ func TestStageDryRunProducesReceiptWithoutWriting(t *testing.T) {
 		}
 	}
 	var output bytes.Buffer
-	code := run([]string{"stage", "--version", "phase-3b", "--root", filepath.Join(dir, "staging"), "--binary", binary, "--config", config, "--contract", contract, "--calendar", calendar, "--registry", registry, "--dry-run"}, &output)
+	code := run([]string{"stage", "--version", "phase-3b", "--release", "phase-3b", "--plan-sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--root", filepath.Join(dir, "staging"), "--binary", binary, "--config", config, "--contract", contract, "--calendar", calendar, "--registry", registry, "--dry-run"}, &output)
 	if code != 0 || output.Len() == 0 {
 		t.Fatalf("code=%d output=%q", code, output.String())
 	}
