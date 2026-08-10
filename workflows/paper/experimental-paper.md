@@ -25,7 +25,7 @@
    不可變交易終態；Memory、Repository Audit、AI Cost、Research及Live Review不得延遲、
    阻止或回寫此終態。其後續失敗可阻止下一輪新風險或Repository Release。
 5. Review Agent區分策略、執行、風險、資料與流程結果。
-6. 正常作業只建立Codex報告，不寄Email。發生異常時先以`report alert`建立去識別Outbox；只有Outbox狀態為`pending_connector_delivery`且尚無同Alert送達回執時，才可透過已批准Gmail App寄給已驗證帳號本人，成功後立即以`report alert-receipt`保存去識別不可變回執。Connector輸入在送出前被參數驗證拒絕時，這是`connector_invocation_invalid`而不是已嘗試外寄；Agent只能依Gmail Tool正式Schema更正一次，且更正前須再次確認仍無Receipt。Connector已接受、回傳狀態不明或第二次仍失敗時禁止再寄，保留Outbox並不得宣稱Email已送達。
+6. 正常作業只建立Codex報告，不寄Email。發生異常時先以`report alert`建立去識別Outbox；只有Outbox處於活動Context所批准Gmail Delivery Adapter的pending狀態且尚無同Alert送達回執時，正式Adapter才可寄給`recipient_alias: fund_manager`，成功後立即以`report alert-receipt`保存去識別不可變回執。Go Runtime Release使用原生Gmail API Adapter；既有Context使用Connector時仍遵守Connector正式Schema。Adapter已接受但結果不明時禁止重寄，保留Outbox並不得宣稱Email已送達。
 7. Validation Agent與Portfolio Agent每次更新Live Evidence Sufficiency，不設固定月份或交易數。
 8. Review與對帳完成後，Memory Agent建立當日Index；只有跨週期且來源可驗證的現象才可成為`proposed` Lesson，最後由Memory Audit與Repository Audit驗證。
 

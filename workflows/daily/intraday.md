@@ -22,7 +22,7 @@
      `PAUSED`，再用`automation-control-plane-confirm`封存狀態轉移；無法確認時停止下一輪新風險，
      不得以直接改TOML冒充正式控制面。
 2. 從不可變Execution Request取得明確契約，先執行`market quote`並保存唯一Artifact；不得用`R1`連續契約或自行換月。
-3. Quote必須是`status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過Context上限，且Vendor／Canonical Contract與委託一致。任一失敗停止標價，先建立去識別Outbox，再依活動Context透過Gmail傳送並保存`alert-receipt`。
+3. Quote必須是`status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過Context上限，且Vendor／Canonical Contract與委託一致。任一失敗停止標價，先建立去識別Outbox，再依活動Context批准的Gmail Delivery Adapter傳送並保存`alert-receipt`。
 4. submitted Paper限價單執行`broker paper-settle`；未觸及保持submitted，觸及才建立Fill。
 5. 執行`broker paper-monitor-stops`；已核准保護停損具有優先權。
 6. 以同一Quote執行`broker paper-snapshot`，再以最新Snapshot執行非dry-run的`risk monitor`。
@@ -32,7 +32,7 @@
    Memory、Repository Audit及AI Cost可非同步完成，失敗不得阻止停損、Risk Exit、取消或歸零。
 9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並立即通知；零曝險但無法確認暫停時依步驟1的同日兩階段規則升級，不得用持續重複Run假裝已完成成本控制，也不得把單次無曝險查詢逾時冒充資金曝險告警。所有狀態都必須封存到Automation Ledger，`ACTIVE`設定本身不構成執行證明。
 10. 收盤後仍使用完整日盤依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`與最終Snapshot；盤中Artifact不可冒充完整日盤。
-11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail失敗或無回執時保留Outbox，不得聲稱Email已送達，也不得因通知失敗恢復新風險。
+11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail Delivery Adapter失敗或無回執時保留Outbox，不得聲稱Email已送達，也不得因通知失敗恢復新風險。
 
 ## 當前限制
 

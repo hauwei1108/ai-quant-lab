@@ -11,7 +11,7 @@
 - 在活動Mandate的絕對風險上限內，對已由版本化策略、Context、Qualification、Risk與Broker Tool明確支援的策略，自主決定隔夜、跨日夜盤及週末持倉；不需要逐筆或逐策略向人類批准
 - 執行已通過Risk Tool且只作用於本地Paper帳戶的委託
 - 由獨立Operational QA Agent制定測試計畫、拒絕證據不足的Release，並對已完成的正式Runtime、故障告警及E2E證據作出放行判定
-- 將Report CLI已驗證的去識別異常Outbox，透過已批准Gmail Connector寄給`fund_manager`別名，並以Report CLI保存送達回執
+- 將Report CLI已驗證的去識別異常Outbox，透過活動Context與Release已批准的Gmail Delivery Adapter寄給`fund_manager`別名，並以Report CLI保存送達回執；Go Runtime Release不得依賴Agent或Connector完成正式投遞
 - 產生交接與報告
 
 ## 需要人類明確指示

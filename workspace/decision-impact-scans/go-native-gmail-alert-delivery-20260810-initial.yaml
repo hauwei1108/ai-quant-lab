@@ -1,0 +1,76 @@
+impact_scan_schema_version: 1
+decision_id: go-native-gmail-alert-delivery-20260810
+scanned_at: 2026-08-10T10:39:17+08:00
+owner: AI Hedge Fund Manager
+trigger: 使用者選擇 Gmail 並明確批准方案 A
+stage: operational_release
+release_id: go-paper-runtime-rc-20260810-3
+decision_summary: 正式異常告警改由 Go Gmail API Adapter 投遞，OAuth credential 由 LocalService Windows Credential Manager 保存
+risk_or_authority_change: false
+decision_provenance:
+  source_type: explicit_human_instruction
+  source_reference: workspace/decisions/2026-08-10-go-native-gmail-alert-delivery.md
+  exact_human_choice: 批准方案 A：Go Runtime 直接使用 Gmail OAuth，憑證放 Windows Credential Manager
+  implementation_choice_inventory_complete: true
+  unauthorized_inference_detected: false
+session_scope_check:
+  operating_scope:
+    path: workspace/governance/operating-scope/ai-quant-lab-go-gmail-alert-delivery-1.0.0.yaml
+    sha256: f89408763d608c441ee59902a990f8b1cfb7e4f38c27913c8a3ed180e07c8dca
+  required_sessions: [day, night, cross_midnight]
+  task_context:
+    path: workspace/context/current-task.yaml
+    sha256: 9cd68c6c843cedaa99d6691af74bcdc0d5e6bfa20396d7082249a1cf76d93cfa
+    sessions: [day]
+  coverage_matrix:
+    day: directly_covered
+    night: directly_covered
+    cross_midnight: directly_covered
+  omission_check: passed
+  evidence:
+    - 通知 Adapter 與 Session 無關；QA 仍須在三個 required Session 的故障情境直接觸發並驗證相同 Delivery Gate
+surfaces:
+  rules: update_required
+  mandate_and_policies: checked_no_risk_change
+  contexts_and_selectors: versioned_context_candidate_required
+  agents: update_required
+  skills: update_required
+  workflows: update_required
+  strategies_and_lifecycle: no_change
+  cli_tools_and_registry: update_required
+  templates_artifacts_and_reports: update_required
+  automations_hashes_and_schedules: new_rc3_bindings_required
+  tests_audit_notifications_and_live_gates: update_required
+updates_required:
+  - Go Gmail OAuth／API Adapter 與 Windows Credential Manager Adapter
+  - 同身分 loopback PKCE bootstrap 與 hash-bound zero-transaction capability
+  - Outbox caller wiring、去識別 immutable delivery receipt 與 persistent deduplication
+  - Context candidate、notification Workflow、authority、Agent／Skill、Registry 與 CLI 契約版本同步
+  - RC3 Release Manifest、Operational Preflight、Frozen QA Plan、故障注入與獨立 QA
+no_update_rationale: ''
+immutable_artifacts_to_supersede:
+  - workspace/context/experimental-paper-tmf-intraday-1.4.0.yaml
+  - workspace/automation/contracts/tmf-experimental-paper-2.13.3.yaml
+  - workspace/governance/operating-scope/ai-quant-lab-tmf-paper-1.6.0.yaml
+tool_gaps:
+  - go-windows-service-operational-qa-runtime-20260810 remains open until RC3 independent alert smoke and all other Phase 3c gates pass
+verification:
+  tests:
+    - targeted_go_alertdelivery_alertoutbox_gmailalert_windowscredential_operationalalert_passed
+    - full_go_test_passed
+    - report_cli_112_tests_passed
+    - targeted_go_vet_passed
+  audit: luna_incremental_offline_qa_passed_operational_qa_blocked
+  hashes_recalculated: []
+rescan:
+  completed_at: 2026-08-10T11:10:50+08:00
+  newly_discovered_items:
+    - 正式 Service 尚未接入 operationalalert composition root
+    - LocalService 真實 credential round-trip 與 Gmail self-delivery 必須等待 OAuth client 與本人 consent
+  remediated_items:
+    - Outbox governed path 與 caller-supplied SHA-256 binding
+    - production loopback callback receiver
+    - SQLite transactional crash-safe deduplication
+    - production Go composition root
+  unresolved_items: 2
+impact_scan_status: in_progress

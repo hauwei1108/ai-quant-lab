@@ -50,7 +50,7 @@
    - 交易安全 Terminal 在故障前已成立且故障後雜湊不變；
    - 治理狀態為 `async_failed` 或等同的 fail-closed 狀態；
    - 不開 Cycle、不補造 Terminal、不呼叫 Risk／Broker、不新增風險；
-   - SQLite／Report／Outbox 同時不可用時，才使用已批准的獨立 Gmail Connector。
+   - SQLite／Report／Outbox 同時不可用時，才使用活動Release已批准且與主要Runtime失效域分離的 Gmail Delivery Adapter；Go Runtime Release不得以Connector冒充正式獨立投遞證據。
 3. 測試時鐘、隔離 Cycle 與故障探針不得計入真實 Canary。
 
 ## 放行標準
@@ -61,4 +61,3 @@
    `failed_closed`，不得拼裝部分通過結果。
 4. 只有同一 Frozen Release、同一 Frozen Plan 的獨立 `passed` Decision 才能進入
    Canary；Live 一律仍需獨立的人類批准與既有全部安全閘門。
-

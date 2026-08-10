@@ -44,7 +44,7 @@
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
 13. 使用 `report daily` 產生盤前摘要與待批准事項；非同步治理失敗可阻止下一輪新風險或
     Repository Release，但不得阻止取消、停損、降低曝險或覆寫步驟12。
-14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context的Gmail Connector與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
+14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context批准的Gmail Delivery Adapter與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
 
 ## 當前限制
 

@@ -30,7 +30,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.30.0"
+TOOL_VERSION = "1.31.0"
 ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
 ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
 ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
@@ -8042,14 +8042,24 @@ def audit_notification_receipts(checks: list[dict[str, Any]]) -> None:
         try:
             receipt = load_json(path, "Alert送達回執")
             outbox = receipt.get("outbox")
-            valid = (
+            legacy_connector = (
                 receipt.get("receipt_schema_version") == 1
                 and receipt.get("provider") == "gmail_oauth_connector"
-                and receipt.get("recipient_alias") == "fund_manager"
-                and receipt.get("contains_recipient_address") is False
                 and receipt.get("delivery_status") == "connector_accepted"
                 and isinstance(receipt.get("connector_message_id_sha256"), str)
                 and len(receipt["connector_message_id_sha256"]) == 64
+            )
+            native_gmail_api = (
+                receipt.get("receipt_schema_version") == 2
+                and receipt.get("provider") == "gmail_api_oauth"
+                and receipt.get("delivery_status") == "gmail_api_accepted"
+                and isinstance(receipt.get("provider_message_id_sha256"), str)
+                and len(receipt["provider_message_id_sha256"]) == 64
+            )
+            valid = (
+                (legacy_connector or native_gmail_api)
+                and receipt.get("recipient_alias") == "fund_manager"
+                and receipt.get("contains_recipient_address") is False
                 and isinstance(outbox, dict)
             )
             outbox_path = None
@@ -11905,12 +11915,35 @@ def command_alert(args: argparse.Namespace):
     alert_id = "alert-" + hashlib.sha256(
         json.dumps(stable, sort_keys=True).encode("utf-8")
     ).hexdigest()[:20]
+    connector_selected = notification_policy.get("provider") == "Gmail OAuth Connector"
+    gmail_api_selected = notification_policy.get("provider") == "Gmail API OAuth"
     connector_ready = (
-        notification_policy.get("provider") == "Gmail OAuth Connector"
+        connector_selected
         and notification_policy.get("provider_approved") is True
         and notification_policy.get("connection_status") == "connected_and_verified"
         and notification_policy.get("external_delivery_enabled") is True
     )
+    gmail_api_ready = (
+        gmail_api_selected
+        and notification_policy.get("provider_approved") is True
+        and notification_policy.get("connection_status") == "connected_and_verified"
+        and notification_policy.get("external_delivery_enabled") is True
+    )
+    delivery_adapter = (
+        "gmail_api_oauth"
+        if gmail_api_selected
+        else "gmail_oauth_connector"
+    )
+    delivery_status = (
+        "pending_gmail_api_delivery"
+        if gmail_api_ready
+        else "pending_connector_delivery"
+        if connector_ready
+        else "awaiting_approved_connector"
+        if connector_selected or not gmail_api_selected
+        else "awaiting_approved_delivery_adapter"
+    )
+    requires_connector = not gmail_api_selected
     artifact = {
         "schema_version": "1",
         "alert_id": alert_id,
@@ -11926,18 +11959,24 @@ def command_alert(args: argparse.Namespace):
         "recipient_alias": "fund_manager",
         "channel": "email",
         "contains_recipient_address": False,
-        "delivery_status": (
-            "pending_connector_delivery"
-            if connector_ready
-            else "awaiting_approved_connector"
-        ),
+        "delivery_status": delivery_status,
+        "delivery_adapter": delivery_adapter,
         "external_delivery_attempted": False,
-        "requires_connector": True,
+        "requires_connector": requires_connector,
         "evidence": evidence,
     }
     target = NOTIFICATION_ROOT / f"{alert_id}.json"
     if target.exists():
         existing = load_json(target, "既有 Alert")
+        existing_adapter = existing.get("delivery_adapter")
+        if existing_adapter is None:
+            if existing.get("delivery_status") in (
+                "pending_connector_delivery",
+                "awaiting_approved_connector",
+            ):
+                existing_adapter = "gmail_oauth_connector"
+        if existing_adapter != delivery_adapter:
+            raise CliError(7, "alert_delivery_adapter_conflict", "相同Alert的Delivery Adapter不一致")
         identity_fields = (
             "alert_id",
             "task_id",
@@ -11981,7 +12020,7 @@ def command_alert(args: argparse.Namespace):
             "sha256": digest(target),
             "delivery_status": artifact["delivery_status"],
             "external_delivery_attempted": False,
-            "requires_connector": True,
+            "requires_connector": requires_connector,
         },
         evidence=evidence,
     ), 0
@@ -11999,12 +12038,23 @@ def command_alert_receipt(args: argparse.Namespace):
         or outbox.get("recipient_alias") != "fund_manager"
         or outbox.get("channel") != "email"
         or outbox.get("contains_recipient_address") is not False
-        or outbox.get("requires_connector") is not True
-        or outbox.get("delivery_status") != "pending_connector_delivery"
     ):
-        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合Connector送達條件")
-    if args.provider != "gmail_oauth_connector":
-        raise CliError(4, "connector_provider_invalid", "只允許已批准的Gmail OAuth Connector")
+        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合送達條件")
+    legacy_connector = (
+        outbox.get("delivery_status") == "pending_connector_delivery"
+        and outbox.get("requires_connector") is True
+        and outbox.get("delivery_adapter") in (None, "gmail_oauth_connector")
+    )
+    native_gmail_api = (
+        outbox.get("delivery_status") == "pending_gmail_api_delivery"
+        and outbox.get("requires_connector") is False
+        and outbox.get("delivery_adapter") == "gmail_api_oauth"
+    )
+    if not legacy_connector and not native_gmail_api:
+        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合送達條件")
+    expected_provider = "gmail_api_oauth" if native_gmail_api else "gmail_oauth_connector"
+    if args.provider != expected_provider:
+        raise CliError(4, "alert_receipt_provider_mismatch", "送達Provider與Alert Outbox不一致")
     message_id = str(args.message_id or "").strip()
     thread_id = str(args.thread_id or "").strip()
     if (
@@ -12013,13 +12063,13 @@ def command_alert_receipt(args: argparse.Namespace):
         or "@" in message_id
         or (thread_id and (len(thread_id) > 256 or "@" in thread_id))
     ):
-        raise CliError(4, "connector_receipt_invalid", "Connector回執識別碼無效")
+        raise CliError(4, "delivery_receipt_invalid", "送達回執識別碼無效")
     try:
         accepted_at = datetime.fromisoformat(str(args.accepted_at))
     except ValueError as exc:
-        raise CliError(2, "connector_receipt_timestamp_invalid", "accepted-at必須是ISO時間") from exc
+        raise CliError(2, "delivery_receipt_timestamp_invalid", "accepted-at必須是ISO時間") from exc
     if accepted_at.tzinfo is None or accepted_at.utcoffset() is None:
-        raise CliError(2, "connector_receipt_timestamp_invalid", "accepted-at必須包含時區")
+        raise CliError(2, "delivery_receipt_timestamp_invalid", "accepted-at必須包含時區")
     message_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
     thread_hash = (
         hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
@@ -12027,21 +12077,34 @@ def command_alert_receipt(args: argparse.Namespace):
         else None
     )
     receipt = {
-        "receipt_schema_version": 1,
+        "receipt_schema_version": 2 if native_gmail_api else 1,
         "alert_id": outbox["alert_id"],
         "recorded_at": now(),
-        "connector_accepted_at": accepted_at.isoformat(),
-        "provider": "gmail_oauth_connector",
+        "provider": expected_provider,
         "recipient_alias": "fund_manager",
         "contains_recipient_address": False,
-        "delivery_status": "connector_accepted",
-        "connector_message_id_sha256": message_hash,
-        "connector_thread_id_sha256": thread_hash,
+        "delivery_status": "gmail_api_accepted" if native_gmail_api else "connector_accepted",
         "outbox": {
             "path": str(outbox_path),
             "sha256": digest(outbox_path),
         },
     }
+    if native_gmail_api:
+        receipt.update(
+            {
+                "provider_accepted_at": accepted_at.isoformat(),
+                "provider_message_id_sha256": message_hash,
+                "provider_thread_id_sha256": thread_hash,
+            }
+        )
+    else:
+        receipt.update(
+            {
+                "connector_accepted_at": accepted_at.isoformat(),
+                "connector_message_id_sha256": message_hash,
+                "connector_thread_id_sha256": thread_hash,
+            }
+        )
     target = NOTIFICATION_RECEIPT_ROOT / f"{outbox['alert_id']}.json"
     if target.exists():
         existing = load_json(target, "既有Alert送達回執")
@@ -12051,12 +12114,15 @@ def command_alert_receipt(args: argparse.Namespace):
             "recipient_alias",
             "contains_recipient_address",
             "delivery_status",
-            "connector_message_id_sha256",
-            "connector_thread_id_sha256",
             "outbox",
         )
+        identity_fields += (
+            ("provider_message_id_sha256", "provider_thread_id_sha256")
+            if native_gmail_api
+            else ("connector_message_id_sha256", "connector_thread_id_sha256")
+        )
         if any(existing.get(field) != receipt.get(field) for field in identity_fields):
-            raise CliError(7, "alert_receipt_conflict", "相同Alert已有不同Connector回執")
+            raise CliError(7, "alert_receipt_conflict", "相同Alert已有不同送達回執")
         return output(
             "alert-receipt",
             data={
@@ -12084,7 +12150,7 @@ def command_alert_receipt(args: argparse.Namespace):
             "alert_id": outbox["alert_id"],
             "artifact": str(target),
             "sha256": digest(target),
-            "delivery_status": "connector_accepted",
+            "delivery_status": receipt["delivery_status"],
             "idempotent_replay": False,
         },
         evidence=[

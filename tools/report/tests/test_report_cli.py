@@ -3162,6 +3162,151 @@ class OperationalReportTests(unittest.TestCase):
         self.assertNotIn("opaque-message-id", receipt_path.read_text(encoding="utf-8"))
         self.assertNotIn("@", receipt_path.read_text(encoding="utf-8"))
 
+    def test_native_gmail_api_alert_records_schema2_redacted_receipt(self):
+        evidence_path = self.root / "workspace" / "gmail-api-risk-decision.json"
+        evidence_path.parent.mkdir(parents=True)
+        evidence_path.write_text('{"decision":"rejected"}\n', encoding="utf-8")
+        context_path = self.root / "workspace" / "gmail-api-context.yaml"
+        context_path.write_text(
+            "\n".join(
+                [
+                    "task_id: gmail-api-alert-test",
+                    "status: active",
+                    "notifications:",
+                    "  preferred_channel: email",
+                    "  provider: Gmail API OAuth",
+                    "  provider_approved: true",
+                    "  connection_status: connected_and_verified",
+                    "  external_delivery_enabled: true",
+                    "  recipient_alias: fund_manager",
+                    "  store_recipient_address: false",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        incident_path = self.root / "workspace" / "gmail-api-incident.yaml"
+        incident_path.write_text(
+            "\n".join(
+                [
+                    "alert_schema_version: 1",
+                    "task_id: gmail-api-alert-test",
+                    "occurred_at: 2026-08-10T10:40:00+08:00",
+                    "severity: critical",
+                    "category: risk_rejection",
+                    "summary: Risk Tool拒絕新的風險。",
+                    "recommended_action: 維持現金並檢查風險證據。",
+                    "dedup_key: gmail-api-risk-rejection-test",
+                    "recipient_alias: fund_manager",
+                    "channel: email",
+                    "evidence:",
+                    "  - type: risk_decision",
+                    f"    path: {evidence_path}",
+                    f"    sha256: {REPORT.digest(evidence_path)}",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        alert, alert_code = REPORT.command_alert(
+            Namespace(incident=str(incident_path), context=str(context_path))
+        )
+        outbox_path = Path(alert["data"]["artifact"])
+        outbox = json.loads(outbox_path.read_text(encoding="utf-8"))
+        receipt_args = Namespace(
+            outbox=str(outbox_path),
+            provider="gmail_api_oauth",
+            message_id="opaque-native-message-id",
+            thread_id="opaque-native-thread-id",
+            accepted_at="2026-08-10T10:41:00+08:00",
+        )
+        receipt, receipt_code = REPORT.command_alert_receipt(receipt_args)
+        replay, replay_code = REPORT.command_alert_receipt(receipt_args)
+        receipt_path = Path(receipt["data"]["artifact"])
+        artifact = json.loads(receipt_path.read_text(encoding="utf-8"))
+        self.assertEqual(alert_code, 0)
+        self.assertEqual(receipt_code, 0)
+        self.assertEqual(replay_code, 0)
+        self.assertEqual(outbox["delivery_status"], "pending_gmail_api_delivery")
+        self.assertEqual(outbox["delivery_adapter"], "gmail_api_oauth")
+        self.assertFalse(outbox["requires_connector"])
+        self.assertEqual(artifact["receipt_schema_version"], 2)
+        self.assertEqual(artifact["provider"], "gmail_api_oauth")
+        self.assertEqual(artifact["delivery_status"], "gmail_api_accepted")
+        self.assertTrue(replay["data"]["idempotent_replay"])
+        rendered = receipt_path.read_text(encoding="utf-8")
+        self.assertNotIn("opaque-native-message-id", rendered)
+        self.assertNotIn("@", rendered)
+        checks = []
+        REPORT.audit_notification_receipts(checks)
+        receipt_check = next(
+            item
+            for item in checks
+            if item["rule"] == "notification_delivery_receipt_integrity"
+        )
+        self.assertTrue(receipt_check["passed"], receipt_check)
+
+    def test_native_gmail_api_receipt_rejects_legacy_connector_outbox(self):
+        evidence_path = self.root / "workspace" / "legacy-provider-evidence.json"
+        evidence_path.parent.mkdir(parents=True)
+        evidence_path.write_text('{}\n', encoding="utf-8")
+        context_path = self.root / "workspace" / "legacy-provider-context.yaml"
+        context_path.write_text(
+            "\n".join(
+                [
+                    "task_id: legacy-provider-test",
+                    "status: active",
+                    "notifications:",
+                    "  preferred_channel: email",
+                    "  provider: Gmail OAuth Connector",
+                    "  provider_approved: true",
+                    "  connection_status: connected_and_verified",
+                    "  external_delivery_enabled: true",
+                    "  recipient_alias: fund_manager",
+                    "  store_recipient_address: false",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        incident_path = self.root / "workspace" / "legacy-provider-incident.yaml"
+        incident_path.write_text(
+            "\n".join(
+                [
+                    "alert_schema_version: 1",
+                    "task_id: legacy-provider-test",
+                    "occurred_at: 2026-08-10T10:40:00+08:00",
+                    "severity: critical",
+                    "category: runtime_failure",
+                    "summary: Runtime失敗。",
+                    "recommended_action: 維持停止。",
+                    "dedup_key: legacy-provider-test",
+                    "recipient_alias: fund_manager",
+                    "channel: email",
+                    "evidence:",
+                    "  - type: source",
+                    f"    path: {evidence_path}",
+                    f"    sha256: {REPORT.digest(evidence_path)}",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        alert, _ = REPORT.command_alert(
+            Namespace(incident=str(incident_path), context=str(context_path))
+        )
+        with self.assertRaises(REPORT.CliError) as caught:
+            REPORT.command_alert_receipt(
+                Namespace(
+                    outbox=alert["data"]["artifact"],
+                    provider="gmail_api_oauth",
+                    message_id="provider-mismatch",
+                    thread_id=None,
+                    accepted_at="2026-08-10T10:41:00+08:00",
+                )
+            )
+        self.assertEqual(caught.exception.error_code, "alert_receipt_provider_mismatch")
+
     def write_live_readiness_fixture(
         self,
         *,

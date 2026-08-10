@@ -22,7 +22,7 @@ description: 分析AI Quant Lab營運告警與Incident的現在時間、事件�
 6. 缺Start、Lease過期、缺Terminal或Dependency失敗時，維持新風險停止並保存Incident。
 7. 根因必須由可驗證Evidence支持；時區差、Scheduler故障、程式缺陷或外部服務問題不得猜測。
 8. 修復後建立新Scenario Trace、重跑相關Preflight、Decision Impact Scan及Audit。
-9. 只在Report建立異常Outbox後使用核准Connector寄信。
+9. 只在Report建立異常Outbox後使用活動Context與Release核准的Gmail Delivery Adapter寄信；Go Runtime Release的正式路徑不得依賴Connector。
 
 ## Watchdog邊界
 
