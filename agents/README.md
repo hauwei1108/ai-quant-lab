@@ -14,5 +14,6 @@ Runtime、Retry、Watchdog、告警備援及Release實際Exposure Scope的E2E證
 
 - `platform-planner`：只為新架構、重大里程碑、Runtime／部署切換或不可逆Migration整理選項、Scope與驗收條件。
 - `platform-implementation`：在已批准Scope與外部Contract內完成Module、測試與簡短回報；父Agent驗證實際diff。
+- `be-agent`：由主Session委派的平台後端DEV＋SA入口；先檢查Module／Interface／Seam，再於已批准Scope內實作，重大或共享變更停止並回報。
 
 歷史角色只存在於 Git 歷史；目前工作樹不保留沒有活動 caller 的相容角色。

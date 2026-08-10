@@ -19,5 +19,6 @@ Skill 是 Agent 可觸發的工作 SOP，不是程式碼。總控入口是：
 | `manage-operational-release` | Governance Agent／Platform Tool Owner |
 | `qualify-operational-release` | Operational QA Agent |
 | `platform-plan-execution` | Platform Planner／Implementation Agent |
+| `backend-agent` | BE-Agent（平台後端 DEV＋SA） |
 | `validate-runtime-cycle` | Governance Agent／Review Agent |
 | `triage-operational-incident` | Governance Agent／Execution安全交接 |

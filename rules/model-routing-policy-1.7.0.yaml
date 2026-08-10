@@ -1,6 +1,6 @@
 policy_id: ai-investment-team-model-routing
-version: 1.6.0
-effective_at: 2026-08-10T00:00:00+08:00
+version: 1.7.0
+effective_at: 2026-08-11T00:04:54+08:00
 owner: AI Hedge Fund Manager
 status: active
 history: git
@@ -8,6 +8,7 @@ objectives:
   - 把高階判斷能力優先配置給研究、投資組合、驗證、檢討、治理與獨立營運QA
   - 把確定性計算、記憶索引與執行交給CLI，避免用更強模型取代Tool Gate
   - 固定日盤、夜盤、Shadow、記憶召回、Operational QA及機械性工作的模型與推理強度
+  - 讓平台後端 DEV＋SA 由明確委派的 BE-Agent 使用固定模型路由
 available_models:
   frontier:
     id: gpt-5.6-sol
@@ -15,6 +16,9 @@ available_models:
   balanced:
     id: gpt-5.6-terra
     role: 確定性CLI編排、固定Protocol、記憶召回與例行監控
+  luna:
+    id: luna
+    role: 平台後端DEV＋SA，在已批准Scope內完成路徑有界、契約固定的實作
 agent_routes:
   orchestrator: {model: gpt-5.6-sol, reasoning_effort: high}
   governance_review_agent: {model: gpt-5.6-sol, reasoning_effort: high}
@@ -35,6 +39,10 @@ agent_routes:
     model: gpt-5.6-terra
     reasoning_effort: high
     authority_note: 只整理與召回來源；重大矛盾或治理建議升級給governance_review_agent
+  be_agent:
+    model: luna
+    reasoning_effort: max
+    authority_note: 只在主Session已批准Scope內做平台後端DEV＋SA；共享Contract、權限、部署、Runtime或模型政策變更必須停止並回報
 governance:
   tool_output_overrides_model_opinion: true
   risk_rejection_overridable_by_model: false
@@ -46,6 +54,7 @@ governance:
   operational_qa_may_grant_investment_authority: false
   silent_model_downgrade_for_capital_decision: forbidden
   silent_model_downgrade_for_operational_qa: forbidden
+  silent_model_downgrade_for_be_agent: forbidden
   model_change_requires_major_decision: true
   composite_automation_uses_highest_risk_route: true
   emergency_risk_reduction:
@@ -57,5 +66,6 @@ fallback:
     research_or_shadow: stop_and_report
     memory_recall: stop_and_report
     operational_qa: stop_and_report
+    be_agent: stop_and_report
     new_risk_or_live_readiness: stop_and_alert
     emergency_risk_reduction: use_available_model_with_tool_gates
