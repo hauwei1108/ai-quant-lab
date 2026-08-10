@@ -2,9 +2,7 @@ package runtime_test
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -376,43 +374,6 @@ func TestCLIIntegratedCrossMidnightOfflineContract(t *testing.T) {
 	assertEnvelopeEvidence(t, envelope, false)
 }
 
-func TestCLIIntegratedRealDayAndNightReadOnly(t *testing.T) {
-	before := signalTreeHash(t)
-	day := integratedFixture(t, "day-integrated", "day", false, []map[string]string{{
-		"id": "tmf-prior-day-price-shock-intraday-reversal", "version": "0.1.0",
-		"definition_path": "strategies/library/tmf-prior-day-price-shock-intraday-reversal/0.1.0.yaml",
-		"config_path":     "workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml",
-	}})
-	night := integratedFixture(t, "night-integrated", "night", false, []map[string]string{{
-		"id": "tmf-day-price-shock-night-reversal", "version": "0.1.0",
-		"definition_path": "strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml",
-		"config_path":     "workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml",
-	}})
-	for _, scenario := range []struct {
-		name string
-		body []byte
-	}{{"day", day}, {"night", night}} {
-		stdout, stderr, code := runCLI(t, "run-integrated", "--input", writeFixture(t, scenario.body), "--output", filepath.Join(t.TempDir(), scenario.name+".json"))
-		if code != 0 || len(stderr) != 0 {
-			t.Fatalf("%s integrated code=%d stderr=%q stdout=%s", scenario.name, code, stderr, stdout)
-		}
-		envelope := decodeOnlyJSON(t, stdout)
-		if envelope["command"] != "run-integrated" || envelope["status"] != "ok" {
-			t.Fatalf("%s envelope=%#v", scenario.name, envelope)
-		}
-		data := envelope["data"].(map[string]any)
-		market := data["market"].(map[string]any)
-		signals := data["signals"].([]any)
-		if market["product"] != "TMF" || market["session"] != scenario.name || len(signals) != 1 || data["reconciliation"].(map[string]any)["reason_code"] != "offline_reconciled" {
-			t.Fatalf("%s did not combine read-only market/signal with replay reconciliation: %#v", scenario.name, data)
-		}
-		assertEnvelopeEvidence(t, envelope, false)
-	}
-	if after := signalTreeHash(t); after != before {
-		t.Fatalf("workspace/signals changed: before=%s after=%s", before, after)
-	}
-}
-
 func integratedFixture(t *testing.T, cycleID, session string, noTrade bool, configurations []map[string]string) []byte {
 	t.Helper()
 	if configurations == nil {
@@ -455,35 +416,4 @@ func assertIntegratedUsageError(t *testing.T, manifest []byte) {
 	if envelope["command"] != "run-integrated" || envelope["status"] != "invalid" || envelope["error"].(map[string]any)["code"] != "invalid_manifest" {
 		t.Fatalf("integrated semantic rejection envelope=%#v", envelope)
 	}
-}
-
-func signalTreeHash(t *testing.T) string {
-	t.Helper()
-	root := filepath.Join(repoRoot, "workspace", "signals")
-	hash := sha256.New()
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		_, _ = hash.Write([]byte(filepath.ToSlash(relative)))
-		_, _ = hash.Write([]byte{0})
-		_, _ = hash.Write(content)
-		_, _ = hash.Write([]byte{0})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
 }

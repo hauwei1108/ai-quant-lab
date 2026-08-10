@@ -4,7 +4,7 @@
 
 在尚無 Paper 合格策略時，仍由 Agent 每個交易日完成市場判斷、凍結策略訊號、現金決策、報告與稽核。此 Workflow 不送單、不呼叫 Risk 或 Broker，不代表 Paper Trading。
 
-固定 Context：`workspace/context/daily-research-operations-1.1.0.yaml`。舊的無版本Context只保留供歷史Evidence驗證，不得直接修改。
+使用本次明確建立且通過驗證的 Research Context；目前沒有活動 Context 時不得執行此 Workflow，也不得從 Git 歷史選取舊 Context。
 
 ## Agent 狀態機
 

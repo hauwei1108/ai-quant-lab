@@ -15,12 +15,13 @@ Memory、Research、Repository Audit、AI Cost、Email、Review、Live Readiness
 - Runtime、Control Plane、Dependency或Evidence不明時只能`unknown`或`failed_closed`。
 - 任何失敗不得擴大資金、Risk、Broker、Paper或Live權限。
 
-## SQLite與Outbox
+## SQLite 與匯出邊界
 
-- Runtime mutation與Artifact／Alert Outbox必須在同一SQLite Transaction提交。
-- Outbox寫入Repository採冪等鍵；成功後保存路徑、SHA-256與匯出時間。
+- Go Runtime 的 Paper、Risk、Broker、Reconciliation、Review、Runtime mutation 與 Alert Outbox 必須在同一 SQLite Transaction 提交；SQLite 是營運紀錄的主資料源。
+- 不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次可產生可重現匯出，並記錄範圍、來源資料庫版本與 SHA-256。
+- 匯出物不是常駐治理狀態；目的完成或 Release 退役後，從目前工作樹移除，歷史只由 Git 或外部備份保存。
 - 資料庫不得保存秘密、原始帳號、原始收件地址或券商憑證。
-- 資料庫檔、WAL及SHM不得提交Git；Migration、Schema、CLI與不可變匯出Evidence必須提交。
+- 資料庫檔、WAL 及 SHM 不得提交 Git；Migration、Schema 與 CLI 必須提交。匯出 Evidence 只在明確 QA／Qualification 批次需要時提交。
 
 ## 完成宣告
 

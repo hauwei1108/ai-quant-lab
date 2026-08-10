@@ -3,12 +3,7 @@ version: 2.1.0
 effective_at: 2026-07-25T10:50:00+08:00
 owner: AI Hedge Fund Manager
 status: active
-supersedes:
-  path: rules/validation-policy.yaml
-  version: 2.0.0
-source_mandate:
-  path: workspace/context/investment-mandate-2.0.0.yaml
-  sha256: 1d909dd0378d2f7b8438584ba0181242e23cd36eb35e0e36b4c522304bac6b70
+history: git
 principles:
   - 不要求策略每年或每個時間窗都獲利
   - 專門策略只需在聲明的Regime中建立可重現優勢
@@ -54,4 +49,3 @@ live_readiness:
   unresolved_integrity_or_operational_failure_blocks: true
   first_live_human_approval_required: true
   actual_deposit_human_approval_required: true
-

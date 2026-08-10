@@ -1,19 +1,10 @@
 # Strategy Library
 
-本目錄保存已版本化的正式策略，不保存臨時研究程式。
+目前沒有登錄策略。已刪除的 Candidate、State、Qualification 與研究產物只存在於 Git 歷史，不得被新工作當成活動證據。
 
-每個策略使用獨立目錄：
+Go Strategy Engine 原始碼與中性測試 fixture 只是平台計算能力，不代表任何策略已 Qualification、可進 Paper 或可交易。
 
-```text
-strategies/<strategy-id>/
-  STRATEGY.md
-  versions/
-  evidence/
-```
-
-Candidate 在 `workspace/candidates/` 中成長；通過規定生命週期後，才由 Strategy CLI 登錄到此處。
-
-策略定義必須包含：
+新策略必須重新建立並驗證：
 
 - 可否證假設
 - 適用與不適用市場
@@ -23,4 +14,4 @@ Candidate 在 `workspace/candidates/` 中成長；通過規定生命週期後，
 - 風險及失效條件
 - 版本與證據索引
 
-未通過回測、獨立驗證及 Paper Trading 的策略不得進入 Live。
+完成 Qualification 後才可登錄；未取得 Paper Evidence 與首次 Live 人類批准的策略不得進入 Live。

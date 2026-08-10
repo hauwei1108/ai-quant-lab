@@ -4,5 +4,5 @@ selected_by: AI Hedge Fund Manager
 policy_id: ai-investment-team-model-routing
 version: 1.6.0
 path: rules/model-routing-policy-1.6.0.yaml
-sha256: 751aa5f0626c246128405f074d7ebad9bcb474bf54a2e9fdf3a328346695ef6d
+sha256: be059342c9e54dc4e5d65d24bd4a6916be28ff2cd12f5fc71e1eee72eb58ae39
 status: active

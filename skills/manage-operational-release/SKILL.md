@@ -28,7 +28,7 @@ description: 管理AI Quant Lab營運Release的建立、差異檢查、凍結、
    `ops release activate-canary --qa-decision <artifact>`啟用。
 8. 依事前QA Plan所定週期與故障情境累積Canary Evidence，不自動升級；取得`operational_ready` QA Decision後才執行
    `ops release promote-operational-ready --qa-decision <artifact>`。
-9. Release被取代時使用`ops release retire`，保留既有Evidence。
+9. Release 被取代時使用 `ops release retire`；營運主紀錄保留於 SQLite，Repository 匯出物在退役後移出目前工作樹，歷史由 Git 或明確外部備份保存。
 10. 在Release里程碑集中執行直接相關Audit與Git同步；不為每次狀態更新建立全域掃描。
 
 ## 不可繞過

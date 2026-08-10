@@ -1,8 +1,0 @@
-fixture_schema_version: 1
-fixture_id: ops-rehearsal-scope
-required_sessions: [day, night, cross_midnight]
-authority:
-  investment_decision: forbidden
-  risk: forbidden
-  broker: forbidden
-  live: forbidden

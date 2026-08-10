@@ -12,7 +12,7 @@
 - `frozen`：必要執行Binding固定，可做正式QA。
 - `canary`：適用QA通過，可在已批准風險內累積Runtime Evidence。
 - `operational_ready`：同一Release取得足以支持營運結論的Runtime Evidence；不授予Live。
-- `retired`：不得開新Cycle，歷史Evidence保留。
+- `retired`：不得開新 Cycle；目前工作樹移除其 Manifest 與 Evidence，歷史由 Git 或明確外部備份保存。
 
 ## 必要 Binding
 

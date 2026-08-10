@@ -62,8 +62,8 @@ Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`
 
 - 日常 Development 先使用 tracked diff 與明確路徑，例如 `git status --short --untracked-files=no`；不得把歷史 Runtime Evidence 的未追蹤數量當成目前程式變更。
 - `workspace/automation/`、`workspace/qa/`、`workspace/release-preflight/`、`workspace/runs/`、`workspace/risk/`、`workspace/notifications/` 與 `workspace/memory/` 只有在本次工作直接影響它們或進入營運發布時才展開。
-- Active 與 Historical Evidence 保留；Deprecated 封存；Unknown 隔離；只有可由來源確定重建且未被契約、Decision、Release、Handoff 或 Audit 引用的 `Disposable` 可刪除。
-- `__pycache__`、`.pytest_cache`、`.ruff_cache`、coverage、build 與 dist 輸出預設為 Disposable；Runtime Evidence、Memory Index、Control-plane Receipt、Risk Decision、通知 Receipt 與 Preflight Trace 預設不是 Disposable。
+- 目前工作樹只保留 Active Evidence；退役或被取代的 Evidence 移出目前工作樹，由 Git 歷史或明確外部備份保存。Unknown 先隔離，不得冒充活動狀態。
+- `__pycache__`、`.pytest_cache`、`.ruff_cache`、coverage、build 與 dist 輸出預設為 Disposable。Go Runtime 的 Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event 以 SQLite 為主資料源；只有明確備份、QA 或 Qualification 批次才建立匯出。
 
 ## 升級條件
 

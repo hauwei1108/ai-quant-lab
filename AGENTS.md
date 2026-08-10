@@ -14,7 +14,9 @@
 6. 平台開發依 `rules/platform-development-verification-stages.md`使用 Development、Milestone Verification 與 Operational Release。局部 Development 只做範圍確認、目標測試與 diff 檢查。
 7. 只有可能送單、取消、改變 Risk／Broker 行為、啟用正式排程、部署交易 Runtime 或改變 Paper／Live 權限的變更，才執行完整 Operational Release 與獨立 QA。
 8. 研究中間稿、例行報告與 Runtime observation 不因單一檔案產生而各自 commit／push；Source、Policy、Context、Strategy Version 與 Release 變更在可驗證里程碑集中同步。
-9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 保持唯讀；新流程不得為了相容舊治理而複製同類 artifact。
+9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 只保留於 Git 歷史；目前工作樹只保留仍生效或本次任務需要的檔案，不得為了相容舊治理而複製同類 artifact。
+10. 沒有活動 Task Context 時，投資、Paper 與 Live 工作一律 fail closed；不得從歷史 Context 推定權限。
+11. Go Runtime 的 Paper、Risk、Broker、Reconciliation 與 Review 營運紀錄以 SQLite 為主資料源；不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次才匯出，目的完成後移除目前工作樹中的匯出物。
 
 ## 新需求與設計變動 Grill 鐵律
 

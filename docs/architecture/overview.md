@@ -2,7 +2,7 @@
 
 本文件描述 AI Quant Lab 的穩定架構責任邊界。它用來避免把 Agent、Go Operational Runtime、CLI Tool 或 Operational QA 誤認為同一層。
 
-實際能力、版本、Release Binding 與驗證狀態仍以 repository 當前程式碼、`tools/REGISTRY.yaml`、活動 Context／Policy、Release Evidence 與 Operational QA 結果為準。
+實際能力、版本與驗證狀態以 repository 當前程式碼、`tools/REGISTRY.yaml`、活動 Context／Policy，以及明確批次的 Operational QA 結果為準。Git 歷史中的 Release 或 Evidence 不代表目前仍生效。
 
 ## 1. 架構總覽
 
@@ -123,7 +123,7 @@ Operational QA 是獨立驗證角色，不屬於 Go Runtime 本身，也不是�
 - Release Binding 與 immutable evidence。
 - Runtime 寫入、Retry、Watchdog 與事件鏈。
 - Alert 與故障路徑。
-- 日盤、夜盤與跨午夜 E2E。
+- 該 Release 實際 Exposure Scope 涉及的日盤、夜盤或跨午夜 E2E。
 - Canary／Paper 新風險前的營運 Gate。
 
 Development 或離線測試通過，不代表 `operational_ready`。
@@ -173,5 +173,7 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 - Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構。
 - 本次允許範圍：活動 Context／Policy／Decision。
 - 正式營運資格：Release Binding、Operational QA 與不可變 Evidence。
+- Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event：Go Runtime SQLite；Repository 不保存逐事件鏡像。
+- 歷史 Release、QA 與 Evidence：Git 歷史或明確外部備份，不是目前狀態。
 
 任何文件與上述動態 Source of Truth 衝突時，不得用 README 或本架構總覽覆寫較具體且經驗證的活動狀態。

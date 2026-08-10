@@ -1,17 +1,12 @@
 # Agent 共享工作空間
 
-這裡是投資團隊的共享記憶，不是程式暫存目錄。
+這裡只保存仍生效或目前任務需要的共享檔案，不保存已退役 Release、QA、Paper、研究或 Runtime 歷史。
 
-- `context/`：從使用者任務建立的本次市場、模式、商品、策略、資金與限制
-- `handoffs/`：Agent 之間的正式交接
-- `decisions/`：等待批准或已批准的重大決策
-- `candidates/`：策略生命週期
-- `tool-gaps/`：尚未具備或不符合契約的 CLI 能力
-- `runs/`：Workflow 執行紀錄
-- `observations/`：凍結策略的前瞻研究觀察、固定 Config 與每日紀錄；不是 Paper Trading
-- `memory/`：時間安全、來源雜湊綁定的記憶索引、召回紀錄與待驗證教訓
-- `templates/`：標準工作產物格式
-- `data/`：Market Tool 管理的市場資料
-- `logs/`：Tool 稽核日誌
+- `broker/kill-switch.json`：不可繞過的持久 Kill Switch。
+- `decisions/`：仍具架構或安全效力的重大決定。
+- `templates/`：仍被活動流程使用的工作產物格式。
+- `data/`、`logs/`：Tool 可重建的本機資料與日誌；內容不提交 Git。
 
-Context 是任務的一部分，不是環境設定。沒有本次 Context 時，Agent 不得自行假設模式、商品、限額或實盤權限。
+目前沒有活動 Task Context、登錄策略、Paper Release 或 Automation。沒有 Context 時，Research 以外的投資判斷、Paper 與 Live 一律 fail closed；不得從 Git 歷史恢復權限。
+
+Go Runtime 的 Paper、Risk、Broker、Reconciliation 與 Review 營運紀錄以 SQLite 為主資料源，不在 Repository 建立逐事件鏡像。備份、QA 或 Qualification 匯出必須有明確批次目的，目的完成後移除目前工作樹中的匯出物。

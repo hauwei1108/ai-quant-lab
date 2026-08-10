@@ -4,5 +4,5 @@ selected_by: AI Hedge Fund Manager
 policy_id: strategy-validation-policy
 version: 2.1.0
 path: rules/validation-policy-2.1.0.yaml
-sha256: b2a0d1b43a5d1af1d9df681110eb4ef69f65d58975143743932bdee57ca31d98
+sha256: a2b312ea14242c26b4c85084e07ad484c3127016c61d959a046cac8334f582c6
 status: active

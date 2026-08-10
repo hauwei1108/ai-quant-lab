@@ -27,6 +27,7 @@ Agent、Go Runtime 與 CLI Tool 的責任不得混用：
 - CLI Tool 提供固定契約，不因被 Runtime 呼叫而取得投資決策權。
 - Risk Tool 拒絕不可被 Agent 或 Runtime 覆寫；Broker Tool 仍是唯一券商出口。
 - Operational QA 與 Release Gate 同時約束 Agent Automation 與 Go Runtime 的正式營運能力。
+- Go Runtime 營運紀錄以 SQLite 為主資料源；Repository 只在明確備份、QA 或 Qualification 批次保存匯出，不建立逐事件鏡像。
 
 任何步驟缺少必要正式能力時，必須標記 Tool Gap 或依治理規則 fail closed；不得用臨時程式、直接第三方 API 或未批准 Runtime 路徑取代正式 Tool。
 
@@ -53,7 +54,7 @@ Go Runtime 的程式實作、Service 化或 Runtime caller 切換屬平台能力
 ## Paper 與 Live Workflow
 
 - `paper/experimental-paper.md`：通過 Tool Gate 與治理條件的策略進入 Experimental Paper；實際長時間執行可由已批准的 Go Operational Runtime 承接，但 Runtime 本身不授予 Paper 權限。
-- `night/pre-session.md`、`night/intraday.md`、`night/post-session.md`：獨立 TMF 夜盤 15:00 至次日 05:00 的盤前決策、狀態驅動監控、04:45 至 05:00 分層強制歸零與收盤檢討；Agent 決策與 Runtime 執行責任依 Context／Policy／Manifest 分離。
+- 夜盤或跨午夜 Workflow 只在活動策略確實具有該 Exposure 時建立，並由其 Context／Policy／Manifest 明確固定；不得沿用退役策略的操作腳本。
 - `live/readiness.md`：每個完整 Paper 週期後依六個證據領域判定；不設固定等待天數或筆數，第一次 Live 仍須人類批准。
 - 例行投資與研究判斷寫入各自domain artifact；只有重大權限、資金、外部Contract、部署或Automation變更才依`rules/decision-change-control.md`處理。
 - 策略只驗證實際Signal、Execution、Holding與Exit Exposure；平台Session能力在Operational Release另行驗證。

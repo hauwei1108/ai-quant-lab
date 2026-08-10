@@ -39,20 +39,4 @@
 4. 直接相關 Workflow
 5. Agent 與 Skill 的預設作法
 
-歷史 Policy、Context、Decision、Plan、Handoff 與 Evidence 保留供稽核，不代表仍然生效，也不屬於每次任務的必讀介面。
-
-## Legacy 相容檔
-
-下列檔案只為既有Release的路徑／SHA驗證保留，不再是活動治理入口，也不得被新工作引用：
-
-- `rules/session-scope-integrity.md`
-- `workflows/governance/decision-impact-scan.md`
-- `workflows/governance/session-coverage-gate.md`
-- `workflows/governance/version-control-sync.md`
-- `rules/operational-qa-issue-lifecycle-1.0.0.md`
-- `rules/qa-issue-routing-1.0.0.yaml`
-- `workspace/templates/decision-impact-scan.yaml`
-- `workspace/templates/platform-parent-report.yaml`
-- `workspace/templates/platform-execution-handoff.md`
-- `workspace/templates/qa-github-issue-record.yaml`
-- `agents/governance-release-manager/AGENT.md`
+目前工作樹只保留仍有活動 caller、仍屬安全邊界或作為明確相容性測試 fixture 的規則。歷史版本由 Git 保存，不得被新工作當成活動入口。

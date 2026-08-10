@@ -222,24 +222,6 @@ class CandidateSchemaTests(unittest.TestCase):
             ]
         )
 
-    def test_show_distinguishes_historical_restriction_from_experimental_paper_authority(self):
-        payload, code = STRATEGY.command_show(
-            Namespace(id="tmf-prior-day-carry-intraday", version="0.1.0")
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            payload["data"]["lifecycle_interpretation"][
-                "experimental_paper_authority"
-            ],
-            "Mandate 2.0 Qualification",
-        )
-        self.assertFalse(
-            payload["data"]["lifecycle_interpretation"][
-                "historical_validation_claim"
-            ]
-        )
-        self.assertTrue(payload["warnings"])
-
     def test_regime_gate_requires_confidence_and_allowed_position(self):
         value = candidate()
         value["regime_eligibility"]["applicable"][0].update(
@@ -270,32 +252,6 @@ class CandidateSchemaTests(unittest.TestCase):
         )
         self.assertFalse(denied)
         self.assertEqual(denied_reason, "market_regime_confidence_below_minimum")
-
-    def test_directional_carry_research_signal_is_not_portfolio_or_execution_decision(self):
-        payload, code = STRATEGY.command_evaluate(
-            Namespace(
-                id="tx-directional-carry",
-                version="0.1.0",
-                data="TX",
-                config=str(
-                    STRATEGY.ROOT
-                    / "workspace"
-                    / "observations"
-                    / "configs"
-                    / "tx-directional-carry-0.1.0-forward.yaml"
-                ),
-                as_of="2026-07-24",
-                purpose="research",
-                market_regime=None,
-                dry_run=True,
-            )
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(payload["data"]["effective_signal"], "flat")
-        self.assertFalse(payload["data"]["portfolio_eligible"])
-        self.assertFalse(payload["data"]["portfolio_decision"])
-        self.assertFalse(payload["data"]["risk_approved"])
-        self.assertFalse(payload["data"]["execution_authorized"])
 
     def test_schema_v3_accepts_complete_regime_governance(self):
         self.assertEqual(

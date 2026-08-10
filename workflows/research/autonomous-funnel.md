@@ -4,7 +4,7 @@
 
 讓 Agent 持續研究，但不把「每天產生很多策略」變成無限制試錯與資料探勘。每個週期可提出最多 15 個 Idea Brief，只能在看到本週期新回測結果前選最多 2 個正式 Candidate。
 
-固定 Context：`workspace/context/autonomous-research-operations.yaml`
+使用本次明確建立且通過驗證的 Research Context；目前沒有活動 Context 時只可規劃，不得產生正式 Candidate 或執行投資流程。
 
 最多15個Idea與2個Candidate是防止無限制搜尋的硬上限，不是產量目標；0個Idea或0個Candidate都是正常結果。不為缺少Provider用量而建立空的成本Artifact。
 
@@ -21,7 +21,7 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 
 ## 流程
 
-1. 讀取 `workspace/context/active-investment-mandate.yaml` 指向的活動 Mandate、Strategy Library、State、既有 Validation／Readiness、Research Cycle 與失敗原因。
+1. 讀取本次 Research Context 明確綁定的 Mandate、Strategy Library、State、既有 Validation／Readiness、Research Cycle 與失敗原因；不得以歷史檔案補成活動綁定。
 2. Memory Agent依研究選擇前時間執行`memory index`與研究記憶`memory recall`，提供相似假設、拒絕原因、資料重用及Tool Gap來源；不得把後來結果帶回事前選擇。
 3. 以 `strategy list` 保存當時的 Library Snapshot；建立 1 至 15 個 Idea Brief，每個先計算 Hypothesis Fingerprint並與Library、歷史Cycle及Recall來源去重。
 4. 在執行任何新 Backtest 前，依經濟機制、差異性、可否證性、Investment Mandate 適配性、資料需求與已登錄 Engine 可執行性，事前選最多 2 個候選草稿方向。

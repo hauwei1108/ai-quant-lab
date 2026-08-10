@@ -74,42 +74,9 @@ func TestContractprobeBlackBoxReadOnlyContracts(t *testing.T) {
 				if got.Data["operation"] != "strategy_list" {
 					t.Fatalf("operation = %#v", got.Data["operation"])
 				}
-				if count, ok := got.Data["count"].(float64); !ok || count < 1 {
+				if count, ok := got.Data["count"].(float64); !ok || count != 0 {
 					t.Fatalf("count = %#v", got.Data["count"])
 				}
-			},
-		},
-		{
-			name: "strategy_show",
-			args: []string{"strategy", "show", "--id", "tmf-prior-day-carry-intraday", "--version", "0.1.0"},
-			check: func(t *testing.T, got envelope) {
-				if got.Data["operation"] != "strategy_show" || got.Data["candidate_stage"] != "idea" || got.Data["lifecycle_stage"] != "experimental_paper" || got.Data["portfolio_eligible"] != true {
-					t.Fatalf("strategy fields = %#v", got.Data)
-				}
-				assertTopLevelEvidence(t, got)
-			},
-		},
-		{
-			name: "market_status",
-			args: []string{"market", "status", "--product", "TMF"},
-			check: func(t *testing.T, got envelope) {
-				if got.Data["operation"] != "market_status" || got.Data["product"] != "TMF" {
-					t.Fatalf("market status = %#v", got.Data)
-				}
-				assertTopLevelEvidence(t, got)
-			},
-		},
-		{
-			name: "market_summary",
-			args: []string{"market", "summary", "--product", "TMF", "--session", "day"},
-			check: func(t *testing.T, got envelope) {
-				if got.Data["operation"] != "market_summary" || got.Data["product"] != "TMF" || got.Data["requested_session"] != "day" || got.Data["session_complete"] != true {
-					t.Fatalf("market summary = %#v", got.Data)
-				}
-				if _, ok := got.Data["date"].(string); !ok {
-					t.Fatalf("missing date: %#v", got.Data)
-				}
-				assertTopLevelEvidence(t, got)
 			},
 		},
 	}
@@ -128,6 +95,28 @@ func TestContractprobeBlackBoxReadOnlyContracts(t *testing.T) {
 	}
 	if afterCache := pythonCacheFiles(t, root); !sameStrings(beforeCache, afterCache) {
 		t.Fatalf("Python cache files changed: before=%v after=%v", beforeCache, afterCache)
+	}
+}
+
+func TestContractprobeFailsClosedWithoutCurrentStrategyOrMarketData(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"strategy_show", []string{"strategy", "show", "--id", "retired-strategy", "--version", "0.1.0"}},
+		{"market_status", []string{"market", "status", "--product", "TMF"}},
+		{"market_summary", []string{"market", "summary", "--product", "TMF", "--session", "day"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, exitCode := runProbe(t, tc.args...)
+			if stderr != "" || exitCode != 4 {
+				t.Fatalf("stderr=%q exit=%d stdout=%s", stderr, exitCode, stdout)
+			}
+			got := assertSingleEnvelope(t, stdout, "error")
+			if got.Error == nil {
+				t.Fatalf("missing fail-closed error: %#v", got)
+			}
+		})
 	}
 }
 

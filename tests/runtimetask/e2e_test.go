@@ -21,7 +21,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/strategyengine"
 )
 
-func TestFiniteManifestRunsRealIntegratedRuntimeForDayNightAndCrossMidnight(t *testing.T) {
+func TestFiniteManifestRunsBoundedDayNightAndCrossMidnightRuntime(t *testing.T) {
 	root := repositoryRoot(t)
 	temp := t.TempDir()
 	dbPath := filepath.Join(temp, "runtime.db")
@@ -91,8 +91,11 @@ func TestFiniteManifestRunsRealIntegratedRuntimeForDayNightAndCrossMidnight(t *t
 		if err = json.Unmarshal(content, &evidence); err != nil {
 			t.Fatal(err)
 		}
-		if evidence.Result.Market == nil || len(evidence.Result.Signals) != 1 {
+		if session == "cross_midnight" && (evidence.Result.Market == nil || len(evidence.Result.Signals) != 1) {
 			t.Fatalf("%s did not execute the real market and strategy engine path: %#v", session, evidence.Result)
+		}
+		if session != "cross_midnight" && (evidence.Result.Market != nil || len(evidence.Result.Signals) != 0) {
+			t.Fatalf("%s no-trade path unexpectedly evaluated a strategy: %#v", session, evidence.Result)
 		}
 	}
 }
@@ -183,19 +186,8 @@ func integratedFixture(session string) []byte {
 	allocations := []any{}
 	configurations := []any{}
 	maxContracts, noTrade := 0, true
-	if session == "day" {
-		allocations = []any{map[string]any{"strategy_id": "tmf-prior-day-price-shock-intraday-reversal", "strategy_version": "0.1.0", "weight_bps": 10000}}
-		configurations = []any{map[string]any{"id": "tmf-prior-day-price-shock-intraday-reversal", "version": "0.1.0", "definition_path": "strategies/library/tmf-prior-day-price-shock-intraday-reversal/0.1.0.yaml", "config_path": "workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml"}}
-		maxContracts, noTrade = 1, false
-	}
-	if session == "night" {
-		allocations = []any{map[string]any{"strategy_id": "tmf-day-price-shock-night-reversal", "strategy_version": "0.1.0", "weight_bps": 10000}}
-		configurations = []any{map[string]any{"id": "tmf-day-price-shock-night-reversal", "version": "0.1.0", "definition_path": "strategies/library/tmf-day-price-shock-night-reversal/0.1.0.yaml", "config_path": "workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml"}}
-		maxContracts, noTrade = 1, false
-	}
 	if session == "cross_midnight" {
-		allocations = []any{map[string]any{"strategy_id": "tmf-day-price-shock-cross-session-reversal", "strategy_version": "0.1.0", "weight_bps": 10000}}
-		configurations = []any{map[string]any{"id": "tmf-day-price-shock-cross-session-reversal", "version": "0.1.0", "definition_path": "strategies/library/tmf-day-price-shock-cross-session-reversal/0.1.0.yaml", "config_path": "workspace/research/cycles/research-20260730-nightly/tmf-sideway-high-price-shock-baseline.yaml"}}
+		allocations = []any{map[string]any{"strategy_id": "cross-engine", "strategy_version": "1", "weight_bps": 10000}}
 		maxContracts, noTrade = 1, false
 	}
 	value := map[string]any{"cycle_id": "runtime-" + session, "at": "2026-07-30T20:00:00+08:00", "policy_lease": map[string]any{"schema_version": 1, "lease_id": "lease-" + session, "lease_version": "1", "issued_at": "2026-07-30T00:00:00+08:00", "expires_at": "2026-07-31T00:00:00+08:00", "session": session, "strategy_allocations": allocations, "risk_budget": map[string]any{"max_contracts": maxContracts}, "no_trade": noTrade, "invalidation_conditions": []map[string]any{{"code": "offline", "description": "test"}}}, "product": "TMF", "strategy_configurations": configurations, "replay": map[string]any{"portfolio_target": 0, "risk_decision": map[string]any{"allowed": true, "reason_code": "offline"}, "simulated_receipt": map[string]any{"order_id": "order-" + session, "target": 0, "filled_contracts": 0, "reason_code": "offline"}, "simulated_reconciliation": map[string]any{"actual_position": 0, "reconciled": true, "reason_code": "offline"}}}

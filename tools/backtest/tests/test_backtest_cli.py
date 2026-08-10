@@ -720,48 +720,6 @@ class MeanReversionTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.error_code, "parameter_outside_frozen_space")
 
-    def test_validation_configs_cover_frozen_plan(self):
-        plan, _, _ = BACKTEST.load_yaml(
-            str(
-                BACKTEST.ROOT
-                / "workspace"
-                / "validation"
-                / "plans"
-                / "tx-sideway-mean-reversion-0.2.0.yaml"
-            ),
-            "Validation Plan",
-        )
-        strategy, _, _ = BACKTEST.load_strategy(
-            "tx-sideway-mean-reversion",
-            "0.2.0",
-        )
-        groups = plan["evidence_configs"]
-        self.assertEqual(len(groups["walk_forward"]), 4)
-        self.assertEqual(len(groups["parameter_stability"]), 3)
-        self.assertEqual(len(groups["cost_stress"]), 3)
-        unique_configs = {
-            config_path
-            for config_paths in groups.values()
-            for config_path in config_paths
-        }
-        self.assertEqual(len(unique_configs), 9)
-        for config_path in unique_configs:
-            config, _, _ = BACKTEST.load_yaml(
-                str(BACKTEST.ROOT / config_path),
-                "Backtest Config",
-            )
-            BACKTEST.validate_parameter_space(
-                strategy,
-                {
-                    "lookback": config["lookback"],
-                    "entry_z": config["entry_z"],
-                    "exit_z": config["exit_z"],
-                    "stop_z": config["stop_z"],
-                    "max_holding_days": config["max_holding_days"],
-                },
-            )
-
-
 class ConfirmedReversionTests(unittest.TestCase):
     def setUp(self):
         self.transition_args = {
