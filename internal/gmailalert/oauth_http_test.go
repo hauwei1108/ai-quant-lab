@@ -53,3 +53,34 @@ func TestHTTPAuthorizationCodeExchangerRequiresVerifiedIdentity(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
+
+func TestHTTPAuthorizationCodeExchangerClassifiesProviderStatusByStage(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		responses  []int
+		wantMarker string
+	}{
+		{name: "token endpoint", responses: []int{http.StatusUnauthorized}, wantMarker: "OAuth token endpoint"},
+		{name: "userinfo endpoint", responses: []int{http.StatusOK, http.StatusForbidden}, wantMarker: "OAuth userinfo endpoint"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			exchanger, err := NewHTTPAuthorizationCodeExchanger(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				status := tc.responses[calls]
+				calls++
+				body := `{"error":"invalid_client","error_description":"must not escape"}`
+				if status == http.StatusOK {
+					body = `{"access_token":"access","refresh_token":"refresh","scope":"https://www.googleapis.com/auth/gmail.send openid email"}`
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = exchanger.Exchange(context.Background(), BootstrapConfig{ClientID: "desktop-client", RedirectURL: "http://127.0.0.1:41831/oauth/callback"}, "code", strings.Repeat("v", 43))
+			if err == nil || !strings.Contains(err.Error(), tc.wantMarker) || !strings.Contains(err.Error(), "invalid_client") || strings.Contains(err.Error(), "must not escape") {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}

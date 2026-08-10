@@ -23,7 +23,7 @@
 - Claim必須原子建立，重複Scheduler不得同時取得同一Attempt。
 - Claim包含有限Lease；只有持有相同Claim Token者可Heartbeat或寫Terminal。
 - 過期後是否核發下一Attempt由版本化Retry Policy決定，最多不得超過Contract。
-- Watchdog只可標記缺Start、缺Heartbeat、缺Terminal、逾期及建立Alert Outbox，
+- Watchdog只可標記缺Start、缺Heartbeat、缺Terminal、逾期及在Runtime SQLite建立Alert，
   不得啟動投資Agent或交易流程。
 
 ## Terminal與Evidence

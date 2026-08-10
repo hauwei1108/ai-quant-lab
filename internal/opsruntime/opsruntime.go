@@ -41,6 +41,7 @@ type migrationSpec struct {
 var expectedMigrations = map[int]migrationSpec{
 	1: {Name: "001_initial.sql", SHA: "3821ecbce0dafcb2590b4d69d23649d349968f702e95a09fa000201d09164910"},
 	2: {Name: "002_operational_qa_gate.sql", SHA: "c0f72137895c72e00016ecd08e2dd3f68d35a5144af85b7d0906d1065a5610a2"},
+	3: {Name: "003_alert_delivery.sql", SHA: "81208f19f671cc03691174c09af6530b1106673bae6ea11eed19a379ece63a21"},
 }
 
 type OpenConfig struct {

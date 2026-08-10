@@ -42,6 +42,37 @@ func TestInstalledAppBootstrapUsesExactScopesPKCEAndStoresOnlyAfterMatchingCallb
 	}
 }
 
+func TestInstalledAppBootstrapAcceptsGoogleEmailScopeExpansion(t *testing.T) {
+	store := &memoryWriter{}
+	bootstrap, err := NewBootstrap(
+		BootstrapConfig{ClientID: "desktop-client", RedirectURL: "http://127.0.0.1:41831/oauth/callback"},
+		store,
+		&recordingCallbackReceiver{code: "authorization-code"},
+		&recordingExchanger{result: TokenResult{
+			AccessToken:  "access",
+			RefreshToken: "refresh",
+			Email:        "fund.manager@example.test",
+			GrantedScopes: []string{
+				"email",
+				"https://www.googleapis.com/auth/gmail.send",
+				"https://www.googleapis.com/auth/userinfo.email",
+				"openid",
+			},
+		}},
+		fixedVerifier(strings.Repeat("v", 43)),
+		fixedState("state"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = bootstrap.Begin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err = bootstrap.Complete(context.Background()); err != nil || !store.saved {
+		t.Fatalf("error=%v saved=%v", err, store.saved)
+	}
+}
+
 func TestBootstrapFailsClosedForScopeDriftAndCallbackMismatch(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

@@ -45,7 +45,7 @@ live_effect: none
 | OAuth scopes | `gmail.send openid email` | implementation_detail | 寄信及解析本人收件別名所需最小集合 |
 | Bootstrap | Service 身分持有 PKCE verifier、接收 loopback callback 並寫入自己的 Credential Manager | implementation_detail | 避免跨 Windows 身分傳遞 token |
 | Recipient representation | Repository 只保存 `fund_manager` alias；實際地址只存在 Credential Manager | existing_contract_only | 維持既有去識別通知契約 |
-| Receipt | 不可變、去識別、包含 Gmail message/thread hash 與 deduplication key | existing_contract_only | 維持 Report alert-receipt integrity |
+| Receipt | Runtime SQLite append-only delivery event；`report alert-receipt` 只讀查詢 | existing_contract_only | 維持去識別、包含 Gmail message/thread hash 與 deduplication key 的回執語意 |
 
 ## Alternatives Considered
 
@@ -60,3 +60,12 @@ live_effect: none
 - RC2 保持 Frozen 歷史狀態，不回填新通知能力。
 - RC3 必須重新建立 Release Manifest、Preflight、Frozen QA Plan、同身分 Gmail Bootstrap／Delivery Smoke、故障注入與獨立 QA。
 - 本 Decision 在 Context、Workflow、Registry、Runtime、Receipt 與 QA 全部同步前維持 `approved_pending_propagation`。
+
+## Offline Propagation (2026-08-11)
+
+- Alert queue、deduplication、delivery outcome 與 receipt 的唯一正式資料源是 Go Runtime SQLite；目前工作樹不建立逐封 JSON Outbox、Receipt 或獨立 dedup database/file。
+- `report alert` 只驗證 Incident／活動 Context／證據並冪等寫入 SQLite；預設資料庫為 `workspace/runtime/ai-quant-lab.sqlite3`，可用明確 `--db` 覆寫。
+- `report alert-receipt` 只接受 `--alert-id` 與可選 `--db`，只能查詢 Runtime 自動寫入的狀態，不能輸入 Provider ID 或人工建立回執。
+- Runtime 對 provider 已接受但結果不明的事件寫入 `unknown` 並禁止自動重送；只有明確未被 provider 接受的 `failed` 事件可重試。
+- 本輪只移除 Python `report alert`／`alert-receipt` 路徑及被 Go＋SQLite 取代的 legacy alert outbox／receipt／dedup 實作；其他 Python Report 命令保留。
+- 本輪僅為離線程式改造與目標測試；不建立／輪替／撤銷 OAuth secret，不啟動 Service、Paper 或 Live。

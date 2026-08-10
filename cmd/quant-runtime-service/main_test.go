@@ -56,6 +56,23 @@ func TestParseServiceArgumentsRequiresExplicitConfig(t *testing.T) {
 	}
 }
 
+func TestParseGmailOAuthBootstrapArgumentsRequiresPublicClientIDAndExplicitArtifact(t *testing.T) {
+	request, ok := parseGmailOAuthBootstrapArguments([]string{"--gmail-oauth-bootstrap", "--client-id", "desktop-client", "--request-artifact", `C:\ProgramData\AI Quant Lab\gmail-oauth-request.json`})
+	if !ok || request.clientID != "desktop-client" || request.artifactPath != `C:\ProgramData\AI Quant Lab\gmail-oauth-request.json` {
+		t.Fatalf("request=%+v ok=%v", request, ok)
+	}
+	for _, arguments := range [][]string{
+		{"--gmail-oauth-bootstrap"},
+		{"--gmail-oauth-bootstrap", "--client-id", "desktop-client"},
+		{"--gmail-oauth-bootstrap", "--client-id", "", "--request-artifact", `C:\request.json`},
+		{"--gmail-oauth-bootstrap", "--client-id", "desktop-client", "--request-artifact", "relative.json"},
+	} {
+		if _, ok := parseGmailOAuthBootstrapArguments(arguments); ok {
+			t.Fatalf("accepted %#v", arguments)
+		}
+	}
+}
+
 func TestServiceRunsOnlyBoundedZeroTransactionPreCanaryQASmoke(t *testing.T) {
 	fixture := testsupport.WriteRuntimeBundle(t, t.TempDir())
 	binary := filepath.Join(t.TempDir(), "quant-runtime-service.exe")

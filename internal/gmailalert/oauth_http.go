@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -83,7 +84,7 @@ func (e *HTTPAuthorizationCodeExchanger) Exchange(ctx context.Context, config Bo
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return TokenResult{}, HTTPStatusError{Code: response.StatusCode}
+		return TokenResult{}, fmt.Errorf("OAuth token endpoint: %w", oauthHTTPStatusError(response))
 	}
 	var wire struct {
 		AccessToken  string `json:"access_token"`
@@ -104,7 +105,7 @@ func (e *HTTPAuthorizationCodeExchanger) Exchange(ctx context.Context, config Bo
 	}
 	defer identityResponse.Body.Close()
 	if identityResponse.StatusCode < http.StatusOK || identityResponse.StatusCode >= http.StatusMultipleChoices {
-		return TokenResult{}, HTTPStatusError{Code: identityResponse.StatusCode}
+		return TokenResult{}, fmt.Errorf("OAuth userinfo endpoint: %w", oauthHTTPStatusError(identityResponse))
 	}
 	var identity struct {
 		Email         string `json:"email"`
@@ -114,4 +115,32 @@ func (e *HTTPAuthorizationCodeExchanger) Exchange(ctx context.Context, config Bo
 		return TokenResult{}, ErrRecipientMismatch
 	}
 	return TokenResult{AccessToken: wire.AccessToken, RefreshToken: wire.RefreshToken, Email: identity.Email, GrantedScopes: strings.Fields(wire.Scope)}, nil
+}
+
+func oauthHTTPStatusError(response *http.Response) HTTPStatusError {
+	result := HTTPStatusError{}
+	if response == nil {
+		return result
+	}
+	result.Code = response.StatusCode
+	var wire struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&wire); err != nil {
+		return result
+	}
+	allowed := map[string]bool{
+		"access_denied":         true,
+		"insufficient_scope":    true,
+		"invalid_client":        true,
+		"invalid_grant":         true,
+		"invalid_request":       true,
+		"invalid_token":         true,
+		"redirect_uri_mismatch": true,
+		"unauthorized_client":   true,
+	}
+	if allowed[wire.Error] {
+		result.ProviderClass = wire.Error
+	}
+	return result
 }

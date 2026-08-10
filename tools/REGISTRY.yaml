@@ -616,7 +616,7 @@ tools:
   report:
     contract: tools/report/CLI.md
     status: implemented
-    implementation: daily_audit_nested_evidence_memory_and_notification_receipt_integrity_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_formal_runtime_identity_inspection_transition_lineage_single_snapshot_procedural_native_provenance_atomic_exclusive_immutable_publish_post_runtime_paused_semantic_gate_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified
+    implementation: daily_audit_nested_evidence_memory_index_source_drift_visible_recall_strict_multi_supersedes_aware_decisions_hash_bound_tool_gap_lifecycle_agent_activity_validation_readiness_explicit_context_multi_strategy_portfolio_live_readiness_automation_semantic_readiness_transaction_terminal_async_governance_paper_control_plane_confirmation_historical_confirmation_versioning_operational_release_preflight_hash_bound_preflight_supersession_operational_qa_plan_decision_release_binding_release_scoped_full_change_set_qualified_native_trace_boundary_quarantine_safe_index_audit_and_zero_transaction_heartbeat_verification_formal_runtime_identity_inspection_transition_lineage_single_snapshot_procedural_native_provenance_atomic_exclusive_immutable_publish_post_runtime_paused_semantic_gate_ai_cost_remediation_mutable_source_versioning_and_read_only_post_boundary_governance_bundle_verification_verified_sqlite_canonical_alert_queue_delivery_query_only_receipt
     immutable_output_publish:
       mode: same_directory_complete_temp_then_atomic_exclusive_link
       existing_identical_bytes: idempotent
@@ -624,8 +624,19 @@ tools:
       partial_target_on_write_failure: forbidden
       validation_command_covered: true
       validation_and_backtest_evidence_single_snapshot: required
-      alert_mutable_source_exact_bytes_preserved: true
     launcher: report.cmd
+    routing:
+      alert: cmd/report
+      alert-receipt: cmd/report
+      other_commands: tools/report/bin/report.py
+    alert_storage:
+      database: workspace/runtime/ai-quant-lab.sqlite3
+      explicit_db_override: true
+      canonical_source_of_truth: runtime_sqlite
+      json_outbox_or_receipt_in_repository: forbidden
+      receipt_command: read_only_query
+      unknown_result_auto_retry: forbidden
+      definite_failed_result_retryable: true
     implemented_commands:
       - health
       - daily
@@ -814,15 +825,19 @@ tools:
       channel: email
       recipient_storage: alias_only
       email_address_in_repository: forbidden
-      idempotent_outbox: true
-      external_delivery_without_approved_connector: false
-      delivery_status_without_connector: awaiting_approved_connector
-      delivery_status_with_verified_connector: pending_connector_delivery
-      gmail_plugin_installation: completed
-      gmail_oauth: connected_and_verified
-      external_delivery_receipt: implemented_hash_only_immutable
+      canonical_store: runtime_sqlite
+      idempotent_alert: true
+      external_delivery_without_approved_adapter: false
+      delivery_status_without_authorization: awaiting_delivery_authorization
+      delivery_status_with_verified_adapter: pending
+      delivery_adapter: gmail_api_oauth
+      receipt_command: read_only_query
+      runtime_delivery_events: append_only
+      unknown_result_auto_retry: forbidden
+      definite_failed_result_retryable: true
+      repository_json_outbox_or_receipt: forbidden
       normal_activity_email: false
-      tests: 13_passed_2026-07-26
+      tests: go_targeted_2026-08-11
     audit:
       evidence_sha256: enforced
       nested_market_agent_tool_evidence_sha256: enforced

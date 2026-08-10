@@ -2,17 +2,13 @@ package gmailalert
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/alertdelivery"
 )
 
-func TestVerifiedDeidentifiedAlertDeliversThroughGmailAndHashesProviderIdentifiers(t *testing.T) {
+func TestVerifiedDeidentifiedAlertSendsThroughGmailAdapter(t *testing.T) {
 	store := NewMemoryCredentialStore(Credential{
 		ClientID:         "desktop-client",
 		RefreshToken:     "test-refresh-token",
@@ -25,25 +21,15 @@ func TestVerifiedDeidentifiedAlertDeliversThroughGmailAndHashesProviderIdentifie
 	if err != nil {
 		t.Fatal(err)
 	}
-	delivery, err := alertdelivery.New(adapter, alertdelivery.NewMemoryDeduplicator(), fixedClock{at: time.Date(2026, 8, 10, 3, 0, 0, 0, time.UTC)})
+	receipt, err := adapter.Send(context.Background(), alertdelivery.Alert{ID: "service-smoke-failed", Payload: []byte("deidentified major anomaly"), ReportGateVerified: true})
 	if err != nil {
-		t.Fatal(err)
-	}
-	receipt, err := delivery.Deliver(context.Background(), alertdelivery.Alert{ID: "service-smoke-failed", Payload: []byte("deidentified major anomaly"), ReportGateVerified: true})
-	if err != nil || receipt.Status != alertdelivery.StatusDelivered {
 		t.Fatalf("receipt=%+v err=%v", receipt, err)
 	}
 	if sender.request.RecipientAddress != "fund.manager@example.test" || sender.request.AccessToken != "test-access-token" {
 		t.Fatal("adapter did not resolve credentials for the provider request")
 	}
-	if receipt.ProviderMessageIDSHA256 != hash("gmail-message-1") || receipt.ProviderThreadIDSHA256 != hash("gmail-thread-1") {
-		t.Fatalf("provider identifiers were not hashed: %+v", receipt)
-	}
-	serialized := receipt.String()
-	for _, secret := range []string{"gmail-message-1", "gmail-thread-1", "fund.manager@example.test", "test-access-token", "test-refresh-token"} {
-		if strings.Contains(serialized, secret) {
-			t.Fatalf("receipt exposes secret or identity %q: %s", secret, serialized)
-		}
+	if receipt.MessageID != "gmail-message-1" || receipt.ThreadID != "gmail-thread-1" {
+		t.Fatalf("provider identifiers were not returned through the adapter seam: %+v", receipt)
 	}
 }
 
@@ -71,15 +57,15 @@ func TestAdapterFailsClosedForCredentialScopeAndRecipientDrift(t *testing.T) {
 	}
 }
 
-func TestGmail4xxFailsWithoutRetryAndTimeoutIsUnknownDeduplicated(t *testing.T) {
+func TestGmail4xxAndTimeoutRemainProviderErrorsForRuntimeClassification(t *testing.T) {
 	credential := Credential{ClientID: "client", RefreshToken: "refresh", RecipientAlias: RecipientAliasFundManager, RecipientAddress: "fund.manager@example.test", GrantedScopes: RequiredScopes()}
 	for _, tc := range []struct {
 		name      string
 		senderErr error
-		status    alertdelivery.Status
+		unknown   bool
 	}{
-		{name: "Gmail 4xx", senderErr: HTTPStatusError{Code: 400}, status: alertdelivery.StatusFailed},
-		{name: "timeout", senderErr: context.DeadlineExceeded, status: alertdelivery.StatusUnknown},
+		{name: "Gmail 4xx", senderErr: HTTPStatusError{Code: 400}},
+		{name: "timeout", senderErr: context.DeadlineExceeded, unknown: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sender := &recordingSender{err: tc.senderErr}
@@ -87,28 +73,16 @@ func TestGmail4xxFailsWithoutRetryAndTimeoutIsUnknownDeduplicated(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			delivery, err := alertdelivery.New(adapter, alertdelivery.NewMemoryDeduplicator(), fixedClock{at: time.Now()})
-			if err != nil {
-				t.Fatal(err)
-			}
 			alert := alertdelivery.Alert{ID: "anomaly", Payload: []byte("deidentified"), ReportGateVerified: true}
-			receipt, err := delivery.Deliver(context.Background(), alert)
-			if err == nil || receipt.Status != tc.status || sender.calls != 1 {
-				t.Fatalf("receipt=%+v err=%v calls=%d", receipt, err, sender.calls)
+			_, err = adapter.Send(context.Background(), alert)
+			if err == nil || sender.calls != 1 {
+				t.Fatalf("err=%v calls=%d", err, sender.calls)
 			}
-			if tc.status == alertdelivery.StatusUnknown {
-				repeat, repeatErr := delivery.Deliver(context.Background(), alert)
-				if repeatErr != nil || repeat.Status != alertdelivery.StatusDeduplicated || sender.calls != 1 {
-					t.Fatalf("repeat=%+v err=%v calls=%d", repeat, repeatErr, sender.calls)
-				}
+			if tc.unknown && !errors.Is(err, alertdelivery.ErrDeliveryOutcomeUnknown) {
+				t.Fatalf("timeout error=%v", err)
 			}
 		})
 	}
-}
-
-func hash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
 }
 
 type recordingSender struct {
@@ -123,10 +97,6 @@ func (s *recordingSender) Send(_ context.Context, request SendRequest) (SendResu
 	s.calls++
 	return s.result, s.err
 }
-
-type fixedClock struct{ at time.Time }
-
-func (c fixedClock) Now() time.Time { return c.at }
 
 type staticTokenRefresher string
 

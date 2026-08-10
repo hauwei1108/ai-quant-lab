@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -13,6 +14,7 @@ import (
 var (
 	ErrCallbackStateMismatch = errors.New("OAuth loopback callback state mismatch")
 	ErrBootstrapNotBegun     = errors.New("OAuth bootstrap has not begun")
+	ErrCredentialStore       = errors.New("OAuth credential store write failed")
 )
 
 // BootstrapConfig contains public installed-app settings only; it never carries
@@ -95,7 +97,10 @@ func (b *Bootstrap) Complete(ctx context.Context) error {
 	if !hasExactScopes(token.GrantedScopes) {
 		return ErrScopeDrift
 	}
-	return b.store.Save(ctx, Credential{ClientID: b.config.ClientID, RefreshToken: token.RefreshToken, RecipientAlias: RecipientAliasFundManager, RecipientAddress: token.Email, GrantedScopes: append([]string(nil), token.GrantedScopes...)})
+	if err = b.store.Save(ctx, Credential{ClientID: b.config.ClientID, RefreshToken: token.RefreshToken, RecipientAlias: RecipientAliasFundManager, RecipientAddress: token.Email, GrantedScopes: append([]string(nil), token.GrantedScopes...)}); err != nil {
+		return fmt.Errorf("%w: %v", ErrCredentialStore, err)
+	}
+	return nil
 }
 
 type secureGenerator struct{}

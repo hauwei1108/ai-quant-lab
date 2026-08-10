@@ -17,7 +17,7 @@ Memory、Research、Repository Audit、AI Cost、Email、Review、Live Readiness
 
 ## SQLite 與匯出邊界
 
-- Go Runtime 的 Paper、Risk、Broker、Reconciliation、Review、Runtime mutation 與 Alert Outbox 必須在同一 SQLite Transaction 提交；SQLite 是營運紀錄的主資料源。
+- Go Runtime 的 Paper、Risk、Broker、Reconciliation、Review、Runtime mutation 與 Alert 必須在同一 SQLite Transaction 提交；SQLite 是營運紀錄的主資料源。
 - 不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次可產生可重現匯出，並記錄範圍、來源資料庫版本與 SHA-256。
 - 匯出物不是常駐治理狀態；目的完成或 Release 退役後，從目前工作樹移除，歷史只由 Git 或外部備份保存。
 - 資料庫不得保存秘密、原始帳號、原始收件地址或券商憑證。

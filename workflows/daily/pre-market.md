@@ -33,7 +33,7 @@
 11. 依不可變Paper Execution Request、Event Chain與最新Snapshot控制盤中曝險監控Automation：
     - 存在submitted委託或開放Paper部位時，必須沿用步驟8已由正式Tool設為`ACTIVE`且仍與目前設定一致的Confirmation。
     - `flat`、零submitted委託且零開放部位時，將該Automation維持或設為`PAUSED`。
-    - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常Outbox。
+    - Automation狀態與投資狀態不一致時停止新增風險；有曝險但無法啟用時建立異常SQLite Alert。
 12. Market／Portfolio／Risk／Execution、委託、部位、保護監控與Reconcile封存成交易安全
     Run後，立即使用`report automation-run --phase terminal`與本輪Start Ledger建立不可變
     交易終態；預定時間由Start Ledger取得，不重複輸入`--scheduled-at`。現金使用
@@ -44,7 +44,7 @@
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
 13. 使用 `report daily` 產生盤前摘要與待批准事項；當次交易安全或必要證據失敗依既有Gate處理，
     AI Cost通知與全Repository維護狀態不得阻止新風險或Release，也不得阻止取消、停損、降低曝險或覆寫步驟12。
-14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context批准的Gmail Delivery Adapter與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
+14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`將去識別告警寫入Runtime SQLite，再由活動Context批准的Go Gmail Delivery Adapter依Runtime投遞；`report alert-receipt --alert-id`只讀查詢SQLite狀態，不能人工建立回執。結果為`unknown`時不得自動重送；只有明確`failed`才可重試，未完成投遞時保留SQLite紀錄。
 
 ## 當前限制
 

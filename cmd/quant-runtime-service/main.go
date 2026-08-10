@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/operationalalert"
 	"github.com/hauwei1108/ai-quant-lab/internal/releaseauth"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimedeploy"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimehost"
@@ -21,6 +22,9 @@ import (
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(arguments []string) int {
+	if request, ok := parseGmailOAuthBootstrapArguments(arguments); ok {
+		return runGmailOAuthBootstrap(request)
+	}
 	if configPath, ok := parseServiceArguments(arguments); ok {
 		return runService(configPath, windowsscm.NativeAdapter{})
 	}
@@ -53,6 +57,27 @@ func run(arguments []string) int {
 		return 0
 	}
 	return 1
+}
+
+type gmailOAuthBootstrapArguments struct {
+	clientID     string
+	artifactPath string
+}
+
+func parseGmailOAuthBootstrapArguments(arguments []string) (gmailOAuthBootstrapArguments, bool) {
+	if len(arguments) != 5 || arguments[0] != "--gmail-oauth-bootstrap" || arguments[1] != "--client-id" || arguments[2] == "" || arguments[3] != "--request-artifact" || arguments[4] == "" || !filepath.IsAbs(arguments[4]) {
+		return gmailOAuthBootstrapArguments{}, false
+	}
+	return gmailOAuthBootstrapArguments{clientID: arguments[2], artifactPath: arguments[4]}, true
+}
+
+func runGmailOAuthBootstrap(request gmailOAuthBootstrapArguments) int {
+	ctx, cancel := context.WithTimeout(context.Background(), operationalalert.GmailBootstrapTimeout)
+	defer cancel()
+	if err := operationalalert.BootstrapGmail(ctx, operationalalert.GmailBootstrapRequest{ClientID: request.clientID, RequestArtifactPath: request.artifactPath}); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func runService(configPath string, scm windowsscm.Adapter) int {

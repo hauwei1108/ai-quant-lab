@@ -17,7 +17,10 @@ const gmailSendEndpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messag
 
 // HTTPStatusError classifies provider failures without retaining Gmail bodies.
 // The adapter never retries; callers receive the error exactly once.
-type HTTPStatusError struct{ Code int }
+type HTTPStatusError struct {
+	Code          int
+	ProviderClass string
+}
 
 // GmailAPISender is the production Provider Adapter. It accepts only the
 // already-authorized request from Adapter; it owns no credentials or recipients.
@@ -70,7 +73,12 @@ func (s *GmailAPISender) Send(ctx context.Context, request SendRequest) (SendRes
 
 // Error deliberately omits request/response content, preventing token, recipient
 // and provider-body disclosure through logs or receipts.
-func (e HTTPStatusError) Error() string { return fmt.Sprintf("Gmail HTTP status %d", e.Code) }
+func (e HTTPStatusError) Error() string {
+	if e.ProviderClass != "" {
+		return fmt.Sprintf("Gmail HTTP status %d (%s)", e.Code, e.ProviderClass)
+	}
+	return fmt.Sprintf("Gmail HTTP status %d", e.Code)
+}
 func (e HTTPStatusError) Is(target error) bool {
 	value, ok := target.(HTTPStatusError)
 	return ok && value.Code == e.Code

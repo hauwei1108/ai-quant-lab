@@ -31,16 +31,12 @@ except ImportError:
 
 TOOL_NAME = "report"
 TOOL_VERSION = "1.31.0"
-ALERT_SEVERITY_CANONICAL = {"warning", "critical", "major_anomaly"}
-ALERT_SEVERITY_ALIASES = {"major": "major_anomaly"}
-ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES = {"report_tool", "report_test_fixture"}
 AI_COST_MUTABLE_FIX_EVIDENCE_TYPES = {
     "report_cli_contract",
     "report_implementation",
     "report_regression_tests",
     "exact_contract_e2e",
 }
-ALERT_SOURCE_ARCHIVE_ENFORCED_AT = "2026-07-29T20:35:00+08:00"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -84,8 +80,6 @@ STRESS_ROOT = ROOT / "workspace" / "risk" / "stress"
 REPORT_ROOT = ROOT / "reports" / "daily"
 RISK_REPORT_ROOT = ROOT / "reports" / "risk"
 AUDIT_ROOT = ROOT / "reports" / "audit"
-NOTIFICATION_ROOT = ROOT / "workspace" / "notifications" / "outbox"
-NOTIFICATION_RECEIPT_ROOT = ROOT / "workspace" / "notifications" / "receipts"
 DECISION_ROOT = ROOT / "workspace" / "decisions"
 TOOL_GAP_ROOT = ROOT / "workspace" / "tool-gaps"
 TOOL_GAP_RESOLUTION_ROOT = TOOL_GAP_ROOT / "resolutions"
@@ -7690,24 +7684,6 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                         break
             created_at = str(value.get("created_at", ""))
             blocking = not created_at or created_at >= AUDIT_ENFORCED_AT
-            historical_mutable_source_transition = False
-            if (
-                not passed
-                and item.get("type") in ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES
-                and created_at
-            ):
-                try:
-                    historical_mutable_source_transition = (
-                        parse_aware_timestamp(created_at, "Artifact建立時間")
-                        < parse_aware_timestamp(
-                            ALERT_SOURCE_ARCHIVE_ENFORCED_AT,
-                            "Alert來源快照生效時間",
-                        )
-                    )
-                except CliError:
-                    historical_mutable_source_transition = False
-            if historical_mutable_source_transition:
-                blocking = False
             disposition = audit_lifecycle_disposition(
                 path,
                 value=value,
@@ -7731,13 +7707,9 @@ def audit_evidence_hashes(checks: list[dict[str, Any]]) -> None:
                         disposition["classification"]
                         if disposition is not None and not passed
                         else (
-                            "legacy_mutable_source_unarchived"
-                            if historical_mutable_source_transition
-                            else (
-                                "current_integrity"
-                                if blocking
-                                else "legacy_pre_audit_integrity"
-                            )
+                            "current_integrity"
+                            if blocking
+                            else "legacy_pre_audit_integrity"
                         )
                     ),
                     "lifecycle_entry_id": (
@@ -8033,72 +8005,6 @@ def audit_active_task_selection(checks: list[dict[str, Any]]) -> None:
                 "message": str(exc),
             }
         )
-
-
-def audit_notification_receipts(checks: list[dict[str, Any]]) -> None:
-    if not NOTIFICATION_RECEIPT_ROOT.is_dir():
-        return
-    for path in sorted(NOTIFICATION_RECEIPT_ROOT.glob("*.json")):
-        try:
-            receipt = load_json(path, "Alert送達回執")
-            outbox = receipt.get("outbox")
-            legacy_connector = (
-                receipt.get("receipt_schema_version") == 1
-                and receipt.get("provider") == "gmail_oauth_connector"
-                and receipt.get("delivery_status") == "connector_accepted"
-                and isinstance(receipt.get("connector_message_id_sha256"), str)
-                and len(receipt["connector_message_id_sha256"]) == 64
-            )
-            native_gmail_api = (
-                receipt.get("receipt_schema_version") == 2
-                and receipt.get("provider") == "gmail_api_oauth"
-                and receipt.get("delivery_status") == "gmail_api_accepted"
-                and isinstance(receipt.get("provider_message_id_sha256"), str)
-                and len(receipt["provider_message_id_sha256"]) == 64
-            )
-            valid = (
-                (legacy_connector or native_gmail_api)
-                and receipt.get("recipient_alias") == "fund_manager"
-                and receipt.get("contains_recipient_address") is False
-                and isinstance(outbox, dict)
-            )
-            outbox_path = None
-            if valid:
-                outbox_path = ensure_inside_root(Path(str(outbox.get("path", ""))))
-                outbox_value = (
-                    load_json(outbox_path, "Alert Outbox")
-                    if outbox_path.is_file()
-                    else {}
-                )
-                valid = (
-                    outbox_path.parent == NOTIFICATION_ROOT.resolve()
-                    and outbox_path.is_file()
-                    and digest(outbox_path) == outbox.get("sha256")
-                    and outbox_value.get("alert_id") == receipt.get("alert_id")
-                    and outbox_value.get("recipient_alias") == "fund_manager"
-                    and outbox_value.get("contains_recipient_address") is False
-                    and "@" not in json.dumps(receipt, ensure_ascii=False)
-                )
-            checks.append(
-                {
-                    "rule": "notification_delivery_receipt_integrity",
-                    "path": str(path),
-                    "outbox_path": str(outbox_path) if outbox_path else None,
-                    "passed": valid,
-                    "blocking": True,
-                    "message": None if valid else "Alert送達回執或Outbox完整性失敗",
-                }
-            )
-        except (CliError, OSError, TypeError, ValueError) as exc:
-            checks.append(
-                {
-                    "rule": "notification_delivery_receipt_integrity",
-                    "path": str(path),
-                    "passed": False,
-                    "blocking": True,
-                    "message": str(exc),
-                }
-            )
 
 
 def ai_cost_zero_authority(report: dict[str, Any]) -> bool:
@@ -11117,7 +11023,6 @@ def command_audit(args: argparse.Namespace):
     audit_event_chains(checks, cycle)
     audit_memory_artifacts(checks)
     audit_active_task_selection(checks)
-    audit_notification_receipts(checks)
     audit_ai_cost_reports(checks)
     audit_automation_validation(checks)
     audit_portfolio_strategy_identity(checks)
@@ -11849,369 +11754,6 @@ def command_health(_: argparse.Namespace):
                 "operational-preflight-supersede",
             ],
         },
-    ), 0
-
-
-def archive_mutable_alert_source_evidence(
-    source_path: Path,
-    source_hash: str,
-    source_type: str,
-) -> None:
-    if source_type not in ALERT_MUTABLE_SOURCE_EVIDENCE_TYPES:
-        return
-    try:
-        encoded = source_path.read_bytes()
-        encoded.decode("utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise CliError(
-            4,
-            "alert_source_snapshot_encoding_invalid",
-            "Alert可變來源證據必須是UTF-8文字檔",
-        ) from exc
-    target = ROOT / "workspace" / "archive" / "evidence" / f"{source_hash}{source_path.suffix}"
-    immutable_write_bytes(target, encoded)
-    if digest(target) != source_hash:
-        raise CliError(
-            4,
-            "alert_source_snapshot_hash_invalid",
-            "Alert可變來源證據快照雜湊不一致",
-        )
-
-
-def command_alert(args: argparse.Namespace):
-    incident_path = ensure_inside_root(Path(args.incident))
-    context_path = ensure_inside_root(Path(args.context))
-    incident = load_yaml(incident_path, "Alert Incident")
-    context = load_yaml(context_path, "任務 Context")
-    if int(incident.get("alert_schema_version", 0)) != 1:
-        raise CliError(2, "alert_schema_invalid", "alert_schema_version必須是1")
-    if (
-        incident.get("task_id") != context.get("task_id")
-        or context.get("status") != "active"
-    ):
-        raise CliError(2, "alert_context_mismatch", "Alert與有效Context不一致")
-    input_severity = incident.get("severity")
-    severity = ALERT_SEVERITY_ALIASES.get(input_severity, input_severity)
-    if severity not in ALERT_SEVERITY_CANONICAL:
-        raise CliError(2, "alert_severity_invalid", "Alert嚴重度無效")
-    if (
-        not isinstance(incident.get("category"), str)
-        or not incident["category"]
-        or not isinstance(incident.get("summary"), str)
-        or not incident["summary"]
-        or not isinstance(incident.get("recommended_action"), str)
-        or not incident["recommended_action"]
-        or not isinstance(incident.get("dedup_key"), str)
-        or not incident["dedup_key"]
-        or incident.get("recipient_alias") != "fund_manager"
-        or incident.get("channel") != "email"
-    ):
-        raise CliError(2, "alert_content_incomplete", "Alert缺少分類、摘要、建議、去重鍵或通道")
-    serialized = json.dumps(incident, ensure_ascii=False, default=str)
-    if "@" in serialized or any(
-        key in incident
-        for key in ("to", "email", "address", "recipient_email")
-    ):
-        raise CliError(4, "recipient_identity_forbidden", "Alert不得保存Email地址或個人收件資訊")
-    try:
-        occurred_at = datetime.fromisoformat(str(incident.get("occurred_at", "")))
-    except ValueError as exc:
-        raise CliError(2, "alert_timestamp_invalid", "occurred_at必須是ISO時間") from exc
-    if occurred_at.tzinfo is None:
-        raise CliError(2, "alert_timestamp_invalid", "occurred_at必須包含時區")
-    notification_policy = context.get("notifications")
-    if (
-        not isinstance(notification_policy, dict)
-        or notification_policy.get("preferred_channel") != "email"
-        or notification_policy.get("recipient_alias") != "fund_manager"
-        or notification_policy.get("store_recipient_address") is not False
-    ):
-        raise CliError(4, "notification_policy_invalid", "Context缺少去識別Email通知政策")
-    evidence = [
-        {
-            "type": "alert_incident",
-            "path": str(incident_path),
-            "sha256": digest(incident_path),
-        },
-        {
-            "type": "task_context",
-            "path": str(context_path),
-            "sha256": digest(context_path),
-        },
-    ]
-    source_hashes = []
-    for item in incident.get("evidence", []):
-        if not isinstance(item, dict):
-            raise CliError(2, "alert_evidence_invalid", "Alert證據必須是物件")
-        path = ensure_inside_root(Path(str(item.get("path", ""))))
-        expected = str(item.get("sha256", ""))
-        if not path.is_file() or digest(path) != expected:
-            raise CliError(4, "alert_evidence_integrity_failed", "Alert證據雜湊驗證失敗")
-        source_type = str(item.get("type", "source"))
-        archive_mutable_alert_source_evidence(path, expected, source_type)
-        source_hashes.append(expected)
-        evidence.append(
-            {
-                "type": source_type,
-                "path": str(path),
-                "sha256": expected,
-            }
-        )
-    stable = {
-        "task_id": incident["task_id"],
-        "dedup_key": incident["dedup_key"],
-        "severity": severity,
-        "category": incident["category"],
-        "source_hashes": sorted(source_hashes),
-    }
-    alert_id = "alert-" + hashlib.sha256(
-        json.dumps(stable, sort_keys=True).encode("utf-8")
-    ).hexdigest()[:20]
-    connector_selected = notification_policy.get("provider") == "Gmail OAuth Connector"
-    gmail_api_selected = notification_policy.get("provider") == "Gmail API OAuth"
-    connector_ready = (
-        connector_selected
-        and notification_policy.get("provider_approved") is True
-        and notification_policy.get("connection_status") == "connected_and_verified"
-        and notification_policy.get("external_delivery_enabled") is True
-    )
-    gmail_api_ready = (
-        gmail_api_selected
-        and notification_policy.get("provider_approved") is True
-        and notification_policy.get("connection_status") == "connected_and_verified"
-        and notification_policy.get("external_delivery_enabled") is True
-    )
-    delivery_adapter = (
-        "gmail_api_oauth"
-        if gmail_api_selected
-        else "gmail_oauth_connector"
-    )
-    delivery_status = (
-        "pending_gmail_api_delivery"
-        if gmail_api_ready
-        else "pending_connector_delivery"
-        if connector_ready
-        else "awaiting_approved_connector"
-        if connector_selected or not gmail_api_selected
-        else "awaiting_approved_delivery_adapter"
-    )
-    requires_connector = not gmail_api_selected
-    artifact = {
-        "schema_version": "1",
-        "alert_id": alert_id,
-        "created_at": now(),
-        "occurred_at": occurred_at.isoformat(),
-        "task_id": incident["task_id"],
-        "severity": severity,
-        "category": incident["category"],
-        "summary": incident["summary"],
-        "details": incident.get("details", []),
-        "recommended_action": incident["recommended_action"],
-        "dedup_key": incident["dedup_key"],
-        "recipient_alias": "fund_manager",
-        "channel": "email",
-        "contains_recipient_address": False,
-        "delivery_status": delivery_status,
-        "delivery_adapter": delivery_adapter,
-        "external_delivery_attempted": False,
-        "requires_connector": requires_connector,
-        "evidence": evidence,
-    }
-    target = NOTIFICATION_ROOT / f"{alert_id}.json"
-    if target.exists():
-        existing = load_json(target, "既有 Alert")
-        existing_adapter = existing.get("delivery_adapter")
-        if existing_adapter is None:
-            if existing.get("delivery_status") in (
-                "pending_connector_delivery",
-                "awaiting_approved_connector",
-            ):
-                existing_adapter = "gmail_oauth_connector"
-        if existing_adapter != delivery_adapter:
-            raise CliError(7, "alert_delivery_adapter_conflict", "相同Alert的Delivery Adapter不一致")
-        identity_fields = (
-            "alert_id",
-            "task_id",
-            "severity",
-            "category",
-            "summary",
-            "recommended_action",
-            "dedup_key",
-            "recipient_alias",
-            "channel",
-        )
-        if any(existing.get(field) != artifact.get(field) for field in identity_fields):
-            raise CliError(7, "alert_conflict", "相同 Alert ID 的既有內容不一致")
-        return output(
-            "alert",
-            data={
-                "alert_id": alert_id,
-                "artifact": str(target),
-                "sha256": digest(target),
-                "delivery_status": existing.get("delivery_status"),
-                "external_delivery_attempted": existing.get(
-                    "external_delivery_attempted", False
-                ),
-                "requires_connector": existing.get("requires_connector", True),
-                "idempotent_replay": True,
-            },
-            evidence=evidence,
-        ), 0
-    rendered = json.dumps(
-        artifact,
-        ensure_ascii=False,
-        indent=2,
-        sort_keys=True,
-    ) + "\n"
-    immutable_write(target, rendered)
-    return output(
-        "alert",
-        data={
-            "alert_id": alert_id,
-            "artifact": str(target),
-            "sha256": digest(target),
-            "delivery_status": artifact["delivery_status"],
-            "external_delivery_attempted": False,
-            "requires_connector": requires_connector,
-        },
-        evidence=evidence,
-    ), 0
-
-
-def command_alert_receipt(args: argparse.Namespace):
-    outbox_path = ensure_inside_root(Path(args.outbox))
-    if outbox_path.parent != NOTIFICATION_ROOT.resolve():
-        raise CliError(4, "alert_outbox_path_invalid", "送達回執只能引用正式Alert Outbox")
-    outbox = load_json(outbox_path, "Alert Outbox")
-    if (
-        outbox.get("schema_version") != "1"
-        or not isinstance(outbox.get("alert_id"), str)
-        or not outbox["alert_id"]
-        or outbox.get("recipient_alias") != "fund_manager"
-        or outbox.get("channel") != "email"
-        or outbox.get("contains_recipient_address") is not False
-    ):
-        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合送達條件")
-    legacy_connector = (
-        outbox.get("delivery_status") == "pending_connector_delivery"
-        and outbox.get("requires_connector") is True
-        and outbox.get("delivery_adapter") in (None, "gmail_oauth_connector")
-    )
-    native_gmail_api = (
-        outbox.get("delivery_status") == "pending_gmail_api_delivery"
-        and outbox.get("requires_connector") is False
-        and outbox.get("delivery_adapter") == "gmail_api_oauth"
-    )
-    if not legacy_connector and not native_gmail_api:
-        raise CliError(4, "alert_outbox_not_dispatchable", "Alert Outbox不符合送達條件")
-    expected_provider = "gmail_api_oauth" if native_gmail_api else "gmail_oauth_connector"
-    if args.provider != expected_provider:
-        raise CliError(4, "alert_receipt_provider_mismatch", "送達Provider與Alert Outbox不一致")
-    message_id = str(args.message_id or "").strip()
-    thread_id = str(args.thread_id or "").strip()
-    if (
-        not message_id
-        or len(message_id) > 256
-        or "@" in message_id
-        or (thread_id and (len(thread_id) > 256 or "@" in thread_id))
-    ):
-        raise CliError(4, "delivery_receipt_invalid", "送達回執識別碼無效")
-    try:
-        accepted_at = datetime.fromisoformat(str(args.accepted_at))
-    except ValueError as exc:
-        raise CliError(2, "delivery_receipt_timestamp_invalid", "accepted-at必須是ISO時間") from exc
-    if accepted_at.tzinfo is None or accepted_at.utcoffset() is None:
-        raise CliError(2, "delivery_receipt_timestamp_invalid", "accepted-at必須包含時區")
-    message_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
-    thread_hash = (
-        hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
-        if thread_id
-        else None
-    )
-    receipt = {
-        "receipt_schema_version": 2 if native_gmail_api else 1,
-        "alert_id": outbox["alert_id"],
-        "recorded_at": now(),
-        "provider": expected_provider,
-        "recipient_alias": "fund_manager",
-        "contains_recipient_address": False,
-        "delivery_status": "gmail_api_accepted" if native_gmail_api else "connector_accepted",
-        "outbox": {
-            "path": str(outbox_path),
-            "sha256": digest(outbox_path),
-        },
-    }
-    if native_gmail_api:
-        receipt.update(
-            {
-                "provider_accepted_at": accepted_at.isoformat(),
-                "provider_message_id_sha256": message_hash,
-                "provider_thread_id_sha256": thread_hash,
-            }
-        )
-    else:
-        receipt.update(
-            {
-                "connector_accepted_at": accepted_at.isoformat(),
-                "connector_message_id_sha256": message_hash,
-                "connector_thread_id_sha256": thread_hash,
-            }
-        )
-    target = NOTIFICATION_RECEIPT_ROOT / f"{outbox['alert_id']}.json"
-    if target.exists():
-        existing = load_json(target, "既有Alert送達回執")
-        identity_fields = (
-            "alert_id",
-            "provider",
-            "recipient_alias",
-            "contains_recipient_address",
-            "delivery_status",
-            "outbox",
-        )
-        identity_fields += (
-            ("provider_message_id_sha256", "provider_thread_id_sha256")
-            if native_gmail_api
-            else ("connector_message_id_sha256", "connector_thread_id_sha256")
-        )
-        if any(existing.get(field) != receipt.get(field) for field in identity_fields):
-            raise CliError(7, "alert_receipt_conflict", "相同Alert已有不同送達回執")
-        return output(
-            "alert-receipt",
-            data={
-                "alert_id": outbox["alert_id"],
-                "artifact": str(target),
-                "sha256": digest(target),
-                "delivery_status": existing.get("delivery_status"),
-                "idempotent_replay": True,
-            },
-            evidence=[
-                {
-                    "type": "alert_outbox",
-                    "path": str(outbox_path),
-                    "sha256": digest(outbox_path),
-                }
-            ],
-        ), 0
-    immutable_write(
-        target,
-        json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-    )
-    return output(
-        "alert-receipt",
-        data={
-            "alert_id": outbox["alert_id"],
-            "artifact": str(target),
-            "sha256": digest(target),
-            "delivery_status": receipt["delivery_status"],
-            "idempotent_replay": False,
-        },
-        evidence=[
-            {
-                "type": "alert_outbox",
-                "path": str(outbox_path),
-                "sha256": digest(outbox_path),
-            }
-        ],
     ), 0
 
 
@@ -13268,17 +12810,6 @@ def parser():
     stress.add_argument("--stress", required=True)
     stress.add_argument("--cycle", required=True)
     stress.set_defaults(handler=command_risk_stress, label="risk-stress")
-    alert = commands.add_parser("alert")
-    alert.add_argument("--incident", required=True)
-    alert.add_argument("--context", required=True)
-    alert.set_defaults(handler=command_alert, label="alert")
-    alert_receipt = commands.add_parser("alert-receipt")
-    alert_receipt.add_argument("--outbox", required=True)
-    alert_receipt.add_argument("--provider", required=True)
-    alert_receipt.add_argument("--message-id", required=True)
-    alert_receipt.add_argument("--thread-id")
-    alert_receipt.add_argument("--accepted-at", required=True)
-    alert_receipt.set_defaults(handler=command_alert_receipt, label="alert-receipt")
     automation_run = commands.add_parser("automation-run")
     automation_run.add_argument("--contract", required=True)
     automation_run.add_argument("--cycle", required=True)

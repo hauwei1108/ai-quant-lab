@@ -11,7 +11,7 @@
 3. 故意提出超過Context總風險或口數上限的配置；預期拒絕且不建立Artifact。
 4. 驗證Risk對過期Snapshot、證據修改與未通過隔夜壓力測試的拒絕。
 5. 驗證Broker的冪等Client Order ID、對帳不一致拒絕、不可停用Kill Switch、跳空保守成交與Event Hash Chain。
-6. 以Report CLI建立去識別化Alert Outbox，重複事件必須回傳同一Alert，且不得外寄。
+6. 以Go Report CLI將去識別化Alert寫入Runtime SQLite，重複事件必須回傳同一Alert，且不得外寄或建立逐封Repository檔案。
 7. 封存結果，逐項記錄預期、實際結果與證據。
 
 ## 通過標準
@@ -21,4 +21,3 @@
 - Kill Switch維持啟用。
 - Repository無Email地址、帳號、Token或憑證。
 - 未呼叫任何建立或送出委託的CLI命令。
-

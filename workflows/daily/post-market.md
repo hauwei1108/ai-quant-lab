@@ -12,10 +12,10 @@
    啟動Ledger，再取得當日Context、domain artifacts、重大Handoff、Risk Decision與Tool run。
 2. 正式唯讀模式使用 `broker reconcile`；Paper 模式先以同日不可變 Market Summary 依序執行 `paper-settle`、`paper-monitor-stops`、`paper-close-eod`、`paper-snapshot`、`risk monitor` 與 `execution-reconcile`。
 3. 收盤後任何非零部位、交易日／Session／商品／契約／OHLC等決策關鍵欄位不一致、事件鏈
-   損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常Outbox。跨來源只有成交量不同
+   損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常SQLite Alert。跨來源只有成交量不同
    時保存差值診斷警告，不單獨停止新風險或寄重大異常信；不得使用任意百分比容忍值掩蓋
-   差異。只將通過Report CLI驗證且尚無送達回執的Alert透過Gmail傳送，成功後保存
-   `alert-receipt`，失敗則保留Outbox。確認零部位與Reconcile完成後立即建立交易安全Run，並以
+   差異。只將通過Go Report CLI驗證且尚無送達結果的SQLite Alert透過Gmail投遞，並以
+   `report alert-receipt --alert-id`查詢Runtime自動寫入的狀態；結果不明不得重送，明確失敗才可重試。確認零部位與Reconcile完成後立即建立交易安全Run，並以
    `transaction_state=flat_reconciled`、`governance_state=async_pending`封存
    `day-post-market`Terminal；Memory及Live Review不得延後此安全終態，AI Cost只在有可信Usage時通知；不執行每日全Repository Audit。
 4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。
@@ -30,7 +30,7 @@
    不宣稱Scheduler Runtime已驗證，且目前Run無法取得正式Handler不單獨構成重大異常。
    只有設定不是`PAUSED`且確實需要狀態轉移時，才透過正式Codex Automation Tool設為
    `PAUSED`，再以`report automation-control-plane-confirm`封存轉移。若仍有曝險、決策
-   關鍵對帳失敗或必要狀態轉移無法確認，建立異常Outbox並阻止下一輪新風險。
+   關鍵對帳失敗或必要狀態轉移無法確認，建立異常SQLite Alert並阻止下一輪新風險。
 10. 只有取得實際Provider Usage Evidence、發生明確成本Incident或進行週期性預算檢討時才記錄成本；不建立全為`null`的例行Observation。
 11. 步驟4至10是非同步治理，完成後建立當日唯一一份治理最終Run；它必須引用步驟3不可變
     交易安全Terminal、當日Context、最終Snapshot、Execution Reconcile、分策略與組合Live

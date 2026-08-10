@@ -16,6 +16,8 @@ TOOL_BINDING_PATHS = {
     "tool.report": "tools/report/bin/report.py",
     "tool.report_cli_contract": "tools/report/CLI.md",
     "tool.report_tests": "tools/report/tests/test_report_cli.py",
+    "tool.report_alert": "cmd/report/main.go",
+    "tool.report_alert_tests": "cmd/report/main_test.go",
 }
 
 

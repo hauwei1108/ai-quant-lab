@@ -21,7 +21,7 @@ description: 讓Execution Agent對已通過Risk Tool的明確委託使用broker 
      必要時降低曝險，05:00由另一獨立Automation以最終Snapshot與Reconcile確認零submitted
      及零部位。
    - 共用日夜盤帳戶使用`paper-aggregate-snapshots`把兩個Task的已驗證Snapshot交給Risk；非目前Context仍有部位時命令必須拒絕。
-10. 正常執行不寄Email。異常必須先以Report CLI建立去識別Outbox；只有活動Context已放行正式Gmail Delivery Adapter、Outbox處於該Adapter的pending狀態且尚無同Alert回執時才可寄給`fund_manager`別名，成功後立即執行`report alert-receipt`。Adapter失敗或結果不明時只保留Codex與Outbox，不得聲稱Email已送達。
+10. 正常執行不寄Email。異常必須先以Go `report alert`建立去識別SQLite Alert；只有活動Context已放行正式Go Gmail Delivery Adapter、Alert處於可投遞狀態且尚無同Alert投遞結果時才可寄給`fund_manager`別名。`report alert-receipt --alert-id`只能查詢Runtime自動寫入的狀態，不能人工建立回執。Adapter明確失敗或結果不明時只保留SQLite Alert；結果不明不得重送，只有明確失敗才可重試，不得聲稱Email已送達。
 11. 將結果交給 Review Agent。
 
 取消、停損、降低部位、強制歸零及Execution Reconcile是不得被Memory、Repository Audit、

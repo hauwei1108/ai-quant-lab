@@ -5,7 +5,6 @@ package gmailalert
 import (
 	"context"
 	"errors"
-	"sort"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/alertdelivery"
 )
@@ -95,19 +94,26 @@ func (a *Adapter) Send(ctx context.Context, alert alertdelivery.Alert) (alertdel
 	return alertdelivery.ProviderReceipt{MessageID: result.MessageID, ThreadID: result.ThreadID}, nil
 }
 func hasExactScopes(granted []string) bool {
-	required := RequiredScopes()
-	if len(granted) != len(required) {
-		return false
+	required := make(map[string]struct{}, len(RequiredScopes()))
+	for _, scope := range RequiredScopes() {
+		required[canonicalScope(scope)] = struct{}{}
 	}
-	granted, required = append([]string(nil), granted...), append([]string(nil), required...)
-	sort.Strings(granted)
-	sort.Strings(required)
-	for i := range required {
-		if granted[i] != required[i] {
+	canonicalGranted := make(map[string]struct{}, len(granted))
+	for _, scope := range granted {
+		scope = canonicalScope(scope)
+		if _, permitted := required[scope]; !permitted {
 			return false
 		}
+		canonicalGranted[scope] = struct{}{}
 	}
-	return true
+	return len(canonicalGranted) == len(required)
+}
+
+func canonicalScope(scope string) string {
+	if scope == "https://www.googleapis.com/auth/userinfo.email" {
+		return "email"
+	}
+	return scope
 }
 
 type memoryCredentialStore struct{ credential Credential }
