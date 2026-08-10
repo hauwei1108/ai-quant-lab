@@ -1,8 +1,8 @@
 selection_schema_version: 1
-selected_at: 2026-07-31T09:00:06+08:00
+selected_at: 2026-08-10T21:31:11+08:00
 selected_by: AI Hedge Fund Manager
 policy_id: ai-investment-team-model-routing
-version: 1.4.0
-path: rules/model-routing-policy-1.4.0.yaml
-sha256: e4df87415be4737bdc1e4367a5cb685aba91244b507d05dab41277c3a7f49697
+version: 1.6.0
+path: rules/model-routing-policy-1.6.0.yaml
+sha256: 751aa5f0626c246128405f074d7ebad9bcb474bf54a2e9fdf3a328346695ef6d
 status: active

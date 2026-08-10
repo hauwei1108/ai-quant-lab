@@ -13,7 +13,7 @@
    的啟動／終態Ledger，再依狀態選擇節奏：
    - `ai-quant-lab-tmf-intraday-state-gate`只在08:45與13:45核對不可變Paper Execution Request、Event Chain與部位。
    - `flat`、零submitted委託且零開放部位時記錄`no_exposure`，不登入外部行情，且每5分鐘曝險監控必須為`PAUSED`。
-   - 零曝險時若Automation狀態查詢暫時失敗，08:45第一次只保存`automation_status_unknown_no_exposure` Warning Run、Handoff及Decision Impact Scan，不建立Outbox、不寄Email；13:45只有在同一交易日08:45已有相同未解除Warning且中間沒有成功驗證時，才視為連續兩個狀態閘門失敗並建立異常Outbox。任一次成功確認`PAUSED`即解除連續失敗。
+   - 零曝險時若Automation狀態查詢暫時失敗，08:45第一次只保存`automation_status_unknown_no_exposure` Warning Run，不建立Handoff、治理掃描、Outbox或Email；13:45只有同一交易日08:45已有相同未解除Warning且中間沒有成功驗證時，才建立異常Outbox。任一次成功確認`PAUSED`即解除連續失敗。
    - 存在submitted委託或開放部位時，狀態閘門以正式Codex Automation Tool確認
      `ai-quant-lab-tmf-experimental-paper`為`ACTIVE`，再用
      `report automation-control-plane-confirm`重讀設定；不能建立Confirmation時視為控制面不明。

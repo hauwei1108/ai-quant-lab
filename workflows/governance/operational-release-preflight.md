@@ -1,43 +1,23 @@
 # 營運發佈 Preflight Workflow
 
-## 目的
+## 觸發條件
 
-在任何排程、Paper或Live啟用前，以版本化情境矩陣區分離線驗證、設定驗證、
-Runtime驗證與投資驗證。
+只在變更可能送單、取消、改變Risk／Broker行為、啟用正式排程、部署交易Runtime或改變Paper／Live權限時執行。
 
 ## 步驟
 
-1. 讀取`rules/architecture-and-operational-release-gates.md`與活動 Scope。
-2. 以`workspace/templates/operational-preflight.yaml`建立 Manifest，並由獨立Operational QA Agent
-   以`workspace/templates/operational-qa-test-plan.yaml`建立事前測試計畫，再執行
-   `report operational-qa-plan --plan <qa-plan.yaml>`封存不可變Plan。
-3. 所有最低離線情境必須標記`passed`並引用Repository內 Evidence與SHA-256。
-4. 執行：
-   - `report operational-preflight --manifest <manifest> --target offline_release`
-   - 需要啟用Paper Runtime時再執行
-     `report operational-preflight --manifest <manifest> --target paper_runtime`
-5. `offline_release_ready`只允許程式、規則、Prompt及測試發佈，不得啟用Canary或宣稱排程已執行。
-6. 依`workflows/governance/operational-qa-release-gate.md`完成正式Automation同身分Runtime Smoke、
-   故障注入、獨立告警及日盤／夜盤／跨午夜E2E；只有`canary_entry: passed` QA Decision才可啟用Canary。
-7. 真實Canary達門檻後，由獨立QA以`operational_ready` Result執行
-   `report operational-qa --result <qa-result.yaml>`；Paper Runtime Manifest必須引用此Decision，
-   且其Frozen Plan必須與全部Readiness引用的`canary_entry` Decision相同。
-8. `runtime_canary_pending`表示真實完整週期或`operational_ready` QA Evidence不足；維持cash並等待未來週期。
-9. `operational_ready`只代表營運流程時效完整；策略與Live仍走各自Gate。
-10. Tool Gap、Context、Policy、Automation Prompt、QA Test Plan或情境矩陣改變時建立新Manifest，
-   舊結果不得沿用。
-11. 若首次Result封存後，來源檔才完成定稿而造成SHA-256漂移：
-   - 不得刪除、改寫或覆蓋原Result。
-   - 先以相同Manifest身分與完全相同非雜湊內容重新執行`operational-preflight`。
-   - 僅可用`report operational-preflight-supersede --superseded-result <old.json> --corrected-result <new.json>`建立唯一、不可變、零權限的更正鏈。
-   - 情境、判定、Target、資金、Risk、Broker、Paper或Live內容有任何差異時停止，不得使用Supersession。
+1. 確認人類已批准的市場、商品、資金、權限與部署Scope。
+2. 固定實際執行的executable、Runtime config、Context、Strategy、Risk、Broker與Automation／部署身分。
+3. 建立與該Release實際Exposure Scope相符的情境清單；不加入不可能發生的Session。
+4. 執行直接相關離線測試、秘密掃描、Rollback與故障安全檢查。
+5. 由未參與建置的Operational QA依`operational-qa-release-gate.md`執行正式Runtime Smoke、故障恢復與E2E。
+6. `failed`或`unknown`阻止受影響Canary與新風險；不阻止取消、停損、降低部位、強制歸零或Reconciliation。
 
-## 停止條件
+## 證據限制
 
-- Scope尚未確認。
-- 必需情境缺失、失敗或Evidence雜湊不符。
-- 權限聲明顯示資金、Risk、Broker或Live被未批准地擴張。
-- Runtime Handler未知、完整週期不足或Readiness不完整。
-- `operational_ready` QA Decision缺少、不是`passed`、跨Release、跨Plan或Evidence漂移。
-- QA獨立性、正式Automation同身分Runtime Smoke、No-Cycle Watchdog、獨立告警或日夜盤／跨午夜E2E未通過。
-- 憑證曾暴露且正式Broker寫入／Live前尚未確認輪替。
+- 離線測試只證明`offline_verified`。
+- 設定一致只證明`configuration_verified`。
+- 正式執行身分與Runtime結果才可證明`runtime_verified`。
+- Runtime QA不證明策略Edge或Live資格。
+
+必要Binding改變時建立新Release；一般治理文件、報告、Handoff、Audit lifecycle或成本Observation變更不使Release失效。

@@ -48,7 +48,7 @@ Shadow Observation 是長期研究觀察，不是 Paper Trading，也不是正�
 5. 不得改參數、縮短失敗期間、刪除虧損交易或改變 Regime 規則。
 6. 將所有新完整交易日的資料截止點、Run ID、完整往返、主要績效與 Regime 曝險寫入 `workspace/observations/runs/`。
 7. 新增不可變 Observation State，保存資料截止日、最新成功 Run 與累積狀態；不得覆寫基準、舊 State 或既有不可變 Run。
-8. 呼叫 Report CLI 保存 AI Cost Observation；缺少 Provider Usage Evidence 時，實際 Token 與金額維持 `null`。
+8. 只有取得實際Provider Usage Evidence或發生明確成本異常時才記錄成本；不建立全為`null`的例行Observation。
 
 ## 失敗與異常紀錄
 

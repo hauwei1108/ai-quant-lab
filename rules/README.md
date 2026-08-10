@@ -1,46 +1,57 @@
 # 規則層
 
-規則層定義整個 AI 投資團隊不可違反的邊界，優先順序高於 Agent、Skill 與 Workflow。
+規則只定義不可繞過的安全與可信度要求。Agent 依任務風險讀取相關規則，不需要每次讀取整個 `rules/`。
 
-閱讀順序：
+## 所有任務
 
-1. `core-principles.md`
-2. `decision-change-control.md`
-3. `human-decision-and-implementation-choice.md`
-4. `platform-development-verification-stages.md`
-5. `architecture-and-operational-release-gates.md`
-6. `authority.md`
-7. `security.md`
-8. `tool-boundaries.md`
-9. `memory-governance.md`
-10. `session-checkpoint.md`
-11. `version-control.md`
-12. `operational-release-freeze.md`
-13. `runtime-cycle-integrity.md`
-14. `transaction-safety-and-async-governance.md`
-15. `strategy-lifecycle.md`
-16. `active-validation-policy.yaml` 指向的版本化 Validation Policy
-17. `workspace/context/active-investment-mandate.yaml` 指向的版本化 Investment Mandate
-18. `active-model-routing-policy.yaml` 指向的版本化 Model Routing Policy
-19. `active-ai-cost-policy.yaml` 指向的版本化 AI Cost Policy
-20. `active-automation-risk-gate-bindings.yaml` 指向的版本化 Automation Risk Gate Binding Policy
-21. 本次明確 Context；未指定時為 `workspace/context/active-task.yaml` 指向的版本化預設 Context
+- `core-principles.md`
+- `authority.md`
+- `security.md`
+- `tool-boundaries.md`
+- 本次 Task Context 與直接相關的 CLI 契約
 
-`session-scope-integrity.md` 與其 Session 覆蓋 Gate 也屬於每次投資、研究、Qualification、Automation 與完成結論前的必讀規則；已確認 Scope 的 required Session 不得被單一 Task Context 縮減。
-營運Release、Runtime Cycle、Automation Claim或Incident任務另必須讀取
-`operational-release-freeze.md`、`runtime-cycle-integrity.md`及
-`transaction-safety-and-async-governance.md`。
+## 研究、回測與策略 Qualification
 
-任務中的使用者指示可以調整市場、模式、策略與風險參數，但不得默默取消稽核、Risk Tool 或 Broker Tool 邊界。
+- `strategy-lifecycle.md`
+- `active-validation-policy.yaml` 指向的活動 Validation Policy
+- 實際 Signal、Execution、Holding、Exit Exposure 涉及的資料與策略規格
 
-衝突時依序採用：
+純日盤歸零策略不需要夜盤 Evidence；跨 Session 持倉策略才需要相應夜盤、跨午夜、跳空、流動性、成本、保證金、監控與退出證據。
 
-1. 安全與不可覆寫規則
-2. 使用者本次任務
-3. 使用者或 Automation 本次明確指定且通過驗證的版本化 Context
-4. 未明確指定時，`workspace/context/active-task.yaml` 選取的預設 Context及與其完全相同的 `workspace/context/current-task.yaml`
-5. Workflow
-6. Agent 與 Skill 的預設做法
+## Paper、Risk、Broker 與 Runtime
 
-歷史 Policy、Context、Decision 與 Protocol 保留原路徑供稽核，不代表仍然生效。不得因檔名未含版本就假設它是活動版本。
-研究、Shadow 與 Paper 可以各自使用明確 Context 同時運行；Context 權限只作用於該次任務，不得跨 Workflow 借用。
+- 活動 Risk Policy 與 Paper Broker Policy
+- `transaction-safety-and-async-governance.md`
+- `runtime-cycle-integrity.md`
+- 適用的 Operational Release 與 QA 規則
+
+## 平台開發
+
+- `platform-development-verification-stages.md`
+- 重大方向變更時才讀取 `human-decision-and-implementation-choice.md`與`decision-change-control.md`
+- 只有會產生交易副作用或正式部署時，才讀取 Operational Release 規則
+
+## 優先序
+
+1. Risk、Broker、Secret、交易安全與 Live 不可覆寫規則
+2. 使用者本次明確指示
+3. 通過驗證的 Task Context、Policy 與 Strategy Version
+4. 直接相關 Workflow
+5. Agent 與 Skill 的預設作法
+
+歷史 Policy、Context、Decision、Plan、Handoff 與 Evidence 保留供稽核，不代表仍然生效，也不屬於每次任務的必讀介面。
+
+## Legacy 相容檔
+
+下列檔案只為既有Release的路徑／SHA驗證保留，不再是活動治理入口，也不得被新工作引用：
+
+- `rules/session-scope-integrity.md`
+- `workflows/governance/decision-impact-scan.md`
+- `workflows/governance/session-coverage-gate.md`
+- `workflows/governance/version-control-sync.md`
+- `rules/operational-qa-issue-lifecycle-1.0.0.md`
+- `rules/qa-issue-routing-1.0.0.yaml`
+- `workspace/templates/decision-impact-scan.yaml`
+- `workspace/templates/platform-parent-report.yaml`
+- `workspace/templates/platform-execution-handoff.md`
+- `workspace/templates/qa-github-issue-record.yaml`

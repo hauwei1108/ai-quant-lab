@@ -11,7 +11,7 @@
 3. Market Agent用Market CLI確認最新完整資料並建立同日Regime判斷。
 4. Strategy Agent只對`experimental_paper`且`portfolio_eligible=true`策略產生Paper Signal。
 5. Portfolio Agent依Regime、Signal、現有持倉與動態風險目標決定交易、持有或現金。
-   - Market Regime、Portfolio cash／order、Risk處置、Review及Live Evidence結論都必須依Decision Impact Scan鐵律記錄影響面。
+   - Market Regime、Portfolio cash／order、Risk處置、Review及Live Evidence結論寫入各自domain artifact，不建立全域治理掃描。
 6. Portfolio CLI封存決策；Risk Tool依Policy 1.3評估。
 7. 開倉委託必須符合活動 Context 的價格類型。現行 TMF Context 使用 LMT；限價是可接受成交邊界，未觸及即不成交，不得改用 MKT 追求成交。
 8. 只有Risk核准與短效Execution Authorization完全一致時，Execution Agent才可呼叫Broker Paper Tool。

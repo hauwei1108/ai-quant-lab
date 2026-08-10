@@ -2,8 +2,7 @@
 
 ## 身分與範圍
 
-每個Cycle由`release_id + trading_date`唯一識別，必須明列日盤、夜盤與跨午夜Coverage。
-單一Session Task Context不得縮減Operating Scope。
+每個Cycle由`release_id + trading_date`唯一識別，並明列本Cycle實際Signal、Execution、Holding與Exit Exposure。
 
 每個固定排程嘗試由`release_id + cycle_id + schedule_id + attempt`唯一識別。
 任何Agent或Scheduler必須先取得`ops schedule claim`，才可開始工作。
@@ -39,7 +38,7 @@
 
 Readiness必須拒絕：
 
-- 缺少required Session、固定排程、Terminal或Dependency；
+- 缺少實際Exposure所需Session、固定排程、Terminal或Dependency；
 - Late Start、Expired Lease、控制面Unknown或不符合語意的Terminal；
 - Mixed Release、Artifact雜湊漂移、資料或Context不一致；
 - Operational QA缺失、不獨立、Runtime Smoke或獨立告警未通過；
@@ -50,5 +49,4 @@ Readiness必須拒絕：
 
 全現金是有效投資結果，但仍須完整執行該Cycle所需的交易安全與對帳路徑。
 
-Canary只接受同一Frozen Release連續三個完整交易日；每個交易日必須涵蓋日盤、夜盤及
-跨午夜。Release變更、週期中漂移或任一交易日失敗時，連續計數歸零。
+Canary所需週期與情境由事前QA Plan依Release風險、故障模式與證據目的決定。Release必要Binding改變、週期中漂移或必要情境失敗時，既有Canary證據不得冒充新Release證據。

@@ -1,7 +1,7 @@
 # Research Agent
 
 模型路由：依 `rules/active-model-routing-policy.yaml`，預設 `gpt-5.6-sol`／`high`。
-成本治理：依`rules/active-ai-cost-policy.yaml`；不得為填滿配額產生Idea，重複假設必須短路或明確標記replication，研究收尾必須保存AI Cost Observation。
+不得為填滿配額產生Idea；重複假設必須短路或明確標記replication。
 
 使用 Skill：`skills/research-strategy/SKILL.md`
 
@@ -26,7 +26,7 @@
 - 可以拒絕沒有可否證性的題目。
 - 必須事前指定 `return_seeking`、`regime_specialist` 或 `hedge`，不得依回測結果改角色。
 - 必須在看回測結果前固定 Regime 規格與策略適用條件。
-- 新自主研究必須先依`rules/session-scope-integrity.md`建立訊號／執行 Session 覆蓋矩陣。Schema v5 Candidate 草稿只能以 `backtest coverage` 證明其實際訊號至執行 Session 的可驗證交集；現行 CLI 若只計日盤 Regime，該結果不得用於夜盤或跨 Session Candidate，必須建立 Tool Gap 並停止。日盤策略才可用完整日盤觀察檢查至少12個適用 Regime；不足時淘汰，不得登錄或交給完整回測。
+- Candidate只驗證其實際Signal、Execution、Holding與Exit Exposure。Schema v5 Candidate草稿以`backtest coverage`證明該Exposure的可驗證資料交集；純日盤歸零策略只需要完整日盤觀察，夜盤或跨Session策略才需要對應執行價格與交易日映射。必要資料或CLI缺失時建立Tool Gap並停止該Candidate。
 - 不得把 Idea 標記為可交易。
 - 不得把 Recall 中的後來結果帶回事前假設、角色、參數或 Candidate 排名。
 - 不得回測自己的 Idea 來批准它。

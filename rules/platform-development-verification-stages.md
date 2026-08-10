@@ -22,11 +22,11 @@ Development 的最低要求是：
 - 只讀取本次 Module、直接相依與相關測試；不得為了「完整」而預設載入全部歷史 Evidence。
 - 執行受影響 Package 的編譯、單元測試或契約測試，以及格式與 `git diff --check`。
 - 測試失敗、Contract 漂移、共享 Seam 需要改變或範圍不明時立即停止並升級階段。
-- 可以在同一主 Thread 直接完成局部 `implementation_detail`；使用子 Thread 時只需外部 Development Receipt，父 Thread重新讀取變更與執行目標測試即可收件。
+- 可以在同一主 Thread 直接完成局部 `implementation_detail`；使用子 Agent時只需簡短回報，父 Agent重新讀取變更與執行目標測試即可收件。
 
-Development 不要求每個子任務各自建立 Repository Handoff、Parent Report、全域 Decision Impact Scan、完整 `go test ./...`、`go vet ./...`、`report audit`、獨立 Review、Operational Preflight 或 Operational QA。這些要求在相應的較高階段集中執行。
+Development 不要求每個子任務建立 Repository Handoff、Parent Report、全域掃描、完整 `go test ./...`、`go vet ./...`、`report audit`、獨立 Review、Operational Preflight 或 Operational QA。
 
-Development Receipt 至少包含 `task_id`、`status`、`changed_paths`、`targeted_tests`、`blockers` 與 `next_step`；它是工作回報，不是營運 Evidence，也不取得放行權。
+Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`blockers` 與 `next_step`；它不是營運 Evidence，也不取得放行權。
 
 ## Milestone Verification
 
@@ -35,7 +35,7 @@ Development Receipt 至少包含 `task_id`、`status`、`changed_paths`、`targe
 - 全部相關 Go 測試與 `go vet`。
 - 外部 CLI／Evidence Contract parity 與必要的真實唯讀 probe。
 - YAML／JSON、SHA-256、秘密掃描、格式與 Repository Audit。
-- Standards／Spec Review、父 Thread aggregate verification 與最終 Decision Impact Scan 固定點。
+- Standards／Spec Review與父 Agent aggregate verification。
 - 版本控制同步；一個開發批次由父 Thread在里程碑邊界統一 commit、push 與驗證遠端 SHA。
 
 只有此階段通過後才可宣稱 `offline_milestone_verified`。它不代表 Scheduler、Paper、Live 或投資效果已驗證。
@@ -45,27 +45,23 @@ Development Receipt 至少包含 `task_id`、`status`、`changed_paths`、`targe
 凡是可能進入 Automation、Paper、Live、Risk、Broker、正式部署或排程，除 Milestone Verification 外，仍必須完整執行：
 
 - 版本化 Operational Preflight Manifest 與情境矩陣。
-- 正式控制面同身分 Runtime Smoke、故障告警、日盤／夜盤／跨午夜 E2E。
-- 未參與建置的 Operational QA、Canary、Risk／Broker／Live 各自 Gate。
+- 正式控制面同身分 Runtime Smoke、故障告警，以及該Release實際Exposure Scope的E2E。
+- 未參與建置的 Operational QA，以及適用的Canary、Risk／Broker／Live Gate。
 
 任何較低階段結果都不得冒充 `operational_ready` 或 Live 批准。
 
-## 子 Thread 與並行
+## Agent 與並行
 
-- Sol 用於新架構、重大取捨、里程碑 Plan 與 Scope Freeze；已凍結範圍內的每個小步驟不重跑 Sol 規劃。
-- Terra 負責共享 Seam、Runtime、部署與高風險整合；Luna 負責契約固定、路徑有界的 Module。
-- Development 子任務在 write set 無重疊、共享 Contract 不被同時修改且依賴已滿足時可平行執行。
-- 一個小型 Development Batch 最多啟動兩個開發子任務，且預設只有一個主要實作子任務；共享 Seam 或整合型 Go 工作由 Terra 一次完成實作與目標測試。
-- Luna 只在 Oracle／Golden、獨立有界模組或里程碑最終 Review 能與 Terra 的 write set 分離時使用；不得為了形式上的父子分工強制啟動。
-- 父 Thread 每個 Development Batch 只做一次 fan-in：重新讀取實際變更並重跑目標測試。一般整合差異優先退回原子任務做一次有界修正，不另開 review → remediation → review 鏈。
-- 同一批次若一次有界修正後仍有 blocking finding，停止該批並升級規劃或 Milestone Verification；不得持續增加修正 Agent。
-- 多個局部功能先累積 Development Receipt；完整測試、雙軸 Review、Repository Audit、治理文件定稿與 Git 同步只在里程碑邊界集中執行一次。
-- 嚴格 Repository Handoff、Expected Parent Report Binding、`ExpectedFanoutBatchID` 與 fan-in Evidence 只在 Milestone Verification、Operational Release，或 Plan 明確要求的高風險跨 Thread 交接使用。
+- 新架構與重大取捨先規劃；已批准範圍內的小步驟不重跑規劃。
+- Development在 write set無重疊、共享 Contract不被同時修改且依賴已滿足時可平行執行。
+- 父 Agent重新讀取全部實際變更並重跑目標測試；不以子 Agent自評代替驗證。
+- 完整測試、Review與Git同步在里程碑邊界集中執行一次。
+- 不建立獨立的Parent Report schema、Handoff SHA binding、fanout batch或fan-in治理狀態機。
 
 ## Artifact 與掃描範圍
 
 - 日常 Development 先使用 tracked diff 與明確路徑，例如 `git status --short --untracked-files=no`；不得把歷史 Runtime Evidence 的未追蹤數量當成目前程式變更。
-- `workspace/automation/`、`workspace/qa/`、`workspace/release-preflight/`、`workspace/runs/`、`workspace/risk/`、`workspace/notifications/` 與 `workspace/memory/` 只有在本次工作直接影響它們或進入里程碑／營運發布時才展開掃描。
+- `workspace/automation/`、`workspace/qa/`、`workspace/release-preflight/`、`workspace/runs/`、`workspace/risk/`、`workspace/notifications/` 與 `workspace/memory/` 只有在本次工作直接影響它們或進入營運發布時才展開。
 - Active 與 Historical Evidence 保留；Deprecated 封存；Unknown 隔離；只有可由來源確定重建且未被契約、Decision、Release、Handoff 或 Audit 引用的 `Disposable` 可刪除。
 - `__pycache__`、`.pytest_cache`、`.ruff_cache`、coverage、build 與 dist 輸出預設為 Disposable；Runtime Evidence、Memory Index、Control-plane Receipt、Risk Decision、通知 Receipt 與 Preflight Trace 預設不是 Disposable。
 

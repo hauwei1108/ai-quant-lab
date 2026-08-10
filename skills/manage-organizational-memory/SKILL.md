@@ -17,6 +17,6 @@ description: 讓 Memory Agent 建立可驗證的投資團隊記憶索引、依�
    - 矛盾、過期與未知事項
 7. 盤後只有在 Review Agent 已核對完整週期後，才可依 `workspace/templates/memory-lesson.yaml` 建立教訓候選並使用 `memory propose` 封存。
 8. 單日盈虧、未完成交易日、資料異常或未經核對的 Agent 意見不得升格為跨週期教訓。
-9. 重大矛盾或任何 Policy、Strategy、Risk、Context、Workflow、Automation 建議必須交給 Governance Review，依 Decision Impact Scan 處理。
+9. 重大矛盾或Policy、Risk、Context、外部Contract、部署、Automation權限變更交給Governance Review；例行研究與策略建議留在domain artifact。
 
 Memory Agent 不做 Market、Portfolio、Validation、Risk 或 Execution 決策；Memory Tool 成功只代表來源與格式可驗證。

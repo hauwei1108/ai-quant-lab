@@ -55,9 +55,9 @@ Go Runtime 的程式實作、Service 化或 Runtime caller 切換屬平台能力
 - `paper/experimental-paper.md`：通過 Tool Gate 與治理條件的策略進入 Experimental Paper；實際長時間執行可由已批准的 Go Operational Runtime 承接，但 Runtime 本身不授予 Paper 權限。
 - `night/pre-session.md`、`night/intraday.md`、`night/post-session.md`：獨立 TMF 夜盤 15:00 至次日 05:00 的盤前決策、狀態驅動監控、04:45 至 05:00 分層強制歸零與收盤檢討；Agent 決策與 Runtime 執行責任依 Context／Policy／Manifest 分離。
 - `live/readiness.md`：每個完整 Paper 週期後依六個證據領域判定；不設固定等待天數或筆數，第一次 Live 仍須人類批准。
-- `governance/decision-impact-scan.md`：每一次人類或 Agent 決定、更新與例行投資判斷都必須執行；同步後重掃到未處理項目為零。
-- `governance/session-coverage-gate.md`：已確認日夜盤／跨午夜 Scope 下，強制逐項處理 required Session；單一 Task Context 不得靜默縮減平台範圍。
-- `governance/version-control-sync.md`：每個任務完成前檢查實質變更；驗證後 commit 並 push，確認本機與遠端 SHA 一致。
+- 例行投資與研究判斷寫入各自domain artifact；只有重大權限、資金、外部Contract、部署或Automation變更才依`rules/decision-change-control.md`處理。
+- 策略只驗證實際Signal、Execution、Holding與Exit Exposure；平台Session能力在Operational Release另行驗證。
+- Source、Policy、Context、Strategy Version與Release在有意義的批次邊界依`rules/version-control.md`同步，不為每份自動產生Artifact各自commit。
 
 ## 每日 Workflow
 

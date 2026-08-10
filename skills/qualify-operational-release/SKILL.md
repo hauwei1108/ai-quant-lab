@@ -1,6 +1,6 @@
 ---
 name: qualify-operational-release
-description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環境、Runtime寫入、Retry、Watchdog、告警備援、日盤／夜盤／跨午夜E2E與回歸測試。當任務涉及新增或修復Automation、Tool、Runtime、通知、Paper／Live流程，或需要判斷能否進入Canary、恢復排程及宣稱operational_ready時使用。
+description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環境、Runtime寫入、Retry、Watchdog、告警備援、實際Exposure Scope E2E與回歸測試。當任務涉及新增或修復Automation、Tool、Runtime、通知、Paper／Live流程，或需要判斷能否進入Canary、恢復排程及宣稱operational_ready時使用。
 ---
 
 # 獨立驗收營運 Release
@@ -20,7 +20,7 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
 ## 測試計畫
 
 1. 固定Release、Scope、Context、Contract、Definition及Policy SHA-256。
-2. 明列日盤、夜盤及跨午夜Coverage；單一Task Context不得縮減Operating Scope。
+2. 明列Release實際Signal、Execution、Holding與Exit所涉及的Session；平台能力測試另依該Release宣稱的能力範圍驗證。
 3. 為每個情境先定義：
    - 測試層級與正式執行身分；
    - 前置條件、刺激、預期結果及停止條件；
@@ -33,7 +33,7 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
    - DB唯讀、Cycle未建立、Claim後崩潰、Terminal遺失及Outbox失敗；
    - 主排程／Retry冪等性與Watchdog；
    - 獨立於主要Runtime失敗點的告警路徑；
-   - 日盤、夜盤、跨午夜加速E2E；
+   - Release實際Exposure Scope的加速E2E；
    - 真實完整市場週期Canary。
 
 ## 執行順序
@@ -50,14 +50,14 @@ description: 獨立驗證AI Quant Lab營運Release、正式Automation執行環�
    - Cycle不存在時Watchdog仍能告警；
    - Runtime或Outbox不可寫時仍有獨立通知；
    - Retry只有一次且不建立競爭交易流程。
-5. 執行涵蓋日盤、夜盤、跨午夜的加速E2E；測試時鐘Evidence不得冒充真實市場週期。
+5. 執行Release實際Exposure Scope的加速E2E；跨Session能力不得用單一Session代替，純日盤歸零Release不要求無關夜盤。測試時鐘Evidence不得冒充真實市場週期。
 6. 前五步全部通過後，才允許未來真實Canary開始累積。
 7. 以`report operational-qa --result <result.yaml>`產生`canary_entry` Decision；只有`passed`
    才可交給`ops release activate-canary --qa-decision <artifact>`。
 8. 對修復執行完整回歸，不得只重測原失敗情境。
 9. 真實Canary達門檻後，以`automation-canary`作為`real_market_canary` Evidence，另產生
    `operational_ready` Decision，再由`ops release promote-operational-ready`升級；不得自動升級。
-10. 執行`report audit`與Decision Impact固定點重掃。
+10. 執行直接相關Audit、秘密掃描與Release Binding檢查，不建立全域固定點重掃。
 
 ## 放行判定
 

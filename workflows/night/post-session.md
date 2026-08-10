@@ -34,7 +34,7 @@
 8. 步驟2至4確認既有`night-zero-exposure-verification`、零submitted、零部位與Reconcile後，
    立即建立簡短交易安全Run，使用`transaction_state=flat_reconciled`、
    `governance_state=async_pending`封存`night-post-session`Terminal。之後再非同步完成
-   Decision Impact Scan、Memory Index/Audit、Report Daily/Audit、AI Cost與Live Review；
+   Memory Index、必要Report與Live Review；
    其失敗可阻止下一輪新風險或Release，不得回寫交易安全Terminal。
 9. 零submitted且零部位時，若雜湊驗證的曝險Monitor設定已是`PAUSED`，記錄
    `configuration_verified_state_transition_not_required`，不把目前Run無法取得正式Handler

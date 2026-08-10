@@ -41,7 +41,7 @@
 7. 若Signal為現金，封存Portfolio cash決策與Impact Scan，夜盤連續曝險Monitor維持暫停；
    仍保留15:00以及04:45／04:50／04:55／05:00固定安全閘門。
 8. 若Signal非現金，只封存待15:00重新定價的Portfolio意圖；不在夜盤開始前建立Risk Authorization或假設成交。
-9. 產生盤前Run、Handoff、Report與AI Cost Observation，並使用該Run建立
+9. 產生盤前Run與必要Report；只有重大異常或跨角色阻塞才建立Handoff。並使用該Run建立
    `night-pre-session` terminal Ledger。正常結果不寄Email；異常依Report Outbox與
    Gmail回執流程處理。
 

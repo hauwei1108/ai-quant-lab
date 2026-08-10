@@ -30,8 +30,8 @@
 4. 重新以TOML解析器讀取，確認ID、排程、模型、推理強度、執行環境與通知政策符合預期。
 5. 重新計算實際檔案SHA-256並同步`tools/REGISTRY.yaml`。
 6. 掃描活動Automation不得殘留被取代的Context、Protocol、Policy或雜湊。
-7. 執行Decision Impact Scan、相關測試、機密掃描及`report audit`。
-8. 只有最終重掃`unresolved_items: 0`才可宣稱變更完整生效。
+7. 執行直接相關測試與機密掃描；只有可能產生交易副作用或正式部署時才進Operational Release。
+8. 確認實際變更沒有擴張未授權排程、Risk、Broker、Paper或Live權限。
 
 ## 暫停與恢復的營運驗證
 

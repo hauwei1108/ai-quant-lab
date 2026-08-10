@@ -20,7 +20,7 @@
    `day-post-market`Terminal；Memory、Repository Audit、AI Cost及Live Review不得延後此安全終態。
 4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。
 5. Validation Agent 與 Portfolio Agent依 `workflows/live/readiness.md` 更新 Live Evidence Sufficiency；它只能提出建議，不能啟用 Live。
-   - Review改善建議與Live Evidence結論都必須完成Decision Impact Scan；若需要更新任何Policy、Context、Strategy、Tool或Automation，完成同步後再次掃描。
+   - Review改善建議與Live Evidence結論寫入各自domain artifact；只有實際改變Policy、Context、Strategy、Tool、Automation或權限時才另建重大Decision。
 6. 使用 `report daily` 產生日報。
 7. Review與對帳完成後，Memory Agent依週期完成時間執行`memory index`；只有具有多項來源、跨週期重複且已核對的現象才可用`memory propose`建立待驗證教訓。
 8. 執行`memory audit`驗證當次Index，再使用`report audit`驗證包括Memory與Gmail送達回執在內的全部既有Artifact。
@@ -31,7 +31,7 @@
    只有設定不是`PAUSED`且確實需要狀態轉移時，才透過正式Codex Automation Tool設為
    `PAUSED`，再以`report automation-control-plane-confirm`封存轉移。若仍有曝險、決策
    關鍵對帳失敗或必要狀態轉移無法確認，建立異常Outbox並阻止下一輪新風險。
-10. 完成活動AI Cost Policy要求的Observation與`report ai-cost`；成本紀錄失敗不得改變既有投資、風控或對帳結論，但必須記錄Tool Gap。
+10. 只有取得實際Provider Usage Evidence、發生明確成本Incident或進行週期性預算檢討時才記錄成本；不建立全為`null`的例行Observation。
 11. 步驟4至10是非同步治理，完成後建立當日唯一一份治理最終Run；它必須引用步驟3不可變
     交易安全Terminal、當日Context、最終Snapshot、Execution Reconcile、分策略與組合Live
     Readiness、Memory Index/Audit、Repository Audit、Automation安全狀態、AI Cost結果、異常與

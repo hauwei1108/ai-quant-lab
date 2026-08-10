@@ -1,4 +1,0 @@
-interface:
-  display_name: "管理 QA 問題"
-  short_description: "將 QA 問題建立 GitHub Issue、分流修復並獨立驗收"
-  default_prompt: "使用 $manage-qa-findings 將 QA 發現建立為 GitHub Issue，分派修復並完成獨立複驗。"

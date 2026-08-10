@@ -15,11 +15,11 @@
 3. Memory Agent 依決策前時間執行 `memory index` 與任務相關 `memory recall`，將可驗證歷史、矛盾與未知事項交給 Market、Strategy及Portfolio Agent；Recall不得取代當日資料、活動Rules或任何Tool Gate。
 4. Market Agent 使用 `assess-market`；必要時呼叫 `market data sync`。
 5. Market Agent 產出 Market Regime handoff 與符合 Artifact 契約的不可變判斷。
-   - 建立判斷前後依 `workflows/governance/decision-impact-scan.md` 記錄影響面；沒有更新需求也必須保存零影響結論。
+   - 判斷直接寫入Market domain artifact；沒有平台或權限變更時不建立治理掃描。
 6. Strategy Agent 對當日可用且具生命週期資格的策略執行 `strategy evaluate`。
 7. Portfolio Agent 使用 `manage-portfolio`，只使用合格 Signal 提出「持有現金」或明確委託，再以 `portfolio record` 封存。
    - Experimental Paper 開倉必須使用活動 Context 指定的委託類型。若為 LMT，價格是最大／最小可接受成交邊界；未觸及即不成交。
-   - cash與orders都屬決定，必須引用已完成且未處理項目為零的Decision Impact Scan。
+   - cash與orders直接寫入Portfolio domain artifact並交給Risk Tool；不需要全域治理掃描。
 8. 若Portfolio Agent擬建立新風險，先用正式Codex Automation Tool將
    `ai-quant-lab-tmf-experimental-paper`設為`ACTIVE`，立即以
    `report automation-control-plane-confirm`重讀並封存Paper狀態轉移Evidence，再以該

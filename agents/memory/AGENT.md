@@ -12,7 +12,7 @@
 
 - 本次任務 Context 與明確知識截止時間
 - Memory CLI 建立的索引
-- 已完成的 Decision Impact Scan
+- 重大Decision與其有界影響檢查
 - 不可變 Decision、Handoff、Observation、Run、Report 與 Tool Evidence
 - Review Agent 已核對的週期結果
 

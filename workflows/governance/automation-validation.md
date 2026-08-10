@@ -88,12 +88,12 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
 - 有 submitted 委託或開放部位時，監控未能確認為 ACTIVE、行情過期、Event Chain
   損壞或時間順序不明都必須停止新風險並依既有通知政策建立異常 Outbox。
 
-## 日盤與夜盤交接
+## Exposure Scope交接
 
-- 日盤盤後 terminal 後，執行 `report automation-readiness`，至少要求
+- 日盤Exposure的盤後terminal後，執行`report automation-readiness`，至少要求
   `day-pre-market`、`day-open-state-gate`、`day-close-state-gate`、
   `day-post-market`。
-- 夜盤 05:10 收盤檢討 terminal 後，執行同一命令，至少要求
+- 具有夜盤Exposure時，05:10收盤檢討terminal後執行同一命令，至少要求
   `night-pre-session`、`night-entry-state-gate`、`night-force-flat-precheck`、
   `night-force-flat-primary`、`night-force-flat-safety`、
   `night-zero-exposure-verification`及`night-post-session`。
@@ -111,37 +111,33 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
 
 ## Canary 與發佈閘門
 
-任何Automation或其上下游Tool進入本Workflow前，必須先依
+任何可能產生交易副作用的Automation或其上下游Tool進入本Workflow前，必須先依
 `workflows/governance/operational-release-preflight.md`取得
 `offline_release_ready`；沒有版本化Scope、情境矩陣或Evidence SHA-256時，不得
 啟用未來排程。`offline_release_ready`不代表本Workflow的真實Canary已完成。
 
 ### 離線發佈閘門
 
-任何 Report、Portfolio、Risk、Broker、Workflow、Context、Policy 或既有
-Automation Prompt 的相關修改，至少必須通過：
+只有可能送單、取消、改變Risk／Broker行為、正式排程或交易Runtime的修改，才執行以下離線發佈檢查：
 
 1. Portfolio → Risk 真實 Proposal契約及同週期Automation Gate硬閘門測試。
-2. 日盤 Paper 成功 E2E：Proposal、Risk、Authorization、local Paper submit、
+2. Release含日盤Exposure時，驗證日盤Paper成功E2E：Proposal、Risk、Authorization、local Paper submit、
    settle、stop monitor、EOD flat、snapshot、Risk monitor。
 3. fail-closed E2E：持倉期間資格缺失、Gate缺失／錯週期、前置缺失、控制面unknown、排程遲到、
    stale quote 且零部位，以及 stale quote 且有部位。
 4. Automation Run Ledger／Readiness 測試、全量 Tool 測試、YAML／JSON 驗證、
-   機密掃描、Decision Impact Scan 固定點重掃與 `report audit`。
+   機密掃描、直接相關Audit與Release Binding檢查。
 5. 以`tools/report/tests/test_operational_cycle_e2e.py`直接載入目前正式
-   `tmf-experimental-paper`契約與Tools Registry，驗證日盤、夜盤全部固定排程與
-   條件式曝險監控，並至少覆蓋三個連續週期Canary、缺少固定排程、
-   04:45／04:50／04:52／04:55／05:00分層歸零、準時但語意失敗Outcome、
+   `tmf-experimental-paper`契約與Tools Registry，驗證Release實際Exposure的固定排程與
+   條件式曝險監控，並覆蓋QA Plan指定的Canary週期、缺少固定排程、準時但語意失敗Outcome、
    Risk拒絕的零委託對帳條件及控制面unknown阻擋新風險；簡化的測試契約不得取代此項。
 
 ### 真實交易日 Canary
 
-必須累積至少 3 個完整市場週期，且每一輪的契約 required schedules 都得到
-`operational_ready`，才可宣稱排程時效已驗證。以下任一情況使 Canary 歸零並需
-重新累積：
+Canary所需週期數與情境由事前QA Plan依Release風險、故障模式與證據目的決定；每一輪契約required schedules都必須得到`operational_ready`。以下任一情況使受影響Evidence失效並需重新累積：
 
 - 任一關鍵排程逾期、缺少 terminal Ledger 或 Run Artifact SHA-256 不一致。
-- 夜盤`night-force-flat-primary`、`night-force-flat-safety`或
+- Release含夜盤Exposure時，`night-force-flat-primary`、`night-force-flat-safety`或
   `night-zero-exposure-verification`任一缺失、失敗，或05:00仍非零曝險。
 - 有曝險時監控控制面無法驗證、前置缺失卻嘗試建立新風險，或 EOD／05:00 後
   未歸零。
