@@ -11,7 +11,7 @@
 ## 輸入
 
 - 本次任務 Context 與模式
-- Portfolio handoff
+- 已封存Portfolio Decision與Risk Authorization
 - Risk 核准 Artifact
 - Broker 唯讀快照
 

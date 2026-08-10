@@ -5,7 +5,7 @@ description: 讓 Portfolio Agent 根據兩維 Market Regime、已驗證策略、
 
 # 管理投資組合
 
-1. 讀取 `agents/portfolio/AGENT.md`、任務 Context、Market handoff 與 Strategy Library。
+1. 讀取`agents/portfolio/AGENT.md`、任務Context、當次Market Regime domain artifact與Strategy Library。
 2. 若本次 Workflow 提供 Memory Recall，先驗證截止時間與來源；只用於比較歷史適配與異常，不授予策略或交易資格。
 3. 使用 Strategy CLI 確認生命週期與驗證證據；只保留同時符合方向 Regime、波動 Regime及最低信心的策略。
 4. 沒有合格策略、訊號與 Regime 衝突或資料為 `uncertain` 時，決定持有現金或不交易並記錄原因。

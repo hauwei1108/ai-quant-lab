@@ -45,4 +45,4 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 - Hypothesis Fingerprint 重複：淘汰或明確列為 replication。
 - Candidate 欄位、Trial 數或資料重用揭露不合格：`strategy register` 必須拒絕。
 - 不因 nightly 配額而硬湊 15 個 Idea 或 2 個 Candidate。
-- 超過活動AI Cost Policy硬上限、模型路由不符或成本Observation捏造實際Token／金額時停止新增研究成本。
+- AI用量超過活動Cost Policy門檻時只通知並照常工作；模型路由不符或成本Observation捏造實際Token／金額仍屬證據或設定錯誤，必須停止該錯誤路徑。

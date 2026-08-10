@@ -55,3 +55,4 @@
 - `workspace/templates/platform-parent-report.yaml`
 - `workspace/templates/platform-execution-handoff.md`
 - `workspace/templates/qa-github-issue-record.yaml`
+- `agents/governance-release-manager/AGENT.md`

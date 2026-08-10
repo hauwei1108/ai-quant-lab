@@ -28,8 +28,8 @@
 6. 以同一Quote執行`broker paper-snapshot`，再以最新Snapshot執行非dry-run的`risk monitor`。
 7. Risk核准時維持現況；Risk拒絕且仍有部位時，只能以`broker paper-risk-exit`綁定拒絕Decision及同一Quote退出至零，不得新增或反轉。
 8. 對每筆Execution執行`execution-status`與`execution-reconcile`，保存Event Chain、
-   Decision、Handoff與交易安全Run；使用符合Outcome的`transaction_state`封存Terminal。
-   Memory、Repository Audit及AI Cost可非同步完成，失敗不得阻止停損、Risk Exit、取消或歸零。
+   Decision、必要domain artifact與交易安全Run；使用符合Outcome的`transaction_state`封存Terminal。
+   Memory可非同步完成，AI Cost只在有可信Usage時通知；不執行每日全Repository Audit，也不得阻止任何後續工作。
 9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並立即通知；零曝險但無法確認暫停時依步驟1的同日兩階段規則升級，不得用持續重複Run假裝已完成成本控制，也不得把單次無曝險查詢逾時冒充資金曝險告警。所有狀態都必須封存到Automation Ledger，`ACTIVE`設定本身不構成執行證明。
 10. 收盤後仍使用完整日盤依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`與最終Snapshot；盤中Artifact不可冒充完整日盤。
 11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail Delivery Adapter失敗或無回執時保留Outbox，不得聲稱Email已送達，也不得因通知失敗恢復新風險。

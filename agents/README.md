@@ -14,3 +14,5 @@ Runtime、Retry、Watchdog、告警備援及Release實際Exposure Scope的E2E證
 
 - `platform-planner`：只為新架構、重大里程碑、Runtime／部署切換或不可逆Migration整理選項、Scope與驗收條件。
 - `platform-implementation`：在已批准Scope與外部Contract內完成Module、測試與簡短回報；父Agent驗證實際diff。
+
+歷史相容角色：`governance-release-manager`仍被既有Frozen Release以路徑與SHA-256綁定，因此原檔唯讀保留；它不是新工作的活動入口。已無活動caller且未被Release以檔案路徑綁定的QA Issue專用角色不再保留。

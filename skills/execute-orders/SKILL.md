@@ -1,11 +1,11 @@
 ---
 name: execute-orders
-description: 讓 Execution Agent 對已通過 Risk Tool 的明確委託使用 broker CLI 執行 Paper、Simulation 或經人類明確授權的交易，並處理冪等、成交、拒單、取消與對帳。當 Portfolio handoff 已核准且需要實際執行或查詢券商狀態時使用。
+description: 讓Execution Agent對已通過Risk Tool的明確委託使用broker CLI執行Paper、Simulation或經人類明確授權的交易，並處理冪等、成交、拒單、取消與對帳。當Portfolio Decision與Risk Authorization已核准且需要實際執行或查詢券商狀態時使用。
 ---
 
 # 執行委託
 
-1. 讀取 `rules/authority.md`、`agents/execution/AGENT.md`、任務 Context 與已核准 handoff。
+1. 讀取`rules/authority.md`、`agents/execution/AGENT.md`、任務Context、已封存Portfolio Decision與Risk Authorization；不要求例行Repository Handoff。
 2. 先由 Risk Tool 將 Proposal、Context、Snapshot 與核准 Decision 封裝成短效 Execution Authorization。
 3. 使用 Broker CLI 查詢模式、帳戶能力、Kill Switch、現有部位與委託，不輸出帳號或秘密。
 4. 正式環境 Kill Switch 為啟用、狀態遺失或無法驗證時立即停止；Paper／Simulation 不得切換到正式環境。

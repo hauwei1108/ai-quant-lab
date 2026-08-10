@@ -47,10 +47,10 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
    Reconcile完成後，先封存交易安全Run，再以該Run Artifact與已驗證Start Ledger執行
    `report automation-run --phase terminal`：
    - Schema 2必須提供符合契約的`--transaction-state`。
-   - Memory、Repository Audit、AI Cost、Research及Live Review使用
+   - Memory、Research及Live Review使用
      `--governance-state async_pending|async_completed|async_failed`記錄，但不得阻止取消、
      停損、降低風險、強制歸零或回寫既有交易終態。
-   - 非同步治理失敗可建立Incident並阻止下一輪新風險或Repository Release。
+   - 當次交易或必要證據失敗可建立Incident並依既有Gate阻止下一輪新風險；AI Cost超標只通知，全Repository維護狀態不影響Cycle。
    terminal 的預定時間唯一取自 Start Ledger，不得也不需要重複輸入`--scheduled-at`。
    終態只可使用契約的`allowed_outcomes`與對應交易安全狀態；遲到、缺Gate、
    控制面不明、交易狀態不符或Run Artifact雜湊不一致都必須保留紀錄並以非零結束。

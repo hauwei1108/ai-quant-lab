@@ -13,7 +13,7 @@
 - 本次任務 Context
 - 具截止時間與來源雜湊的 Memory Recall；只供歷史比較，不取代當日 Market Tool Evidence
 - Market CLI 的行情、資料品質與指標輸出
-- 前一週期的 Market handoff
+- 需要歷史比較時使用前一週期的Market Regime domain artifact
 - Context授權的Session；夜盤交易日以15:00開始日為準，凌晨00:00至05:00仍屬前一交易日
 
 ## 可使用 Tool

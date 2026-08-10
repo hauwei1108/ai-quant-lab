@@ -1,8 +1,8 @@
 selection_schema_version: 1
-selected_at: 2026-08-10T21:31:11+08:00
+selected_at: 2026-08-10T22:07:21+08:00
 selected_by: AI Hedge Fund Manager
 policy_id: ai-investment-team-cost-aware-governance
-version: 1.4.0
-path: rules/ai-cost-policy-1.4.0.yaml
-sha256: 43ac06b6a3d348a655c4c018ae871a0a88447c2292794b6ac0962f968c5bd7af
+version: 1.5.0
+path: rules/ai-cost-policy-1.5.0.yaml
+sha256: f5c22718cddda9fa8579d13fa3f7152add6991f528bafa70e1d3d78d78c11706
 status: active

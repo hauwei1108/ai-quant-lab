@@ -8579,16 +8579,28 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
             }
             superseded_selectors: list[str] = []
             evidence_valid = True
+            bound_cost_policy_notification_only = False
             for item in evidence_items:
                 if not isinstance(item, dict):
                     evidence_valid = False
                     break
                 evidence_path = ensure_inside_root(Path(str(item.get("path", ""))))
+                evidence_type = item.get("type")
                 if evidence_path.is_file() and digest(evidence_path) == item.get(
                     "sha256"
                 ):
+                    if evidence_type == "ai_cost_policy":
+                        bound_cost_policy = load_yaml(
+                            evidence_path,
+                            "AI Cost Report綁定Policy",
+                        )
+                        bound_cost_policy_notification_only = (
+                            bound_cost_policy.get("failure_effects", {})
+                            .get("operational_hard_limit_breach", {})
+                            .get("action")
+                            == "notify_only"
+                        )
                     continue
-                evidence_type = item.get("type")
                 historical_policy_type = versioned_policy_types.get(
                     str(evidence_type)
                 )
@@ -8654,15 +8666,33 @@ def audit_ai_cost_reports(checks: list[dict[str, Any]]) -> None:
                     )
                 )
             )
+            hard_limit_breaches = report.get("hard_limit_breaches")
+            blocking_breaches = report.get("blocking_breaches")
+            cost_warnings = report.get("cost_warnings")
+            clean_cost_report = (
+                report.get("decision") == "within_operational_budget"
+                and report.get("route_match") is True
+                and isinstance(hard_limit_breaches, list)
+                and not hard_limit_breaches
+            )
+            notification_only_warning = (
+                report.get("decision") == "cost_warning"
+                and report.get("enforcement_effect") == "notify_only"
+                and report.get("route_match") is True
+                and isinstance(blocking_breaches, list)
+                and not blocking_breaches
+                and isinstance(cost_warnings, list)
+                and bool(cost_warnings)
+                and hard_limit_breaches == cost_warnings
+                and bound_cost_policy_notification_only
+            )
             valid = (
                 report.get("ai_cost_report_schema_version") == 1
                 and report.get("authority_effect") == "none"
                 and report.get("investment_decision") is False
                 and report.get("risk_approval") is False
                 and report.get("execution_authorization") is False
-                and report.get("route_match") is True
-                and isinstance(report.get("hard_limit_breaches"), list)
-                and not report["hard_limit_breaches"]
+                and (clean_cost_report or notification_only_warning)
                 and evidence_valid
                 and unavailable_valid
             )
@@ -11483,19 +11513,20 @@ def command_ai_cost(args: argparse.Namespace):
 
     hard_limits = cost_policy.get("operational_hard_limits", {})
     global_limits = hard_limits.get("global", {})
-    breaches: list[str] = []
+    blocking_breaches: list[str] = []
+    limit_breaches: list[str] = []
     if not route_match:
-        breaches.append("model_route_mismatch")
+        blocking_breaches.append("model_route_mismatch")
     if controls.get("cost_based_model_downgrade_used"):
-        breaches.append("cost_based_model_downgrade_forbidden")
+        blocking_breaches.append("cost_based_model_downgrade_forbidden")
     if normalized_proxy["unplanned_retries"] > int(
         global_limits.get("maximum_unplanned_retries", 0)
     ):
-        breaches.append("unplanned_retries_exceeded")
+        limit_breaches.append("unplanned_retries_exceeded")
     if normalized_proxy["normal_email_notifications"] > int(
         global_limits.get("maximum_normal_email_notifications", 0)
     ):
-        breaches.append("normal_email_notifications_exceeded")
+        limit_breaches.append("normal_email_notifications_exceeded")
     if operating_state == "no_exposure":
         no_exposure_limit = int(
             hard_limits.get("no_exposure", {}).get(
@@ -11504,17 +11535,28 @@ def command_ai_cost(args: argparse.Namespace):
             )
         )
         if normalized_proxy["external_capability_calls"] > no_exposure_limit:
-            breaches.append("no_exposure_external_calls_exceeded")
+            limit_breaches.append("no_exposure_external_calls_exceeded")
     if route_key == "autonomous_nightly_research":
         research_limits = hard_limits.get("autonomous_nightly_research", {})
         if normalized_proxy["idea_briefs"] > int(
             research_limits.get("maximum_idea_briefs", 0)
         ):
-            breaches.append("research_idea_briefs_exceeded")
+            limit_breaches.append("research_idea_briefs_exceeded")
         if normalized_proxy["formal_candidates"] > int(
             research_limits.get("maximum_formal_candidates", 0)
         ):
-            breaches.append("research_formal_candidates_exceeded")
+            limit_breaches.append("research_formal_candidates_exceeded")
+
+    hard_limit_effect = (
+        cost_policy.get("failure_effects", {})
+        .get("operational_hard_limit_breach", {})
+        .get("action")
+    )
+    notification_only = hard_limit_effect == "notify_only"
+    cost_warnings = limit_breaches if notification_only else []
+    if not notification_only:
+        blocking_breaches.extend(limit_breaches)
+    breaches = [*blocking_breaches, *cost_warnings]
 
     evidence = [
         {"type": "ai_cost_observation", "path": str(observation_path), "sha256": digest(observation_path)},
@@ -11555,7 +11597,14 @@ def command_ai_cost(args: argparse.Namespace):
         "controls": controls,
         "outcome": outcome,
         "hard_limit_breaches": breaches,
-        "decision": "within_operational_budget" if not breaches else "cost_control_breach",
+        "blocking_breaches": blocking_breaches,
+        "cost_warnings": cost_warnings,
+        "enforcement_effect": "notify_only" if cost_warnings else "policy_enforced",
+        "decision": (
+            "cost_control_breach"
+            if blocking_breaches
+            else ("cost_warning" if cost_warnings else "within_operational_budget")
+        ),
         "evidence": evidence,
         "authority_effect": "none",
         "investment_decision": False,
@@ -11569,18 +11618,21 @@ def command_ai_cost(args: argparse.Namespace):
     )
     return output(
         "ai-cost",
-        status="ok" if not breaches else "rejected",
+        status="ok" if not blocking_breaches else "rejected",
         data={
             "report_id": report["report_id"],
             "decision": report["decision"],
             "route_match": route_match,
             "provider_cost_known": report["provider_cost_known"],
             "hard_limit_breaches": breaches,
+            "blocking_breaches": blocking_breaches,
+            "cost_warnings": cost_warnings,
+            "enforcement_effect": report["enforcement_effect"],
             "artifact": str(target),
             "sha256": digest(target),
         },
         evidence=evidence,
-    ), 0 if not breaches else 5
+    ), 0 if not blocking_breaches else 5
 
 
 def command_ai_cost_supersede(args: argparse.Namespace):

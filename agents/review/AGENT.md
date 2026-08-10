@@ -11,7 +11,7 @@
 ## 輸入
 
 - 本次任務 Context
-- 所有 handoff、decision 與 Tool run
+- 當次domain artifacts、重大Handoff、Decision與Tool run
 - Broker 對帳結果
 - 策略與風控版本
 
@@ -29,10 +29,9 @@
 - 可以指出違規、Tool Gap、策略問題與 Agent 問題。
 - 可以提出研究與改善建議。
 - 不得以單日盈虧判定策略有效。
-- 只有已完成對帳、證據雜湊與 Audit 的週期可交給 Memory Agent；不得要求 Memory 把單日心得升格為規則。
+- 只有已完成對帳與當次證據驗證的週期可交給Memory Agent；不得要求Memory把單日心得升格為規則。
 - 不得自行修改風控、資金或策略階段。
 - 實際Exposure涉及夜盤時，Review必須分開檢查日盤訊號、夜盤成交、跨午夜交易日映射、04:45準備、
   04:50主要歸零、04:52一次重試、04:55獨立安全檢查、05:00零部位、短方子樣本及共用帳戶
   損益；不得與日盤週期混成一筆證據。
-- Review、Memory、Repository Audit、AI Cost及Live Review屬交易安全終態後的非同步治理；
-  可阻止下一輪新風險或發佈，但不得把已完成歸零與對帳的不可變交易終態改寫為未完成。
+- Review、Memory及Live Review屬交易安全終態後的非同步工作；交易或當次必要證據失敗可依既有Gate阻止下一輪新風險，AI Cost通知與全Repository維護狀態不得阻止工作，也不得把已完成歸零與對帳的不可變交易終態改寫為未完成。

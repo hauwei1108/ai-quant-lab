@@ -11,7 +11,7 @@
 ## 輸入
 
 - 本次任務 Context
-- Market Agent handoff
+- 當次Market Regime domain artifact
 - Strategy Library 與驗證證據
 - Broker 唯讀帳戶與部位快照
 - 日盤與夜盤共用Paper帳戶時，由Broker CLI產生且涵蓋所有Context的彙總Snapshot

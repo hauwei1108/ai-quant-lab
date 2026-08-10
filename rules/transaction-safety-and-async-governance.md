@@ -10,7 +10,7 @@ Memory、Research、Repository Audit、AI Cost、Email、Review、Live Readiness
 
 ## 失敗處理
 
-- 非同步治理失敗可阻止下一次新增風險或Release推進，不得阻止取消、停損、Risk Exit或歸零。
+- 交易或當次必要證據失敗可阻止下一次新增風險或Release推進；AI Cost超標只通知，全Repository維護狀態不阻止工作。任何非同步工作都不得阻止取消、停損、Risk Exit或歸零。
 - Broker狀態不明時先Status與Reconcile；不得盲目重送。
 - Runtime、Control Plane、Dependency或Evidence不明時只能`unknown`或`failed_closed`。
 - 任何失敗不得擴大資金、Risk、Broker、Paper或Live權限。

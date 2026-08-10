@@ -15,4 +15,4 @@ description: 讓 Backtest Agent 對已登錄的策略 Idea 使用 backtest CLI �
 8. 每週批次前瞻觀察須一次納入所有尚未處理的完整交易日；沒有新資料時記錄等待，不建立空回測。狀態更新必須在 `workspace/observations/states/` 新增不可變 State 並驗證 `supersedes` 鏈，不得覆寫舊檔。
 9. 將證據交給 Validation Agent，不自行宣告策略合格。
 
-若 CLI 尚未實作、資料版本不明、Fingerprint 不符或存在未來資訊，標記失敗並停止；Shadow Gate 失敗另須依 Workflow 保存 Incident、Run 與 Handoff。
+若CLI尚未實作、資料版本不明、Fingerprint不符或存在未來資訊，標記失敗並停止；普通Shadow Gate淘汰保存Observation或Run，只有資料污染、Runtime損壞、權限錯誤或重大跨角色阻塞才另建Incident與Handoff。

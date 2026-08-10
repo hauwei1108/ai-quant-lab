@@ -14,7 +14,7 @@
 
 ## 盤後保存
 
-1. 等待 Broker 對帳、Review 與當日 Audit 完成；未完成週期不得提出跨日教訓。
+1. 等待Broker對帳、Review與當次交易證據驗證完成；未完成週期不得提出跨日教訓，不要求全Repository Audit。
 2. 以週期完成時間重新執行 `memory index`，保存當日新 Artifact。
 3. Memory Agent 只對重複現象或具有明確證據的問題建立 `proposed` Lesson。
 4. 使用 `memory propose` 驗證來源、截止時間及無權限效果後封存。
@@ -26,4 +26,4 @@
 - 來源時間不明或晚於知識截止時間。
 - Recall混入未來資料。
 - Lesson要求改變Policy、Strategy Lifecycle、Portfolio、Risk、Execution或Broker權限。
-- 週期未完成、對帳失敗、Review未核對或Audit有新失敗。
+- 週期未完成、對帳失敗、Review未核對或當次必要證據驗證失敗。

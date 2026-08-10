@@ -61,7 +61,7 @@ Go Runtime 的程式實作、Service 化或 Runtime caller 切換屬平台能力
 
 ## 每日 Workflow
 
-- `daily/research-daily-cycle.md`：尚無 Paper 合格策略時，由 Agent 每日執行 Market、Signal、Portfolio 現金決策、Report 與 Audit。
+- `daily/research-daily-cycle.md`：尚無 Paper 合格策略時，由 Agent 每日執行 Market、Signal、Portfolio 現金決策與Report；不執行全Repository Audit。
 - `daily/pre-market.md`：具備對應 Context 與生命週期資格後的盤前流程。
 - `daily/intraday.md`：有部位或委託時的盤中監控；若由 Go Runtime 承接持續執行，仍必須遵守同一 Context、Risk、Broker 與停止條件。
 - `daily/post-market.md`：帳務、Review 與盤後報告。

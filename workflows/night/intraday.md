@@ -30,7 +30,7 @@
 7. 只有存在submitted委託或非零部位時維持五分鐘曝險Monitor；全部為零時以正式Tool暫停並
    建立Confirmation。交易安全Run、監控狀態及Reconcile完成後，依Outcome使用`safe_cash`、
    `risk_rejected_zero_order_reconciled`或`protected_exposure_monitored`建立
-   `night-entry-state-gate`Terminal；Memory、Repository Audit與AI Cost非同步完成。
+   `night-entry-state-gate`Terminal；Memory非同步完成，AI Cost只在有可信Usage時通知；不執行每日全Repository Audit。
 
 ## 有曝險時每五分鐘
 

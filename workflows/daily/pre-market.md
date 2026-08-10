@@ -14,7 +14,7 @@
 2. Execution Agent 執行 `broker capabilities`，確認本次模式是否可用。
 3. Memory Agent 依決策前時間執行 `memory index` 與任務相關 `memory recall`，將可驗證歷史、矛盾與未知事項交給 Market、Strategy及Portfolio Agent；Recall不得取代當日資料、活動Rules或任何Tool Gate。
 4. Market Agent 使用 `assess-market`；必要時呼叫 `market data sync`。
-5. Market Agent 產出 Market Regime handoff 與符合 Artifact 契約的不可變判斷。
+5. Market Agent 產出符合Artifact契約的不可變Market Regime domain artifact，直接供Strategy與Portfolio使用，不另製例行Repository Handoff。
    - 判斷直接寫入Market domain artifact；沒有平台或權限變更時不建立治理掃描。
 6. Strategy Agent 對當日可用且具生命週期資格的策略執行 `strategy evaluate`。
 7. Portfolio Agent 使用 `manage-portfolio`，只使用合格 Signal 提出「持有現金」或明確委託，再以 `portfolio record` 封存。
@@ -39,11 +39,11 @@
     交易終態；預定時間由Start Ledger取得，不重複輸入`--scheduled-at`。現金使用
     `transaction_state=safe_cash`；Risk拒絕只有零委託且完成Reconcile時使用
     `risk_rejected_zero_order_reconciled`；有新風險則使用
-    `protected_exposure_monitored`並綁定同一控制面Confirmation。Memory、Repository Audit、
-    AI Cost及Live Review以`governance_state=async_pending`後續執行，不得回寫此交易終態。
+    `protected_exposure_monitored`並綁定同一控制面Confirmation。Memory及Live Review以
+    `governance_state=async_pending`後續執行，不得回寫此交易終態；AI Cost只在有可信用量時通知，不阻止後續工作。
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
-13. 使用 `report daily` 產生盤前摘要與待批准事項；非同步治理失敗可阻止下一輪新風險或
-    Repository Release，但不得阻止取消、停損、降低曝險或覆寫步驟12。
+13. 使用 `report daily` 產生盤前摘要與待批准事項；當次交易安全或必要證據失敗依既有Gate處理，
+    AI Cost通知與全Repository維護狀態不得阻止新風險或Release，也不得阻止取消、停損、降低曝險或覆寫步驟12。
 14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`建立Outbox，再依活動Context批准的Gmail Delivery Adapter與`report alert-receipt`完成一次性外寄；無回執時只保留Codex與Outbox。
 
 ## 當前限制

@@ -5,7 +5,7 @@ description: 讓 Market Agent 依任務範圍、版本化 Regime 規格與 marke
 
 # 評估市場狀態
 
-1. 讀取 `rules/`、本次明確指定的版本化 Context與 `agents/market/AGENT.md`；沒有指定時才使用 `workspace/context/active-task.yaml` 選取且驗證的預設 Context及其 `current-task.yaml` 鏡像。
+1. 依`rules/README.md`只讀取本次市場、資料完整性與Context直接相關的規則、本次明確指定的版本化Context及`agents/market/AGENT.md`；不得預載整個`rules/`。沒有指定Context時才使用`workspace/context/active-task.yaml`選取且驗證的預設Context及其`current-task.yaml`鏡像。
 2. 若本次 Workflow 提供 Memory Recall，先驗證截止時間與來源；它只供歷史比較，不得取代當日 Evidence 或 Regime 門檻。
 3. 讀取任務指定的 `rules/market-regime/` 版本，不得在當日判斷中臨時改門檻。
 4. 使用 `tools/market/CLI.md` 列出的唯讀命令確認資料時間、行情與指標。
@@ -14,7 +14,7 @@ description: 讓 Market Agent 依任務範圍、版本化 Regime 規格與 marke
    不唯一或來源對帳不一致時輸出`uncertain`並停止新增風險。
 5. 區分日盤、夜盤、契約月份與資料截止時間。夜盤交易日以15:00開始日為準；凌晨00:00至05:00映射回前一交易日，當期夜盤只有在次日05:00後才可視為完整。
 6. 分別判斷方向與波動，列出支持證據、反例及各自信心；資訊衝突時降低信心或輸出 `uncertain`。
-7. 使用 `workspace/templates/handoff.md` 交給 Portfolio Agent。
+7. 將判斷寫入Market Regime domain artifact，直接交給Portfolio Agent；不另製例行Repository Handoff。
 
 輸出必須包含方向 Regime、波動 Regime、整體信心、資料截止時間、規格版本、主要證據、反例與重新評估條件。
 

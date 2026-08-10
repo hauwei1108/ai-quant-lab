@@ -22,12 +22,12 @@
 2. 先執行`paper-monitor-stops`，再對要求日內歸零的策略執行`paper-close-eod`；順序不可顛倒。
 3. 建立Paper Snapshot、Risk Monitor與Execution Reconciliation，確認收盤後部位為零。
 4. 步驟1至3構成交易安全關鍵路徑。確認委託、部位、取消、停損、歸零及Reconcile後立即封存
-   不可變交易終態；Memory、Repository Audit、AI Cost、Research及Live Review不得延遲、
-   阻止或回寫此終態。其後續失敗可阻止下一輪新風險或Repository Release。
+   不可變交易終態；Memory、AI Cost、Research及Live Review不得延遲、阻止或回寫此終態。
+   AI Cost超標只通知；交易安全或當次必要證據失敗才依既有Gate阻止下一輪新風險。
 5. Review Agent區分策略、執行、風險、資料與流程結果。
 6. 正常作業只建立Codex報告，不寄Email。發生異常時先以`report alert`建立去識別Outbox；只有Outbox處於活動Context所批准Gmail Delivery Adapter的pending狀態且尚無同Alert送達回執時，正式Adapter才可寄給`recipient_alias: fund_manager`，成功後立即以`report alert-receipt`保存去識別不可變回執。Go Runtime Release使用原生Gmail API Adapter；既有Context使用Connector時仍遵守Connector正式Schema。Adapter已接受但結果不明時禁止重寄，保留Outbox並不得宣稱Email已送達。
 7. Validation Agent與Portfolio Agent每次更新Live Evidence Sufficiency，不設固定月份或交易數。
-8. Review與對帳完成後，Memory Agent建立當日Index；只有跨週期且來源可驗證的現象才可成為`proposed` Lesson，最後由Memory Audit與Repository Audit驗證。
+8. Review與對帳完成後，Memory Agent建立當日Index並以`memory audit`驗證；只有跨週期且來源可驗證的現象才可成為`proposed` Lesson。全Repository Audit不屬每日Paper流程。
 
 ## Agent權限
 

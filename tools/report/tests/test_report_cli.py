@@ -4280,6 +4280,39 @@ class AiCostReportTests(unittest.TestCase):
             payload["data"]["hard_limit_breaches"],
         )
 
+    def test_ai_cost_limit_breach_is_notification_only_when_policy_allows(self):
+        policy = REPORT.yaml.safe_load(self.cost_policy.read_text(encoding="utf-8"))
+        policy["failure_effects"] = {
+            "operational_hard_limit_breach": {"action": "notify_only"}
+        }
+        self.cost_policy.write_text(
+            REPORT.yaml.safe_dump(policy, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        selector_path = self.root / "rules" / "active-ai-cost-policy.yaml"
+        selector = REPORT.yaml.safe_load(selector_path.read_text(encoding="utf-8"))
+        selector["sha256"] = REPORT.digest(self.cost_policy)
+        selector_path.write_text(
+            REPORT.yaml.safe_dump(selector, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+
+        observation = self.write_observation(idea_briefs=16)
+        payload, code = REPORT.command_ai_cost(Namespace(observation=str(observation)))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["data"]["decision"], "cost_warning")
+        self.assertEqual(payload["data"]["blocking_breaches"], [])
+        self.assertEqual(
+            payload["data"]["cost_warnings"],
+            ["research_idea_briefs_exceeded"],
+        )
+        checks = []
+        REPORT.audit_ai_cost_reports(checks)
+        self.assertEqual(len(checks), 1)
+        self.assertTrue(checks[0]["passed"])
+
     def test_ai_cost_report_is_covered_by_repository_audit(self):
         observation = self.write_observation()
         REPORT.command_ai_cost(Namespace(observation=str(observation)))

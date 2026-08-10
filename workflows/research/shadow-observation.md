@@ -63,7 +63,7 @@ Shadow Observation 是長期研究觀察，不是 Paper Trading，也不是正�
 
 - `workspace/incidents/`：失敗原因、影響範圍與處置。
 - `workspace/runs/`：本次停止點與所有已完成檢查。
-- `workspace/handoffs/`：交給 Platform／Validation Agent 的下一步。
+- `workspace/handoffs/`：只有Runtime損壞、資料污染、權限錯誤、重大跨角色阻塞或正式Release時才建立；普通策略淘汰直接使用Observation或Run交接。
 - `workspace/tool-gaps/`：僅在 CLI 確實缺少契約能力時建立。
 
 ## 重新驗證觸發條件
