@@ -1,0 +1,532 @@
+"""Pure foreign-positioning and global-context TX day-session research engine."""
+
+from __future__ import annotations
+
+import math
+import statistics
+from bisect import bisect_left
+from datetime import date
+from typing import Any
+
+from tools.backtest.lib.global_risk_intraday import build_us_risk_features
+
+
+MECHANISMS = {
+    "foreign_plus_either_confirmation",
+    "foreign_us_agreement_only",
+    "foreign_options_agreement_only",
+    "foreign_overrides_us_with_options_confirmation",
+}
+
+
+class InstitutionalGlobalIntradayError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _day(value: Any) -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise InstitutionalGlobalIntradayError(
+            "institutional_date_invalid",
+            "Institutional research input contains an invalid date",
+        ) from exc
+
+
+def _sign(value: float) -> int:
+    return 1 if value > 0 else -1 if value < 0 else 0
+
+
+def _percentile(values: list[float], probability: float) -> float:
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = (len(ordered) - 1) * probability
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    weight = position - lower
+    return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+
+def _drawdown(returns: list[float]) -> float:
+    equity = 1.0
+    peak = 1.0
+    maximum = 0.0
+    for value in returns:
+        equity *= 1 + value
+        peak = max(peak, equity)
+        maximum = min(maximum, equity / peak - 1)
+    return maximum
+
+
+def _contract_is_expiry_unsafe(contract: str, execution_day: date) -> bool:
+    if len(contract) != 6 or not contract.isdigit():
+        return True
+    year = int(contract[:4])
+    month = int(contract[4:])
+    if not 1 <= month <= 12:
+        return True
+    first = date(year, month, 1)
+    third_wednesday = date(year, month, 1 + (2 - first.weekday()) % 7 + 14)
+    return execution_day >= third_wednesday
+
+
+def build_selected_contract_opening_gap_history(
+    day_rows: list[dict[str, Any]],
+    night_rows: list[dict[str, Any]],
+    *,
+    maximum_calendar_gap_days: int,
+) -> list[dict[str, Any]]:
+    """Build prior-only TX opening gaps along the contract selected by completed nights."""
+
+    day_by_identity = {
+        (str(row.get("date", "")), str(row.get("contract", ""))): row
+        for row in day_rows
+    }
+    contract_history: dict[str, list[dict[str, Any]]] = {}
+    for row in sorted(day_rows, key=lambda item: str(item.get("date", ""))):
+        contract_history.setdefault(str(row.get("contract", "")), []).append(row)
+    nights = sorted(night_rows, key=lambda item: str(item.get("date", "")))
+    night_days = [_day(item.get("date")) for item in nights]
+    observations: list[dict[str, Any]] = []
+    for day_text in sorted({str(row.get("date", "")) for row in day_rows}):
+        execution_day = _day(day_text)
+        night_index = bisect_left(night_days, execution_day) - 1
+        if night_index < 0:
+            continue
+        night = nights[night_index]
+        if (execution_day - _day(night["date"])).days > maximum_calendar_gap_days:
+            continue
+        contract = str(night.get("contract", ""))
+        if _contract_is_expiry_unsafe(contract, execution_day):
+            continue
+        row = day_by_identity.get((day_text, contract))
+        histories = [
+            item
+            for item in contract_history.get(contract, [])
+            if _day(item.get("date")) < execution_day
+        ]
+        if row is None or not histories:
+            continue
+        try:
+            prior_close = float(histories[-1]["close"])
+            current_open = float(row["open"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if prior_close <= 0 or current_open <= 0:
+            continue
+        observations.append(
+            {
+                "date": day_text,
+                "day": execution_day,
+                "contract": contract,
+                "absolute_gap": abs(current_open / prior_close - 1),
+            }
+        )
+    return observations
+
+
+def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, Any]:
+    parameters = hypothesis.get("parameters")
+    if not isinstance(parameters, dict):
+        raise InstitutionalGlobalIntradayError(
+            "institutional_parameters_invalid",
+            "Institutional research parameters are missing",
+        )
+    try:
+        values = {
+            "mechanism": str(parameters["mechanism"]),
+            "minimum_prior_position_observations": int(parameters["minimum_prior_position_observations"]),
+            "position_lookback_observations": int(parameters["position_lookback_observations"]),
+            "position_strength_percentile": float(parameters["position_strength_percentile"]),
+            "minimum_prior_us_observations": int(parameters["minimum_prior_us_observations"]),
+            "strong_move_lookback_observations": int(parameters["strong_move_lookback_observations"]),
+            "strong_move_percentile": float(parameters["strong_move_percentile"]),
+            "minimum_prior_gap_observations": int(parameters["minimum_prior_gap_observations"]),
+            "gap_lookback_observations": int(parameters["gap_lookback_observations"]),
+            "maximum_directional_gap_percentile": float(parameters["maximum_directional_gap_percentile"]),
+            "stop_range_lookback_days": int(parameters["stop_range_lookback_days"]),
+            "stop_range_multiple": float(parameters["stop_range_multiple"]),
+            "maximum_calendar_gap_days": int(parameters["maximum_calendar_gap_days"]),
+            "cost_points_per_side": float(config["cost_points_per_side"]),
+            "annualization_periods": int(config["annualization_periods"]),
+            "point_value_twd": float(config["point_value_twd"]),
+            "evaluation_start_date": _day(config["evaluation_start_date"]),
+            "evaluation_end_date": _day(config["evaluation_end_date"]),
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        raise InstitutionalGlobalIntradayError(
+            "institutional_parameters_invalid",
+            "Institutional research parameters are incomplete",
+        ) from exc
+    if (
+        values["mechanism"] not in MECHANISMS
+        or values["minimum_prior_position_observations"] < 2
+        or values["position_lookback_observations"] < values["minimum_prior_position_observations"]
+        or not 0 < values["position_strength_percentile"] < 1
+        or values["minimum_prior_us_observations"] < 2
+        or values["strong_move_lookback_observations"] < values["minimum_prior_us_observations"]
+        or not 0 < values["strong_move_percentile"] < 1
+        or values["minimum_prior_gap_observations"] < 2
+        or values["gap_lookback_observations"] < values["minimum_prior_gap_observations"]
+        or not 0 < values["maximum_directional_gap_percentile"] < 1
+        or values["stop_range_lookback_days"] < 2
+        or values["stop_range_multiple"] <= 0
+        or values["maximum_calendar_gap_days"] < 1
+        or values["cost_points_per_side"] < 0
+        or values["annualization_periods"] <= 0
+        or values["point_value_twd"] <= 0
+        or values["evaluation_end_date"] < values["evaluation_start_date"]
+        or parameters.get("require_futures_position_and_change_agreement") is not True
+        or parameters.get("end_of_day_flat") is not True
+        or parameters.get("maximum_round_trips_per_day") != 1
+    ):
+        raise InstitutionalGlobalIntradayError(
+            "institutional_parameters_invalid",
+            "Institutional research parameters violate the frozen safety contract",
+        )
+    return {**parameters, **values}
+
+
+def _position_features(
+    rows: list[dict[str, Any]],
+    parameters: dict[str, Any],
+) -> list[dict[str, Any]]:
+    grouped: dict[str, dict[tuple[str, Any], dict[str, Any]]] = {}
+    for row in rows:
+        if row.get("investor") != "foreign" or row.get("observation_status") != "complete":
+            continue
+        grouped.setdefault(str(row.get("date", "")), {})[
+            (str(row.get("market", "")), row.get("option_type"))
+        ] = row
+    observations: list[dict[str, Any]] = []
+    previous_futures_net: float | None = None
+    for day_text in sorted(grouped):
+        identity = grouped[day_text]
+        futures = identity.get(("futures", None))
+        call = identity.get(("options", "call"))
+        put = identity.get(("options", "put"))
+        if futures is None or call is None or put is None:
+            continue
+        try:
+            futures_net = float(futures["long_open_interest"]) - float(futures["short_open_interest"])
+            call_net = float(call["long_open_interest"]) - float(call["short_open_interest"])
+            put_bullish_net = float(put["short_open_interest"]) - float(put["long_open_interest"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InstitutionalGlobalIntradayError(
+                "institutional_market_invalid",
+                "Institutional positioning contains invalid values",
+            ) from exc
+        futures_change = (
+            futures_net - previous_futures_net
+            if previous_futures_net is not None
+            else None
+        )
+        prior_positions = [
+            abs(item["futures_net_open_interest"])
+            for item in observations[-parameters["position_lookback_observations"] :]
+        ]
+        prior_changes = [
+            abs(item["futures_net_open_interest_change"])
+            for item in observations[-parameters["position_lookback_observations"] :]
+            if item["futures_net_open_interest_change"] is not None
+        ]
+        position_threshold = (
+            _percentile(prior_positions, parameters["position_strength_percentile"])
+            if len(prior_positions) >= parameters["minimum_prior_position_observations"]
+            else None
+        )
+        change_threshold = (
+            _percentile(prior_changes, parameters["position_strength_percentile"])
+            if len(prior_changes) >= parameters["minimum_prior_position_observations"]
+            else None
+        )
+        position_direction = _sign(futures_net)
+        change_direction = _sign(futures_change or 0)
+        options_direction = _sign(call_net + put_bullish_net)
+        observations.append(
+            {
+                "date": day_text,
+                "day": _day(day_text),
+                "futures_net_open_interest": futures_net,
+                "futures_net_open_interest_change": futures_change,
+                "futures_position_threshold": position_threshold,
+                "futures_change_threshold": change_threshold,
+                "futures_direction": position_direction,
+                "foreign_options_direction": options_direction,
+                "qualified": bool(
+                    futures_change is not None
+                    and position_threshold is not None
+                    and change_threshold is not None
+                    and position_direction != 0
+                    and position_direction == change_direction
+                    and abs(futures_net) >= position_threshold
+                    and abs(futures_change) >= change_threshold
+                ),
+            }
+        )
+        previous_futures_net = futures_net
+    return observations
+
+
+def _mechanism_position(
+    mechanism: str,
+    foreign: dict[str, Any],
+    us: dict[str, Any] | None,
+) -> int:
+    if not foreign["qualified"]:
+        return 0
+    direction = int(foreign["futures_direction"])
+    options_agree = int(foreign["foreign_options_direction"]) == direction
+    us_agrees = bool(us and us["qualified"] and int(us["direction"]) == direction)
+    us_opposes = bool(us and us["qualified"] and int(us["direction"]) == -direction)
+    if mechanism == "foreign_plus_either_confirmation":
+        return direction if us_agrees or options_agree else 0
+    if mechanism == "foreign_us_agreement_only":
+        return direction if us_agrees else 0
+    if mechanism == "foreign_options_agreement_only":
+        return direction if options_agree else 0
+    return direction if us_opposes and options_agree else 0
+
+
+def evaluate_institutional_global_intraday(
+    day_rows: list[dict[str, Any]],
+    night_rows: list[dict[str, Any]],
+    institutional_rows: list[dict[str, Any]],
+    us_rows: list[dict[str, Any]],
+    config: dict[str, Any],
+    hypothesis: dict[str, Any],
+) -> dict[str, Any]:
+    """Evaluate one frozen foreign-positioning rule with bounded TX day exposure."""
+
+    parameters = _validate(config, hypothesis)
+    foreign_features = _position_features(institutional_rows, parameters)
+    foreign_days = [item["day"] for item in foreign_features]
+    us_features = build_us_risk_features(us_rows, parameters)
+    us_days = [item["day"] for item in us_features]
+    nights = sorted(night_rows, key=lambda item: str(item.get("date", "")))
+    night_days = [_day(item.get("date")) for item in nights]
+    opening_gap_history = build_selected_contract_opening_gap_history(
+        day_rows,
+        night_rows,
+        maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
+    )
+    opening_gap_days = [item["day"] for item in opening_gap_history]
+
+    day_by_date_contract: dict[tuple[str, str], dict[str, Any]] = {}
+    dates: set[str] = set()
+    for row in day_rows:
+        day_text = str(row.get("date", ""))
+        contract = str(row.get("contract", ""))
+        day_by_date_contract[(day_text, contract)] = row
+        dates.add(day_text)
+    evaluation_dates = [
+        day_text
+        for day_text in sorted(dates)
+        if parameters["evaluation_start_date"] <= _day(day_text) <= parameters["evaluation_end_date"]
+    ]
+    if not evaluation_dates:
+        raise InstitutionalGlobalIntradayError(
+            "institutional_evaluation_period_empty",
+            "No complete TX day observations are available in the evaluation period",
+        )
+
+    contract_history: dict[str, list[dict[str, Any]]] = {}
+    for row in sorted(day_rows, key=lambda item: str(item.get("date", ""))):
+        contract_history.setdefault(str(row.get("contract", "")), []).append(row)
+
+    returns: list[float] = []
+    gross_points: list[float] = []
+    net_points: list[float] = []
+    period_log: list[dict[str, Any]] = []
+    trade_log: list[dict[str, Any]] = []
+    gap_blocks = 0
+    missing_context = 0
+    missing_gap_history = 0
+    stale_us_observations = 0
+    unsafe_expiry = 0
+    stop_exits = 0
+    for day_text in evaluation_dates:
+        execution_day = _day(day_text)
+        foreign_index = bisect_left(foreign_days, execution_day) - 1
+        us_index = bisect_left(us_days, execution_day) - 1
+        night_index = bisect_left(night_days, execution_day) - 1
+        foreign = foreign_features[foreign_index] if foreign_index >= 0 else None
+        us = us_features[us_index] if us_index >= 0 else None
+        night = nights[night_index] if night_index >= 0 else None
+        contract = str(night.get("contract", "")) if night else ""
+        row = day_by_date_contract.get((day_text, contract))
+        histories = [
+            item
+            for item in contract_history.get(contract, [])
+            if _day(item.get("date")) < execution_day
+        ]
+        previous = histories[-1] if histories else None
+        context_valid = bool(
+            foreign is not None
+            and (execution_day - foreign["day"]).days <= parameters["maximum_calendar_gap_days"]
+            and night is not None
+            and (execution_day - _day(night["date"])).days <= parameters["maximum_calendar_gap_days"]
+            and row is not None
+            and previous is not None
+        )
+        us_fresh = bool(
+            us is not None
+            and (execution_day - us["day"]).days <= parameters["maximum_calendar_gap_days"]
+        )
+        if us is not None and not us_fresh:
+            stale_us_observations += 1
+        expiry_unsafe = _contract_is_expiry_unsafe(contract, execution_day)
+        if expiry_unsafe:
+            unsafe_expiry += 1
+        if not context_valid:
+            missing_context += 1
+        position = (
+            _mechanism_position(parameters["mechanism"], foreign, us if us_fresh else None)
+            if context_valid and not expiry_unsafe
+            else 0
+        )
+
+        prior_gap_index = bisect_left(opening_gap_days, execution_day)
+        prior_gaps = [
+            item["absolute_gap"]
+            for item in opening_gap_history[
+                max(0, prior_gap_index - parameters["gap_lookback_observations"]):prior_gap_index
+            ]
+        ]
+        gap_threshold = (
+            _percentile(
+                prior_gaps,
+                parameters["maximum_directional_gap_percentile"],
+            )
+            if len(prior_gaps) >= parameters["minimum_prior_gap_observations"]
+            else None
+        )
+        opening_gap = None
+        if context_valid:
+            opening_gap = float(row["open"]) / float(previous["close"]) - 1
+        if position:
+            if gap_threshold is None:
+                position = 0
+                missing_gap_history += 1
+            elif position * float(opening_gap) > gap_threshold:
+                position = 0
+                gap_blocks += 1
+
+        prior_ranges = [
+            float(item["high"]) - float(item["low"])
+            for item in histories[-parameters["stop_range_lookback_days"] :]
+            if item.get("high") not in (None, "") and item.get("low") not in (None, "")
+        ]
+        if len(prior_ranges) < parameters["stop_range_lookback_days"]:
+            position = 0
+        gross = 0.0
+        net = 0.0
+        if position:
+            entry = float(row["open"])
+            stop_distance = statistics.median(prior_ranges) * parameters["stop_range_multiple"]
+            stop_price = entry - position * stop_distance
+            stop_hit = (
+                float(row["low"]) <= stop_price
+                if position > 0
+                else float(row["high"]) >= stop_price
+            )
+            exit_price = stop_price if stop_hit else float(row["close"])
+            exit_reason = "volatility_stop" if stop_hit else "day_close"
+            gross = position * (exit_price - entry)
+            net = gross - 2 * parameters["cost_points_per_side"]
+            stop_exits += int(stop_hit)
+            trade_log.append(
+                {
+                    "signal_date": day_text,
+                    "institutional_date": foreign["date"],
+                    "us_date": us["date"] if us else None,
+                    "contract": contract,
+                    "direction": "long" if position > 0 else "short",
+                    "entry_price": entry,
+                    "exit_price": exit_price,
+                    "exit_reason": exit_reason,
+                    "gross_pnl_points": gross,
+                    "net_pnl_points": net,
+                    "winning": net > 0,
+                    "futures_direction": foreign["futures_direction"],
+                    "foreign_options_direction": foreign["foreign_options_direction"],
+                    "us_direction": us["direction"] if us else None,
+                    "opening_gap_return": opening_gap,
+                    "opening_gap_threshold": gap_threshold,
+                    "stop_distance_points": stop_distance,
+                }
+            )
+        base_price = float(row["open"]) if row is not None and float(row["open"]) > 0 else 1.0
+        normalized = net / base_price
+        returns.append(normalized)
+        gross_points.append(gross)
+        net_points.append(net)
+        period_log.append(
+            {
+                "signal_date": day_text,
+                "position": position,
+                "end_of_day_position": 0,
+                "gross_pnl_points": gross,
+                "net_pnl_points": net,
+                "price_normalized_return": normalized,
+                "round_trips": 1 if position else 0,
+            }
+        )
+
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0.0
+    total_return = math.prod(1 + value for value in returns) - 1
+    annualization = parameters["annualization_periods"]
+    return {
+        "sample": {
+            "start": period_log[0]["signal_date"],
+            "end": period_log[-1]["signal_date"],
+            "observations": len(period_log),
+        },
+        "parameters": hypothesis["parameters"],
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": (
+                (1 + total_return) ** (annualization / len(returns)) - 1
+                if total_return > -1
+                else None
+            ),
+            "annualized_volatility": deviation * math.sqrt(annualization),
+            "sharpe_zero_rate": mean_return / deviation * math.sqrt(annualization) if deviation else None,
+            "max_drawdown": _drawdown(returns),
+            "total_gross_pnl_points": sum(gross_points),
+            "total_pnl_points": sum(net_points),
+            "total_pnl_twd_per_contract": sum(net_points) * parameters["point_value_twd"],
+            "market_exposure_ratio": len(trade_log) / len(period_log),
+            "cash_ratio": 1 - len(trade_log) / len(period_log),
+            "round_trips": len(trade_log),
+            "long_round_trips": sum(item["direction"] == "long" for item in trade_log),
+            "short_round_trips": sum(item["direction"] == "short" for item in trade_log),
+            "win_rate": sum(item["winning"] for item in trade_log) / len(trade_log) if trade_log else None,
+            "turnover_sides": len(trade_log) * 2,
+            "opening_gap_blocks": gap_blocks,
+            "missing_gap_history_cash_observations": missing_gap_history,
+            "stale_us_observations": stale_us_observations,
+            "unsafe_expiry_cash_observations": unsafe_expiry,
+            "volatility_stop_exits": stop_exits,
+            "missing_context_cash_observations": missing_context,
+            "maximum_daily_round_trips_observed": max(item["round_trips"] for item in period_log),
+            "round_trip_limit_violations": 0,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+        },
+        "period_log": period_log,
+        "trade_log": trade_log,
+        "round_trip_log": trade_log,
+        "warnings": [
+            "Research-only engine; unavailable to Agent Signal and Go Runtime trading paths",
+            "Foreign positioning and US closes must be complete before the next TX day session",
+            "An unusually large opening move in the signal direction, missing context, or unsafe execution contract results in cash",
+        ],
+    }

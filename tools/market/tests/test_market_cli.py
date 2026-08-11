@@ -220,6 +220,10 @@ class MarketCliTest(unittest.TestCase):
             envelope["data"]["capabilities"]["historical_global_daily"],
             ["US-RISK"],
         )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_institutional_derivatives"],
+            ["TX-INSTITUTIONAL"],
+        )
 
     def test_front_series_selects_highest_volume_contract(self) -> None:
         rows = list(SAMPLE_ROWS)
@@ -1591,6 +1595,83 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(status_exit, 0)
                 self.assertEqual(status["data"]["record_count"], 2)
                 self.assertEqual(status["data"]["sources"], ["official-us-close"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_foreign_derivatives_positioning_sync_is_read_only_and_visible_through_status(self) -> None:
+        rows = [
+            {
+                "date": "2026-07-30",
+                "market": "futures",
+                "product": "TX",
+                "option_type": None,
+                "investor": "foreign",
+                "long_deal_volume": 12000,
+                "short_deal_volume": 10000,
+                "long_open_interest": 32000,
+                "short_open_interest": 28000,
+                "observation_status": "complete",
+            },
+            {
+                "date": "2026-07-30",
+                "market": "options",
+                "product": "TXO",
+                "option_type": "call",
+                "investor": "foreign",
+                "long_deal_volume": 80000,
+                "short_deal_volume": 70000,
+                "long_open_interest": 76000,
+                "short_open_interest": 56000,
+                "observation_status": "complete",
+            },
+            {
+                "date": "2026-07-30",
+                "market": "options",
+                "product": "TXO",
+                "option_type": "put",
+                "investor": "foreign",
+                "long_deal_volume": 60000,
+                "short_deal_volume": 65000,
+                "long_open_interest": 50000,
+                "short_open_interest": 62000,
+                "observation_status": "complete",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_finmind_foreign_derivatives_positioning",
+                    return_value=rows,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="institutional-derivatives",
+                            product="TX-INSTITUTIONAL",
+                            start="2026-07-30",
+                            end="2026-07-30",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "InstitutionalDerivatives")
+                self.assertEqual(envelope["data"]["record_count"], 3)
+                self.assertTrue(envelope["data"]["read_only"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TX-INSTITUTIONAL")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 3)
+                self.assertEqual(status["data"]["sources"], ["finmind"])
             finally:
                 market_cli.DATA_ROOT = original_root
 

@@ -1,0 +1,30 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-foreign-options-agreement-only-transfer
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-foreign-positioning-global-intraday
+hypothesis: The unchanged foreign TX futures plus foreign TXO confirmation rule transfers to authentic TMF day-session prices without overnight exposure.
+market: {product: TMF, execution_session: day, frequency: daily}
+parameters:
+  mechanism: foreign_options_agreement_only
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_days: 20
+  stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  require_futures_position_and_change_agreement: true
+  end_of_day_flat: true
+  maximum_round_trips_per_day: 1
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

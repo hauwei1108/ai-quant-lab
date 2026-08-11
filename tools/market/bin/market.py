@@ -459,6 +459,8 @@ def require_read_only_shioaji_context(
 def product_root(product: str) -> Path:
     if product.upper() == "US-RISK":
         return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
+    if product.upper() == "TX-INSTITUTIONAL":
+        return DATA_ROOT / "finmind" / "InstitutionalDerivatives" / "TX-INSTITUTIONAL"
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
 
@@ -510,6 +512,21 @@ def request_official_us_risk_daily(
 ) -> list[dict[str, Any]]:
     try:
         return market_sources.fetch_official_us_risk_daily(start_date, end_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_foreign_derivatives_positioning(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_foreign_derivatives_positioning(
+            token,
+            start_date,
+            end_date,
+        )
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
@@ -600,6 +617,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_status": True,
                 "historical_futures_kbars": ["TX"],
                 "historical_global_daily": ["US-RISK"],
+                "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -620,6 +638,181 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "finmind" and args.dataset == "institutional-derivatives":
+        product = args.product.upper()
+        if product != "TX-INSTITUTIONAL":
+            raise CliError(
+                2,
+                "institutional_product_unsupported",
+                "Institutional derivatives research contract only accepts TX-INSTITUTIONAL",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        manifest_path = target_root / f"{snapshot_name}.manifest.json"
+        index_path = target_root / "latest-index.json"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "InstitutionalDerivatives",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_foreign_derivatives_positioning(
+            token,
+            start_date,
+            end_date,
+        )
+        if not rows:
+            raise CliError(
+                4,
+                "institutional_data_unavailable",
+                "FinMind returned no complete foreign derivatives observations",
+            )
+        raw = canonical_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        target_root.mkdir(parents=True, exist_ok=True)
+        temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
+        temporary_path.write_bytes(raw)
+        temporary_path.replace(data_path)
+        fetched_at = now_iso()
+        dates = sorted({str(row["date"]) for row in rows})
+        manifest = {
+            "schema_version": "1",
+            "snapshot_id": run_id,
+            "run_id": run_id,
+            "source": "finmind",
+            "api_endpoint": FINMIND_API,
+            "provider_datasets": [
+                "TaiwanFuturesInstitutionalInvestors",
+                "TaiwanOptionInstitutionalInvestors",
+            ],
+            "dataset": "InstitutionalDerivatives",
+            "product": product,
+            "investor": "foreign",
+            "markets": ["futures", "options"],
+            "requested_start": start_date.isoformat(),
+            "requested_end": end_date.isoformat(),
+            "data_start": dates[0],
+            "data_end": dates[-1],
+            "fetched_at": fetched_at,
+            "record_count": len(rows),
+            "sessions": ["day"],
+            "data_path": str(data_path),
+            "sha256": digest,
+            "immutable": True,
+            "read_only": True,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        manifest_bytes = (
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+        manifest_temporary_path.write_bytes(manifest_bytes)
+        manifest_temporary_path.replace(manifest_path)
+        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        existing_snapshots: list[dict[str, Any]] = []
+        if index_path.is_file():
+            try:
+                existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CliError(4, "snapshot_index_invalid", "Institutional Snapshot Index is invalid") from exc
+            if (
+                not isinstance(existing_index, dict)
+                or existing_index.get("source") != "finmind"
+                or existing_index.get("dataset") != "InstitutionalDerivatives"
+                or existing_index.get("product") != product
+                or not isinstance(existing_index.get("snapshots"), list)
+            ):
+                raise CliError(4, "snapshot_index_invalid", "Institutional Snapshot Index identity is inconsistent")
+            existing_snapshots = list(existing_index["snapshots"])
+        index = {
+            "schema_version": "1",
+            "source": "finmind",
+            "dataset": "InstitutionalDerivatives",
+            "product": product,
+            "updated_at": fetched_at,
+            "snapshots": [
+                *existing_snapshots,
+                {
+                    "snapshot_id": run_id,
+                    "requested_start": start_date.isoformat(),
+                    "requested_end": end_date.isoformat(),
+                    "data_start": dates[0],
+                    "data_end": dates[-1],
+                    "fetched_at": fetched_at,
+                    "manifest_path": str(manifest_path),
+                    "manifest_sha256": manifest_hash,
+                    "data_path": str(data_path),
+                    "data_sha256": digest,
+                },
+            ],
+        }
+        index_bytes = (
+            json.dumps(index, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+        index_temporary_path.write_bytes(index_bytes)
+        index_temporary_path.replace(index_path)
+        index_hash = hashlib.sha256(index_bytes).hexdigest()
+        evidence.extend(
+            [
+                {"type": "dataset", "path": str(data_path), "sha256": digest},
+                {"type": "manifest", "path": str(manifest_path), "sha256": manifest_hash},
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": index_hash,
+                    "mutable_selector_only": True,
+                },
+            ]
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data={
+                "source": "finmind",
+                "dataset": "InstitutionalDerivatives",
+                "product": product,
+                "record_count": len(rows),
+                "data_start": dates[0],
+                "data_end": dates[-1],
+                "artifact": str(data_path),
+                "manifest": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "snapshot_index": str(index_path),
+                "snapshot_index_sha256": index_hash,
+                "immutable_snapshot": True,
+                "sha256": digest,
+                "read_only": True,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+            evidence=evidence,
+        ), 0
     if args.source == "official-us-close" and args.dataset == "global-daily":
         product = args.product.upper()
         if product != "US-RISK":

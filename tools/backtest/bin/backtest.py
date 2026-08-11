@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.26.0"
+ENGINE_VERSION = "1.27.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -41,6 +41,7 @@ SUPPORTED_STRATEGIES = [
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-foreign-positioning-global-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -49,11 +50,13 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-foreign-positioning-global-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-foreign-positioning-global-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -74,12 +77,25 @@ from tools.backtest.lib.global_risk_intraday import (
     GlobalRiskIntradayError,
     evaluate_global_risk_intraday,
 )
+from tools.backtest.lib.institutional_global_intraday import (
+    InstitutionalGlobalIntradayError,
+    evaluate_institutional_global_intraday,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
 OFFICIAL_US_RISK_ROOT = (
     ROOT / "workspace" / "data" / "market" / "official" / "GlobalDailyClose" / "US-RISK"
+)
+INSTITUTIONAL_DERIVATIVES_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "InstitutionalDerivatives"
+    / "TX-INSTITUTIONAL"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -1023,6 +1039,127 @@ def load_official_us_risk_market(
     return [selected[key] for key in sorted(selected)], evidence
 
 
+def load_institutional_derivatives_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load immutable foreign TX/TXO positioning under its read-only contract."""
+
+    index_path = INSTITUTIONAL_DERIVATIVES_ROOT / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "institutional_market_missing", "Foreign derivatives positioning is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "institutional_market_index_invalid", "Institutional snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "InstitutionalDerivatives"
+        or index.get("product") != "TX-INSTITUTIONAL"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "institutional_market_index_invalid", "Institutional snapshot identity is invalid")
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "InstitutionalDerivatives",
+        "product": "TX-INSTITUTIONAL",
+        "investor": "foreign",
+        "markets": ["futures", "options"],
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[tuple[str, str, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "institutional_market_index_invalid", "Institutional snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "institutional requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "institutional requested end")
+        if requested_end < start or requested_start > end:
+            continue
+        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
+        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "institutional_market_missing", "Institutional snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "institutional_market_integrity_failed", "Institutional snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "institutional_market_manifest_invalid", "Institutional manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or Path(str(manifest.get("data_path", ""))).resolve() != data_path
+        ):
+            raise CliError(4, "institutional_market_manifest_invalid", "Institutional manifest safety contract is invalid")
+        evidence.append(
+            {
+                "type": "institutional_market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "institutional data date")
+                values = [
+                    int(row[field])
+                    for field in (
+                        "long_deal_volume",
+                        "short_deal_volume",
+                        "long_open_interest",
+                        "short_open_interest",
+                    )
+                ]
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "institutional_market_data_invalid", "Institutional row is invalid") from exc
+            market = str(row.get("market", ""))
+            option_type = row.get("option_type")
+            identity_valid = (
+                (market == "futures" and row.get("product") == "TX" and option_type is None)
+                or (
+                    market == "options"
+                    and row.get("product") == "TXO"
+                    and option_type in {"call", "put"}
+                )
+            )
+            if (
+                row.get("investor") != "foreign"
+                or row.get("observation_status") != "complete"
+                or not identity_valid
+                or any(value < 0 for value in values)
+            ):
+                raise CliError(4, "institutional_market_data_invalid", "Institutional row violates the data contract")
+            if start <= row_day <= end:
+                selected[(str(row["date"]), market, str(option_type))] = row
+    if not selected:
+        raise CliError(4, "institutional_market_missing", "No institutional observations cover the requested period")
+    identities_by_date: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for day_text, market, option_type in selected:
+        identities_by_date[day_text].add((market, option_type))
+    required_identities = {
+        ("futures", "None"),
+        ("options", "call"),
+        ("options", "put"),
+    }
+    if any(identities != required_identities for identities in identities_by_date.values()):
+        raise CliError(4, "institutional_market_incomplete", "Institutional date is missing a directional identity")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
 def load_shioaji_minute_market(
     product: str,
     start: date,
@@ -1368,6 +1505,8 @@ def contract_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, 
                 "date": str(row["date"]),
                 "contract": contract,
                 "open": float(row["open"]),
+                "high": float(row.get("max", row.get("high"))),
+                "low": float(row.get("min", row.get("low"))),
                 "close": float(row["close"]),
                 "volume": float(row.get("volume") or 0),
             }
@@ -8565,6 +8704,7 @@ def command_run(args: argparse.Namespace):
     series = front_series(rows, config.get("session", "day"))
     minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
+    institutional_rows: list[dict[str, Any]] | None = None
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
@@ -8582,6 +8722,20 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *official_us_evidence]
+    if engine_id == "tx-foreign-positioning-global-intraday":
+        official_us_rows, official_us_evidence = load_official_us_risk_market(
+            start,
+            end,
+        )
+        institutional_rows, institutional_evidence = load_institutional_derivatives_market(
+            start,
+            end,
+        )
+        data_evidence = [
+            *data_evidence,
+            *official_us_evidence,
+            *institutional_evidence,
+        ]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -8593,6 +8747,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-global-risk-night-response-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "global_risk_intraday.py").resolve()
+        )
+    elif engine_id == "tx-foreign-positioning-global-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "institutional_global_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -8694,6 +8852,18 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except GlobalRiskIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-foreign-positioning-global-intraday":
+            try:
+                result = evaluate_institutional_global_intraday(
+                    contract_series(rows, "day"),
+                    front_series(rows, "night"),
+                    institutional_rows or [],
+                    official_us_rows or [],
+                    config,
+                    strategy,
+                )
+            except InstitutionalGlobalIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
@@ -8799,6 +8969,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-intraday-mechanism-research"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
                 if engine_id == "tx-global-risk-night-response-intraday"
+                else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
+                if engine_id == "tx-foreign-positioning-global-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -8923,6 +9095,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-intraday-mechanism-research"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
             if engine_id == "tx-global-risk-night-response-intraday"
+            else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
+            if engine_id == "tx-foreign-positioning-global-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

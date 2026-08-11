@@ -121,7 +121,10 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
     }
 
 
-def _us_features(rows: list[dict[str, Any]], parameters: dict[str, Any]) -> list[dict[str, Any]]:
+def build_us_risk_features(
+    rows: list[dict[str, Any]],
+    parameters: dict[str, Any],
+) -> list[dict[str, Any]]:
     ordered = sorted(rows, key=lambda item: str(item.get("date", "")))
     returns: list[dict[str, Any]] = []
     for previous, current in zip(ordered, ordered[1:]):
@@ -213,7 +216,7 @@ def evaluate_global_risk_intraday(
     """Evaluate one frozen mechanism with open-to-close TX day exposure only."""
 
     parameters = _validate(config, hypothesis)
-    features = _us_features(us_rows, parameters)
+    features = build_us_risk_features(us_rows, parameters)
     feature_days = [item["day"] for item in features]
     night_by_date = {str(item.get("date")): item for item in night_rows}
     day_rows_by_date: dict[str, list[dict[str, Any]]] = {}

@@ -89,6 +89,151 @@ class MarketSourceAdapterTests(unittest.TestCase):
         self.assertIn("dataset=TaiwanFuturesDaily", request.full_url)
         self.assertEqual(request.headers["Authorization"], "Bearer test-token")
 
+    def test_finmind_foreign_derivatives_adapter_normalizes_futures_and_options(self) -> None:
+        futures_rows = [
+            {
+                "futures_id": "TX",
+                "date": "2026-07-30",
+                "institutional_investors": "外資",
+                "long_deal_volume": 12000,
+                "short_deal_volume": 10000,
+                "long_open_interest_balance_volume": 32000,
+                "short_open_interest_balance_volume": 28000,
+            },
+            {
+                "futures_id": "TX",
+                "date": "2026-07-30",
+                "institutional_investors": "投信",
+                "long_deal_volume": 1,
+                "short_deal_volume": 2,
+                "long_open_interest_balance_volume": 3,
+                "short_open_interest_balance_volume": 4,
+            },
+        ]
+        options_rows = [
+            {
+                "option_id": "TXO",
+                "date": "2026-07-30",
+                "call_put": "買權",
+                "institutional_investors": "外資",
+                "long_deal_volume": 80000,
+                "short_deal_volume": 70000,
+                "long_open_interest_balance_volume": 76000,
+                "short_open_interest_balance_volume": 56000,
+            },
+            {
+                "option_id": "TXO",
+                "date": "2026-07-30",
+                "call_put": "賣權",
+                "institutional_investors": "外資",
+                "long_deal_volume": 60000,
+                "short_deal_volume": 65000,
+                "long_open_interest_balance_volume": 50000,
+                "short_open_interest_balance_volume": 62000,
+            },
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[
+                FakeResponse(json.dumps({"data": futures_rows}).encode("utf-8")),
+                FakeResponse(json.dumps({"data": options_rows}).encode("utf-8")),
+            ],
+        ) as urlopen:
+            result = sources.fetch_finmind_foreign_derivatives_positioning(
+                "test-token",
+                date(2026, 7, 30),
+                date(2026, 7, 30),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2026-07-30",
+                    "market": "futures",
+                    "product": "TX",
+                    "option_type": None,
+                    "investor": "foreign",
+                    "long_deal_volume": 12000,
+                    "short_deal_volume": 10000,
+                    "long_open_interest": 32000,
+                    "short_open_interest": 28000,
+                    "observation_status": "complete",
+                },
+                {
+                    "date": "2026-07-30",
+                    "market": "options",
+                    "product": "TXO",
+                    "option_type": "call",
+                    "investor": "foreign",
+                    "long_deal_volume": 80000,
+                    "short_deal_volume": 70000,
+                    "long_open_interest": 76000,
+                    "short_open_interest": 56000,
+                    "observation_status": "complete",
+                },
+                {
+                    "date": "2026-07-30",
+                    "market": "options",
+                    "product": "TXO",
+                    "option_type": "put",
+                    "investor": "foreign",
+                    "long_deal_volume": 60000,
+                    "short_deal_volume": 65000,
+                    "long_open_interest": 50000,
+                    "short_open_interest": 62000,
+                    "observation_status": "complete",
+                },
+            ],
+        )
+        urls = [call.args[0].full_url for call in urlopen.call_args_list]
+        self.assertIn("dataset=TaiwanFuturesInstitutionalInvestors", urls[0])
+        self.assertIn("data_id=TX", urls[0])
+        self.assertIn("dataset=TaiwanOptionInstitutionalInvestors", urls[1])
+        self.assertIn("data_id=TXO", urls[1])
+
+    def test_finmind_foreign_derivatives_adapter_rejects_incomplete_date(self) -> None:
+        futures_rows = [
+            {
+                "futures_id": "TX",
+                "date": "2026-07-30",
+                "institutional_investors": "外資",
+                "long_deal_volume": 12,
+                "short_deal_volume": 10,
+                "long_open_interest_balance_volume": 32,
+                "short_open_interest_balance_volume": 28,
+            }
+        ]
+        options_rows = [
+            {
+                "option_id": "TXO",
+                "date": "2026-07-30",
+                "call_put": "買權",
+                "institutional_investors": "外資",
+                "long_deal_volume": 8,
+                "short_deal_volume": 7,
+                "long_open_interest_balance_volume": 76,
+                "short_open_interest_balance_volume": 56,
+            }
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[
+                FakeResponse(json.dumps({"data": futures_rows}).encode("utf-8")),
+                FakeResponse(json.dumps({"data": options_rows}).encode("utf-8")),
+            ],
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_finmind_foreign_derivatives_positioning(
+                    "test-token",
+                    date(2026, 7, 30),
+                    date(2026, 7, 30),
+                )
+
+        self.assertEqual(raised.exception.error_code, "institutional_dataset_incomplete")
+
     def test_shioaji_adapter_separates_readonly_sdk_lifecycle(self) -> None:
         calls: list[object] = []
 

@@ -1,0 +1,76 @@
+research_batch_schema_version: 1
+cycle_id: research-20260812-foreign-positioning-global
+created_at: 2026-08-12T01:33:00+08:00
+owner: Research Agent
+context: workspace/context/tmf-foreign-positioning-global-research-1.0.0.yaml
+objective_product: TMF
+discovery_product: TX
+engine_id: tx-foreign-positioning-global-intraday
+data_contract:
+  tx_daily: {source: finmind, dataset: TaiwanFuturesDaily, sessions: [day, night]}
+  foreign_derivatives: {source: finmind, dataset: InstitutionalDerivatives, product: TX-INSTITUTIONAL}
+  us_risk: {source: official-us-close, dataset: GlobalDailyClose, series: [SP500, NASDAQCOM, VIX]}
+  institutional_complete_intersection: {start: 2018-06-05, end: 2026-08-10, observations: 1992}
+execution_contract:
+  entry: next TX day-session open after completed foreign positioning, US close, and matching completed TX night context
+  exit: frozen volatility stop or same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_or_stale_context: cash
+  unusually_large_directional_opening_gap: cash
+  nominal_expiry_or_later_old_contract: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+common_parameters:
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_days: 20
+  stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  require_futures_position_and_change_agreement: true
+  end_of_day_flat: true
+  maximum_round_trips_per_day: 1
+sample_split:
+  discovery: {evaluation_start: 2019-01-02, evaluation_end: 2022-12-30, config_start: 2018-06-05}
+  validation: {evaluation_start: 2023-01-03, evaluation_end: 2024-12-31, config_start: 2022-01-03}
+  chronological_holdout: {evaluation_start: 2025-01-02, evaluation_end: 2026-08-10, config_start: 2024-01-02, status: not_globally_pristine_because_tx_target_returns_were_used_by_prior_research}
+hypothesis_count: 4
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+hypotheses:
+  - hypotheses/tx-foreign-plus-either-confirmation-0.1.0.yaml
+  - hypotheses/tx-foreign-us-agreement-only-0.1.0.yaml
+  - hypotheses/tx-foreign-options-agreement-only-0.1.0.yaml
+  - hypotheses/tx-foreign-overrides-us-with-options-confirmation-0.1.0.yaml
+authentic_transfer:
+  hypothesis: hypotheses/tmf-foreign-options-agreement-only-transfer-0.1.0.yaml
+  config: configs/tmf-holdout-transfer.yaml
+  source_start: 2024-07-29
+  unchanged_signal_and_risk_parameters: true
+selection_rule:
+  discovery: Every hypothesis with positive total PnL after frozen cost enters Validation unchanged.
+  validation: Every unchanged survivor is reviewed holistically; no fixed one-metric threshold.
+  holdout: Open once only for unchanged Validation survivors; treat as chronological OOS for this family, not a globally pristine holdout.
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_cost_change: forbidden
+  future_data_use: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: completed
+completed_at: 2026-08-12T01:40:00+08:00
+outcome: one_paper_worthy_candidate_pending_direction_scope_decision
+result: results.yaml

@@ -22,6 +22,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 
+`tx-foreign-positioning-global-intraday` 只接受凍結 Research Hypothesis。外資 TX 期貨淨部位與其
+日變化必須同方向，且兩者絕對值都達到只用過去一年資料計算的門檻；美國市場或外資 TXO 部位依
+假說提供確認。執行固定使用前一個已完成 TX 夜盤的相同明確契約，在下一個日盤開盤進場，遇凍結
+波動停損或日盤收盤即歸零，每日最多一個 round trip。資料過舊、跳空歷史或停損歷史不足、開盤
+已沿訊號方向跳空過大、契約到期不安全時保持空手。此 Engine 只供研究；不支援 Agent Signal、
+Go Runtime、Paper、Risk、Broker 或 Live。
+
 ## Research Hypothesis Run 契約
 
 `run --hypothesis-file` 讓探索性研究直接綁定一份凍結假說，不必先在 Strategy Library 建立假的正式策略版本。

@@ -243,6 +243,199 @@ def fetch_finmind_futures_daily(
     return rows
 
 
+def fetch_finmind_foreign_derivatives_positioning(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch and normalize foreign TX futures and TXO options positioning."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+
+    required_fields = {
+        "date",
+        "institutional_investors",
+        "long_deal_volume",
+        "short_deal_volume",
+        "long_open_interest_balance_volume",
+        "short_open_interest_balance_volume",
+    }
+
+    def provider_rows(dataset: str, data_id: str) -> list[dict[str, Any]]:
+        query = urllib.parse.urlencode(
+            {
+                "dataset": dataset,
+                "data_id": data_id,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+            }
+        )
+        request = urllib.request.Request(
+            f"{FINMIND_API}?{query}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_http_error",
+                "FinMind rejected the institutional data request",
+                {"dataset": dataset, "http_status": exc.code},
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_unavailable",
+                "FinMind institutional data is unavailable",
+                {"dataset": dataset},
+            ) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MarketSourceError(
+                6,
+                "finmind_invalid_response",
+                "FinMind institutional response is invalid JSON",
+                {"dataset": dataset},
+            ) from exc
+        rows = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(rows, list) or not rows:
+            raise MarketSourceError(
+                4,
+                "institutional_dataset_empty",
+                "FinMind institutional dataset returned no observations",
+                {"dataset": dataset},
+            )
+        if not all(isinstance(row, dict) for row in rows):
+            raise MarketSourceError(
+                4,
+                "institutional_dataset_invalid",
+                "FinMind institutional dataset contains invalid rows",
+                {"dataset": dataset},
+            )
+        missing = required_fields - set(rows[0])
+        if missing:
+            raise MarketSourceError(
+                4,
+                "institutional_schema_mismatch",
+                "FinMind institutional fields do not match the contract",
+                {"dataset": dataset, "missing_fields": sorted(missing)},
+            )
+        return rows
+
+    normalized: list[dict[str, Any]] = []
+    for market, data_id, dataset in (
+        ("futures", "TX", "TaiwanFuturesInstitutionalInvestors"),
+        ("options", "TXO", "TaiwanOptionInstitutionalInvestors"),
+    ):
+        identifier_fields = ("name", "futures_id", "option_id")
+        foreign_rows = [
+            row
+            for row in provider_rows(dataset, data_id)
+            if str(row.get("institutional_investors", "")).strip() == "外資"
+            and any(str(row.get(field, "")).strip() == data_id for field in identifier_fields)
+        ]
+        for row in foreign_rows:
+            option_type = None
+            if market == "options":
+                option_type_map = {
+                    "買權": "call",
+                    "CALL": "call",
+                    "call": "call",
+                    "賣權": "put",
+                    "PUT": "put",
+                    "put": "put",
+                }
+                option_type = option_type_map.get(str(row.get("call_put", "")).strip())
+                if option_type is None:
+                    raise MarketSourceError(
+                        4,
+                        "institutional_schema_mismatch",
+                        "FinMind option institutional row is missing call/put identity",
+                        {"dataset": dataset},
+                    )
+            try:
+                row_date = date.fromisoformat(str(row["date"]))
+                values = {
+                    "long_deal_volume": int(row["long_deal_volume"]),
+                    "short_deal_volume": int(row["short_deal_volume"]),
+                    "long_open_interest": int(row["long_open_interest_balance_volume"]),
+                    "short_open_interest": int(row["short_open_interest_balance_volume"]),
+                }
+            except (KeyError, TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "institutional_dataset_invalid",
+                    "FinMind institutional row contains invalid values",
+                    {"dataset": dataset},
+                ) from exc
+            if not start_date <= row_date <= end_date or any(value < 0 for value in values.values()):
+                raise MarketSourceError(
+                    4,
+                    "institutional_dataset_invalid",
+                    "FinMind institutional row is outside the requested contract",
+                    {"dataset": dataset},
+                )
+            normalized.append(
+                {
+                    "date": row_date.isoformat(),
+                    "market": market,
+                    "product": data_id,
+                    "option_type": option_type,
+                    "investor": "foreign",
+                    **values,
+                    "observation_status": "complete",
+                }
+            )
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "institutional_dataset_empty",
+            "FinMind returned no foreign derivatives observations",
+        )
+    identities = [
+        (row["date"], row["market"], row["option_type"])
+        for row in normalized
+    ]
+    if len(identities) != len(set(identities)):
+        raise MarketSourceError(
+            4,
+            "institutional_dataset_ambiguous",
+            "FinMind institutional data contains duplicate directional identities",
+        )
+    identities_by_date: dict[str, set[tuple[str, str | None]]] = {}
+    for row in normalized:
+        identities_by_date.setdefault(row["date"], set()).add(
+            (row["market"], row["option_type"])
+        )
+    required_identities = {
+        ("futures", None),
+        ("options", "call"),
+        ("options", "put"),
+    }
+    incomplete_dates = sorted(
+        day_text
+        for day_text, date_identities in identities_by_date.items()
+        if date_identities != required_identities
+    )
+    if incomplete_dates:
+        raise MarketSourceError(
+            4,
+            "institutional_dataset_incomplete",
+            "FinMind institutional date is missing a directional identity",
+            {"dates": incomplete_dates},
+        )
+    return sorted(
+        normalized,
+        key=lambda row: (row["date"], row["market"], str(row["option_type"])),
+    )
+
+
 def fetch_taifex_index_margin() -> str:
     """取得 TAIFEX 保證金頁面的原始 HTML。"""
 

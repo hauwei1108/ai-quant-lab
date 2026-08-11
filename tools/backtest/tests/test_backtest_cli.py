@@ -5479,6 +5479,104 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
         self.assertEqual(rows[0]["sp500_close"], 101.0)
         self.assertEqual(len(evidence), 2)
 
+    def test_institutional_loader_verifies_complete_foreign_directional_identities(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "TX-INSTITUTIONAL"
+            root.mkdir(parents=True)
+            rows = [
+                {
+                    "date": "2026-07-30",
+                    "market": "futures",
+                    "product": "TX",
+                    "option_type": None,
+                    "investor": "foreign",
+                    "long_deal_volume": 12000,
+                    "short_deal_volume": 10000,
+                    "long_open_interest": 32000,
+                    "short_open_interest": 28000,
+                    "observation_status": "complete",
+                },
+                {
+                    "date": "2026-07-30",
+                    "market": "options",
+                    "product": "TXO",
+                    "option_type": "call",
+                    "investor": "foreign",
+                    "long_deal_volume": 80000,
+                    "short_deal_volume": 70000,
+                    "long_open_interest": 76000,
+                    "short_open_interest": 56000,
+                    "observation_status": "complete",
+                },
+                {
+                    "date": "2026-07-30",
+                    "market": "options",
+                    "product": "TXO",
+                    "option_type": "put",
+                    "investor": "foreign",
+                    "long_deal_volume": 60000,
+                    "short_deal_volume": 65000,
+                    "long_open_interest": 50000,
+                    "short_open_interest": 62000,
+                    "observation_status": "complete",
+                },
+            ]
+            data_path = root / "snapshot.jsonl"
+            data_path.write_text(
+                "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            data_hash = BACKTEST.file_hash(data_path)
+            manifest_path = root / "snapshot.manifest.json"
+            manifest = {
+                "schema_version": "1",
+                "source": "finmind",
+                "dataset": "InstitutionalDerivatives",
+                "product": "TX-INSTITUTIONAL",
+                "investor": "foreign",
+                "markets": ["futures", "options"],
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "immutable": True,
+                "read_only": True,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            }
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "source": "finmind",
+                        "dataset": "InstitutionalDerivatives",
+                        "product": "TX-INSTITUTIONAL",
+                        "snapshots": [
+                            {
+                                "requested_start": "2026-07-30",
+                                "requested_end": "2026-07-30",
+                                "manifest_path": str(manifest_path),
+                                "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                                "data_path": str(data_path),
+                                "data_sha256": data_hash,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.INSTITUTIONAL_DERIVATIVES_ROOT
+            BACKTEST.INSTITUTIONAL_DERIVATIVES_ROOT = root
+            try:
+                loaded, evidence = BACKTEST.load_institutional_derivatives_market(
+                    date(2026, 7, 30),
+                    date(2026, 7, 30),
+                )
+            finally:
+                BACKTEST.INSTITUTIONAL_DERIVATIVES_ROOT = original_root
+
+        self.assertEqual(loaded, rows)
+        self.assertEqual(len(evidence), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

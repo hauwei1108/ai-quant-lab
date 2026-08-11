@@ -1,0 +1,96 @@
+research_result_schema_version: 1
+cycle_id: research-20260812-foreign-positioning-global
+completed_at: 2026-08-12T01:40:00+08:00
+decision: paper_worthy_candidate_pending_direction_scope_decision
+paper_worthy_candidate:
+  hypothesis_id: tx-foreign-options-agreement-only
+  version: 0.1.0
+  rule: Strong same-direction foreign TX futures position and daily change, confirmed by same-direction foreign TXO positioning; bounded next-day session exposure with frozen opening-gap filter and volatility stop.
+  qualification_scope: experimental_paper_review_only
+  formal_strategy_registered: false
+  statistically_confirmed_edge: false
+  live_eligible: false
+discovery:
+  evaluation_period: {start: 2019-01-02, end: 2022-12-30, observations: 977}
+  cost: {points_per_side: 6, round_trip_points: 12}
+  results:
+    - {hypothesis_id: tx-foreign-plus-either-confirmation, run_id: bt-77f4b23b4018f474022f, round_trips: 18, gross_pnl_points: 330.5, net_pnl_points: 114.5, sharpe_zero_rate: -0.20938845023611027, max_drawdown: -0.04487532379989345, win_rate: 0.4444444444444444, selection: validation}
+    - {hypothesis_id: tx-foreign-us-agreement-only, run_id: bt-cbf0d259c4d6aa6c8b48, round_trips: 4, gross_pnl_points: 52.0, net_pnl_points: 4.0, sharpe_zero_rate: -0.21961897974857858, max_drawdown: -0.010678400000000088, win_rate: 0.5, selection: validation_due_to_frozen_positive_net_rule}
+    - {hypothesis_id: tx-foreign-options-agreement-only, run_id: bt-a78aee68ed8d4277bcdd, round_trips: 18, gross_pnl_points: 330.5, net_pnl_points: 114.5, sharpe_zero_rate: -0.20938845023611027, max_drawdown: -0.04487532379989345, win_rate: 0.4444444444444444, selection: validation}
+    - {hypothesis_id: tx-foreign-overrides-us-with-options-confirmation, run_id: bt-ea0549801b3d5929ca8c, round_trips: 4, gross_pnl_points: 11.0, net_pnl_points: -37.0, sharpe_zero_rate: -0.2544652401354096, max_drawdown: -0.007751747800749054, win_rate: 0.5, selection: rejected}
+validation:
+  evaluation_period: {start: 2023-01-03, end: 2024-12-31, observations: 481}
+  results:
+    - {hypothesis_id: tx-foreign-plus-either-confirmation, run_id: bt-9434d7071b143005f08d, round_trips: 25, gross_pnl_points: 630.5, net_pnl_points: 330.5, sharpe_zero_rate: 0.5182484382021518, max_drawdown: -0.020030415944898072, win_rate: 0.52, selection: rejected_as_empirically_duplicate_and_more_complex}
+    - {hypothesis_id: tx-foreign-us-agreement-only, run_id: bt-fe327128ad0e5998f5ce, round_trips: 3, gross_pnl_points: -36.5, net_pnl_points: -72.5, sharpe_zero_rate: -0.42049289406340445, max_drawdown: -0.009653780476888918, win_rate: 0.3333333333333333, selection: rejected}
+    - {hypothesis_id: tx-foreign-options-agreement-only, run_id: bt-294dccabfcaf49d98f61, round_trips: 25, gross_pnl_points: 630.5, net_pnl_points: 330.5, sharpe_zero_rate: 0.5182484382021518, max_drawdown: -0.020030415944898072, win_rate: 0.52, selection: holdout}
+holdout:
+  status: opened_once_for_unchanged_family_survivor
+  globally_pristine: false
+  family_specific_selection_use_before_open: false
+  evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
+  result: {run_id: bt-6de6a0548f07b068472c, round_trips: 14, long_round_trips: 0, short_round_trips: 14, gross_pnl_points: 2527.0, net_pnl_points: 2359.0, sharpe_zero_rate: 0.9576647389132068, max_drawdown: -0.024128654970760333, win_rate: 0.7857142857142857}
+authentic_tmf_transfer:
+  evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
+  source_available_from: 2024-07-29
+  result: {run_id: bt-3ded2a0dabe7ad0d949b, round_trips: 13, long_round_trips: 0, short_round_trips: 13, gross_pnl_points: 1996.5, net_pnl_points: 1840.5, pnl_twd_per_contract: 92025.0, sharpe_zero_rate: 0.6511504893305775, max_drawdown: -0.023684210526315752, win_rate: 0.6923076923076923}
+  concentration: {2025: {round_trips: 2, net_pnl_points: -245.5}, 2026: {round_trips: 11, net_pnl_points: 2086.0}, best_trade_points: 1465.0, worst_trade_points: -1012.5, net_without_best_trade_points: 375.5}
+combined_tx_evidence:
+  round_trips: 57
+  net_pnl_points: 2804.0
+  average_net_points_per_trade: 49.19298245614035
+  trade_level_t_stat: 1.2045841757829931
+  best_trade_points: 1511.0
+  worst_trade_points: -1031.5
+  net_without_best_trade_points: 1293.0
+  direction_breakdown: {long: {round_trips: 21, net_pnl_points: -130.5}, short: {round_trips: 36, net_pnl_points: 2934.5}}
+  year_breakdown:
+    2019: {round_trips: 12, net_pnl_points: -483.5}
+    2020: {round_trips: 0, net_pnl_points: 0.0}
+    2021: {round_trips: 4, net_pnl_points: 536.0}
+    2022: {round_trips: 2, net_pnl_points: 62.0}
+    2023: {round_trips: 14, net_pnl_points: 373.5}
+    2024: {round_trips: 11, net_pnl_points: -43.0}
+    2025: {round_trips: 3, net_pnl_points: 149.0}
+    2026: {round_trips: 11, net_pnl_points: 2210.0}
+qualification_judgment:
+  reasonable_edge_for_experimental_paper: true
+  evidence_support:
+    - Positive net points under the same frozen 12-point round-trip cost in Discovery, Validation, family-specific Holdout, and authentic TMF transfer.
+    - Positive TMF transfer remains after removing its single best trade.
+    - One contract, one round trip per day, frozen stop, mandatory day-close flat, and no overnight exposure were enforced.
+  limitations:
+    - Only 57 TX trades and 13 authentic TMF transfer trades; trade-level t-stat 1.20 is not strong statistical confirmation.
+    - Holdout and TMF transfer contain only short trades; long-side evidence is mixed and aggregate long PnL is negative.
+    - Profit is time-concentrated, especially in 2026; 2019 and 2024 are negative years.
+    - Daily OHLC cannot prove real stop fill quality, latency, slippage, or same-day source availability; those remain for prospective Paper evidence.
+  direction_scope_decision_required: true
+  reason: Keeping the frozen bidirectional rule avoids post-result overfit; changing to short-only matches recent evidence but would be a post-Holdout design change requiring a new version and prospective validation.
+implementation_correction:
+  issue: Preliminary runs incorrectly required 126 opening-gap observations within one expiry month, suppressing valid signals.
+  resolution: Gap history now follows the exact contract selected by each completed prior night across rolls, uses prior-only observations, and keeps expiry-unsafe contracts in cash.
+  thresholds_changed: false
+  preliminary_runs_valid: false
+uncertainties:
+  - Stable same-day operational availability of FinMind foreign derivatives positioning is UNKNOWN.
+  - Whether foreign positions represent directional conviction rather than hedging on each signal date is UNKNOWN.
+  - The Holdout is not globally pristine because TX target returns were used by earlier unrelated research, though it was unopened for this family before selection.
+  - Prospective execution quality and Paper persistence are UNKNOWN.
+safety_evidence:
+  research_only: true
+  signal_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+  maximum_round_trips_per_day: 1
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+source_evidence:
+  institutional_derivatives: {observations: 5976, trading_dates: 1992, data_start: 2018-06-05, data_end: 2026-08-10, manifest_sha256: 82b8bf7004f1acaf5d784b80e04cf105ca58a705276dce007602c89ce1adfae4, data_sha256: bc9b4bba95b404d0872373fda6f10b1da03a625781c368dc568c13e7ca2d38ba}
+  tx_daily: {manifest_sha256: 32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e, data_sha256: 51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f}
+  tmf_daily: {data_start: 2024-07-29, manifest_sha256: 84e32b802f5c780dd4ab90d573784b41ad7977c18b32d4791b69bb61283642eb, data_sha256: f4a818ecfc31f91ca1884d142f97c172315ab67f67491413a5b42a71d9b4c61d}
+artifact_lifecycle:
+  generated_backtest_runs_summarized_then_removed: true
+  invalid_preliminary_runs_removed: true
+  raw_market_snapshots_committed: false

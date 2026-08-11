@@ -9,7 +9,8 @@ market health
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source shioaji --dataset futures-kbars --product TX --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
-market data status --product TX|TMF|US-RISK
+market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -38,6 +39,16 @@ Shioaji 歷史分鐘資料保存於：
 官方美國日收盤資料保存於：
 
 `workspace/data/market/official/GlobalDailyClose/US-RISK/`
+
+FinMind 外資期貨與選擇權部位資料保存於：
+
+`workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/`
+
+`institutional-derivatives` 是研究與回測專用的唯讀能力。每個完整交易日必須同時具有外資 TX
+期貨、TXO 買權與 TXO 賣權三個觀察；缺任一項、身分重複或欄位無法正規化即拒絕，不補值。
+它使用既有 `FINMIND_TOKEN`，不查帳戶，也沒有 Order、Paper 或 Live 副作用。FinMind 文件標示期貨約
+18:00、選擇權約 16:00 更新，但實際能否在每日研究排程前穩定取得仍為 `UNKNOWN`；若未來用於
+Paper，必須另行驗證當日可用性。原始 Snapshot 保留於本機忽略路徑，不提交 Repository。
 
 `global-daily` 是研究與回測專用的唯讀能力。`US-RISK` 只保留三個來源在同一美國日期皆完整時的交集：FRED 公開 CSV 的 `SP500`、`NASDAQCOM`，以及 Cboe 官方歷史 CSV 的 `VIX`。它不需要秘密、不查帳戶，也沒有 Order、Paper 或 Live 副作用。每次同步新增 immutable JSONL、Manifest 與 selector index；缺少任一來源或無完整交集即拒絕，不補值。
 
