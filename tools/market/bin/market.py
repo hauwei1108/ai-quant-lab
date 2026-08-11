@@ -41,7 +41,15 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.market.lib import sources as market_sources
 
-DATA_ROOT = REPOSITORY_ROOT / "workspace" / "data" / "market"
+_runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
+if _runtime_root_value:
+    _runtime_root_path = Path(_runtime_root_value)
+    if not _runtime_root_path.is_absolute():
+        raise RuntimeError("AIQL_MARKET_RUNTIME_ROOT must be absolute")
+    MARKET_RUNTIME_ROOT = _runtime_root_path.resolve()
+else:
+    MARKET_RUNTIME_ROOT = REPOSITORY_ROOT
+DATA_ROOT = MARKET_RUNTIME_ROOT / "workspace" / "data" / "market"
 REALTIME_ROOT = DATA_ROOT / "realtime"
 TAIFEX_MARGIN_ROOT = DATA_ROOT / "taifex" / "margins"
 PRODUCT_SPEC_PATHS = {
@@ -212,12 +220,9 @@ def validate_context(context: str | None) -> list[dict[str, Any]]:
 
 def allowed_context_roots() -> tuple[Path, ...]:
     roots = [REPOSITORY_ROOT.resolve()]
-    configured = os.environ.get("AIQL_MARKET_CONTEXT_ROOT")
-    if configured:
-        extra = Path(configured)
-        if not extra.is_absolute():
-            raise CliError(4, "invalid_context", "額外 Context Root 必須是絕對路徑")
-        roots.append(extra.resolve())
+    runtime_root = MARKET_RUNTIME_ROOT.resolve()
+    if runtime_root != roots[0]:
+        roots.append((runtime_root / "runtime").resolve())
     return tuple(roots)
 
 

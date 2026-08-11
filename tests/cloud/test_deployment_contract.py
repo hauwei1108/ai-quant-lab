@@ -261,6 +261,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", self.validation_script)
         self.assertIn("quant-host-tool broker capabilities", self.validation_script)
         self.assertIn("quant-host-tool market contracts", self.validation_script)
+        self.assertIn(
+            "--output /opt/aiql/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json",
+            self.validation_script,
+        )
+        self.assertIn('rm -f "$market_artifact"', self.validation_script)
         self.assertIn("aiql-install-host-broker", self.validation_script)
         self.assertIn("aiql-host-broker.service", self.validation_script)
         self.assertIn(

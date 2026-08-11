@@ -136,9 +136,10 @@ class HostBrokerGatewayTest(unittest.TestCase):
         environment = run.call_args.kwargs["env"]
         self.assertEqual(environment["SJ_LOG_PATH"], "/run/aiql-broker/shioaji.log")
         self.assertEqual(
-            environment["AIQL_MARKET_CONTEXT_ROOT"],
-            str(self.operational / "runtime"),
+            environment["AIQL_MARKET_RUNTIME_ROOT"],
+            str(self.operational),
         )
+        self.assertNotIn("AIQL_MARKET_CONTEXT_ROOT", environment)
 
 
 if __name__ == "__main__":

@@ -819,10 +819,12 @@ Resources:
               prior_image=""
               test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
               validation_dir=/srv/aiql/operational/runtime/candidate-validation
+              market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
               cleanup_validation() {
                 local cleanup_secrets=false
                 docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation >/dev/null 2>&1 || true
                 rm -rf "$validation_dir"
+                rm -f "$market_artifact"
                 if test -n "$prior_image" && test "$prior_image" != "$image"; then
                   if ! /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1; then
                     systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
@@ -839,6 +841,8 @@ Resources:
               trap cleanup_validation EXIT
               rm -rf "$validation_dir"
               install -d -o 10001 -g aiql-runtime -m 0770 "$validation_dir"
+              install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$market_artifact")"
+              rm -f "$market_artifact"
               cat >"$validation_dir/broker-context.yaml" <<'BROKER_CONTEXT'
               task_id: cloud-release-shioaji-candidate-validation
               mode: production_read_only
@@ -878,7 +882,7 @@ Resources:
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-                "$image" quant-host-tool market contracts --product TX --context /var/lib/aiql/candidate-validation/market-context.yaml --format json --output /var/lib/aiql/candidate-validation/contracts.json) || market_status=$?
+                "$image" quant-host-tool market contracts --product TX --context /var/lib/aiql/candidate-validation/market-context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json) || market_status=$?
               market_output=$(printf '%s\n' "$market_output" | sed -n '/^{/,$p')
               test "$market_status" -eq 0 || validation_failure market "$market_output" "$market_status"
               printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == 1 and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
