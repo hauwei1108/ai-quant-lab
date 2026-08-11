@@ -308,7 +308,7 @@ Resources:
         HttpTokens: required
       Monitoring: false
       NetworkInterfaces:
-        - AssociatePublicIpAddress: true
+        - AssociatePublicIpAddress: false
           DeleteOnTermination: true
           DeviceIndex: "0"
           GroupSet:

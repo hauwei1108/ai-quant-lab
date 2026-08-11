@@ -5,6 +5,7 @@ AI Quant Lab 的雲端目標是 `ap-east-2` 單一 ARM Linux EC2。Operational C
 ## 安全邊界
 
 - EC2 Security Group 沒有 inbound rule；管理命令只經 AWS Systems Manager。
+- 固定 Elastic IP 關聯後，CloudFormation drift 可能把 `RuntimeInstance` 的 `AssociatePublicIpAddress` 顯示為 `false → true`；這是獨立 EIP 關聯造成的已知差異，不代表開放 inbound。不要只為消除此提示重建仍掛載保留資料碟的單機。
 - 本機 AWS CLI 使用 IAM Identity Center Profile `ai-quant-lab`，不建立長期 Access Key。
 - GitHub Actions 使用 OIDC 暫時身分推送 ECR，不保存 AWS Access Key。
 - Image 不含秘密。EC2 在啟動 Container 時從 Secrets Manager 讀取檔案，Entrypoint 才注入程序環境。

@@ -43,7 +43,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         instance = self.resources["RuntimeInstance"]["Properties"]
         self.assertEqual(instance["MetadataOptions"]["HttpTokens"], "required")
         self.assertEqual(instance["MetadataOptions"]["HttpPutResponseHopLimit"], 1)
-        self.assertTrue(instance["NetworkInterfaces"][0]["AssociatePublicIpAddress"])
+        self.assertFalse(instance["NetworkInterfaces"][0]["AssociatePublicIpAddress"])
         security_group = self.resources["RuntimeSecurityGroup"]["Properties"]
         self.assertNotIn("SecurityGroupIngress", security_group)
         resource_types = {resource["Type"] for resource in self.resources.values()}
