@@ -29,7 +29,7 @@
 │ Cycle / Policy Lease / State               │
 │ Strategy Runtime Caller / Manifest         │
 │ Event Chain / Paper Runtime                │
-│ Reconciliation / Alert / Windows Service   │
+│ Reconciliation / Alert / Linux Container   │
 └─────────────────────┬───────────────────────┘
                       │
                       ▼
@@ -74,7 +74,7 @@ Go Operational Runtime 承接需要長時間、低歧義、狀態化、可恢復
 - Runtime Manifest 編排。
 - Paper Runtime Candidate 事件鏈。
 - Reconciliation 與 flat／cash outcome 等營運狀態處理。
-- Windows Service 執行候選與零交易驗證。
+- AWS Linux Container 執行目標，以及切換前保留的 Windows Service 零交易候選。
 - 原生告警能力。
 
 這些能力的存在不等於已取得正式 Paper 新風險或 Live 權限。每一個正式 Runtime 路徑仍受 Context、Policy、Release Binding、Operational QA、Risk 與 Broker Gate 約束。
@@ -170,7 +170,7 @@ QA / Release Gate 保證「正式營運前有獨立證據」
 - Agent 行為：`AGENTS.md`、`agents/`、`skills/`。
 - 工作順序：`workflows/`。
 - Tool 能力與驗證狀態：`tools/REGISTRY.yaml` 與 `tools/*/CLI.md`。
-- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構。
+- Go Runtime 實作：當前 Go source、`go.mod`、`cmd/` 與實際 package 結構；雲端操作方式見 `docs/operations/aws-cloud-runtime.md`。
 - 本次允許範圍：活動 Context／Policy／Decision。
 - 正式營運資格：Release Binding、Operational QA 與不可變 Evidence。
 - Paper、Risk、Broker、Reconciliation、Review 與 Runtime Event：Go Runtime SQLite；Repository 不保存逐事件鏡像。

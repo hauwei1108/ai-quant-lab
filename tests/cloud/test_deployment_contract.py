@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import pathlib
+import re
+import unittest
+
+import yaml
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+class CloudFormationLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_intrinsic(loader: CloudFormationLoader, _suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    return loader.construct_mapping(node)
+
+
+CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
+
+
+class CloudDeploymentContractTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.template_text = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        cls.template = yaml.load(cls.template_text, Loader=CloudFormationLoader)
+        cls.resources = cls.template["Resources"]
+        cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
+        cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
+        cls.dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
+        cls.entrypoint = (ROOT / "deploy/container/entrypoint.sh").read_text(encoding="utf-8")
+        cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
+        cls.local_control = (ROOT / "scripts/cloud.ps1").read_text(encoding="utf-8")
+
+    def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
+        self.assertEqual(self.template["Parameters"]["InstanceType"]["Default"], "t4g.small")
+        instance = self.resources["RuntimeInstance"]["Properties"]
+        self.assertEqual(instance["MetadataOptions"]["HttpTokens"], "required")
+        self.assertEqual(instance["MetadataOptions"]["HttpPutResponseHopLimit"], 1)
+        security_group = self.resources["RuntimeSecurityGroup"]["Properties"]
+        self.assertNotIn("SecurityGroupIngress", security_group)
+        resource_types = {resource["Type"] for resource in self.resources.values()}
+        self.assertNotIn("AWS::EC2::NatGateway", resource_types)
+        self.assertFalse(any(value.startswith("AWS::RDS::") for value in resource_types))
+        self.assertFalse(any(value.startswith("AWS::ElasticLoadBalancing") for value in resource_types))
+
+    def test_dlm_description_uses_only_aws_supported_characters(self) -> None:
+        description = self.resources["DailySnapshotPolicy"]["Properties"]["Description"]
+        self.assertRegex(description, re.compile(r"^[0-9A-Za-z _-]+$"))
+
+    def test_stateful_resources_are_removed_if_initial_stack_creation_fails(self) -> None:
+        for logical_id in (
+            "ArtifactBucket",
+            "RuntimeLogGroup",
+            "FinMindSecret",
+            "ShioajiApiKeySecret",
+            "ShioajiSecretKeySecret",
+        ):
+            self.assertEqual(
+                self.resources[logical_id]["DeletionPolicy"],
+                "RetainExceptOnCreate",
+            )
+
+    def test_only_three_empty_secret_containers_are_declared(self) -> None:
+        secrets = [resource for resource in self.resources.values() if resource["Type"] == "AWS::SecretsManager::Secret"]
+        self.assertEqual(len(secrets), 3)
+        for secret in secrets:
+            self.assertNotIn("SecretString", secret["Properties"])
+            self.assertNotIn("GenerateSecretString", secret["Properties"])
+
+    def test_budget_is_kept_in_a_separate_global_stack(self) -> None:
+        self.assertFalse(any(resource["Type"] == "AWS::Budgets::Budget" for resource in self.resources.values()))
+        budget_resources = self.budget_template["Resources"]
+        self.assertEqual(budget_resources["MonthlyCostBudget"]["Type"], "AWS::Budgets::Budget")
+        self.assertIn("Invoke-AwsInRegion -TargetRegion 'us-east-1'", self.local_control)
+
+    def test_host_control_requires_exact_digest_and_isolates_development(self) -> None:
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        self.assertIn("@sha256:[a-f0-9]{64}", user_data)
+        self.assertIn("amazon-ecr-credential-helper", user_data)
+        self.assertIn("credHelpers", user_data)
+        self.assertNotIn("get-login-password", user_data)
+        self.assertNotIn("docker login", user_data)
+        self.assertIn("memory=512m", user_data)
+        self.assertIn("memory=1200m", user_data)
+        self.assertIn("run-tool REQUEST_BASE64URL", user_data)
+        self.assertIn(
+            "docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool",
+            user_data,
+        )
+        self.assertNotIn("docker exec aiql-development quant-cloud-tool", user_data)
+        self.assertIn("{{else}}stopped{{end}}", user_data)
+        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY,readonly)\n            fi\n            else", user_data)
+
+    def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
+        self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
+        self.assertIn("USER 10001:10001", self.dockerfile)
+        self.assertIn("shioaji==${SHIOAJI_VERSION}", self.dockerfile)
+        self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
+        self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
+        self.assertIn('/run/secrets/$secret_name', self.entrypoint)
+
+    def test_github_uses_oidc_and_operational_requires_exact_digest(self) -> None:
+        self.assertIn("id-token: write", self.workflow)
+        self.assertIn("platforms: linux/arm64", self.workflow)
+        self.assertIn("steps.build.outputs.digest", self.workflow)
+        self.assertIn("image_digest must be an exact sha256 digest", self.workflow)
+        self.assertNotIn("AWS_ACCESS_KEY_ID", self.workflow)
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
+
+    def test_local_control_uses_sso_profile_and_ssm_not_ssh(self) -> None:
+        self.assertIn("[string]$Profile = 'ai-quant-lab'", self.local_control)
+        self.assertIn("$env:PYTHONUTF8 = '1'", self.local_control)
+        self.assertIn("$env:AWS_CLI_FILE_ENCODING = 'UTF-8'", self.local_control)
+        self.assertIn("ssm send-command", self.local_control)
+        self.assertIn('$parameters = "commands=$Command"', self.local_control)
+        self.assertNotIn("ssh ", self.local_control.lower())
+        self.assertNotIn("aws configure", self.local_control.lower())
+        self.assertNotIn("$($Arguments -join ' ')", self.local_control)
+        self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
+
+
+if __name__ == "__main__":
+    unittest.main()

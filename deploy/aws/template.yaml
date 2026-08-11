@@ -1,0 +1,595 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Cost-first AI Quant Lab Linux container runtime in ap-east-2.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "[a-z][a-z0-9-]{2,30}"
+  GitHubOwner:
+    Type: String
+    Default: hauwei1108
+    AllowedPattern: "[A-Za-z0-9_.-]+"
+  GitHubRepository:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "[A-Za-z0-9_.-]+"
+  AlertEmail:
+    Type: String
+    AllowedPattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
+    ConstraintDescription: Enter the email address that should receive runtime and budget alerts.
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues:
+      - t4g.small
+      - t4g.medium
+  RootVolumeGiB:
+    Type: Number
+    Default: 40
+    MinValue: 30
+    MaxValue: 100
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  RuntimeVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.42.0.0/24
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-vpc
+        - Key: Project
+          Value: !Ref ProjectName
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      InternetGatewayId: !Ref InternetGateway
+      VpcId: !Ref RuntimeVpc
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: 10.42.0.0/27
+      MapPublicIpOnLaunch: false
+      VpcId: !Ref RuntimeVpc
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-public
+        - Key: Project
+          Value: !Ref ProjectName
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref RuntimeVpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet
+
+  RuntimeSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: No inbound access; outbound only for SSM, AWS, FinMind, and Shioaji.
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      VpcId: !Ref RuntimeVpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  RuntimeRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub ${ProjectName}-runtime
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [{
+              "rulePriority": 1,
+              "description": "Retain the newest 20 immutable images",
+              "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20},
+              "action": {"type": "expire"}
+            }]
+          }
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTemporaryTransfers
+            Status: Enabled
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  RuntimeLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /${ProjectName}/runtime
+      RetentionInDays: 14
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: AI Quant Lab runtime alerts
+      TopicName: !Sub ${ProjectName}-alerts
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Endpoint: !Ref AlertEmail
+      Protocol: email
+      TopicArn: !Ref AlertTopic
+
+  FinMindSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: FINMIND_TOKEN for AI Quant Lab runtime.
+      Name: !Sub /${ProjectName}/FINMIND_TOKEN
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  ShioajiApiKeySecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: SHIOAJI_API_KEY for AI Quant Lab operational runtime.
+      Name: !Sub /${ProjectName}/SHIOAJI_API_KEY
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  ShioajiSecretKeySecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: SHIOAJI_SECRET_KEY for AI Quant Lab operational runtime.
+      Name: !Sub /${ProjectName}/SHIOAJI_SECRET_KEY
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  RuntimeInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: RuntimeLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !GetAtt RuntimeRepository.Arn
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref FinMindSecret
+                  - !Ref ShioajiApiKeySecret
+                  - !Ref ShioajiSecretKeySecret
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub ${ArtifactBucket.Arn}/*
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:DescribeLogStreams
+                  - logs:PutLogEvents
+                Resource: !Sub ${RuntimeLogGroup.Arn}:*
+
+  RuntimeInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref RuntimeInstanceRole
+
+  RuntimeInstance:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - PublicRoute
+      - RuntimeLogGroup
+    Properties:
+      AvailabilityZone: !GetAtt PublicSubnet.AvailabilityZone
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            DeleteOnTermination: true
+            Encrypted: true
+            VolumeSize: !Ref RootVolumeGiB
+            VolumeType: gp3
+      DisableApiTermination: false
+      IamInstanceProfile: !Ref RuntimeInstanceProfile
+      ImageId: !Ref LatestAmiId
+      InstanceInitiatedShutdownBehavior: stop
+      InstanceType: !Ref InstanceType
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpPutResponseHopLimit: 1
+        HttpTokens: required
+      Monitoring: false
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: false
+          DeleteOnTermination: true
+          DeviceIndex: "0"
+          GroupSet:
+            - !Ref RuntimeSecurityGroup
+          SubnetId: !Ref PublicSubnet
+      PropagateTagsToVolumeOnCreation: true
+      SourceDestCheck: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-runtime
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Backup
+          Value: Daily
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf install -y docker jq awscli amazon-ecr-credential-helper
+          systemctl enable --now docker
+          install -d -m 0700 /root/.docker
+          cat >/root/.docker/config.json <<'DOCKER_CONFIG'
+          {"credHelpers":{"${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com":"ecr-login"}}
+          DOCKER_CONFIG
+          chmod 0600 /root/.docker/config.json
+          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/data /srv/aiql/development/exports
+          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/data /srv/aiql/operational/exports
+          install -d -m 0700 /srv/aiql/secrets /srv/aiql/deployments
+          chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
+          cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
+          #!/bin/bash
+          set -euo pipefail
+          REGION="${AWS::Region}"
+          LOG_GROUP="/${ProjectName}/runtime"
+          ARTIFACT_BUCKET="${ArtifactBucket}"
+          SECRET_PREFIX="/${ProjectName}"
+
+          require_environment() {
+            case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
+          }
+
+          container_name() { printf 'aiql-%s' "$1"; }
+
+          fetch_secret() {
+            local secret_name="$1" destination="$2" temporary
+            temporary=$(mktemp /srv/aiql/secrets/.secret-XXXXXX)
+            if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
+              chmod 0400 "$temporary"
+              chown 10001:10001 "$temporary"
+              mv -f "$temporary" "$destination"
+              return 0
+            fi
+            rm -f "$temporary"
+            return 1
+          }
+
+          deploy_container() {
+            local environment="$1" image="$2" name base restart memory current previous
+            require_environment "$environment"
+            if ! [[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+              echo "image must be an exact ECR sha256 digest" >&2
+              exit 2
+            fi
+            name=$(container_name "$environment")
+            base="/srv/aiql/$environment"
+            current="/srv/aiql/deployments/$environment.current"
+            previous="/srv/aiql/deployments/$environment.previous"
+            docker pull "$image" >/dev/null
+            if test -f "$current"; then cp -f "$current" "$previous"; fi
+            printf '%s\n' "$image" >"$current.tmp"
+            mv -f "$current.tmp" "$current"
+            docker rm -f "$name" >/dev/null 2>&1 || true
+
+            local -a secret_mounts=()
+            if fetch_secret FINMIND_TOKEN /srv/aiql/secrets/FINMIND_TOKEN; then
+              secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
+            fi
+            if test "$environment" = operational; then
+              if fetch_secret SHIOAJI_API_KEY /srv/aiql/secrets/SHIOAJI_API_KEY; then
+                secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly)
+              fi
+              if fetch_secret SHIOAJI_SECRET_KEY /srv/aiql/secrets/SHIOAJI_SECRET_KEY; then
+                secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly)
+              fi
+              restart=unless-stopped
+              memory=512m
+            else
+              restart=no
+              memory=1200m
+            fi
+            docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
+              --security-opt no-new-privileges:true --cap-drop ALL \
+              --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
+              --env "AIQL_ENVIRONMENT=$environment" \
+              --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
+              --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
+              --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
+              "${!secret_mounts[@]}" "$image" >/dev/null
+            if test "$environment" = operational; then docker start "$name" >/dev/null; fi
+          }
+
+          action="$1"
+          shift
+          case "$action" in
+            deploy)
+              test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
+              deploy_container "$1" "$2"
+              ;;
+            rollback)
+              test "$#" -eq 1 || { echo "usage: aiql-host rollback ENV" >&2; exit 2; }
+              require_environment "$1"
+              test -s "/srv/aiql/deployments/$1.previous" || { echo "no previous digest" >&2; exit 1; }
+              deploy_container "$1" "$(cat "/srv/aiql/deployments/$1.previous")"
+              ;;
+            status)
+              for environment in operational development; do
+                name=$(container_name "$environment")
+                docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
+              done
+              ;;
+            start|stop)
+              test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
+              require_environment "$1"
+              docker "$action" "$(container_name "$1")"
+              ;;
+            logs)
+              test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
+              require_environment "$1"
+              [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "lines must be 1..9999" >&2; exit 2; }
+              docker logs --tail "$2" "$(container_name "$1")"
+              ;;
+            run-tool)
+              test "$#" -eq 1 || { echo "usage: aiql-host run-tool REQUEST_BASE64URL" >&2; exit 2; }
+              docker start aiql-development >/dev/null
+              trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
+              docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
+              ;;
+            sync-data)
+              test "$#" -eq 0 || exit 2
+              aws s3 sync "s3://$ARTIFACT_BUCKET/development/data/" /srv/aiql/development/workspace/data/ --delete --only-show-errors
+              chown -R 10001:10001 /srv/aiql/development/workspace/data
+              ;;
+            upload-artifact)
+              test "$#" -eq 2 || { echo "usage: aiql-host upload-artifact RELATIVE_PATH OBJECT_KEY" >&2; exit 2; }
+              source_path=$(realpath -e "/srv/aiql/development/exports/$1")
+              case "$source_path" in /srv/aiql/development/exports/*) ;; *) echo "artifact leaves development exports" >&2; exit 2;; esac
+              [[ "$2" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid object key" >&2; exit 2; }
+              aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
+              ;;
+            *)
+              echo "action must be deploy, rollback, status, start, stop, logs, run-tool, sync-data, or upload-artifact" >&2
+              exit 2
+              ;;
+          esac
+          AIQL_HOST
+          chmod 0755 /usr/local/bin/aiql-host
+
+  RuntimeElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  RuntimeElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt RuntimeElasticIp.AllocationId
+      InstanceId: !Ref RuntimeInstance
+
+  RuntimeStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions:
+        - !Ref AlertTopic
+      AlarmDescription: EC2 status check failed for the AI Quant Lab runtime.
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref RuntimeInstance
+      EvaluationPeriods: 2
+      MetricName: StatusCheckFailed
+      Namespace: AWS/EC2
+      Period: 60
+      Statistic: Maximum
+      Threshold: 1
+      TreatMissingData: breaching
+
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: dlm.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole
+
+  DailySnapshotPolicy:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Daily snapshots for AI Quant Lab persistent EBS volumes
+      ExecutionRoleArn: !GetAtt BackupRole.Arn
+      PolicyDetails:
+        ResourceTypes:
+          - VOLUME
+        TargetTags:
+          - Key: Backup
+            Value: Daily
+        Schedules:
+          - Name: Daily-0200-Asia-Taipei
+            CopyTags: true
+            CreateRule:
+              Interval: 24
+              IntervalUnit: HOURS
+              Times:
+                - "18:00"
+            RetainRule:
+              Count: 7
+      State: ENABLED
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+      Url: https://token.actions.githubusercontent.com
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepository}:*
+      Policies:
+        - PolicyName: BuildPushAndDeploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt RuntimeRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${RuntimeInstance}
+              - Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+
+Outputs:
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  EcrRepositoryName:
+    Value: !Ref RuntimeRepository
+  EcrRepositoryUri:
+    Value: !GetAtt RuntimeRepository.RepositoryUri
+  GitHubDeployRoleArn:
+    Value: !GetAtt GitHubDeployRole.Arn
+  InstanceId:
+    Value: !Ref RuntimeInstance
+  PublicIp:
+    Value: !Ref RuntimeElasticIp
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  FinMindSecretName:
+    Value: !Sub /${ProjectName}/FINMIND_TOKEN
+  ShioajiApiKeySecretName:
+    Value: !Sub /${ProjectName}/SHIOAJI_API_KEY
+  ShioajiSecretKeySecretName:
+    Value: !Sub /${ProjectName}/SHIOAJI_SECRET_KEY
