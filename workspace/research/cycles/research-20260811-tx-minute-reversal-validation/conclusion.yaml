@@ -94,7 +94,7 @@ paper_qualification:
   reason: No strategy demonstrated a credible and stable historical Edge.
 reproducibility:
   source_revision_before_uncommitted_engine: 94612754d15c9b13fcee14dfec06b2e7f4eee4a4
-  source_revision_containing_engine: pending_milestone_commit
+  source_revision_containing_engine: 82b0a4f00826daedca2ea2bf0f322934d9bf247a
   engine:
     path: tools/backtest/bin/backtest.py
     version: 1.24.0
