@@ -155,6 +155,7 @@ sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATI
 sudo systemctl stop aiql-watchdog.timer
 sudo systemctl stop aiql-watchdog.service >/dev/null 2>&1 || true
 sudo flock -x /var/lib/aiql-host/control.lock bash -c '
+  set -euo pipefail
   docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
   if mountpoint -q /srv/aiql; then
     device=$(findmnt -n -o SOURCE /srv/aiql)

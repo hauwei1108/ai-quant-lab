@@ -175,9 +175,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         gate = self.local_control.index("sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION")
         stop_watchdog = self.local_control.index("sudo systemctl stop aiql-watchdog.timer")
         lock = self.local_control.index("sudo flock -x /var/lib/aiql-host/control.lock")
+        inner_fail_closed = self.local_control.index("set -euo pipefail", lock)
         self.assertLess(gate, stop_watchdog)
         self.assertLess(stop_watchdog, lock)
-        self.assertLess(lock, unmount)
+        self.assertLess(lock, inner_fail_closed)
+        self.assertLess(inner_fail_closed, unmount)
         self.assertIn("--entrypoint quant-cloud-runtime", self.local_control)
         self.assertIn("complete-recovery", self.local_control)
         self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
@@ -190,7 +192,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("operational recovery requires approved Broker reconciliation", user_data)
         self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', user_data)
         self.assertIn("flock -x 9", user_data)
-        self.assertIn("systemctl start aiql-watchdog.timer", user_data)
+        self.assertIn(
+            "recovery in progress; only status, logs, and complete-recovery are allowed",
+            user_data,
+        )
+        start_watchdog = user_data.index("systemctl start aiql-watchdog.timer")
+        clear_gate = user_data.index('rm -f "$RECOVERY_GATE"')
+        self.assertLess(start_watchdog, clear_gate)
 
     def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
         repository = self.resources["RuntimeRepository"]["Properties"]

@@ -464,9 +464,17 @@ Resources:
           shift
           case "$action" in
             status|logs) ;;
+            complete-recovery)
+              exec 9>"$CONTROL_LOCK"
+              flock -x 9
+              ;;
             *)
               exec 9>"$CONTROL_LOCK"
               flock -x 9
+              if test -e "$RECOVERY_GATE"; then
+                echo "recovery in progress; only status, logs, and complete-recovery are allowed" >&2
+                exit 1
+              fi
               ;;
           esac
           case "$action" in
@@ -505,8 +513,8 @@ Resources:
             complete-recovery)
               test "$#" -eq 0 || exit 2
               test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
-              rm -f "$RECOVERY_GATE"
               systemctl start aiql-watchdog.timer
+              rm -f "$RECOVERY_GATE"
               echo "recovery gate cleared; operational remains stopped"
               ;;
             logs)
