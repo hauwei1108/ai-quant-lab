@@ -351,10 +351,9 @@ Resources:
           DOCKER_CONFIG
           chmod 0600 /root/.docker/config.json
           install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation} /srv/aiql/development/exports
-          install -d -m 0775 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
+          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
           install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
-          chmod -R g+rwX /srv/aiql/operational
 
   HostControlAssociation:
     Type: AWS::SSM::Association
