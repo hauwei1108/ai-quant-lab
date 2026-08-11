@@ -97,6 +97,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertNotIn("docker exec aiql-development quant-cloud-tool", user_data)
         self.assertIn("{{else}}stopped{{end}}", user_data)
+        self.assertIn("operational rollback requires the approved exact digest", user_data)
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY,readonly)\n            fi\n            else", user_data)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
@@ -109,6 +110,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", user_data)
         self.assertIn("docker restart aiql-operational", user_data)
+        self.assertIn("for attempt in $(seq 1 18)", user_data)
+        self.assertIn("if mountpoint -q /srv/aiql", user_data)
         alarm = self.resources["OperationalContainerAlarm"]["Properties"]
         self.assertEqual(alarm["MetricName"], "OperationalContainerHealthy")
         self.assertEqual(alarm["TreatMissingData"], "breaching")
@@ -148,6 +151,27 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("aws configure", self.local_control.lower())
         self.assertNotIn("$($Arguments -join ' ')", self.local_control)
         self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
+        self.assertIn("rollback operational $ImageDigest", self.local_control)
+
+    def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
+        self.assertIn("'restore-data'", self.local_control)
+        self.assertIn("-ApproveDataRestore is required", self.local_control)
+        unmount = self.local_control.index("sudo umount /srv/aiql")
+        replacement = self.local_control.index('"DataSnapshotId=$SnapshotId"')
+        remount = self.local_control.index("mountpoint -q /srv/aiql || sudo mount /srv/aiql")
+        self.assertLess(unmount, replacement)
+        self.assertLess(replacement, remount)
+        self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
+        self.assertIn("--entrypoint quant-cloud-runtime", self.local_control)
+        self.assertIn("complete-recovery", self.local_control)
+        self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
+
+    def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        for state_dir in ("risk", "execution", "broker", "automation"):
+            self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
+        self.assertIn("seed_workspace_state", user_data)
+        self.assertIn("operational recovery requires approved Broker reconciliation", user_data)
 
 
 if __name__ == "__main__":

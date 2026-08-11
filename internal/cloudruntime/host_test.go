@@ -17,9 +17,10 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 	directory := t.TempDir()
 	healthPath := filepath.Join(directory, "run", "health.json")
 	host, err := New(Config{
-		Environment: "operational",
-		DBPath:      filepath.Join(directory, "runtime.sqlite3"),
-		HealthPath:  healthPath,
+		Environment:         "operational",
+		DBPath:              filepath.Join(directory, "runtime.sqlite3"),
+		HealthPath:          healthPath,
+		InitializeIfMissing: true,
 		Now: func() time.Time {
 			return time.Date(2026, 8, 11, 12, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
 		},
@@ -60,7 +61,7 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 func TestCheckFailsClosedForCorruptEventChain(t *testing.T) {
 	directory := t.TempDir()
 	dbPath := filepath.Join(directory, "runtime.sqlite3")
-	host, err := New(Config{Environment: "development", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
+	host, err := New(Config{Environment: "development", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json"), InitializeIfMissing: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +77,41 @@ func TestCheckFailsClosedForCorruptEventChain(t *testing.T) {
 	if closeErr := db.Close(); err == nil {
 		err = closeErr
 	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = host.Check(context.Background())
+	if !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("err=%v, want ErrIntegrity", err)
+	}
+}
+
+func TestCheckFailsClosedWhenDatabaseIsMissing(t *testing.T) {
+	directory := t.TempDir()
+	host, err := New(Config{
+		Environment: "operational",
+		DBPath:      filepath.Join(directory, "runtime.sqlite3"),
+		HealthPath:  filepath.Join(directory, "health.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = host.Check(context.Background())
+	if !errors.Is(err, ErrMissingDatabase) {
+		t.Fatalf("err=%v, want ErrMissingDatabase", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(directory, "runtime.sqlite3")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("missing database was created: %v", statErr)
+	}
+}
+
+func TestCheckFailsClosedForCorruptSQLiteFile(t *testing.T) {
+	directory := t.TempDir()
+	dbPath := filepath.Join(directory, "runtime.sqlite3")
+	if err := os.WriteFile(dbPath, []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host, err := New(Config{Environment: "operational", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
 	if err != nil {
 		t.Fatal(err)
 	}

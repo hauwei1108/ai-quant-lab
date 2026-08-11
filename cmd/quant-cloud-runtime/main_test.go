@@ -15,6 +15,7 @@ func TestCheckPrintsFailClosedHealthEnvelope(t *testing.T) {
 		"check",
 		"--environment", "development",
 		"--db", filepath.Join(t.TempDir(), "runtime.sqlite3"),
+		"--initialize-if-missing",
 	}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())

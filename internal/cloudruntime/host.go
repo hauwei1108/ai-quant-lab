@@ -4,6 +4,7 @@ package cloudruntime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,17 +14,22 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+	_ "modernc.org/sqlite"
 )
 
 const healthSchemaVersion = 1
 
-var ErrIntegrity = errors.New("cloud runtime SQLite event chain is invalid")
+var (
+	ErrIntegrity       = errors.New("cloud runtime SQLite integrity is invalid")
+	ErrMissingDatabase = errors.New("cloud runtime SQLite database is missing")
+)
 
 type Config struct {
-	Environment string
-	DBPath      string
-	HealthPath  string
-	Now         func() time.Time
+	Environment         string
+	DBPath              string
+	HealthPath          string
+	InitializeIfMissing bool
+	Now                 func() time.Time
 }
 
 type Health struct {
@@ -52,16 +58,32 @@ func New(config Config) (*Host, error) {
 }
 
 // Check verifies the canonical SQLite store without granting any transaction
-// authority. Opening the store applies the existing idempotent migrations.
+// authority. A missing database is created only during an explicit first boot.
 func (h *Host) Check(ctx context.Context) (Health, error) {
 	if err := ctx.Err(); err != nil {
 		return Health{}, err
+	}
+	_, statErr := os.Stat(h.config.DBPath)
+	missing := errors.Is(statErr, os.ErrNotExist)
+	if statErr != nil && !missing {
+		return Health{}, fmt.Errorf("stat cloud runtime store: %w", statErr)
+	}
+	if missing && !h.config.InitializeIfMissing {
+		return Health{}, ErrMissingDatabase
+	}
+	if !missing {
+		if err := verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+			return Health{}, err
+		}
 	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: h.config.DBPath})
 	if err != nil {
 		return Health{}, fmt.Errorf("open cloud runtime store: %w", err)
 	}
 	defer store.Close()
+	if err = verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+		return Health{}, err
+	}
 	recovery, err := store.Recover(ctx)
 	if err != nil {
 		return Health{}, fmt.Errorf("recover cloud runtime store: %w", err)
@@ -78,6 +100,37 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 		TransactionAuthority: false,
 		LiveEffect:           "none",
 	}, nil
+}
+
+func verifySQLiteIntegrity(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return fmt.Errorf("open SQLite integrity check: %w", err)
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "PRAGMA integrity_check")
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	defer rows.Close()
+	resultCount := 0
+	for rows.Next() {
+		var result string
+		if err = rows.Scan(&result); err != nil {
+			return fmt.Errorf("%w: %v", ErrIntegrity, err)
+		}
+		resultCount++
+		if result != "ok" {
+			return fmt.Errorf("%w: %s", ErrIntegrity, result)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return fmt.Errorf("%w: %v", ErrIntegrity, err)
+	}
+	if resultCount != 1 {
+		return fmt.Errorf("%w: unexpected integrity result count %d", ErrIntegrity, resultCount)
+	}
+	return nil
 }
 
 // Run writes only an ephemeral health snapshot and then remains alive until

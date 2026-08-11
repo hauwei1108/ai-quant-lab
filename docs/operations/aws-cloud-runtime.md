@@ -56,6 +56,9 @@ S3 Bucket、Log Group 與 Secrets 使用 Retain policy，刪除 Stack 不會默�
 # 回復前一個 exact digest
 .\scripts\cloud.ps1 rollback -Environment development
 
+# Operational rollback 仍須本人重新提供並批准 previous 的完整 digest
+.\scripts\cloud.ps1 rollback -Environment operational -ImageDigest '<ECR-URI>@sha256:<approved-previous-digest>'
+
 # Operational 只能由本人以 SSO 明確提供已批准的完整 ECR URI@sha256 digest
 .\scripts\cloud.ps1 deploy -Environment operational -ImageDigest '<ECR-URI>@sha256:<digest>'
 ```
@@ -77,7 +80,7 @@ Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 ## Recovery
 
 - EC2 被替換時，CloudFormation 會把保留的 Data EBS 重新接到新主機；Runtime 啟動前會驗證 SQLite 完整性與事件鏈。
-- Data EBS 故障時，先停止 Container，再以 `DataSnapshotId` CloudFormation 參數受控替換 Data Volume；不可在掛載中直接替換。恢復後仍維持 `transaction_authority=false`，必須先驗證 SQLite／事件鏈並執行 Broker Status／Reconcile，才能另行申請 Paper 或 Live 恢復。
+- Data EBS 故障時執行 `restore-data -SnapshotId snap-... -ImageDigest '<ECR-URI>@sha256:...' -ApproveDataRestore`。命令會先停止 Container、卸載檔案系統，再由 CloudFormation 替換 Volume、重新掛載，並以無 Broker／無 Secrets 的一次性 Container 驗證 SQLite。恢復後 Operational 保持停止並建立 `RECOVERY_REQUIRES_RECONCILIATION`；完成 Broker Status／Reconcile 後，由本人執行 `complete-recovery -ApproveReconciliation` 清除 Gate，Operational 仍須另行啟動。舊 Volume 只加上 `ReplacedBySnapshotRestore` 標籤，不會在尚未人工確認時自動刪除。
 - `aiql-watchdog.timer` 每五分鐘檢查 Operational Container；先自動重啟，仍不健康則送出 CloudWatch Alarm。
 
 ## 本人操作

@@ -26,10 +26,11 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	environment := flags.String("environment", "", "development or operational")
 	dbPath := flags.String("db", "", "canonical SQLite path")
 	healthPath := flags.String("health", "/run/aiql/health.json", "ephemeral health path")
+	initializeIfMissing := flags.Bool("initialize-if-missing", false, "create the canonical SQLite store on explicit first boot")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
-	host, err := cloudruntime.New(cloudruntime.Config{Environment: *environment, DBPath: *dbPath, HealthPath: *healthPath})
+	host, err := cloudruntime.New(cloudruntime.Config{Environment: *environment, DBPath: *dbPath, HealthPath: *healthPath, InitializeIfMissing: *initializeIfMissing})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

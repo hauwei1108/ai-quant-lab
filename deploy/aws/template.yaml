@@ -348,8 +348,8 @@ Resources:
           {"credHelpers":{"${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com":"ecr-login"}}
           DOCKER_CONFIG
           chmod 0600 /root/.docker/config.json
-          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/data /srv/aiql/development/exports
-          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/data /srv/aiql/operational/exports
+          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation} /srv/aiql/development/exports
+          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
           install -d -m 0700 /srv/aiql/secrets /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
           cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
@@ -366,6 +366,22 @@ Resources:
 
           container_name() { printf 'aiql-%s' "$1"; }
 
+          seed_workspace_state() {
+            local environment="$1" image="$2" base seed_name state_dir
+            base="/srv/aiql/$environment"
+            test -e "$base/workspace/.seeded-from-image" && return 0
+            seed_name="aiql-seed-$environment"
+            docker rm -f "$seed_name" >/dev/null 2>&1 || true
+            docker create --name "$seed_name" "$image" true >/dev/null
+            for state_dir in risk execution broker automation; do
+              install -d -m 0755 "$base/workspace/$state_dir"
+              docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
+            done
+            docker rm -f "$seed_name" >/dev/null
+            touch "$base/workspace/.seeded-from-image"
+            chown -R 10001:10001 "$base/workspace"
+          }
+
           fetch_secret() {
             local secret_name="$1" destination="$2" temporary
             temporary=$(mktemp /srv/aiql/secrets/.secret-XXXXXX)
@@ -380,7 +396,7 @@ Resources:
           }
 
           deploy_container() {
-            local environment="$1" image="$2" name base restart memory current previous
+            local environment="$1" image="$2" name base restart memory current previous initialize
             require_environment "$environment"
             if ! [[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
               echo "image must be an exact ECR sha256 digest" >&2
@@ -390,7 +406,17 @@ Resources:
             base="/srv/aiql/$environment"
             current="/srv/aiql/deployments/$environment.current"
             previous="/srv/aiql/deployments/$environment.previous"
+            if test "$environment" = operational && test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION; then
+              echo "operational recovery requires approved Broker reconciliation" >&2
+              exit 1
+            fi
             docker pull "$image" >/dev/null
+            seed_workspace_state "$environment" "$image"
+            initialize=false
+            if ! test -e "$base/runtime/runtime.sqlite3"; then
+              test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
+              initialize=true
+            fi
             if test -f "$current"; then cp -f "$current" "$previous"; fi
             printf '%s\n' "$image" >"$current.tmp"
             mv -f "$current.tmp" "$current"
@@ -417,8 +443,13 @@ Resources:
               --security-opt no-new-privileges:true --cap-drop ALL \
               --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
               --env "AIQL_ENVIRONMENT=$environment" \
+              --env "AIQL_INITIALIZE_DB=$initialize" \
               --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
               --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
+              --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
+              --mount "type=bind,source=$base/workspace/execution,target=/opt/aiql/workspace/execution" \
+              --mount "type=bind,source=$base/workspace/broker,target=/opt/aiql/workspace/broker" \
+              --mount "type=bind,source=$base/workspace/automation,target=/opt/aiql/workspace/automation" \
               --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
               "${!secret_mounts[@]}" "$image" >/dev/null
             if test "$environment" = operational; then docker start "$name" >/dev/null; fi
@@ -432,10 +463,17 @@ Resources:
               deploy_container "$1" "$2"
               ;;
             rollback)
-              test "$#" -eq 1 || { echo "usage: aiql-host rollback ENV" >&2; exit 2; }
+              test "$#" -ge 1 || { echo "usage: aiql-host rollback ENV [APPROVED_DIGEST]" >&2; exit 2; }
               require_environment "$1"
               test -s "/srv/aiql/deployments/$1.previous" || { echo "no previous digest" >&2; exit 1; }
-              deploy_container "$1" "$(cat "/srv/aiql/deployments/$1.previous")"
+              rollback_digest=$(cat "/srv/aiql/deployments/$1.previous")
+              if test "$1" = operational; then
+                test "$#" -eq 2 || { echo "operational rollback requires the approved exact digest" >&2; exit 2; }
+                test "$2" = "$rollback_digest" || { echo "approved digest does not match rollback candidate" >&2; exit 2; }
+              else
+                test "$#" -eq 1 || { echo "development rollback does not accept an approval argument" >&2; exit 2; }
+              fi
+              deploy_container "$1" "$rollback_digest"
               ;;
             status)
               for environment in operational development; do
@@ -446,7 +484,17 @@ Resources:
             start|stop)
               test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
               require_environment "$1"
+              if test "$action" = start && test "$1" = operational && test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION; then
+                echo "operational recovery requires approved Broker reconciliation" >&2
+                exit 1
+              fi
               docker "$action" "$(container_name "$1")"
+              ;;
+            complete-recovery)
+              test "$#" -eq 0 || exit 2
+              test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION || { echo "no recovery gate is active" >&2; exit 1; }
+              rm -f /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION
+              echo "recovery gate cleared; operational remains stopped"
               ;;
             logs)
               test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
@@ -473,7 +521,7 @@ Resources:
               aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
               ;;
             *)
-              echo "action must be deploy, rollback, status, start, stop, logs, run-tool, sync-data, or upload-artifact" >&2
+              echo "action must be deploy, rollback, status, start, stop, logs, run-tool, sync-data, upload-artifact, or complete-recovery" >&2
               exit 2
               ;;
           esac
@@ -485,13 +533,19 @@ Resources:
           set -euo pipefail
           REGION="${AWS::Region}"
           PROJECT="${ProjectName}"
-          metric=1
-          if test -s /srv/aiql/deployments/operational.current; then
+          metric=0
+          if mountpoint -q /srv/aiql; then
+            metric=1
+          fi
+          if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
             state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
             if test "$state" != "running healthy"; then
               docker restart aiql-operational >/dev/null 2>&1 || true
-              sleep 30
-              state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+              for attempt in $(seq 1 18); do
+                sleep 5
+                state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                test "$state" = "running healthy" && break
+              done
             fi
             test "$state" = "running healthy" || metric=0
           fi

@@ -15,6 +15,9 @@ if [ "$#" -eq 0 ]; then
         --environment "$AIQL_ENVIRONMENT" \
         --db "$AIQL_DB_PATH" \
         --health "$AIQL_HEALTH_PATH"
+    if [ "${AIQL_INITIALIZE_DB:-false}" = "true" ]; then
+        set -- "$@" --initialize-if-missing
+    fi
 fi
 
 exec "$@"

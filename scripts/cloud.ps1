@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('preflight', 'deploy-infrastructure', 'status', 'deploy', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
+    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
     [string]$Action = 'status',
 
     [ValidateSet('development', 'operational')]
@@ -9,6 +9,9 @@ param(
 
     [string]$ImageDigest,
     [string]$AlertEmail,
+    [string]$SnapshotId,
+    [switch]$ApproveDataRestore,
+    [switch]$ApproveReconciliation,
     [string]$Tool,
     [string[]]$ToolArguments,
     [ValidateRange(1, 9999)]
@@ -99,6 +102,12 @@ function Require-Environment {
     }
 }
 
+function Require-ExactImageDigest {
+    if ($ImageDigest -notmatch '^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$') {
+        throw '-ImageDigest must be an exact ECR URI@sha256 digest.'
+    }
+}
+
 switch ($Action) {
     'preflight' {
         Invoke-Aws sts get-caller-identity --output json
@@ -125,19 +134,100 @@ switch ($Action) {
             --no-fail-on-empty-changeset
         Get-StackOutputs | ConvertTo-Json
     }
+    'restore-data' {
+        Require-ExactImageDigest
+        if (-not $ApproveDataRestore) {
+            throw '-ApproveDataRestore is required because this replaces the active Data EBS.'
+        }
+        if ($SnapshotId -notmatch '^snap-[0-9a-f]+$') {
+            throw '-SnapshotId must be an exact EBS snapshot ID.'
+        }
+        $stack = Invoke-Aws cloudformation describe-stacks --stack-name $StackName --output json | ConvertFrom-Json
+        $alertParameter = $stack.Stacks[0].Parameters | Where-Object ParameterKey -eq 'AlertEmail'
+        if (-not $alertParameter.ParameterValue) {
+            throw 'The existing Stack has no alert email parameter.'
+        }
+        $oldOutputs = Get-StackOutputs
+        $prepare = @'
+set -euo pipefail
+sudo docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
+if mountpoint -q /srv/aiql; then
+  device=$(findmnt -n -o SOURCE /srv/aiql)
+  uuid=$(sudo blkid -s UUID -o value "$device")
+  sudo umount /srv/aiql
+  sudo sed -i "\|UUID=$uuid /srv/aiql |d" /etc/fstab
+fi
+'@
+        $prepareEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($prepare))
+        Invoke-HostCommand "printf %s $prepareEncoded | base64 -d | bash" | Out-Null
+        $template = Join-Path $PSScriptRoot '..\deploy\aws\template.yaml'
+        Invoke-Aws cloudformation deploy `
+            --template-file $template `
+            --stack-name $StackName `
+            --capabilities CAPABILITY_NAMED_IAM `
+            --parameter-overrides "AlertEmail=$($alertParameter.ParameterValue)" "DataSnapshotId=$SnapshotId" `
+            --no-fail-on-empty-changeset
+        $newOutputs = Get-StackOutputs
+        $deadline = (Get-Date).AddMinutes(5)
+        do {
+            $ping = Invoke-Aws ssm describe-instance-information `
+                --filters "Key=InstanceIds,Values=$($newOutputs.InstanceId)" `
+                --query 'InstanceInformationList[0].PingStatus' `
+                --output text
+            if ($ping -eq 'Online') { break }
+            Start-Sleep -Seconds 10
+        } while ((Get-Date) -lt $deadline)
+        if ($ping -ne 'Online') {
+            throw 'The host did not return to SSM after the Data EBS replacement.'
+        }
+        $serial = $newOutputs.DataVolumeId.Replace('-', '')
+        $validate = @'
+set -euo pipefail
+serial="__SERIAL__"
+image="__IMAGE__"
+device=$(lsblk -dpno NAME,SERIAL | awk -v serial="$serial" '$2 == serial {print $1; exit}')
+test -n "$device"
+sudo blkid "$device" >/dev/null
+uuid=$(sudo blkid -s UUID -o value "$device")
+sudo install -d -m 0755 /srv/aiql
+grep -q "UUID=$uuid " /etc/fstab || printf 'UUID=%s /srv/aiql xfs defaults,nofail 0 2\n' "$uuid" | sudo tee -a /etc/fstab >/dev/null
+mountpoint -q /srv/aiql || sudo mount /srv/aiql
+test -s /srv/aiql/operational/runtime/runtime.sqlite3
+sudo docker pull "$image" >/dev/null
+sudo docker run --rm --user 10001:10001 --security-opt no-new-privileges:true --cap-drop ALL \
+  --mount type=bind,source=/srv/aiql/operational/runtime,target=/var/lib/aiql \
+  --entrypoint quant-cloud-runtime "$image" check --environment operational --db /var/lib/aiql/runtime.sqlite3 >/dev/null
+sudo install -m 0600 /dev/null /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION
+sudo docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
+printf 'data_restored=yes transaction_authority=false reconciliation_required=yes\n'
+'@
+        $validate = $validate.Replace('__SERIAL__', $serial).Replace('__IMAGE__', $ImageDigest)
+        $validateEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($validate))
+        Invoke-HostCommand "printf %s $validateEncoded | base64 -d | bash"
+        Invoke-Aws ec2 create-tags --resources $oldOutputs.DataVolumeId --tags 'Key=Lifecycle,Value=ReplacedBySnapshotRestore' | Out-Null
+    }
+    'complete-recovery' {
+        if (-not $ApproveReconciliation) {
+            throw '-ApproveReconciliation confirms Broker Status/Reconcile completed successfully.'
+        }
+        Invoke-HostCommand 'sudo /usr/local/bin/aiql-host complete-recovery'
+    }
     'status' {
         Invoke-HostCommand 'sudo /usr/local/bin/aiql-host status'
     }
     'deploy' {
         Require-Environment
-        if ($ImageDigest -notmatch '^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$') {
-            throw '-ImageDigest must be an exact ECR URI@sha256 digest.'
-        }
+        Require-ExactImageDigest
         Invoke-HostCommand "sudo /usr/local/bin/aiql-host deploy $Environment $ImageDigest"
     }
     'rollback' {
         Require-Environment
-        Invoke-HostCommand "sudo /usr/local/bin/aiql-host rollback $Environment"
+        if ($Environment -eq 'operational') {
+            Require-ExactImageDigest
+            Invoke-HostCommand "sudo /usr/local/bin/aiql-host rollback operational $ImageDigest"
+        } else {
+            Invoke-HostCommand 'sudo /usr/local/bin/aiql-host rollback development'
+        }
     }
     'start' {
         Require-Environment
