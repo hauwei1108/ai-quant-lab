@@ -365,19 +365,26 @@ def normalize_snapshot_observation(
 
 
 def resolve_futures_contract(api: Any, product: str, contract_code: str) -> Any:
-    group = futures_contract_group(api, product)
-    contract = getattr(group, contract_code, None) if group is not None else None
-    if contract is None and group is not None:
+    query = getattr(getattr(api, "contracts", None), "get", None)
+    if callable(query):
         try:
-            contract = group[contract_code]
-        except Exception:
-            contract = None
+            contract = query(contract_code)
+        except Exception as exc:
+            raise CliError(4, "contract_not_found", "找不到指定的明確期貨契約") from exc
+    else:
+        group = legacy_futures_contract_group(api, product)
+        contract = getattr(group, contract_code, None)
+        if contract is None:
+            try:
+                contract = group[contract_code]
+            except Exception:
+                contract = None
     if contract is None or str(object_value(contract, "code")) != contract_code:
         raise CliError(4, "contract_not_found", "找不到指定的明確期貨契約")
     return contract
 
 
-def futures_contract_group(api: Any, product: str) -> Any:
+def legacy_futures_contract_group(api: Any, product: str) -> Any:
     futures = getattr(getattr(api, "Contracts", None), "Futures", None)
     group = getattr(futures, product, None)
     if group is None:
@@ -388,6 +395,15 @@ def futures_contract_group(api: Any, product: str) -> Any:
     if group is None:
         raise CliError(4, "product_contracts_not_found", "找不到指定商品的期貨契約群組")
     return group
+
+
+def futures_contracts(api: Any, product: str) -> list[Any]:
+    root = {"TX": "TXF", "TMF": "TMF"}.get(product, product)
+    query = getattr(getattr(api, "contracts", None), "futures", None)
+    if callable(query):
+        return list(query(root))
+
+    return list(legacy_futures_contract_group(api, product))
 
 
 def realtime_output_path(value: str) -> Path:
@@ -2472,9 +2488,8 @@ def command_contracts(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     product = args.product.upper()
     output_path = realtime_output_path(args.output)
     with realtime_market_session() as (api, sdk_version):
-        group = futures_contract_group(api, product)
         try:
-            contracts = list(group)
+            contracts = futures_contracts(api, product)
         except Exception as exc:
             raise CliError(4, "contracts_unavailable", "無法列出指定商品契約") from exc
     rows = []

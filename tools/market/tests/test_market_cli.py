@@ -87,6 +87,23 @@ def complete_day_kbars(
 
 
 class MarketCliTest(unittest.TestCase):
+    def test_futures_contracts_prefers_shioaji_1_7_query_api(self) -> None:
+        contracts = [SimpleNamespace(code="TXFH6")]
+
+        class ContractQuery:
+            def __init__(self) -> None:
+                self.roots: list[str] = []
+
+            def futures(self, root: str) -> list[SimpleNamespace]:
+                self.roots.append(root)
+                return contracts
+
+        query = ContractQuery()
+        api = SimpleNamespace(contracts=query)
+
+        self.assertEqual(market_cli.futures_contracts(api, "TX"), contracts)
+        self.assertEqual(query.roots, ["TXF"])
+
     def test_load_context_accepts_only_repository_or_explicit_gateway_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
