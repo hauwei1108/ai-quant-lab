@@ -145,6 +145,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("GitHubRepositoryId", str(trust))
         role_policy = str(self.resources["GitHubDeployRole"]["Properties"]["Policies"])
         self.assertNotIn("AWS-RunShellScript", role_policy)
+        self.assertIn("ecr:BatchGetImage", role_policy)
         document = self.resources["DevelopmentDeployDocument"]
         self.assertIn("deploy development", str(document))
         self.assertNotIn("deploy operational", str(document))
