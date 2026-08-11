@@ -4,6 +4,7 @@ import importlib.util
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -114,6 +115,26 @@ class HostBrokerGatewayTest(unittest.TestCase):
                 response = self.gateway.execute(request)
                 self.assertEqual(response["exit_code"], 2)
         self.assertEqual(self.calls, [])
+
+    def test_run_tool_routes_shioaji_log_to_runtime_memory(self) -> None:
+        python = self.release / "venv/bin/python"
+        script = self.release / "tools/broker/bin/broker.py"
+        python.parent.mkdir(parents=True)
+        script.parent.mkdir(parents=True)
+        python.touch()
+        script.touch()
+        self.gateway.secret_root.mkdir(parents=True)
+        (self.gateway.secret_root / "SHIOAJI_API_KEY").write_text("test-key", encoding="utf-8")
+        (self.gateway.secret_root / "SHIOAJI_SECRET_KEY").write_text(
+            "test-secret", encoding="utf-8"
+        )
+        completed = mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(gateway_module.subprocess, "run", return_value=completed) as run:
+            self.gateway._run_tool("broker", ["health"])
+
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["SJ_LOG_PATH"], "/run/aiql-broker/shioaji.log")
 
 
 if __name__ == "__main__":

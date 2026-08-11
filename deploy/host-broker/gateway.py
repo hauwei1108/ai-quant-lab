@@ -198,6 +198,7 @@ class Gateway:
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
             "AIQL_REPOSITORY_ROOT": str(self.release_root),
+            "SJ_LOG_PATH": "/run/aiql-broker/shioaji.log",
             "SHIOAJI_API_KEY": self._read_secret("SHIOAJI_API_KEY"),
             "SHIOAJI_SECRET_KEY": self._read_secret("SHIOAJI_SECRET_KEY"),
         }
