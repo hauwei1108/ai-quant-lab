@@ -114,6 +114,11 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(association["DependsOn"], "ShioajiValidationAssociation")
         self.assertNotIn("cat >/usr/local/bin/aiql-host", user_data)
         self.assertIn("operational.host-broker-required", host_control)
+        self.assertIn(
+            "install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets",
+            host_control,
+        )
+        self.assertNotIn("install -d -m 0700 /run/aiql-secrets", host_control)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
@@ -258,6 +263,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("quant-host-tool market contracts", self.validation_script)
         self.assertIn("aiql-install-host-broker", self.validation_script)
         self.assertIn("aiql-host-broker.service", self.validation_script)
+        self.assertIn(
+            "rm -f /run/aiql-secrets/SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY",
+            self.validation_script,
+        )
         self.assertIn("only-binary=:all:", self.dockerfile)
         self.assertIn("%s_validation=failed code=%s exception_type=%s", self.validation_script)
         self.assertEqual(self.validation_script.count("sed -n '/^{/,$p'"), 2)

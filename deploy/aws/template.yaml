@@ -379,7 +379,8 @@ Resources:
               RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
               CONTROL_LOCK="/var/lib/aiql-host/control.lock"
               HOST_BROKER_REQUIRED="/srv/aiql/deployments/operational.host-broker-required"
-              install -d -m 0700 /run/aiql-secrets /var/lib/aiql-host
+              install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
+              install -d -m 0700 /var/lib/aiql-host
 
               require_environment() {
                 case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
@@ -819,12 +820,20 @@ Resources:
               test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
               validation_dir=/srv/aiql/operational/runtime/candidate-validation
               cleanup_validation() {
+                local cleanup_secrets=false
                 docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation >/dev/null 2>&1 || true
                 rm -rf "$validation_dir"
                 if test -n "$prior_image" && test "$prior_image" != "$image"; then
-                  /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1 || systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                  if ! /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1; then
+                    systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                    cleanup_secrets=true
+                  fi
                 elif test -z "$prior_image"; then
                   systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                  cleanup_secrets=true
+                fi
+                if test "$cleanup_secrets" = true; then
+                  rm -f /run/aiql-secrets/SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY
                 fi
               }
               trap cleanup_validation EXIT
