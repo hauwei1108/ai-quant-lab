@@ -885,7 +885,7 @@ Resources:
                 "$image" quant-host-tool market contracts --product TX --context /var/lib/aiql/candidate-validation/market-context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json) || market_status=$?
               market_output=$(printf '%s\n' "$market_output" | sed -n '/^{/,$p')
               test "$market_status" -eq 0 || validation_failure market "$market_output" "$market_status"
-              printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == 1 and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
+              printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == "1" and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
               contract_count=$(printf '%s' "$market_output" | jq -er '.data.contracts | length | select(. > 0)')
               [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid Shioaji version" >&2; exit 1; }
               printf 'shioaji_validation=passed version=%s futures_accounts=%s contracts=%s transaction_authority=false live_effect=none\n' "$version" "$account_count" "$contract_count"
