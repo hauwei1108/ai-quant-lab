@@ -1,0 +1,128 @@
+registration:
+  registered_at: '2026-08-11T19:46:55.803303+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260811-volume-confirmed-return\candidates\tx-prior-day-volume-confirmed-return-continuation-0.1.0.yaml
+  source_sha256: a7f614130838e5aea0a1107e347ccf9a9c43b4d6835e9bdb59d6071a9372d05c
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-prior-day-volume-confirmed-return-continuation
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-11 19:45:31+08:00
+  owner: Research Agent
+  engine_id: tx-prior-day-session-feature-intraday
+  strategy_role: regime_specialist
+  hypothesis: 前一完整日盤的方向性報酬若伴隨異常成交量，次日日盤 open-to-close 延續同方向
+  falsifiable_claim: 長期 TX 樣本中，事前固定的放量方向順勢策略扣除每邊 6 點後仍有正向、不過度集中且足以支付成本的 Edge
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: prior complete day return strength reaches its trailing 90th percentile
+      and volume is at least 1.5 times its prior 20-day mean
+    direction: positive return maps to next-day long and negative return maps to next-day
+      short
+    entry: next complete day-session open of the signal-day explicit near contract
+    exit: same contract at that day-session close
+    contract_change: cash
+    unsafe_expiry: cash
+  parameters:
+    minimum_reference_observations: 126
+    signal_family: volume_confirmed_return
+    signal_direction: continuation
+  parameter_space:
+    reference_observations:
+    - 252
+    entry_percentile:
+    - 0.9
+    volume_lookback:
+    - 20
+    minimum_volume_ratio:
+    - 1.5
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day
+    open and close
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Bear
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    status: tmf_equivalent_conservative_research_assumption
+  failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - gross edge per round trip is insufficient to cover the fixed 12-point round-trip
+    cost
+  - edge depends on a small number of extreme trades or is materially destroyed by
+    one direction
+  - any future-data, contract-substitution, expiry, or day-flat integrity failure
+  research_lineage:
+    family_id: tx-prior-day-volume-confirmed-return-continuation
+    cycle_id: research-20260811-volume-confirmed-return
+    hypothesis_fingerprint: 92e53ca667f97d7bb122f325e5ff4982c6c87e124411bed96a3606d751195a65
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 異常成交量確認提供不同於已失敗單純前日報酬的資訊含量機制，且現有 Engine 可直接驗證
+    data_reuse_disclosure: 已看過相同 TX 歷史上的先前策略結果；本輪只作探索，不宣稱獨立 OOS
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260811-volume-confirmed-return/coverage/volume-confirmed-return.json
+      sha256: df4edae75b3b4e80725fbbf3f2a086bf85501aaa439c5b3f37be8aac4843bc8f

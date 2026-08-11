@@ -1,0 +1,65 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-volume-confirmed-return
+completed_at: 2026-08-11T19:49:13+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies_with_promising_long_only_lead
+qualified_strategy_count: 0
+tmf_transfer_executed: false
+candidate_results:
+  - strategy_id: tx-prior-day-volume-confirmed-return-continuation
+    version: 0.1.0
+    engine_id: tx-prior-day-session-feature-intraday
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-59e5c33a0a05e5ee7bcf
+      artifact_status: removed_after_research_summary
+      sha256: b1d2229bdf7bbee33af4ad7d70b0a0f0d84c7736bd50cf9a3f5d2f0b253fe18b
+    metrics:
+      evaluation_observations: 5309
+      round_trips: 81
+      long_round_trips: 22
+      short_round_trips: 59
+      total_pnl_points_after_cost: 758.0
+      implied_gross_pnl_points_before_cost: 1730.0
+      implied_gross_points_per_round_trip: 21.358024691358025
+      implied_net_points_per_round_trip: 9.358024691358025
+      long_total_pnl_points_after_cost: 1318.0
+      short_total_pnl_points_after_cost: -560.0
+      total_return_price_normalized: -0.17488811327781228
+      sharpe_zero_rate: -0.24575190645789358
+      max_drawdown: -0.2999169047729652
+      win_rate: 0.4691358024691358
+      market_exposure_ratio: 0.015257110566961763
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 雙向版本雖有足以支付事前成本的總點數 Edge，但獲利全部來自多方，空方成本後虧損；整體 Sharpe 與價格正規化報酬為負、回撤接近30%，符合事前「一個方向實質破壞 Edge」的淘汰條件。不得事後刪除空方後把相同 TX 歷史宣稱通過。
+review:
+  facts:
+    - 正式選擇、單一 baseline 參數與停止條件均在本輪新回測結果出現前固定
+    - 5310 個評估日具有完整 Regime coverage；實際形成81筆完整日盤往返
+    - 每筆往返扣12點保守成本後，總點數仍為正758點，為目前第一個具有正向經濟幅度的已測日盤訊號
+    - 多方22筆成本後正1318點；空方59筆成本後負560點
+    - 所有交易均使用訊號日明確 near 契約的次日日盤 open-to-close，換月或到期不安全時持有現金
+    - overnight_exposure_observations 與 end_of_day_open_position_observations 均為0
+  interpretation:
+    - 成交量確認確實比先前單純前日報酬與收盤位置更有資訊，值得保留為研究線索
+    - 目前可支持的假設是「放量上漲後的次日日盤多方延續」，不是原本的雙向策略
+    - long-only 是看過方向別結果後形成的新假設，不能使用同一 TX 歷史自稱獨立 OOS
+  unknowns:
+    - long-only Edge 在未參與方向選擇的真實 TMF 或前瞻資料中是否存在為 UNKNOWN
+    - 22筆 TX 多方交易是否有足夠統計可信度與時間穩定性為 UNKNOWN
+    - 獲利是否過度集中於少數極端交易為 UNKNOWN；現行 summary CLI 未直接提供集中度判定
+    - TMF 真實費用、滑價與 Paper 成交後是否仍保有 Edge 為 UNKNOWN
+validation:
+  executed: false
+  reason: 原始雙向 Candidate 依事前 baseline 條件淘汰，且已查看的 TX 歷史只能作 exploratory evidence
+paper_qualification:
+  executed: false
+  reason: 尚無通過獨立資料、成本、穩定性與 Runtime parity 的 long-only Strategy Version
+tool_gaps:
+  - github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/19
+    summary: 現有日盤研究 Engine 強制同時允許多空，無法事前固定 long-only Exposure 供獨立 TMF 或前瞻驗證
+next_decision_required: 是否只增加最小 long-only 研究能力，將「放量上漲後次日日盤做多、收盤歸零」建立為新策略版本並使用未參與方向選擇的資料驗證

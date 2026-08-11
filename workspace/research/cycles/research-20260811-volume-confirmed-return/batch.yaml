@@ -1,0 +1,58 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-volume-confirmed-return
+created_at: 2026-08-11T19:45:31+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤已完成 OHLCV
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 4
+ideas_considered: 1
+maximum_formal_candidates: 2
+formal_candidates_selected: 1
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-prior-day-volume-confirmed-return-continuation
+    hypothesis_fingerprint: 92e53ca667f97d7bb122f325e5ff4982c6c87e124411bed96a3606d751195a65
+    mechanism: 前一日方向性移動若同時伴隨異常成交量，較可能反映尚未完全吸收的新資訊，並延續至次日日盤
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 這是現有日盤歸零 Engine 尚未測過的唯一預留訊號；成交量確認提供不同於單純前日報酬與收盤位置的經濟機制，且不需新增平台能力
+    result_seen_before_selection: false
+deduplication:
+  memory_index: workspace/memory/indexes/2026-08-11/memory-index-a4de6635dac6a8994dee.json
+  memory_recall: workspace/memory/recalls/2026-08-11/memory-recall-2b0dfba1773d390a07d1.json
+  recall_result_count: 0
+  related_rejected_families:
+    - tx-prior-day-return-continuation
+    - tx-prior-day-close-location-continuation
+    - tmf-prior-day-price-shock-intraday-reversal
+    - tmf-prior-day-term-structure-intraday
+data_reuse:
+  prior_tx_results_seen: true
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 若成本後整體 Edge 不為正、成本前幅度不足以支付事前 12 點往返成本，或結果集中於少數極端交易，立即淘汰，不跑鄰近參數或事後 Regime 篩選
+paper_effect: none
+live_effect: none
+outputs:
+  coverage: workspace/research/cycles/research-20260811-volume-confirmed-return/coverage/volume-confirmed-return.json
+  backtest_runs:
+    - run_id: bt-59e5c33a0a05e5ee7bcf
+      strategy_id: tx-prior-day-volume-confirmed-return-continuation
+      decision: rejected_at_baseline
+  validation_results: []
+  tmf_transfer_runs: []
+  conclusion: workspace/research/cycles/research-20260811-volume-confirmed-return/conclusion.yaml
+  tool_gaps:
+    - https://github.com/hauwei1108/ai-quant-lab/issues/19
