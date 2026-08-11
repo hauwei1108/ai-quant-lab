@@ -362,6 +362,7 @@ Resources:
           ARTIFACT_BUCKET="${ArtifactBucket}"
           SECRET_PREFIX="/${ProjectName}"
           RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
+          CONTROL_LOCK="/var/lib/aiql-host/control.lock"
           install -d -m 0700 /run/aiql-secrets /var/lib/aiql-host
 
           require_environment() {
@@ -462,6 +463,13 @@ Resources:
           action="$1"
           shift
           case "$action" in
+            status|logs) ;;
+            *)
+              exec 9>"$CONTROL_LOCK"
+              flock -x 9
+              ;;
+          esac
+          case "$action" in
             deploy)
               test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
               deploy_container "$1" "$2"
@@ -498,6 +506,7 @@ Resources:
               test "$#" -eq 0 || exit 2
               test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
               rm -f "$RECOVERY_GATE"
+              systemctl start aiql-watchdog.timer
               echo "recovery gate cleared; operational remains stopped"
               ;;
             logs)

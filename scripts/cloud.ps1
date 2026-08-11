@@ -152,13 +152,17 @@ $prepare = @'
 set -euo pipefail
 sudo install -d -m 0700 /var/lib/aiql-host
 sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
-sudo docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
-if mountpoint -q /srv/aiql; then
-  device=$(findmnt -n -o SOURCE /srv/aiql)
-  uuid=$(sudo blkid -s UUID -o value "$device")
-  sudo umount /srv/aiql
-  sudo sed -i "\|UUID=$uuid /srv/aiql |d" /etc/fstab
-fi
+sudo systemctl stop aiql-watchdog.timer
+sudo systemctl stop aiql-watchdog.service >/dev/null 2>&1 || true
+sudo flock -x /var/lib/aiql-host/control.lock bash -c '
+  docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
+  if mountpoint -q /srv/aiql; then
+    device=$(findmnt -n -o SOURCE /srv/aiql)
+    uuid=$(blkid -s UUID -o value "$device")
+    umount /srv/aiql
+    sed -i "\|UUID=$uuid /srv/aiql |d" /etc/fstab
+  fi
+'
 '@
         $prepareEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($prepare))
         Invoke-HostCommand "printf %s $prepareEncoded | base64 -d | bash" | Out-Null

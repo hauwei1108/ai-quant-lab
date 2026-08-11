@@ -165,13 +165,19 @@ class CloudDeploymentContractTest(unittest.TestCase):
     def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
         self.assertIn("'restore-data'", self.local_control)
         self.assertIn("-ApproveDataRestore is required", self.local_control)
-        unmount = self.local_control.index("sudo umount /srv/aiql")
+        unmount = self.local_control.index("umount /srv/aiql")
         replacement = self.local_control.index('"DataSnapshotId=$SnapshotId"')
         remount = self.local_control.index("mountpoint -q /srv/aiql || sudo mount /srv/aiql")
         self.assertLess(unmount, replacement)
         self.assertLess(replacement, remount)
         self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
         self.assertIn("/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
+        gate = self.local_control.index("sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION")
+        stop_watchdog = self.local_control.index("sudo systemctl stop aiql-watchdog.timer")
+        lock = self.local_control.index("sudo flock -x /var/lib/aiql-host/control.lock")
+        self.assertLess(gate, stop_watchdog)
+        self.assertLess(stop_watchdog, lock)
+        self.assertLess(lock, unmount)
         self.assertIn("--entrypoint quant-cloud-runtime", self.local_control)
         self.assertIn("complete-recovery", self.local_control)
         self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
@@ -182,6 +188,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
         self.assertIn("seed_workspace_state", user_data)
         self.assertIn("operational recovery requires approved Broker reconciliation", user_data)
+        self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', user_data)
+        self.assertIn("flock -x 9", user_data)
+        self.assertIn("systemctl start aiql-watchdog.timer", user_data)
 
     def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
         repository = self.resources["RuntimeRepository"]["Properties"]

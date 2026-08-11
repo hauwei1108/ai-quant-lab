@@ -81,7 +81,7 @@ Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 ## Recovery
 
 - 不直接以單次 CloudFormation Update 替換仍掛載 Data EBS 的 EC2；AWS 不會先替這種 retained attachment 安全卸載舊主機。主機本身故障時先保留 Data EBS／Snapshot，再按下述受控恢復流程處理，不宣稱自動主機替換。
-- Data EBS 故障時執行 `restore-data -SnapshotId snap-... -ImageDigest '<ECR-URI>@sha256:...' -ApproveDataRestore`。命令會先停止 Container、卸載檔案系統，再由 CloudFormation 替換 Volume、重新掛載，並以無 Broker／無 Secrets 的一次性 Container 驗證 SQLite。恢復後 Operational 保持停止並建立 `RECOVERY_REQUIRES_RECONCILIATION`；完成 Broker Status／Reconcile 後，由本人執行 `complete-recovery -ApproveReconciliation` 清除 Gate，Operational 仍須另行啟動。舊 Volume 只加上 `ReplacedBySnapshotRestore` 標籤，不會在尚未人工確認時自動刪除。
+- Data EBS 故障時執行 `restore-data -SnapshotId snap-... -ImageDigest '<ECR-URI>@sha256:...' -ApproveDataRestore`。命令會先建立 Host Recovery Gate、停止 Watchdog，並以共用 lock 等待既有部署結束後才停止 Container、卸載檔案系統；接著由 CloudFormation 替換 Volume、重新掛載，並以無 Broker／無 Secrets 的一次性 Container 驗證 SQLite。恢復後 Operational 保持停止；完成 Broker Status／Reconcile 後，由本人執行 `complete-recovery -ApproveReconciliation` 清除 Gate 並恢復 Watchdog，Operational 仍須另行啟動。舊 Volume 只加上 `ReplacedBySnapshotRestore` 標籤，不會在尚未人工確認時自動刪除。
 - `aiql-watchdog.timer` 每五分鐘檢查 Operational Container；沒有 Recovery Gate 時以同一 exact digest 重新建立 Container 並從 Secrets Manager 重載秘密，仍不健康則送出 CloudWatch Alarm。Recovery Gate 存在時絕不重啟，並維持 Alarm。
 
 ## 本人操作
