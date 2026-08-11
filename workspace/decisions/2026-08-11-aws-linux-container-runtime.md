@@ -35,11 +35,11 @@ live_effect: none
 
 ## Implementation Choices
 
-- Cloud Infrastructure：AWS CloudFormation；所有長期資源由單一 Stack 管理。
+- Cloud Infrastructure：AWS CloudFormation；區域 Runtime 資源由 `ap-east-2` 單一 Stack 管理。因 AWS Budgets resource type 不在該區域提供，僅成本 Budget 使用 `us-east-1` 的獨立 Global Stack。
 - Runtime Image：Linux ARM64，保留 Go Runtime、固定 Python Tool 與 Shioaji Linux ARM64 Adapter。
 - Cloud Control Module：本機只暴露少量固定動作，SSM、Docker、ECR 與 S3 細節留在 Implementation。
 - Initial Authority：雲端 Host 首次部署固定 `transaction_authority=false`、`live_effect=none`。正式 Paper／Live 必須另經 Release Binding、Operational Preflight 與獨立 QA。
-- Recovery：Container `unless-stopped` 自動重啟；SQLite 完整性失敗時 fail closed，不以重建資料庫掩蓋。
+- Recovery：Container `unless-stopped` 加五分鐘 Watchdog 自動重啟，重啟後仍失敗則告警；SQLite 使用不隨 EC2 刪除的獨立 EBS，完整性失敗時 fail closed，不以重建資料庫掩蓋。
 
 ## Bounded Impact Scan
 

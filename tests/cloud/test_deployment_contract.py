@@ -61,6 +61,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "FinMindSecret",
             "ShioajiApiKeySecret",
             "ShioajiSecretKeySecret",
+            "RuntimeDataVolume",
         ):
             self.assertEqual(
                 self.resources[logical_id]["DeletionPolicy"],
@@ -98,6 +99,20 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("{{else}}stopped{{end}}", user_data)
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY,readonly)\n            fi\n            else", user_data)
 
+    def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
+        data_volume = self.resources["RuntimeDataVolume"]
+        self.assertEqual(data_volume["Type"], "AWS::EC2::Volume")
+        self.assertEqual(data_volume["DeletionPolicy"], "RetainExceptOnCreate")
+        self.assertEqual(data_volume["UpdateReplacePolicy"], "Retain")
+        self.assertIn("SnapshotId", data_volume["Properties"])
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        self.assertIn("mountpoint -q /srv/aiql", user_data)
+        self.assertIn("aiql-watchdog.timer", user_data)
+        self.assertIn("docker restart aiql-operational", user_data)
+        alarm = self.resources["OperationalContainerAlarm"]["Properties"]
+        self.assertEqual(alarm["MetricName"], "OperationalContainerHealthy")
+        self.assertEqual(alarm["TreatMissingData"], "breaching")
+
     def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)
@@ -106,13 +121,22 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
         self.assertIn('/run/secrets/$secret_name', self.entrypoint)
 
-    def test_github_uses_oidc_and_operational_requires_exact_digest(self) -> None:
+    def test_github_oidc_is_development_only_and_cannot_run_arbitrary_shell(self) -> None:
         self.assertIn("id-token: write", self.workflow)
         self.assertIn("platforms: linux/arm64", self.workflow)
         self.assertIn("steps.build.outputs.digest", self.workflow)
-        self.assertIn("image_digest must be an exact sha256 digest", self.workflow)
+        self.assertIn("AWS_DEVELOPMENT_DOCUMENT_NAME", self.workflow)
+        self.assertNotIn("deploy-operational", self.workflow)
+        self.assertNotIn("AWS-RunShellScript", self.workflow)
         self.assertNotIn("AWS_ACCESS_KEY_ID", self.workflow)
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
+        trust = self.resources["GitHubDeployRole"]["Properties"]["AssumeRolePolicyDocument"]
+        self.assertIn("environment:development", str(trust))
+        role_policy = str(self.resources["GitHubDeployRole"]["Properties"]["Policies"])
+        self.assertNotIn("AWS-RunShellScript", role_policy)
+        document = self.resources["DevelopmentDeployDocument"]
+        self.assertIn("deploy development", str(document))
+        self.assertNotIn("deploy operational", str(document))
 
     def test_local_control_uses_sso_profile_and_ssm_not_ssh(self) -> None:
         self.assertIn("[string]$Profile = 'ai-quant-lab'", self.local_control)

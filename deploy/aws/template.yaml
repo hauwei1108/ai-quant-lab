@@ -29,9 +29,21 @@ Parameters:
     Default: 40
     MinValue: 30
     MaxValue: 100
+  DataVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 200
+  DataSnapshotId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^snap-[0-9a-f]+$"
   LatestAmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Conditions:
+  HasDataSnapshot: !Not [!Equals [!Ref DataSnapshotId, ""]]
 
 Resources:
   RuntimeVpc:
@@ -257,6 +269,13 @@ Resources:
                   - logs:DescribeLogStreams
                   - logs:PutLogEvents
                 Resource: !Sub ${RuntimeLogGroup.Arn}:*
+              - Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: AIQuantLab
 
   RuntimeInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -310,6 +329,20 @@ Resources:
           set -euo pipefail
           dnf install -y docker jq awscli amazon-ecr-credential-helper
           systemctl enable --now docker
+          DATA_VOLUME_ID="${RuntimeDataVolume}"
+          DATA_VOLUME_SERIAL=$(printf '%s' "$DATA_VOLUME_ID" | tr -d '-')
+          DATA_DEVICE=""
+          for attempt in $(seq 1 60); do
+            DATA_DEVICE=$(lsblk -dpno NAME,SERIAL | awk -v serial="$DATA_VOLUME_SERIAL" '$2 == serial {print $1; exit}')
+            test -n "$DATA_DEVICE" && break
+            sleep 5
+          done
+          test -n "$DATA_DEVICE"
+          if ! blkid "$DATA_DEVICE" >/dev/null 2>&1; then mkfs.xfs -L aiql-data "$DATA_DEVICE"; fi
+          DATA_UUID=$(blkid -s UUID -o value "$DATA_DEVICE")
+          install -d -m 0755 /srv/aiql
+          grep -q "UUID=$DATA_UUID " /etc/fstab || printf 'UUID=%s /srv/aiql xfs defaults,nofail 0 2\n' "$DATA_UUID" >>/etc/fstab
+          mountpoint -q /srv/aiql || mount /srv/aiql
           install -d -m 0700 /root/.docker
           cat >/root/.docker/config.json <<'DOCKER_CONFIG'
           {"credHelpers":{"${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com":"ecr-login"}}
@@ -447,6 +480,72 @@ Resources:
           AIQL_HOST
           chmod 0755 /usr/local/bin/aiql-host
 
+          cat >/usr/local/bin/aiql-watchdog <<'AIQL_WATCHDOG'
+          #!/bin/bash
+          set -euo pipefail
+          REGION="${AWS::Region}"
+          PROJECT="${ProjectName}"
+          metric=1
+          if test -s /srv/aiql/deployments/operational.current; then
+            state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+            if test "$state" != "running healthy"; then
+              docker restart aiql-operational >/dev/null 2>&1 || true
+              sleep 30
+              state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+            fi
+            test "$state" = "running healthy" || metric=0
+          fi
+          aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+            --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
+          test "$metric" -eq 1
+          AIQL_WATCHDOG
+          chmod 0755 /usr/local/bin/aiql-watchdog
+          cat >/etc/systemd/system/aiql-watchdog.service <<'WATCHDOG_SERVICE'
+          [Unit]
+          Description=AI Quant Lab operational container watchdog
+          After=docker.service network-online.target
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/aiql-watchdog
+          WATCHDOG_SERVICE
+          cat >/etc/systemd/system/aiql-watchdog.timer <<'WATCHDOG_TIMER'
+          [Unit]
+          Description=Check AI Quant Lab operational container every five minutes
+          [Timer]
+          OnBootSec=3min
+          OnUnitActiveSec=5min
+          Persistent=true
+          [Install]
+          WantedBy=timers.target
+          WATCHDOG_TIMER
+          systemctl daemon-reload
+          systemctl enable --now aiql-watchdog.timer
+
+  RuntimeDataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !GetAtt PublicSubnet.AvailabilityZone
+      Encrypted: true
+      SnapshotId: !If [HasDataSnapshot, !Ref DataSnapshotId, !Ref "AWS::NoValue"]
+      Size: !If [HasDataSnapshot, !Ref "AWS::NoValue", !Ref DataVolumeGiB]
+      VolumeType: gp3
+      Tags:
+        - Key: Name
+          Value: !Sub ${ProjectName}-data
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Backup
+          Value: Daily
+
+  RuntimeDataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      Device: /dev/sdf
+      InstanceId: !Ref RuntimeInstance
+      VolumeId: !Ref RuntimeDataVolume
+
   RuntimeElasticIp:
     Type: AWS::EC2::EIP
     Properties:
@@ -476,6 +575,24 @@ Resources:
       Namespace: AWS/EC2
       Period: 60
       Statistic: Maximum
+      Threshold: 1
+      TreatMissingData: breaching
+
+  OperationalContainerAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmActions:
+        - !Ref AlertTopic
+      AlarmDescription: Operational container remained unhealthy after watchdog restart.
+      ComparisonOperator: LessThanThreshold
+      Dimensions:
+        - Name: Project
+          Value: !Ref ProjectName
+      EvaluationPeriods: 1
+      MetricName: OperationalContainerHealthy
+      Namespace: AIQuantLab
+      Period: 300
+      Statistic: Minimum
       Threshold: 1
       TreatMissingData: breaching
 
@@ -527,6 +644,27 @@ Resources:
         - 6938fd4d98bab03faadb97b34396831e3780aea1
       Url: https://token.actions.githubusercontent.com
 
+  DevelopmentDeployDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      Name: !Sub ${ProjectName}-deploy-development
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "2.2"
+        description: Deploy one exact immutable image to the development container only.
+        parameters:
+          ImageDigest:
+            type: String
+            interpolationType: ENV_VAR
+            allowedPattern: !Sub "^${AWS::AccountId}\\.dkr\\.ecr\\.${AWS::Region}\\.amazonaws\\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: deployDevelopment
+            inputs:
+              runCommand:
+                - sudo /usr/local/bin/aiql-host deploy development "$SSM_ImageDigest"
+
   GitHubDeployRole:
     Type: AWS::IAM::Role
     Properties:
@@ -540,8 +678,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              StringLike:
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepository}:*
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepository}:environment:development
       Policies:
         - PolicyName: BuildPushAndDeploy
           PolicyDocument:
@@ -565,7 +702,7 @@ Resources:
                 Action:
                   - ssm:SendCommand
                 Resource:
-                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DevelopmentDeployDocument}
                   - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${RuntimeInstance}
               - Effect: Allow
                 Action:
@@ -581,6 +718,10 @@ Outputs:
     Value: !GetAtt RuntimeRepository.RepositoryUri
   GitHubDeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
+  DevelopmentDeployDocumentName:
+    Value: !Ref DevelopmentDeployDocument
+  DataVolumeId:
+    Value: !Ref RuntimeDataVolume
   InstanceId:
     Value: !Ref RuntimeInstance
   PublicIp:
