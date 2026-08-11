@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Host-native, read-only Shioaji Tool gateway for the operational container."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import socketserver
+import subprocess
+import sys
+from typing import Any, Callable
+
+
+SCHEMA_VERSION = 1
+MAX_REQUEST_BYTES = 64 * 1024
+MAX_OUTPUT_BYTES = 1024 * 1024
+DEFAULT_SOCKET = "/run/aiql-broker/broker.sock"
+
+ALLOWED_COMMANDS = {
+    "broker": {
+        "health",
+        "capabilities",
+        "accounts",
+        "balance",
+        "positions",
+        "snapshot",
+        "orders",
+        "reconcile",
+    },
+    "market": {"quote", "contracts", "session-evidence"},
+}
+
+PATH_OPTIONS = {
+    "--context": "read",
+    "--snapshot": "read",
+    "--output": "write",
+}
+
+
+class ProtocolError(Exception):
+    pass
+
+
+def _inside(path: pathlib.Path, root: pathlib.Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+class Gateway:
+    def __init__(
+        self,
+        release_root: pathlib.Path,
+        operational_root: pathlib.Path = pathlib.Path("/srv/aiql/operational"),
+        secret_root: pathlib.Path = pathlib.Path("/run/aiql-secrets"),
+        runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None,
+    ) -> None:
+        self.release_root = release_root.resolve()
+        self.operational_root = operational_root.resolve()
+        self.secret_root = secret_root.resolve()
+        self._runner = runner or self._run_tool
+
+    def execute(self, request: Any) -> dict[str, Any]:
+        try:
+            tool, arguments = self._validate_request(request)
+            translated = self._translate_arguments(arguments)
+            exit_code, stdout, stderr = self._runner(tool, translated)
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "exit_code": exit_code,
+                "stdout": stdout,
+                "stderr": stderr,
+            }
+        except ProtocolError as exc:
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "exit_code": 2,
+                "stdout": "",
+                "stderr": f"host Broker Tool request rejected: {exc}\n",
+            }
+        except Exception:
+            return {
+                "schema_version": SCHEMA_VERSION,
+                "exit_code": 1,
+                "stdout": "",
+                "stderr": "host Broker Tool gateway failed safely\n",
+            }
+
+    def _validate_request(self, request: Any) -> tuple[str, list[str]]:
+        if not isinstance(request, dict) or set(request) != {
+            "schema_version",
+            "tool",
+            "arguments",
+        }:
+            raise ProtocolError("invalid envelope")
+        if request["schema_version"] != SCHEMA_VERSION:
+            raise ProtocolError("unsupported schema")
+        tool = request["tool"]
+        arguments = request["arguments"]
+        if tool not in ALLOWED_COMMANDS or not isinstance(arguments, list):
+            raise ProtocolError("tool is not allowed")
+        if not arguments or len(arguments) > 64:
+            raise ProtocolError("argument count is invalid")
+        if any(
+            not isinstance(value, str)
+            or not value
+            or len(value.encode("utf-8")) > 4096
+            or "\x00" in value
+            for value in arguments
+        ):
+            raise ProtocolError("argument is invalid")
+        if arguments[0] not in ALLOWED_COMMANDS[tool]:
+            raise ProtocolError("command is not read-only")
+        for index, value in enumerate(arguments):
+            if value == "--format":
+                if index + 1 >= len(arguments) or arguments[index + 1] != "json":
+                    raise ProtocolError("only JSON output is allowed")
+            if value.startswith("--format=") and value != "--format=json":
+                raise ProtocolError("only JSON output is allowed")
+        return tool, list(arguments)
+
+    def _translate_arguments(self, arguments: list[str]) -> list[str]:
+        translated: list[str] = []
+        index = 0
+        while index < len(arguments):
+            value = arguments[index]
+            if value in PATH_OPTIONS:
+                if index + 1 >= len(arguments):
+                    raise ProtocolError(f"{value} requires a path")
+                translated.extend(
+                    [value, str(self._translate_path(arguments[index + 1], PATH_OPTIONS[value]))]
+                )
+                index += 2
+                continue
+            matched = next(
+                (option for option in PATH_OPTIONS if value.startswith(option + "=")),
+                None,
+            )
+            if matched:
+                raw = value.split("=", 1)[1]
+                translated.append(f"{matched}={self._translate_path(raw, PATH_OPTIONS[matched])}")
+            else:
+                translated.append(value)
+            index += 1
+        return translated
+
+    def _translate_path(self, value: str, mode: str) -> pathlib.Path:
+        source = pathlib.PurePosixPath(value)
+        if not source.is_absolute() or ".." in source.parts:
+            raise ProtocolError("path must be absolute and normalized")
+
+        workspace = pathlib.PurePosixPath("/opt/aiql/workspace")
+        runtime = pathlib.PurePosixPath("/var/lib/aiql")
+        if source == runtime or runtime in source.parents:
+            relative = source.relative_to(runtime)
+            target = self.operational_root / "runtime" / pathlib.Path(*relative.parts)
+        elif source == workspace or workspace in source.parents:
+            relative = source.relative_to(workspace)
+            persistent = relative.parts and relative.parts[0] in {
+                "data",
+                "risk",
+                "execution",
+                "broker",
+                "automation",
+                "exports",
+            }
+            if persistent:
+                target = self.operational_root / "workspace" / pathlib.Path(*relative.parts)
+            elif mode == "read":
+                target = self.release_root / "workspace" / pathlib.Path(*relative.parts)
+            else:
+                raise ProtocolError("output path is not persistent")
+        else:
+            raise ProtocolError("path leaves the operational workspace")
+
+        resolved_parent = target.parent.resolve(strict=False)
+        allowed_roots = [
+            (self.operational_root / "runtime").resolve(strict=False),
+            (self.operational_root / "workspace").resolve(strict=False),
+            (self.release_root / "workspace").resolve(strict=False),
+        ]
+        if not any(_inside(resolved_parent, root) or resolved_parent == root for root in allowed_roots):
+            raise ProtocolError("resolved path leaves the allowed roots")
+        return target
+
+    def _run_tool(self, tool: str, arguments: list[str]) -> tuple[int, str, str]:
+        python = self.release_root / "venv" / "bin" / "python"
+        script = self.release_root / "tools" / tool / "bin" / f"{tool}.py"
+        if not python.is_file() or not script.is_file():
+            raise RuntimeError("release payload is incomplete")
+        environment = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": "/var/lib/aiql-broker",
+            "LANG": "C.UTF-8",
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "AIQL_REPOSITORY_ROOT": str(self.release_root),
+            "SHIOAJI_API_KEY": self._read_secret("SHIOAJI_API_KEY"),
+            "SHIOAJI_SECRET_KEY": self._read_secret("SHIOAJI_SECRET_KEY"),
+        }
+        try:
+            completed = subprocess.run(
+                [str(python), "-B", str(script), *arguments],
+                cwd=self.release_root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=150,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return 124, "", "host Broker Tool timed out\n"
+        stdout = completed.stdout
+        stderr = completed.stderr
+        if len(stdout.encode("utf-8")) > MAX_OUTPUT_BYTES or len(stderr.encode("utf-8")) > MAX_OUTPUT_BYTES:
+            return 1, "", "host Broker Tool output exceeded the limit\n"
+        return completed.returncode, stdout, stderr
+
+    def _read_secret(self, name: str) -> str:
+        path = self.secret_root / name
+        value = path.read_text(encoding="utf-8").strip()
+        if not value:
+            raise RuntimeError("secret is unavailable")
+        return value
+
+
+class RequestHandler(socketserver.StreamRequestHandler):
+    gateway: Gateway
+
+    def handle(self) -> None:
+        payload = self.rfile.readline(MAX_REQUEST_BYTES + 1)
+        if not payload or len(payload) > MAX_REQUEST_BYTES or not payload.endswith(b"\n"):
+            response = self.gateway.execute(None)
+        else:
+            try:
+                request = json.loads(payload)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                request = None
+            response = self.gateway.execute(request)
+        encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.wfile.write(encoded)
+
+
+if hasattr(socketserver, "UnixStreamServer"):
+
+    class Server(socketserver.UnixStreamServer):
+        allow_reuse_address = True
+
+else:
+
+    class Server:  # pragma: no cover - the service runs only on Linux
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("Unix domain sockets are unavailable")
+
+
+def main() -> int:
+    release_root = pathlib.Path(__file__).resolve().parent
+    socket_path = pathlib.Path(os.environ.get("AIQL_BROKER_SOCKET", DEFAULT_SOCKET))
+    socket_gid = int(os.environ.get("AIQL_BROKER_SOCKET_GID", "10001"))
+    socket_path.parent.mkdir(parents=True, exist_ok=True)
+    socket_path.unlink(missing_ok=True)
+    gateway = Gateway(release_root)
+    RequestHandler.gateway = gateway
+    with Server(str(socket_path), RequestHandler) as server:
+        os.chmod(socket_path, 0o660)
+        os.chown(socket_path, os.getuid(), socket_gid)
+        server.serve_forever(poll_interval=0.5)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

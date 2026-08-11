@@ -20,6 +20,10 @@ _Avoid_: 每日任選策略、看完訊號再挑答案
 依已批准的投資政策租約與固定 Tool Contract 計算訊號、執行風控、委託、對帳、排程與 Evidence 的執行主體；它不做投資判斷。
 _Avoid_: 投資 Agent、Codex 排程
 
+**Broker Gateway**：
+在正式執行環境中，承接確定性 Runtime 的固定 Broker／即時行情 Tool 請求，並維持 Broker Tool 為唯一券商出口的受限邊界；它不授予交易權限，也不是公開服務。
+_Avoid_: 公開 Broker API、任意遠端 Shell、交易權限開關
+
 **保底策略（Fallback Strategy）**：
 當主要策略不適用但仍符合資格與風控時可被租約配置的預先驗證策略；現金仍是有效且不可被繞過的退路。
 _Avoid_: 保證獲利策略、強制交易策略

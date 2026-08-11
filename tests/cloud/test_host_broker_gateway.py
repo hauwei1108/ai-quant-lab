@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+MODULE_PATH = ROOT / "deploy/host-broker/gateway.py"
+SPEC = importlib.util.spec_from_file_location("host_broker_gateway", MODULE_PATH)
+assert SPEC and SPEC.loader
+gateway_module = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gateway_module)
+
+
+class HostBrokerGatewayTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.temporary.name)
+        self.release = root / "release"
+        self.operational = root / "operational"
+        (self.release / "workspace/contexts").mkdir(parents=True)
+        (self.operational / "workspace/data").mkdir(parents=True)
+        (self.operational / "workspace/broker").mkdir(parents=True)
+        (self.operational / "runtime").mkdir(parents=True)
+        self.calls: list[tuple[str, list[str]]] = []
+        self.gateway = gateway_module.Gateway(
+            self.release,
+            self.operational,
+            root / "secrets",
+            runner=self._run,
+        )
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def _run(self, tool: str, arguments: list[str]) -> tuple[int, str, str]:
+        self.calls.append((tool, arguments))
+        return 0, '{"schema_version":1,"status":"ok"}\n', ""
+
+    def test_accepts_only_registered_read_only_commands(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "capabilities",
+                    "--context",
+                    "/opt/aiql/workspace/contexts/read-only.yaml",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        self.assertEqual(self.calls[0][0], "broker")
+        self.assertEqual(
+            pathlib.Path(self.calls[0][1][2]),
+            self.release / "workspace/contexts/read-only.yaml",
+        )
+
+        for tool, command in (("broker", "execution-submit"), ("market", "news"), ("shell", "whoami")):
+            denied = self.gateway.execute(
+                {"schema_version": 1, "tool": tool, "arguments": [command]}
+            )
+            self.assertEqual(denied["exit_code"], 2)
+
+    def test_maps_persistent_outputs_to_operational_ebs(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "market",
+                "arguments": [
+                    "contracts",
+                    "--product",
+                    "TX",
+                    "--context=/opt/aiql/workspace/contexts/market.yaml",
+                    "--output",
+                    "/opt/aiql/workspace/data/market/contracts.json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        arguments = self.calls[0][1]
+        self.assertIn(
+            f"--context={self.release / 'workspace/contexts/market.yaml'}",
+            arguments,
+        )
+        output = pathlib.Path(arguments[arguments.index("--output") + 1])
+        self.assertEqual(output, self.operational / "workspace/data/market/contracts.json")
+
+    def test_rejects_host_paths_text_output_and_unknown_fields(self) -> None:
+        requests = [
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities", "--context", "/etc/passwd"],
+            },
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities", "--format", "text"],
+            },
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities"],
+                "shell": True,
+            },
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                response = self.gateway.execute(request)
+                self.assertEqual(response["exit_code"], 2)
+        self.assertEqual(self.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

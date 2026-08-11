@@ -31,11 +31,14 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.template_text = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         cls.template = yaml.load(cls.template_text, Loader=CloudFormationLoader)
         cls.resources = cls.template["Resources"]
+        cls.host_control_script = cls.resources["HostControlAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.validation_script = cls.resources["ShioajiValidationAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
         cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
         cls.dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
         cls.entrypoint = (ROOT / "deploy/container/entrypoint.sh").read_text(encoding="utf-8")
+        cls.host_gateway = (ROOT / "deploy/host-broker/gateway.py").read_text(encoding="utf-8")
+        cls.host_requirements = (ROOT / "deploy/host-broker/requirements.txt").read_text(encoding="utf-8")
         cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
         cls.local_control = (ROOT / "scripts/cloud.ps1").read_text(encoding="utf-8")
 
@@ -87,22 +90,30 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_host_control_requires_exact_digest_and_isolates_development(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
-        self.assertIn("@sha256:[a-f0-9]{64}", user_data)
+        host_control = self.host_control_script
+        self.assertIn("@sha256:[a-f0-9]{64}", host_control)
         self.assertIn("amazon-ecr-credential-helper", user_data)
         self.assertIn("credHelpers", user_data)
         self.assertNotIn("get-login-password", user_data)
         self.assertNotIn("docker login", user_data)
-        self.assertIn("memory=512m", user_data)
-        self.assertIn("memory=1200m", user_data)
-        self.assertIn("run-tool REQUEST_BASE64URL", user_data)
+        self.assertIn("memory=512m", host_control)
+        self.assertIn("memory=1200m", host_control)
+        self.assertIn("run-tool REQUEST_BASE64URL", host_control)
+        self.assertIn("run-host-tool REQUEST_BASE64URL", host_control)
         self.assertIn(
             "docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool",
-            user_data,
+            host_control,
         )
-        self.assertNotIn("docker exec aiql-development quant-cloud-tool", user_data)
-        self.assertIn("{{else}}stopped{{end}}", user_data)
-        self.assertIn("operational rollback requires the approved exact digest", user_data)
-        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY,readonly)\n            fi\n            else", user_data)
+        self.assertNotIn("docker exec aiql-development quant-cloud-tool", host_control)
+        self.assertIn("{{else}}stopped{{end}}", host_control)
+        self.assertIn("operational rollback requires the approved exact digest", host_control)
+        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", host_control)
+        association = self.resources["HostControlAssociation"]
+        self.assertEqual(association["Type"], "AWS::SSM::Association")
+        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 600)
+        self.assertEqual(association["DependsOn"], "ShioajiValidationAssociation")
+        self.assertNotIn("cat >/usr/local/bin/aiql-host", user_data)
+        self.assertIn("operational.host-broker-required", host_control)
 
     def test_runtime_data_is_on_retained_ebs_and_container_failure_alarms(self) -> None:
         data_volume = self.resources["RuntimeDataVolume"]
@@ -112,12 +123,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("SnapshotId", data_volume["Properties"])
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
-        self.assertIn("aiql-watchdog.timer", user_data)
-        self.assertIn("aiql-host deploy operational", user_data)
-        self.assertIn('test "$(cat "$current")" != "$image"', user_data)
-        self.assertIn("for attempt in $(seq 1 18)", user_data)
-        self.assertIn("if mountpoint -q /srv/aiql", user_data)
-        self.assertIn("! test -e \"$recovery_gate\"", user_data)
+        self.assertIn("aiql-watchdog.timer", self.host_control_script)
+        self.assertIn("aiql-host deploy operational", self.host_control_script)
+        self.assertIn('test "$(cat "$current")" != "$image"', self.host_control_script)
+        self.assertIn("for attempt in $(seq 1 18)", self.host_control_script)
+        self.assertIn("if mountpoint -q /srv/aiql", self.host_control_script)
+        self.assertIn("! test -e \"$recovery_gate\"", self.host_control_script)
+        self.assertIn('test -e "$host_broker_required"', self.host_control_script)
         alarm = self.resources["OperationalContainerAlarm"]["Properties"]
         self.assertEqual(alarm["MetricName"], "OperationalContainerHealthy")
         self.assertEqual(alarm["TreatMissingData"], "breaching")
@@ -126,13 +138,20 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)
         self.assertIn("cgr.dev/chainguard/python:latest-dev@sha256:", self.dockerfile)
-        self.assertIn("ARG SHIOAJI_VERSION=1.7.2", self.dockerfile)
-        self.assertIn("shioaji==${SHIOAJI_VERSION}", self.dockerfile)
+        self.assertIn("python:3.9.25-slim-bookworm@sha256:", self.dockerfile)
+        self.assertIn("AS host-python-deps", self.dockerfile)
+        self.assertIn("quant-host-tool", self.dockerfile)
+        self.assertIn("sed -i 's/\\r$//'", self.dockerfile)
+        self.assertIn("shioaji==1.7.2", self.host_requirements)
+        self.assertNotIn('"shioaji==', self.dockerfile)
         self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
         self.assertIn('/run/secrets/$secret_name', self.entrypoint)
         self.assertIn("/run/aiql-secrets", self.template_text)
         self.assertNotIn("/srv/aiql/secrets", self.template_text)
+        self.assertIn("/run/aiql-broker,target=/run/aiql-broker,readonly", self.template_text)
+        self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", self.template_text)
+        self.assertNotIn("target=/run/secrets/SHIOAJI_SECRET_KEY", self.template_text)
 
     def test_github_oidc_is_development_only_and_cannot_run_arbitrary_shell(self) -> None:
         self.assertIn("id-token: write", self.workflow)
@@ -166,8 +185,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
         self.assertIn("rollback operational $ImageDigest", self.local_control)
         self.assertIn("validate-shioaji $ImageDigest", self.local_control)
+        self.assertIn("run-host-tool $encoded", self.local_control)
         self.assertIn("$waitExitCode = $LASTEXITCODE", self.local_control)
         self.assertIn("get-command-invocation", self.local_control)
+        self.assertIn("--network none --memory 128m", self.template_text)
 
     def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
         self.assertIn("'restore-data'", self.local_control)
@@ -192,7 +213,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
 
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
-        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        user_data = self.host_control_script
         for state_dir in ("risk", "execution", "broker", "automation"):
             self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
         self.assertIn("seed_workspace_state", user_data)
@@ -213,24 +234,30 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("LifecyclePolicy", repository)
 
     def test_shioaji_candidate_validation_is_fixed_read_only_and_ephemeral(self) -> None:
-        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        user_data = self.host_control_script
         association = self.resources["ShioajiValidationAssociation"]
         self.assertEqual(association["Type"], "AWS::SSM::Association")
         self.assertEqual(association["Properties"]["Name"], "AWS-RunShellScript")
-        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 300)
-        self.assertIn("/usr/local/bin/aiql-validate-shioaji", user_data)
+        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 600)
+        self.assertIn("/usr/local/bin/aiql-validate-shioaji", self.validation_script)
         self.assertIn("mode: production_read_only", self.validation_script)
         self.assertIn("read_only_login_approved: true", self.validation_script)
         self.assertIn("subscribe_trade: false", self.validation_script)
         self.assertIn("transaction_authority=false live_effect=none", self.validation_script)
         self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", self.validation_script)
-        self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", self.validation_script)
-        self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", self.validation_script)
+        self.assertIn("quant-host-tool broker capabilities", self.validation_script)
+        self.assertIn("quant-host-tool market contracts", self.validation_script)
+        self.assertIn("aiql-install-host-broker", self.validation_script)
+        self.assertIn("aiql-host-broker.service", self.validation_script)
+        self.assertIn("only-binary=:all:", self.dockerfile)
         self.assertIn("%s_validation=failed code=%s exception_type=%s", self.validation_script)
         self.assertEqual(self.validation_script.count("sed -n '/^{/,$p'"), 2)
         self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", self.validation_script)
         self.assertNotIn("place_order", self.validation_script)
+        self.assertNotIn("execution-submit", self.host_gateway)
+        self.assertIn('"broker": {', self.host_gateway)
+        self.assertIn('"market": {"quote", "contracts", "session-evidence"}', self.host_gateway)
 
     def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]

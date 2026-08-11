@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'validate-shioaji', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
+    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'validate-shioaji', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'run-host-tool', 'sync-data', 'download')]
     [string]$Action = 'status',
 
     [ValidateSet('development', 'operational')]
@@ -278,6 +278,17 @@ printf 'data_restored=yes transaction_authority=false reconciliation_required=ye
         $request = @{ schema_version = 1; tool = $Tool; arguments = @($ToolArguments) } | ConvertTo-Json -Compress
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($request)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
         Invoke-HostCommand "sudo /usr/local/bin/aiql-host run-tool $encoded"
+    }
+    'run-host-tool' {
+        if ($Tool -notin @('broker', 'market')) {
+            throw '-Tool must be broker or market for the host-native read-only gateway.'
+        }
+        if (-not $ToolArguments -or $ToolArguments.Count -gt 64) {
+            throw '-ToolArguments must contain 1 to 64 arguments.'
+        }
+        $request = @{ schema_version = 1; tool = $Tool; arguments = @($ToolArguments) } | ConvertTo-Json -Compress
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($request)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-host run-host-tool $encoded"
     }
     'sync-data' {
         $outputs = Get-StackOutputs

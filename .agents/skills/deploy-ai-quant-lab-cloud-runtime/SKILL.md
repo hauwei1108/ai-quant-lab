@@ -16,6 +16,7 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 - `rules/decision-change-control.md`
 - `rules/version-control.md`
 - `workspace/decisions/2026-08-11-aws-linux-container-runtime.md`
+- `workspace/decisions/2026-08-11-aws-host-native-shioaji-broker.md`
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/container/Dockerfile`
 - `.github/workflows/cloud-runtime.yml`
@@ -32,6 +33,8 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 - 不輸出 Secret、帳號識別、未遮蔽 Broker 回應或公網 IP。
 - 不使用 `latest`、可移動 tag 或未掃描 digest；不得跳過 Critical finding。
 - Broker／Market 真實驗證只能呼叫固定的 Repository Tool 契約，不得臨時直接使用 Shioaji SDK。
+- Shioaji 只在同機 Host Broker Gateway 執行；Operational Container 只透過 Unix Socket 呼叫唯讀白名單。Development 不得掛載 Socket，Gateway 不得開 TCP、Shell、CA、交易訂閱或 Execution 命令。
+- Host Gateway、wheelhouse、Tool 與 Container 必須來自同一 exact digest，部署與回滾不得只切換其中一側。
 
 ## 發布流程
 
@@ -43,10 +46,10 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 
 ### 2. 修改與本機驗證
 
-先新增或更新相容性測試，再修改 Adapter、版本、Dockerfile、控制面、文件與契約測試。至少執行：
+先新增或更新相容性測試，再修改 Adapter、版本、Dockerfile、Host Gateway、控制面、文件與契約測試。至少執行：
 
 - 受影響的 Broker／Market／Cloud 單元與契約測試。
-- 相關 Go 測試。
+- Host Gateway 白名單、路徑轉換、Unix Socket Client 與相關 Go 測試。
 - PowerShell parse、CloudFormation validate、YAML parse 與 `git diff --check`。
 - 窄範圍 Secret scan；不得讀取 Secret 值。
 
@@ -69,7 +72,7 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 
 ### 5. Development 驗證
 
-驗證 Development 已部署候選 exact digest、Container 可啟動、SDK 可 import、版本正確、Runtime health 正常、SQLite fail closed／持久性未退化，而且 Shioaji Secrets 不存在。Tool 完成後停止 Development。
+驗證 Development 已部署候選 exact digest、Container 可啟動、Host wheelhouse 存在且可在 Amazon Linux Python 3.9 安裝、Runtime health 正常、SQLite fail closed／持久性未退化，而且 Shioaji Secrets 與 Broker Socket 都不存在。Tool 完成後停止 Development。
 
 ### 6. 真實 Shioaji 唯讀驗證
 
@@ -82,11 +85,11 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 此固定命令必須：
 
 - 從 Secrets Manager 讀入 `/run` 暫存，不把值帶回本機、EBS、日誌或 Docker inspect。
-- 使用一次性、無 CA、無委託權限的 Container。
+- 從候選 exact digest 暫時安裝 Host Gateway，並使用一次性、無 CA、無委託權限的 Container 經 Unix Socket 呼叫；驗證後恢復目前 Operational digest 的 Host Gateway。
 - 以明確 `production_read_only` Broker Context 驗證登入與期貨帳戶能力。
 - 以明確 `production_market_data` Context 驗證合約／行情讀取。
 - 固定 `subscribe_trade=false`、不啟用 CA、不呼叫下單、取消或改單。
-- 只輸出版本、成功／失敗與非識別性計數；結束後刪除暫存 Context、Secret mount 與 Container。
+- Shioaji Secrets 只存在 Host `/run` 暫存區，不掛載進候選 Container；只輸出版本、成功／失敗與非識別性計數，結束後刪除暫存 Context、輸出與 Container。
 
 任何登入、行情、清理或安全斷言失敗都停止上版。
 
@@ -100,15 +103,17 @@ description: 安全建置、掃描、驗證、部署與回復 AI Quant Lab 的 A
 .\scripts\cloud.ps1 deploy -Environment operational -ImageDigest '<approved-ECR-URI>@sha256:<digest>'
 ```
 
-驗證 Operational `running healthy`、實際 digest、`transaction_authority=false`、`live_effect=none`、Development stopped、兩個 CloudWatch Alarm 為 `OK`，以及日誌與 Docker inspect 無 Secret。不得以此宣稱 `operational_ready`、Paper 或 Live。
+驗證 Operational `running healthy`、Host Gateway active 且 Socket 為 local、兩側使用同一實際 digest、`transaction_authority=false`、`live_effect=none`、Development stopped、兩個 CloudWatch Alarm 為 `OK`，以及日誌與 Docker inspect 無 Secret。不得以此宣稱 `operational_ready`、Paper 或 Live。
 
 ### 8. 回滾與失敗
 
-部署失敗或健康度退化時停止新風險，使用已知 previous exact digest：
+部署失敗或健康度退化時停止新風險，使用已知 previous exact digest；命令必須同步還原 Host Gateway 與 Container：
 
 ```powershell
 .\scripts\cloud.ps1 rollback -Environment operational -ImageDigest '<approved-previous-ECR-URI>@sha256:<digest>'
 ```
+
+第一次 Hybrid migration 的舊 digest 不含 Host payload，不得降級成 Container Secrets 路徑冒充相容 rollback。只有已驗證含 Host payload 的 previous digest 才可執行上述 rollback；尚無相容 previous 時保持 fail closed／不交易並修正後重新發版。
 
 委託狀態不明時先 Status／Reconcile，絕不盲目重送。Recovery Gate 存在時不得繞過。回滾後重新驗證健康、交易權限與 Alarm。
 
