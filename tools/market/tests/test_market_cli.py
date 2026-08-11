@@ -216,6 +216,10 @@ class MarketCliTest(unittest.TestCase):
             envelope["data"]["capabilities"]["historical_futures_kbars"],
             ["TX"],
         )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_global_daily"],
+            ["US-RISK"],
+        )
 
     def test_front_series_selects_highest_volume_contract(self) -> None:
         rows = list(SAMPLE_ROWS)
@@ -1532,6 +1536,61 @@ class MarketCliTest(unittest.TestCase):
                 )
                 self.assertEqual(indicator_exit, 0)
                 self.assertEqual(indicator_envelope["data"]["observation_count"], 28)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_official_us_risk_daily_sync_is_read_only_and_visible_through_status(self) -> None:
+        rows = [
+            {
+                "date": "2026-07-30",
+                "sp500_close": 6350.0,
+                "nasdaq_close": 21200.0,
+                "vix_close": 16.4,
+                "observation_status": "complete",
+            },
+            {
+                "date": "2026-07-31",
+                "sp500_close": 6400.0,
+                "nasdaq_close": 21400.0,
+                "vix_close": 15.8,
+                "observation_status": "complete",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_official_us_risk_daily",
+                    return_value=rows,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="official-us-close",
+                            dataset="global-daily",
+                            product="US-RISK",
+                            start="2026-07-30",
+                            end="2026-07-31",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "GlobalDailyClose")
+                self.assertEqual(envelope["data"]["record_count"], 2)
+                self.assertTrue(envelope["data"]["read_only"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="US-RISK")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 2)
+                self.assertEqual(status["data"]["sources"], ["official-us-close"])
             finally:
                 market_cli.DATA_ROOT = original_root
 

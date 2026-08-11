@@ -8,7 +8,8 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 market health
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source shioaji --dataset futures-kbars --product TX --start <date> --end <date> [--dry-run]
-market data status --product TX|TMF
+market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
+market data status --product TX|TMF|US-RISK
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -33,6 +34,14 @@ market news --market taiwan-futures
 Shioaji 歷史分鐘資料保存於：
 
 `workspace/data/market/shioaji/FuturesKbars1m/TX/`
+
+官方美國日收盤資料保存於：
+
+`workspace/data/market/official/GlobalDailyClose/US-RISK/`
+
+`global-daily` 是研究與回測專用的唯讀能力。`US-RISK` 只保留三個來源在同一美國日期皆完整時的交集：FRED 公開 CSV 的 `SP500`、`NASDAQCOM`，以及 Cboe 官方歷史 CSV 的 `VIX`。它不需要秘密、不查帳戶，也沒有 Order、Paper 或 Live 副作用。每次同步新增 immutable JSONL、Manifest 與 selector index；缺少任一來源或無完整交集即拒絕，不補值。
+
+這些日收盤值能否在每個臺灣日盤開盤前穩定取得，目前是 `UNKNOWN`。研究結果不得直接把這項能力視為可營運訊號；未來若進 Paper，當日資料缺漏或時間無法驗證必須保持空手。來源內容仍受 FRED／Nasdaq／Cboe 各自使用條款約束，Repository 不提交原始 Snapshot。
 
 `futures-kbars` 是研究與回測專用的唯讀能力：每次請求最多 30 個日曆日，只登入行情服務並取得
 `TXFR1`／`TXFR2` K 棒；固定 `account_queries=false`、`subscribe_trade=false`，且沒有 Order、Paper 或

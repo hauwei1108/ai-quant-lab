@@ -26,6 +26,49 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_official_us_close_adapter_intersects_complete_daily_closes(self) -> None:
+        sp500 = b"observation_date,SP500\n2026-07-30,6350.00\n2026-07-31,6400.00\n"
+        nasdaq = b"observation_date,NASDAQCOM\n2026-07-30,21200.00\n2026-07-31,21400.00\n"
+        vix = (
+            b"DATE,OPEN,HIGH,LOW,CLOSE\n"
+            b"07/30/2026,17.0,17.5,16.0,16.4\n"
+            b"07/31/2026,16.2,16.5,15.5,15.8\n"
+        )
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[FakeResponse(sp500), FakeResponse(nasdaq), FakeResponse(vix)],
+        ) as urlopen:
+            result = sources.fetch_official_us_risk_daily(
+                date(2026, 7, 30),
+                date(2026, 7, 31),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2026-07-30",
+                    "sp500_close": 6350.0,
+                    "nasdaq_close": 21200.0,
+                    "vix_close": 16.4,
+                    "observation_status": "complete",
+                },
+                {
+                    "date": "2026-07-31",
+                    "sp500_close": 6400.0,
+                    "nasdaq_close": 21400.0,
+                    "vix_close": 15.8,
+                    "observation_status": "complete",
+                },
+            ],
+        )
+        requested_urls = [call.args[0].full_url for call in urlopen.call_args_list]
+        self.assertIn("fredgraph.csv", requested_urls[0])
+        self.assertIn("id=SP500", requested_urls[0])
+        self.assertIn("id=NASDAQCOM", requested_urls[1])
+        self.assertIn("VIX_History.csv", requested_urls[2])
+
     def test_finmind_adapter_keeps_transport_outside_market_domain(self) -> None:
         rows = [{"date": "2026-07-31", "close": 22000}]
         with patch.object(

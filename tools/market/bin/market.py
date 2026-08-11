@@ -457,6 +457,8 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "US-RISK":
+        return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
 
@@ -498,6 +500,16 @@ def request_finmind_futures_daily(
             end_date,
             expected_fields=EXPECTED_FIELDS,
         )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_official_us_risk_daily(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_official_us_risk_daily(start_date, end_date)
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
@@ -587,6 +599,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_reconcile": True,
                 "data_status": True,
                 "historical_futures_kbars": ["TX"],
+                "historical_global_daily": ["US-RISK"],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -607,6 +620,183 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "official-us-close" and args.dataset == "global-daily":
+        product = args.product.upper()
+        if product != "US-RISK":
+            raise CliError(
+                2,
+                "official_us_product_unsupported",
+                "Official US close research contract only accepts US-RISK",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        manifest_path = target_root / f"{snapshot_name}.manifest.json"
+        index_path = target_root / "latest-index.json"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "official-us-close",
+                    "dataset": "GlobalDailyClose",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        rows = request_official_us_risk_daily(start_date, end_date)
+        if not rows:
+            raise CliError(
+                4,
+                "official_us_data_unavailable",
+                "Official US close sources returned no complete observations",
+            )
+        raw = canonical_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        target_root.mkdir(parents=True, exist_ok=True)
+        temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
+        temporary_path.write_bytes(raw)
+        temporary_path.replace(data_path)
+        fetched_at = now_iso()
+        dates = [str(row["date"]) for row in rows]
+        manifest = {
+            "schema_version": "1",
+            "snapshot_id": run_id,
+            "run_id": run_id,
+            "source": "official-us-close",
+            "dataset": "GlobalDailyClose",
+            "product": product,
+            "series": ["SP500", "NASDAQCOM", "VIX"],
+            "source_urls": {
+                "SP500": market_sources.FRED_GRAPH_CSV_URL,
+                "NASDAQCOM": market_sources.FRED_GRAPH_CSV_URL,
+                "VIX": market_sources.CBOE_VIX_HISTORY_URL,
+            },
+            "requested_start": start_date.isoformat(),
+            "requested_end": end_date.isoformat(),
+            "data_start": min(dates),
+            "data_end": max(dates),
+            "fetched_at": fetched_at,
+            "record_count": len(rows),
+            "sessions": ["us_cash_close"],
+            "data_path": str(data_path),
+            "sha256": digest,
+            "immutable": True,
+            "read_only": True,
+            "operational_availability_before_taiwan_open": "UNKNOWN",
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        manifest_bytes = (
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+        manifest_temporary_path.write_bytes(manifest_bytes)
+        manifest_temporary_path.replace(manifest_path)
+        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        existing_snapshots: list[dict[str, Any]] = []
+        if index_path.is_file():
+            try:
+                existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CliError(
+                    4,
+                    "snapshot_index_invalid",
+                    "Official US close Snapshot Index is invalid",
+                ) from exc
+            if (
+                not isinstance(existing_index, dict)
+                or existing_index.get("source") != "official-us-close"
+                or existing_index.get("dataset") != "GlobalDailyClose"
+                or existing_index.get("product") != product
+                or not isinstance(existing_index.get("snapshots"), list)
+            ):
+                raise CliError(
+                    4,
+                    "snapshot_index_invalid",
+                    "Official US close Snapshot Index identity is inconsistent",
+                )
+            existing_snapshots = list(existing_index["snapshots"])
+        index = {
+            "schema_version": "1",
+            "source": "official-us-close",
+            "dataset": "GlobalDailyClose",
+            "product": product,
+            "updated_at": fetched_at,
+            "snapshots": [
+                *existing_snapshots,
+                {
+                    "snapshot_id": run_id,
+                    "requested_start": start_date.isoformat(),
+                    "requested_end": end_date.isoformat(),
+                    "data_start": min(dates),
+                    "data_end": max(dates),
+                    "fetched_at": fetched_at,
+                    "manifest_path": str(manifest_path),
+                    "manifest_sha256": manifest_hash,
+                    "data_path": str(data_path),
+                    "data_sha256": digest,
+                },
+            ],
+        }
+        index_bytes = (
+            json.dumps(index, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+        index_temporary_path.write_bytes(index_bytes)
+        index_temporary_path.replace(index_path)
+        index_hash = hashlib.sha256(index_bytes).hexdigest()
+        evidence.extend(
+            [
+                {"type": "dataset", "path": str(data_path), "sha256": digest},
+                {"type": "manifest", "path": str(manifest_path), "sha256": manifest_hash},
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": index_hash,
+                    "mutable_selector_only": True,
+                },
+            ]
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data={
+                "source": "official-us-close",
+                "dataset": "GlobalDailyClose",
+                "product": product,
+                "record_count": len(rows),
+                "data_start": min(dates),
+                "data_end": max(dates),
+                "artifact": str(data_path),
+                "manifest": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "snapshot_index": str(index_path),
+                "snapshot_index_sha256": index_hash,
+                "immutable_snapshot": True,
+                "sha256": digest,
+                "read_only": True,
+                "operational_availability_before_taiwan_open": "UNKNOWN",
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+            evidence=evidence,
+        ), 0
     if args.source == "shioaji" and args.dataset == "futures-kbars":
         product = args.product.upper()
         if product != "TX":

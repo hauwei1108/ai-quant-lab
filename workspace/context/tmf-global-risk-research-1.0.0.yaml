@@ -1,0 +1,68 @@
+context_schema_version: 3
+context_id: tmf-global-risk-research
+version: 1.0.0
+task_id: tmf-global-risk-research-20260812
+mode: research
+status: completed
+created_at: 2026-08-12T00:25:00+08:00
+owner: AI Quant Team
+objective: Test whether completed US cash-market risk information and the completed matching TX night response contain a day-only edge worth authentic TMF transfer.
+architecture:
+  agent_decision_time: pre_market
+  go_runtime_role_if_qualified: execute one frozen deterministic day-session rule
+  runtime_extension_before_historical_edge: forbidden
+scope:
+  discovery_product: TX
+  eventual_transfer_product: TMF
+  execution_session: day
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+data:
+  tx_day_and_night:
+    source: finmind
+    dataset: TaiwanFuturesDaily
+    sessions: [day, night]
+  us_risk:
+    source: official-us-close
+    dataset: GlobalDailyClose
+    product: US-RISK
+    series: [SP500, NASDAQCOM, VIX]
+    operational_availability_before_taiwan_open: UNKNOWN
+  missing_or_mismatched_context_policy: cash
+research_controls:
+  frozen_hypothesis_count: 5
+  parameter_grid_search: forbidden
+  post_result_parameter_change: forbidden
+  post_result_direction_change: forbidden
+  same_common_thresholds_for_all_hypotheses: true
+  discovery_survivor_rule: positive_net_points_after_frozen_cost
+  qualification_dimensions:
+    - sample_size_and_trade_frequency
+    - realistic_cost_resilience
+    - chronological_out_of_sample_edge
+    - drawdown_and_tail_risk
+    - direction_and_time_concentration
+    - statistical_credibility
+    - unchanged_authentic_tmf_transfer
+permissions:
+  market_data_read_and_sync: true
+  deterministic_backtest: true
+  strategy_registration: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes: [zero_qualified_hypotheses, one_or_more_validation_survivors]
+  required_output: Evidence-backed conclusion with every uncertainty marked UNKNOWN.
+  outcome: zero_qualified_hypotheses
+  completed_at: 2026-08-12T00:28:00+08:00
+  result: workspace/research/cycles/research-20260812-global-risk-night-response/results.yaml

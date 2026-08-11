@@ -1,0 +1,24 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-night-disagreement-local-persistence
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-global-risk-night-response-intraday
+hypothesis: When the completed TX night response opposes a large coherent US risk move, the next TX day session continues in the local night direction.
+market: {product: TX, execution_session: day, frequency: daily}
+parameters:
+  mechanism: night_disagreement_local_persistence
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  underreaction_maximum_ratio: 0.50
+  overreaction_minimum_ratio: 1.50
+  maximum_calendar_gap_days: 4
+  require_equity_direction_agreement: true
+  require_vix_confirmation: true
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

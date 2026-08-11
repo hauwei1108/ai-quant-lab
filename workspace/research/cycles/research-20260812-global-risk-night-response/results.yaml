@@ -1,0 +1,88 @@
+research_result_schema_version: 1
+cycle_id: research-20260812-global-risk-night-response
+completed_at: 2026-08-12T00:28:00+08:00
+decision: reject_hypothesis_family
+qualified_hypotheses: []
+validation_opened: false
+chronological_holdout_opened: false
+discovery:
+  evaluation_period: {start: 2017-02-13, end: 2021-12-31, observations: 1201}
+  cost: {points_per_side: 6, round_trip_points: 12}
+  results:
+    - hypothesis_id: tx-coherent-us-risk-transfer
+      run_id: bt-7a582c24d7460715cd69
+      round_trips: 303
+      gross_pnl_points: -2218.0
+      net_pnl_points: -5854.0
+      sharpe_zero_rate: -1.5703915502587227
+      max_drawdown: -0.4114848305709179
+      win_rate: 0.3795379537953795
+      selection: rejected
+    - hypothesis_id: tx-night-underreaction-continuation
+      run_id: bt-633ee9e992726bc93d68
+      round_trips: 137
+      gross_pnl_points: -532.0
+      net_pnl_points: -2176.0
+      sharpe_zero_rate: -1.1077378093606287
+      max_drawdown: -0.2090571900388296
+      win_rate: 0.3795620437956204
+      selection: rejected
+    - hypothesis_id: tx-night-overreaction-reversal
+      run_id: bt-f857bdbb6a9717a16787
+      round_trips: 1
+      gross_pnl_points: 10.0
+      net_pnl_points: -2.0
+      sharpe_zero_rate: -0.45806674809672315
+      max_drawdown: -0.00018467220683282548
+      win_rate: 0.0
+      selection: rejected_insufficient_sample_and_negative_after_cost
+    - hypothesis_id: tx-night-disagreement-us-correction
+      run_id: bt-89d2f862a12368de97c8
+      round_trips: 145
+      gross_pnl_points: -940.0
+      net_pnl_points: -2680.0
+      sharpe_zero_rate: -0.897881490343218
+      max_drawdown: -0.21091253104148877
+      win_rate: 0.3931034482758621
+      selection: rejected
+    - hypothesis_id: tx-night-disagreement-local-persistence
+      run_id: bt-e8114832493b73230380
+      round_trips: 145
+      gross_pnl_points: 940.0
+      net_pnl_points: -800.0
+      sharpe_zero_rate: -0.2960221273563005
+      max_drawdown: -0.1439722170623795
+      win_rate: 0.4896551724137931
+      selection: rejected_gross_edge_below_frozen_cost
+finding:
+  dominant: Completed US close direction did not transfer into a profitable next-TX-day edge. Conditioning on the matching completed TX night response did not produce a net positive mechanism under the frozen 12-point round-trip cost.
+  strongest_but_failed: Night disagreement followed by local persistence earned 940 gross points over 145 trades, or about 6.48 gross points per trade, below the frozen 12-point round-trip cost.
+  data_blocker: false
+  governance_blocker: false
+  runtime_blocker: false
+  strategy_edge_blocker: true
+uncertainties:
+  - Operational availability of all three official closes before every Taiwan day open is UNKNOWN and was not tested because no hypothesis survived Discovery.
+  - The chronological holdout is not globally pristine because its TX target returns were used by earlier research; it remained unopened for this family.
+  - Authentic TMF transfer performance is UNKNOWN because no TX Discovery survivor justified opening that step.
+safety_evidence:
+  research_only: true
+  signal_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+  maximum_round_trips_per_day: 1
+  overnight_exposure_observations: 0
+  execution_contract_selected_from_completed_prior_night: true
+  day_session_volume_used_for_contract_selection: false
+source_evidence:
+  official_us_complete_intersection:
+    observations: 2511
+    data_start: 2016-08-12
+    data_end: 2026-08-10
+  tx_manifest_sha256: 32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e
+  tx_data_sha256: 51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f
+artifact_lifecycle:
+  generated_backtest_runs_summarized_then_removed: true
+  raw_market_snapshots_committed: false

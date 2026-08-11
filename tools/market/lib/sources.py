@@ -8,6 +8,7 @@ Shioaji SDK 的唯讀登入／登出生命週期。市場日期、Session、商�
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import os
@@ -16,12 +17,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Iterable
 
 
 FINMIND_API = "https://api.finmindtrade.com/api/v4/data"
 TAIFEX_INDEX_MARGIN_URL = "https://www.taifex.com.tw/cht/5/indexMargingDetail"
+FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+CBOE_VIX_HISTORY_URL = (
+    "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
+)
 
 
 class MarketSourceError(Exception):
@@ -39,6 +44,133 @@ class MarketSourceError(Exception):
         self.error_code = error_code
         self.message = message
         self.details = details or {}
+
+
+def _fetch_csv(request: urllib.request.Request, source: str) -> list[dict[str, str]]:
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            document = response.read().decode("utf-8-sig")
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "official_us_http_error",
+            "Official US close source rejected the request",
+            {"source": source, "http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "official_us_unavailable",
+            "Official US close source is unavailable",
+            {"source": source},
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise MarketSourceError(
+            6,
+            "official_us_invalid_response",
+            "Official US close source returned invalid text",
+            {"source": source},
+        ) from exc
+    try:
+        rows = list(csv.DictReader(io.StringIO(document)))
+    except csv.Error as exc:
+        raise MarketSourceError(
+            6,
+            "official_us_invalid_response",
+            "Official US close source returned invalid CSV",
+            {"source": source},
+        ) from exc
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "official_us_empty_dataset",
+            "Official US close source returned no observations",
+            {"source": source},
+        )
+    return rows
+
+
+def fetch_official_us_risk_daily(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch complete S&P 500, Nasdaq Composite, and VIX daily closes."""
+
+    if end_date < start_date:
+        raise MarketSourceError(
+            2,
+            "invalid_date_range",
+            "End date cannot precede start date",
+        )
+
+    def fred_series(series_id: str) -> dict[str, float]:
+        query = urllib.parse.urlencode(
+            {
+                "id": series_id,
+                "cosd": start_date.isoformat(),
+                "coed": end_date.isoformat(),
+            }
+        )
+        request = urllib.request.Request(
+            f"{FRED_GRAPH_CSV_URL}?{query}",
+            headers={
+                "Accept": "text/csv",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+        )
+        values: dict[str, float] = {}
+        for row in _fetch_csv(request, f"fred:{series_id}"):
+            day_text = str(
+                row.get("observation_date") or row.get("DATE") or ""
+            ).strip()
+            raw_value = str(row.get(series_id, "")).strip()
+            try:
+                day = date.fromisoformat(day_text)
+                value = float(raw_value)
+            except (ValueError, TypeError):
+                continue
+            if start_date <= day <= end_date and value > 0:
+                values[day.isoformat()] = value
+        return values
+
+    sp500_values = fred_series("SP500")
+    nasdaq_values = fred_series("NASDAQCOM")
+
+    vix_request = urllib.request.Request(
+        CBOE_VIX_HISTORY_URL,
+        headers={
+            "Accept": "text/csv",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    vix_values: dict[str, float] = {}
+    for raw_row in _fetch_csv(vix_request, "cboe:VIX"):
+        row = {str(key).strip(): value for key, value in raw_row.items()}
+        try:
+            day = datetime.strptime(str(row.get("DATE", "")).strip(), "%m/%d/%Y").date()
+            value = float(str(row.get("CLOSE", "")).strip())
+        except (ValueError, TypeError):
+            continue
+        if start_date <= day <= end_date and value > 0:
+            vix_values[day.isoformat()] = value
+
+    complete_dates = sorted(set(sp500_values) & set(nasdaq_values) & set(vix_values))
+    if not complete_dates:
+        raise MarketSourceError(
+            4,
+            "official_us_complete_intersection_empty",
+            "Official US close sources have no complete intersecting observations",
+        )
+    return [
+        {
+            "date": day_text,
+            "sp500_close": sp500_values[day_text],
+            "nasdaq_close": nasdaq_values[day_text],
+            "vix_close": vix_values[day_text],
+            "observation_status": "complete",
+        }
+        for day_text in complete_dates
+    ]
 
 
 def fetch_finmind_futures_daily(

@@ -5404,5 +5404,81 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
         )
 
 
+class OfficialUsRiskLoaderTests(unittest.TestCase):
+    def test_loader_verifies_read_only_manifest_and_deduplicates_latest_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "US-RISK"
+            root.mkdir(parents=True)
+            snapshots = []
+            for sequence, close in enumerate((100.0, 101.0)):
+                data_path = root / f"snapshot-{sequence}.jsonl"
+                data_path.write_text(
+                    json.dumps(
+                        {
+                            "date": "2026-07-30",
+                            "sp500_close": close,
+                            "nasdaq_close": 200.0,
+                            "vix_close": 18.0,
+                            "observation_status": "complete",
+                        },
+                        sort_keys=True,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                data_hash = BACKTEST.file_hash(data_path)
+                manifest_path = root / f"snapshot-{sequence}.manifest.json"
+                manifest = {
+                    "schema_version": "1",
+                    "source": "official-us-close",
+                    "dataset": "GlobalDailyClose",
+                    "product": "US-RISK",
+                    "series": ["SP500", "NASDAQCOM", "VIX"],
+                    "data_path": str(data_path),
+                    "sha256": data_hash,
+                    "immutable": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                    "operational_availability_before_taiwan_open": "UNKNOWN",
+                }
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                snapshots.append(
+                    {
+                        "requested_start": "2026-07-30",
+                        "requested_end": "2026-07-30",
+                        "manifest_path": str(manifest_path),
+                        "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                        "data_path": str(data_path),
+                        "data_sha256": data_hash,
+                    }
+                )
+            (root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "source": "official-us-close",
+                        "dataset": "GlobalDailyClose",
+                        "product": "US-RISK",
+                        "snapshots": snapshots,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.OFFICIAL_US_RISK_ROOT
+            BACKTEST.OFFICIAL_US_RISK_ROOT = root
+            try:
+                rows, evidence = BACKTEST.load_official_us_risk_market(
+                    date(2026, 7, 30),
+                    date(2026, 7, 30),
+                )
+            finally:
+                BACKTEST.OFFICIAL_US_RISK_ROOT = original_root
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["sp500_close"], 101.0)
+        self.assertEqual(len(evidence), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

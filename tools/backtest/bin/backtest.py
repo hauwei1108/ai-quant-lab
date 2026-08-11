@@ -40,6 +40,7 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
+    "tx-global-risk-night-response-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -47,10 +48,12 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
+    "tx-global-risk-night-response-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
+    "tx-global-risk-night-response-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -67,10 +70,17 @@ from tools.backtest.lib.intraday_mechanisms import (
     IntradayMechanismError,
     evaluate_intraday_hypothesis,
 )
+from tools.backtest.lib.global_risk_intraday import (
+    GlobalRiskIntradayError,
+    evaluate_global_risk_intraday,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
 SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
+OFFICIAL_US_RISK_ROOT = (
+    ROOT / "workspace" / "data" / "market" / "official" / "GlobalDailyClose" / "US-RISK"
+)
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -925,6 +935,94 @@ def load_market(product: str, start: date, end: date):
     return list(rows_by_key.values()), evidence
 
 
+def load_official_us_risk_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load immutable official US close snapshots under their read-only contract."""
+
+    index_path = OFFICIAL_US_RISK_ROOT / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "official_us_market_missing", "Official US close market data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "official_us_market_index_invalid", "Official US close snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "official-us-close"
+        or index.get("dataset") != "GlobalDailyClose"
+        or index.get("product") != "US-RISK"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "official_us_market_index_invalid", "Official US close snapshot identity is invalid")
+    expected_manifest = {
+        "source": "official-us-close",
+        "dataset": "GlobalDailyClose",
+        "product": "US-RISK",
+        "series": ["SP500", "NASDAQCOM", "VIX"],
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+        "operational_availability_before_taiwan_open": "UNKNOWN",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "official_us_market_index_invalid", "Official US close snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "official US requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "official US requested end")
+        if requested_end < start or requested_start > end:
+            continue
+        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
+        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "official_us_market_missing", "Official US close snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "official_us_market_integrity_failed", "Official US close snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "official_us_market_manifest_invalid", "Official US close manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or Path(str(manifest.get("data_path", ""))).resolve() != data_path
+        ):
+            raise CliError(4, "official_us_market_manifest_invalid", "Official US close manifest safety contract is invalid")
+        evidence.append(
+            {
+                "type": "official_us_market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "official US data date")
+                values = [float(row[field]) for field in ("sp500_close", "nasdaq_close", "vix_close")]
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "official_us_market_data_invalid", "Official US close row is invalid") from exc
+            if row.get("observation_status") != "complete" or any(value <= 0 for value in values):
+                raise CliError(4, "official_us_market_data_invalid", "Official US close row is incomplete")
+            if start <= row_day <= end:
+                selected[str(row["date"])] = row
+    if not selected:
+        raise CliError(4, "official_us_market_missing", "No official US close observations cover the requested period")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
 def load_shioaji_minute_market(
     product: str,
     start: date,
@@ -1252,6 +1350,29 @@ def front_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any
             }
         )
     return series
+
+
+def contract_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any]]:
+    """Return every explicit outright contract without selecting on future session volume."""
+
+    session_name = "position" if session == "day" else "after_market"
+    series = []
+    for row in rows:
+        contract = str(row.get("contract_date", ""))
+        if row.get("trading_session") != session_name or "/" in contract:
+            continue
+        if any(row.get(field) in (None, "") for field in ("date", "open", "close")):
+            continue
+        series.append(
+            {
+                "date": str(row["date"]),
+                "contract": contract,
+                "open": float(row["open"]),
+                "close": float(row["close"]),
+                "volume": float(row.get("volume") or 0),
+            }
+        )
+    return sorted(series, key=lambda item: (item["date"], item["contract"]))
 
 
 def contract_month_index(value: str) -> int | None:
@@ -8443,6 +8564,7 @@ def command_run(args: argparse.Namespace):
     rows, data_evidence = load_market(args.data, start, end)
     series = front_series(rows, config.get("session", "day"))
     minute_days: list[dict[str, Any]] | None = None
+    official_us_rows: list[dict[str, Any]] | None = None
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
@@ -8454,6 +8576,12 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *minute_evidence]
+    if engine_id == "tx-global-risk-night-response-intraday":
+        official_us_rows, official_us_evidence = load_official_us_risk_market(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *official_us_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -8461,6 +8589,10 @@ def command_run(args: argparse.Namespace):
     if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
+        )
+    elif engine_id == "tx-global-risk-night-response-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "global_risk_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -8551,6 +8683,17 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except IntradayMechanismError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-global-risk-night-response-intraday":
+            try:
+                result = evaluate_global_risk_intraday(
+                    contract_series(rows, "day"),
+                    front_series(rows, "night"),
+                    official_us_rows or [],
+                    config,
+                    strategy,
+                )
+            except GlobalRiskIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
@@ -8654,6 +8797,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-same-day-opening-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
                 if engine_id == "tx-intraday-mechanism-research"
+                else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
+                if engine_id == "tx-global-risk-night-response-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -8776,6 +8921,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-same-day-opening-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
             if engine_id == "tx-intraday-mechanism-research"
+            else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
+            if engine_id == "tx-global-risk-night-response-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
