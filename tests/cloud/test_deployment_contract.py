@@ -43,9 +43,12 @@ class CloudDeploymentContractTest(unittest.TestCase):
         instance = self.resources["RuntimeInstance"]["Properties"]
         self.assertEqual(instance["MetadataOptions"]["HttpTokens"], "required")
         self.assertEqual(instance["MetadataOptions"]["HttpPutResponseHopLimit"], 1)
+        self.assertTrue(instance["NetworkInterfaces"][0]["AssociatePublicIpAddress"])
         security_group = self.resources["RuntimeSecurityGroup"]["Properties"]
         self.assertNotIn("SecurityGroupIngress", security_group)
         resource_types = {resource["Type"] for resource in self.resources.values()}
+        self.assertIn("AWS::EC2::EIP", resource_types)
+        self.assertIn("AWS::EC2::EIPAssociation", resource_types)
         self.assertNotIn("AWS::EC2::NatGateway", resource_types)
         self.assertFalse(any(value.startswith("AWS::RDS::") for value in resource_types))
         self.assertFalse(any(value.startswith("AWS::ElasticLoadBalancing") for value in resource_types))
