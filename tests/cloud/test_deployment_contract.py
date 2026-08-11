@@ -134,6 +134,15 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(alarm["MetricName"], "OperationalContainerHealthy")
         self.assertEqual(alarm["TreatMissingData"], "breaching")
 
+    def test_host_broker_release_is_traversable_by_service_user(self) -> None:
+        make_release_traversable = self.validation_script.index(
+            'chmod 0755 "$release_dir"'
+        )
+        restart_service = self.validation_script.index(
+            "systemctl restart aiql-host-broker.service"
+        )
+        self.assertLess(make_release_traversable, restart_service)
+
     def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)

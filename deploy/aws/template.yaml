@@ -758,6 +758,7 @@ Resources:
                 staging="$release_dir"
                 trap - EXIT
               fi
+              chmod 0755 "$release_dir"
               ln -sfn "$release_dir" /opt/aiql/host-broker/.current-new
               mv -Tf /opt/aiql/host-broker/.current-new /opt/aiql/host-broker/current
               systemctl daemon-reload
