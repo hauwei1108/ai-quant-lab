@@ -14,12 +14,13 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-runtime-service ./cmd/quant-runtime-service && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report
 
-FROM python:3.13.7-slim-bookworm
+FROM python:3.13.15-slim-trixie@sha256:ffb752e139c0a19692a43af8d8523b274222dd68eebad5d583b45c2201c6e30a
 
 ARG SHIOAJI_VERSION=1.2.8
 ARG PYYAML_VERSION=6.0.2
 
 RUN apt-get update && \
+    apt-get upgrade -y && \
     apt-get install -y --no-install-recommends ca-certificates libgomp1 tzdata && \
     rm -rf /var/lib/apt/lists/* && \
     pip install --no-cache-dir "PyYAML==${PYYAML_VERSION}" "shioaji==${SHIOAJI_VERSION}"

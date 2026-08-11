@@ -112,9 +112,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", user_data)
-        self.assertIn("docker restart aiql-operational", user_data)
+        self.assertIn("aiql-host deploy operational", user_data)
         self.assertIn("for attempt in $(seq 1 18)", user_data)
         self.assertIn("if mountpoint -q /srv/aiql", user_data)
+        self.assertIn("! test -e \"$recovery_gate\"", user_data)
         alarm = self.resources["OperationalContainerAlarm"]["Properties"]
         self.assertEqual(alarm["MetricName"], "OperationalContainerHealthy")
         self.assertEqual(alarm["TreatMissingData"], "breaching")
@@ -126,6 +127,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
         self.assertIn('/run/secrets/$secret_name', self.entrypoint)
+        self.assertIn("/run/aiql-secrets", self.template_text)
+        self.assertNotIn("/srv/aiql/secrets", self.template_text)
 
     def test_github_oidc_is_development_only_and_cannot_run_arbitrary_shell(self) -> None:
         self.assertIn("id-token: write", self.workflow)
@@ -165,6 +168,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertLess(unmount, replacement)
         self.assertLess(replacement, remount)
         self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
+        self.assertIn("/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
         self.assertIn("--entrypoint quant-cloud-runtime", self.local_control)
         self.assertIn("complete-recovery", self.local_control)
         self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
@@ -175,6 +179,16 @@ class CloudDeploymentContractTest(unittest.TestCase):
             self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
         self.assertIn("seed_workspace_state", user_data)
         self.assertIn("operational recovery requires approved Broker reconciliation", user_data)
+
+    def test_images_needed_for_exact_digest_rollback_are_not_expired(self) -> None:
+        repository = self.resources["RuntimeRepository"]["Properties"]
+        self.assertEqual(repository["ImageTagMutability"], "IMMUTABLE")
+        self.assertNotIn("LifecyclePolicy", repository)
+
+    def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        self.assertIn("dnf install -y docker jq awscli amazon-ecr-credential-helper && break", user_data)
+        self.assertIn("rpm -q docker jq awscli amazon-ecr-credential-helper", user_data)
 
 
 if __name__ == "__main__":

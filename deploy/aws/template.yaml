@@ -127,16 +127,6 @@ Resources:
       ImageScanningConfiguration:
         ScanOnPush: true
       ImageTagMutability: IMMUTABLE
-      LifecyclePolicy:
-        LifecyclePolicyText: |
-          {
-            "rules": [{
-              "rulePriority": 1,
-              "description": "Retain the newest 20 immutable images",
-              "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20},
-              "action": {"type": "expire"}
-            }]
-          }
 
   ArtifactBucket:
     Type: AWS::S3::Bucket
@@ -327,7 +317,11 @@ Resources:
         Fn::Base64: !Sub |
           #!/bin/bash
           set -euo pipefail
-          dnf install -y docker jq awscli amazon-ecr-credential-helper
+          for attempt in $(seq 1 60); do
+            dnf install -y docker jq awscli amazon-ecr-credential-helper && break
+            sleep 5
+          done
+          rpm -q docker jq awscli amazon-ecr-credential-helper >/dev/null
           systemctl enable --now docker
           DATA_VOLUME_ID="${RuntimeDataVolume}"
           DATA_VOLUME_SERIAL=$(printf '%s' "$DATA_VOLUME_ID" | tr -d '-')
@@ -350,7 +344,7 @@ Resources:
           chmod 0600 /root/.docker/config.json
           install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation} /srv/aiql/development/exports
           install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
-          install -d -m 0700 /srv/aiql/secrets /srv/aiql/deployments
+          install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
           cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
           #!/bin/bash
@@ -359,6 +353,8 @@ Resources:
           LOG_GROUP="/${ProjectName}/runtime"
           ARTIFACT_BUCKET="${ArtifactBucket}"
           SECRET_PREFIX="/${ProjectName}"
+          RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
+          install -d -m 0700 /run/aiql-secrets /var/lib/aiql-host
 
           require_environment() {
             case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
@@ -384,7 +380,7 @@ Resources:
 
           fetch_secret() {
             local secret_name="$1" destination="$2" temporary
-            temporary=$(mktemp /srv/aiql/secrets/.secret-XXXXXX)
+            temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
             if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
               chmod 0400 "$temporary"
               chown 10001:10001 "$temporary"
@@ -406,7 +402,7 @@ Resources:
             base="/srv/aiql/$environment"
             current="/srv/aiql/deployments/$environment.current"
             previous="/srv/aiql/deployments/$environment.previous"
-            if test "$environment" = operational && test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION; then
+            if test "$environment" = operational && test -e "$RECOVERY_GATE"; then
               echo "operational recovery requires approved Broker reconciliation" >&2
               exit 1
             fi
@@ -423,15 +419,15 @@ Resources:
             docker rm -f "$name" >/dev/null 2>&1 || true
 
             local -a secret_mounts=()
-            if fetch_secret FINMIND_TOKEN /srv/aiql/secrets/FINMIND_TOKEN; then
-              secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
+            if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+              secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
             fi
             if test "$environment" = operational; then
-              if fetch_secret SHIOAJI_API_KEY /srv/aiql/secrets/SHIOAJI_API_KEY; then
-                secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly)
+              if fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY; then
+                secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly)
               fi
-              if fetch_secret SHIOAJI_SECRET_KEY /srv/aiql/secrets/SHIOAJI_SECRET_KEY; then
-                secret_mounts+=(--mount type=bind,source=/srv/aiql/secrets/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly)
+              if fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY; then
+                secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly)
               fi
               restart=unless-stopped
               memory=512m
@@ -484,7 +480,7 @@ Resources:
             start|stop)
               test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
               require_environment "$1"
-              if test "$action" = start && test "$1" = operational && test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION; then
+              if test "$action" = start && test "$1" = operational && test -e "$RECOVERY_GATE"; then
                 echo "operational recovery requires approved Broker reconciliation" >&2
                 exit 1
               fi
@@ -492,8 +488,8 @@ Resources:
               ;;
             complete-recovery)
               test "$#" -eq 0 || exit 2
-              test -e /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION || { echo "no recovery gate is active" >&2; exit 1; }
-              rm -f /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION
+              test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
+              rm -f "$RECOVERY_GATE"
               echo "recovery gate cleared; operational remains stopped"
               ;;
             logs)
@@ -534,13 +530,15 @@ Resources:
           REGION="${AWS::Region}"
           PROJECT="${ProjectName}"
           metric=0
-          if mountpoint -q /srv/aiql; then
+          recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
+          if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"; then
             metric=1
           fi
           if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
             state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
             if test "$state" != "running healthy"; then
-              docker restart aiql-operational >/dev/null 2>&1 || true
+              image=$(cat /srv/aiql/deployments/operational.current)
+              /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
               for attempt in $(seq 1 18); do
                 sleep 5
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)

@@ -20,8 +20,9 @@ import (
 const healthSchemaVersion = 1
 
 var (
-	ErrIntegrity       = errors.New("cloud runtime SQLite integrity is invalid")
-	ErrMissingDatabase = errors.New("cloud runtime SQLite database is missing")
+	ErrIntegrity             = errors.New("cloud runtime SQLite integrity is invalid")
+	ErrMissingDatabase       = errors.New("cloud runtime SQLite database is missing")
+	ErrUninitializedDatabase = errors.New("cloud runtime SQLite database is uninitialized")
 )
 
 type Config struct {
@@ -63,7 +64,7 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 	if err := ctx.Err(); err != nil {
 		return Health{}, err
 	}
-	_, statErr := os.Stat(h.config.DBPath)
+	info, statErr := os.Stat(h.config.DBPath)
 	missing := errors.Is(statErr, os.ErrNotExist)
 	if statErr != nil && !missing {
 		return Health{}, fmt.Errorf("stat cloud runtime store: %w", statErr)
@@ -72,7 +73,13 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 		return Health{}, ErrMissingDatabase
 	}
 	if !missing {
+		if info.Size() == 0 {
+			return Health{}, ErrUninitializedDatabase
+		}
 		if err := verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+			return Health{}, err
+		}
+		if err := verifyCanonicalSchema(ctx, h.config.DBPath); err != nil {
 			return Health{}, err
 		}
 	}
@@ -82,6 +89,9 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 	}
 	defer store.Close()
 	if err = verifySQLiteIntegrity(ctx, h.config.DBPath); err != nil {
+		return Health{}, err
+	}
+	if err = verifyCanonicalSchema(ctx, h.config.DBPath); err != nil {
 		return Health{}, err
 	}
 	recovery, err := store.Recover(ctx)
@@ -100,6 +110,23 @@ func (h *Host) Check(ctx context.Context) (Health, error) {
 		TransactionAuthority: false,
 		LiveEffect:           "none",
 	}, nil
+}
+
+func verifyCanonicalSchema(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return fmt.Errorf("open SQLite schema check: %w", err)
+	}
+	defer db.Close()
+	var count int
+	err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('schema_migrations','runtime_events')`).Scan(&count)
+	if err != nil {
+		return fmt.Errorf("check canonical SQLite schema: %w", err)
+	}
+	if count != 2 {
+		return ErrUninitializedDatabase
+	}
+	return nil
 }
 
 func verifySQLiteIntegrity(ctx context.Context, path string) error {

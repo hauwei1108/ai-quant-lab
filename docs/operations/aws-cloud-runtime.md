@@ -8,7 +8,7 @@ AI Quant Lab 的雲端目標是 `ap-east-2` 單一 ARM Linux EC2。Operational C
 - 固定 Elastic IP 關聯後，CloudFormation drift 可能把 `RuntimeInstance` 的 `AssociatePublicIpAddress` 顯示為 `false → true`；這是獨立 EIP 關聯造成的已知差異，不代表開放 inbound。不要只為消除此提示重建仍掛載保留資料碟的單機。
 - 本機 AWS CLI 使用 IAM Identity Center Profile `ai-quant-lab`，不建立長期 Access Key。
 - GitHub Actions 使用 OIDC 暫時身分推送 ECR，不保存 AWS Access Key。
-- Image 不含秘密。EC2 在啟動 Container 時從 Secrets Manager 讀取檔案，Entrypoint 才注入程序環境。
+- Image 不含秘密。EC2 在啟動 Container 時從 Secrets Manager 讀到 Host 的 `/run` 記憶體暫存區，Entrypoint 才注入程序環境；秘密不寫入 Data EBS、Root EBS 或 Snapshot。
 - Development 只可能取得 `FINMIND_TOKEN`，不掛載 Shioaji 機密；Remote Tool 也會拒絕在 Operational Environment 執行。
 - EC2 強制 IMDSv2 且 hop limit 為 1，bridge Container 不能取得 Host Instance Role。
 - 初始 Cloud Runtime 健康狀態固定 `transaction_authority=false`、`live_effect=none`。部署完成不等於 Paper 或 Live 已批准。
@@ -19,8 +19,8 @@ AI Quant Lab 的雲端目標是 `ap-east-2` 單一 ARM Linux EC2。Operational C
 
 - 一個小型 VPC、公網 Subnet、無 inbound 的 Security Group 與固定 IPv4。
 - `t4g.small` EC2、加密 Root EBS，以及獨立且保留的 20 GB gp3 Data EBS；SQLite 位於 Data EBS。
-- Data EBS 與 Root EBS 每日 Snapshot（保留七份）；主機替換時 Data EBS 會重新掛載，不隨 EC2 刪除。
-- ECR Immutable Repository、暫時檔案 S3 Bucket 與 30 天清除規則。
+- Data EBS 與 Root EBS 每日 Snapshot（保留七份）；Data EBS 不隨 EC2 刪除。
+- ECR Immutable Repository 會保留 pushed Image，避免 previous exact digest 在回滾前被自動刪除；暫時檔案 S3 Bucket 則使用 30 天清除規則。
 - 三個空的 Secrets Manager Secret；值必須由使用者本人首次輸入。
 - Systems Manager Instance Role、GitHub OIDC Deploy Role、CloudWatch Logs、EC2 Status Alarm與 SNS Email。
 
@@ -80,9 +80,9 @@ Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 
 ## Recovery
 
-- EC2 被替換時，CloudFormation 會把保留的 Data EBS 重新接到新主機；Runtime 啟動前會驗證 SQLite 完整性與事件鏈。
+- 不直接以單次 CloudFormation Update 替換仍掛載 Data EBS 的 EC2；AWS 不會先替這種 retained attachment 安全卸載舊主機。主機本身故障時先保留 Data EBS／Snapshot，再按下述受控恢復流程處理，不宣稱自動主機替換。
 - Data EBS 故障時執行 `restore-data -SnapshotId snap-... -ImageDigest '<ECR-URI>@sha256:...' -ApproveDataRestore`。命令會先停止 Container、卸載檔案系統，再由 CloudFormation 替換 Volume、重新掛載，並以無 Broker／無 Secrets 的一次性 Container 驗證 SQLite。恢復後 Operational 保持停止並建立 `RECOVERY_REQUIRES_RECONCILIATION`；完成 Broker Status／Reconcile 後，由本人執行 `complete-recovery -ApproveReconciliation` 清除 Gate，Operational 仍須另行啟動。舊 Volume 只加上 `ReplacedBySnapshotRestore` 標籤，不會在尚未人工確認時自動刪除。
-- `aiql-watchdog.timer` 每五分鐘檢查 Operational Container；先自動重啟，仍不健康則送出 CloudWatch Alarm。
+- `aiql-watchdog.timer` 每五分鐘檢查 Operational Container；沒有 Recovery Gate 時以同一 exact digest 重新建立 Container 並從 Secrets Manager 重載秘密，仍不健康則送出 CloudWatch Alarm。Recovery Gate 存在時絕不重啟，並維持 Alarm。
 
 ## 本人操作
 

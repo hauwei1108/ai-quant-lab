@@ -148,8 +148,10 @@ switch ($Action) {
             throw 'The existing Stack has no alert email parameter.'
         }
         $oldOutputs = Get-StackOutputs
-        $prepare = @'
+$prepare = @'
 set -euo pipefail
+sudo install -d -m 0700 /var/lib/aiql-host
+sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
 sudo docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
 if mountpoint -q /srv/aiql; then
   device=$(findmnt -n -o SOURCE /srv/aiql)
@@ -197,7 +199,6 @@ sudo docker pull "$image" >/dev/null
 sudo docker run --rm --user 10001:10001 --security-opt no-new-privileges:true --cap-drop ALL \
   --mount type=bind,source=/srv/aiql/operational/runtime,target=/var/lib/aiql \
   --entrypoint quant-cloud-runtime "$image" check --environment operational --db /var/lib/aiql/runtime.sqlite3 >/dev/null
-sudo install -m 0600 /dev/null /srv/aiql/deployments/RECOVERY_REQUIRES_RECONCILIATION
 sudo docker stop -t 30 aiql-operational aiql-development >/dev/null 2>&1 || true
 printf 'data_restored=yes transaction_authority=false reconciliation_required=yes\n'
 '@

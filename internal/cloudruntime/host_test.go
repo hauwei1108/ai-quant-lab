@@ -121,6 +121,35 @@ func TestCheckFailsClosedForCorruptSQLiteFile(t *testing.T) {
 	}
 }
 
+func TestCheckFailsClosedForEmptyOrUninitializedSQLite(t *testing.T) {
+	for _, initializeHeader := range []bool{false, true} {
+		directory := t.TempDir()
+		dbPath := filepath.Join(directory, "runtime.sqlite3")
+		if initializeHeader {
+			db, err := sql.Open("sqlite", dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Close(); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(dbPath, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		host, err := New(Config{Environment: "operational", DBPath: dbPath, HealthPath: filepath.Join(directory, "health.json")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = host.Check(context.Background())
+		if !errors.Is(err, ErrUninitializedDatabase) {
+			t.Fatalf("initializeHeader=%v err=%v, want ErrUninitializedDatabase", initializeHeader, err)
+		}
+	}
+}
+
 func TestNewRejectsUnknownEnvironmentAndMissingPaths(t *testing.T) {
 	for _, config := range []Config{
 		{Environment: "live", DBPath: "runtime.sqlite3", HealthPath: "health.json"},
