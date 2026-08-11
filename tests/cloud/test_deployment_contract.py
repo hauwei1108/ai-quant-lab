@@ -276,6 +276,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("%s_validation=failed code=%s exception_type=%s", self.validation_script)
         self.assertEqual(self.validation_script.count("sed -n '/^{/,$p'"), 2)
         self.assertIn(
+            "select(.schema_version == \"1\" and .status == \"ok\" and .data.fetch_contract == false",
+            self.validation_script,
+        )
+        self.assertIn(
             "select(.schema_version == \"1\" and .status == \"ok\" and .data.sdk_version == $version",
             self.validation_script,
         )

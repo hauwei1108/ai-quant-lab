@@ -873,7 +873,7 @@ Resources:
                 "$image" quant-host-tool broker capabilities --context /var/lib/aiql/candidate-validation/broker-context.yaml --format json) || broker_status=$?
               broker_output=$(printf '%s\n' "$broker_output" | sed -n '/^{/,$p')
               test "$broker_status" -eq 0 || validation_failure broker "$broker_output" "$broker_status"
-              version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == 1 and .status == "ok" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
+              version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == "1" and .status == "ok" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
               account_count=$(printf '%s' "$broker_output" | jq -er '.data.futures_account_count | select(type == "number" and . > 0)')
               market_status=0
               market_output=$(timeout 180s docker run --rm --name aiql-shioaji-market-validation \
