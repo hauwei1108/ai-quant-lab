@@ -31,6 +31,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.template_text = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         cls.template = yaml.load(cls.template_text, Loader=CloudFormationLoader)
         cls.resources = cls.template["Resources"]
+        cls.validation_script = cls.resources["ShioajiValidationAssociation"]["Properties"]["Parameters"]["commands"][0]
         cls.budget_template_text = (ROOT / "deploy/aws/budget-template.yaml").read_text(encoding="utf-8")
         cls.budget_template = yaml.load(cls.budget_template_text, Loader=CloudFormationLoader)
         cls.dockerfile = (ROOT / "deploy/container/Dockerfile").read_text(encoding="utf-8")
@@ -112,8 +113,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", user_data)
-        self.assertIn("aiql-host recreate-current operational", user_data)
-        self.assertIn('deploy_container "$environment" "$image" false', user_data)
+        self.assertIn("aiql-host deploy operational", user_data)
+        self.assertIn('test "$(cat "$current")" != "$image"', user_data)
         self.assertIn("for attempt in $(seq 1 18)", user_data)
         self.assertIn("if mountpoint -q /srv/aiql", user_data)
         self.assertIn("! test -e \"$recovery_gate\"", user_data)
@@ -213,24 +214,31 @@ class CloudDeploymentContractTest(unittest.TestCase):
 
     def test_shioaji_candidate_validation_is_fixed_read_only_and_ephemeral(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
-        self.assertIn("validate_shioaji_candidate", user_data)
-        self.assertIn("mode: production_read_only", user_data)
-        self.assertIn("read_only_login_approved: true", user_data)
-        self.assertIn("subscribe_trade: false", user_data)
-        self.assertIn("transaction_authority=false live_effect=none", user_data)
-        self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", user_data)
-        self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", user_data)
-        self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", user_data)
-        self.assertIn("broker_validation=failed code=%s exception_type=%s", user_data)
-        self.assertIn("market_validation=failed code=%s", user_data)
+        association = self.resources["ShioajiValidationAssociation"]
+        self.assertEqual(association["Type"], "AWS::SSM::Association")
+        self.assertEqual(association["Properties"]["Name"], "AWS-RunShellScript")
+        self.assertEqual(association["Properties"]["WaitForSuccessTimeoutSeconds"], 300)
+        self.assertIn("/usr/local/bin/aiql-validate-shioaji", user_data)
+        self.assertIn("mode: production_read_only", self.validation_script)
+        self.assertIn("read_only_login_approved: true", self.validation_script)
+        self.assertIn("subscribe_trade: false", self.validation_script)
+        self.assertIn("transaction_authority=false live_effect=none", self.validation_script)
+        self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", self.validation_script)
+        self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", self.validation_script)
+        self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", self.validation_script)
+        self.assertIn("%s_validation=failed code=%s exception_type=%s", self.validation_script)
         self.assertIn("start_container development", user_data)
-        self.assertNotIn("activate_ca", user_data)
-        self.assertNotIn("place_order", user_data)
+        self.assertNotIn("activate_ca", self.validation_script)
+        self.assertNotIn("place_order", self.validation_script)
 
     def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("dnf install -y docker jq awscli amazon-ecr-credential-helper && break", user_data)
         self.assertIn("rpm -q docker jq awscli amazon-ecr-credential-helper", user_data)
+
+    def test_ec2_user_data_stays_within_aws_limit(self) -> None:
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        self.assertLessEqual(len(user_data.encode("utf-8")), 16_384)
 
 
 if __name__ == "__main__":
