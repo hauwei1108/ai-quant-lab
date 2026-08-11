@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-prior-day-return-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-11T08:05:00+08:00
+owner: Research Agent
+engine_id: tx-prior-day-session-feature-intraday
+strategy_role: regime_specialist
+hypothesis: 前一完整日盤的方向性報酬在極端時，次日日盤 open-to-close 延續同方向
+falsifiable_claim: 長期 TX 樣本中，事先固定的極端前日報酬順勢策略扣除每邊 6 點後仍有正向且不過度集中的 Edge
+market:
+  product: TX
+  session: day
+  frequency: daily
+rules:
+  signal: prior complete day near-contract return strength reaches its trailing 90th percentile
+  direction: positive return maps to next-day long and negative return maps to next-day short
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at that day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  minimum_reference_observations: 126
+  signal_family: prior_return
+  signal_direction: continuation
+parameter_space:
+  reference_observations: [252]
+  entry_percentile: [0.9]
+  volume_lookback: [20]
+  minimum_volume_ratio: [1.5]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints: &constraints
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day open and close
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility: &eligibility
+  applicable:
+    - direction: Bull
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Bear
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Sideway
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [uncertain]
+    volatility: [uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+cost_assumption:
+  points_per_side: 6
+  status: tmf_equivalent_conservative_research_assumption
+failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - edge depends on a small number of extreme trades or only one direction
+  - any future-data, contract-substitution, expiry, or day-flat integrity failure
+research_lineage:
+  family_id: tx-prior-day-return-continuation
+  cycle_id: research-20260811-day-flat-features
+  hypothesis_fingerprint: 7407b650a0265cafd6ffc46581648bd1c5bc77b4939ba2597b53839f504ae279
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 3
+  formal_candidates_selected: 2
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 最小的方向延續假設，與已失敗的反轉假設不同，沒有第二主訊號
+  data_reuse_disclosure: 已看過同一 TX 歷史上的先前策略結果，本輪只作探索，不宣稱獨立 OOS
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260811-day-flat-features/coverage/prior-return.json
+    sha256: 902596920717962bb56f28ada77681c954bb782527851a528cd03429696f334f

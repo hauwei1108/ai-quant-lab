@@ -1,0 +1,67 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-day-flat-features
+created_at: 2026-08-11T08:05:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤已完成 OHLCV
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 3
+ideas_considered: 3
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-prior-day-return-continuation
+    hypothesis_fingerprint: 7407b650a0265cafd6ffc46581648bd1c5bc77b4939ba2597b53839f504ae279
+    mechanism: 前一日完整日盤的方向可能延續至次日日盤 open-to-close
+    selected_for_formal_candidate: true
+  - idea_id: idea-02
+    family_id: tx-prior-day-close-location-continuation
+    hypothesis_fingerprint: 4715ea2b06103df3c328857b8764c8818ac50a43da8199869d7f225c858e0abe
+    mechanism: 前一日收盤位於日內區間極端，可能反映尚未完成的方向性需求
+    selected_for_formal_candidate: true
+  - idea_id: idea-03
+    family_id: tx-prior-day-volume-confirmed-return
+    mechanism: 放量方向日可能比一般方向日更有延續性
+    selected_for_formal_candidate: false
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 最簡單且直接檢驗與既有反轉假設相反的方向延續，不加入第二訊號
+    result_seen_before_selection: false
+  - idea_id: idea-02
+    rank: 2
+    selection_basis: 使用單一日內位置素材，和純報酬幅度不同，仍維持可解釋與低自由度
+    result_seen_before_selection: false
+data_reuse:
+  prior_tx_results_seen: true
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 若成本後整體 Edge 不為正，停止該 Candidate，不跑鄰近參數或額外 Regime 篩選
+paper_effect: none
+live_effect: none
+outputs:
+  coverage:
+    - workspace/research/cycles/research-20260811-day-flat-features/coverage/prior-return.json
+    - workspace/research/cycles/research-20260811-day-flat-features/coverage/close-location.json
+  backtest_runs:
+    - run_id: bt-d6d31ebbfa1211c69498
+      strategy_id: tx-prior-day-return-continuation
+      decision: rejected_at_baseline
+    - run_id: bt-92043c2a84da164ef242
+      strategy_id: tx-prior-day-close-location-continuation
+      decision: rejected_at_baseline
+  validation_results: []
+  tmf_transfer_runs: []
+  conclusion: workspace/research/cycles/research-20260811-day-flat-features/conclusion.yaml
+  tool_gaps:
+    - https://github.com/hauwei1108/ai-quant-lab/issues/18

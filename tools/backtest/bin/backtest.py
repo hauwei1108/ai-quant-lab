@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.21.0"
+ENGINE_VERSION = "1.22.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -36,6 +36,7 @@ SUPPORTED_STRATEGIES = [
     "tx-directional-carry",
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
+    "tx-prior-day-session-feature-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -44,6 +45,12 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.backtest.lib.day_flat_features import (
+    SIGNAL_DIRECTIONS,
+    SIGNAL_FAMILIES,
+    build_feature_observations,
+    position_for_signal,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
@@ -64,6 +71,19 @@ STRATEGY_INTEGRITY_FAILURE_CODES = {
     "intraday_contract_price_missing",
     "cross_session_contract_price_missing",
     "overnight_exposure",
+}
+DAY_FLAT_FEATURE_CONSTRAINTS = {
+    "signal_family in {prior_return, close_location, volume_confirmed_return}",
+    "signal_direction in {continuation, reversal}",
+    "0 < entry_percentile < 1",
+    "minimum_reference_observations <= reference_observations",
+    "volume_lookback >= 2",
+    "minimum_volume_ratio >= 1",
+    "minimum_trading_days_to_expiry >= 1",
+    "all rolling references exclude the signal day and future observations",
+    "execution contract change or unsafe expiry results in cash",
+    "each position exists only from next complete day-session open to close",
+    "intraday pnl uses only the signal-day explicit near contract on execution-day open and close",
 }
 FINGERPRINT_SCHEMA_VERSION = "1"
 ENGINE_FINGERPRINT_SPECS = {
@@ -2158,6 +2178,72 @@ def validate_price_shock_intraday_constraints(
             2,
             "parameter_constraint_failed",
             "Price-Shock Intraday Reversal 分位、ATR與波幅比參數無效",
+        )
+
+
+def validate_day_flat_feature_declaration(strategy: dict[str, Any]) -> None:
+    if strategy.get("strategy_role") != "regime_specialist":
+        raise CliError(
+            4,
+            "strategy_role_invalid",
+            "Day-Flat Feature research must be a regime_specialist",
+        )
+    constraints = strategy.get("parameter_constraints")
+    if not isinstance(constraints, list) or not DAY_FLAT_FEATURE_CONSTRAINTS.issubset(
+        {str(item) for item in constraints}
+    ):
+        raise CliError(
+            4,
+            "parameter_constraints_invalid",
+            "Day-Flat Feature research is missing frozen safety constraints",
+        )
+    eligibility = strategy.get("regime_eligibility")
+    prohibited = eligibility.get("prohibited") if isinstance(eligibility, dict) else None
+    if (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+        or not all(
+            isinstance(rule, dict)
+            and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+            and isinstance(rule.get("volatility"), list)
+            and bool(rule["volatility"])
+            and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            for rule in eligibility["applicable"]
+        )
+        or not isinstance(prohibited, dict)
+        or "uncertain" not in set(prohibited.get("direction", []))
+        or "uncertain" not in set(prohibited.get("volatility", []))
+        or eligibility.get("signal_conflict_result") != "cash"
+        or eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise CliError(
+            4,
+            "regime_eligibility_invalid",
+            "Day-Flat Feature research requires explicit regimes, both directions, and cash fallback",
+        )
+
+
+def validate_day_flat_feature_constraints(
+    *,
+    signal_family: str,
+    signal_direction: str,
+    entry_percentile: float,
+    volume_lookback: int,
+    minimum_volume_ratio: float,
+) -> None:
+    if (
+        signal_family not in SIGNAL_FAMILIES
+        or signal_direction not in SIGNAL_DIRECTIONS
+        or not 0 < entry_percentile < 1
+        or volume_lookback < 2
+        or minimum_volume_ratio < 1
+    ):
+        raise CliError(
+            2,
+            "parameter_constraint_failed",
+            "Day-Flat Feature family, direction, percentile, or volume settings are invalid",
         )
 
 
@@ -4630,6 +4716,378 @@ def build_price_shock_observations(
         ).items():
             last_close_by_contract[str(available_contract)] = float(available_close)
     return records
+
+
+def run_day_flat_feature_intraday(
+    curve_series: list[dict[str, Any]],
+    regime_price_series: list[dict[str, Any]],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
+    product_spec: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Evaluate one predeclared prior-day feature on next-day open-to-close P&L."""
+    if regime_spec is None or product_spec is None:
+        raise CliError(
+            4,
+            "versioned_spec_required",
+            "Day-Flat Feature research requires versioned Regime and Product Specs",
+        )
+    validate_day_flat_feature_declaration(strategy)
+    frozen = strategy.get("parameters", {})
+    eligibility = strategy["regime_eligibility"]
+    signal_family = str(config.get("signal_family", ""))
+    signal_direction = str(config.get("signal_direction", ""))
+    frozen_signal_family = str(frozen.get("signal_family", ""))
+    frozen_signal_direction = str(frozen.get("signal_direction", ""))
+    reference_observations = int(config.get("reference_observations", 0))
+    minimum_reference = int(frozen.get("minimum_reference_observations", 0))
+    entry_percentile = float(config.get("entry_percentile", -1))
+    volume_lookback = int(config.get("volume_lookback", 0))
+    minimum_volume_ratio = float(config.get("minimum_volume_ratio", 0))
+    minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+    comparison_warmup = int(
+        config.get(
+            "comparison_warmup",
+            max(minimum_reference, volume_lookback) + 1,
+        )
+    )
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    parameters: dict[str, int | float] = {
+        "reference_observations": reference_observations,
+        "entry_percentile": entry_percentile,
+        "volume_lookback": volume_lookback,
+        "minimum_volume_ratio": minimum_volume_ratio,
+        "minimum_trading_days_to_expiry": minimum_expiry_days,
+    }
+    if (
+        reference_observations <= 1
+        or minimum_reference <= 1
+        or minimum_reference > reference_observations
+        or minimum_expiry_days < 1
+        or comparison_warmup <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "Day-Flat Feature backtest parameters are invalid")
+    validate_day_flat_feature_constraints(
+        signal_family=signal_family,
+        signal_direction=signal_direction,
+        entry_percentile=entry_percentile,
+        volume_lookback=volume_lookback,
+        minimum_volume_ratio=minimum_volume_ratio,
+    )
+    if (
+        signal_family != frozen_signal_family
+        or signal_direction != frozen_signal_direction
+    ):
+        raise CliError(
+            2,
+            "frozen_signal_definition_mismatch",
+            "Config signal family and direction must match the predeclared Candidate",
+        )
+    validate_parameter_space(strategy, parameters)
+    if len(curve_series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "Day-Flat Feature history is insufficient")
+
+    regime_tags = tag_regimes(regime_price_series, regime_spec)
+    regime_by_date = {item["date"]: item for item in regime_tags}
+    close_by_date = {item["date"]: float(item["close"]) for item in regime_price_series}
+    if any(item["date"] not in regime_by_date for item in curve_series):
+        raise CliError(4, "regime_alignment_failed", "Day-Flat Feature and Regime dates do not align")
+    feature_records = build_feature_observations(
+        curve_series,
+        signal_family=signal_family,
+        reference_observations=reference_observations,
+        minimum_reference_observations=minimum_reference,
+        entry_percentile=entry_percentile,
+        volume_lookback=volume_lookback,
+        minimum_volume_ratio=minimum_volume_ratio,
+        minimum_expiry_days=minimum_expiry_days,
+    )
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", curve_series[comparison_warmup - 1]["date"]),
+        "evaluation start date",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", curve_series[-1]["date"]),
+        "evaluation end date",
+    )
+    eligible_indices = [
+        index
+        for index in range(comparison_warmup - 1, len(curve_series) - 1)
+        if evaluation_start <= parse_day(curve_series[index]["date"], "market date")
+        and parse_day(curve_series[index + 1]["date"], "market date") <= evaluation_end
+    ]
+    if not eligible_indices:
+        raise CliError(4, "evaluation_period_empty", "No Day-Flat Feature observations are in range")
+
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
+    state_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    round_trip_log: list[dict[str, Any]] = []
+    applicable_observations = 0
+    forbidden_exposure_observations = 0
+    uncertain_observations = 0
+    uncertain_exposure_observations = 0
+    reference_ready_observations = 0
+    feature_threshold_observations = 0
+    volume_filter_observations = 0
+    execution_contract_change_cash_observations = 0
+    expiry_safety_cash_observations = 0
+
+    for index in eligible_indices:
+        signal_observation = curve_series[index]
+        execution_observation = curve_series[index + 1]
+        feature = feature_records[index]
+        tag = regime_by_date[signal_observation["date"]]
+        regime_applicable = term_structure_regime_applicable(
+            tag,
+            eligibility,
+            directional=True,
+        )
+        contract = feature.get("near_contract")
+        contract_unchanged = bool(
+            contract and execution_observation.get("near_contract") == contract
+        )
+        expiry_safe = price_shock_expiry_safe(
+            execution_observation,
+            minimum_expiry_days,
+        )
+        strength = feature.get("feature_strength")
+        boundary = feature.get("entry_boundary")
+        threshold_passed = bool(
+            strength is not None
+            and boundary is not None
+            and float(strength) >= float(boundary)
+        )
+        position = 0
+        reason = "cash"
+        if not feature["signal_contract_eligible"]:
+            reason = "signal_contract_ineligible_cash"
+        elif not feature["ohlcv_complete"]:
+            reason = "signal_ohlcv_incomplete_cash"
+        elif not regime_applicable:
+            reason = "regime_cash"
+        elif not feature["reference_ready"]:
+            reason = "reference_warmup_cash"
+        elif not contract_unchanged:
+            reason = "execution_contract_changed_cash"
+        elif not expiry_safe:
+            reason = "expiry_safety_cash"
+        elif not threshold_passed:
+            reason = "feature_below_threshold_cash"
+        elif not feature["volume_filter_passed"]:
+            reason = "volume_filter_cash"
+        else:
+            position = position_for_signal(
+                float(feature["signed_feature"]),
+                signal_direction,
+            )
+            reason = f"{signal_family}_{signal_direction}_{'long' if position > 0 else 'short'}"
+
+        open_price = None
+        close_price = None
+        gross_points = 0.0
+        if position:
+            open_price = execution_observation["open_by_contract"].get(str(contract))
+            close_price = execution_observation["close_by_contract"].get(str(contract))
+            if open_price is None or close_price is None:
+                raise CliError(
+                    4,
+                    "intraday_contract_price_missing",
+                    "Day-Flat Feature held contract is missing execution-day open or close",
+                    {
+                        "signal_date": signal_observation["date"],
+                        "execution_date": execution_observation["date"],
+                        "held_contract": contract,
+                    },
+                )
+            gross_points = position * (float(close_price) - float(open_price))
+        normalization_price = float(
+            open_price
+            or execution_observation.get("near_settlement")
+            or signal_observation.get("near_settlement")
+            or 1.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        normalized = net_points / normalization_price
+        returns.append(normalized)
+        pnl_points.append(net_points)
+        positions.append(position)
+        period_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "effective_to": execution_observation["date"],
+                "position": position,
+                "end_of_day_position": 0,
+                "held_contract": contract if position else None,
+                "entry_price_open": open_price,
+                "exit_price_close": close_price,
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "normalization_price": normalization_price,
+                "price_normalized_return": normalized,
+                "turnover_sides": 2 if position else 0,
+            }
+        )
+        if position:
+            round_trip_log.append(
+                {
+                    "direction": "long" if position > 0 else "short",
+                    "signal_date": signal_observation["date"],
+                    "entry_date": execution_observation["date"],
+                    "exit_date": execution_observation["date"],
+                    "held_contract": contract,
+                    "entry_price": float(open_price),
+                    "exit_price": float(close_price),
+                    "holding_periods": 1,
+                    "net_pnl_points": net_points,
+                    "exit_reason": "day_session_close",
+                    "winning": net_points > 0,
+                }
+            )
+
+        applicable_observations += int(regime_applicable)
+        forbidden_exposure_observations += int(not regime_applicable and position != 0)
+        is_uncertain = tag["direction"] == "uncertain" or tag["volatility"] == "uncertain"
+        uncertain_observations += int(is_uncertain)
+        uncertain_exposure_observations += int(is_uncertain and position != 0)
+        reference_ready_observations += int(feature["reference_ready"])
+        feature_threshold_observations += int(threshold_passed)
+        volume_filter_observations += int(feature["volume_filter_passed"])
+        execution_contract_change_cash_observations += int(not contract_unchanged and position == 0)
+        expiry_safety_cash_observations += int(not expiry_safe and position == 0)
+        state_log.append(
+            {
+                "signal_date": signal_observation["date"],
+                "execution_date": execution_observation["date"],
+                "signal_near_contract": contract,
+                "execution_near_contract": execution_observation.get("near_contract"),
+                "signal_family": signal_family,
+                "signal_direction": signal_direction,
+                "signed_feature": feature.get("signed_feature"),
+                "feature_strength": strength,
+                "reference_count": feature.get("reference_count"),
+                "entry_boundary": boundary,
+                "volume_ratio": feature.get("volume_ratio"),
+                "volume_filter_passed": feature["volume_filter_passed"],
+                "reference_ready": feature["reference_ready"],
+                "feature_threshold_passed": threshold_passed,
+                "execution_contract_unchanged": contract_unchanged,
+                "execution_expiry_safe": expiry_safe,
+                "regime_direction": tag["direction"],
+                "regime_volatility": tag["volatility"],
+                "regime_applicable": regime_applicable,
+                "intraday_position": position,
+                "end_of_day_position": 0,
+                "event": reason,
+            }
+        )
+
+    if any(item["end_of_day_position"] != 0 for item in period_log):
+        raise CliError(7, "overnight_exposure", "Day-Flat Feature produced overnight exposure")
+    total_return = math.prod(1 + value for value in returns) - 1
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0
+    first_execution_date = curve_series[eligible_indices[0] + 1]["date"]
+    last_execution_date = curve_series[eligible_indices[-1] + 1]["date"]
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    return {
+        "sample": {
+            "start": first_execution_date,
+            "end": last_execution_date,
+            "observations": len(returns),
+        },
+        "parameters": {
+            "signal_family": signal_family,
+            "signal_direction": signal_direction,
+            **parameters,
+            "minimum_reference_observations": minimum_reference,
+            "comparison_warmup": comparison_warmup,
+            "cost_points_per_side": cost,
+            "cost_interpretation": "entry_and_exit_outright_side",
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": (
+                (1 + total_return) ** (annualization / len(returns)) - 1
+                if total_return > -1
+                else None
+            ),
+            "annualized_volatility": deviation * math.sqrt(annualization),
+            "sharpe_zero_rate": mean_return / deviation * math.sqrt(annualization) if deviation > 0 else None,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "turnover_sides": len(round_trip_log) * 2,
+            "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
+            "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
+            "cash_ratio": sum(value == 0 for value in positions) / len(positions),
+            "benchmark_buy_hold_return": close_by_date[last_execution_date] / close_by_date[first_execution_date] - 1,
+            "applicable_regime_observations": applicable_observations,
+            "applicable_regime_ratio": applicable_observations / len(positions),
+            "forbidden_regime_exposure_ratio": forbidden_exposure_observations / len(positions),
+            "uncertain_regime_ratio": uncertain_observations / len(positions),
+            "uncertain_regime_exposure_ratio": uncertain_exposure_observations / len(positions),
+            "reference_ready_observations": reference_ready_observations,
+            "feature_threshold_observations": feature_threshold_observations,
+            "volume_filter_observations": volume_filter_observations,
+            "execution_contract_change_cash_observations": execution_contract_change_cash_observations,
+            "expiry_safety_cash_observations": expiry_safety_cash_observations,
+            "expiry_unsafe_exposure_observations": 0,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+            "missing_held_contract_price_observations": 0,
+            "round_trips": len(round_trip_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": sum(item["winning"] for item in round_trip_log) / len(round_trip_log) if round_trip_log else None,
+            "average_holding_days": 1 if round_trip_log else None,
+        },
+        "intraday_integrity_evidence": {
+            "signal_information_cutoff": "prior_complete_day_session_ohlcv",
+            "reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "execution_price_method": "same_explicit_near_contract_next_day_open_to_close",
+            "position_after_day_close": 0,
+            "overnight_exposure_observations": 0,
+            "held_contract_substitution_allowed": False,
+            "missing_held_contract_price_observations": 0,
+            "cost_interpretation": "two_outright_sides_per_active_day",
+            "product_spec_id": product_spec.get("product_spec_id"),
+            "product_spec_version": str(product_spec.get("version")),
+        },
+        "regime_evidence": {
+            "regime_spec_id": regime_spec.get("regime_spec_id"),
+            "regime_spec_version": str(regime_spec.get("version")),
+            "historical_decision_role": "backtest evidence only",
+            "applicable_regime_observations": applicable_observations,
+        },
+        "data_reuse_evidence": json_safe(strategy.get("data_reuse_policy")),
+        "state_log": state_log,
+        "period_log": period_log,
+        "trade_log": round_trip_log,
+        "round_trip_log": round_trip_log,
+        "warnings": [
+            "Research-only engine; it is not available to Strategy Signal Runtime or trading paths",
+            "Daily open and close are not guaranteed execution prices; Paper requires slippage and cost calibration",
+            "Every rolling boundary excludes the signal day and all future observations",
+            "Previously inspected history makes this exploratory evidence, not independent validation",
+        ],
+    }
 
 
 def run_prior_day_carry_intraday(
@@ -7194,6 +7652,15 @@ def command_run(args: argparse.Namespace):
                     regime_spec,
                     product_spec,
                 )
+            elif engine_id == "tx-prior-day-session-feature-intraday":
+                result = run_day_flat_feature_intraday(
+                    curve_series,
+                    series,
+                    config,
+                    strategy,
+                    regime_spec,
+                    product_spec,
+                )
             elif engine_id == "tx-day-price-shock-cross-session-reversal":
                 night_curve_series = term_structure_series(rows, "night")
                 if product_spec is not None:
@@ -7265,6 +7732,8 @@ def command_run(args: argparse.Namespace):
             "data_method": (
                 "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-carry-intraday"
+                else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
+                if engine_id == "tx-prior-day-session-feature-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -7371,6 +7840,8 @@ def command_run(args: argparse.Namespace):
         "data_method": (
             "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-carry-intraday"
+            else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
+            if engine_id == "tx-prior-day-session-feature-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

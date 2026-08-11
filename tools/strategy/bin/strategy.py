@@ -52,6 +52,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-directional-carry",
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
+    "tx-prior-day-session-feature-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 }
@@ -84,6 +85,19 @@ PRICE_SHOCK_INTRADAY_CONSTRAINTS = {
     "執行日契約改變或到期不安全時維持現金",
     "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
     "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
+}
+DAY_FLAT_FEATURE_CONSTRAINTS = {
+    "signal_family in {prior_return, close_location, volume_confirmed_return}",
+    "signal_direction in {continuation, reversal}",
+    "0 < entry_percentile < 1",
+    "minimum_reference_observations <= reference_observations",
+    "volume_lookback >= 2",
+    "minimum_volume_ratio >= 1",
+    "minimum_trading_days_to_expiry >= 1",
+    "all rolling references exclude the signal day and future observations",
+    "execution contract change or unsafe expiry results in cash",
+    "each position exists only from next complete day-session open to close",
+    "intraday pnl uses only the signal-day explicit near contract on execution-day open and close",
 }
 PRICE_SHOCK_NIGHT_CONSTRAINTS = {
     "0 < shock_percentile < 1",
@@ -456,6 +470,16 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     2,
                     "parameter_constraints_incomplete",
                     "Price-Shock Intraday Reversal Candidate 缺少引擎必要參數約束",
+                )
+        if engine_id == "tx-prior-day-session-feature-intraday":
+            constraints = candidate.get("parameter_constraints")
+            if not isinstance(constraints, list) or not DAY_FLAT_FEATURE_CONSTRAINTS.issubset(
+                {str(item) for item in constraints}
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Day-Flat Feature Candidate is missing required engine constraints",
                 )
         if engine_id == "tx-day-price-shock-night-reversal":
             constraints = candidate.get("parameter_constraints")

@@ -56,10 +56,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-directional-carry`：以相鄰月份期限結構決定明確近月單一期貨方向的持有策略。
 - `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
+- `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置或成交量確認報酬擇一，依事先固定的順勢／反轉方向決定次日日盤 open-to-close 部位。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
+
+`tx-prior-day-session-feature-intraday` 明確不在 `signal` 支援清單；它只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
@@ -159,6 +162,14 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 每個執行日日盤收盤後部位固定為零；Artifact必須證明`overnight_exposure_observations=0`與`end_of_day_open_positions=0`。
 - `signal`只預覽下一個完整日盤方向與明確契約，不讀取該日open、close或報酬，也不建立委託。
 - Engine 1.16.0的Golden Tests包含日盤收盤歸零與執行契約缺價fail-closed。
+
+`tx-prior-day-session-feature-intraday` 是刻意受限的探索計算器：
+
+- 每個 Candidate 只能選 `prior_return`、`close_location` 或 `volume_confirmed_return` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。
+- 觸發門檻只使用訊號日前的 rolling strength percentile。成交量確認使用當日量除以前期平均量；當日與未來資料不進入自己的參考門檻。
+- 最多再套用 Candidate 既有的一組 Regime eligibility；不能加入任意公式、第二主訊號或廣泛參數掃描。
+- 執行契約固定為訊號日明確 near 契約。次日換月或到期不安全時持有現金；有效部位缺少 open／close 時 fail closed；每日日盤收盤固定歸零。
+- Engine 1.22.0 的測試涵蓋未來資料不變性、當日排除、固定方向映射、成交量條件、換月現金與日盤歸零。
 
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 

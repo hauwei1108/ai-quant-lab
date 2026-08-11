@@ -1,0 +1,82 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tx-discovery
+completed_at: 2026-08-11T03:14:39+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies
+qualified_strategy_count: 0
+tmf_transfer_executed: false
+candidate_results:
+  - strategy_id: tx-discovery-prior-day-term-structure-intraday
+    version: 0.1.0
+    engine_id: tx-prior-day-carry-intraday
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-dd43b15ed8accafbac83
+      artifact_status: removed_after_research_summary
+      sha256: 6755fee02c37d557d16ea538cd7ff4a7d5b81e99d63d9e9387c7ac5029089dbd
+    metrics:
+      evaluation_observations: 5309
+      round_trips: 861
+      long_round_trips: 354
+      short_round_trips: 507
+      total_pnl_points_after_cost: -8721.0
+      implied_gross_pnl_points_before_cost: 1611.0
+      implied_gross_points_per_round_trip: 1.8710801393728223
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: -0.5332955905302101
+      sharpe_zero_rate: -0.6762192515247863
+      max_drawdown: -0.5660221495931138
+      win_rate: 0.42857142857142855
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前平均每筆僅約1.87點，遠低於事前12點往返成本；成本後整體、長向與短向皆為負，不值得跑參數鄰域或轉移至TMF
+  - strategy_id: tx-discovery-prior-day-price-shock-intraday-reversal
+    version: 0.1.0
+    engine_id: tx-prior-day-price-shock-intraday-reversal
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-b77e5e76a13fee666349
+      artifact_status: removed_after_research_summary
+      sha256: b68ac85f4177f0e5d896db46230eebdb51878916048754963d60f88f6d473b26
+    metrics:
+      applicable_regime_observations: 2480
+      round_trips: 158
+      long_round_trips: 79
+      short_round_trips: 79
+      total_pnl_points_after_cost: -2826.0
+      implied_gross_pnl_points_before_cost: -930.0
+      implied_gross_points_per_round_trip: -5.886075949367089
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: -0.20727929267226808
+      sharpe_zero_rate: -0.4396656597973584
+      max_drawdown: -0.22089096515142725
+      win_rate: 0.4240506329113924
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前已為負，且Sideway的High、Normal、Low三種波動狀態皆虧損；不是成本或樣本量可以挽救的結果
+review:
+  facts:
+    - TX資料實際涵蓋1998-07-21至2026-08-10，共6963個日盤交易日
+    - 2005-01-03起評估期有5310個可分類日，Sideway適用日有2480個
+    - 兩個基準均依事前失敗條件在整體Edge為負時停止，未執行參數搜尋
+    - 兩個策略均保持日盤收盤歸零，沒有Paper、Risk、Broker或Live副作用
+  interpretation:
+    - 短TMF歷史確實曾造成樣本不足，但長TX資料解除限制後，兩個既有假設仍未建立可交易Edge
+    - 目前下一個研究瓶頸不是歷史日資料，而是符合日盤歸零Exposure的可執行假設只有兩個，且兩者均已失敗
+  unknowns:
+    - 其他尚無已登錄Engine的日盤歸零假設是否存在Edge為UNKNOWN
+    - TX訊號若找到正向結果能否轉移到TMF仍為UNKNOWN；本輪因無倖存候選而未測
+    - TMF實際費用與滑價精確值仍為UNKNOWN，但不影響價格衝擊成本前即失敗的結論
+validation:
+  executed: false
+  reason: 兩個候選均在事前基準失敗，且evaluation_use為exploratory_only
+paper_qualification:
+  executed: false
+  reason: 沒有值得轉移至TMF的歷史候選
+tool_gaps:
+  - github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/17
+    summary: Strategy register未提前拒絕Prior-Day Carry不支援的策略角色
+next_decision_required: 是否建立一個最小的通用日盤歸零研究Engine，以便測試不同於期限結構與反轉的簡單訊號假設

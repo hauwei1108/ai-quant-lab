@@ -1,0 +1,95 @@
+candidate_schema_version: 5
+strategy_id: tx-discovery-prior-day-price-shock-intraday-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-11T03:09:08+08:00
+owner: Research Agent
+engine_id: tx-prior-day-price-shock-intraday-reversal
+strategy_role: regime_specialist
+hypothesis: Sideway市場的大幅日盤價格衝擊包含短期過度反應；正衝擊後次日日盤偏空，負衝擊後次日日盤偏多
+falsifiable_claim: 在長期TX的Sideway確定Regime中，次日日盤反向一口策略扣除每邊6點TMF等價保守成本後仍有正向且不過度集中的優勢
+market:
+  product: TX
+  session: day
+  frequency: daily
+exposure_scope:
+  signal: 前一完整日盤near契約的open、high、low、close
+  execution: 次一完整日盤開盤
+  holding: 次一完整日盤內最多一口
+  exit: 次一完整日盤收盤強制歸零
+  overnight: forbidden
+rules:
+  signal: 絕對open-to-close報酬達滾動衝擊分位且真實波幅相對ATR達門檻時，採取反向訊號
+  entry: 次一完整日盤使用訊號日明確near契約的open
+  exit: 同一契約於該日day close平倉
+  direction: 正衝擊做空，負衝擊做多
+  contract_change: 訊號日至執行日near契約改變時維持現金
+  expiry: 到期安全不足時維持現金
+parameters:
+  minimum_reference_observations: 60
+parameter_space:
+  reference_observations: [60, 120, 252]
+  shock_percentile: [0.8, 0.9, 0.95]
+  atr_lookback: [10, 20]
+  minimum_true_range_atr_ratio: [0.75, 1.0, 1.25]
+  minimum_trading_days_to_expiry: [3, 5]
+parameter_constraints:
+  - 0 < shock_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - atr_lookback >= 2
+  - minimum_true_range_atr_ratio > 0
+  - minimum_trading_days_to_expiry >= 1
+  - 衝擊分位與ATR只使用訊號日前合格觀察
+  - 正報酬衝擊映射次日日盤空單，負報酬衝擊映射次日日盤多單
+  - 執行日契約改變或到期不安全時維持現金
+  - 每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零
+  - 日內損益只使用訊號日明確 near 契約在執行日的 open 與 close
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [uncertain]
+    volatility: [uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+cost_assumption:
+  points_per_side: 6
+  composition: 對TX價格路徑套用TMF每邊4點費用加2點不利滑價，僅作轉移前保守研究
+  status: tmf_equivalent_conservative_research_assumption
+failure_conditions:
+  - 基準成本後整體價格正規化優勢不為正
+  - Edge只由少數極端交易、單一方向或單一Regime貢獻
+  - 相鄰參數或較高成本下優勢崩潰
+  - 完整交易筆數不足以支持可信判斷
+  - 任一未來資訊、契約替換、到期或收盤未歸零完整性失敗
+research_lineage:
+  family_id: tmf-prior-day-price-shock-intraday-reversal
+  cycle_id: research-20260811-tx-discovery
+  hypothesis_fingerprint: b833508233201ac1360643e5e4418a146b95086fe845b1f33a9da2e1e6b100e9
+  prior_result_access: family_results_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 2
+  formal_candidates_selected: 2
+  formal_candidate_rank: 2
+  family_trial_number: 2
+  selection_basis: 長期TX可補足Sideway樣本，現有Engine完整支援價格衝擊反轉與日盤歸零Exposure
+  data_reuse_disclosure: 已看過同家族TMF Coverage失敗，但本輪正式選擇前未看TX績效；TX結果只作探索，不宣稱獨立OOS
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260811-tx-discovery/coverage/price-shock.json
+    sha256: b32f55c66d0e78e082c0f2674f2fd361229ba904224dff7df6c8b32afa814228

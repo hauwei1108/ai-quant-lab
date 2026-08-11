@@ -1262,6 +1262,147 @@ class HighVolatilityBreakoutTests(unittest.TestCase):
         self.assertEqual(context.exception.error_code, "ohlc_data_missing")
 
 
+class DayFlatFeatureResearchTests(unittest.TestCase):
+    def make_curve(self):
+        rows = []
+        closes = [101, 99, 103, 97, 105, 95, 104, 96]
+        volumes = [100, 100, 100, 100, 100, 200, 80, 220]
+        for index, (close, volume) in enumerate(zip(closes, volumes)):
+            day = date(2020, 1, 2) + timedelta(days=index)
+            rows.append(
+                {
+                    "date": day.isoformat(),
+                    "complete": True,
+                    "near_contract": "202002",
+                    "near_settlement": float(close),
+                    "near_volume": float(volume),
+                    "near_open_interest": 1000.0,
+                    "operational_contract_identity_verified": False,
+                    "open_by_contract": {"202002": 100.0},
+                    "high_by_contract": {"202002": float(max(106, close))},
+                    "low_by_contract": {"202002": float(min(94, close))},
+                    "close_by_contract": {"202002": float(close)},
+                    "verified_last_trading_day": "2020-02-19",
+                    "trading_days_to_last_trading_day": 20,
+                }
+            )
+        return rows
+
+    def build(self, curve, family="prior_return"):
+        return BACKTEST.build_feature_observations(
+            curve,
+            signal_family=family,
+            reference_observations=4,
+            minimum_reference_observations=3,
+            entry_percentile=0.75,
+            volume_lookback=3,
+            minimum_volume_ratio=1.5,
+            minimum_expiry_days=1,
+        )
+
+    def test_feature_history_excludes_current_and_future_observations(self):
+        curve = self.make_curve()
+        first = self.build(curve[:6])
+        extended = self.build(curve)
+        self.assertEqual(first, extended[:6])
+        self.assertEqual(first[3]["reference_count"], 3)
+        self.assertAlmostEqual(first[3]["entry_boundary"], 0.02)
+
+    def test_feature_families_and_fixed_direction_mapping(self):
+        curve = self.make_curve()
+        close_location = self.build(curve, "close_location")
+        volume_confirmed = self.build(curve, "volume_confirmed_return")
+        self.assertGreater(close_location[0]["signed_feature"], 0)
+        self.assertFalse(volume_confirmed[4]["volume_filter_passed"])
+        self.assertTrue(volume_confirmed[5]["volume_filter_passed"])
+        self.assertEqual(BACKTEST.position_for_signal(0.1, "continuation"), 1)
+        self.assertEqual(BACKTEST.position_for_signal(0.1, "reversal"), -1)
+
+    def test_run_forces_cash_on_contract_change_and_flattens_every_day(self):
+        curve = self.make_curve()
+        curve[6]["near_contract"] = "202003"
+        curve[6]["open_by_contract"] = {"202003": 100.0}
+        curve[6]["high_by_contract"] = {"202003": 106.0}
+        curve[6]["low_by_contract"] = {"202003": 94.0}
+        curve[6]["close_by_contract"] = {"202003": 104.0}
+        regime = [
+            {"date": item["date"], "close": item["near_settlement"]}
+            for item in curve
+        ]
+        strategy = {
+            "strategy_role": "regime_specialist",
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Normal"],
+                        "allowed_positions": ["long", "short"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {
+                "minimum_reference_observations": 3,
+                "signal_family": "prior_return",
+                "signal_direction": "continuation",
+            },
+            "parameter_space": {
+                "reference_observations": [4],
+                "entry_percentile": [0.75],
+                "volume_lookback": [3],
+                "minimum_volume_ratio": [1.5],
+                "minimum_trading_days_to_expiry": [1],
+            },
+            "parameter_constraints": sorted(BACKTEST.DAY_FLAT_FEATURE_CONSTRAINTS),
+            "data_reuse_policy": {"role": "exploratory_only"},
+        }
+        config = {
+            "signal_family": "prior_return",
+            "signal_direction": "continuation",
+            "reference_observations": 4,
+            "entry_percentile": 0.75,
+            "volume_lookback": 3,
+            "minimum_volume_ratio": 1.5,
+            "minimum_trading_days_to_expiry": 1,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 10,
+        }
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = lambda rows, spec: [
+            {"date": item["date"], "direction": "Sideway", "volatility": "Normal"}
+            for item in rows
+        ]
+        try:
+            result = BACKTEST.run_day_flat_feature_intraday(
+                curve,
+                regime,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+                {"product_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(
+            result["metrics"]["execution_contract_change_cash_observations"],
+            0,
+        )
+        self.assertTrue(
+            all(item["end_of_day_position"] == 0 for item in result["period_log"])
+        )
+        self.assertEqual(
+            result["intraday_integrity_evidence"]["overnight_exposure_observations"],
+            0,
+        )
+
+
 class TermStructureCarryTests(unittest.TestCase):
     def setUp(self):
         allowed = ["long_calendar_spread", "short_calendar_spread"]

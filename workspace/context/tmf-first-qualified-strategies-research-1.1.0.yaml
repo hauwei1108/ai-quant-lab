@@ -1,0 +1,62 @@
+context_schema_version: 3
+context_id: tmf-first-qualified-strategies-research
+version: 1.1.0
+task_id: tmf-first-qualified-strategies-research-20260811
+mode: research
+status: active
+created_at: 2026-08-11T03:03:29+08:00
+owner: AI Quant Team
+objective: 找出第一批具有可信歷史 Edge、值得進入 Experimental Paper Qualification 的 TMF 日盤策略
+scope:
+  product: TMF
+  signal_information_cutoff: prior_complete_day_session
+  execution_session: day
+  maximum_total_contracts: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+  directions:
+    - long
+    - short
+  historical_data_source: finmind
+  historical_dataset: TaiwanFuturesDaily
+historical_research:
+  discovery_product: TX
+  discovery_use: hypothesis_discovery_only
+  qualification_product: TMF
+  qualification_use: transfer_and_execution_validation
+  tx_result_must_not_be_claimed_as_tmf_qualification: true
+  synthetic_prelaunch_tmf_must_not_be_claimed_as_authentic_tmf: true
+research_controls:
+  maximum_ideas: 4
+  maximum_formal_candidates: 2
+  formal_selection_before_new_backtest_results: true
+  fixed_single_metric_qualification_threshold: forbidden
+  qualification_dimensions:
+    - sample_size
+    - realistic_cost_resilience
+    - out_of_sample_edge
+    - drawdown_and_tail_risk
+    - parameter_stability
+    - regime_concentration
+    - statistical_credibility
+permissions:
+  market_data_read_and_sync: true
+  strategy_research: true
+  deterministic_backtest: true
+  independent_validation: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - zero_qualified_strategies
+    - one_qualified_strategy
+    - two_qualified_strategies
+  required_output: evidence-backed qualification conclusion with UNKNOWN explicitly marked

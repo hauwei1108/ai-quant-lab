@@ -1,0 +1,84 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-day-flat-features
+completed_at: 2026-08-11T08:03:00+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies
+qualified_strategy_count: 0
+tmf_transfer_executed: false
+candidate_results:
+  - strategy_id: tx-prior-day-return-continuation
+    version: 0.1.0
+    engine_id: tx-prior-day-session-feature-intraday
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-d6d31ebbfa1211c69498
+      artifact_status: removed_after_research_summary
+      sha256: 7cc580c82ab3ed0812b6dff33b72d0054f6326916fd4e7a0fb3ead8f3c97b3b4
+    metrics:
+      evaluation_observations: 5309
+      round_trips: 450
+      long_round_trips: 222
+      short_round_trips: 228
+      total_pnl_points_after_cost: -4999.0
+      implied_gross_pnl_points_before_cost: 401.0
+      implied_gross_points_per_round_trip: 0.8911111111111111
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: -0.5021533335381798
+      sharpe_zero_rate: -0.5034344690444188
+      max_drawdown: -0.578000448836403
+      win_rate: 0.4222222222222222
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前平均每筆僅約0.89點，遠低於事前12點往返成本；多空兩側成本後皆為負，不值得跑鄰近門檻或轉移至TMF
+  - strategy_id: tx-prior-day-close-location-continuation
+    version: 0.1.0
+    engine_id: tx-prior-day-session-feature-intraday
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-92043c2a84da164ef242
+      artifact_status: removed_after_research_summary
+      sha256: 6cdec25105a605e9494c5ff79f130712d1db5f4ca590e6ba8f335a82f61053b7
+    metrics:
+      evaluation_observations: 5309
+      round_trips: 407
+      long_round_trips: 265
+      short_round_trips: 142
+      total_pnl_points_after_cost: -6724.0
+      implied_gross_pnl_points_before_cost: -1840.0
+      implied_gross_points_per_round_trip: -4.520884520884521
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: -0.5686620009444173
+      sharpe_zero_rate: -0.7548105486648582
+      max_drawdown: -0.5811508243227789
+      win_rate: 0.3832923832923833
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前整體已為負，且多空兩側成本後皆為負；不是成本或樣本量可以挽救的結果
+review:
+  facts:
+    - 兩個Candidate皆使用2005-01-03至2026-08-10共5309個可評估日，Regime coverage為5310日
+    - 正式選擇在新回測結果出現前完成，每個Candidate只有一個主訊號、一個固定方向與一組基準參數
+    - 兩個基準均依事前停止規則在成本後整體Edge為負時停止，未執行參數搜尋或事後Regime切片選優
+    - 所有交易均使用訊號日明確near契約的次日日盤open-to-close，換月或到期不安全時現金
+    - overnight_exposure_observations與end_of_day_open_position_observations皆為0
+  interpretation:
+    - 長TX歷史足以否定這兩個固定基準，資料不足不是其失敗主因
+    - 前日方向順勢雖在成本前略正，但每筆0.89點沒有可交易經濟幅度
+    - 收盤位置順勢在成本前已負，沒有進一步調整門檻的合理依據
+  unknowns:
+    - 未入選本輪正式Candidate的volume_confirmed_return是否存在Edge為UNKNOWN
+    - 更不同的單一日盤素材是否存在Edge為UNKNOWN
+    - 任一TX探索Edge能否轉移到TMF真實成交與成本仍為UNKNOWN
+validation:
+  executed: false
+  reason: 兩個Candidate均在事前基準失敗，且evaluation_use為exploratory_only
+paper_qualification:
+  executed: false
+  reason: 沒有值得轉移至TMF的歷史候選
+tool_gaps:
+  - github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/18
+    summary: Contractprobe黑箱測試依賴真實工作區為空，會被合法Market與Strategy artifact改變結果
+next_decision_required: 是否讓下一個獨立研究週期測試預先保留的volume_confirmed_return單一基準，或停止此類前一日日線素材並改找不同資料頻率與機制

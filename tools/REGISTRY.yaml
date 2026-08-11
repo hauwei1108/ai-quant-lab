@@ -178,9 +178,20 @@ tools:
       - tx-directional-carry
       - tx-prior-day-carry-intraday
       - tx-prior-day-price-shock-intraday-reversal
+      - tx-prior-day-session-feature-intraday
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
-    engine_version: 1.21.0
+    engine_version: 1.22.0
+    research_only_engines:
+      tx-prior-day-session-feature-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_go_parity
+        allowed_signal_families:
+          - prior_return
+          - close_location
+          - volume_confirmed_return
+        maximum_primary_signals_per_candidate: 1
+        maximum_regime_filters_per_candidate: 1
     research_regime_coverage_precheck:
       command: coverage
       candidate_schema_version: 5

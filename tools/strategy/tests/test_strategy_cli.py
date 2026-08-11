@@ -418,6 +418,30 @@ class CandidateSchemaTests(unittest.TestCase):
             ("tx-autonomous-carry", "0.1.0"),
         )
 
+    def test_schema_v4_accepts_day_flat_feature_research_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-session-feature-intraday"
+        value["parameter_constraints"] = sorted(
+            STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
+        )
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_rejects_day_flat_feature_missing_future_boundary(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-session-feature-intraday"
+        value["parameter_constraints"] = [
+            item
+            for item in STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
+            if item
+            != "all rolling references exclude the signal day and future observations"
+        ]
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "parameter_constraints_incomplete")
+
     def test_schema_v4_rejects_price_shock_missing_future_data_boundary(self):
         value = autonomous_candidate()
         value["engine_id"] = "tx-prior-day-price-shock-intraday-reversal"

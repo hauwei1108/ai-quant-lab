@@ -1,0 +1,78 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-discovery
+created_at: 2026-08-11T03:09:08+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤資料
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 4
+ideas_considered: 2
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+library_snapshot:
+  strategy_list_run_id: 910e935e4b284844b7411e87446b83e2
+  strategy_count: 1
+  captured_at: 2026-08-11T03:07:30+08:00
+memory_recall:
+  path: workspace/memory/recalls/2026-08-11/memory-recall-5539043df3496a4d890b.json
+  sha256: 66067f8e75dba72a7ad8e09162fa137dd45f57479d377a9c44eb8d35fa925a2b
+  result_count: 0
+market_data:
+  source: finmind
+  dataset: TaiwanFuturesDaily
+  product: TX
+  actual_start: 1998-07-21
+  actual_end: 2026-08-10
+  trading_days: 6963
+  complete_curve_days: 6952
+  manifest_sha256: 32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e
+ideas:
+  - idea_id: idea-01
+    family_id: tmf-prior-day-term-structure-intraday
+    hypothesis_fingerprint: a6331a9fabf5aa5986e3411a8c04e95dce7ff32a1919419bd165ff21b68ac942
+    mechanism: 極端近次月期限結構可能反映短期避險壓力，並預測次日日盤方向
+    selected_for_formal_candidate: true
+  - idea_id: idea-02
+    family_id: tmf-prior-day-price-shock-intraday-reversal
+    hypothesis_fingerprint: b833508233201ac1360643e5e4418a146b95086fe845b1f33a9da2e1e6b100e9
+    mechanism: Sideway市場的大幅日盤衝擊可能包含過度反應，次日日盤出現反向修正
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 可用長期TX期限結構直接重驗先前受TMF短歷史限制的機制，且完整日盤歸零
+    result_seen_before_selection: false
+  - idea_id: idea-02
+    rank: 2
+    selection_basis: 與期限結構不同的價格行為機制，長期TX可提供足夠Sideway樣本，且完整日盤歸零
+    result_seen_before_selection: false
+data_reuse:
+  prior_tmf_family_results_seen: true
+  tx_results_seen_before_selection: false
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+outputs:
+  coverage:
+    - workspace/research/cycles/research-20260811-tx-discovery/coverage/term-structure.json
+    - workspace/research/cycles/research-20260811-tx-discovery/coverage/price-shock.json
+  backtest_runs:
+    - run_id: bt-dd43b15ed8accafbac83
+      strategy_id: tx-discovery-prior-day-term-structure-intraday
+      decision: rejected_at_baseline
+    - run_id: bt-b77e5e76a13fee666349
+      strategy_id: tx-discovery-prior-day-price-shock-intraday-reversal
+      decision: rejected_at_baseline
+  validation_results: []
+  tmf_transfer_runs: []
+  conclusion: workspace/research/cycles/research-20260811-tx-discovery/conclusion.yaml
+  tool_gaps:
+    - https://github.com/hauwei1108/ai-quant-lab/issues/17
