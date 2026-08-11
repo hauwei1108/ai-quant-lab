@@ -227,6 +227,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", self.validation_script)
         self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", self.validation_script)
         self.assertIn("%s_validation=failed code=%s exception_type=%s", self.validation_script)
+        self.assertEqual(self.validation_script.count("sed -n '/^{/,$p'"), 2)
         self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", self.validation_script)
         self.assertNotIn("place_order", self.validation_script)

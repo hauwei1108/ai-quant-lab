@@ -712,6 +712,7 @@ Resources:
                 --mount "type=bind,source=$validation_dir/broker-context.yaml,target=/run/validation/context.yaml,readonly" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
                 "$image" python3 -B /opt/aiql/tools/broker/bin/broker.py capabilities --context /run/validation/context.yaml --format json) || broker_status=$?
+              broker_output=$(printf '%s\n' "$broker_output" | sed -n '/^{/,$p')
               test "$broker_status" -eq 0 || validation_failure broker "$broker_output" "$broker_status"
               version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == 1 and .status == "ok" and .data.connection == "可用" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
               account_count=$(printf '%s' "$broker_output" | jq -er '.data.futures_account_count | select(type == "number" and . > 0)')
@@ -725,6 +726,7 @@ Resources:
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
                 --tmpfs /opt/aiql/workspace/data/market/realtime:rw,noexec,nosuid,size=16m \
                 "$image" python3 -B /opt/aiql/tools/market/bin/market.py contracts --product TX --context /run/validation/context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/candidate-validation.json) || market_status=$?
+              market_output=$(printf '%s\n' "$market_output" | sed -n '/^{/,$p')
               test "$market_status" -eq 0 || validation_failure market "$market_output" "$market_status"
               printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == 1 and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
               contract_count=$(printf '%s' "$market_output" | jq -er '.data.contracts | length | select(. > 0)')
