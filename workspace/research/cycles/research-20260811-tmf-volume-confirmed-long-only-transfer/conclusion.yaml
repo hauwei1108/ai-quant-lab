@@ -1,0 +1,53 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tmf-volume-confirmed-long-only-transfer
+completed_at: 2026-08-11T20:08:56+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies_with_unqualified_positive_transfer
+qualified_strategy_count: 0
+candidate_results:
+  - strategy_id: tmf-prior-day-volume-confirmed-return-long-only
+    version: 0.1.0
+    decision: retained_as_unqualified_lead
+    evidence:
+      run_id: bt-06e5b16aaa1eb18c0efd
+      artifact_status: removed_after_research_summary
+      sha256: edd2bafff340184ad7a1be56a22f54de381b516ae7787f418b18053ed168bd7c
+    metrics:
+      market_day_observations: 494
+      evaluated_execution_observations_after_warmup: 242
+      round_trips: 2
+      long_round_trips: 2
+      total_pnl_points_after_cost: 1275.0
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: 0.03264417555031329
+      sharpe_zero_rate: 1.3643001760352922
+      max_drawdown: 0.0
+      win_rate: 1.0
+      largest_trade_pnl_points: 956.0
+      largest_trade_share_of_total_pnl: 0.7498039215686274
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 固定規則在 TMF 呈正向且兩筆皆獲利，但只有兩筆交易，且最大一筆占總獲利約75%；不足以判斷統計可信度、時間穩定性、回撤與尾部風險
+review:
+  facts:
+    - Candidate、long-only方向、252日參考、90分位、1.5倍成交量與每邊6點成本均在查看TMF績效前固定
+    - 兩筆交易分別發生於2026-01-06與2026-06-09，成本後為319點與956點
+    - 不允許的四個負向觸發均轉為現金，沒有空單、隔夜或收盤後部位
+  interpretation:
+    - TMF 結果與 TX 多方線索方向一致，但樣本量遠低於任何合理的歷史 Qualification 可信度
+    - 表面 Sharpe 與零回撤完全由兩筆正報酬造成，不能當成穩健性證據
+  unknowns:
+    - 未來 TMF 觸發是否維持正向為 UNKNOWN
+    - 真實 Paper 限價成交、滑價與拒單後 Edge 為 UNKNOWN
+    - 需要多久才能累積足夠觸發為 UNKNOWN
+validation:
+  executed: false
+  reason: 只有兩筆且 evaluation_use 為 exploratory_only
+paper_qualification:
+  executed: false
+  reason: 不足以支持值得進 Experimental Paper 的策略 Edge 判斷，且研究 Engine 尚未進 Go Runtime
+next_step: 不調低門檻；保留為候選線索，改找更高頻且有經濟機制的日盤訊號
+

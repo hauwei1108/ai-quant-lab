@@ -1,0 +1,46 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-volume-confirmed-long-only-characterization
+created_at: 2026-08-11T20:03:52+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤已完成 OHLCV
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口多單
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 1
+ideas_considered: 1
+maximum_formal_candidates: 1
+formal_candidates_selected: 1
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-prior-day-volume-confirmed-return-long-only
+    hypothesis_fingerprint: f01842d45f49511564e1b0ab9a7431a8b7a7e59c7f7b9130398bb14a4a347217
+    mechanism: 將已觀察到的 TX 正向分支獨立成固定 long-only 版本，以完整交易紀錄檢查時間分散、極端值集中與安全完整性
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 這是目前唯一成本後為正的日盤線索；先做不增加參數的脆弱性檢查，比開啟新參數搜尋更有資訊價值
+    result_seen_before_selection: true
+data_reuse:
+  prior_tx_direction_split_seen: true
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 若獲利集中於少數極端事件、無跨期穩定性或日盤歸零完整性失敗，淘汰；本輪不得改參數、切 Regime 選優或宣稱獨立驗證
+paper_effect: none
+live_effect: none
+outputs:
+  coverage: workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/coverage/tx-volume-confirmed-long-only.json
+  backtest_runs:
+    - run_id: bt-f5a4ffb9ed5d33f7f4b0
+      strategy_id: tx-prior-day-volume-confirmed-return-long-only
+      decision: retained_as_unqualified_lead
+  conclusion: workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/conclusion.yaml
+

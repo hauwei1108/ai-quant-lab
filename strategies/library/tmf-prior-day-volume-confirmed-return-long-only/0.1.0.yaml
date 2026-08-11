@@ -1,0 +1,126 @@
+registration:
+  registered_at: '2026-08-11T20:01:19.455559+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260811-tmf-volume-confirmed-long-only-transfer\candidates\tmf-prior-day-volume-confirmed-return-long-only-0.1.0.yaml
+  source_sha256: 9c6951250ae7b3cc744002cd3c3149a947346d4d83006729fa0ad64198fbbe23
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tmf-prior-day-volume-confirmed-return-long-only
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-11 20:00:10+08:00
+  owner: Research Agent
+  engine_id: tx-prior-day-session-feature-intraday
+  strategy_role: regime_specialist
+  hypothesis: 前一完整日盤正報酬若達自身歷史高分位且伴隨異常成交量，TMF 次日日盤 open-to-close 仍可能延續上漲；負向觸發不建立部位
+  falsifiable_claim: 固定沿用 TX 探索參數後，TMF 多單在保守每邊 6 點成本下仍呈現正向且不由少數極端交易主導的次日日盤 Edge
+  market:
+    product: TMF
+    session: day
+    frequency: daily
+  rules:
+    signal: prior complete day positive return strength reaches its trailing 90th
+      percentile and volume is at least 1.5 times its prior 20-day mean
+    direction: positive return maps to next-day long; negative return maps to cash
+    entry: next complete day-session open of the signal-day explicit near contract
+    exit: same contract at that day-session close
+    contract_change: cash
+    unsafe_expiry: cash
+  parameters:
+    minimum_reference_observations: 126
+    signal_family: volume_confirmed_return
+    signal_direction: continuation
+  parameter_space:
+    reference_observations:
+    - 252
+    entry_percentile:
+    - 0.9
+    volume_lookback:
+    - 20
+    minimum_volume_ratio:
+    - 1.5
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day
+    open and close
+  regime_spec:
+    id: tmf-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tmf-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    status: conservative_vs_current_paper_fee_equivalent
+  failure_conditions:
+  - fixed-parameter baseline cost-adjusted total edge is not positive
+  - gross edge per round trip is insufficient to cover the fixed 12-point round-trip
+    cost
+  - edge depends on a small number of extreme trades
+  - sample size is insufficient for a statistically credible qualification decision
+  - any future-data, contract-substitution, expiry, direction-scope, or day-flat integrity
+    failure
+  research_lineage:
+    family_id: tmf-prior-day-volume-confirmed-return-long-only
+    cycle_id: research-20260811-tmf-volume-confirmed-long-only-transfer
+    hypothesis_fingerprint: 9171cdabd1b43267290fb0205d10db660648ee921cf05fa29faa2ab9c6ccdf8a
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: TX 長期探索的正向分支保留成本後 Edge，而負向分支破壞 Edge；本輪僅固定轉移到目標商品 TMF
+    data_reuse_disclosure: 已看過 TX 同機制與方向拆分結果；尚未看過此固定 long-only 規則在 TMF 的績效，因此本輪可檢查轉移性，但不宣稱獨立
+      OOS
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/coverage/tmf-volume-confirmed-long-only.json
+      sha256: 57243bdba2b54a87607bfb2ec8194ce5c078d7210e6ba0909524b473add8cbe3

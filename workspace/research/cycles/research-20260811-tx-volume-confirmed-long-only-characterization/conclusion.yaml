@@ -1,0 +1,48 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tx-volume-confirmed-long-only-characterization
+completed_at: 2026-08-11T20:08:56+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies_with_sparse_positive_point_lead
+qualified_strategy_count: 0
+candidate_results:
+  - strategy_id: tx-prior-day-volume-confirmed-return-long-only
+    version: 0.1.0
+    decision: retained_as_unqualified_lead
+    evidence:
+      run_id: bt-f5a4ffb9ed5d33f7f4b0
+      artifact_status: removed_after_research_summary
+      sha256: 41e3d8bc0fe9ee7034aab56f9d06b2ff485e984f8d75a23663a2f379ebb86543
+    metrics:
+      evaluation_observations: 5309
+      round_trips: 22
+      total_pnl_points_after_cost: 1318.0
+      assumed_round_trip_cost_points: 12.0
+      total_return_price_normalized: -0.008761698958055453
+      sharpe_zero_rate: -0.013626283656584524
+      max_drawdown: -0.07849700650280689
+      win_rate: 0.5454545454545454
+      market_exposure_ratio: 0.004143906573742701
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 固定一口點數損益為正，但約21.6年僅22筆、價格正規化總報酬與Sharpe略負，無法證明穩定且可重複的策略 Edge
+review:
+  facts:
+    - long-only 完整交易數與先前雙向結果的22筆多單及1318點成本後損益一致
+    - 所有不允許的空方訊號均轉現金，且日盤收盤歸零完整性通過
+  interpretation:
+    - 這是目前唯一保有正向固定口數點數幅度的 prior-day 日盤線索
+    - 訊號約每年一次，歷史樣本仍太少；價格正規化風險調整後沒有正 Edge
+  unknowns:
+    - TX 交易級獲利集中度因現行 Backtest summary 未提供集中度指標而為 UNKNOWN
+    - 前瞻穩定性為 UNKNOWN
+validation:
+  executed: false
+  reason: 方向由已看過的相同歷史結果形成，不能重標為獨立 OOS
+paper_qualification:
+  executed: false
+  reason: 歷史可信度不足且目標商品 TMF 只有兩筆轉移交易
+next_step: 不做參數鄰域搜尋；另測較高頻、事前固定的經濟機制
+

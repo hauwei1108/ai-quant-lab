@@ -168,8 +168,9 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 每個 Candidate 只能選 `prior_return`、`close_location` 或 `volume_confirmed_return` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。
 - 觸發門檻只使用訊號日前的 rolling strength percentile。成交量確認使用當日量除以前期平均量；當日與未來資料不進入自己的參考門檻。
 - 最多再套用 Candidate 既有的一組 Regime eligibility；不能加入任意公式、第二主訊號或廣泛參數掃描。
+- Candidate 必須在每個適用 Regime 事先固定允許 `long`、`short` 或兩者；不在允許範圍內的原始方向固定轉為現金，並記錄 `direction_filter_cash_observations`。
 - 執行契約固定為訊號日明確 near 契約。次日換月或到期不安全時持有現金；有效部位缺少 open／close 時 fail closed；每日日盤收盤固定歸零。
-- Engine 1.22.0 的測試涵蓋未來資料不變性、當日排除、固定方向映射、成交量條件、換月現金與日盤歸零。
+- Engine 1.23.0 的測試涵蓋未來資料不變性、當日排除、固定方向映射、事前曝險方向限制、成交量條件、換月現金與日盤歸零。
 
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 

@@ -481,6 +481,36 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "parameter_constraints_incomplete",
                     "Day-Flat Feature Candidate is missing required engine constraints",
                 )
+            eligibility = candidate.get("regime_eligibility")
+            prohibited = (
+                eligibility.get("prohibited")
+                if isinstance(eligibility, dict)
+                else None
+            )
+            if (
+                not isinstance(eligibility, dict)
+                or not isinstance(eligibility.get("applicable"), list)
+                or not eligibility["applicable"]
+                or not all(
+                    isinstance(rule, dict)
+                    and rule.get("direction") in {"Bull", "Bear", "Sideway"}
+                    and isinstance(rule.get("volatility"), list)
+                    and bool(rule["volatility"])
+                    and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
+                    and isinstance(rule.get("allowed_positions"), list)
+                    and bool(rule["allowed_positions"])
+                    and set(rule["allowed_positions"]).issubset({"long", "short"})
+                    for rule in eligibility["applicable"]
+                )
+                or not isinstance(prohibited, dict)
+                or "uncertain" not in set(prohibited.get("direction", []))
+                or "uncertain" not in set(prohibited.get("volatility", []))
+            ):
+                raise CliError(
+                    2,
+                    "regime_eligibility_invalid",
+                    "Day-Flat Feature Candidate must predeclare long, short, or both for each explicit regime",
+                )
         if engine_id == "tx-day-price-shock-night-reversal":
             constraints = candidate.get("parameter_constraints")
             if not isinstance(constraints, list) or not PRICE_SHOCK_NIGHT_CONSTRAINTS.issubset(

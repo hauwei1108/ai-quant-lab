@@ -1402,6 +1402,87 @@ class DayFlatFeatureResearchTests(unittest.TestCase):
             0,
         )
 
+    def test_run_honors_predeclared_long_only_exposure_and_flattens_every_day(self):
+        curve = self.make_curve()
+        curve[4]["near_volume"] = 200.0
+        regime = [
+            {"date": item["date"], "close": item["near_settlement"]}
+            for item in curve
+        ]
+        strategy = {
+            "strategy_role": "regime_specialist",
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Sideway",
+                        "volatility": ["Normal"],
+                        "allowed_positions": ["long"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {
+                "minimum_reference_observations": 3,
+                "signal_family": "volume_confirmed_return",
+                "signal_direction": "continuation",
+            },
+            "parameter_space": {
+                "reference_observations": [4],
+                "entry_percentile": [0.75],
+                "volume_lookback": [3],
+                "minimum_volume_ratio": [1.5],
+                "minimum_trading_days_to_expiry": [1],
+            },
+            "parameter_constraints": sorted(BACKTEST.DAY_FLAT_FEATURE_CONSTRAINTS),
+            "data_reuse_policy": {"role": "exploratory_only"},
+        }
+        config = {
+            "signal_family": "volume_confirmed_return",
+            "signal_direction": "continuation",
+            "reference_observations": 4,
+            "entry_percentile": 0.75,
+            "volume_lookback": 3,
+            "minimum_volume_ratio": 1.5,
+            "minimum_trading_days_to_expiry": 1,
+            "comparison_warmup": 4,
+            "cost_points_per_side": 2,
+            "annualization_periods": 252,
+            "point_value_twd": 10,
+        }
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = lambda rows, spec: [
+            {"date": item["date"], "direction": "Sideway", "volatility": "Normal"}
+            for item in rows
+        ]
+        try:
+            result = BACKTEST.run_day_flat_feature_intraday(
+                curve,
+                regime,
+                config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+                {"product_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+        self.assertGreater(result["metrics"]["long_round_trips"], 0)
+        self.assertEqual(result["metrics"]["short_round_trips"], 0)
+        self.assertGreater(
+            result["metrics"]["direction_filter_cash_observations"],
+            0,
+        )
+        self.assertTrue(
+            all(item["position"] in (0, 1) for item in result["period_log"])
+        )
+        self.assertTrue(
+            all(item["end_of_day_position"] == 0 for item in result["period_log"])
+        )
+
 
 class TermStructureCarryTests(unittest.TestCase):
     def setUp(self):

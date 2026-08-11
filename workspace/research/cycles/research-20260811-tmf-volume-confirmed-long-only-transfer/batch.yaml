@@ -1,0 +1,48 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tmf-volume-confirmed-long-only-transfer
+created_at: 2026-08-11T20:00:10+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤已完成 OHLCV
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口多單
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 1
+ideas_considered: 1
+maximum_formal_candidates: 1
+formal_candidates_selected: 1
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tmf-prior-day-volume-confirmed-return-long-only
+    hypothesis_fingerprint: 9171cdabd1b43267290fb0205d10db660648ee921cf05fa29faa2ab9c6ccdf8a
+    mechanism: TX 探索中只有正向放量後的次日多單保留成本後 Edge；本輪固定該方向與參數，檢查同標的指數的 TMF 是否有一致現象
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 這是既有 TX 結果自然導出的唯一方向；TMF 是目標商品，可直接檢查跨商品與較近期間的轉移性，且不新增參數搜尋
+    result_seen_before_selection: false
+data_reuse:
+  prior_tx_results_seen: true
+  prior_tmf_results_for_this_rule_seen: false
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 若固定參數的 TMF 成本後整體 Edge 不為正、交易集中於少數極端值、樣本不足以支持可信判斷，或日盤歸零完整性失敗，停止此版本；不降低門檻、不跑鄰近參數
+paper_effect: none
+live_effect: none
+outputs:
+  coverage: workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/coverage/tmf-volume-confirmed-long-only.json
+  backtest_runs:
+    - run_id: bt-06e5b16aaa1eb18c0efd
+      strategy_id: tmf-prior-day-volume-confirmed-return-long-only
+      decision: retained_as_unqualified_lead
+  validation_results: []
+  conclusion: workspace/research/cycles/research-20260811-tmf-volume-confirmed-long-only-transfer/conclusion.yaml
+

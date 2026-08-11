@@ -1,0 +1,66 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-regime-conditioned-prior-return
+completed_at: 2026-08-11T20:08:56+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+decision: zero_qualified_strategies
+qualified_strategy_count: 0
+tmf_transfer_executed: false
+candidate_results:
+  - strategy_id: tx-regime-aligned-prior-return-continuation
+    version: 0.1.0
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-42fb8109baa1815ca7e8
+      artifact_status: removed_after_research_summary
+      sha256: 4d0858bdfa04ffc3cd3e497895416292fc007d5ae97495c17d513fcfaa707674
+    metrics:
+      round_trips: 281
+      total_pnl_points_after_cost: -6046.0
+      implied_gross_pnl_points_before_cost: -2674.0
+      implied_gross_points_per_round_trip: -9.516014234875445
+      total_return_price_normalized: -0.5065389728225936
+      sharpe_zero_rate: -0.6127635326728502
+      max_drawdown: -0.5223344858578904
+      win_rate: 0.40213523131672596
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前已顯著為負，多空方向成本後皆負；依事前停止規則淘汰
+  - strategy_id: tx-regime-aligned-prior-return-pullback
+    version: 0.1.0
+    decision: rejected_at_baseline
+    evidence:
+      run_id: bt-98ba3b774fcacb70c831
+      artifact_status: removed_after_research_summary
+      sha256: ead7fb6c85ee1f579f196b7f1b0dfc54f95d5c1a6b1bead998c7a5a5f023e309
+    metrics:
+      round_trips: 209
+      total_pnl_points_after_cost: -1144.0
+      implied_gross_pnl_points_before_cost: 1364.0
+      implied_gross_points_per_round_trip: 6.526315789473684
+      total_return_price_normalized: -0.28288764114338116
+      sharpe_zero_rate: -0.38056247663065373
+      max_drawdown: -0.3568175002542522
+      win_rate: 0.4688995215311005
+      overnight_exposure_observations: 0
+      end_of_day_open_position_observations: 0
+    reason: 成本前每筆約6.53點，僅固定12點往返成本的一半；多空方向成本後皆負，依事前停止規則淘汰
+review:
+  facts:
+    - 兩個對立假設、126日參考、80分位與Regime方向配對均在任何新績效前同時固定
+    - 兩者皆有超過200筆完整往返，失敗不是樣本不足
+    - 安全完整性通過，所有交易日盤收盤後歸零
+  interpretation:
+    - 中期Regime沒有救回前一日單日報酬的次日日盤預測力
+    - pullback 有小幅成本前效果但不足以跨越保守交易摩擦，不值得調參救援
+  unknowns:
+    - 不同於前一日日頻OHLCV的資訊是否有 Edge 為 UNKNOWN
+validation:
+  executed: false
+  reason: 兩個 Candidate 均在 baseline 失敗
+paper_qualification:
+  executed: false
+  reason: 沒有值得轉移至 TMF 的候選
+next_step: 停止擴張相同 prior-day return 家族；若要繼續，需改變訊號資訊來源而非微調門檻

@@ -1,0 +1,75 @@
+candidate_schema_version: 5
+strategy_id: tx-regime-aligned-prior-return-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-11T20:06:36+08:00
+owner: Research Agent
+engine_id: tx-prior-day-session-feature-intraday
+strategy_role: regime_specialist
+hypothesis: Bull Regime 的前日強勢上漲可能延續為次日日盤多方，Bear Regime 的前日強勢下跌可能延續為次日日盤空方
+falsifiable_claim: 事前固定的 Regime 同向順勢在長 TX 歷史中應有足以支付每筆 12 點成本的正向 Edge
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day absolute return reaches its trailing 80th percentile
+  direction: Bull permits positive-return continuation long; Bear permits negative-return continuation short; all other combinations are cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at that day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  minimum_reference_observations: 126
+  signal_family: prior_return
+  signal_direction: continuation
+parameter_space:
+  reference_observations: [126]
+  entry_percentile: [0.8]
+  volume_lookback: [20]
+  minimum_volume_ratio: [1.0]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day open and close
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, status: tmf_equivalent_conservative_research_assumption}
+failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - gross edge per round trip is insufficient to cover 12 points
+  - any future-data, contract-substitution, expiry, direction-scope, or day-flat integrity failure
+research_lineage:
+  family_id: tx-regime-aligned-prior-return-continuation
+  cycle_id: research-20260811-regime-conditioned-prior-return
+  hypothesis_fingerprint: a0e43fd60a5fbfd89214e3cdabb1b23091bca85f74bbb28b276db59d81dbde80
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 2
+  formal_candidates_selected: 2
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 將方向限制在中期 Regime 同向，並與 pullback 對立假設同時凍結
+  data_reuse_disclosure: 已看過未依 Regime 配對方向的 prior_return 總結果；尚未看過本規則結果，本輪仍保守標為 exploratory
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260811-regime-conditioned-prior-return/coverage/continuation.json
+    sha256: 9f7790090ec4c6c911ee1849a9fd83be5f6e19551cb12b6da4335cf346b26a70

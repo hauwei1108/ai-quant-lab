@@ -1,0 +1,122 @@
+registration:
+  registered_at: '2026-08-11T20:05:03.857051+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260811-tx-volume-confirmed-long-only-characterization\candidates\tx-prior-day-volume-confirmed-return-long-only-0.1.0.yaml
+  source_sha256: dee05e288a54cd7cd1ba4f44d762391018f060226d9d09c330779f05e550fdd0
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-prior-day-volume-confirmed-return-long-only
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-11 20:03:52+08:00
+  owner: Research Agent
+  engine_id: tx-prior-day-session-feature-intraday
+  strategy_role: regime_specialist
+  hypothesis: 前一完整日盤正報酬若達自身歷史高分位且伴隨異常成交量，TX 次日日盤 open-to-close 可能延續上漲；負向觸發不建立部位
+  falsifiable_claim: 固定原始探索參數的 TX long-only 交易不只成本後為正，也應跨時間存在且不由單一極端交易主導
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: prior complete day positive return strength reaches its trailing 90th
+      percentile and volume is at least 1.5 times its prior 20-day mean
+    direction: positive return maps to next-day long; negative return maps to cash
+    entry: next complete day-session open of the signal-day explicit near contract
+    exit: same contract at that day-session close
+    contract_change: cash
+    unsafe_expiry: cash
+  parameters:
+    minimum_reference_observations: 126
+    signal_family: volume_confirmed_return
+    signal_direction: continuation
+  parameter_space:
+    reference_observations:
+    - 252
+    entry_percentile:
+    - 0.9
+    volume_lookback:
+    - 20
+    minimum_volume_ratio:
+    - 1.5
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day
+    open and close
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    prohibited:
+      direction:
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    status: tmf_equivalent_conservative_research_assumption
+  failure_conditions:
+  - long-only edge is materially concentrated in one or two extreme trades
+  - long-only edge is absent across broad time segments
+  - any future-data, contract-substitution, expiry, direction-scope, or day-flat integrity
+    failure
+  research_lineage:
+    family_id: tx-prior-day-volume-confirmed-return-long-only
+    cycle_id: research-20260811-tx-volume-confirmed-long-only-characterization
+    hypothesis_fingerprint: f01842d45f49511564e1b0ab9a7431a8b7a7e59c7f7b9130398bb14a4a347217
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 2
+    selection_basis: 雙向版本的方向拆分顯示只有多方保留成本後 Edge；本輪固定該方向以取得完整交易級脆弱性證據
+    data_reuse_disclosure: 已看過相同 TX 歷史的雙向總結果與多空彙總；本輪完全是事後 characterization，不是獨立 OOS
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260811-tx-volume-confirmed-long-only-characterization/coverage/tx-volume-confirmed-long-only.json
+      sha256: 6529c65e8dce25ca0e54b57f36573ce0a0e8de89d73ab1531490d57c52b066d8

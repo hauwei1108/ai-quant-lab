@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.22.0"
+ENGINE_VERSION = "1.23.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -2209,7 +2209,9 @@ def validate_day_flat_feature_declaration(strategy: dict[str, Any]) -> None:
             and isinstance(rule.get("volatility"), list)
             and bool(rule["volatility"])
             and set(rule["volatility"]).issubset({"Low", "Normal", "High"})
-            and {"long", "short"}.issubset(set(rule.get("allowed_positions", [])))
+            and isinstance(rule.get("allowed_positions"), list)
+            and bool(rule["allowed_positions"])
+            and set(rule["allowed_positions"]).issubset({"long", "short"})
             for rule in eligibility["applicable"]
         )
         or not isinstance(prohibited, dict)
@@ -2221,8 +2223,24 @@ def validate_day_flat_feature_declaration(strategy: dict[str, Any]) -> None:
         raise CliError(
             4,
             "regime_eligibility_invalid",
-            "Day-Flat Feature research requires explicit regimes, both directions, and cash fallback",
+            "Day-Flat Feature research requires explicit regimes, one or both declared directions, and cash fallback",
         )
+
+
+def day_flat_allowed_positions(
+    tag: dict[str, Any],
+    eligibility: dict[str, Any],
+) -> frozenset[str] | None:
+    """Return the predeclared exposure directions for one applicable regime."""
+    if tag.get("direction") == "uncertain" or tag.get("volatility") == "uncertain":
+        return None
+    for rule in eligibility.get("applicable", []):
+        if (
+            tag.get("direction") == rule.get("direction")
+            and tag.get("volatility") in rule.get("volatility", [])
+        ):
+            return frozenset(str(item) for item in rule.get("allowed_positions", []))
+    return None
 
 
 def validate_day_flat_feature_constraints(
@@ -4838,6 +4856,7 @@ def run_day_flat_feature_intraday(
     reference_ready_observations = 0
     feature_threshold_observations = 0
     volume_filter_observations = 0
+    direction_filter_cash_observations = 0
     execution_contract_change_cash_observations = 0
     expiry_safety_cash_observations = 0
 
@@ -4846,11 +4865,11 @@ def run_day_flat_feature_intraday(
         execution_observation = curve_series[index + 1]
         feature = feature_records[index]
         tag = regime_by_date[signal_observation["date"]]
-        regime_applicable = term_structure_regime_applicable(
+        allowed_positions = day_flat_allowed_positions(
             tag,
             eligibility,
-            directional=True,
         )
+        regime_applicable = allowed_positions is not None
         contract = feature.get("near_contract")
         contract_unchanged = bool(
             contract and execution_observation.get("near_contract") == contract
@@ -4885,11 +4904,17 @@ def run_day_flat_feature_intraday(
         elif not feature["volume_filter_passed"]:
             reason = "volume_filter_cash"
         else:
-            position = position_for_signal(
+            raw_position = position_for_signal(
                 float(feature["signed_feature"]),
                 signal_direction,
             )
-            reason = f"{signal_family}_{signal_direction}_{'long' if position > 0 else 'short'}"
+            raw_position_name = "long" if raw_position > 0 else "short"
+            if raw_position_name not in allowed_positions:
+                direction_filter_cash_observations += 1
+                reason = "signal_direction_not_allowed_cash"
+            else:
+                position = raw_position
+                reason = f"{signal_family}_{signal_direction}_{raw_position_name}"
 
         open_price = None
         close_price = None
@@ -4987,6 +5012,7 @@ def run_day_flat_feature_intraday(
                 "regime_direction": tag["direction"],
                 "regime_volatility": tag["volatility"],
                 "regime_applicable": regime_applicable,
+                "allowed_positions": sorted(allowed_positions or []),
                 "intraday_position": position,
                 "end_of_day_position": 0,
                 "event": reason,
@@ -5043,6 +5069,7 @@ def run_day_flat_feature_intraday(
             "reference_ready_observations": reference_ready_observations,
             "feature_threshold_observations": feature_threshold_observations,
             "volume_filter_observations": volume_filter_observations,
+            "direction_filter_cash_observations": direction_filter_cash_observations,
             "execution_contract_change_cash_observations": execution_contract_change_cash_observations,
             "expiry_safety_cash_observations": expiry_safety_cash_observations,
             "expiry_unsafe_exposure_observations": 0,

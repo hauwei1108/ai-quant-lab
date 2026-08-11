@@ -424,10 +424,42 @@ class CandidateSchemaTests(unittest.TestCase):
         value["parameter_constraints"] = sorted(
             STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
         )
+        value["regime_eligibility"]["applicable"] = [
+            {
+                "direction": "Bull",
+                "volatility": ["Low", "Normal", "High"],
+                "allowed_positions": ["long"],
+            }
+        ]
+        value["regime_eligibility"]["prohibited"] = {
+            "direction": ["uncertain"],
+            "volatility": ["uncertain"],
+        }
         self.assertEqual(
             STRATEGY.validate(value),
             ("tx-autonomous-carry", "0.1.0"),
         )
+
+    def test_schema_v4_rejects_day_flat_feature_unknown_position_scope(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-session-feature-intraday"
+        value["parameter_constraints"] = sorted(
+            STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
+        )
+        value["regime_eligibility"]["applicable"] = [
+            {
+                "direction": "Bull",
+                "volatility": ["Normal"],
+                "allowed_positions": ["long", "flat"],
+            }
+        ]
+        value["regime_eligibility"]["prohibited"] = {
+            "direction": ["uncertain"],
+            "volatility": ["uncertain"],
+        }
+        with self.assertRaises(STRATEGY.CliError) as error:
+            STRATEGY.validate(value)
+        self.assertEqual(error.exception.error_code, "regime_eligibility_invalid")
 
     def test_schema_v4_rejects_day_flat_feature_missing_future_boundary(self):
         value = autonomous_candidate()

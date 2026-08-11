@@ -1,0 +1,61 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-regime-conditioned-prior-return
+created_at: 2026-08-11T20:06:36+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: d5e7558a76e5181484d498480c13c04f1113e986eee9fbb000c238eb46dbc021
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 前一完整日盤報酬與該日收盤後可判定的 Regime
+  execution: 次一完整日盤開盤至收盤
+  holding: 日盤內最多一口
+  exit: 日盤收盤強制歸零
+  overnight: forbidden
+maximum_ideas: 2
+ideas_considered: 2
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-regime-aligned-prior-return-continuation
+    hypothesis_fingerprint: a0e43fd60a5fbfd89214e3cdabb1b23091bca85f74bbb28b276db59d81dbde80
+    mechanism: 中期趨勢 Regime 中的單日同向衝擊可能延續至次日日盤；只保留牛市多方與熊市空方
+    selected_for_formal_candidate: true
+  - idea_id: idea-02
+    family_id: tx-regime-aligned-prior-return-pullback
+    hypothesis_fingerprint: 5f3c35eed6148f4dd71e7f24fa2d56488907c3a0fd8d9988c8829cd3d6331f46
+    mechanism: 中期趨勢內的單日反向衝擊可能是短暫 pullback；牛市下跌後做多、熊市上漲後做空
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-01
+    rank: 1
+    selection_basis: 趨勢與短期衝擊同向，機制清楚且 Regime 過濾在績效前固定
+    result_seen_before_selection: false
+  - idea_id: idea-02
+    rank: 2
+    selection_basis: 與 idea-01 對立的 pullback 機制；同時事前固定可防止看完 continuation 才事後反轉
+    result_seen_before_selection: false
+data_reuse:
+  prior_unconditioned_prior_return_result_seen: true
+  regime_conditioned_family_result_seen: false
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 任一 Candidate 若成本前幅度不足以支付固定 12 點往返成本、成本後整體為負或安全完整性失敗即淘汰；不得調整 126 日參考、80 分位或事後增加 Regime
+paper_effect: none
+live_effect: none
+outputs:
+  coverage:
+    - workspace/research/cycles/research-20260811-regime-conditioned-prior-return/coverage/continuation.json
+    - workspace/research/cycles/research-20260811-regime-conditioned-prior-return/coverage/pullback.json
+  backtest_runs:
+    - run_id: bt-42fb8109baa1815ca7e8
+      strategy_id: tx-regime-aligned-prior-return-continuation
+      decision: rejected_at_baseline
+    - run_id: bt-98ba3b774fcacb70c831
+      strategy_id: tx-regime-aligned-prior-return-pullback
+      decision: rejected_at_baseline
+  conclusion: workspace/research/cycles/research-20260811-regime-conditioned-prior-return/conclusion.yaml
+

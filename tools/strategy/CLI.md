@@ -33,7 +33,7 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - Schema v4 的 `tx-directional-carry` Candidate 必須完整聲明引擎既有的分位對稱、歷史資料隔離、到期安全及明確持有契約等 `parameter_constraints`；缺漏時在登錄前拒絕。
 - Schema v4 的 `tx-prior-day-carry-intraday` Candidate 除分位對稱、歷史資料隔離與到期安全外，必須聲明次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
 - Schema v4 的 `tx-prior-day-price-shock-intraday-reversal` Candidate 必須聲明衝擊分位與ATR只使用訊號日前合格觀察、正衝擊次日做空與負衝擊次日做多、到期安全、換月現金、次一完整日盤、收盤強制歸零，以及損益只使用訊號日明確near契約的執行日open／close。
-- Schema v4／v5 的 `tx-prior-day-session-feature-intraday` Candidate 只能登錄一種固定素材與固定順勢／反轉方向，並聲明 rolling reference 排除當日與未來、換月或到期不安全時現金，以及次日日盤 open-to-close 後歸零。此 Engine 只供 `backtest run` 研究，不受 `evaluate` Signal Runtime 支援。
+- Schema v4／v5 的 `tx-prior-day-session-feature-intraday` Candidate 只能登錄一種固定素材與固定順勢／反轉方向，並在每個適用 Regime 事先固定允許 `long`、`short` 或兩者；空集合與其他值一律拒絕。Candidate 另須聲明 rolling reference 排除當日與未來、換月或到期不安全時現金，以及次日日盤 open-to-close 後歸零。此 Engine 只供 `backtest run` 研究，不受 `evaluate` Signal Runtime 支援。
 - Schema v4 的 `tx-day-price-shock-night-reversal` Candidate另須聲明同交易日完整日盤訊號、同一明確near契約夜盤15:00至次日05:00執行、允許Session內跨曆日午夜但禁止跨過05:00、禁止週末持倉，以及缺少夜盤明確契約open／close時完整性失敗。
 - Schema v4 的 `tx-day-price-shock-cross-session-reversal` Candidate必須聲明同一明確near契約自夜盤15:00持有至下一完整日盤、週末與長假不進場、05:00至08:45停損不可執行且跳空穿越時以下一日盤open保守成交、分段損益歸因及下一日盤收盤歸零。
 - 每個自主研究週期最多 15 個 Idea Brief、最多 2 個正式 Candidate；選擇必須在查看該次新回測結果前完成。
