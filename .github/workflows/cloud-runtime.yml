@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - codex/local-paper-cycle-architecture
   workflow_dispatch:
 
 permissions:
