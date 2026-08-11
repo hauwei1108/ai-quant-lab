@@ -1,6 +1,6 @@
 # Backtest CLI
 
-Backtest CLI 執行已明確定義的策略，不研究、不調參數、不宣告策略合格。
+Backtest CLI 執行已明確凍結的正式策略或研究假說；Tool 本身不提出假說、不調參數、不宣告策略合格。
 
 Candidate Schema v4／v5 可用獨立 `strategy_id` 搭配既有 `engine_id`。Engine 只執行確定性數學，不因新 ID 改變規則；Backtest Artifact 會同時保存 Strategy ID、版本與 Engine ID。這允許 Research Agent 建立可追蹤的新假設／版本，而不必把投資判斷寫進 Tool。
 
@@ -9,6 +9,7 @@ backtest health
 backtest fingerprint --engine <engine_id>
 backtest coverage --candidate <未登錄_schema_v5_candidate.yaml> --data <product> --config <file> --output <workspace/research/cycles/.../coverage.json>
 backtest run --strategy <id> --version <version> --data <product> --config <file>
+backtest run --hypothesis-file <frozen_research_hypothesis.yaml> --data <product> --config <file>
 backtest signal --strategy <id> --version <version> --data <product> --config <file> --as-of <YYYY-MM-DD> [--allow-prospective-as-of] [--session-evidence <artifact>]
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
@@ -16,6 +17,15 @@ backtest result --run <run_id>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 ```
+
+## Research Hypothesis Run 契約
+
+`run --hypothesis-file` 讓探索性研究直接綁定一份凍結假說，不必先在 Strategy Library 建立假的正式策略版本。
+
+- `--strategy` 與 `--hypothesis-file` 必須二選一；研究假說的版本寫在檔內，不得另傳 `--version`。
+- 假說必須是 schema 1、`status: frozen`、`mode: research`，且 Signal、Paper、Risk、Broker、Live effect 全部為 `none`；任一不符即停止。
+- Artifact 保留 `research_hypothesis` 類型及假說、Config、資料集合、Engine 版本與 Engine 原始碼的 SHA-256 輸入指紋；不註冊或改變正式 Strategy 狀態。
+- 這不是 Release、Qualification 或交易例外路徑；若研究結果存活，仍須另行建立正式策略並完成目標 Runtime 的驗證。
 
 ## 自主研究 Regime 覆蓋率預檢
 
@@ -58,12 +68,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
 - `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置或成交量確認報酬擇一，依事先固定的順勢／反轉方向決定次日日盤 open-to-close 部位。
 - `tx-prior-day-minute-structure-intraday`：研究專用；只讀取 Market CLI 驗證的完整 `TXFR1` 分鐘日，執行事先凍結的尾盤量價或開盤失敗結構，次日日盤 open-to-close 並強制收盤歸零。
+- `tx-same-day-opening-intraday`：只接受凍結 Research Hypothesis；使用已完成的同日開盤觀察窗，下一分鐘 open 才能進場，依凍結的時間／停損／停利退出，並強制日盤收盤前歸零。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday` 與 `tx-prior-day-minute-structure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday` 與 `tx-same-day-opening-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
@@ -77,7 +88,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 
 共同契約：
 
-- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`固定改讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
+- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`與`tx-same-day-opening-intraday`固定改讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
 - 只使用日盤 `position` 與單一期貨契約，排除價差契約。
 - 每日選擇成交量最大的單一期貨契約。
 - 當日收盤形成訊號，套用至下一期收盤報酬。
@@ -180,6 +191,14 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 所有 expanding percentile 只使用訊號日前的完整日；當日不進入自己的門檻，缺日不補值。交易日相鄰關係由 Market CLI 的已驗證日曆資料決定，任何碰到缺日的 signal/execution pair 都跳過。
 - `start_date`／`end_date` 決定可讀取的歷史與暖機資料；`evaluation_start_date`／`evaluation_end_date` 可將績效嚴格限制在 OOS window，較早資料只供 prior-only reference。
 - 有效部位只使用次完整日 08:46 bar open 到同日 13:45 bar close，進出各扣一個 outright side 成本；Artifact 固定證明沒有補值、沒有 TXFR2 訊號、沒有未來參考且收盤部位為零。
+
+`tx-same-day-opening-intraday` 是 Research Hypothesis 專用的同日分鐘計算器：
+
+- `observation_minutes` 完成後才形成訊號，最早只能使用下一根一分鐘 K 棒的 open 進場；門檻的 prior distribution 不包含當日。
+- 支援 opening impulse、opening range close location、opening volume expansion 與 failed opening drive 四種固定 family；方向、觀察時間、退出與保護倍數都必須寫在凍結假說內。
+- 固定持有從進場 K 棒起算；`day_close` 最晚在 13:45 close 歸零。任一結果的 `end_of_day_position` 固定為 0。
+- 同一根 K 棒同時碰到停損與停利時保守採停損優先；持倉後若跳空越過保護價，以該 K 棒 open 成交，不假設能成交在較佳的保護價。
+- Artifact 明示資訊截止、進出時間、方向別損益、退出原因、無未來參考與零隔夜曝險；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 

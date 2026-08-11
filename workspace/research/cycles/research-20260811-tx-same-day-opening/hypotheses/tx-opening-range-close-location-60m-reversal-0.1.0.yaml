@@ -1,0 +1,22 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-range-close-location-60m-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: A first-hour close pinned near a range extreme exhausts the opening auction and mean-reverts before day-session close.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+parameters:
+  signal_family: opening_range_close_location
+  signal_direction: reversal
+  observation_minutes: 60
+  minimum_prior_observations: 126
+  feature_percentile: 0.80
+  exit: {type: day_close}
+  stop_loss_opening_range_multiple: 0.50
+  take_profit_opening_range_multiple: 1.00
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

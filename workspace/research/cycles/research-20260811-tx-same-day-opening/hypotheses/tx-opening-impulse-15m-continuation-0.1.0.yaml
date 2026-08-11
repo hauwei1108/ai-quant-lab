@@ -1,0 +1,22 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-impulse-15m-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: A large first-15-minute directional move reflects rapid information incorporation that continues over the next 30 minutes.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+parameters:
+  signal_family: opening_impulse
+  signal_direction: continuation
+  observation_minutes: 15
+  minimum_prior_observations: 126
+  feature_percentile: 0.80
+  exit: {type: fixed_holding, holding_minutes: 30}
+  stop_loss_opening_range_multiple: 0.75
+  take_profit_opening_range_multiple: 1.50
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -1,0 +1,23 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-failed-opening-drive-60m-recovery-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: When a large first-half opening drive is materially rejected during the second half of the first hour, the recovery direction persists for another hour.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+parameters:
+  signal_family: failed_opening_drive
+  signal_direction: continuation
+  observation_minutes: 60
+  minimum_prior_observations: 126
+  feature_percentile: 0.80
+  minimum_retracement_fraction: 0.50
+  exit: {type: fixed_holding, holding_minutes: 60}
+  stop_loss_opening_range_multiple: 0.75
+  take_profit_opening_range_multiple: 1.25
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

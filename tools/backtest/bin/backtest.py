@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.24.0"
+ENGINE_VERSION = "1.25.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -38,9 +38,15 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-prior-day-session-feature-intraday",
     "tx-prior-day-minute-structure-intraday",
+    "tx-same-day-opening-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
+RESEARCH_HYPOTHESIS_ENGINES = {
+    "tx-prior-day-minute-structure-intraday",
+    "tx-same-day-opening-intraday",
+}
+RESEARCH_ONLY_ENGINES = {"tx-same-day-opening-intraday"}
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -591,6 +597,73 @@ def load_strategy(strategy_id: str, version: str):
     if not isinstance(candidate, dict) or candidate.get("stage") != "idea":
         raise CliError(4, "strategy_invalid", "Strategy 必須是已登錄的 idea")
     return candidate, path, digest
+
+
+def load_research_hypothesis(path_value: str):
+    value, path, digest = load_yaml(path_value, "Research Hypothesis")
+    hypothesis_id = value.get("hypothesis_id")
+    version = value.get("version")
+    engine_id = value.get("engine_id")
+    if (
+        value.get("research_hypothesis_schema_version") != 1
+        or not isinstance(hypothesis_id, str)
+        or not hypothesis_id
+        or not isinstance(version, str)
+        or not version
+        or value.get("status") != "frozen"
+        or value.get("mode") != "research"
+        or engine_id not in RESEARCH_HYPOTHESIS_ENGINES
+        or any(
+            value.get(field) != "none"
+            for field in (
+                "signal_effect",
+                "paper_effect",
+                "risk_effect",
+                "broker_effect",
+                "live_effect",
+            )
+        )
+    ):
+        raise CliError(
+            4,
+            "research_hypothesis_invalid",
+            "Research Hypothesis 必須是已凍結且無交易副作用的研究輸入",
+        )
+    return value, path, digest, hypothesis_id, version
+
+
+def load_run_subject(args: argparse.Namespace):
+    hypothesis_file = getattr(args, "hypothesis_file", None)
+    strategy_id = getattr(args, "strategy", None)
+    version = getattr(args, "version", None)
+    if bool(hypothesis_file) == bool(strategy_id):
+        raise CliError(
+            2,
+            "run_subject_invalid",
+            "Backtest Run 必須且只能指定正式 Strategy 或 Research Hypothesis",
+        )
+    if hypothesis_file:
+        hypothesis, path, digest, hypothesis_id, hypothesis_version = (
+            load_research_hypothesis(hypothesis_file)
+        )
+        if version:
+            raise CliError(
+                2,
+                "run_subject_invalid",
+                "Research Hypothesis 不得另外指定 Strategy Version",
+            )
+        return (
+            hypothesis,
+            path,
+            digest,
+            hypothesis_id,
+            hypothesis_version,
+            "research_hypothesis",
+        )
+    if not version:
+        raise CliError(2, "strategy_version_required", "正式 Strategy 必須指定版本")
+    strategy, path, digest = load_strategy(strategy_id, version)
+    return strategy, path, digest, strategy_id, version, "formal_strategy"
 
 
 def strategy_engine_id(candidate: dict[str, Any], strategy_id: str) -> str:
@@ -5156,6 +5229,316 @@ def run_minute_structure_intraday(
     }
 
 
+def run_same_day_opening_intraday(
+    minute_days: list[dict[str, Any]],
+    trading_calendar: list[str],
+    config: dict[str, Any],
+    hypothesis: dict[str, Any],
+) -> dict[str, Any]:
+    """Evaluate one frozen same-day opening hypothesis without reading future bars."""
+    frozen = hypothesis.get("parameters")
+    if not isinstance(frozen, dict):
+        raise CliError(2, "opening_hypothesis_invalid", "Opening hypothesis parameters are missing")
+    signal_family = str(frozen.get("signal_family", ""))
+    signal_direction = str(frozen.get("signal_direction", ""))
+    observation_minutes = int(frozen.get("observation_minutes", 0))
+    minimum_prior = int(frozen.get("minimum_prior_observations", 0))
+    feature_percentile = float(frozen.get("feature_percentile", -1))
+    exit_spec = frozen.get("exit")
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    if (
+        signal_family
+        not in {
+            "opening_impulse",
+            "opening_range_close_location",
+            "opening_volume_expansion",
+            "failed_opening_drive",
+        }
+        or signal_direction not in {"continuation", "reversal"}
+        or not 5 <= observation_minutes < 300
+        or minimum_prior < 2
+        or not 0 < feature_percentile < 1
+        or not isinstance(exit_spec, dict)
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "opening_hypothesis_invalid", "Opening hypothesis parameters are invalid")
+    exit_type = str(exit_spec.get("type", ""))
+    holding_minutes = int(exit_spec.get("holding_minutes", 0))
+    if exit_type not in {"fixed_holding", "day_close"} or (
+        exit_type == "fixed_holding"
+        and (holding_minutes <= 0 or observation_minutes + holding_minutes > 300)
+    ):
+        raise CliError(2, "opening_hypothesis_invalid", "Opening exit definition is invalid")
+    stop_multiple = frozen.get("stop_loss_opening_range_multiple")
+    target_multiple = frozen.get("take_profit_opening_range_multiple")
+    if stop_multiple is not None:
+        stop_multiple = float(stop_multiple)
+    if target_multiple is not None:
+        target_multiple = float(target_multiple)
+    if (stop_multiple is not None and stop_multiple <= 0) or (
+        target_multiple is not None and target_multiple <= 0
+    ):
+        raise CliError(2, "opening_hypothesis_invalid", "Protective exit multiples must be positive")
+
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", trading_calendar[0] if trading_calendar else None),
+        "opening evaluation start date",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", trading_calendar[-1] if trading_calendar else None),
+        "opening evaluation end date",
+    )
+    if evaluation_end < evaluation_start:
+        raise CliError(2, "opening_hypothesis_invalid", "Opening evaluation window is invalid")
+
+    days_by_date = {str(item["date"]): item["bars"] for item in minute_days}
+    prior_strengths: list[float] = []
+    feature_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
+    trade_log: list[dict[str, Any]] = []
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    for day_text in trading_calendar:
+        bars = days_by_date.get(day_text)
+        if bars is None:
+            continue
+        observation = bars[:observation_minutes]
+        session_open = float(observation[0]["open"])
+        observation_close = float(observation[-1]["close"])
+        opening_high = max(float(item["high"]) for item in observation)
+        opening_low = min(float(item["low"]) for item in observation)
+        opening_range = opening_high - opening_low
+        if session_open <= 0 or opening_range < 0:
+            raise CliError(4, "minute_market_data_invalid", "Opening feature denominator is invalid")
+        opening_return = observation_close / session_open - 1
+        close_location = (
+            ((observation_close - opening_low) / opening_range) * 2 - 1
+            if opening_range > 0
+            else 0.0
+        )
+        opening_volume = sum(float(item["volume"]) for item in observation)
+        half_index = max(1, observation_minutes // 2) - 1
+        half_close = float(observation[half_index]["close"])
+        first_half_return = half_close / session_open - 1
+        second_half_return = observation_close / half_close - 1 if half_close > 0 else 0.0
+        family_condition = True
+        if signal_family == "opening_impulse":
+            strength = abs(opening_return)
+            signed_signal = opening_return
+        elif signal_family == "opening_range_close_location":
+            strength = abs(close_location)
+            signed_signal = close_location
+        elif signal_family == "opening_volume_expansion":
+            strength = opening_volume
+            signed_signal = opening_return
+            family_condition = opening_return != 0
+        else:
+            strength = abs(first_half_return)
+            signed_signal = second_half_return
+            minimum_retracement = float(frozen.get("minimum_retracement_fraction", 0.5))
+            if not 0 < minimum_retracement <= 2:
+                raise CliError(2, "opening_hypothesis_invalid", "Retracement fraction is invalid")
+            family_condition = bool(
+                first_half_return * second_half_return < 0
+                and abs(second_half_return) >= abs(first_half_return) * minimum_retracement
+            )
+        boundary = (
+            percentile(prior_strengths, feature_percentile)
+            if len(prior_strengths) >= minimum_prior
+            else None
+        )
+        triggered = bool(
+            boundary is not None
+            and family_condition
+            and strength >= float(boundary)
+            and signed_signal != 0
+        )
+        position = 0
+        if triggered:
+            position = 1 if signed_signal > 0 else -1
+            if signal_direction == "reversal":
+                position *= -1
+        feature = {
+            "date": day_text,
+            "information_cutoff": observation[-1]["timestamp"],
+            "observation_minutes": observation_minutes,
+            "opening_return": opening_return,
+            "opening_range": opening_range,
+            "opening_close_location": close_location,
+            "opening_volume": opening_volume,
+            "first_half_return": first_half_return,
+            "second_half_return": second_half_return,
+            "feature_strength": strength,
+            "reference_count": len(prior_strengths),
+            "feature_boundary": boundary,
+            "family_condition": family_condition,
+            "triggered": triggered,
+        }
+        feature_log.append(feature)
+        prior_strengths.append(strength)
+
+        trading_day = parse_day(day_text, "opening execution date")
+        if not evaluation_start <= trading_day <= evaluation_end:
+            continue
+        entry_index = observation_minutes
+        scheduled_exit_index = (
+            observation_minutes + holding_minutes - 1
+            if exit_type == "fixed_holding"
+            else len(bars) - 1
+        )
+        entry_price = float(bars[entry_index]["open"]) if position else None
+        exit_price = None
+        exit_timestamp = None
+        exit_reason = None
+        if position:
+            stop_price = (
+                float(entry_price) - position * opening_range * float(stop_multiple)
+                if stop_multiple is not None
+                else None
+            )
+            target_price = (
+                float(entry_price) + position * opening_range * float(target_multiple)
+                if target_multiple is not None
+                else None
+            )
+            for bar_index in range(entry_index, scheduled_exit_index + 1):
+                bar = bars[bar_index]
+                bar_open = float(bar["open"])
+                bar_high = float(bar["high"])
+                bar_low = float(bar["low"])
+                stop_gap = bool(
+                    stop_price is not None
+                    and ((position > 0 and bar_open <= stop_price) or (position < 0 and bar_open >= stop_price))
+                )
+                target_gap = bool(
+                    target_price is not None
+                    and ((position > 0 and bar_open >= target_price) or (position < 0 and bar_open <= target_price))
+                )
+                stop_touched = bool(
+                    stop_price is not None
+                    and ((position > 0 and bar_low <= stop_price) or (position < 0 and bar_high >= stop_price))
+                )
+                target_touched = bool(
+                    target_price is not None
+                    and ((position > 0 and bar_high >= target_price) or (position < 0 and bar_low <= target_price))
+                )
+                if stop_gap:
+                    exit_price, exit_reason = bar_open, "stop_loss_gap"
+                elif target_gap:
+                    exit_price, exit_reason = bar_open, "take_profit_gap"
+                elif stop_touched:
+                    exit_price, exit_reason = float(stop_price), "stop_loss"
+                elif target_touched:
+                    exit_price, exit_reason = float(target_price), "take_profit"
+                elif bar_index == scheduled_exit_index:
+                    exit_price = float(bar["close"])
+                    exit_reason = exit_type
+                if exit_reason is not None:
+                    exit_timestamp = bar["timestamp"]
+                    break
+        gross_points = (
+            position * (float(exit_price) - float(entry_price)) if position else 0.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        normalization_price = float(entry_price or bars[entry_index]["open"])
+        normalized_return = net_points / normalization_price
+        period_log.append(
+            {
+                "signal_date": day_text,
+                "position": position,
+                "end_of_day_position": 0,
+                "gross_pnl_points": gross_points,
+                "cost_points": cost_points,
+                "net_pnl_points": net_points,
+                "price_normalized_return": normalized_return,
+                "turnover_sides": 2 if position else 0,
+            }
+        )
+        returns.append(normalized_return)
+        pnl_points.append(net_points)
+        if position:
+            trade_log.append(
+                {
+                    "direction": "long" if position > 0 else "short",
+                    "signal_date": day_text,
+                    "information_cutoff": observation[-1]["timestamp"],
+                    "entry_date": day_text,
+                    "entry_timestamp": bars[entry_index]["timestamp"],
+                    "entry_price": entry_price,
+                    "exit_date": day_text,
+                    "exit_timestamp": exit_timestamp,
+                    "exit_price": exit_price,
+                    "exit_reason": exit_reason,
+                    "end_of_day_position": 0,
+                    "gross_pnl_points": gross_points,
+                    "cost_points": cost_points,
+                    "net_pnl_points": net_points,
+                    "winning": net_points > 0,
+                }
+            )
+    if not period_log:
+        raise CliError(4, "minute_evaluation_period_empty", "No complete opening observations are available")
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0.0
+    total_return = math.prod(1 + value for value in returns) - 1
+    long_trades = [item for item in trade_log if item["direction"] == "long"]
+    short_trades = [item for item in trade_log if item["direction"] == "short"]
+    return {
+        "sample": {
+            "start": period_log[0]["signal_date"],
+            "end": period_log[-1]["signal_date"],
+            "observations": len(period_log),
+        },
+        "parameters": {**json_safe(frozen), "cost_points_per_side": cost, "point_value_twd": point_value},
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": (
+                (1 + total_return) ** (annualization / len(returns)) - 1 if total_return > -1 else None
+            ),
+            "annualized_volatility": deviation * math.sqrt(annualization),
+            "sharpe_zero_rate": mean_return / deviation * math.sqrt(annualization) if deviation > 0 else None,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "market_exposure_ratio": len(trade_log) / len(period_log),
+            "cash_ratio": 1 - len(trade_log) / len(period_log),
+            "round_trips": len(trade_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": sum(item["winning"] for item in trade_log) / len(trade_log) if trade_log else None,
+            "turnover_sides": len(trade_log) * 2,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+        },
+        "minute_integrity_evidence": {
+            "signal_contract": "TXFR1",
+            "signal_information_cutoff": "same_day_frozen_completed_opening_window",
+            "entry_uses_next_bar_open": True,
+            "reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "same_bar_stop_and_target_resolution": "stop_first",
+            "gap_beyond_protective_exit_resolution": "bar_open",
+            "position_after_day_close": 0,
+        },
+        "feature_log": feature_log,
+        "period_log": period_log,
+        "trade_log": trade_log,
+        "round_trip_log": trade_log,
+        "warnings": [
+            "Research-only engine; it is unavailable to Agent Signal and Go Runtime trading paths",
+            "Signals use completed same-day opening bars and execute only at the next bar open",
+            "Every threshold uses prior complete opening windows only; same-day future bars are excluded",
+        ],
+    }
+
+
 def run_day_flat_feature_intraday(
     curve_series: list[dict[str, Any]],
     regime_price_series: list[dict[str, Any]],
@@ -8029,8 +8412,17 @@ def command_signal(args: argparse.Namespace):
 
 
 def command_run(args: argparse.Namespace):
-    strategy, strategy_path, strategy_hash = load_strategy(args.strategy, args.version)
-    engine_id = strategy_engine_id(strategy, args.strategy)
+    (
+        strategy,
+        strategy_path,
+        strategy_hash,
+        subject_id,
+        subject_version,
+        subject_type,
+    ) = load_run_subject(args)
+    engine_id = strategy_engine_id(strategy, subject_id)
+    if subject_type != "research_hypothesis" and engine_id in RESEARCH_ONLY_ENGINES:
+        raise CliError(4, "research_engine_subject_invalid", "Research-only engine requires a frozen Research Hypothesis")
     if engine_id not in SUPPORTED_STRATEGIES:
         raise CliError(3, "strategy_unsupported", "Backtest Engine 尚未支援此策略")
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
@@ -8042,7 +8434,10 @@ def command_run(args: argparse.Namespace):
     rows, data_evidence = load_market(args.data, start, end)
     series = front_series(rows, config.get("session", "day"))
     minute_days: list[dict[str, Any]] | None = None
-    if engine_id == "tx-prior-day-minute-structure-intraday":
+    if engine_id in {
+        "tx-prior-day-minute-structure-intraday",
+        "tx-same-day-opening-intraday",
+    }:
         minute_days, minute_evidence = load_shioaji_minute_market(
             args.data,
             start,
@@ -8052,10 +8447,21 @@ def command_run(args: argparse.Namespace):
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
+    engine_source_hash = file_hash(Path(__file__).resolve())
+    input_fingerprint = {
+        "engine_version": ENGINE_VERSION,
+        "engine_source_sha256": engine_source_hash,
+        "subject_sha256": strategy_hash,
+        "config_sha256": config_hash,
+        "data_sha256": data_hash,
+        "regime_sha256": regime_hash,
+        "product_spec_sha256": product_spec_hash,
+    }
     run_id = "bt-" + hashlib.sha256(
         "|".join(
             [
                 ENGINE_VERSION,
+                engine_source_hash,
                 strategy_hash,
                 config_hash,
                 data_hash,
@@ -8065,7 +8471,7 @@ def command_run(args: argparse.Namespace):
         ).encode("utf-8")
         ).hexdigest()[:20]
     artifact_evidence = [
-        {"type": "strategy", "path": str(strategy_path), "sha256": strategy_hash},
+        {"type": subject_type, "path": str(strategy_path), "sha256": strategy_hash},
         {"type": "config", "path": str(config_path), "sha256": config_hash},
         *(
             [{"type": "regime_spec", "path": str(regime_path), "sha256": regime_hash}]
@@ -8096,6 +8502,13 @@ def command_run(args: argparse.Namespace):
             result = run_high_volatility_breakout(series, config, strategy, regime_spec)
         elif engine_id == "tx-prior-day-minute-structure-intraday":
             result = run_minute_structure_intraday(
+                minute_days or [],
+                [str(item["date"]) for item in series],
+                config,
+                strategy,
+            )
+        elif engine_id == "tx-same-day-opening-intraday":
+            result = run_same_day_opening_intraday(
                 minute_days or [],
                 [str(item["date"]) for item in series],
                 config,
@@ -8186,8 +8599,9 @@ def command_run(args: argparse.Namespace):
             "created_at": now(),
             "engine_version": ENGINE_VERSION,
             "execution_status": "failed",
-            "strategy_id": args.strategy,
-            "strategy_version": args.version,
+            "strategy_id": subject_id,
+            "strategy_version": subject_version,
+            "subject_type": subject_type,
             "engine_id": engine_id,
             "strategy_stage": strategy.get("stage"),
             "data_product": args.data.upper(),
@@ -8198,6 +8612,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-session-feature-intraday"
                 else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
                 if engine_id == "tx-prior-day-minute-structure-intraday"
+                else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
+                if engine_id == "tx-same-day-opening-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -8237,6 +8653,7 @@ def command_run(args: argparse.Namespace):
             ),
             "product_spec_sha256": product_spec_hash,
             "config": json_safe(config),
+            "input_fingerprint": input_fingerprint,
             "result": None,
             "integrity_failure": {
                 "code": exc.error_code,
@@ -8245,6 +8662,11 @@ def command_run(args: argparse.Namespace):
             },
             "evidence": artifact_evidence,
             "lifecycle_effect": "none",
+            "signal_effect": "none",
+            "paper_effect": "none",
+            "risk_effect": "none",
+            "broker_effect": "none",
+            "live_effect": "none",
         }
         RUN_ROOT.mkdir(parents=True, exist_ok=True)
         failed_path = RUN_ROOT / f"{run_id}.json"
@@ -8284,6 +8706,7 @@ def command_run(args: argparse.Namespace):
                     "integrity_failure": failed_artifact["integrity_failure"],
                     "metrics": None,
                     "strategy_stage_unchanged": True,
+                    "formal_strategy_state_unchanged": True,
                 },
                 evidence=artifact_evidence,
                 error=failed_artifact["integrity_failure"],
@@ -8296,8 +8719,9 @@ def command_run(args: argparse.Namespace):
         "created_at": now(),
         "engine_version": ENGINE_VERSION,
         "execution_status": "completed",
-        "strategy_id": args.strategy,
-        "strategy_version": args.version,
+        "strategy_id": subject_id,
+        "strategy_version": subject_version,
+        "subject_type": subject_type,
         "engine_id": engine_id,
         "strategy_stage": strategy.get("stage"),
         "data_product": args.data.upper(),
@@ -8308,6 +8732,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-session-feature-intraday"
             else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
             if engine_id == "tx-prior-day-minute-structure-intraday"
+            else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
+            if engine_id == "tx-same-day-opening-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -8340,9 +8766,15 @@ def command_run(args: argparse.Namespace):
         ),
         "product_spec_sha256": product_spec_hash,
         "config": json_safe(config),
+        "input_fingerprint": input_fingerprint,
         "result": result,
         "evidence": artifact_evidence,
         "lifecycle_effect": "none",
+        "signal_effect": "none",
+        "paper_effect": "none",
+        "risk_effect": "none",
+        "broker_effect": "none",
+        "live_effect": "none",
     }
     RUN_ROOT.mkdir(parents=True, exist_ok=True)
     path = RUN_ROOT / f"{run_id}.json"
@@ -8367,6 +8799,7 @@ def command_run(args: argparse.Namespace):
             "metrics": result["metrics"],
             "warnings": result["warnings"],
             "strategy_stage_unchanged": True,
+            "formal_strategy_state_unchanged": True,
         },
         evidence=artifact["evidence"],
         warnings=result["warnings"],
@@ -10367,8 +10800,10 @@ def parser():
     coverage.add_argument("--output", required=True)
     coverage.set_defaults(handler=command_coverage, label="coverage")
     run = commands.add_parser("run")
-    run.add_argument("--strategy", required=True)
-    run.add_argument("--version", required=True)
+    run_subject = run.add_mutually_exclusive_group(required=True)
+    run_subject.add_argument("--strategy")
+    run_subject.add_argument("--hypothesis-file")
+    run.add_argument("--version")
     run.add_argument("--data", required=True)
     run.add_argument("--config", required=True)
     run.set_defaults(handler=command_run, label="run")

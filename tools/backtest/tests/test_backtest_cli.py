@@ -3247,6 +3247,9 @@ def run_minute_research_cli_fixture(
     *,
     evaluation_start=None,
     evaluation_end=None,
+    use_hypothesis_file=False,
+    engine_id="tx-prior-day-minute-structure-intraday",
+    minute_bars_by_date=None,
 ):
     originals = {
         "LIBRARY": BACKTEST.LIBRARY,
@@ -3260,21 +3263,54 @@ def run_minute_research_cli_fixture(
     market_root = root / "daily"
     minute_root = root / "minute"
     strategy_dir = library / strategy_id
-    strategy_dir.mkdir(parents=True)
-    (strategy_dir / "0.1.0.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "candidate": {
-                    "stage": "idea",
-                    "engine_id": "tx-prior-day-minute-structure-intraday",
-                    "market": {"product": "TX", "session": "day", "frequency": "1m"},
+    hypothesis_path = root / "research" / "hypothesis.yaml"
+    if use_hypothesis_file:
+        hypothesis_path.parent.mkdir(parents=True)
+        hypothesis_path.write_text(
+            yaml.safe_dump(
+                {
+                    "research_hypothesis_schema_version": 1,
+                    "hypothesis_id": strategy_id,
+                    "version": "0.1.0",
+                    "status": "frozen",
+                    "mode": "research",
+                    "engine_id": engine_id,
+                    "market": {
+                        "product": "TX",
+                        "session": "day",
+                        "frequency": "1m",
+                    },
                     "parameters": parameters,
-                }
-            },
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
+                    "signal_effect": "none",
+                    "paper_effect": "none",
+                    "risk_effect": "none",
+                    "broker_effect": "none",
+                    "live_effect": "none",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+    else:
+        strategy_dir.mkdir(parents=True)
+        (strategy_dir / "0.1.0.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "candidate": {
+                        "stage": "idea",
+                        "engine_id": engine_id,
+                        "market": {
+                            "product": "TX",
+                            "session": "day",
+                            "frequency": "1m",
+                        },
+                        "parameters": parameters,
+                    }
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
     config_path = root / "config.yaml"
     config = {
         "start_date": day_prices[0][0].isoformat(),
@@ -3334,8 +3370,23 @@ def run_minute_research_cli_fixture(
             datetime.min.time(),
             tzinfo=BACKTEST.TAIPEI,
         ).replace(hour=8, minute=46)
+        supplied_bars = (
+            minute_bars_by_date.get(trading_day.isoformat())
+            if minute_bars_by_date is not None
+            else None
+        )
         for index in range(300):
-            close = opening_close if index < 299 else session_close
+            supplied = supplied_bars[index] if supplied_bars is not None else None
+            close = (
+                float(supplied["close"])
+                if supplied is not None
+                else opening_close if index < 299 else session_close
+            )
+            bar_open = (
+                float(supplied["open"])
+                if supplied is not None
+                else session_open if index == 0 else close
+            )
             minute_rows.append(
                 {
                     "source": "shioaji",
@@ -3348,11 +3399,23 @@ def run_minute_research_cli_fixture(
                     "trading_date": trading_day.isoformat(),
                     "session": "day",
                     "timestamp": (start + timedelta(minutes=index)).isoformat(),
-                    "open": session_open if index == 0 else close,
-                    "high": max(session_open, close),
-                    "low": min(session_open, close),
+                    "open": bar_open,
+                    "high": (
+                        float(supplied["high"])
+                        if supplied is not None
+                        else max(session_open, close)
+                    ),
+                    "low": (
+                        float(supplied["low"])
+                        if supplied is not None
+                        else min(session_open, close)
+                    ),
                     "close": close,
-                    "volume": 1.0,
+                    "volume": (
+                        float(supplied.get("volume", 1.0))
+                        if supplied is not None
+                        else 1.0
+                    ),
                 }
             )
         coverage[trading_day.isoformat()] = {
@@ -3429,8 +3492,11 @@ def run_minute_research_cli_fixture(
     try:
         payload, exit_code = BACKTEST.command_run(
             Namespace(
-                strategy=strategy_id,
-                version="0.1.0",
+                strategy=None if use_hypothesis_file else strategy_id,
+                version=None if use_hypothesis_file else "0.1.0",
+                hypothesis_file=(
+                    str(hypothesis_path) if use_hypothesis_file else None
+                ),
                 data="TX",
                 config=str(config_path),
             )
@@ -3449,6 +3515,269 @@ def run_minute_research_cli_fixture(
 
 
 class MinuteStructureResearchCliTests(unittest.TestCase):
+    def test_same_day_opening_signal_enters_next_bar_and_uses_frozen_holding_exit(self):
+        def minute_bars(opening_move, first_held_close, second_held_close):
+            bars = []
+            previous = 100.0
+            for index in range(300):
+                if index < 15:
+                    close = 100.0 + opening_move * (index + 1) / 15
+                elif index == 15:
+                    close = first_held_close
+                elif index == 16:
+                    close = second_held_close
+                else:
+                    close = second_held_close
+                bars.append(
+                    {
+                        "open": previous,
+                        "high": max(previous, close),
+                        "low": min(previous, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                )
+                previous = close
+            return bars
+
+        day_prices = [
+            (date(2026, 8, 3), 100, 101, 101),
+            (date(2026, 8, 4), 100, 102, 102),
+            (date(2026, 8, 5), 100, 110, 114),
+        ]
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-impulse-15m-continuation",
+            {
+                "signal_family": "opening_impulse",
+                "signal_direction": "continuation",
+                "observation_minutes": 15,
+                "minimum_prior_observations": 2,
+                "feature_percentile": 0.8,
+                "exit": {"type": "fixed_holding", "holding_minutes": 2},
+            },
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                day.isoformat(): minute_bars(move, held_one, held_two)
+                for (day, _open, move_close, _session_close), move, held_one, held_two in zip(
+                    day_prices,
+                    (1, 2, 10),
+                    (101, 102, 112),
+                    (101, 102, 114),
+                )
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["signal_date"], "2026-08-05")
+        self.assertEqual(trade["information_cutoff"], "2026-08-05T09:00:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-05T09:01:00+08:00")
+        self.assertEqual(trade["entry_price"], 110.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-05T09:02:00+08:00")
+        self.assertEqual(trade["exit_price"], 114.0)
+        self.assertEqual(trade["exit_reason"], "fixed_holding")
+        self.assertEqual(trade["end_of_day_position"], 0)
+        self.assertEqual(len(artifact["result"]["round_trip_log"]), 1)
+        self.assertEqual(artifact["result"]["feature_log"][2]["reference_count"], 2)
+        self.assertFalse(
+            artifact["result"]["minute_integrity_evidence"]["reference_includes_current"]
+        )
+
+    def test_same_day_opening_protective_exit_uses_stop_first_and_gap_open(self):
+        def minute_bars(opening_move, held_bar):
+            bars = []
+            previous = 100.0
+            for index in range(300):
+                if index < 15:
+                    close = 100.0 + opening_move * (index + 1) / 15
+                    bar = {
+                        "open": previous,
+                        "high": max(previous, close),
+                        "low": min(previous, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                elif index == 15:
+                    bar = dict(held_bar)
+                    close = float(bar["close"])
+                else:
+                    close = previous
+                    bar = {
+                        "open": previous,
+                        "high": previous,
+                        "low": previous,
+                        "close": previous,
+                        "volume": 1.0,
+                    }
+                bars.append(bar)
+                previous = close
+            return bars
+
+        day_prices = [
+            (date(2026, 8, 3), 100, 101, 101),
+            (date(2026, 8, 4), 100, 102, 102),
+            (date(2026, 8, 5), 100, 110, 110),
+        ]
+        common = {
+            "signal_family": "opening_impulse",
+            "signal_direction": "continuation",
+            "observation_minutes": 15,
+            "minimum_prior_observations": 2,
+            "feature_percentile": 0.8,
+            "exit": {"type": "fixed_holding", "holding_minutes": 5},
+            "stop_loss_opening_range_multiple": 0.5,
+            "take_profit_opening_range_multiple": 0.5,
+        }
+        prior_bars = {
+            "2026-08-03": minute_bars(1, {"open": 101, "high": 101, "low": 101, "close": 101, "volume": 1}),
+            "2026-08-04": minute_bars(2, {"open": 102, "high": 102, "low": 102, "close": 102, "volume": 1}),
+        }
+        _, _, ambiguous = run_minute_research_cli_fixture(
+            "tx-opening-protective-ambiguous",
+            common,
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                **prior_bars,
+                "2026-08-05": minute_bars(
+                    10,
+                    {"open": 110, "high": 116, "low": 104, "close": 112, "volume": 1},
+                ),
+            },
+        )
+        ambiguous_trade = ambiguous["result"]["round_trip_log"][0]
+        self.assertEqual(ambiguous_trade["exit_reason"], "stop_loss")
+        self.assertEqual(ambiguous_trade["exit_price"], 105.0)
+
+        gap_day_bars = minute_bars(
+            10,
+            {"open": 110, "high": 110, "low": 110, "close": 110, "volume": 1},
+        )
+        gap_day_bars[16] = {
+            "open": 100,
+            "high": 102,
+            "low": 99,
+            "close": 101,
+            "volume": 1,
+        }
+        _, _, gap = run_minute_research_cli_fixture(
+            "tx-opening-protective-gap",
+            common,
+            day_prices,
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                **prior_bars,
+                "2026-08-05": gap_day_bars,
+            },
+        )
+        gap_trade = gap["result"]["round_trip_log"][0]
+        self.assertEqual(gap_trade["exit_reason"], "stop_loss_gap")
+        self.assertEqual(gap_trade["exit_price"], 100.0)
+
+    def test_run_parser_accepts_research_hypothesis_without_strategy_version(self):
+        args = BACKTEST.parser().parse_args(
+            [
+                "run",
+                "--hypothesis-file",
+                "workspace/research/cycles/example/hypothesis.yaml",
+                "--data",
+                "TX",
+                "--config",
+                "config.yaml",
+            ]
+        )
+
+        self.assertIsNone(args.strategy)
+        self.assertIsNone(args.version)
+        self.assertEqual(
+            args.hypothesis_file,
+            "workspace/research/cycles/example/hypothesis.yaml",
+        )
+
+    def test_run_accepts_frozen_research_hypothesis_without_strategy_registration(self):
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-research-hypothesis",
+            {
+                "signal_family": "late_session_volume_momentum",
+                "signal_direction": "continuation",
+                "minimum_prior_observations": 2,
+                "return_percentile": 0.8,
+                "volume_share_percentile": 0.7,
+            },
+            [
+                (date(2026, 8, 3), 100, 101, 102),
+                (date(2026, 8, 4), 102, 103, 104),
+                (date(2026, 8, 5), 104, 105, 106),
+                (date(2026, 8, 6), 106, 107, 108),
+            ],
+            use_hypothesis_file=True,
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(artifact["subject_type"], "research_hypothesis")
+        self.assertEqual(artifact["strategy_id"], "tx-research-hypothesis")
+        self.assertEqual(artifact["strategy_version"], "0.1.0")
+        self.assertIsNone(artifact["strategy_stage"])
+        self.assertEqual(artifact["lifecycle_effect"], "none")
+        self.assertEqual(artifact["signal_effect"], "none")
+        self.assertEqual(artifact["paper_effect"], "none")
+        self.assertEqual(artifact["risk_effect"], "none")
+        self.assertEqual(artifact["broker_effect"], "none")
+        self.assertEqual(artifact["live_effect"], "none")
+        self.assertEqual(artifact["evidence"][0]["type"], "research_hypothesis")
+        self.assertEqual(
+            artifact["input_fingerprint"]["subject_sha256"],
+            artifact["evidence"][0]["sha256"],
+        )
+        self.assertEqual(
+            artifact["input_fingerprint"]["config_sha256"],
+            artifact["evidence"][1]["sha256"],
+        )
+        self.assertEqual(len(artifact["input_fingerprint"]["data_sha256"]), 64)
+        self.assertEqual(artifact["input_fingerprint"]["engine_version"], BACKTEST.ENGINE_VERSION)
+        self.assertTrue(payload["data"]["formal_strategy_state_unchanged"])
+
+    def test_run_rejects_research_hypothesis_with_any_trading_effect(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hypothesis_path = Path(temporary) / "hypothesis.yaml"
+            hypothesis_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "research_hypothesis_schema_version": 1,
+                        "hypothesis_id": "tx-unsafe-research-hypothesis",
+                        "version": "0.1.0",
+                        "status": "frozen",
+                        "mode": "research",
+                        "engine_id": "tx-prior-day-minute-structure-intraday",
+                        "signal_effect": "none",
+                        "paper_effect": "enabled",
+                        "risk_effect": "none",
+                        "broker_effect": "none",
+                        "live_effect": "none",
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(BACKTEST.CliError) as context:
+                BACKTEST.command_run(
+                    Namespace(
+                        strategy=None,
+                        version=None,
+                        hypothesis_file=str(hypothesis_path),
+                        data="TX",
+                        config="unused.yaml",
+                    )
+                )
+
+        self.assertEqual(context.exception.error_code, "research_hypothesis_invalid")
+
     def test_run_uses_prior_complete_minute_day_and_exits_next_day_at_close(self):
         originals = {
             "LIBRARY": BACKTEST.LIBRARY,

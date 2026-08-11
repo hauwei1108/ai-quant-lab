@@ -1,0 +1,72 @@
+context_schema_version: 3
+context_id: tmf-same-day-opening-research
+version: 1.0.0
+task_id: tmf-same-day-opening-research-20260811
+mode: research
+status: completed
+created_at: 2026-08-11T22:56:19+08:00
+updated_at: 2026-08-11T23:00:22+08:00
+completed_at: 2026-08-11T23:00:22+08:00
+owner: AI Quant Team
+objective: Find a historically credible same-day opening-window edge worth unchanged Validation and eventual authentic TMF transfer.
+base_context:
+  path: workspace/context/tmf-first-qualified-strategies-minute-research-1.0.0.yaml
+  sha256: fa869d9723affbe984c365e84426985e0cad763c7af5947fee2767bbcbc596a0
+scope:
+  discovery_product: TX
+  eventual_transfer_product: TMF
+  signal_information_cutoff: frozen completed same-day opening window
+  execution: next one-minute bar open after the observation window
+  execution_session: day
+  maximum_total_contracts: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+historical_data:
+  source: shioaji
+  dataset: FuturesKbars1m
+  signal_contract: TXFR1
+  required_complete_day_bars: 300
+  use: research_and_backtest_only
+  forbidden_side_effects:
+    - account_query
+    - broker_order
+    - paper_trading
+    - live_trading
+research_controls:
+  frozen_hypothesis_count: 6
+  every_discovery_cost_positive_hypothesis_enters_validation: true
+  one_sealed_holdout_open_only_after_unchanged_validation_survival: true
+  post_result_parameter_change: forbidden
+  post_result_direction_change: forbidden
+  parameter_grid_search: forbidden
+  fixed_single_metric_qualification_threshold: forbidden
+  qualification_dimensions:
+    - sample_size_and_trade_frequency
+    - realistic_cost_resilience
+    - chronological_out_of_sample_edge
+    - drawdown_and_tail_risk
+    - parameter_stability
+    - direction_and_time_concentration
+    - statistical_credibility
+    - unchanged_authentic_tmf_transfer
+permissions:
+  market_data_read: true
+  deterministic_backtest: true
+  research_hypothesis_input: true
+  strategy_registration: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - zero_qualified_hypotheses
+    - one_or_more_validation_survivors
+  required_output: Evidence-backed conclusion with every uncertainty marked UNKNOWN.

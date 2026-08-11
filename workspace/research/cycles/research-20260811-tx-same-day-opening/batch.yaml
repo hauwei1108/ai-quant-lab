@@ -1,0 +1,62 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-same-day-opening
+created_at: 2026-08-11T22:56:19+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-same-day-opening-research-1.0.0.yaml
+  sha256: b18e05c7ebb727e2b5e60a35bebcddc85b99b5c521b903315d458fc626686e0c
+objective_product: TMF
+discovery_product: TX
+data_contract:
+  source: shioaji
+  dataset: FuturesKbars1m
+  signal_contract: TXFR1
+  required_day_bars: 300
+  day_session: 08:46-13:45 Asia/Taipei
+exposure_scope:
+  signal: frozen completed same-day opening window only
+  execution: next one-minute bar open after observation
+  holding: same day session; maximum one contract
+  exit: frozen timed or protective exit; always flat by day close
+  overnight: forbidden
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_split:
+  discovery: {start: 2020-03-23, end: 2023-12-29, status: sealed_until_this_batch_was_frozen}
+  validation: {start: 2024-01-02, end: 2025-06-30, status: sealed_until_discovery_survival}
+  sealed_holdout: {start: 2025-07-01, end: 2026-08-10, status: sealed_until_unchanged_validation_survival}
+hypothesis_count: 6
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+hypotheses:
+  - hypotheses/tx-opening-impulse-15m-continuation-0.1.0.yaml
+  - hypotheses/tx-opening-impulse-30m-reversal-0.1.0.yaml
+  - hypotheses/tx-opening-range-close-location-30m-continuation-0.1.0.yaml
+  - hypotheses/tx-opening-range-close-location-60m-reversal-0.1.0.yaml
+  - hypotheses/tx-opening-volume-expansion-30m-continuation-0.1.0.yaml
+  - hypotheses/tx-failed-opening-drive-60m-recovery-continuation-0.1.0.yaml
+selection_rule:
+  discovery: Every hypothesis with positive total PnL after frozen cost enters Validation unchanged.
+  validation: Every unchanged survivor is reviewed holistically; no fixed one-metric threshold.
+  holdout: Open once, only for unchanged Validation survivors.
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_exit_change: forbidden
+  post_result_regime_filtering: forbidden
+  current_day_future_bar_signal_use: forbidden
+  missing_bar_imputation: forbidden
+qualification_dimensions:
+  - sample size and trade frequency
+  - cost-adjusted edge and cost sensitivity
+  - chronological Validation and sealed holdout consistency
+  - drawdown, worst trade, and concentration
+  - long and short contribution
+  - nearby-parameter stability as diagnostic only
+  - bootstrap uncertainty and statistical credibility
+  - unchanged authentic TMF transfer
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

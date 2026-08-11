@@ -1,0 +1,85 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tx-same-day-opening
+completed_at: 2026-08-11T23:00:22+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-same-day-opening-research-1.0.0.yaml
+  sha256: c0546e5224a562b401405b6461eedc3f0b97c2a4341c5b5dc1ca18ecf1553665
+decision: zero_qualified_hypotheses
+qualified_hypothesis_count: 0
+validation_survivor_count: 0
+evidence_grade: sufficient_for_rejection_only
+discovery:
+  product: TX
+  period: 2020-03-23 through 2023-12-29
+  complete_evaluation_observations: 919
+  cost_points_per_side: 6
+  all_cost_positive_hypotheses_must_enter_validation: true
+  cost_positive_hypothesis_count: 0
+  validation_opened: false
+  sealed_holdout_opened: false
+integrity:
+  data_sha256: 5f69a86e4dd4f7213c7effae0ec82a44c400fa46bb687455996d1d3e05383b4b
+  config_sha256: d08fccfbc3215a81b5f2bdb69cd8d0a018e393967ed2642800682685f93d41be
+  engine_version: 1.25.0
+  engine_source_sha256: 8b10d6ea781290d20cacbe1407038b532060753d380d19912f929af8d62487f5
+  entry_at_or_before_information_cutoff_violations: 0
+  end_of_day_open_position_violations: 0
+  missing_bar_imputation: false
+  signal_contract: TXFR1
+hypothesis_results:
+  - hypothesis_id: tx-failed-opening-drive-60m-recovery-continuation
+    decision: rejected_at_discovery
+    subject_sha256: d803a3d4b90d201affc5d86a730c4e00a67270a3c58ad27e6dfb24a538723aa8
+    evidence: {run_id: bt-38a238c955cca81d9844, artifact_sha256: b74aa180c1b435105234d25730992fe65f391aba2d83c535146c67f37962fa76, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 19, gross_points: 88.5, net_points_at_6_per_side: -139.5, net_points_at_4_per_side: -63.5, sharpe_zero_rate: -0.2771932550585231, max_drawdown: -0.01994361112543741, long_pnl_points: -248.5, short_pnl_points: 109.0, win_rate: 0.47368421052631576, worst_trade_points: -241.5}
+    reason: Sparse sample and negative after both frozen and lower four-point-per-side cost; not credible for Validation.
+  - hypothesis_id: tx-opening-impulse-15m-continuation
+    decision: rejected_at_discovery
+    subject_sha256: d58906ae4df5ccf7ce156fb74d17b0555e3ee438ee53cd4aed3b08542f38d05e
+    evidence: {run_id: bt-b753f4771f75447b17b9, artifact_sha256: 1f563a4c2a22a640e409b711e888d493fd4b86847b357002850dd4cb974e870f, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 129, gross_points: 1006.0, net_points_at_6_per_side: -542.0, net_points_at_4_per_side: -26.0, sharpe_zero_rate: -0.3774176346252967, max_drawdown: -0.059266246604143924, long_pnl_points: -890.25, short_pnl_points: 348.25, win_rate: 0.4186046511627907, worst_trade_points: -115.5}
+    reason: Closest cost-adjusted result, but still negative at four points per side and direction contribution is unstable; the frozen six-point case fails.
+  - hypothesis_id: tx-opening-impulse-30m-reversal
+    decision: rejected_at_discovery
+    subject_sha256: 2b63a0ffc4dd8950293317a031896e382b1b414b5bc893877afb2e9537c26a2a
+    evidence: {run_id: bt-465a881888b4264310f0, artifact_sha256: b061eaf76314c762b4e65e5f1ff796e7a6dd255921083109bd253b8ecd1c9f6f, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 111, gross_points: -554.0, net_points_at_6_per_side: -1886.0, net_points_at_4_per_side: -1442.0, sharpe_zero_rate: -1.3623635556132696, max_drawdown: -0.1360397875539482, long_pnl_points: -1339.0, short_pnl_points: -547.0, win_rate: 0.35135135135135137, worst_trade_points: -122.0}
+    reason: Negative before costs and in both directions; strong rejection.
+  - hypothesis_id: tx-opening-range-close-location-30m-continuation
+    decision: rejected_at_discovery
+    subject_sha256: deb9ad458de2bb143afc9fef66a06ff6a7fd60d03be0f34da5bc9c8d5b4f832c
+    evidence: {run_id: bt-ca9f71e8921994049b22, artifact_sha256: 3a8e47f07079a9e9ae962a1cf20410ed3b7f30920b1d1ba1cb39efd47a3f9195, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 141, gross_points: 941.5, net_points_at_6_per_side: -750.5, net_points_at_4_per_side: -186.5, sharpe_zero_rate: -0.47243690698745006, max_drawdown: -0.06777743235997491, long_pnl_points: -137.75, short_pnl_points: -612.75, win_rate: 0.475177304964539, worst_trade_points: -215.25}
+    reason: Gross continuation was insufficient for realistic costs and both directions were negative after frozen cost.
+  - hypothesis_id: tx-opening-range-close-location-60m-reversal
+    decision: rejected_at_discovery
+    subject_sha256: 06406fe37fff476119cb122251e09a4805c26da5a90a7454638ae4686f70e14d
+    evidence: {run_id: bt-f21dbfca72365f6eb133, artifact_sha256: 6e7db750e5a0a35a8df662897bc71c4874fbb8c395a3fafc7b405e529a5fb2aa, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 151, gross_points: 31.5, net_points_at_6_per_side: -1780.5, net_points_at_4_per_side: -1176.5, sharpe_zero_rate: -1.0321342657514916, max_drawdown: -0.11235301054590863, long_pnl_points: -913.0, short_pnl_points: -867.5, win_rate: 0.3708609271523179, worst_trade_points: -133.5}
+    reason: Near-zero gross PnL and materially negative after costs in both directions.
+  - hypothesis_id: tx-opening-volume-expansion-30m-continuation
+    decision: rejected_at_discovery
+    subject_sha256: c9aa4d1cba914a897c0fd33704b7be9a7b6ba502589656f6363a7d7b889fcc72
+    evidence: {run_id: bt-270a74ee4f87b996627f, artifact_sha256: 19f636ee2f56d6ea2bd2a383b3ef6003c18ac00dfb71d31df17f281d45c501bf, artifact_status: removed_after_research_summary}
+    metrics: {round_trips: 84, gross_points: 426.5, net_points_at_6_per_side: -581.5, net_points_at_4_per_side: -245.5, sharpe_zero_rate: -0.4490362443255352, max_drawdown: -0.06241956220383538, long_pnl_points: -174.75, short_pnl_points: -406.75, win_rate: 0.44047619047619047, worst_trade_points: -249.0}
+    reason: Participation confirmation did not generate enough gross edge to survive realistic costs.
+review:
+  facts:
+    - Six complete hypotheses were frozen before performance inspection.
+    - Every signal used only a completed same-day observation window and entered at the next one-minute open.
+    - Same-bar stop/target ambiguity used stop first; post-entry protective gaps used the adverse bar open.
+    - All six were negative at the frozen six-point-per-side cost and also at four points per side.
+  interpretation:
+    - The tested same-day opening mechanisms do not justify Validation or Paper Qualification.
+    - Lowering cost below four points, selecting only the profitable direction, reversing a failed hypothesis, or changing exits now would be a new disclosed research batch, not continuation of this batch.
+tmf_transfer:
+  executed: false
+  reason: No TX hypothesis survived Discovery.
+paper_qualification:
+  executed: false
+  reason: No hypothesis has a credible cost-adjusted historical edge.
+unknowns:
+  - Whether a different same-day mechanism has transferable TMF edge is UNKNOWN.
+  - Whether future measured Paper execution cost is materially below four points per side is UNKNOWN and cannot rescue this sealed batch retroactively.
+  - Authentic TMF transfer behavior is UNKNOWN because no TX hypothesis qualified for transfer.

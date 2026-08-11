@@ -1,0 +1,22 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-volume-expansion-30m-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: Unusually high first-30-minute participation validates the opening price direction and supports continuation over the next hour.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+parameters:
+  signal_family: opening_volume_expansion
+  signal_direction: continuation
+  observation_minutes: 30
+  minimum_prior_observations: 126
+  feature_percentile: 0.80
+  exit: {type: fixed_holding, holding_minutes: 60}
+  stop_loss_opening_range_multiple: 0.75
+  take_profit_opening_range_multiple: 1.50
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
