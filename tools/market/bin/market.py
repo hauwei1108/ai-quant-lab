@@ -586,6 +586,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_sync": True,
                 "data_reconcile": True,
                 "data_status": True,
+                "historical_futures_kbars": ["TX"],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -606,6 +607,339 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "shioaji" and args.dataset == "futures-kbars":
+        product = args.product.upper()
+        if product != "TX":
+            raise CliError(
+                2,
+                "shioaji_kbars_product_unsupported",
+                "Shioaji歷史分鐘K棒研究契約只接受TX",
+            )
+        start_date = parse_date(args.start, "開始日期")
+        end_date = parse_date(args.end, "結束日期")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "結束日期不可早於開始日期")
+        if (end_date - start_date).days > 29:
+            raise CliError(
+                2,
+                "shioaji_kbars_range_too_large",
+                "Shioaji歷史分鐘K棒單次同步最多包含30個日曆日",
+            )
+        run_id = uuid.uuid4().hex
+        target_root = DATA_ROOT / "shioaji" / "FuturesKbars1m" / product
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        index_path = target_root / "latest-index.json"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "shioaji",
+                    "dataset": "FuturesKbars1m",
+                    "product": product,
+                    "contracts": ["TXFR1", "TXFR2"],
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "shioaji_secrets": (
+                        "可用"
+                        if bool(os.environ.get("SHIOAJI_API_KEY"))
+                        and bool(os.environ.get("SHIOAJI_SECRET_KEY"))
+                        else "不可用"
+                    ),
+                    "read_only": True,
+                    "account_queries": False,
+                    "subscribe_trade": False,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        existing_snapshots: list[dict[str, Any]] = []
+        if index_path.is_file():
+            try:
+                existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CliError(
+                    4,
+                    "snapshot_index_invalid",
+                    "Shioaji Snapshot Index 格式無效",
+                ) from exc
+            if (
+                not isinstance(existing_index, dict)
+                or existing_index.get("source") != "shioaji"
+                or existing_index.get("dataset") != "FuturesKbars1m"
+                or existing_index.get("product") != product
+                or not isinstance(existing_index.get("snapshots"), list)
+            ):
+                raise CliError(
+                    4,
+                    "snapshot_index_invalid",
+                    "Shioaji Snapshot Index 識別不一致",
+                )
+            existing_snapshots = list(existing_index["snapshots"])
+        rows: list[dict[str, Any]] = []
+        contract_dates: dict[str, list[str]] = {}
+        contract_coverage: dict[str, dict[str, Any]] = {}
+        excluded_signal_dates: dict[str, dict[str, Any]] = {}
+        verified_timestamp_normalization: str | None = None
+        with realtime_market_session() as (api, sdk_version):
+            for contract_code in ("TXFR1", "TXFR2"):
+                contract = resolve_futures_contract(api, product, contract_code)
+                output = io.StringIO()
+                request_error_type: str | None = None
+                try:
+                    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                        raw_kbars = api.kbars(
+                            contract,
+                            start=start_date.isoformat(),
+                            end=end_date.isoformat(),
+                            timeout=30000,
+                        )
+                except Exception as exc:
+                    if contract_code == "TXFR1":
+                        raise CliError(
+                            6,
+                            "shioaji_kbars_request_failed",
+                            "Shioaji TXFR1 歷史 K 棒請求失敗",
+                            {"contract": contract_code, "exception_type": type(exc).__name__},
+                        ) from exc
+                    request_error_type = type(exc).__name__
+                    aggregates = []
+                else:
+                    try:
+                        aggregates, excluded_dates = aggregate_historical_day_kbars(
+                            raw_kbars,
+                            start_date=start_date,
+                            end_date=end_date,
+                            require_complete=contract_code == "TXFR1",
+                            allow_partial_complete_days=(
+                                start_date != end_date
+                            ),
+                            required_normalization=(
+                                verified_timestamp_normalization
+                                if contract_code == "TXFR2"
+                                else None
+                            ),
+                        )
+                    except CliError as exc:
+                        raise CliError(
+                            exc.exit_code,
+                            exc.error_code,
+                            exc.message,
+                            {"contract": contract_code, **exc.details},
+                        ) from exc
+                if contract_code == "TXFR1":
+                    excluded_signal_dates.update(excluded_dates)
+                    normalizations = {
+                        aggregate["timestamp_normalization"]
+                        for aggregate in aggregates
+                    }
+                    if len(normalizations) != 1:
+                        raise CliError(
+                            4,
+                            "historical_day_session_timestamp_mapping_invalid",
+                            "TXFR1 歷史日盤時間正規化不一致",
+                        )
+                    verified_timestamp_normalization = next(iter(normalizations))
+                else:
+                    aggregates = [
+                        aggregate
+                        for aggregate in aggregates
+                        if aggregate["trading_date"] in contract_dates["TXFR1"]
+                    ]
+                contract_dates[contract_code] = [
+                    aggregate["trading_date"] for aggregate in aggregates
+                ]
+                role = (
+                    "signal_source"
+                    if contract_code == "TXFR1"
+                    else "roll_observation_only"
+                )
+                contract_coverage[contract_code] = {
+                    "role": role,
+                    "signal_eligible": contract_code == "TXFR1",
+                    "requires_complete_day": contract_code == "TXFR1",
+                    "request_status": "failed" if request_error_type else "ok",
+                    "request_error_type": request_error_type,
+                    "dates": {
+                        aggregate["trading_date"]: {
+                            "status": aggregate["coverage_status"],
+                            "expected_bar_count": aggregate["expected_bar_count"],
+                            "observed_bar_count": aggregate["bar_count"],
+                            "missing_bar_count": aggregate["missing_bar_count"],
+                        }
+                        for aggregate in aggregates
+                    },
+                }
+                for aggregate in aggregates:
+                    rows.extend(
+                        {
+                            "source": "shioaji",
+                            "dataset": "FuturesKbars1m",
+                            "product": product,
+                            "contract": contract_code,
+                            "continuous_contract": True,
+                            "research_role": role,
+                            "signal_eligible": contract_code == "TXFR1",
+                            "trading_date": aggregate["trading_date"],
+                            "session": "day",
+                            **bar,
+                        }
+                        for bar in aggregate["bars"]
+                    )
+
+        if not set(contract_dates["TXFR2"]).issubset(contract_dates["TXFR1"]):
+            raise CliError(
+                4,
+                "shioaji_kbars_contract_coverage_mismatch",
+                "TXFR1 與 TXFR2 的完整交易日不一致",
+                {"contract_dates": contract_dates},
+            )
+        if not rows:
+            raise CliError(
+                4,
+                "shioaji_kbars_data_unavailable",
+                "Shioaji 未回傳指定範圍的完整日盤分鐘 K 棒",
+            )
+
+        trading_dates = contract_dates["TXFR1"]
+        for trading_date in trading_dates:
+            contract_coverage["TXFR2"]["dates"].setdefault(
+                trading_date,
+                {
+                    "status": (
+                        "request_failed"
+                        if contract_coverage["TXFR2"]["request_status"] == "failed"
+                        else "no_trades"
+                    ),
+                    "expected_bar_count": 300,
+                    "observed_bar_count": 0,
+                    "missing_bar_count": 300,
+                },
+            )
+
+        raw = canonical_rows(rows)
+        digest = hashlib.sha256(raw).hexdigest()
+        manifest_path = target_root / f"{snapshot_name}.manifest.json"
+        target_root.mkdir(parents=True, exist_ok=True)
+        temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
+        temporary_path.write_bytes(raw)
+        temporary_path.replace(data_path)
+        fetched_at = now_iso()
+        manifest = {
+            "schema_version": "1",
+            "snapshot_id": run_id,
+            "run_id": run_id,
+            "source": "shioaji",
+            "sdk_version": sdk_version,
+            "dataset": "FuturesKbars1m",
+            "product": product,
+            "requested_start": start_date.isoformat(),
+            "requested_end": end_date.isoformat(),
+            "data_start": trading_dates[0],
+            "data_end": trading_dates[-1],
+            "fetched_at": fetched_at,
+            "record_count": len(rows),
+            "sessions": ["day"],
+            "contracts": ["TXFR1", "TXFR2"],
+            "contract_coverage": contract_coverage,
+            "excluded_signal_dates": excluded_signal_dates,
+            "data_path": str(data_path),
+            "sha256": digest,
+            "immutable": True,
+            "read_only": True,
+            "account_queries": False,
+            "subscribe_trade": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        manifest_bytes = (
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+        manifest_temporary_path.write_bytes(manifest_bytes)
+        manifest_temporary_path.replace(manifest_path)
+        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        index: dict[str, Any] = {
+            "schema_version": "1",
+            "source": "shioaji",
+            "dataset": "FuturesKbars1m",
+            "product": product,
+            "updated_at": fetched_at,
+            "snapshots": existing_snapshots,
+        }
+        index["snapshots"].append(
+            {
+                "snapshot_id": run_id,
+                "requested_start": start_date.isoformat(),
+                "requested_end": end_date.isoformat(),
+                "data_start": trading_dates[0],
+                "data_end": trading_dates[-1],
+                "fetched_at": fetched_at,
+                "manifest_path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "data_sha256": digest,
+            }
+        )
+        index_bytes = (
+            json.dumps(index, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+        index_temporary_path.write_bytes(index_bytes)
+        index_temporary_path.replace(index_path)
+        index_hash = hashlib.sha256(index_bytes).hexdigest()
+        evidence.extend(
+            [
+                {"type": "dataset", "path": str(data_path), "sha256": digest},
+                {
+                    "type": "manifest",
+                    "path": str(manifest_path),
+                    "sha256": manifest_hash,
+                },
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": index_hash,
+                    "mutable_selector_only": True,
+                },
+            ]
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data={
+                "source": "shioaji",
+                "dataset": "FuturesKbars1m",
+                "product": product,
+                "record_count": len(rows),
+                "data_start": trading_dates[0],
+                "data_end": trading_dates[-1],
+                "sessions": ["day"],
+                "contracts": ["TXFR1", "TXFR2"],
+                "contract_coverage": contract_coverage,
+                "excluded_signal_dates": excluded_signal_dates,
+                "artifact": str(data_path),
+                "manifest": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "snapshot_index": str(index_path),
+                "snapshot_index_sha256": index_hash,
+                "immutable_snapshot": True,
+                "sha256": digest,
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+            evidence=evidence,
+        ), 0
     if args.source != "finmind" or args.dataset != "futures-daily":
         raise CliError(3, "capability_unavailable", "目前只支援 FinMind futures-daily")
 
@@ -1827,6 +2161,205 @@ def aggregate_complete_day_kbars(
         "bars_sha256": bars_hash,
         "bars": bars,
     }
+
+
+def aggregate_historical_day_kbars(
+    value: Any,
+    *,
+    start_date: date,
+    end_date: date,
+    require_complete: bool = True,
+    allow_partial_complete_days: bool = False,
+    required_normalization: str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    raw = kbars_dict(value)
+    candidates: dict[str, dict[date, dict[datetime, dict[str, Any]]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    duplicate_dates: dict[str, set[date]] = defaultdict(set)
+    for index, source_timestamp in enumerate(raw["ts"]):
+        numeric_values = {
+            field.lower(): numeric(raw[field][index])
+            for field in ("Open", "High", "Low", "Close", "Volume", "Amount")
+        }
+        for normalization, observed_at in historical_bar_time_candidates(
+            source_timestamp
+        ).items():
+            if not (
+                start_date <= observed_at.date() <= end_date
+                and time(8, 46) <= observed_at.time() <= time(13, 45)
+            ):
+                continue
+            day_rows = candidates[normalization][observed_at.date()]
+            candidate_row = {
+                "timestamp": observed_at.isoformat(),
+                "open": numeric_values["open"],
+                "high": numeric_values["high"],
+                "low": numeric_values["low"],
+                "close": numeric_values["close"],
+                "volume": numeric_values["volume"],
+                "amount": numeric_values["amount"],
+                "source_timestamp_raw": str(source_timestamp),
+                "timestamp_normalization": normalization,
+            }
+            if observed_at in day_rows:
+                if day_rows[observed_at] != candidate_row:
+                    duplicate_dates[normalization].add(observed_at.date())
+                continue
+            day_rows[observed_at] = candidate_row
+
+    expected_times = [
+        (datetime.combine(date.min, time(8, 46)) + timedelta(minutes=index)).time()
+        for index in range(300)
+    ]
+    if required_normalization is not None:
+        candidates = {
+            required_normalization: candidates.get(required_normalization, {})
+        }
+        duplicate_dates = {
+            required_normalization: duplicate_dates.get(required_normalization, set())
+        }
+    if not require_complete and not any(candidates.values()):
+        return [], {}
+    valid_modes: list[str] = []
+    complete_counts: dict[str, int] = {}
+    for normalization, sessions in candidates.items():
+        mode_duplicate_dates = duplicate_dates.get(normalization, set())
+        if (
+            not sessions
+            or mode_duplicate_dates
+            and not allow_partial_complete_days
+        ):
+            continue
+        complete_counts[normalization] = sum(
+            1
+            for trading_date, rows in sessions.items()
+            if trading_date not in mode_duplicate_dates
+            if len(rows) == 300
+            and {observed_at.time() for observed_at in rows} == set(expected_times)
+        )
+        if require_complete and allow_partial_complete_days:
+            continue
+        if require_complete and all(
+            len(rows) == 300
+            and {observed_at.time() for observed_at in rows} == set(expected_times)
+            for rows in sessions.values()
+        ):
+            valid_modes.append(normalization)
+        elif not require_complete and all(
+            rows
+            and {observed_at.time() for observed_at in rows}.issubset(
+                set(expected_times)
+            )
+            for rows in sessions.values()
+        ):
+            valid_modes.append(normalization)
+    if require_complete and allow_partial_complete_days and complete_counts:
+        maximum_complete_days = max(complete_counts.values())
+        if maximum_complete_days > 0:
+            valid_modes = [
+                normalization
+                for normalization, count in complete_counts.items()
+                if count == maximum_complete_days
+            ]
+    if len(valid_modes) != 1:
+        if not require_complete and not candidates:
+            return [], {}
+        if len(candidates) == 1:
+            normalization, sessions = next(iter(candidates.items()))
+            if duplicate_dates.get(normalization):
+                raise CliError(
+                    4,
+                    "historical_day_session_duplicate",
+                    "Shioaji 歷史日盤一分鐘 K 棒含有重複時間",
+                )
+            elif require_complete:
+                raise CliError(
+                    4,
+                    "historical_day_session_incomplete",
+                    "Shioaji 歷史日盤一分鐘 K 棒不完整",
+                    {
+                        "session_coverage": {
+                            day.isoformat(): {
+                                "expected_bar_count": 300,
+                                "actual_bar_count": len(rows),
+                                "first_at": min(rows).isoformat() if rows else None,
+                                "last_at": max(rows).isoformat() if rows else None,
+                            }
+                            for day, rows in sorted(sessions.items())
+                        }
+                    },
+                )
+        raise CliError(
+            4,
+            "historical_day_session_timestamp_mapping_invalid",
+            "無法唯一驗證 Shioaji 歷史日盤 K 棒時間正規化",
+            {
+                "candidate_coverage": {
+                    normalization: {
+                        day.isoformat(): len(rows)
+                        for day, rows in sorted(sessions.items())
+                    }
+                    for normalization, sessions in candidates.items()
+                }
+            },
+        )
+
+    normalization = valid_modes[0]
+    aggregates: list[dict[str, Any]] = []
+    excluded_dates: dict[str, dict[str, Any]] = {}
+    for trading_date, selected in sorted(candidates[normalization].items()):
+        if trading_date in duplicate_dates.get(normalization, set()):
+            excluded_dates[trading_date.isoformat()] = {
+                "reason": "duplicate_txfr1_timestamp",
+                "expected_bar_count": 300,
+                "observed_bar_count": len(selected),
+            }
+            continue
+        expected = [
+            datetime.combine(trading_date, expected_time, tzinfo=TAIPEI)
+            for expected_time in expected_times
+        ]
+        bars = [selected[observed_at] for observed_at in expected if observed_at in selected]
+        if require_complete and len(bars) != 300:
+            excluded_dates[trading_date.isoformat()] = {
+                "reason": "incomplete_txfr1_day",
+                "expected_bar_count": 300,
+                "observed_bar_count": len(bars),
+            }
+            continue
+        for bar in bars:
+            if any(
+                bar[field] is None or float(bar[field]) <= 0
+                for field in ("open", "high", "low", "close")
+            ) or bar["volume"] is None or float(bar["volume"]) < 0:
+                raise CliError(
+                    4,
+                    "historical_bar_value_invalid",
+                    "Shioaji 歷史日盤 K 棒含有無效 OHLCV",
+                )
+            if not (
+                float(bar["high"]) >= max(float(bar["open"]), float(bar["close"]))
+                and float(bar["low"]) <= min(float(bar["open"]), float(bar["close"]))
+                and float(bar["high"]) >= float(bar["low"])
+            ):
+                raise CliError(
+                    4,
+                    "historical_bar_ohlc_invalid",
+                    "Shioaji 歷史日盤 K 棒 OHLC 關係無效",
+                )
+        aggregates.append(
+            {
+                "trading_date": trading_date.isoformat(),
+                "bar_count": len(bars),
+                "expected_bar_count": 300,
+                "missing_bar_count": 300 - len(bars),
+                "coverage_status": "complete" if len(bars) == 300 else "sparse",
+                "timestamp_normalization": normalization,
+                "bars": bars,
+            }
+        )
+    return aggregates, excluded_dates
 
 
 def fetch_complete_day_session(

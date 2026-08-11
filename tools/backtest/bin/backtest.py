@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.23.0"
+ENGINE_VERSION = "1.24.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -37,6 +37,7 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-prior-day-session-feature-intraday",
+    "tx-prior-day-minute-structure-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -54,6 +55,7 @@ from tools.backtest.lib.day_flat_features import (
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
+SHIOAJI_MINUTE_ROOT = ROOT / "workspace" / "data" / "market" / "shioaji" / "FuturesKbars1m"
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
 VALIDATION_ROOT = ROOT / "workspace" / "validation" / "results"
@@ -839,6 +841,149 @@ def load_market(product: str, start: date, end: date):
             if start <= row_day <= end:
                 rows_by_key[key] = row
     return list(rows_by_key.values()), evidence
+
+
+def load_shioaji_minute_market(
+    product: str,
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load complete TXFR1 day sessions from immutable, read-only Market snapshots."""
+    root = SHIOAJI_MINUTE_ROOT / product.upper()
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "minute_market_data_missing", "Shioaji minute Market data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "minute_market_index_invalid", "Shioaji minute snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "shioaji"
+        or index.get("dataset") != "FuturesKbars1m"
+        or str(index.get("product", "")).upper() != product.upper()
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "minute_market_index_invalid", "Shioaji minute snapshot index identity is invalid")
+
+    selected_days: dict[str, list[dict[str, Any]]] = {}
+    evidence: list[dict[str, Any]] = []
+    expected_fields = {
+        "immutable": True,
+        "read_only": True,
+        "account_queries": False,
+        "subscribe_trade": False,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "minute_market_index_invalid", "Shioaji minute snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "minute requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "minute requested end")
+        if requested_end < start or requested_start > end:
+            continue
+        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
+        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "minute_market_data_missing", "Shioaji minute snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "minute_market_integrity_failed", "Shioaji minute snapshot index hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest is invalid") from exc
+        if (
+            manifest.get("source") != "shioaji"
+            or manifest.get("dataset") != "FuturesKbars1m"
+            or str(manifest.get("product", "")).upper() != product.upper()
+            or manifest.get("sha256") != data_hash
+            or any(manifest.get(field) != value for field, value in expected_fields.items())
+        ):
+            raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest safety contract is invalid")
+        coverage = manifest.get("contract_coverage", {}).get("TXFR1")
+        coverage_dates = coverage.get("dates") if isinstance(coverage, dict) else None
+        if (
+            not isinstance(coverage_dates, dict)
+            or coverage.get("role") != "signal_source"
+            or coverage.get("signal_eligible") is not True
+            or coverage.get("requires_complete_day") is not True
+        ):
+            raise CliError(4, "minute_market_manifest_invalid", "TXFR1 signal coverage contract is invalid")
+
+        relevant_dates = {
+            day_text
+            for day_text in coverage_dates
+            if start <= parse_day(day_text, "minute coverage date") <= end
+        }
+        if not relevant_dates:
+            continue
+        rows_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise CliError(4, "minute_market_data_invalid", "Shioaji minute JSONL is invalid") from exc
+            trading_day = str(row.get("trading_date", ""))
+            if trading_day not in relevant_dates or row.get("contract") != "TXFR1":
+                continue
+            if (
+                row.get("source") != "shioaji"
+                or row.get("dataset") != "FuturesKbars1m"
+                or str(row.get("product", "")).upper() != product.upper()
+                or row.get("session") != "day"
+                or row.get("research_role") != "signal_source"
+                or row.get("signal_eligible") is not True
+            ):
+                raise CliError(4, "minute_market_data_invalid", "TXFR1 signal row identity is invalid")
+            rows_by_date[trading_day].append(row)
+
+        for day_text in relevant_dates:
+            status = coverage_dates[day_text]
+            if not isinstance(status, dict) or status.get("status") != "complete":
+                selected_days.pop(day_text, None)
+                continue
+            bars = sorted(rows_by_date.get(day_text, []), key=lambda item: str(item.get("timestamp", "")))
+            if (
+                status.get("expected_bar_count") != 300
+                or status.get("observed_bar_count") != 300
+                or status.get("missing_bar_count") != 0
+                or len(bars) != 300
+            ):
+                raise CliError(4, "minute_market_day_incomplete", "TXFR1 complete-day declaration does not match data")
+            trading_day = parse_day(day_text, "minute trading date")
+            expected_start = datetime.combine(
+                trading_day,
+                datetime.min.time(),
+                tzinfo=TAIPEI,
+            ).replace(hour=8, minute=46)
+            for index_value, bar in enumerate(bars):
+                if bar.get("timestamp") != (expected_start + timedelta(minutes=index_value)).isoformat():
+                    raise CliError(4, "minute_market_day_incomplete", "TXFR1 day-session minutes are not continuous")
+                if any(bar.get(field) is None for field in ("open", "high", "low", "close", "volume")):
+                    raise CliError(4, "minute_market_data_invalid", "TXFR1 OHLCV contains missing values")
+            selected_days[day_text] = bars
+        evidence.append(
+            {
+                "type": "shioaji_futures_kbars_1m_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+            }
+        )
+    if not selected_days:
+        raise CliError(4, "minute_market_data_missing", "No complete TXFR1 minute days are available in range")
+    return [
+        {"date": day_text, "bars": selected_days[day_text]}
+        for day_text in sorted(selected_days)
+    ], evidence
 
 
 def load_operational_session_evidence(
@@ -4736,6 +4881,281 @@ def build_price_shock_observations(
     return records
 
 
+def run_minute_structure_intraday(
+    minute_days: list[dict[str, Any]],
+    trading_calendar: list[str],
+    config: dict[str, Any],
+    strategy: dict[str, Any],
+) -> dict[str, Any]:
+    """Evaluate a frozen prior-day TXFR1 minute feature, always flat by day close."""
+    frozen = strategy.get("parameters")
+    if not isinstance(frozen, dict):
+        raise CliError(2, "minute_strategy_invalid", "Minute strategy parameters are missing")
+    signal_family = str(frozen.get("signal_family", ""))
+    if signal_family not in {
+        "late_session_volume_momentum",
+        "failed_opening_drive_continuation",
+    }:
+        raise CliError(3, "minute_signal_family_unsupported", "Minute signal family is unsupported")
+    signal_direction = str(frozen.get("signal_direction", "continuation"))
+    minimum_prior = int(frozen.get("minimum_prior_observations", 0))
+    return_percentile = float(
+        frozen.get(
+            "return_percentile",
+            frozen.get("opening_drive_percentile", -1),
+        )
+    )
+    volume_percentile = (
+        float(frozen.get("volume_share_percentile", -1))
+        if signal_family == "late_session_volume_momentum"
+        else None
+    )
+    cost = float(config.get("cost_points_per_side", -1))
+    annualization = int(config.get("annualization_periods", 252))
+    point_value = float(config.get("point_value_twd", 0))
+    if (
+        minimum_prior < 2
+        or signal_direction not in {"continuation", "reversal"}
+        or not 0 < return_percentile < 1
+        or (
+            signal_family == "late_session_volume_momentum"
+            and not 0 < float(volume_percentile) < 1
+        )
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "minute_config_invalid", "Minute research parameters are invalid")
+    evaluation_start = parse_day(
+        config.get("evaluation_start_date", trading_calendar[0] if trading_calendar else None),
+        "minute evaluation start date",
+    )
+    evaluation_end = parse_day(
+        config.get("evaluation_end_date", trading_calendar[-1] if trading_calendar else None),
+        "minute evaluation end date",
+    )
+    if evaluation_end < evaluation_start:
+        raise CliError(2, "minute_config_invalid", "Minute evaluation window is invalid")
+
+    days_by_date = {str(item["date"]): item["bars"] for item in minute_days}
+    feature_by_date: dict[str, dict[str, Any]] = {}
+    prior_returns: list[float] = []
+    prior_volume_shares: list[float] = []
+    for day_text in trading_calendar:
+        bars = days_by_date.get(day_text)
+        if bars is None:
+            continue
+        session_open = float(bars[0]["open"])
+        opening_close = float(bars[29]["close"])
+        late_base = float(bars[269]["close"])
+        late_close = float(bars[299]["close"])
+        total_volume = sum(float(item["volume"]) for item in bars)
+        if min(session_open, opening_close, late_base) <= 0 or total_volume <= 0:
+            raise CliError(4, "minute_market_data_invalid", "Minute feature denominator is not positive")
+        late_return = late_close / late_base - 1
+        late_volume_share = sum(float(item["volume"]) for item in bars[270:]) / total_volume
+        opening_return = opening_close / session_open - 1
+        rejection_return = late_close / opening_close - 1
+        return_boundary = (
+            percentile(prior_returns, return_percentile)
+            if len(prior_returns) >= minimum_prior
+            else None
+        )
+        volume_boundary = (
+            percentile(prior_volume_shares, float(volume_percentile))
+            if len(prior_volume_shares) >= minimum_prior
+            and signal_family == "late_session_volume_momentum"
+            else None
+        )
+        feature_by_date[day_text] = {
+            "late_return": late_return,
+            "late_volume_share": late_volume_share,
+            "opening_return": opening_return,
+            "rejection_return": rejection_return,
+            "reference_count": len(prior_returns),
+            "absolute_return_boundary": return_boundary,
+            "volume_share_boundary": volume_boundary,
+        }
+        prior_returns.append(
+            abs(late_return)
+            if signal_family == "late_session_volume_momentum"
+            else abs(opening_return)
+        )
+        prior_volume_shares.append(late_volume_share)
+
+    period_log: list[dict[str, Any]] = []
+    trade_log: list[dict[str, Any]] = []
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    skipped_incomplete_pairs = 0
+    for index_value in range(len(trading_calendar) - 1):
+        signal_date = trading_calendar[index_value]
+        execution_date = trading_calendar[index_value + 1]
+        execution_day = parse_day(execution_date, "minute execution date")
+        if not evaluation_start <= execution_day <= evaluation_end:
+            continue
+        signal_bars = days_by_date.get(signal_date)
+        execution_bars = days_by_date.get(execution_date)
+        feature = feature_by_date.get(signal_date)
+        if signal_bars is None or execution_bars is None or feature is None:
+            skipped_incomplete_pairs += 1
+            continue
+        return_boundary = feature["absolute_return_boundary"]
+        volume_boundary = feature["volume_share_boundary"]
+        if signal_family == "late_session_volume_momentum":
+            triggered = bool(
+                return_boundary is not None
+                and volume_boundary is not None
+                and abs(float(feature["late_return"])) >= float(return_boundary)
+                and float(feature["late_volume_share"]) >= float(volume_boundary)
+            )
+            signed_signal = float(feature["late_return"])
+        else:
+            opening_return = float(feature["opening_return"])
+            rejection_return = float(feature["rejection_return"])
+            triggered = bool(
+                return_boundary is not None
+                and abs(opening_return) >= float(return_boundary)
+                and opening_return * rejection_return < 0
+                and abs(rejection_return) >= abs(opening_return)
+            )
+            signed_signal = rejection_return
+        position = 0
+        if triggered:
+            position = 1 if signed_signal > 0 else -1
+            if signal_direction == "reversal":
+                position *= -1
+        entry_price = float(execution_bars[0]["open"]) if position else None
+        exit_price = float(execution_bars[-1]["close"]) if position else None
+        gross_points = (
+            position * (float(exit_price) - float(entry_price))
+            if position
+            else 0.0
+        )
+        cost_points = cost * 2 if position else 0.0
+        net_points = gross_points - cost_points
+        normalization_price = float(entry_price or execution_bars[0]["open"])
+        normalized_return = net_points / normalization_price
+        period = {
+            "signal_date": signal_date,
+            "execution_date": execution_date,
+            "position": position,
+            "end_of_day_position": 0,
+            "entry_price_open": entry_price,
+            "exit_price_close": exit_price,
+            "gross_pnl_points": gross_points,
+            "cost_points": cost_points,
+            "net_pnl_points": net_points,
+            "price_normalized_return": normalized_return,
+            "turnover_sides": 2 if position else 0,
+        }
+        period_log.append(period)
+        returns.append(normalized_return)
+        pnl_points.append(net_points)
+        if position:
+            trade_log.append(
+                {
+                    "direction": "long" if position > 0 else "short",
+                    "signal_date": signal_date,
+                    "entry_date": execution_date,
+                    "exit_date": execution_date,
+                    "entry_price": entry_price,
+                    "exit_price": exit_price,
+                    "holding_periods": 1,
+                    "gross_pnl_points": gross_points,
+                    "cost_points": cost_points,
+                    "net_pnl_points": net_points,
+                    "exit_reason": "day_session_close",
+                    "winning": net_points > 0,
+                }
+            )
+    if not period_log:
+        raise CliError(4, "minute_evaluation_period_empty", "No complete signal/execution minute pairs are available")
+    if any(item["end_of_day_position"] != 0 for item in period_log):
+        raise CliError(7, "overnight_exposure", "Minute research engine produced overnight exposure")
+    mean_return = statistics.mean(returns)
+    deviation = statistics.stdev(returns) if len(returns) > 1 else 0.0
+    total_return = math.prod(1 + value for value in returns) - 1
+    long_trades = [item for item in trade_log if item["direction"] == "long"]
+    short_trades = [item for item in trade_log if item["direction"] == "short"]
+    warnings = [
+        "Research-only engine; it is unavailable to Agent Signal and Go Runtime trading paths",
+        "TXFR1 is the only signal source; TXFR2 is ignored",
+        "Every threshold uses prior complete days only; missing minute days are not imputed",
+    ]
+    if skipped_incomplete_pairs:
+        warnings.append("Signal/execution pairs touching an incomplete TXFR1 trading day were skipped")
+    return {
+        "sample": {
+            "start": period_log[0]["execution_date"],
+            "end": period_log[-1]["execution_date"],
+            "observations": len(period_log),
+        },
+        "parameters": {
+            "signal_family": signal_family,
+            "signal_direction": signal_direction,
+            "minimum_prior_observations": minimum_prior,
+            (
+                "return_percentile"
+                if signal_family == "late_session_volume_momentum"
+                else "opening_drive_percentile"
+            ): return_percentile,
+            **(
+                {"volume_share_percentile": volume_percentile}
+                if volume_percentile is not None
+                else {}
+            ),
+            "cost_points_per_side": cost,
+            "point_value_twd": point_value,
+        },
+        "metrics": {
+            "total_return_price_normalized": total_return,
+            "annualized_return_price_normalized": (
+                (1 + total_return) ** (annualization / len(returns)) - 1
+                if total_return > -1
+                else None
+            ),
+            "annualized_volatility": deviation * math.sqrt(annualization),
+            "sharpe_zero_rate": mean_return / deviation * math.sqrt(annualization) if deviation > 0 else None,
+            "max_drawdown": max_drawdown(returns),
+            "total_pnl_points": sum(pnl_points),
+            "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
+            "market_exposure_ratio": len(trade_log) / len(period_log),
+            "cash_ratio": 1 - len(trade_log) / len(period_log),
+            "round_trips": len(trade_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "long_total_pnl_points": sum(item["net_pnl_points"] for item in long_trades),
+            "short_total_pnl_points": sum(item["net_pnl_points"] for item in short_trades),
+            "win_rate": sum(item["winning"] for item in trade_log) / len(trade_log) if trade_log else None,
+            "turnover_sides": len(trade_log) * 2,
+            "skipped_incomplete_signal_execution_pairs": skipped_incomplete_pairs,
+            "overnight_exposure_observations": 0,
+            "end_of_day_open_position_observations": 0,
+        },
+        "minute_integrity_evidence": {
+            "signal_contract": "TXFR1",
+            "signal_information_cutoff": "prior_complete_day_session_minutes",
+            "reference_includes_current": False,
+            "reference_uses_future_observations": False,
+            "txfr2_signal_use": False,
+            "missing_bar_imputation": False,
+            "entry": "next_complete_day_session_08:46_bar_open",
+            "exit": "same_day_session_13:45_bar_close",
+            "position_after_day_close": 0,
+        },
+        "feature_log": [
+            {"date": day_text, **feature_by_date[day_text]}
+            for day_text in trading_calendar
+            if day_text in feature_by_date
+        ],
+        "period_log": period_log,
+        "trade_log": trade_log,
+        "round_trip_log": trade_log,
+        "warnings": warnings,
+    }
+
+
 def run_day_flat_feature_intraday(
     curve_series: list[dict[str, Any]],
     regime_price_series: list[dict[str, Any]],
@@ -7621,6 +8041,14 @@ def command_run(args: argparse.Namespace):
     end = parse_day(config.get("end_date"), "結束日期")
     rows, data_evidence = load_market(args.data, start, end)
     series = front_series(rows, config.get("session", "day"))
+    minute_days: list[dict[str, Any]] | None = None
+    if engine_id == "tx-prior-day-minute-structure-intraday":
+        minute_days, minute_evidence = load_shioaji_minute_market(
+            args.data,
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *minute_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -7666,6 +8094,13 @@ def command_run(args: argparse.Namespace):
             result = run_confirmed_reversion(series, config, strategy, regime_spec)
         elif engine_id == "tx-high-volatility-breakout":
             result = run_high_volatility_breakout(series, config, strategy, regime_spec)
+        elif engine_id == "tx-prior-day-minute-structure-intraday":
+            result = run_minute_structure_intraday(
+                minute_days or [],
+                [str(item["date"]) for item in series],
+                config,
+                strategy,
+            )
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -7761,6 +8196,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-carry-intraday"
                 else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-session-feature-intraday"
+                else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
+                if engine_id == "tx-prior-day-minute-structure-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -7869,6 +8306,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-carry-intraday"
             else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-session-feature-intraday"
+            else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
+            if engine_id == "tx-prior-day-minute-structure-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

@@ -1,0 +1,133 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tx-minute-reversal-validation
+completed_at: 2026-08-11T22:12:11+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-minute-research-1.0.0.yaml
+  sha256: fa869d9723affbe984c365e84426985e0cad763c7af5947fee2767bbcbc596a0
+decision: zero_qualified_strategies
+qualified_strategy_count: 0
+evidence_grade: sufficient_for_rejection_only
+reproducibility_status: partial
+development_disclosure: 2020-03-23 through 2023-12-29 was already inspected and was used only for hypothesis development.
+hypothesis_results:
+  - hypothesis_id: tx-discovery-informed-late-session-volume-mean-reversion
+    version: 0.1.0
+    decision: rejected_at_validation
+    development_evidence:
+      run_id: bt-8f88d45f9073126d7bc1
+      artifact_status: removed_after_research_summary
+      sha256: 91d6810085dd5427c855051485eda5a1e1139800902c2d78904f8498eaf9413d
+      round_trips: 82
+      total_pnl_points_after_cost: 692.0
+      sharpe_zero_rate: 0.3466672715300578
+    validation_evidence:
+      run_id: bt-0300a6c39f0cfa549f0e
+      artifact_status: removed_after_research_summary
+      sha256: 15cecb89dc1bf5e44aef68ca9f9ab0650790575ea67c3c5f2a67560fbdf6dd72
+      evaluation_window: 2024-01-02 through 2025-06-30
+      observations: 348
+      round_trips: 59
+      total_pnl_points_after_cost: -671.0
+      sharpe_zero_rate: -0.31620141898439874
+      max_drawdown: -0.11596149187348603
+      long_total_pnl_points: -994.0
+      short_total_pnl_points: 323.0
+      win_rate: 0.5254237288135594
+    reason: The apparent development reversal failed untouched validation and therefore did not open sealed holdout.
+  - hypothesis_id: tx-discovery-informed-failed-opening-drive-recovery
+    version: 0.1.0
+    decision: rejected_at_sealed_holdout
+    development_evidence:
+      run_id: bt-a43b32b5eb9aaeb3cd9e
+      artifact_status: removed_after_research_summary
+      sha256: 26ffcde7f48d11da6cadc17edb93124defdb0a3c63197ecdb59c2ae97b7515f7
+      round_trips: 16
+      total_pnl_points_after_cost: 588.0
+      sharpe_zero_rate: 0.727081602168247
+    validation_evidence:
+      run_id: bt-c53ebf6be57e21e105a1
+      artifact_status: removed_after_research_summary
+      sha256: 64da90658163909ea51c8e2200152649dd571f7e6ced74c0294174693f883576
+      evaluation_window: 2024-01-02 through 2025-06-30
+      observations: 348
+      round_trips: 15
+      total_pnl_points_after_cost: 596.0
+      sharpe_zero_rate: 1.1159497842325836
+      max_drawdown: -0.010481120562433666
+      long_total_pnl_points: 637.0
+      short_total_pnl_points: -41.0
+      win_rate: 0.6
+      largest_winner_share_of_net_pnl: 0.337248322147651
+      top_three_winners_share_of_net_pnl: 0.986577181208054
+      trade_mean_t_statistic: 1.2965795091141
+      approximate_normal_95_percent_trade_mean_interval_points: [-20.330344046964, 99.797010713631]
+    sealed_holdout_evidence:
+      run_id: bt-95ece0fb450c6ff69d53
+      artifact_status: removed_after_research_summary
+      sha256: 1e427ff9ab81126ae9949cb605e99b02a60bb85bd75504bd0d17596d34eb88a3
+      evaluation_window: 2025-07-01 through 2026-08-10
+      observations: 268
+      round_trips: 20
+      total_pnl_points_after_cost: -719.0
+      sharpe_zero_rate: -0.08446147422708584
+      max_drawdown: -0.07070635708230621
+      long_total_pnl_points: -739.0
+      short_total_pnl_points: 20.0
+      win_rate: 0.5
+      largest_loss_points: -1282.0
+    reason: Positive development and validation did not survive the one-time unchanged holdout; tail outcomes were large and the directional contribution was unstable.
+review:
+  facts:
+    - Validation data was not downloaded until both reversal hypotheses and thresholds were frozen.
+    - Sealed holdout was opened only for the sole unchanged validation survivor.
+    - Evaluation windows read earlier history for prior-only thresholds but scored only their declared chronological window.
+    - TXFR1 was the sole signal source; missing dates were skipped, TXFR2 was never used, and all end-of-day positions were zero.
+  interpretation:
+    - Reversing a historically losing strategy is not itself durable Edge.
+    - The only positive validation result had low statistical credibility and then failed holdout, so it is not worth TMF transfer or Paper implementation.
+tmf_transfer:
+  executed: false
+  reason: No TX hypothesis survived unchanged sealed holdout; transferring a failed signal would create work without qualification value.
+paper_qualification:
+  executed: false
+  reason: No strategy demonstrated a credible and stable historical Edge.
+reproducibility:
+  source_revision_before_uncommitted_engine: 94612754d15c9b13fcee14dfec06b2e7f4eee4a4
+  source_revision_containing_engine: pending_milestone_commit
+  engine:
+    path: tools/backtest/bin/backtest.py
+    version: 1.24.0
+    sha256: 3338518333713b04710e73270ac9dca654c912399ba8be7bbf2840a5f52f124a
+  research_definition_summary:
+    path: workspace/research/cycles/research-20260811-tx-minute-reversal-validation/batch.yaml
+    sha256: 7710dcfe80d004315d08ea6e72ad8ce538bab2d002c18e8e8aaa8d3183fb279b
+  configs:
+    development_characterization:
+      path: workspace/research/cycles/research-20260811-tx-minute-reversal-validation/configs/development-characterization.yaml
+      sha256: 69a34a8069bb22f9083f8e5451e095e9a7d64f260cfcad7673a72d37b6e8021b
+    validation:
+      path: workspace/research/cycles/research-20260811-tx-minute-reversal-validation/configs/validation.yaml
+      sha256: 70143022ba6dbca53c33d13548f7324d7f7d6e90c89d250b800bd7605fb036bc
+    sealed_holdout:
+      path: workspace/research/cycles/research-20260811-tx-minute-reversal-validation/configs/sealed-holdout.yaml
+      sha256: 70d75b4162aabc79842a0abc363012aaf1c6421902a24c28c24c5850a817430e
+  market_snapshot_index:
+    path: workspace/data/market/shioaji/FuturesKbars1m/TX/latest-index.json
+    sha256: b89b00af80a39a69a3e1ab094451abc2107e07abc5257cf29bd41824a56cc3bb
+    snapshot_count: 91
+    updated_at: 2026-08-11T21:45:20.194465+08:00
+    repository_status: gitignored_local_immutable_data
+    role: current_selector_hash_not_exact_run_input_aggregate
+  exact_backtest_strategy_input_sha256: UNKNOWN
+  exact_ordered_run_input_manifest_aggregate_sha256: UNKNOWN
+  known_gap:
+    issue: https://github.com/hauwei1108/ai-quant-lab/issues/20
+    effect: These results may reject the hypotheses fail-closed but must not qualify a strategy.
+unknowns:
+  - Whether another prior-complete-day minute mechanism has Edge is UNKNOWN.
+  - Whether same-day conditional intraday signals have Edge is UNKNOWN and outside the active Context.
+  - Authentic TMF minute-history transfer is UNKNOWN because no TX hypothesis earned transfer.
+  - Future availability of the local gitignored Shioaji snapshots outside this workspace is UNKNOWN.
+  - Exact Backtest strategy-input and ordered run-input manifest aggregate hashes are UNKNOWN; see GitHub Issue 20.
+next_decision_required: Either open a new bounded prior-day research cycle or explicitly change the signal cutoff to allow a same-day conditional rule after the opening window.

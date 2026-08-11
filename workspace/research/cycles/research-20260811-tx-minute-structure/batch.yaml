@@ -1,0 +1,101 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-minute-structure
+created_at: 2026-08-11T20:55:50+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-minute-research-1.0.0.yaml
+  sha256: fa869d9723affbe984c365e84426985e0cad763c7af5947fee2767bbcbc596a0
+objective_product: TMF
+discovery_product: TX
+data_contract:
+  source: shioaji
+  dataset: FuturesKbars1m
+  signal_contract: TXFR1
+  signal_contract_requires_complete_day: true
+  auxiliary_contract: TXFR2
+  auxiliary_contract_role: roll_observation_only
+  auxiliary_contract_signal_eligible: false
+  required_day_bars: 300
+  day_session: 08:46-13:45 Asia/Taipei
+exposure_scope:
+  signal: previous complete TXFR1 day-session minute bars only
+  execution: next complete day-session open to close
+  holding: day session only, maximum one contract
+  exit: same day-session close
+  overnight: forbidden
+cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+  status: conservative TMF-equivalent research assumption
+sample_split:
+  discovery:
+    start: 2020-03-23
+    end: 2023-12-29
+    purpose: economic direction and baseline viability only
+  validation:
+    start: 2024-01-02
+    end: 2025-06-30
+    purpose: untouched chronological validation
+  sealed_holdout:
+    start: 2025-07-01
+    end: 2026-08-10
+    purpose: inspect only after a hypothesis survives validation unchanged
+maximum_formal_candidates: 2
+formal_candidates_selected: 0
+hypotheses_evaluated: 2
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+coverage_seen_before_selection:
+  - 2026-08-10 TXFR1 has 300 bars
+  - 2026-08-10 TXFR2 has 181 bars and is excluded from signals
+hypotheses:
+  - hypothesis_id: tx-prior-day-late-session-volume-momentum
+    version: 0.1.0
+    hypothesis: A directionally large final 30 minutes accompanied by unusually concentrated late-session volume reflects information not fully absorbed before the close and continues during the next day session.
+    signal:
+      late_return: TXFR1 close at 13:45 divided by close at 13:15 minus one
+      late_volume_share: volume from 13:16 through 13:45 divided by full day-session volume
+      minimum_prior_observations: 126
+      trigger: absolute late_return is at or above its prior-only expanding 80th percentile and late_volume_share is at or above its prior-only expanding 70th percentile
+      direction: sign of late_return
+    execution:
+      entry: next complete TXFR1 day-session 08:46 bar open
+      exit: same session 13:45 bar close
+  - hypothesis_id: tx-prior-day-failed-opening-drive-continuation
+    version: 0.1.0
+    hypothesis: A strong opening drive that is fully rejected by the remaining session identifies a failed price move; the rejection direction continues during the next day session.
+    signal:
+      opening_return: TXFR1 close at 09:15 divided by 08:46 bar open minus one
+      rejection_return: TXFR1 close at 13:45 divided by close at 09:15 minus one
+      minimum_prior_observations: 126
+      trigger: absolute opening_return is at or above its prior-only expanding 80th percentile, rejection_return has the opposite sign, and absolute rejection_return is at least absolute opening_return
+      direction: sign of rejection_return
+    execution:
+      entry: next complete TXFR1 day-session 08:46 bar open
+      exit: same session 13:45 bar close
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_filtering: forbidden
+  post_result_regime_filtering: forbidden
+  current_day_or_future_reference_data: forbidden
+  txfr2_signal_use: forbidden
+  missing_bar_imputation: forbidden
+  parameter_neighborhood_use: diagnostic_only
+qualification_analysis:
+  fixed_threshold_gate: none
+  required_dimensions:
+    - sample size and trade frequency
+    - gross and cost-adjusted edge
+    - chronological validation and sealed holdout consistency
+    - drawdown and worst-trade behavior
+    - long and short contribution without post-result filtering
+    - concentration in the largest trades
+    - bootstrap uncertainty and statistical credibility
+    - cost sensitivity and nearby-parameter stability
+    - actual TMF transfer using the same frozen signal when coverage permits
+  decision_rule: Research and Validation Agents must judge the combined evidence; a positive point estimate alone is insufficient.
+registration:
+  formal_strategy_candidates: none
+  strategy_library_effect: none
+paper_effect: none
+live_effect: none

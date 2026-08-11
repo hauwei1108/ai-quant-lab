@@ -191,7 +191,6 @@ def realtime_session(
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             api = sdk.Shioaji(simulation=False)
             api.login(**shioaji_login_arguments(sdk, api_key, secret_key))
-        yield api, str(getattr(sdk, "__version__", "unknown"))
     except MarketSourceError:
         raise
     except Exception as exc:
@@ -201,6 +200,8 @@ def realtime_session(
             "永豐即時行情服務呼叫失敗",
             {"exception_type": type(exc).__name__},
         ) from exc
+    try:
+        yield api, str(getattr(sdk, "__version__", "unknown"))
     finally:
         if api is not None:
             with contextlib.suppress(Exception):

@@ -1,0 +1,72 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-minute-reversal-validation
+created_at: 2026-08-11T21:28:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-minute-research-1.0.0.yaml
+  sha256: fa869d9723affbe984c365e84426985e0cad763c7af5947fee2767bbcbc596a0
+objective_product: TMF
+development_product: TX
+development_disclosure:
+  period: 2020-03-23 through 2023-12-29
+  status: fully inspected; not independent evidence
+  observed_shape:
+    late_session_volume_reversal: 692 cost-adjusted points over 82 counterfactual reversed trades; largest winner about 44 percent of total
+    failed_opening_drive_recovery: 588 cost-adjusted points over 16 counterfactual reversed trades; sample is very sparse
+data_contract:
+  source: shioaji
+  dataset: FuturesKbars1m
+  signal_contract: TXFR1
+  signal_contract_requires_complete_day: true
+  auxiliary_contract: TXFR2
+  auxiliary_contract_signal_eligible: false
+exposure_scope:
+  signal: previous complete TXFR1 day-session minute bars only
+  execution: next complete day-session open to close
+  holding: day session only; maximum one contract
+  overnight: forbidden
+cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+sample_split:
+  validation:
+    start: 2024-01-02
+    end: 2025-06-30
+    status: unobserved and not yet downloaded when this batch was frozen
+  sealed_holdout:
+    start: 2025-07-01
+    end: 2026-08-10
+    status: sealed; inspect only if a hypothesis survives validation unchanged
+maximum_formal_candidates: 2
+formal_candidates_selected: 0
+hypotheses_evaluated: 2
+hypotheses:
+  - hypothesis_id: tx-discovery-informed-late-session-volume-mean-reversion
+    version: 0.1.0
+    trigger: same frozen 80th-percentile late return and 70th-percentile late-volume-share trigger as the rejected continuation hypothesis
+    direction: opposite the sign of prior-day late return
+  - hypothesis_id: tx-discovery-informed-failed-opening-drive-recovery
+    version: 0.1.0
+    trigger: same frozen 80th-percentile opening-drive and full-rejection trigger as the rejected rejection-continuation hypothesis
+    direction: opposite the rejection return; equivalently the original opening-drive direction
+anti_overfit:
+  parameter_grid_search: forbidden
+  validation_direction_change: forbidden
+  validation_regime_filtering: forbidden
+  missing_bar_imputation: forbidden
+  txfr2_signal_use: forbidden
+qualification_analysis:
+  fixed_threshold_gate: none
+  required_dimensions:
+    - validation sample size and trade frequency
+    - cost-adjusted edge and uncertainty
+    - drawdown and worst-trade behavior
+    - long and short contribution
+    - concentration and chronological stability
+    - sealed holdout consistency if validation survives
+    - TMF transfer using the identical frozen signal when data permits
+registration:
+  formal_strategy_candidates: none
+  strategy_library_effect: none
+paper_effect: none
+live_effect: none

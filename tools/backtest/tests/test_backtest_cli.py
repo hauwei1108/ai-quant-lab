@@ -3240,6 +3240,511 @@ def policy_v2_plan():
     }
 
 
+def run_minute_research_cli_fixture(
+    strategy_id,
+    parameters,
+    day_prices,
+    *,
+    evaluation_start=None,
+    evaluation_end=None,
+):
+    originals = {
+        "LIBRARY": BACKTEST.LIBRARY,
+        "MARKET_ROOT": BACKTEST.MARKET_ROOT,
+        "RUN_ROOT": BACKTEST.RUN_ROOT,
+        "SHIOAJI_MINUTE_ROOT": getattr(BACKTEST, "SHIOAJI_MINUTE_ROOT", None),
+    }
+    temporary = tempfile.TemporaryDirectory()
+    root = Path(temporary.name)
+    library = root / "strategies"
+    market_root = root / "daily"
+    minute_root = root / "minute"
+    strategy_dir = library / strategy_id
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "0.1.0.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "candidate": {
+                    "stage": "idea",
+                    "engine_id": "tx-prior-day-minute-structure-intraday",
+                    "market": {"product": "TX", "session": "day", "frequency": "1m"},
+                    "parameters": parameters,
+                }
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    config_path = root / "config.yaml"
+    config = {
+        "start_date": day_prices[0][0].isoformat(),
+        "end_date": day_prices[-1][0].isoformat(),
+        "session": "day",
+        "cost_points_per_side": 6,
+        "annualization_periods": 252,
+        "point_value_twd": 200,
+    }
+    if evaluation_start is not None:
+        config["evaluation_start_date"] = evaluation_start
+    if evaluation_end is not None:
+        config["evaluation_end_date"] = evaluation_end
+    config_path.write_text(
+        yaml.safe_dump(config),
+        encoding="utf-8",
+    )
+    daily_product = market_root / "TX"
+    daily_product.mkdir(parents=True)
+    daily_data_path = daily_product / "calendar.jsonl"
+    daily_data_path.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract_date": "202608",
+                    "trading_session": "position",
+                    "open": session_open,
+                    "max": max(session_open, session_close),
+                    "min": min(session_open, session_close),
+                    "close": session_close,
+                    "volume": 1000,
+                },
+                sort_keys=True,
+            )
+            for trading_day, session_open, _opening_close, session_close in day_prices
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (daily_product / "calendar.manifest.json").write_text(
+        json.dumps(
+            {
+                "data_path": str(daily_data_path),
+                "sha256": BACKTEST.file_hash(daily_data_path),
+            }
+        ),
+        encoding="utf-8",
+    )
+    minute_product = minute_root / "TX"
+    minute_product.mkdir(parents=True)
+    minute_rows = []
+    coverage = {}
+    for trading_day, session_open, opening_close, session_close in day_prices:
+        start = datetime.combine(
+            trading_day,
+            datetime.min.time(),
+            tzinfo=BACKTEST.TAIPEI,
+        ).replace(hour=8, minute=46)
+        for index in range(300):
+            close = opening_close if index < 299 else session_close
+            minute_rows.append(
+                {
+                    "source": "shioaji",
+                    "dataset": "FuturesKbars1m",
+                    "product": "TX",
+                    "contract": "TXFR1",
+                    "continuous_contract": True,
+                    "research_role": "signal_source",
+                    "signal_eligible": True,
+                    "trading_date": trading_day.isoformat(),
+                    "session": "day",
+                    "timestamp": (start + timedelta(minutes=index)).isoformat(),
+                    "open": session_open if index == 0 else close,
+                    "high": max(session_open, close),
+                    "low": min(session_open, close),
+                    "close": close,
+                    "volume": 1.0,
+                }
+            )
+        coverage[trading_day.isoformat()] = {
+            "status": "complete",
+            "expected_bar_count": 300,
+            "observed_bar_count": 300,
+            "missing_bar_count": 0,
+        }
+    minute_data_path = minute_product / "snapshot.jsonl"
+    minute_data_path.write_text(
+        "\n".join(json.dumps(item, sort_keys=True) for item in minute_rows) + "\n",
+        encoding="utf-8",
+    )
+    minute_manifest_path = minute_product / "snapshot.manifest.json"
+    minute_manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "1",
+                "snapshot_id": "test-snapshot",
+                "source": "shioaji",
+                "dataset": "FuturesKbars1m",
+                "product": "TX",
+                "requested_start": day_prices[0][0].isoformat(),
+                "requested_end": day_prices[-1][0].isoformat(),
+                "contract_coverage": {
+                    "TXFR1": {
+                        "role": "signal_source",
+                        "signal_eligible": True,
+                        "requires_complete_day": True,
+                        "dates": coverage,
+                    }
+                },
+                "data_path": str(minute_data_path),
+                "sha256": BACKTEST.file_hash(minute_data_path),
+                "immutable": True,
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            },
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    (minute_product / "latest-index.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1",
+                "source": "shioaji",
+                "dataset": "FuturesKbars1m",
+                "product": "TX",
+                "snapshots": [
+                    {
+                        "snapshot_id": "test-snapshot",
+                        "requested_start": day_prices[0][0].isoformat(),
+                        "requested_end": day_prices[-1][0].isoformat(),
+                        "manifest_path": str(minute_manifest_path),
+                        "manifest_sha256": BACKTEST.file_hash(minute_manifest_path),
+                        "data_path": str(minute_data_path),
+                        "data_sha256": BACKTEST.file_hash(minute_data_path),
+                    }
+                ],
+            },
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    BACKTEST.LIBRARY = library
+    BACKTEST.MARKET_ROOT = market_root
+    BACKTEST.SHIOAJI_MINUTE_ROOT = minute_root
+    BACKTEST.RUN_ROOT = root / "runs"
+    try:
+        payload, exit_code = BACKTEST.command_run(
+            Namespace(
+                strategy=strategy_id,
+                version="0.1.0",
+                data="TX",
+                config=str(config_path),
+            )
+        )
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        return payload, exit_code, artifact
+    finally:
+        BACKTEST.LIBRARY = originals["LIBRARY"]
+        BACKTEST.MARKET_ROOT = originals["MARKET_ROOT"]
+        BACKTEST.RUN_ROOT = originals["RUN_ROOT"]
+        if originals["SHIOAJI_MINUTE_ROOT"] is None:
+            delattr(BACKTEST, "SHIOAJI_MINUTE_ROOT")
+        else:
+            BACKTEST.SHIOAJI_MINUTE_ROOT = originals["SHIOAJI_MINUTE_ROOT"]
+        temporary.cleanup()
+
+
+class MinuteStructureResearchCliTests(unittest.TestCase):
+    def test_run_uses_prior_complete_minute_day_and_exits_next_day_at_close(self):
+        originals = {
+            "LIBRARY": BACKTEST.LIBRARY,
+            "MARKET_ROOT": BACKTEST.MARKET_ROOT,
+            "RUN_ROOT": BACKTEST.RUN_ROOT,
+            "SHIOAJI_MINUTE_ROOT": getattr(BACKTEST, "SHIOAJI_MINUTE_ROOT", None),
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = root / "strategies"
+            market_root = root / "daily"
+            minute_root = root / "minute"
+            run_root = root / "runs"
+            strategy_id = "tx-prior-day-late-session-volume-momentum"
+            strategy_dir = library / strategy_id
+            strategy_dir.mkdir(parents=True)
+            (strategy_dir / "0.1.0.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "candidate": {
+                            "stage": "idea",
+                            "engine_id": "tx-prior-day-minute-structure-intraday",
+                            "market": {"product": "TX", "session": "day", "frequency": "1m"},
+                            "parameters": {
+                                "signal_family": "late_session_volume_momentum",
+                                "minimum_prior_observations": 2,
+                                "return_percentile": 0.8,
+                                "volume_share_percentile": 0.7,
+                            },
+                        }
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            config_path = root / "config.yaml"
+            config_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "start_date": "2026-08-03",
+                        "end_date": "2026-08-06",
+                        "session": "day",
+                        "cost_points_per_side": 6,
+                        "annualization_periods": 252,
+                        "point_value_twd": 200,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            daily_product = market_root / "TX"
+            daily_product.mkdir(parents=True)
+            daily_rows = [
+                {
+                    "date": day,
+                    "contract_date": "202608",
+                    "trading_session": "position",
+                    "open": 100,
+                    "max": 120,
+                    "min": 90,
+                    "close": 110,
+                    "volume": 1000,
+                }
+                for day in ("2026-08-03", "2026-08-04", "2026-08-05", "2026-08-06")
+            ]
+            daily_data_path = daily_product / "calendar.jsonl"
+            daily_data_path.write_text(
+                "\n".join(json.dumps(item, sort_keys=True) for item in daily_rows) + "\n",
+                encoding="utf-8",
+            )
+            (daily_product / "calendar.manifest.json").write_text(
+                json.dumps(
+                    {
+                        "data_path": str(daily_data_path),
+                        "sha256": BACKTEST.file_hash(daily_data_path),
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            minute_product = minute_root / "TX"
+            minute_product.mkdir(parents=True)
+            minute_rows = []
+            day_specs = (
+                (date(2026, 8, 3), 0.01, 2.25, 100.0, 101.0),
+                (date(2026, 8, 4), 0.02, 27 / 7, 100.0, 102.0),
+                (date(2026, 8, 5), 0.03, 6.0, 100.0, 103.0),
+                (date(2026, 8, 6), 0.00, 1.0, 100.0, 120.0),
+            )
+            coverage = {}
+            for trading_day, late_return, late_volume, session_open, session_close in day_specs:
+                start = datetime.combine(
+                    trading_day,
+                    datetime.min.time(),
+                    tzinfo=BACKTEST.TAIPEI,
+                ).replace(hour=8, minute=46)
+                late_base = session_close / (1 + late_return) if late_return else session_close
+                for index in range(300):
+                    close = late_base
+                    if index == 299:
+                        close = session_close
+                    minute_rows.append(
+                        {
+                            "source": "shioaji",
+                            "dataset": "FuturesKbars1m",
+                            "product": "TX",
+                            "contract": "TXFR1",
+                            "continuous_contract": True,
+                            "research_role": "signal_source",
+                            "signal_eligible": True,
+                            "trading_date": trading_day.isoformat(),
+                            "session": "day",
+                            "timestamp": (start + timedelta(minutes=index)).isoformat(),
+                            "open": session_open if index == 0 else close,
+                            "high": max(session_open, close),
+                            "low": min(session_open, close),
+                            "close": close,
+                            "volume": late_volume if index >= 270 else 1.0,
+                        }
+                    )
+                coverage[trading_day.isoformat()] = {
+                    "status": "complete",
+                    "expected_bar_count": 300,
+                    "observed_bar_count": 300,
+                    "missing_bar_count": 0,
+                }
+            minute_data_path = minute_product / "snapshot.jsonl"
+            minute_data_path.write_text(
+                "\n".join(json.dumps(item, sort_keys=True) for item in minute_rows) + "\n",
+                encoding="utf-8",
+            )
+            minute_manifest_path = minute_product / "snapshot.manifest.json"
+            minute_manifest = {
+                "schema_version": "1",
+                "snapshot_id": "test-snapshot",
+                "source": "shioaji",
+                "dataset": "FuturesKbars1m",
+                "product": "TX",
+                "requested_start": "2026-08-03",
+                "requested_end": "2026-08-06",
+                "data_start": "2026-08-03",
+                "data_end": "2026-08-06",
+                "contract_coverage": {
+                    "TXFR1": {
+                        "role": "signal_source",
+                        "signal_eligible": True,
+                        "requires_complete_day": True,
+                        "dates": coverage,
+                    }
+                },
+                "data_path": str(minute_data_path),
+                "sha256": BACKTEST.file_hash(minute_data_path),
+                "immutable": True,
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                "paper_effect": "none",
+                "live_effect": "none",
+            }
+            minute_manifest_path.write_text(
+                json.dumps(minute_manifest, sort_keys=True),
+                encoding="utf-8",
+            )
+            (minute_product / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "source": "shioaji",
+                        "dataset": "FuturesKbars1m",
+                        "product": "TX",
+                        "snapshots": [
+                            {
+                                "snapshot_id": "test-snapshot",
+                                "requested_start": "2026-08-03",
+                                "requested_end": "2026-08-06",
+                                "manifest_path": str(minute_manifest_path),
+                                "manifest_sha256": BACKTEST.file_hash(minute_manifest_path),
+                                "data_path": str(minute_data_path),
+                                "data_sha256": BACKTEST.file_hash(minute_data_path),
+                            }
+                        ],
+                    },
+                    sort_keys=True,
+                ),
+                encoding="utf-8",
+            )
+
+            BACKTEST.LIBRARY = library
+            BACKTEST.MARKET_ROOT = market_root
+            BACKTEST.SHIOAJI_MINUTE_ROOT = minute_root
+            BACKTEST.RUN_ROOT = run_root
+            try:
+                payload, exit_code = BACKTEST.command_run(
+                    Namespace(
+                        strategy=strategy_id,
+                        version="0.1.0",
+                        data="TX",
+                        config=str(config_path),
+                    )
+                )
+                artifact = json.loads(
+                    Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                BACKTEST.LIBRARY = originals["LIBRARY"]
+                BACKTEST.MARKET_ROOT = originals["MARKET_ROOT"]
+                BACKTEST.RUN_ROOT = originals["RUN_ROOT"]
+                if originals["SHIOAJI_MINUTE_ROOT"] is None:
+                    delattr(BACKTEST, "SHIOAJI_MINUTE_ROOT")
+                else:
+                    BACKTEST.SHIOAJI_MINUTE_ROOT = originals["SHIOAJI_MINUTE_ROOT"]
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["metrics"]["round_trips"], 1)
+        self.assertAlmostEqual(payload["data"]["metrics"]["total_pnl_points"], 8.0)
+        self.assertEqual(artifact["result"]["trade_log"][0]["signal_date"], "2026-08-05")
+        self.assertEqual(artifact["result"]["trade_log"][0]["entry_date"], "2026-08-06")
+        self.assertEqual(artifact["result"]["period_log"][-1]["end_of_day_position"], 0)
+
+    def test_run_follows_a_rejected_opening_drive_on_the_next_day(self):
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-prior-day-failed-opening-drive-continuation",
+            {
+                "signal_family": "failed_opening_drive_continuation",
+                "minimum_prior_observations": 2,
+                "opening_drive_percentile": 0.8,
+            },
+            (
+                (date(2026, 8, 3), 100.0, 101.0, 99.0),
+                (date(2026, 8, 4), 100.0, 102.0, 99.0),
+                (date(2026, 8, 5), 100.0, 103.0, 99.0),
+                (date(2026, 8, 6), 100.0, 100.0, 80.0),
+            ),
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["metrics"]["round_trips"], 1)
+        self.assertEqual(payload["data"]["metrics"]["short_round_trips"], 1)
+        self.assertAlmostEqual(payload["data"]["metrics"]["total_pnl_points"], 8.0)
+        self.assertEqual(artifact["result"]["trade_log"][0]["signal_date"], "2026-08-05")
+        self.assertEqual(artifact["result"]["trade_log"][0]["direction"], "short")
+        self.assertEqual(artifact["result"]["period_log"][-1]["end_of_day_position"], 0)
+
+    def test_run_can_freeze_the_opposite_direction_before_oos_validation(self):
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-discovery-informed-late-session-volume-mean-reversion",
+            {
+                "signal_family": "late_session_volume_momentum",
+                "signal_direction": "reversal",
+                "minimum_prior_observations": 2,
+                "return_percentile": 0.8,
+                "volume_share_percentile": 0.7,
+            },
+            (
+                (date(2026, 8, 3), 100.0, 100.0, 101.0),
+                (date(2026, 8, 4), 100.0, 100.0, 102.0),
+                (date(2026, 8, 5), 100.0, 100.0, 103.0),
+                (date(2026, 8, 6), 100.0, 100.0, 80.0),
+            ),
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["metrics"]["round_trips"], 1)
+        self.assertEqual(payload["data"]["metrics"]["short_round_trips"], 1)
+        self.assertAlmostEqual(payload["data"]["metrics"]["total_pnl_points"], 8.0)
+        self.assertEqual(artifact["result"]["trade_log"][0]["direction"], "short")
+
+    def test_run_uses_prior_history_but_scores_only_the_evaluation_window(self):
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-discovery-informed-late-session-volume-mean-reversion",
+            {
+                "signal_family": "late_session_volume_momentum",
+                "signal_direction": "reversal",
+                "minimum_prior_observations": 2,
+                "return_percentile": 0.8,
+                "volume_share_percentile": 0.7,
+            },
+            (
+                (date(2026, 8, 3), 100.0, 100.0, 101.0),
+                (date(2026, 8, 4), 100.0, 100.0, 102.0),
+                (date(2026, 8, 5), 100.0, 100.0, 103.0),
+                (date(2026, 8, 6), 100.0, 100.0, 80.0),
+                (date(2026, 8, 7), 100.0, 100.0, 120.0),
+            ),
+            evaluation_start="2026-08-06",
+            evaluation_end="2026-08-06",
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["metrics"]["round_trips"], 1)
+        self.assertEqual(artifact["result"]["sample"]["start"], "2026-08-06")
+        self.assertEqual(artifact["result"]["sample"]["end"], "2026-08-06")
+        self.assertEqual(artifact["result"]["sample"]["observations"], 1)
+
+
 class ValidationPolicyV2Tests(unittest.TestCase):
     def evidence(self, walk_returns):
         return {

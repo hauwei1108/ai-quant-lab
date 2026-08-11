@@ -86,6 +86,13 @@ def complete_day_kbars(
     }
 
 
+def combined_kbars(*datasets: dict[str, list[float | int]]) -> dict[str, list[float | int]]:
+    return {
+        field: [value for dataset in datasets for value in dataset[field]]
+        for field in datasets[0]
+    }
+
+
 class MarketCliTest(unittest.TestCase):
     def test_invalid_input_returns_json_and_exit_two(self) -> None:
         result = subprocess.run(
@@ -130,6 +137,72 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertEqual(payload["error"]["code"], "secret_unavailable")
 
+    def test_shioaji_kbars_sync_rejects_more_than_thirty_days_before_login(self) -> None:
+        environment = dict(os.environ)
+        environment.pop("SHIOAJI_API_KEY", None)
+        environment.pop("SHIOAJI_SECRET_KEY", None)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(MODULE_PATH),
+                "data",
+                "sync",
+                "--source",
+                "shioaji",
+                "--dataset",
+                "futures-kbars",
+                "--product",
+                "TX",
+                "--start",
+                "2026-01-01",
+                "--end",
+                "2026-02-01",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=environment,
+            check=False,
+        )
+
+        payload = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(payload["error"]["code"], "shioaji_kbars_range_too_large")
+
+    def test_shioaji_kbars_sync_rejects_non_tx_product_before_login(self) -> None:
+        environment = dict(os.environ)
+        environment.pop("SHIOAJI_API_KEY", None)
+        environment.pop("SHIOAJI_SECRET_KEY", None)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(MODULE_PATH),
+                "data",
+                "sync",
+                "--source",
+                "shioaji",
+                "--dataset",
+                "futures-kbars",
+                "--product",
+                "TMF",
+                "--start",
+                "2026-01-01",
+                "--end",
+                "2026-01-30",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=environment,
+            check=False,
+        )
+
+        payload = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(payload["error"]["code"], "shioaji_kbars_product_unsupported")
+
     def test_health_never_returns_secret(self) -> None:
         args = type("Args", (), {"context": None})()
         with patch.dict(os.environ, {"FINMIND_TOKEN": "super-secret-token"}, clear=False):
@@ -139,6 +212,10 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIn("可用", rendered)
         self.assertNotIn("super-secret-token", rendered)
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_futures_kbars"],
+            ["TX"],
+        )
 
     def test_front_series_selects_highest_volume_contract(self) -> None:
         rows = list(SAMPLE_ROWS)
@@ -469,6 +546,936 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(exit_code, 0)
                 self.assertTrue(envelope["data"]["dry_run"])
                 self.assertEqual(list(Path(temp_dir).rglob("*")), [])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_dry_run_is_read_only_and_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="shioaji",
+                dataset="futures-kbars",
+                product="TX",
+                start="2026-01-01",
+                end="2026-01-30",
+                dry_run=True,
+            )
+            try:
+                with patch.dict(os.environ, {}, clear=True):
+                    envelope, exit_code = market_cli.command_data_sync(args)
+                self.assertEqual(exit_code, 0)
+                self.assertTrue(envelope["data"]["dry_run"])
+                self.assertEqual(envelope["data"]["source"], "shioaji")
+                self.assertEqual(envelope["data"]["dataset"], "FuturesKbars1m")
+                self.assertEqual(envelope["data"]["contracts"], ["TXFR1", "TXFR2"])
+                self.assertTrue(envelope["data"]["read_only"])
+                self.assertFalse(envelope["data"]["account_queries"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(list(Path(temp_dir).rglob("*")), [])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_requires_secrets_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="shioaji",
+                dataset="futures-kbars",
+                product="TX",
+                start="2026-01-01",
+                end="2026-01-30",
+                dry_run=False,
+            )
+            try:
+                with patch.dict(os.environ, {}, clear=True):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_data_sync(args)
+                self.assertEqual(raised.exception.exit_code, 3)
+                self.assertEqual(raised.exception.error_code, "secret_unavailable")
+                self.assertEqual(list(Path(temp_dir).rglob("*")), [])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_writes_immutable_read_only_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: complete_day_kbars(
+                    trading_date,
+                    close_offset=0 if contract.code == "TXFR1" else 100,
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=trading_date.isoformat(),
+                            end=trading_date.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 600)
+                self.assertEqual(envelope["data"]["contracts"], ["TXFR1", "TXFR2"])
+                self.assertTrue(envelope["data"]["read_only"])
+                self.assertFalse(envelope["data"]["account_queries"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+
+                artifact = Path(envelope["data"]["artifact"])
+                manifest_path = Path(envelope["data"]["manifest"])
+                index_path = Path(envelope["data"]["snapshot_index"])
+                self.assertTrue(artifact.is_file())
+                self.assertTrue(manifest_path.is_file())
+                self.assertTrue(index_path.is_file())
+                rows = [
+                    json.loads(line)
+                    for line in artifact.read_text(encoding="utf-8").splitlines()
+                ]
+                self.assertEqual(rows[0]["contract"], "TXFR1")
+                self.assertEqual(rows[0]["session"], "day")
+                self.assertEqual(rows[0]["trading_date"], "2026-01-05")
+                self.assertEqual(rows[-1]["contract"], "TXFR2")
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                self.assertEqual(manifest["source"], "shioaji")
+                self.assertEqual(manifest["dataset"], "FuturesKbars1m")
+                self.assertEqual(manifest["record_count"], 600)
+                self.assertTrue(manifest["immutable"])
+                self.assertTrue(manifest["read_only"])
+                self.assertFalse(manifest["account_queries"])
+                self.assertEqual(manifest["order_effect"], "none")
+                index = json.loads(index_path.read_text(encoding="utf-8"))
+                self.assertEqual(index["source"], "shioaji")
+                self.assertEqual(index["dataset"], "FuturesKbars1m")
+                self.assertEqual(len(index["snapshots"]), 1)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_accepts_complete_trading_days_and_skips_weekend(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            friday = date(2026, 1, 2)
+            monday = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: combined_kbars(
+                    complete_day_kbars(
+                        friday,
+                        close_offset=0 if contract.code == "TXFR1" else 100,
+                    ),
+                    complete_day_kbars(
+                        monday,
+                        close_offset=10 if contract.code == "TXFR1" else 110,
+                    ),
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start="2026-01-02",
+                            end="2026-01-05",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 1200)
+                self.assertEqual(envelope["data"]["data_start"], "2026-01-02")
+                self.assertEqual(envelope["data"]["data_end"], "2026-01-05")
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual(
+                    sorted({row["trading_date"] for row in rows}),
+                    ["2026-01-02", "2026-01-05"],
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_rejects_incomplete_day_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            incomplete = complete_day_kbars(trading_date)
+            incomplete = {field: values[:-1] for field, values in incomplete.items()}
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: (
+                    incomplete
+                    if contract.code == "TXFR1"
+                    else complete_day_kbars(trading_date, close_offset=100)
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="shioaji",
+                                dataset="futures-kbars",
+                                product="TX",
+                                start=trading_date.isoformat(),
+                                end=trading_date.isoformat(),
+                                dry_run=False,
+                            )
+                        )
+                self.assertEqual(
+                    raised.exception.error_code,
+                    "historical_day_session_incomplete",
+                )
+                self.assertEqual(raised.exception.details["contract"], "TXFR1")
+                coverage = raised.exception.details["session_coverage"][
+                    trading_date.isoformat()
+                ]
+                self.assertEqual(coverage["first_at"], "2026-01-05T08:46:00+08:00")
+                self.assertEqual(coverage["last_at"], "2026-01-05T13:44:00+08:00")
+                self.assertEqual(list(Path(temp_dir).rglob("*")), [])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_excludes_incomplete_txfr1_date_from_multi_day_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            friday = date(2026, 1, 2)
+            monday = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            incomplete_monday = complete_day_kbars(monday, close_offset=10)
+            incomplete_monday = {
+                field: values[:-1]
+                for field, values in incomplete_monday.items()
+            }
+            r1 = combined_kbars(
+                complete_day_kbars(friday),
+                incomplete_monday,
+            )
+            r2 = combined_kbars(
+                complete_day_kbars(friday, close_offset=100),
+                complete_day_kbars(monday, close_offset=110),
+            )
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: r1 if contract.code == "TXFR1" else r2,
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=friday.isoformat(),
+                            end=monday.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 600)
+                self.assertEqual(envelope["data"]["data_start"], friday.isoformat())
+                self.assertEqual(envelope["data"]["data_end"], friday.isoformat())
+                self.assertEqual(
+                    envelope["data"]["excluded_signal_dates"],
+                    {
+                        monday.isoformat(): {
+                            "reason": "incomplete_txfr1_day",
+                            "expected_bar_count": 300,
+                            "observed_bar_count": 299,
+                        }
+                    },
+                )
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual(
+                    {row["trading_date"] for row in rows},
+                    {friday.isoformat()},
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_excludes_duplicate_date_from_multi_day_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            friday = date(2026, 1, 2)
+            monday = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            duplicate_monday = complete_day_kbars(monday, close_offset=10)
+            duplicate_monday = {
+                field: values + [values[0]]
+                for field, values in duplicate_monday.items()
+            }
+            duplicate_monday["Close"][-1] = float(duplicate_monday["Close"][-1]) + 1
+            r1 = combined_kbars(
+                complete_day_kbars(friday),
+                duplicate_monday,
+            )
+            r2 = combined_kbars(
+                complete_day_kbars(friday, close_offset=100),
+                complete_day_kbars(monday, close_offset=110),
+            )
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: r1 if contract.code == "TXFR1" else r2,
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=friday.isoformat(),
+                            end=monday.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 600)
+                self.assertEqual(
+                    envelope["data"]["excluded_signal_dates"],
+                    {
+                        monday.isoformat(): {
+                            "reason": "duplicate_txfr1_timestamp",
+                            "expected_bar_count": 300,
+                            "observed_bar_count": 300,
+                        }
+                    },
+                )
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual(
+                    {row["trading_date"] for row in rows},
+                    {friday.isoformat()},
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_excludes_duplicate_txfr2_date_without_blocking_txfr1(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            friday = date(2026, 1, 2)
+            monday = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            duplicated_r2_monday = complete_day_kbars(monday, close_offset=110)
+            duplicated_r2_monday = {
+                field: values + [values[0]]
+                for field, values in duplicated_r2_monday.items()
+            }
+            duplicated_r2_monday["Close"][-1] = (
+                float(duplicated_r2_monday["Close"][-1]) + 1
+            )
+            r1 = combined_kbars(
+                complete_day_kbars(friday),
+                complete_day_kbars(monday, close_offset=10),
+            )
+            r2 = combined_kbars(
+                complete_day_kbars(friday, close_offset=100),
+                duplicated_r2_monday,
+            )
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: r1 if contract.code == "TXFR1" else r2,
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=friday.isoformat(),
+                            end=monday.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 900)
+                self.assertEqual(
+                    set(envelope["data"]["contract_coverage"]["TXFR1"]["dates"]),
+                    {friday.isoformat(), monday.isoformat()},
+                )
+                self.assertEqual(
+                    set(envelope["data"]["contract_coverage"]["TXFR2"]["dates"]),
+                    {friday.isoformat(), monday.isoformat()},
+                )
+                self.assertEqual(
+                    envelope["data"]["contract_coverage"]["TXFR2"]["dates"][
+                        monday.isoformat()
+                    ]["status"],
+                    "no_trades",
+                )
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertEqual(
+                    {
+                        (row["contract"], row["trading_date"])
+                        for row in rows
+                        if row["contract"] == "TXFR2"
+                    },
+                    {("TXFR2", friday.isoformat())},
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_keeps_sparse_txfr2_out_of_signal_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            complete_r2 = complete_day_kbars(trading_date, close_offset=100)
+            sparse_r2 = {
+                field: values[::2] for field, values in complete_r2.items()
+            }
+            alternate_unix_rows = {
+                field: (
+                    [
+                        int(value) - 8 * 60 * 60 * 1_000_000_000
+                        for value in values[:10]
+                    ]
+                    if field == "ts"
+                    else values[:10]
+                )
+                for field, values in complete_r2.items()
+            }
+            mixed_sparse_r2 = combined_kbars(sparse_r2, alternate_unix_rows)
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: (
+                    complete_day_kbars(trading_date)
+                    if contract.code == "TXFR1"
+                    else mixed_sparse_r2
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=trading_date.isoformat(),
+                            end=trading_date.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 450)
+                coverage = envelope["data"]["contract_coverage"]
+                self.assertEqual(coverage["TXFR1"]["role"], "signal_source")
+                self.assertEqual(
+                    coverage["TXFR1"]["dates"][trading_date.isoformat()]["status"],
+                    "complete",
+                )
+                self.assertEqual(
+                    coverage["TXFR2"]["role"],
+                    "roll_observation_only",
+                )
+                self.assertEqual(
+                    coverage["TXFR2"]["dates"][trading_date.isoformat()][
+                        "observed_bar_count"
+                    ],
+                    150,
+                )
+                self.assertEqual(
+                    coverage["TXFR2"]["dates"][trading_date.isoformat()][
+                        "missing_bar_count"
+                    ],
+                    150,
+                )
+                rows = [
+                    json.loads(line)
+                    for line in Path(envelope["data"]["artifact"])
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                self.assertTrue(
+                    all(
+                        row["signal_eligible"]
+                        for row in rows
+                        if row["contract"] == "TXFR1"
+                    )
+                )
+                self.assertTrue(
+                    all(
+                        not row["signal_eligible"]
+                        for row in rows
+                        if row["contract"] == "TXFR2"
+                    )
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_keeps_complete_txfr1_when_txfr2_request_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+
+            def kbars(contract, **_):
+                if contract.code == "TXFR2":
+                    raise RuntimeError("provider detail must not escape")
+                return complete_day_kbars(trading_date)
+
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=kbars,
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=trading_date.isoformat(),
+                            end=trading_date.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 300)
+                txfr2_coverage = envelope["data"]["contract_coverage"]["TXFR2"]
+                self.assertEqual(txfr2_coverage["role"], "roll_observation_only")
+                self.assertEqual(txfr2_coverage["request_status"], "failed")
+                self.assertEqual(
+                    txfr2_coverage["dates"][trading_date.isoformat()]["status"],
+                    "request_failed",
+                )
+                self.assertNotIn(
+                    "provider detail must not escape",
+                    json.dumps(envelope, ensure_ascii=False),
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_keeps_complete_txfr1_when_txfr2_has_no_trades(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            empty_kbars = {
+                field: []
+                for field in ("ts", "Open", "High", "Low", "Close", "Volume", "Amount")
+            }
+
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: (
+                    complete_day_kbars(trading_date)
+                    if contract.code == "TXFR1"
+                    else empty_kbars
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=trading_date.isoformat(),
+                            end=trading_date.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 300)
+                txfr2_date = envelope["data"]["contract_coverage"]["TXFR2"][
+                    "dates"
+                ][trading_date.isoformat()]
+                self.assertEqual(txfr2_date["status"], "no_trades")
+                self.assertEqual(txfr2_date["observed_bar_count"], 0)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_rejects_invalid_index_without_leaving_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            target_root = (
+                Path(temp_dir) / "shioaji" / "FuturesKbars1m" / "TX"
+            )
+            target_root.mkdir(parents=True)
+            (target_root / "latest-index.json").write_text(
+                "not-json",
+                encoding="utf-8",
+            )
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=AssertionError("invalid index must fail before login"),
+                ):
+                    with self.assertRaises(market_cli.CliError) as captured:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="shioaji",
+                                dataset="futures-kbars",
+                                product="TX",
+                                start=trading_date.isoformat(),
+                                end=trading_date.isoformat(),
+                                dry_run=False,
+                            )
+                        )
+
+                self.assertEqual(captured.exception.error_code, "snapshot_index_invalid")
+                self.assertEqual(
+                    [path.name for path in target_root.iterdir()],
+                    ["latest-index.json"],
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_session_does_not_hide_kbar_validation_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            incomplete = complete_day_kbars(trading_date)
+            incomplete = {field: values[:-1] for field, values in incomplete.items()}
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                login=lambda **_: None,
+                logout=lambda: None,
+                kbars=lambda *_args, **_kwargs: incomplete,
+            )
+            sdk = SimpleNamespace(
+                __version__="1.2.8",
+                Shioaji=lambda simulation: api,
+            )
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(
+                        os.environ,
+                        {
+                            "SHIOAJI_API_KEY": "test-key",
+                            "SHIOAJI_SECRET_KEY": "test-secret",
+                        },
+                        clear=False,
+                    ),
+                    patch.object(
+                        market_cli,
+                        "quiet_import_shioaji",
+                        return_value=sdk,
+                    ),
+                ):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="shioaji",
+                                dataset="futures-kbars",
+                                product="TX",
+                                start=trading_date.isoformat(),
+                                end=trading_date.isoformat(),
+                                dry_run=False,
+                            )
+                        )
+                self.assertEqual(
+                    raised.exception.error_code,
+                    "historical_day_session_incomplete",
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_rejects_duplicate_timestamp_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            duplicated = complete_day_kbars(trading_date)
+            duplicated = {
+                field: values + [values[0]] for field, values in duplicated.items()
+            }
+            duplicated["Close"][-1] = float(duplicated["Close"][-1]) + 1
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: (
+                    duplicated
+                    if contract.code == "TXFR1"
+                    else complete_day_kbars(trading_date, close_offset=100)
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    with self.assertRaises(market_cli.CliError) as raised:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="shioaji",
+                                dataset="futures-kbars",
+                                product="TX",
+                                start=trading_date.isoformat(),
+                                end=trading_date.isoformat(),
+                                dry_run=False,
+                            )
+                        )
+                self.assertEqual(
+                    raised.exception.error_code,
+                    "historical_day_session_duplicate",
+                )
+                self.assertEqual(list(Path(temp_dir).rglob("*")), [])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_shioaji_kbars_sync_coalesces_identical_provider_retry_row(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            trading_date = date(2026, 1, 5)
+            txfr1 = SimpleNamespace(code="TXFR1")
+            txfr2 = SimpleNamespace(code="TXFR2")
+            duplicated = complete_day_kbars(trading_date)
+            duplicated = {
+                field: values + [values[0]] for field, values in duplicated.items()
+            }
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(
+                    Futures=SimpleNamespace(
+                        TX=SimpleNamespace(TXFR1=txfr1, TXFR2=txfr2)
+                    )
+                ),
+                kbars=lambda contract, **_: (
+                    duplicated
+                    if contract.code == "TXFR1"
+                    else complete_day_kbars(trading_date, close_offset=100)
+                ),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.7.2"
+
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "realtime_market_session",
+                    side_effect=session,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="shioaji",
+                            dataset="futures-kbars",
+                            product="TX",
+                            start=trading_date.isoformat(),
+                            end=trading_date.isoformat(),
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 600)
+                self.assertEqual(
+                    envelope["data"]["contract_coverage"]["TXFR1"]["dates"][
+                        trading_date.isoformat()
+                    ]["observed_bar_count"],
+                    300,
+                )
             finally:
                 market_cli.DATA_ROOT = original_root
 

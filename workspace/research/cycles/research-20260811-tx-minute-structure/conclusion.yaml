@@ -1,0 +1,101 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260811-tx-minute-structure
+completed_at: 2026-08-11T22:12:11+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-minute-research-1.0.0.yaml
+  sha256: fa869d9723affbe984c365e84426985e0cad763c7af5947fee2767bbcbc596a0
+decision: zero_qualified_strategies
+qualified_strategy_count: 0
+evidence_grade: sufficient_for_rejection_only
+reproducibility_status: partial
+data_coverage:
+  source: shioaji
+  dataset: FuturesKbars1m
+  product: TX
+  immutable_snapshots: 91
+  snapshot_hash_errors: 0
+  finmind_calendar_days_2020_03_23_through_2026_08_10: 1554
+  complete_txfr1_days: 1541
+  missing_or_excluded_txfr1_days: 13
+  missing_bar_imputation: false
+  txfr2_signal_use: false
+hypothesis_results:
+  - hypothesis_id: tx-prior-day-late-session-volume-momentum
+    version: 0.1.0
+    decision: rejected_at_discovery
+    evidence:
+      run_id: bt-97bcfb018b68ff8e1484
+      artifact_status: removed_after_research_summary
+      sha256: 50523b46bcf365dae5c09a0376ed1e778c95b9849e5a2381137f904c5eea37df
+    metrics:
+      round_trips: 82
+      total_pnl_points_after_cost: -2660.0
+      sharpe_zero_rate: -1.2507271902231105
+      max_drawdown: -0.1569899387526642
+      long_total_pnl_points: -954.0
+      short_total_pnl_points: -1706.0
+      win_rate: 0.3048780487804878
+      overnight_exposure_observations: 0
+    reason: Both directions were materially negative after the frozen 12-point round-trip cost; no parameter, direction, or regime search was justified within this hypothesis.
+  - hypothesis_id: tx-prior-day-failed-opening-drive-continuation
+    version: 0.1.0
+    decision: rejected_at_discovery
+    evidence:
+      run_id: bt-a917ad52d01c434c2f2d
+      artifact_status: removed_after_research_summary
+      sha256: b91eb6158287d0baade24ad10431dd41b9337515218798373915e2c1b538ae57
+    metrics:
+      round_trips: 16
+      total_pnl_points_after_cost: -972.0
+      sharpe_zero_rate: -1.0712303039982656
+      max_drawdown: -0.06424399879640219
+      long_total_pnl_points: -746.0
+      short_total_pnl_points: -226.0
+      win_rate: 0.1875
+      overnight_exposure_observations: 0
+    reason: The frozen continuation claim failed strongly and the sample was sparse; it did not enter validation.
+review:
+  facts:
+    - Hypothesis selection and thresholds were frozen before minute performance inspection.
+    - All thresholds used prior complete TXFR1 days only; incomplete dates were skipped without imputation.
+    - Every active position entered at the next complete 08:46 bar open and exited at the same 13:45 bar close.
+  interpretation:
+    - Historical minute-data insufficiency was not the cause of these failures.
+    - Consistent negative direction justified a separately disclosed discovery-informed reversal cycle, not post-result mutation of these hypotheses.
+tmf_transfer:
+  executed: false
+  reason: No original TX hypothesis survived discovery.
+paper_qualification:
+  executed: false
+  reason: No hypothesis had a credible historical edge.
+reproducibility:
+  source_revision_before_uncommitted_engine: 94612754d15c9b13fcee14dfec06b2e7f4eee4a4
+  source_revision_containing_engine: pending_milestone_commit
+  engine:
+    path: tools/backtest/bin/backtest.py
+    version: 1.24.0
+    sha256: 3338518333713b04710e73270ac9dca654c912399ba8be7bbf2840a5f52f124a
+  research_definition_summary:
+    path: workspace/research/cycles/research-20260811-tx-minute-structure/batch.yaml
+    sha256: 523721ac23fb48fbbbeab670ce78c50814786fb1b74f0e73f51e11caf5adafc0
+  config:
+    path: workspace/research/cycles/research-20260811-tx-minute-structure/configs/discovery.yaml
+    sha256: e6e1b192319cc599605ef02e4e9ce068bdb4c2d36252c9209e0c4e8b99751d1e
+  market_snapshot_index:
+    path: workspace/data/market/shioaji/FuturesKbars1m/TX/latest-index.json
+    sha256: b89b00af80a39a69a3e1ab094451abc2107e07abc5257cf29bd41824a56cc3bb
+    snapshot_count: 91
+    updated_at: 2026-08-11T21:45:20.194465+08:00
+    repository_status: gitignored_local_immutable_data
+    role: current_selector_hash_not_exact_run_input_aggregate
+  exact_backtest_strategy_input_sha256: UNKNOWN
+  exact_ordered_run_input_manifest_aggregate_sha256: UNKNOWN
+  known_gap:
+    issue: https://github.com/hauwei1108/ai-quant-lab/issues/20
+    effect: These results may reject the hypotheses fail-closed but must not qualify a strategy.
+unknowns:
+  - Whether a different prior-day minute mechanism has transferable TMF edge is UNKNOWN.
+  - Authentic TMF minute-history transfer for these rejected hypotheses is UNKNOWN and unnecessary.
+  - Future availability of the local gitignored Shioaji snapshots outside this workspace is UNKNOWN.
+  - Exact Backtest strategy-input and ordered run-input manifest aggregate hashes are UNKNOWN; see GitHub Issue 20.

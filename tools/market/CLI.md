@@ -7,6 +7,7 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 ```text
 market health
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
+market data sync --source shioaji --dataset futures-kbars --product TX --start <date> --end <date> [--dry-run]
 market data status --product TX|TMF
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
@@ -28,6 +29,17 @@ market news --market taiwan-futures
 本地資料保存於：
 
 `workspace/data/market/finmind/TaiwanFuturesDaily/<product>/`
+
+Shioaji 歷史分鐘資料保存於：
+
+`workspace/data/market/shioaji/FuturesKbars1m/TX/`
+
+`futures-kbars` 是研究與回測專用的唯讀能力：每次請求最多 30 個日曆日，只登入行情服務並取得
+`TXFR1`／`TXFR2` K 棒；固定 `account_queries=false`、`subscribe_trade=false`，且沒有 Order、Paper 或
+Live 副作用。`TXFR1` 是唯一訊號來源，每個可用日必須有恰好 300 根 08:46–13:45 連續分鐘棒；
+多日請求中的不完整日或衝突重複日逐日排除，不補值。完全相同的 provider 重送列可確定性合併；
+同時間但 OHLCV 不同仍視為衝突。`TXFR2` 只供 roll observation，稀疏、無成交或被排除的日期不得
+用於訊號，也不得阻塞完整 `TXFR1`。每次成功同步新增 immutable JSONL、Manifest 與 selector index。
 
 每次同步產生帶有唯一Snapshot ID的不可變 JSONL 分區、Manifest 與 SHA-256；相同日期
 範圍再次同步也不得覆寫舊檔。`latest-index.json`只作可變選取器，不得充當歷史決策證據；

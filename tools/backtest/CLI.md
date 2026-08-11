@@ -57,12 +57,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
 - `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置或成交量確認報酬擇一，依事先固定的順勢／反轉方向決定次日日盤 open-to-close 部位。
+- `tx-prior-day-minute-structure-intraday`：研究專用；只讀取 Market CLI 驗證的完整 `TXFR1` 分鐘日，執行事先凍結的尾盤量價或開盤失敗結構，次日日盤 open-to-close 並強制收盤歸零。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday` 明確不在 `signal` 支援清單；它只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday` 與 `tx-prior-day-minute-structure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
@@ -76,7 +77,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 
 共同契約：
 
-- 歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot。
+- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`固定改讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
 - 只使用日盤 `position` 與單一期貨契約，排除價差契約。
 - 每日選擇成交量最大的單一期貨契約。
 - 當日收盤形成訊號，套用至下一期收盤報酬。
@@ -171,6 +172,14 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - Candidate 必須在每個適用 Regime 事先固定允許 `long`、`short` 或兩者；不在允許範圍內的原始方向固定轉為現金，並記錄 `direction_filter_cash_observations`。
 - 執行契約固定為訊號日明確 near 契約。次日換月或到期不安全時持有現金；有效部位缺少 open／close 時 fail closed；每日日盤收盤固定歸零。
 - Engine 1.23.0 的測試涵蓋未來資料不變性、當日排除、固定方向映射、事前曝險方向限制、成交量條件、換月現金與日盤歸零。
+
+`tx-prior-day-minute-structure-intraday` 是獨立的研究專用分鐘計算器：
+
+- 資料只來自 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot；`TXFR1` 每日必須是完整 300 根，`TXFR2` 永不進入訊號。
+- 支援的固定 family 為 `late_session_volume_momentum` 與 `failed_opening_drive_continuation`；Candidate 必須事先固定 `continuation` 或 `reversal`，不得看到結果後在同一 Candidate 反向。
+- 所有 expanding percentile 只使用訊號日前的完整日；當日不進入自己的門檻，缺日不補值。交易日相鄰關係由 Market CLI 的已驗證日曆資料決定，任何碰到缺日的 signal/execution pair 都跳過。
+- `start_date`／`end_date` 決定可讀取的歷史與暖機資料；`evaluation_start_date`／`evaluation_end_date` 可將績效嚴格限制在 OOS window，較早資料只供 prior-only reference。
+- 有效部位只使用次完整日 08:46 bar open 到同日 13:45 bar close，進出各扣一個 outright side 成本；Artifact 固定證明沒有補值、沒有 TXFR2 訊號、沒有未來參考且收盤部位為零。
 
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 
