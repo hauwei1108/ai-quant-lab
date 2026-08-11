@@ -1,0 +1,46 @@
+research_result_schema_version: 1
+cycle_id: research-20260811-tx-intraday-mechanisms
+completed_at: 2026-08-12T00:02:03+08:00
+status: completed
+outcome: zero_qualified_hypotheses
+cost_model: {points_per_side: 6, points_per_round_trip: 12}
+discovery:
+  period: {start: 2020-03-23, end: 2023-12-29}
+  observations: 918
+  results:
+    - {hypothesis: tx-compression-breakout-continuation, run_id: bt-e1547455e2891b2823f8, artifact_sha256: ead73382e5b78995c7aaf3e5a99d63a259f6bc00818a8573fa0d7fa813ceb94f, round_trips: 356, gross_pnl_points: 407.933, net_pnl_points: -3864.067, sharpe_zero_rate: -4.516, max_drawdown: -0.2286, decision: eliminated}
+    - {hypothesis: tx-failed-breakout-reversal, run_id: bt-692d9a4547535c312c5d, artifact_sha256: 8e5a6ead47ea3a4ca39040334819099fa3b0886aae04bbf1fee4a881e096966a, round_trips: 1157, gross_pnl_points: 159.417, net_pnl_points: -13724.583, sharpe_zero_rate: -7.881, max_drawdown: -0.6031, decision: eliminated}
+    - {hypothesis: tx-high-volume-absorption-reversal, run_id: bt-d22dd67b1b427f985125, artifact_sha256: f6f1b49fc9dec6e23ed1dc93f17c4022a9b69a409250451b0dcd9ac8f1376b07, round_trips: 470, gross_pnl_points: -285.483, net_pnl_points: -5925.483, sharpe_zero_rate: -5.663, max_drawdown: -0.3240, decision: eliminated}
+    - {hypothesis: tx-overnight-aligned-day-breakout-continuation, run_id: bt-1f6c0351dd00ff9ff523, artifact_sha256: fef7e69eb6f4915f92078a2440506188dbf9f2a50b45c5108692d9eadd874f63, round_trips: 153, gross_pnl_points: 498.900, net_pnl_points: -1337.100, sharpe_zero_rate: -1.415, max_drawdown: -0.0832, decision: eliminated}
+    - {hypothesis: tx-overnight-rejection-day-reversal, run_id: bt-84778426beac9bcc0be9, artifact_sha256: b80d7b81bf154db2abdd0c3f22728ae217aac1fbebfbaf1fd778b9c13f46a843, round_trips: 62, gross_pnl_points: -53.583, net_pnl_points: -797.583, sharpe_zero_rate: -1.588, max_drawdown: -0.0482, decision: eliminated}
+    - {hypothesis: tx-trend-pullback-continuation, run_id: bt-7da669e2a80c12b6d87b, artifact_sha256: c80c852d0694ce21ed4906816fec88678b9c7ab1cf0c6f02e3755df103143afe, round_trips: 6, gross_pnl_points: 101.533, net_pnl_points: 29.533, sharpe_zero_rate: 0.105, max_drawdown: -0.0076, decision: unchanged_validation}
+validation:
+  period: {start: 2024-01-02, end: 2025-06-30}
+  hypothesis: tx-trend-pullback-continuation
+  run_id: bt-e2aec2c066dd4c988ad5
+  artifact_sha256: 062f151a3f760500994570b3e546c16b92fa718e7fc9db147da914ce5a36b600
+  observations: 351
+  round_trips: 3
+  winning_round_trips: 0
+  gross_pnl_points: -87.900
+  net_pnl_points: -123.900
+  sharpe_zero_rate: -1.424
+  max_drawdown: -0.0060
+  decision: eliminated
+sealed_holdout:
+  period: {start: 2025-07-01, end: 2026-08-10}
+  opened: false
+  reason: no unchanged Validation survivor
+conclusion:
+  qualified_for_tmf_transfer: []
+  qualified_for_paper: []
+  dominant_finding: The tested one-minute mechanisms either had no gross edge or a gross edge far below the frozen 12-point round-trip cost; the only Discovery-positive mechanism was too sparse and failed unchanged chronological Validation even before costs.
+  historical_data_shortage_is_current_blocker: false
+  next_edge_exists: UNKNOWN
+effects:
+  strategy_library: none
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  live: none

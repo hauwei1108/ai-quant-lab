@@ -1,0 +1,36 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-overnight-rejection-day-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-intraday-mechanism-research
+hypothesis: A large completed overnight move that is opposed by the first thirty day-session minutes is rejected when price closes beyond the opening range in the day-session direction.
+market: {product: TX, contract: TXFR1, execution_session: day, frequency: 1m}
+parameters:
+  mechanism: overnight_rejection_day_reversal
+  mechanism_parameters:
+    minimum_prior_night_observations: 126
+    overnight_absolute_return_percentile: 0.70
+    opening_window_minutes: 30
+    require_opening_return_opposite_direction: true
+    minimum_opening_to_overnight_absolute_return_ratio: 0.25
+    trigger: first_close_beyond_opening_range_in_day_direction
+  common:
+    chop_lookback_minutes: 30
+    minimum_directional_efficiency: 0.25
+    atr_lookback_minutes: 30
+    initial_stop_atr_multiple: 1.50
+    trailing_stop_atr_multiple: 2.00
+    maximum_holding_minutes: 90
+    final_entry_time: "11:30"
+    maximum_round_trips_per_day: 2
+    signal_reset_bars: 5
+    daily_loss_limit_prior_day_range_multiple: 0.50
+    entry_confirmation: completed_bar_close
+    entry_execution: next_bar_open
+    end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

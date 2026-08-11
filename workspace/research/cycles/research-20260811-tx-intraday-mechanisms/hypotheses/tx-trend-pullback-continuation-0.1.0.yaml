@@ -1,0 +1,36 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-trend-pullback-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-intraday-mechanism-research
+hypothesis: An efficient sixty-minute directional move that retraces moderately and then resumes past the preceding bar continues in the original direction.
+market: {product: TX, contract: TXFR1, execution_session: day, frequency: 1m}
+parameters:
+  mechanism: trend_pullback_continuation
+  mechanism_parameters:
+    trend_lookback_minutes: 60
+    minimum_trend_directional_efficiency: 0.40
+    pullback_lookback_minutes: 10
+    minimum_pullback_fraction: 0.25
+    maximum_pullback_fraction: 0.60
+    resume_confirmation: close_beyond_preceding_bar_extreme
+  common:
+    chop_lookback_minutes: 30
+    minimum_directional_efficiency: 0.25
+    atr_lookback_minutes: 30
+    initial_stop_atr_multiple: 1.50
+    trailing_stop_atr_multiple: 2.00
+    maximum_holding_minutes: 90
+    final_entry_time: "11:45"
+    maximum_round_trips_per_day: 2
+    signal_reset_bars: 5
+    daily_loss_limit_prior_day_range_multiple: 0.50
+    entry_confirmation: completed_bar_close
+    entry_execution: next_bar_open
+    end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

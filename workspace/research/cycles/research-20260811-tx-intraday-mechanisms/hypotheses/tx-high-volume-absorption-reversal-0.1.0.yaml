@@ -1,0 +1,36 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-high-volume-absorption-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-intraday-mechanism-research
+hypothesis: Exceptional volume that extends beyond a thirty-minute range but closes back inside shows absorption; confirmation past the event-bar open reverses away from the failed side.
+market: {product: TX, contract: TXFR1, execution_session: day, frequency: 1m}
+parameters:
+  mechanism: high_volume_absorption_reversal
+  mechanism_parameters:
+    reference_lookback_minutes: 30
+    minimum_event_volume_to_prior_median_ratio: 2.50
+    extension_beyond_reference_required: true
+    close_back_inside_reference_required: true
+    maximum_confirmation_bars: 3
+    confirmation: close_beyond_event_open_in_reversal_direction
+  common:
+    chop_lookback_minutes: 30
+    minimum_directional_efficiency: 0.25
+    atr_lookback_minutes: 30
+    initial_stop_atr_multiple: 1.50
+    trailing_stop_atr_multiple: 2.00
+    maximum_holding_minutes: 60
+    final_entry_time: "12:15"
+    maximum_round_trips_per_day: 2
+    signal_reset_bars: 5
+    daily_loss_limit_prior_day_range_multiple: 0.50
+    entry_confirmation: completed_bar_close
+    entry_execution: next_bar_open
+    end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

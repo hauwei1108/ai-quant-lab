@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.25.0"
+ENGINE_VERSION = "1.26.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -39,14 +39,19 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-session-feature-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
+    "tx-intraday-mechanism-research",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
+    "tx-intraday-mechanism-research",
 }
-RESEARCH_ONLY_ENGINES = {"tx-same-day-opening-intraday"}
+RESEARCH_ONLY_ENGINES = {
+    "tx-same-day-opening-intraday",
+    "tx-intraday-mechanism-research",
+}
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -57,6 +62,10 @@ from tools.backtest.lib.day_flat_features import (
     SIGNAL_FAMILIES,
     build_feature_observations,
     position_for_signal,
+)
+from tools.backtest.lib.intraday_mechanisms import (
+    IntradayMechanismError,
+    evaluate_intraday_hypothesis,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -8437,6 +8446,7 @@ def command_run(args: argparse.Namespace):
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
+        "tx-intraday-mechanism-research",
     }:
         minute_days, minute_evidence = load_shioaji_minute_market(
             args.data,
@@ -8447,7 +8457,22 @@ def command_run(args: argparse.Namespace):
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
-    engine_source_hash = file_hash(Path(__file__).resolve())
+    engine_source_paths = [Path(__file__).resolve()]
+    if engine_id == "tx-intraday-mechanism-research":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
+        )
+    engine_source_evidence = [
+        {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
+        for path in engine_source_paths
+    ]
+    engine_source_hash = (
+        engine_source_evidence[0]["sha256"]
+        if len(engine_source_evidence) == 1
+        else hashlib.sha256(
+            "|".join(item["sha256"] for item in engine_source_evidence).encode("utf-8")
+        ).hexdigest()
+    )
     input_fingerprint = {
         "engine_version": ENGINE_VERSION,
         "engine_source_sha256": engine_source_hash,
@@ -8473,6 +8498,7 @@ def command_run(args: argparse.Namespace):
     artifact_evidence = [
         {"type": subject_type, "path": str(strategy_path), "sha256": strategy_hash},
         {"type": "config", "path": str(config_path), "sha256": config_hash},
+        *engine_source_evidence,
         *(
             [{"type": "regime_spec", "path": str(regime_path), "sha256": regime_hash}]
             if regime_path is not None
@@ -8514,6 +8540,18 @@ def command_run(args: argparse.Namespace):
                 config,
                 strategy,
             )
+        elif engine_id == "tx-intraday-mechanism-research":
+            try:
+                result = evaluate_intraday_hypothesis(
+                    minute_days or [],
+                    [str(item["date"]) for item in series],
+                    series,
+                    front_series(rows, "night"),
+                    config,
+                    strategy,
+                )
+            except IntradayMechanismError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -8614,6 +8652,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-minute-structure-intraday"
                 else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
                 if engine_id == "tx-same-day-opening-intraday"
+                else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
+                if engine_id == "tx-intraday-mechanism-research"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -8734,6 +8774,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-minute-structure-intraday"
             else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
             if engine_id == "tx-same-day-opening-intraday"
+            else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
+            if engine_id == "tx-intraday-mechanism-research"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

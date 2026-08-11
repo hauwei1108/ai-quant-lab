@@ -3250,6 +3250,7 @@ def run_minute_research_cli_fixture(
     use_hypothesis_file=False,
     engine_id="tx-prior-day-minute-structure-intraday",
     minute_bars_by_date=None,
+    night_rows_by_date=None,
 ):
     originals = {
         "LIBRARY": BACKTEST.LIBRARY,
@@ -3347,6 +3348,27 @@ def run_minute_research_cli_fixture(
                 sort_keys=True,
             )
             for trading_day, session_open, _opening_close, session_close in day_prices
+        )
+        + (
+            "\n"
+            + "\n".join(
+                json.dumps(
+                    {
+                        "date": night_date,
+                        "contract_date": "202608",
+                        "trading_session": "after_market",
+                        "open": values["open"],
+                        "max": values["high"],
+                        "min": values["low"],
+                        "close": values["close"],
+                        "volume": values.get("volume", 1000),
+                    },
+                    sort_keys=True,
+                )
+                for night_date, values in sorted(night_rows_by_date.items())
+            )
+            if night_rows_by_date
+            else ""
         )
         + "\n",
         encoding="utf-8",
@@ -3515,6 +3537,814 @@ def run_minute_research_cli_fixture(
 
 
 class MinuteStructureResearchCliTests(unittest.TestCase):
+    def test_intraday_mechanism_reports_only_the_configured_evaluation_window(self):
+        flat_day = [
+            {"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 1.0}
+            for _ in range(300)
+        ]
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-intraday-evaluation-window-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 60,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [
+                (date(2026, 8, 3), 100, 100, 200),
+                (date(2026, 8, 4), 100, 100, 200),
+                (date(2026, 8, 5), 100, 100, 200),
+            ],
+            evaluation_start="2026-08-05",
+            evaluation_end="2026-08-05",
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={
+                "2026-08-03": flat_day,
+                "2026-08-04": flat_day,
+                "2026-08-05": flat_day,
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact["result"]["sample"],
+            {"start": "2026-08-05", "end": "2026-08-05", "observations": 1},
+        )
+
+    def test_intraday_compression_breakout_confirms_on_close_and_enters_next_open(self):
+        def linear_day(start_price, end_price):
+            bars = []
+            previous = float(start_price)
+            for index in range(300):
+                close = float(start_price) + (float(end_price) - float(start_price)) * (index + 1) / 300
+                bars.append(
+                    {
+                        "open": previous,
+                        "high": max(previous, close),
+                        "low": min(previous, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                )
+                previous = close
+            return bars
+
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 + 8.0 * (index + 1) / 30
+                volume = 1.0
+            elif index == 30:
+                close = 110.0
+                volume = 2.0
+            elif index == 31:
+                close = 111.0
+                volume = 1.0
+            elif index == 32:
+                close = 112.0
+                volume = 1.0
+            else:
+                close = 112.0
+                volume = 1.0
+            signal_day.append(
+                {
+                    "open": previous,
+                    "high": max(previous, close),
+                    "low": min(previous, close),
+                    "close": close,
+                    "volume": volume,
+                }
+            )
+            previous = close
+
+        payload, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-compression-breakout-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 2,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [
+                (date(2026, 8, 3), 100, 150, 200),
+                (date(2026, 8, 4), 100, 108, 112),
+            ],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={
+                "2026-08-03": linear_day(100, 200),
+                "2026-08-04": signal_day,
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["signal_date"], "2026-08-04")
+        self.assertEqual(trade["information_cutoff"], "2026-08-04T09:16:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-04T09:17:00+08:00")
+        self.assertEqual(trade["entry_price"], 110.0)
+        self.assertEqual(trade["exit_timestamp"], "2026-08-04T09:18:00+08:00")
+        self.assertEqual(trade["exit_price"], 112.0)
+        self.assertEqual(trade["exit_reason"], "maximum_holding")
+        self.assertEqual(trade["end_of_day_position"], 0)
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 1)
+        engine_sources = [
+            item for item in artifact["evidence"] if item["type"] == "engine_source"
+        ]
+        self.assertEqual(len(engine_sources), 2)
+        self.assertEqual(
+            {Path(item["path"]).name for item in engine_sources},
+            {"backtest.py", "intraday_mechanisms.py"},
+        )
+        expected_source_hash = hashlib.sha256(
+            "|".join(item["sha256"] for item in engine_sources).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(
+            artifact["input_fingerprint"]["engine_source_sha256"],
+            expected_source_hash,
+        )
+
+    def test_intraday_trailing_stop_tightens_and_gap_exits_at_next_open(self):
+        prior_day = [
+            {
+                "open": 100.0 if index == 0 else 100.0 + 100.0 * index / 300,
+                "high": 100.0 + 100.0 * (index + 1) / 300,
+                "low": 100.0 + 100.0 * index / 300,
+                "close": 100.0 + 100.0 * (index + 1) / 300,
+                "volume": 1.0,
+            }
+            for index in range(300)
+        ]
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                bar = {"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 1.0}
+            elif index == 30:
+                bar = {"open": 100.0, "high": 110.0, "low": 100.0, "close": 110.0, "volume": 2.0}
+            elif index == 31:
+                bar = {"open": 110.0, "high": 112.0, "low": 110.0, "close": 112.0, "volume": 1.0}
+            elif index == 32:
+                bar = {"open": 108.0, "high": 109.0, "low": 107.0, "close": 108.0, "volume": 1.0}
+            else:
+                bar = {"open": previous, "high": previous, "low": previous, "close": previous, "volume": 1.0}
+            signal_day.append(bar)
+            previous = float(bar["close"])
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-compression-trailing-stop-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.0,
+                    "trailing_stop_atr_multiple": 1.0,
+                    "maximum_holding_minutes": 10,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [
+                (date(2026, 8, 3), 100, 150, 200),
+                (date(2026, 8, 4), 100, 100, 108),
+            ],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["exit_timestamp"], "2026-08-04T09:18:00+08:00")
+        self.assertEqual(trade["exit_price"], 108.0)
+        self.assertEqual(trade["exit_reason"], "trailing_stop_gap")
+        self.assertGreater(trade["final_stop_price"], trade["initial_stop_price"])
+        self.assertTrue(trade["trailing_stop_never_loosened"])
+
+    def test_intraday_reentry_requires_reset_and_stops_after_two_round_trips(self):
+        prior_day = []
+        previous = 100.0
+        for index in range(300):
+            close = 100.0 + 100.0 * (index + 1) / 300
+            prior_day.append(
+                {"open": previous, "high": close, "low": previous, "close": close, "volume": 1.0}
+            )
+            previous = close
+
+        signal_day = []
+        previous = 100.0
+        signal_closes = {30: 110.0, 61: 120.0, 92: 130.0}
+        entry_closes = {31: 111.0, 62: 121.0, 93: 131.0}
+        for index in range(300):
+            if index in signal_closes:
+                close = signal_closes[index]
+                volume = 2.0
+            elif index in entry_closes:
+                close = entry_closes[index]
+                volume = 1.0
+            elif index < 30:
+                close = 100.0
+                volume = 1.0
+            elif index < 61:
+                close = 110.0
+                volume = 1.0
+            elif index < 92:
+                close = 120.0
+                volume = 1.0
+            else:
+                close = 130.0
+                volume = 1.0
+            signal_day.append(
+                {
+                    "open": previous,
+                    "high": max(previous, close),
+                    "low": min(previous, close),
+                    "close": close,
+                    "volume": volume,
+                }
+            )
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-compression-two-entry-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 150, 200), (date(2026, 8, 4), 100, 100, 130)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        trades = artifact["result"]["round_trip_log"]
+        self.assertEqual(len(trades), 2)
+        self.assertEqual(trades[0]["entry_timestamp"], "2026-08-04T09:17:00+08:00")
+        self.assertEqual(trades[1]["entry_timestamp"], "2026-08-04T09:48:00+08:00")
+        self.assertEqual(artifact["result"]["metrics"]["maximum_daily_round_trips_observed"], 2)
+        self.assertEqual(artifact["result"]["metrics"]["round_trip_limit_violations"], 0)
+
+    def test_intraday_daily_loss_limit_blocks_second_entry(self):
+        prior_day = []
+        previous = 100.0
+        for index in range(300):
+            close = 100.0 + 100.0 * (index + 1) / 300
+            prior_day.append(
+                {"open": previous, "high": close, "low": previous, "close": close, "volume": 1.0}
+            )
+            previous = close
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close, volume, low = 100.0, 1.0, 100.0
+            elif index == 30:
+                close, volume, low = 110.0, 2.0, 100.0
+            elif index == 31:
+                close, volume, low = 100.0, 1.0, 100.0
+            elif index < 61:
+                close, volume, low = 100.0, 1.0, 100.0
+            elif index == 61:
+                close, volume, low = 120.0, 2.0, 100.0
+            else:
+                close, volume, low = 120.0, 1.0, 120.0
+            signal_day.append(
+                {
+                    "open": previous,
+                    "high": max(previous, close),
+                    "low": min(previous, close, low),
+                    "close": close,
+                    "volume": volume,
+                }
+            )
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-compression-daily-loss-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 5,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.10,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 150, 200), (date(2026, 8, 4), 100, 100, 120)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(artifact["result"]["round_trip_log"]), 1)
+        self.assertEqual(artifact["result"]["metrics"]["daily_loss_limit_blocks"], 1)
+
+    def test_intraday_chop_filter_blocks_breakout_after_back_and_forth_market(self):
+        prior_day = []
+        previous = 100.0
+        for index in range(300):
+            close = 100.0 + 100.0 * (index + 1) / 300
+            prior_day.append(
+                {"open": previous, "high": close, "low": previous, "close": close, "volume": 1.0}
+            )
+            previous = close
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 110.0 if index % 2 else 100.0
+                volume = 1.0
+            elif index == 30:
+                close = 111.0
+                volume = 2.0
+            else:
+                close = 111.0
+                volume = 1.0
+            signal_day.append(
+                {
+                    "open": previous,
+                    "high": max(previous, close),
+                    "low": min(previous, close),
+                    "close": close,
+                    "volume": volume,
+                }
+            )
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-compression-chop-filter-test",
+            {
+                "mechanism": "compression_breakout_continuation",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_balance_to_prior_day_range_ratio": 0.20,
+                    "breakout_bar_minimum_volume_to_prior_median_ratio": 1.20,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 5,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 150, 200), (date(2026, 8, 4), 100, 100, 111)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(artifact["result"]["metrics"]["round_trips"], 0)
+        self.assertGreater(artifact["result"]["metrics"]["chop_filter_blocks"], 0)
+
+    def test_intraday_failed_breakout_reverses_only_after_close_returns_inside_balance(self):
+        prior_day = []
+        previous = 100.0
+        for index in range(300):
+            close = 100.0 + 100.0 * (index + 1) / 300
+            prior_day.append({"open": previous, "high": close, "low": previous, "close": close, "volume": 1.0})
+            previous = close
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 + 10.0 * (index + 1) / 30
+            elif index == 30:
+                close = 112.0
+            elif index == 31:
+                close = 106.0
+            elif index == 32:
+                close = 105.0
+            else:
+                close = 105.0
+            signal_day.append({"open": previous, "high": max(previous, close), "low": min(previous, close), "close": close, "volume": 1.0})
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-failed-breakout-test",
+            {
+                "mechanism": "failed_breakout_reversal",
+                "mechanism_parameters": {
+                    "balance_lookback_minutes": 30,
+                    "maximum_failure_confirmation_bars": 5,
+                    "reentry_inside_balance_required": True,
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 150, 200), (date(2026, 8, 4), 100, 110, 104)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["information_cutoff"], "2026-08-04T09:17:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-04T09:18:00+08:00")
+        self.assertEqual(trade["entry_price"], 106.0)
+
+    def test_intraday_trend_pullback_enters_only_after_completed_resume_confirmation(self):
+        prior_day = []
+        previous = 100.0
+        for index in range(300):
+            close = 100.0 + 100.0 * (index + 1) / 300
+            prior_day.append({"open": previous, "high": close, "low": previous, "close": close, "volume": 1.0})
+            previous = close
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 60:
+                close = 100.0 + 60.0 * (index + 1) / 60
+            elif index < 70:
+                close = 160.0 - 15.0 * (index - 59) / 10
+            elif index == 70:
+                close = 155.0
+            elif index == 71:
+                close = 156.0
+            else:
+                close = 156.0
+            signal_day.append({"open": previous, "high": max(previous, close), "low": min(previous, close), "close": close, "volume": 1.0})
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-trend-pullback-test",
+            {
+                "mechanism": "trend_pullback_continuation",
+                "mechanism_parameters": {
+                    "trend_lookback_minutes": 60,
+                    "minimum_trend_directional_efficiency": 0.40,
+                    "pullback_lookback_minutes": 10,
+                    "minimum_pullback_fraction": 0.25,
+                    "maximum_pullback_fraction": 0.60,
+                    "resume_confirmation": "close_beyond_preceding_bar_extreme",
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 150, 200), (date(2026, 8, 4), 100, 160, 156)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["information_cutoff"], "2026-08-04T09:56:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-04T09:57:00+08:00")
+        self.assertEqual(trade["entry_price"], 155.0)
+
+    def test_intraday_overnight_alignment_uses_prior_only_night_context_then_day_confirmation(self):
+        def flat_day(value):
+            return [
+                {"open": value, "high": value, "low": value, "close": value, "volume": 1.0}
+                for _ in range(300)
+            ]
+
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 + 5.0 * (index + 1) / 30
+            elif index == 30:
+                close = 106.0
+            elif index == 31:
+                close = 107.0
+            else:
+                close = 107.0
+            signal_day.append({"open": previous, "high": max(previous, close), "low": min(previous, close), "close": close, "volume": 1.0})
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-overnight-alignment-test",
+            {
+                "mechanism": "overnight_aligned_day_breakout_continuation",
+                "mechanism_parameters": {
+                    "minimum_prior_night_observations": 2,
+                    "overnight_absolute_return_percentile": 0.70,
+                    "opening_window_minutes": 30,
+                    "require_opening_return_same_direction": True,
+                    "trigger": "first_close_beyond_opening_range_in_overnight_direction",
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [
+                (date(2026, 8, 3), 100, 100, 200),
+                (date(2026, 8, 4), 100, 100, 200),
+                (date(2026, 8, 5), 100, 100, 200),
+                (date(2026, 8, 6), 100, 105, 107),
+            ],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={
+                "2026-08-03": flat_day(100.0),
+                "2026-08-04": flat_day(100.0),
+                "2026-08-05": flat_day(100.0),
+                "2026-08-06": signal_day,
+            },
+            night_rows_by_date={
+                "2026-08-03": {"open": 100, "high": 101, "low": 100, "close": 101, "volume": 1000},
+                "2026-08-04": {"open": 100, "high": 102, "low": 100, "close": 102, "volume": 1000},
+                "2026-08-05": {"open": 100, "high": 105, "low": 100, "close": 105, "volume": 1000},
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["night_context_date"], "2026-08-05")
+        self.assertEqual(trade["night_reference_count"], 2)
+        self.assertFalse(trade["night_reference_includes_current"])
+        self.assertEqual(trade["information_cutoff"], "2026-08-06T09:16:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-06T09:17:00+08:00")
+
+    def test_intraday_overnight_rejection_trades_in_day_direction_after_completed_break(self):
+        def flat_day(value):
+            return [{"open": value, "high": value, "low": value, "close": value, "volume": 1.0} for _ in range(300)]
+
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 - 5.0 * (index + 1) / 30
+            elif index == 30:
+                close = 94.0
+            elif index == 31:
+                close = 93.0
+            else:
+                close = 93.0
+            signal_day.append({"open": previous, "high": max(previous, close), "low": min(previous, close), "close": close, "volume": 1.0})
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-overnight-rejection-test",
+            {
+                "mechanism": "overnight_rejection_day_reversal",
+                "mechanism_parameters": {
+                    "minimum_prior_night_observations": 2,
+                    "overnight_absolute_return_percentile": 0.70,
+                    "opening_window_minutes": 30,
+                    "require_opening_return_opposite_direction": True,
+                    "minimum_opening_to_overnight_absolute_return_ratio": 0.25,
+                    "trigger": "first_close_beyond_opening_range_in_day_direction",
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:00",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [
+                (date(2026, 8, 3), 100, 100, 200),
+                (date(2026, 8, 4), 100, 100, 200),
+                (date(2026, 8, 5), 100, 100, 200),
+                (date(2026, 8, 6), 100, 95, 93),
+            ],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={
+                "2026-08-03": flat_day(100.0),
+                "2026-08-04": flat_day(100.0),
+                "2026-08-05": flat_day(100.0),
+                "2026-08-06": signal_day,
+            },
+            night_rows_by_date={
+                "2026-08-03": {"open": 100, "high": 101, "low": 100, "close": 101, "volume": 1000},
+                "2026-08-04": {"open": 100, "high": 102, "low": 100, "close": 102, "volume": 1000},
+                "2026-08-05": {"open": 100, "high": 105, "low": 100, "close": 105, "volume": 1000},
+            },
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["night_context_date"], "2026-08-05")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-06T09:17:00+08:00")
+
+    def test_intraday_high_volume_absorption_waits_for_reversal_confirmation(self):
+        prior_day = [
+            {"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 1.0}
+            for _ in range(300)
+        ]
+        signal_day = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 + 10.0 * (index + 1) / 30
+                high = max(previous, close)
+                low = min(previous, close)
+                volume = 1.0
+            elif index == 30:
+                close = 109.0
+                high = 115.0
+                low = 108.0
+                volume = 3.0
+            elif index == 31:
+                close = 108.0
+                high = previous
+                low = close
+                volume = 1.0
+            else:
+                close = 108.0
+                high = max(previous, close)
+                low = min(previous, close)
+                volume = 1.0
+            signal_day.append(
+                {
+                    "open": previous,
+                    "high": high,
+                    "low": low,
+                    "close": close,
+                    "volume": volume,
+                }
+            )
+            previous = close
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-high-volume-absorption-test",
+            {
+                "mechanism": "high_volume_absorption_reversal",
+                "mechanism_parameters": {
+                    "reference_lookback_minutes": 30,
+                    "minimum_event_volume_to_prior_median_ratio": 2.50,
+                    "extension_beyond_reference_required": True,
+                    "close_back_inside_reference_required": True,
+                    "maximum_confirmation_bars": 3,
+                    "confirmation": "close_beyond_event_open_in_reversal_direction",
+                },
+                "common": {
+                    "chop_lookback_minutes": 30,
+                    "minimum_directional_efficiency": 0.25,
+                    "atr_lookback_minutes": 30,
+                    "initial_stop_atr_multiple": 1.50,
+                    "trailing_stop_atr_multiple": 2.00,
+                    "maximum_holding_minutes": 1,
+                    "final_entry_time": "12:15",
+                    "maximum_round_trips_per_day": 2,
+                    "signal_reset_bars": 5,
+                    "daily_loss_limit_prior_day_range_multiple": 0.50,
+                    "entry_confirmation": "completed_bar_close",
+                    "entry_execution": "next_bar_open",
+                    "end_of_day_flat": True,
+                },
+            },
+            [(date(2026, 8, 3), 100, 100, 200), (date(2026, 8, 4), 100, 110, 108)],
+            use_hypothesis_file=True,
+            engine_id="tx-intraday-mechanism-research",
+            minute_bars_by_date={"2026-08-03": prior_day, "2026-08-04": signal_day},
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["information_cutoff"], "2026-08-04T09:17:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-04T09:18:00+08:00")
+
     def test_same_day_opening_signal_enters_next_bar_and_uses_frozen_holding_exit(self):
         def minute_bars(opening_move, first_held_close, second_held_close):
             bars = []

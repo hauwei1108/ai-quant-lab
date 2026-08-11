@@ -1,0 +1,70 @@
+research_batch_schema_version: 1
+cycle_id: research-20260811-tx-intraday-mechanisms
+created_at: 2026-08-11T23:37:38+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-intraday-mechanism-research-1.0.0.yaml
+  frozen_sha256: 388961f0e798bcb9a9699059718d9de480faecabd6865561a288f968d9cc719e
+  completed_sha256: 0d8e27a3438599fc7ccac61c15ce7ce186b531fa5058190a79a6d0f52fd10bcb
+objective_product: TMF
+discovery_product: TX
+data_contract:
+  day_minutes: {source: shioaji, dataset: FuturesKbars1m, contract: TXFR1, required_bars: 300}
+  prior_day_ohlcv: {source: finmind, dataset: TaiwanFuturesDaily, session: day}
+  prior_night_ohlcv: {source: finmind, dataset: TaiwanFuturesDaily, session: night}
+  night_coverage_evidence:
+    requested_period: 2020-03-23 through 2026-08-10
+    trading_day_count: 1561
+    complete_curve_days: 1561
+    coverage_ratio: 1.0
+    dataset_sha256: 51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f
+    manifest_sha256: 32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e
+    open_interest_signal_use: false
+execution_contract:
+  decision: Agent pre-market enables one already qualified frozen strategy
+  intraday: deterministic Runtime evaluates completed one-minute bars
+  entry: next one-minute open after confirmation
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  reentry_requires_five_bar_signal_reset: true
+  chop_filter_blocks_new_entries_only: true
+  trailing_stop_never_loosens: true
+  daily_strategy_loss_limit_required: true
+  end_of_day_flat: true
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_split:
+  discovery: {start: 2020-03-23, end: 2023-12-29, status: sealed_until_this_batch_was_frozen}
+  validation: {start: 2024-01-02, end: 2025-06-30, status: sealed_until_discovery_survival}
+  sealed_holdout: {start: 2025-07-01, end: 2026-08-10, status: sealed_until_unchanged_validation_survival}
+hypothesis_count: 6
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+hypotheses:
+  - hypotheses/tx-compression-breakout-continuation-0.1.0.yaml
+  - hypotheses/tx-failed-breakout-reversal-0.1.0.yaml
+  - hypotheses/tx-trend-pullback-continuation-0.1.0.yaml
+  - hypotheses/tx-overnight-aligned-day-breakout-continuation-0.1.0.yaml
+  - hypotheses/tx-overnight-rejection-day-reversal-0.1.0.yaml
+  - hypotheses/tx-high-volume-absorption-reversal-0.1.0.yaml
+selection_rule:
+  discovery: Every hypothesis with positive total PnL after frozen cost enters Validation unchanged.
+  validation: Every unchanged survivor is reviewed holistically; no fixed one-metric threshold.
+  holdout: Open once, only for unchanged Validation survivors.
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_exit_change: forbidden
+  post_result_regime_filtering: forbidden
+  current_or_future_bar_signal_use: forbidden
+  synthetic_night_data: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: completed
+completed_at: 2026-08-12T00:02:03+08:00
+outcome: zero_qualified_hypotheses
+result: results.yaml
