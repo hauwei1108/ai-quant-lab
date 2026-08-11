@@ -1,0 +1,36 @@
+tool_gap_schema_version: 1
+tool_gap_id: foreign-positioning-signal-runtime
+recorded_at: 2026-08-12T01:58:00+08:00
+status: open
+scope: strategy_registration_and_deterministic_signal_runtime
+problem: The research Backtest Engine exists, but Strategy CLI does not register or evaluate tx-foreign-positioning-global-intraday.
+blocked_step: Register the selected bidirectional candidate and satisfy the deterministic Signal Runtime gate for Experimental Paper.
+unblocked_work: Research conclusion, data snapshots, historical Backtest evidence, and safety findings remain valid.
+required_behavior:
+  direction_scope: [long, short]
+  missing_or_stale_positioning: cash
+  missing_gap_history: cash
+  excessive_directional_opening_gap: cash
+  contract_mismatch: cash
+  unsafe_expiry: cash
+  overnight_exposure: forbidden
+effects:
+  research: none
+  strategy_registration: blocked
+  experimental_paper: blocked
+  risk: none
+  broker: none
+  live: none
+github:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 21
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/21
+  action: created_and_verified
+  issue_state: open
+  created_at: 2026-08-12T01:57:53+08:00
+evidence:
+  research_result: workspace/research/cycles/research-20260812-foreign-positioning-global/results.yaml
+  source_commit: c908956038a887d2bfbdc827d58d49899e8721eb
+release_effect: none
+authority_effect: none
+issue_closed: false

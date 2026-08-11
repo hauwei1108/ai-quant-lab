@@ -1,12 +1,14 @@
 research_result_schema_version: 1
 cycle_id: research-20260812-foreign-positioning-global
 completed_at: 2026-08-12T01:40:00+08:00
-decision: paper_worthy_candidate_pending_direction_scope_decision
+decision: paper_worthy_candidate_selected_signal_runtime_required
 paper_worthy_candidate:
   hypothesis_id: tx-foreign-options-agreement-only
   version: 0.1.0
   rule: Strong same-direction foreign TX futures position and daily change, confirmed by same-direction foreign TXO positioning; bounded next-day session exposure with frozen opening-gap filter and volatility stop.
   qualification_scope: experimental_paper_review_only
+  selected_direction_scope: bidirectional
+  direction_scope_selected_by: Human
   formal_strategy_registered: false
   statistically_confirmed_edge: false
   live_eligible: false
@@ -64,8 +66,16 @@ qualification_judgment:
     - Holdout and TMF transfer contain only short trades; long-side evidence is mixed and aggregate long PnL is negative.
     - Profit is time-concentrated, especially in 2026; 2019 and 2024 are negative years.
     - Daily OHLC cannot prove real stop fill quality, latency, slippage, or same-day source availability; those remain for prospective Paper evidence.
-  direction_scope_decision_required: true
-  reason: Keeping the frozen bidirectional rule avoids post-result overfit; changing to short-only matches recent evidence but would be a post-Holdout design change requiring a new version and prospective validation.
+  direction_scope_decision_required: false
+  direction_scope_decision: Keep the frozen bidirectional rule to avoid post-result overfit; Paper must report long and short evidence separately.
+  experimental_paper_blocker: Deterministic Strategy Signal Runtime does not support this engine.
+tool_gap:
+  status: open
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 21
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/21
+  title: "Tool Gap: add deterministic Signal Runtime for foreign-positioning strategy"
+  effect: Blocks formal Strategy registration and Experimental Paper activation only; Research remains complete.
 implementation_correction:
   issue: Preliminary runs incorrectly required 126 opening-gap observations within one expiry month, suppressing valid signals.
   resolution: Gap history now follows the exact contract selected by each completed prior night across rolls, uses prior-only observations, and keeps expiry-unsafe contracts in cash.

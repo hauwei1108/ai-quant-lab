@@ -72,5 +72,12 @@ broker_effect: none
 live_effect: none
 status: completed
 completed_at: 2026-08-12T01:40:00+08:00
-outcome: one_paper_worthy_candidate_pending_direction_scope_decision
+outcome: one_paper_worthy_candidate_selected
 result: results.yaml
+direction_scope_decision:
+  selected_at: 2026-08-12T01:56:00+08:00
+  selected_by: Human
+  selection: bidirectional
+  rationale: Preserve the unchanged frozen rule and avoid post-Holdout short-only selection.
+tool_gaps:
+  - tool-gaps/foreign-positioning-signal-runtime.yaml
