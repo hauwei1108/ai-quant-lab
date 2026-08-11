@@ -68,7 +68,7 @@ S3 Bucket、Log Group 與 Secrets 使用 Retain policy，刪除 Stack 不會默�
 
 ## Image Release
 
-`.github/workflows/cloud-runtime.yml` 在 `main` push 時建置 `linux/arm64` Image、推送 ECR，並以實際 digest 自動部署 Development。OIDC Role 只能呼叫固定的 Development SSM Document，不能執行任意 Shell，也不能部署 Operational。Operational 只接受本人透過本機 SSO 命令提供完整 `ECR URI@sha256`，不接受 `latest` 或可移動 tag。
+`.github/workflows/cloud-runtime.yml` 在 `main` push 時建置 `linux/arm64` Image、推送 ECR，並以實際 digest 自動部署 Development。OIDC Trust 同時綁定不可變的 GitHub Owner／Repository ID 與 `development` Environment；Role 只能呼叫固定的 Development SSM Document，不能執行任意 Shell，也不能部署 Operational。Operational 只接受本人透過本機 SSO 命令提供完整 `ECR URI@sha256`，不接受 `latest` 或可移動 tag。
 
 Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 

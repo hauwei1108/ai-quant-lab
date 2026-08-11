@@ -141,6 +141,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
         trust = self.resources["GitHubDeployRole"]["Properties"]["AssumeRolePolicyDocument"]
         self.assertIn("environment:development", str(trust))
+        self.assertIn("GitHubOwnerId", str(trust))
+        self.assertIn("GitHubRepositoryId", str(trust))
         role_policy = str(self.resources["GitHubDeployRole"]["Properties"]["Policies"])
         self.assertNotIn("AWS-RunShellScript", role_policy)
         document = self.resources["DevelopmentDeployDocument"]

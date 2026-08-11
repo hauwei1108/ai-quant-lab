@@ -10,10 +10,18 @@ Parameters:
     Type: String
     Default: hauwei1108
     AllowedPattern: "[A-Za-z0-9_.-]+"
+  GitHubOwnerId:
+    Type: String
+    Default: "56538181"
+    AllowedPattern: "[0-9]+"
   GitHubRepository:
     Type: String
     Default: ai-quant-lab
     AllowedPattern: "[A-Za-z0-9_.-]+"
+  GitHubRepositoryId:
+    Type: String
+    Default: "1313810062"
+    AllowedPattern: "[0-9]+"
   AlertEmail:
     Type: String
     AllowedPattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+"
@@ -730,7 +738,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepository}:environment:development
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:development
       Policies:
         - PolicyName: BuildPushAndDeploy
           PolicyDocument:
