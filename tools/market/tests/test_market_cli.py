@@ -87,6 +87,35 @@ def complete_day_kbars(
 
 
 class MarketCliTest(unittest.TestCase):
+    def test_load_context_accepts_only_repository_or_explicit_gateway_root(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repository = root / "repository"
+            gateway_root = root / "runtime-contexts"
+            denied_root = root / "denied"
+            repository.mkdir()
+            gateway_root.mkdir()
+            denied_root.mkdir()
+            allowed = gateway_root / "market.yaml"
+            denied = denied_root / "market.yaml"
+            allowed.write_text("status: active\n", encoding="utf-8")
+            denied.write_text("status: active\n", encoding="utf-8")
+            original_repository = market_cli.REPOSITORY_ROOT
+            market_cli.REPOSITORY_ROOT = repository
+            try:
+                with patch.dict(
+                    os.environ,
+                    {"AIQL_MARKET_CONTEXT_ROOT": str(gateway_root)},
+                    clear=False,
+                ):
+                    context, context_path, _ = market_cli.load_context(str(allowed))
+                    self.assertEqual(context["status"], "active")
+                    self.assertEqual(context_path, allowed.resolve())
+                    with self.assertRaises(market_cli.CliError):
+                        market_cli.load_context(str(denied))
+            finally:
+                market_cli.REPOSITORY_ROOT = original_repository
+
     def test_invalid_input_returns_json_and_exit_two(self) -> None:
         result = subprocess.run(
             [sys.executable, "-B", str(MODULE_PATH), "summary"],

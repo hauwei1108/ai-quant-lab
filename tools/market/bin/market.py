@@ -210,6 +210,17 @@ def validate_context(context: str | None) -> list[dict[str, Any]]:
     ]
 
 
+def allowed_context_roots() -> tuple[Path, ...]:
+    roots = [REPOSITORY_ROOT.resolve()]
+    configured = os.environ.get("AIQL_MARKET_CONTEXT_ROOT")
+    if configured:
+        extra = Path(configured)
+        if not extra.is_absolute():
+            raise CliError(4, "invalid_context", "額外 Context Root 必須是絕對路徑")
+        roots.append(extra.resolve())
+    return tuple(roots)
+
+
 def load_context(context: str) -> tuple[dict[str, Any], Path, str]:
     if yaml is None:
         raise CliError(3, "yaml_unavailable", "YAML能力不可用")
@@ -217,10 +228,8 @@ def load_context(context: str) -> tuple[dict[str, Any], Path, str]:
     if not path.is_absolute():
         path = REPOSITORY_ROOT / path
     path = path.resolve()
-    try:
-        path.relative_to(REPOSITORY_ROOT.resolve())
-    except ValueError as exc:
-        raise CliError(4, "invalid_context", "任務Context必須位於Repository") from exc
+    if not any(path == root or root in path.parents for root in allowed_context_roots()):
+        raise CliError(4, "invalid_context", "任務Context必須位於核准的 Root")
     if not path.is_file():
         raise CliError(2, "invalid_context", "指定的任務Context不存在")
     try:
