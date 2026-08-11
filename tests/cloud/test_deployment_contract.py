@@ -112,7 +112,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
         self.assertIn("mountpoint -q /srv/aiql", user_data)
         self.assertIn("aiql-watchdog.timer", user_data)
-        self.assertIn("aiql-host deploy operational", user_data)
+        self.assertIn("aiql-host recreate-current operational", user_data)
+        self.assertIn('deploy_container "$environment" "$image" false', user_data)
         self.assertIn("for attempt in $(seq 1 18)", user_data)
         self.assertIn("if mountpoint -q /srv/aiql", user_data)
         self.assertIn("! test -e \"$recovery_gate\"", user_data)
@@ -164,6 +165,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
         self.assertIn("rollback operational $ImageDigest", self.local_control)
         self.assertIn("validate-shioaji $ImageDigest", self.local_control)
+        self.assertIn("$waitExitCode = $LASTEXITCODE", self.local_control)
+        self.assertIn("get-command-invocation", self.local_control)
 
     def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
         self.assertIn("'restore-data'", self.local_control)
@@ -218,6 +221,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", user_data)
         self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", user_data)
         self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", user_data)
+        self.assertIn("broker_validation=failed code=%s exception_type=%s", user_data)
+        self.assertIn("market_validation=failed code=%s", user_data)
+        self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", user_data)
         self.assertNotIn("place_order", user_data)
 

@@ -83,7 +83,18 @@ function Invoke-HostCommand {
         --parameters $parameters `
         --query 'Command.CommandId' `
         --output text
-    Invoke-Aws ssm wait command-executed --command-id $commandId --instance-id $outputs.InstanceId | Out-Null
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $script:Aws ssm wait command-executed `
+            --command-id $commandId `
+            --instance-id $outputs.InstanceId `
+            --profile $Profile `
+            --region $Region 2>$null
+        $waitExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
     $invocation = Invoke-Aws ssm get-command-invocation --command-id $commandId --instance-id $outputs.InstanceId --output json | ConvertFrom-Json
     if ($invocation.StandardOutputContent) {
         Write-Output $invocation.StandardOutputContent.TrimEnd()
@@ -93,6 +104,9 @@ function Invoke-HostCommand {
     }
     if ($invocation.Status -ne 'Success') {
         throw "Remote command ended with status $($invocation.Status)."
+    }
+    if ($waitExitCode -ne 0) {
+        throw 'SSM waiter failed even though the remote command reports success.'
     }
 }
 

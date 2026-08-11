@@ -408,7 +408,7 @@ Resources:
           }
 
           deploy_container() {
-            local environment="$1" image="$2" name base restart memory current previous initialize
+            local environment="$1" image="$2" record_history="${!3:-true}" name base restart memory current previous initialize
             require_environment "$environment"
             require_image_digest "$image"
             name=$(container_name "$environment")
@@ -426,9 +426,14 @@ Resources:
               test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
               initialize=true
             fi
-            if test -f "$current"; then cp -f "$current" "$previous"; fi
-            printf '%s\n' "$image" >"$current.tmp"
-            mv -f "$current.tmp" "$current"
+            if test "$record_history" = true; then
+              if test -f "$current"; then cp -f "$current" "$previous"; fi
+              printf '%s\n' "$image" >"$current.tmp"
+              mv -f "$current.tmp" "$current"
+            else
+              test -s "$current"
+              test "$(cat "$current")" = "$image"
+            fi
             docker rm -f "$name" >/dev/null 2>&1 || true
 
             local -a secret_mounts=()
@@ -464,9 +469,27 @@ Resources:
             if test "$environment" = operational; then docker start "$name" >/dev/null; fi
           }
 
+          recreate_current_container() {
+            local environment="$1" current image
+            require_environment "$environment"
+            current="/srv/aiql/deployments/$environment.current"
+            test -s "$current" || { echo "no current exact digest for $environment" >&2; exit 1; }
+            image=$(cat "$current")
+            deploy_container "$environment" "$image" false
+            if test "$environment" = development; then docker start aiql-development >/dev/null; fi
+          }
+
+          start_container() {
+            local environment="$1" name
+            require_environment "$environment"
+            name=$(container_name "$environment")
+            if docker start "$name" >/dev/null 2>&1; then return 0; fi
+            recreate_current_container "$environment"
+          }
+
           validate_shioaji_candidate() (
             set -euo pipefail
-            local image="$1" validation_dir broker_output market_output version account_count contract_count
+            local image="$1" validation_dir broker_output market_output version account_count contract_count broker_status market_status error_code exception_type
             require_image_digest "$image"
             validation_dir=$(mktemp -d /run/aiql-shioaji-validation-XXXXXX)
             cleanup_validation() {
@@ -496,6 +519,7 @@ Resources:
           MARKET_CONTEXT
             chown 10001:10001 "$validation_dir/broker-context.yaml" "$validation_dir/market-context.yaml"
             chmod 0400 "$validation_dir/broker-context.yaml" "$validation_dir/market-context.yaml"
+            broker_status=0
             broker_output=$(timeout 90s docker run --rm --name aiql-shioaji-broker-validation \
               --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
               --env AIQL_ENVIRONMENT=operational-validation \
@@ -503,9 +527,18 @@ Resources:
               --mount "type=bind,source=$validation_dir/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly" \
               --mount "type=bind,source=$validation_dir/broker-context.yaml,target=/run/validation/context.yaml,readonly" \
               --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-              "$image" python3 -B /opt/aiql/tools/broker/bin/broker.py capabilities --context /run/validation/context.yaml --format json)
+              "$image" python3 -B /opt/aiql/tools/broker/bin/broker.py capabilities --context /run/validation/context.yaml --format json) || broker_status=$?
+            if test "$broker_status" -ne 0; then
+              error_code=$(printf '%s' "$broker_output" | jq -er '.error.code // "invalid_output"' 2>/dev/null || printf 'invalid_output')
+              exception_type=$(printf '%s' "$broker_output" | jq -er '.error.details.exception_type // "unknown"' 2>/dev/null || printf 'unknown')
+              [[ "$error_code" =~ ^[a-z0-9_]+$ ]] || error_code=invalid_output
+              [[ "$exception_type" =~ ^[A-Za-z0-9_]+$ ]] || exception_type=unknown
+              printf 'broker_validation=failed code=%s exception_type=%s transaction_authority=false live_effect=none\n' "$error_code" "$exception_type" >&2
+              exit "$broker_status"
+            fi
             version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == 1 and .status == "ok" and .data.connection == "可用" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
             account_count=$(printf '%s' "$broker_output" | jq -er '.data.futures_account_count | select(type == "number" and . > 0)')
+            market_status=0
             market_output=$(timeout 90s docker run --rm --name aiql-shioaji-market-validation \
               --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
               --env AIQL_ENVIRONMENT=operational-validation \
@@ -514,7 +547,13 @@ Resources:
               --mount "type=bind,source=$validation_dir/market-context.yaml,target=/run/validation/context.yaml,readonly" \
               --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
               --tmpfs /opt/aiql/workspace/data/market/realtime:rw,noexec,nosuid,size=16m \
-              "$image" python3 -B /opt/aiql/tools/market/bin/market.py contracts --product TX --context /run/validation/context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/candidate-validation.json)
+              "$image" python3 -B /opt/aiql/tools/market/bin/market.py contracts --product TX --context /run/validation/context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/candidate-validation.json) || market_status=$?
+            if test "$market_status" -ne 0; then
+              error_code=$(printf '%s' "$market_output" | jq -er '.error.code // "invalid_output"' 2>/dev/null || printf 'invalid_output')
+              [[ "$error_code" =~ ^[a-z0-9_]+$ ]] || error_code=invalid_output
+              printf 'market_validation=failed code=%s transaction_authority=false live_effect=none\n' "$error_code" >&2
+              exit "$market_status"
+            fi
             printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == 1 and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
             contract_count=$(printf '%s' "$market_output" | jq -er '.data.contracts | length | select(. > 0)')
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid Shioaji version" >&2; exit 1; }
@@ -542,6 +581,10 @@ Resources:
             deploy)
               test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
               deploy_container "$1" "$2"
+              ;;
+            recreate-current)
+              test "$#" -eq 1 || { echo "usage: aiql-host recreate-current ENV" >&2; exit 2; }
+              recreate_current_container "$1"
               ;;
             validate-shioaji)
               test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
@@ -573,7 +616,11 @@ Resources:
                 echo "operational recovery requires approved Broker reconciliation" >&2
                 exit 1
               fi
-              docker "$action" "$(container_name "$1")"
+              if test "$action" = start; then
+                start_container "$1"
+              else
+                docker stop "$(container_name "$1")"
+              fi
               ;;
             complete-recovery)
               test "$#" -eq 0 || exit 2
@@ -590,7 +637,7 @@ Resources:
               ;;
             run-tool)
               test "$#" -eq 1 || { echo "usage: aiql-host run-tool REQUEST_BASE64URL" >&2; exit 2; }
-              docker start aiql-development >/dev/null
+              start_container development
               trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
               docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
               ;;
@@ -607,7 +654,7 @@ Resources:
               aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
               ;;
             *)
-              echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, sync-data, upload-artifact, or complete-recovery" >&2
+              echo "action must be deploy, recreate-current, validate-shioaji, rollback, status, start, stop, logs, run-tool, sync-data, upload-artifact, or complete-recovery" >&2
               exit 2
               ;;
           esac
@@ -627,8 +674,7 @@ Resources:
           if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
             state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
             if test "$state" != "running healthy"; then
-              image=$(cat /srv/aiql/deployments/operational.current)
-              /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
+              /usr/local/bin/aiql-host recreate-current operational >/dev/null 2>&1 || true
               for attempt in $(seq 1 18); do
                 sleep 5
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
