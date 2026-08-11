@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
+    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'validate-shioaji', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
     [string]$Action = 'status',
 
     [ValidateSet('development', 'operational')]
@@ -225,6 +225,10 @@ printf 'data_restored=yes transaction_authority=false reconciliation_required=ye
         Require-Environment
         Require-ExactImageDigest
         Invoke-HostCommand "sudo /usr/local/bin/aiql-host deploy $Environment $ImageDigest"
+    }
+    'validate-shioaji' {
+        Require-ExactImageDigest
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-host validate-shioaji $ImageDigest"
     }
     'rollback' {
         Require-Environment

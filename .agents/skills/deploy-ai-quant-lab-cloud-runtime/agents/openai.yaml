@@ -1,0 +1,4 @@
+interface:
+  display_name: "Deploy AI Quant Lab Cloud Runtime"
+  short_description: "安全建置、驗證、部署與回復 AWS Runtime"
+  default_prompt: "Use $deploy-ai-quant-lab-cloud-runtime to build, validate, and deploy an exact AI Quant Lab runtime image safely."

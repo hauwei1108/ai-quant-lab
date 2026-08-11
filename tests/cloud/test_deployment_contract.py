@@ -123,6 +123,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
     def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)
+        self.assertIn("cgr.dev/chainguard/python:latest-dev@sha256:", self.dockerfile)
+        self.assertIn("ARG SHIOAJI_VERSION=1.7.2", self.dockerfile)
         self.assertIn("shioaji==${SHIOAJI_VERSION}", self.dockerfile)
         self.assertNotIn("FINMIND_TOKEN=", self.dockerfile)
         self.assertNotIn("SHIOAJI_API_KEY=", self.dockerfile)
@@ -161,6 +163,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("$($Arguments -join ' ')", self.local_control)
         self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
         self.assertIn("rollback operational $ImageDigest", self.local_control)
+        self.assertIn("validate-shioaji $ImageDigest", self.local_control)
 
     def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
         self.assertIn("'restore-data'", self.local_control)
@@ -204,6 +207,19 @@ class CloudDeploymentContractTest(unittest.TestCase):
         repository = self.resources["RuntimeRepository"]["Properties"]
         self.assertEqual(repository["ImageTagMutability"], "IMMUTABLE")
         self.assertNotIn("LifecyclePolicy", repository)
+
+    def test_shioaji_candidate_validation_is_fixed_read_only_and_ephemeral(self) -> None:
+        user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
+        self.assertIn("validate_shioaji_candidate", user_data)
+        self.assertIn("mode: production_read_only", user_data)
+        self.assertIn("read_only_login_approved: true", user_data)
+        self.assertIn("subscribe_trade: false", user_data)
+        self.assertIn("transaction_authority=false live_effect=none", user_data)
+        self.assertIn("--read-only --security-opt no-new-privileges:true --cap-drop ALL", user_data)
+        self.assertIn("/opt/aiql/tools/broker/bin/broker.py capabilities", user_data)
+        self.assertIn("/opt/aiql/tools/market/bin/market.py contracts", user_data)
+        self.assertNotIn("activate_ca", user_data)
+        self.assertNotIn("place_order", user_data)
 
     def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]

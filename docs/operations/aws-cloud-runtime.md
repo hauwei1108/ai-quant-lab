@@ -62,13 +62,16 @@ S3 Bucket、Log Group 與 Secrets 使用 Retain policy，刪除 Stack 不會默�
 
 # Operational 只能由本人以 SSO 明確提供已批准的完整 ECR URI@sha256 digest
 .\scripts\cloud.ps1 deploy -Environment operational -ImageDigest '<ECR-URI>@sha256:<digest>'
+
+# 使用一次性 Container 驗證候選 Image 的 Shioaji 真實唯讀登入與行情；不部署 Operational
+.\scripts\cloud.ps1 validate-shioaji -ImageDigest '<ECR-URI>@sha256:<digest>'
 ```
 
 `run-tool` 的參數會編碼成固定 JSON Request，由 Container 內的 Go Module 驗證 Tool 名稱，再以無 shell 程序呼叫既有 CLI。
 
 ## Image Release
 
-`.github/workflows/cloud-runtime.yml` 在 `main` push 時建置 `linux/arm64` Image、推送 ECR，並以實際 digest 自動部署 Development。OIDC Trust 同時綁定不可變的 GitHub Owner／Repository ID 與 `development` Environment；Role 只能呼叫固定的 Development SSM Document，不能執行任意 Shell，也不能部署 Operational。Operational 只接受本人透過本機 SSO 命令提供完整 `ECR URI@sha256`，不接受 `latest` 或可移動 tag。
+`.github/workflows/cloud-runtime.yml` 在 `main` push 時建置 `linux/arm64` Image、推送 ECR，並以實際 digest 自動部署 Development。Runtime 使用固定 digest 的 Chainguard Python Base Image 與 Shioaji `1.7.2`；Shioaji 1.7 登入不再傳遞已移除的 `fetch_contract`，但仍固定 `subscribe_trade=false`。OIDC Trust 同時綁定不可變的 GitHub Owner／Repository ID 與 `development` Environment；Role 只能呼叫固定的 Development SSM Document，不能執行任意 Shell，也不能部署 Operational。Operational 只接受本人透過本機 SSO 命令提供完整 `ECR URI@sha256`，不接受 `latest` 或可移動 tag。
 
 Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 
@@ -95,4 +98,4 @@ Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 
 ## Release Gate
 
-正式切換前至少驗證：Container restart、SQLite persistence、事件鏈完整性、Development／Operational 隔離、Secrets 不出現在 Image／Docker inspect／日誌、SSM 操作、CloudWatch 告警、每日 Snapshot、exact-digest 回滾，以及實際 Exposure Scope 的 Runtime E2E。任何一項未完成都只影響正式發佈，不解鎖 Paper 或 Live。
+正式切換前至少驗證：ARM64 child digest 的 ECR Scan 沒有 Critical finding、Shioaji 真實唯讀登入與行情、Container restart、SQLite persistence、事件鏈完整性、Development／Operational 隔離、Secrets 不出現在 Image／Docker inspect／日誌、SSM 操作、CloudWatch 告警、每日 Snapshot、exact-digest 回滾，以及實際 Exposure Scope 的 Runtime E2E。任何一項未完成都只影響正式發佈，不解鎖 Paper 或 Live。

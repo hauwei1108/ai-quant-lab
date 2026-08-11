@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -157,6 +158,25 @@ def import_shioaji() -> Any:
     return sj
 
 
+def shioaji_login_arguments(
+    sdk: Any,
+    api_key: str,
+    secret_key: str,
+) -> dict[str, object]:
+    """Build read-only login kwargs across Shioaji 1.2 and 1.7."""
+
+    arguments: dict[str, object] = {
+        "api_key": api_key,
+        "secret_key": secret_key,
+        "subscribe_trade": False,
+        "receive_window": 30000,
+    }
+    match = re.match(r"^(\d+)\.(\d+)", str(getattr(sdk, "__version__", "")))
+    if match is None or (int(match.group(1)), int(match.group(2))) < (1, 7):
+        arguments["fetch_contract"] = True
+    return arguments
+
+
 @contextmanager
 def realtime_session(
     sdk: Any,
@@ -170,13 +190,7 @@ def realtime_session(
     try:
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             api = sdk.Shioaji(simulation=False)
-            api.login(
-                api_key=api_key,
-                secret_key=secret_key,
-                fetch_contract=True,
-                subscribe_trade=False,
-                receive_window=30000,
-            )
+            api.login(**shioaji_login_arguments(sdk, api_key, secret_key))
         yield api, str(getattr(sdk, "__version__", "unknown"))
     except MarketSourceError:
         raise

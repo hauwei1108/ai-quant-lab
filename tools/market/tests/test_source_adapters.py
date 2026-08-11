@@ -66,6 +66,28 @@ class MarketSourceAdapterTests(unittest.TestCase):
         self.assertEqual(calls[1][1]["subscribe_trade"], False)
         self.assertEqual(calls[-1], "logout")
 
+    def test_shioaji_1_7_login_omits_removed_contract_argument(self) -> None:
+        calls: list[object] = []
+
+        class Api:
+            def __init__(self, *, simulation: bool) -> None:
+                calls.append(("construct", simulation))
+
+            def login(self, **kwargs: object) -> None:
+                calls.append(("login", kwargs))
+
+            def logout(self) -> None:
+                calls.append("logout")
+
+        sdk = SimpleNamespace(__version__="1.7.2", Shioaji=Api)
+        with sources.realtime_session(sdk, "api", "secret") as result:
+            self.assertEqual(result[1], "1.7.2")
+
+        login = calls[1][1]
+        self.assertNotIn("fetch_contract", login)
+        self.assertIs(login["subscribe_trade"], False)
+        self.assertEqual(login["receive_window"], 30000)
+
 
 if __name__ == "__main__":
     unittest.main()

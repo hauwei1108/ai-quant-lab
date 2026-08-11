@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -20,6 +21,27 @@ class BrokerSessionError(Exception):
         super().__init__(str(cause))
         self.cause = cause
         self.simulation = simulation
+
+
+def login_arguments(
+    sdk: Any,
+    api_key: str,
+    secret_key: str,
+    *,
+    fetch_contract: bool,
+) -> dict[str, object]:
+    """Build login kwargs across the Shioaji 1.2 and 1.7 contracts."""
+
+    arguments: dict[str, object] = {
+        "api_key": api_key,
+        "secret_key": secret_key,
+        "subscribe_trade": False,
+        "receive_window": 30000,
+    }
+    match = re.match(r"^(\d+)\.(\d+)", str(getattr(sdk, "__version__", "")))
+    if match is None or (int(match.group(1)), int(match.group(2))) < (1, 7):
+        arguments["fetch_contract"] = fetch_contract
+    return arguments
 
 
 def import_shioaji() -> Any:
@@ -56,11 +78,12 @@ def production_session(
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 api = sdk.Shioaji(simulation=False)
                 accounts = api.login(
-                    api_key=api_key,
-                    secret_key=secret_key,
-                    fetch_contract=False,
-                    subscribe_trade=False,
-                    receive_window=30000,
+                    **login_arguments(
+                        sdk,
+                        api_key,
+                        secret_key,
+                        fetch_contract=False,
+                    )
                 )
         except Exception as exc:
             raise BrokerSessionError(exc, simulation=False) from exc
@@ -90,11 +113,12 @@ def simulation_session(
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 api = sdk.Shioaji(simulation=True)
                 accounts = api.login(
-                    api_key=api_key,
-                    secret_key=secret_key,
-                    fetch_contract=fetch_contract,
-                    subscribe_trade=False,
-                    receive_window=30000,
+                    **login_arguments(
+                        sdk,
+                        api_key,
+                        secret_key,
+                        fetch_contract=fetch_contract,
+                    )
                 )
         except Exception as exc:
             raise BrokerSessionError(exc, simulation=True) from exc
