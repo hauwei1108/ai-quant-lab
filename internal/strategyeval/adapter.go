@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/contract"
+	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
 	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
 )
@@ -64,23 +65,31 @@ func (a *Adapter) Evaluate(ctx context.Context, request runtimeintegration.Evalu
 }
 
 type evaluateData struct {
-	SignalID            *string         `json:"signal_id"`
-	StrategyID          *string         `json:"strategy_id"`
-	StrategyVersion     *string         `json:"strategy_version"`
-	StrategyStage       *string         `json:"strategy_stage"`
-	Purpose             *string         `json:"purpose"`
-	AsOf                *string         `json:"as_of"`
-	Product             *string         `json:"data_product,omitempty"`
-	RawSignal           *string         `json:"raw_signal"`
-	EffectiveSignal     *string         `json:"effective_signal"`
-	SignalRuntimeWindow *signalWindow   `json:"signal_runtime_window"`
-	PortfolioEligible   *bool           `json:"portfolio_eligible"`
-	PortfolioDecision   *bool           `json:"portfolio_decision"`
-	RiskApproved        *bool           `json:"risk_approved"`
-	ExecutionAuthorized *bool           `json:"execution_authorized"`
-	DryRun              *bool           `json:"dry_run"`
-	Artifact            json.RawMessage `json:"artifact"`
-	SHA256              json.RawMessage `json:"sha256"`
+	SignalID            *string          `json:"signal_id"`
+	StrategyID          *string          `json:"strategy_id"`
+	StrategyVersion     *string          `json:"strategy_version"`
+	StrategyStage       *string          `json:"strategy_stage"`
+	Purpose             *string          `json:"purpose"`
+	AsOf                *string          `json:"as_of"`
+	Product             *string          `json:"data_product,omitempty"`
+	RawSignal           *string          `json:"raw_signal"`
+	EffectiveSignal     *string          `json:"effective_signal"`
+	OpeningGapGuard     *openingGapGuard `json:"opening_gap_guard"`
+	SignalRuntimeWindow *signalWindow    `json:"signal_runtime_window"`
+	PortfolioEligible   *bool            `json:"portfolio_eligible"`
+	PortfolioDecision   *bool            `json:"portfolio_decision"`
+	RiskApproved        *bool            `json:"risk_approved"`
+	ExecutionAuthorized *bool            `json:"execution_authorized"`
+	DryRun              *bool            `json:"dry_run"`
+	Artifact            json.RawMessage  `json:"artifact"`
+	SHA256              json.RawMessage  `json:"sha256"`
+}
+
+type openingGapGuard struct {
+	ExecutionDate               *string  `json:"execution_date"`
+	Contract                    *string  `json:"contract"`
+	PriorClose                  *float64 `json:"prior_close"`
+	MaximumDirectionalGapReturn *float64 `json:"maximum_directional_gap_return"`
 }
 
 type signalWindow struct {
@@ -120,10 +129,14 @@ func decodeResult(request runtimeintegration.EvaluationRequest, envelope contrac
 	if err != nil {
 		return runtimeintegration.EvaluationResult{}, err
 	}
+	var openingGapGuard *runtime.OpeningGapGuard
+	if data.OpeningGapGuard != nil {
+		openingGapGuard = &runtime.OpeningGapGuard{ExecutionDate: *data.OpeningGapGuard.ExecutionDate, Contract: *data.OpeningGapGuard.Contract, PriorClose: *data.OpeningGapGuard.PriorClose, MaximumDirectionalGapReturn: *data.OpeningGapGuard.MaximumDirectionalGapReturn}
+	}
 	return runtimeintegration.EvaluationResult{
 		Identity: request.Identity, Product: request.Product, Session: request.Session, AsOf: request.AsOf,
 		Window:    runtimeintegration.EvaluationWindow{ConfigStartDate: optionalString(data.SignalRuntimeWindow.ConfigStartDate), ConfigEndDate: optionalString(data.SignalRuntimeWindow.ConfigEndDate), MarketDataCutoff: *data.SignalRuntimeWindow.MarketDataCutoff, HistoricalConfigUnchanged: true},
-		Signal:    runtimeintegration.EvaluatedSignal{Raw: *data.RawSignal, Effective: *data.EffectiveSignal},
+		Signal:    runtimeintegration.EvaluatedSignal{Raw: *data.RawSignal, Effective: *data.EffectiveSignal, OpeningGapGuard: openingGapGuard},
 		Authority: runtimeintegration.EvaluationAuthority{Purpose: *data.Purpose, DryRun: true}, Evidence: refs,
 	}, nil
 }
@@ -160,6 +173,14 @@ func validateData(r runtimeintegration.EvaluationRequest, d evaluateData) error 
 	}
 	if !validSignal(*d.RawSignal) || !validSignal(*d.EffectiveSignal) {
 		return fmt.Errorf("%w: signal classification invalid", ErrInvalidResponse)
+	}
+	if d.OpeningGapGuard != nil {
+		guard := d.OpeningGapGuard
+		if guard.ExecutionDate == nil || guard.Contract == nil || guard.PriorClose == nil || guard.MaximumDirectionalGapReturn == nil ||
+			strings.TrimSpace(*guard.ExecutionDate) == "" || strings.TrimSpace(*guard.Contract) == "" || *guard.ExecutionDate != r.AsOf ||
+			*guard.PriorClose <= 0 || *guard.MaximumDirectionalGapReturn < 0 || *guard.MaximumDirectionalGapReturn >= 1 {
+			return fmt.Errorf("%w: opening gap guard invalid", ErrInvalidResponse)
+		}
 	}
 	w := d.SignalRuntimeWindow
 	if w.AsOf == nil || w.MarketDataCutoff == nil || w.HistoricalConfigUnchanged == nil || w.ProspectiveExtensionRequested == nil || w.OperationalSessionEvidenceUsed == nil || w.ProspectiveExtensionUsed == nil || *w.AsOf != r.AsOf || *w.MarketDataCutoff != r.AsOf || !*w.HistoricalConfigUnchanged || *w.ProspectiveExtensionRequested || *w.OperationalSessionEvidenceUsed || *w.ProspectiveExtensionUsed {

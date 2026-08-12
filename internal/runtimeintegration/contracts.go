@@ -1,7 +1,11 @@
 // Package runtimeintegration 定義 Runtime caller 所有的唯讀整合契約。
 package runtimeintegration
 
-import "context"
+import (
+	"context"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
+)
 
 // EvaluationSource 只執行固定 research dry-run 策略評估，不能要求交易權限。
 type EvaluationSource interface {
@@ -44,8 +48,9 @@ type EvaluationWindow struct {
 }
 
 type EvaluatedSignal struct {
-	Raw       string
-	Effective string
+	Raw             string
+	Effective       string
+	OpeningGapGuard *runtime.OpeningGapGuard
 }
 
 // EvaluationAuthority 必須保持 evaluate 結果沒有 Portfolio、Risk 或 Execution 授權。

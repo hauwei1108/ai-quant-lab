@@ -9,6 +9,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
+	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
 
@@ -22,6 +23,7 @@ type PaperCycleRequest struct {
 	CycleID           string
 	At                time.Time
 	LeaseJSON         []byte
+	PortfolioDecision *runtime.PortfolioDecision
 	Market            runtime.MarketSnapshotPort
 	Signals           runtime.SignalCalculationPort
 	Risk              paperrisk.TMFPolicy13Request
@@ -59,7 +61,13 @@ func (c PaperCycle) Run(ctx context.Context, request PaperCycleRequest) (PaperCy
 	if ctx.Err() != nil {
 		return PaperCycleResult{}, ctx.Err()
 	}
-	if request.CycleID == "" || request.At.IsZero() || len(request.LeaseJSON) == 0 || request.Market == nil || request.Signals == nil || request.EntryMarket.Session != paperbroker.TMFSessionDay || request.ExitMarket.Session != paperbroker.TMFSessionDay || request.ProtectiveStopTWD <= 0 {
+	lease, err := policylease.DecodeStrict(request.LeaseJSON)
+	if err != nil {
+		return PaperCycleResult{}, ErrPaperCycleInvalid
+	}
+	noTrade := lease.NoTrade
+	if request.CycleID == "" || request.At.IsZero() || len(request.LeaseJSON) == 0 || request.Market == nil || request.Signals == nil ||
+		(!noTrade && (request.EntryMarket.Session != paperbroker.TMFSessionDay || request.ExitMarket.Session != paperbroker.TMFSessionDay || request.ProtectiveStopTWD <= 0)) {
 		return PaperCycleResult{}, ErrPaperCycleInvalid
 	}
 	rawLedger := paperbroker.NewLocalLedger()
@@ -67,15 +75,19 @@ func (c PaperCycle) Run(ctx context.Context, request PaperCycleRequest) (PaperCy
 	if err != nil {
 		return PaperCycleResult{}, err
 	}
-	ports, err := runtime.NewLocalPaperPorts(runtime.LocalPaperPortsRequest{Market: request.Market, Signals: request.Signals, Risk: request.Risk, Ledger: ledger, EntryMarket: request.EntryMarket, ProtectiveStopTWD: request.ProtectiveStopTWD, At: request.At})
+	ports, err := runtime.NewLocalPaperPorts(runtime.LocalPaperPortsRequest{Market: request.Market, Signals: request.Signals, NoTrade: noTrade, Risk: request.Risk, Ledger: ledger, EntryMarket: request.EntryMarket, ProtectiveStopTWD: request.ProtectiveStopTWD, At: request.At})
 	if err != nil {
 		return PaperCycleResult{}, err
 	}
 	result, runErr := runtime.RunLocalPaper(ctx, runtime.RunInput{
 		CycleID: request.CycleID, At: request.At, LeaseJSON: append([]byte(nil), request.LeaseJSON...),
-		EvidencePath: "embedded://paper-cycle/" + request.CycleID + "/runtime", Evidence: runtime.NewMemoryEvidencePublisher(),
+		PortfolioDecision: request.PortfolioDecision,
+		EvidencePath:      "embedded://paper-cycle/" + request.CycleID + "/runtime", Evidence: runtime.NewMemoryEvidencePublisher(),
 	}, ports)
 	finalAt := request.ExitMarket.ObservedAt
+	if finalAt.IsZero() {
+		finalAt = request.At
+	}
 	if flatErr := flatten(ctx, ledger, request.ExitMarket, finalAt); flatErr != nil {
 		return PaperCycleResult{Runtime: result, Calls: ports.Calls()}, fmt.Errorf("%w: %v", ErrPaperCycleNotFlat, flatErr)
 	}

@@ -1064,6 +1064,11 @@ def get_registered(strategy_id: str, version: str) -> tuple[dict[str, Any], Path
 def command_show(args: argparse.Namespace):
     value, path, digest = get_registered(args.id, args.version)
     lifecycle = load_state(args.id, args.version)
+    # Keep the lifecycle contract explicit for read-only callers. Missing
+    # qualification state is false; a stage name alone never grants Paper.
+    lifecycle.setdefault("portfolio_evaluation_eligible", False)
+    lifecycle.setdefault("portfolio_eligible", False)
+    lifecycle.setdefault("live_eligible", False)
     value["lifecycle"] = lifecycle
     warnings = []
     candidate = value.get("candidate") if isinstance(value.get("candidate"), dict) else {}

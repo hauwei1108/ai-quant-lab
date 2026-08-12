@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/contract"
+	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimeintegration"
 	"github.com/hauwei1108/ai-quant-lab/internal/strategyeval"
 	"github.com/hauwei1108/ai-quant-lab/internal/toolclient"
@@ -50,6 +51,20 @@ func TestAdapterRejectsProcessOrEnvelopeFailure(t *testing.T) {
 				t.Fatalf("error = %v, want errors.Is(%v)", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestAdapterPreservesForeignOpeningGapGuardInEvaluatedSignal(t *testing.T) {
+	e := validEnvelope()
+	e.Data.(map[string]any)["opening_gap_guard"] = map[string]any{
+		"execution_date": "2026-08-09", "contract": "202609", "prior_close": 45000.0, "maximum_directional_gap_return": 0.01,
+	}
+	got, err := strategyeval.NewAdapter(&fakeRunner{result: toolclient.Result{Envelope: e}}).Evaluate(context.Background(), validRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Signal.OpeningGapGuard == nil || *got.Signal.OpeningGapGuard != (runtime.OpeningGapGuard{ExecutionDate: "2026-08-09", Contract: "202609", PriorClose: 45000, MaximumDirectionalGapReturn: 0.01}) {
+		t.Fatalf("guard=%#v", got.Signal.OpeningGapGuard)
 	}
 }
 

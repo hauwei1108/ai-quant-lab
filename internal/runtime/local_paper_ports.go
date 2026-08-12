@@ -20,6 +20,7 @@ var (
 type LocalPaperPortsRequest struct {
 	Market            MarketSnapshotPort
 	Signals           SignalCalculationPort
+	NoTrade           bool
 	Risk              paperrisk.TMFPolicy13Request
 	Ledger            LocalPaperTMFLedger
 	EntryMarket       paperbroker.TMFMarketSummary
@@ -52,11 +53,14 @@ type LocalPaperRuntime interface {
 }
 
 func NewLocalPaperPorts(request LocalPaperPortsRequest) (LocalPaperRuntime, error) {
-	if request.Market == nil || request.Signals == nil || request.Ledger == nil || request.At.IsZero() || request.EntryMarket.Session != paperbroker.TMFSessionDay || request.ProtectiveStopTWD <= 0 ||
+	if request.Market == nil || request.Signals == nil || request.Ledger == nil || request.At.IsZero() {
+		return nil, ErrLocalPaperPortsInvalid
+	}
+	if !request.NoTrade && (request.EntryMarket.Session != paperbroker.TMFSessionDay || request.ProtectiveStopTWD <= 0 ||
 		request.Risk.Context.TaskID == "" || request.Risk.EvaluatedAt.IsZero() || !request.Risk.EvaluatedAt.Equal(request.At) ||
 		request.Risk.Order.Session != paperrisk.TMFTradingSessionDay || request.Risk.Order.Quantity != 1 ||
 		request.Risk.Order.EntryPriceTWD != request.EntryMarket.Close || request.Risk.Order.ProtectiveStopTWD != request.ProtectiveStopTWD ||
-		request.Risk.Order.EstimatedMarginTWD != paperbroker.TMFEstimatedMarginTWD {
+		request.Risk.Order.EstimatedMarginTWD != paperbroker.TMFEstimatedMarginTWD) {
 		return nil, ErrLocalPaperPortsInvalid
 	}
 	calls := &localPaperCallCounter{}

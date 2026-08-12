@@ -110,7 +110,7 @@ func (a *Adapter) Calculate(ctx context.Context, frame runtime.MarketFrame, allo
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, runtime.StrategySignal{StrategyID: allocation.StrategyID, StrategyVersion: allocation.StrategyVersion, Direction: direction, RawSignal: evaluation.Signal.Raw, EffectiveSignal: evaluation.Signal.Effective, Evidence: convertEvaluationEvidence(evaluation.Evidence)})
+		result = append(result, runtime.StrategySignal{StrategyID: allocation.StrategyID, StrategyVersion: allocation.StrategyVersion, Direction: direction, RawSignal: evaluation.Signal.Raw, EffectiveSignal: evaluation.Signal.Effective, OpeningGapGuard: evaluation.Signal.OpeningGapGuard, Evidence: convertEvaluationEvidence(evaluation.Evidence)})
 	}
 	return result, nil
 }

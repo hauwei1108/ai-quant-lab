@@ -367,6 +367,103 @@ func TestCLIRunPaperRecordsAgentFlatAsCompleteNoTradeCycle(t *testing.T) {
 	}
 }
 
+func TestCLIRunPaperCashDecisionCompletesWithoutRiskOrBrokerAndPersistsDecision(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cash.sqlite3")
+	value := fixtureObject(t, paperFixture("cli-paper-cash-decision", true))
+	lease := value["policy_lease"].(map[string]any)
+	lease["no_trade"] = true
+	lease["strategy_allocations"] = []any{}
+	lease["risk_budget"].(map[string]any)["max_contracts"] = float64(0)
+	value["strategy_signals"] = []any{}
+	delete(value, "risk")
+	delete(value, "broker")
+	value["portfolio_decision"] = map[string]any{
+		"decision":  "cash",
+		"rationale": "沒有合格候選，保持現金並於下一個完整交易日重新評估。",
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := runCLI(t, "run-paper", "--input", writeFixture(t, encoded), "--db", dbPath)
+	if code != 0 || len(stderr) != 0 {
+		t.Fatalf("code=%d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	data := decodeOnlyJSON(t, stdout)["data"].(map[string]any)
+	runtimeResult := data["runtime"].(map[string]any)
+	calls := data["calls"].(map[string]any)
+	if runtimeResult["outcome"] != "no_trade" || calls["risk"] != float64(0) || calls["execution"] != float64(0) || calls["reconciliation"] != float64(1) {
+		t.Fatalf("runtime=%#v calls=%#v", runtimeResult, calls)
+	}
+	decision := runtimeResult["portfolio_decision"].(map[string]any)
+	if decision["decision"] != "cash" || decision["rationale"] == "" {
+		t.Fatalf("decision=%#v", decision)
+	}
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	evidence, err := store.PaperCycleEvidence(context.Background(), "cli-paper-cash-decision")
+	if err != nil || evidence.Runtime.PortfolioDecision == nil || evidence.Runtime.PortfolioDecision.Decision != "cash" || evidence.BrokerEventCount != 0 || !evidence.FinalReconciled {
+		t.Fatalf("evidence=%#v err=%v", evidence, err)
+	}
+}
+
+func TestCLIRunPaperPreservesSelectedStrategyIdentityThroughSQLiteReview(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "selected.sqlite3")
+	value := fixtureObject(t, paperFixture("cli-paper-selected-identity", true))
+	value["portfolio_decision"] = map[string]any{
+		"decision":         "orders",
+		"strategy_id":      "controlled",
+		"strategy_version": "1",
+		"rationale":        "今日唯一選中的策略具備完整可驗證 Signal。",
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := runCLI(t, "run-paper", "--input", writeFixture(t, encoded), "--db", dbPath)
+	if code != 0 || len(stderr) != 0 {
+		t.Fatalf("code=%d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	data := decodeOnlyJSON(t, stdout)["data"].(map[string]any)
+	decision := data["runtime"].(map[string]any)["portfolio_decision"].(map[string]any)
+	if decision["strategy_id"] != "controlled" || decision["strategy_version"] != "1" {
+		t.Fatalf("runtime decision=%#v", decision)
+	}
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	evidence, err := store.PaperCycleEvidence(context.Background(), "cli-paper-selected-identity")
+	if err != nil || evidence.Runtime.PortfolioDecision == nil || evidence.Runtime.PortfolioDecision.StrategyID != "controlled" || evidence.Runtime.Signals[0].StrategyVersion != "1" {
+		t.Fatalf("evidence=%#v err=%v", evidence, err)
+	}
+}
+
+func TestCLIRunPaperRejectsMoreThanOneAllocationAtManifestSeam(t *testing.T) {
+	value := fixtureObject(t, paperFixture("cli-paper-too-many-allocations", true))
+	lease := value["policy_lease"].(map[string]any)
+	lease["strategy_allocations"] = []any{
+		map[string]any{"strategy_id": "controlled", "strategy_version": "1", "weight_bps": 5000},
+		map[string]any{"strategy_id": "other", "strategy_version": "1", "weight_bps": 5000},
+	}
+	value["strategy_signals"] = []any{
+		map[string]any{"strategy_id": "controlled", "strategy_version": "1", "direction": 1},
+		map[string]any{"strategy_id": "other", "strategy_version": "1", "direction": 1},
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, code := runCLI(t, "run-paper", "--input", writeFixture(t, encoded), "--db", filepath.Join(t.TempDir(), "too-many.sqlite3"))
+	if code != 2 || decodeOnlyJSON(t, stdout)["status"] != "invalid" {
+		t.Fatalf("code=%d stdout=%s", code, stdout)
+	}
+}
+
 func TestCLIRunPaperRejectsForeignPositioningEntryWithoutOpeningGuard(t *testing.T) {
 	value := fixtureObject(t, paperFixture("cli-paper-foreign-guard-required", true))
 	signal := value["strategy_signals"].([]any)[0].(map[string]any)

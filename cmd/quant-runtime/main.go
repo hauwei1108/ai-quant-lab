@@ -14,6 +14,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/cli"
@@ -30,7 +31,7 @@ import (
 const rejectedExitCode = 5
 const invalidTimestamp = "1970-01-01T00:00:00Z"
 const invalidRunIDFallback = "invalid-4f53cda18c2baa0c0354bb5f"
-const foreignPositioningStrategyID = "tmf-foreign-options-agreement-only"
+const foreignPositioningStrategyID = runtime.ForeignPositioningStrategyID
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -202,7 +203,7 @@ func runPaper(inputPath, dbPath string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
 	}
-	result, err := cycle.Run(contextBackground{}, paperruntime.PaperCycleRequest{CycleID: manifest.CycleID, At: manifest.At, LeaseJSON: manifest.LeaseJSON, Market: paperMarketPort{frame: manifest.Market}, Signals: paperSignalPort{signals: manifest.Signals, entry: manifest.EntryMarket, at: manifest.At}, Risk: manifest.Risk, EntryMarket: manifest.EntryMarket, ExitMarket: manifest.ExitMarket, ProtectiveStopTWD: manifest.ProtectiveStopTWD})
+	result, err := cycle.Run(contextBackground{}, paperruntime.PaperCycleRequest{CycleID: manifest.CycleID, At: manifest.At, LeaseJSON: manifest.LeaseJSON, PortfolioDecision: manifest.PortfolioDecision, Market: paperMarketPort{frame: manifest.Market}, Signals: paperSignalPort{signals: manifest.Signals, entry: manifest.EntryMarket, at: manifest.At}, Risk: manifest.Risk, EntryMarket: manifest.EntryMarket, ExitMarket: manifest.ExitMarket, ProtectiveStopTWD: manifest.ProtectiveStopTWD})
 	if err != nil {
 		fmt.Fprintln(stderr, "local Paper cycle fail closed")
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", result, paperEnvelopeEvidence(result), errorValue("runtime_failed"))
@@ -336,6 +337,7 @@ type paperFixture struct {
 	Timestamp         string
 	At                time.Time
 	LeaseJSON         []byte
+	PortfolioDecision *runtime.PortfolioDecision
 	Market            runtime.MarketFrame
 	Signals           []runtime.StrategySignal
 	Risk              paperrisk.TMFPolicy13Request
@@ -345,13 +347,21 @@ type paperFixture struct {
 }
 
 type rawPaperFixture struct {
-	CycleID         *string         `json:"cycle_id"`
-	At              *string         `json:"at"`
-	PolicyLease     json.RawMessage `json:"policy_lease"`
-	Market          *rawMarket      `json:"market"`
-	StrategySignals *[]rawSignal    `json:"strategy_signals"`
-	Risk            *rawPaperRisk   `json:"risk"`
-	Broker          *rawPaperBroker `json:"broker"`
+	CycleID           *string               `json:"cycle_id"`
+	At                *string               `json:"at"`
+	PolicyLease       json.RawMessage       `json:"policy_lease"`
+	PortfolioDecision *rawPortfolioDecision `json:"portfolio_decision"`
+	Market            *rawMarket            `json:"market"`
+	StrategySignals   *[]rawSignal          `json:"strategy_signals"`
+	Risk              *rawPaperRisk         `json:"risk"`
+	Broker            *rawPaperBroker       `json:"broker"`
+}
+
+type rawPortfolioDecision struct {
+	Decision        *string `json:"decision"`
+	StrategyID      *string `json:"strategy_id"`
+	StrategyVersion *string `json:"strategy_version"`
+	Rationale       *string `json:"rationale"`
 }
 
 type rawPaperBroker struct {
@@ -393,7 +403,7 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return paperFixture{}, errors.New("trailing JSON")
 	}
-	if raw.CycleID == nil || raw.At == nil || len(raw.PolicyLease) == 0 || raw.Market == nil || raw.StrategySignals == nil || raw.Risk == nil || raw.Risk.Evidence == nil || raw.Market.FrameID == nil || raw.Market.Session == nil || raw.Risk.Evidence.Kind == nil || raw.Risk.Evidence.Path == nil || raw.Risk.Evidence.SHA256 == nil || raw.Broker == nil || raw.Broker.EntryMarket == nil || raw.Broker.ExitMarket == nil || raw.Broker.ProtectiveStopTWD == nil {
+	if raw.CycleID == nil || raw.At == nil || len(raw.PolicyLease) == 0 || raw.Market == nil || raw.StrategySignals == nil || raw.Market.FrameID == nil || raw.Market.Session == nil {
 		return paperFixture{}, errors.New("missing paper manifest field")
 	}
 	if *raw.CycleID == "" || *raw.Market.FrameID == "" || *raw.Market.Session != "day" {
@@ -404,8 +414,8 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 		return paperFixture{}, err
 	}
 	lease, err := policylease.DecodeStrict(raw.PolicyLease)
-	if err != nil || lease.Session != policylease.SessionDay || lease.RiskBudget.MaxContracts != 1 || lease.NoTrade {
-		return paperFixture{}, errors.New("local paper requires one-contract day lease")
+	if err != nil || lease.Session != policylease.SessionDay || lease.RiskBudget.MaxContracts < 0 || lease.RiskBudget.MaxContracts > 1 {
+		return paperFixture{}, errors.New("local paper lease invalid")
 	}
 	signals := make([]runtime.StrategySignal, 0, len(*raw.StrategySignals))
 	for _, signal := range *raw.StrategySignals {
@@ -424,6 +434,22 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 			return paperFixture{}, errors.New("foreign positioning entry requires opening gap guard")
 		}
 		signals = append(signals, decoded)
+	}
+	decision, err := decodePaperDecision(raw.PortfolioDecision, lease, signals)
+	if err != nil {
+		return paperFixture{}, err
+	}
+	if lease.NoTrade {
+		if lease.RiskBudget.MaxContracts != 0 || len(lease.StrategyAllocations) != 0 || len(signals) != 0 {
+			return paperFixture{}, errors.New("cash local Paper lease must have no allocations or signals")
+		}
+		return paperFixture{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), PortfolioDecision: decision, Market: runtime.MarketFrame{FrameID: *raw.Market.FrameID, Product: "TMF", Session: *raw.Market.Session}, Signals: []runtime.StrategySignal{}}, nil
+	}
+	if lease.RiskBudget.MaxContracts != 1 || len(lease.StrategyAllocations) != 1 || lease.StrategyAllocations[0].WeightBPS != 10000 {
+		return paperFixture{}, errors.New("local paper requires one-contract allocation")
+	}
+	if raw.Risk == nil || raw.Risk.Evidence == nil || raw.Risk.Evidence.Kind == nil || raw.Risk.Evidence.Path == nil || raw.Risk.Evidence.SHA256 == nil || raw.Broker == nil || raw.Broker.EntryMarket == nil || raw.Broker.ExitMarket == nil || raw.Broker.ProtectiveStopTWD == nil {
+		return paperFixture{}, errors.New("missing paper execution field")
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity(*raw.Risk.Evidence.Kind, *raw.Risk.Evidence.Path, *raw.Risk.Evidence.SHA256)
 	if err != nil {
@@ -447,7 +473,40 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 	identity := paperrisk.TMFProposalIdentity{TaskID: paperrisk.TMFTaskID(*raw.CycleID), Mode: "paper", Product: "TMF", StrategyID: paperrisk.TMFStrategyID(signals[0].StrategyID), StrategyVersion: paperrisk.TMFStrategyVersion(signals[0].StrategyVersion), StrategyStatus: "experimental_paper"}
 	plannedLoss := math.Abs(entry.Close-*raw.Broker.ProtectiveStopTWD)*paperrisk.TMFPointValueTWD + paperrisk.TMFRoundTripCostsTWD
 	risk := paperrisk.TMFPolicy13Request{Context: identity, Proposal: identity, Snapshot: paperrisk.TMFAccountSnapshot{SourceTool: "broker", Verified: true, AsOf: at.Add(-time.Minute), EquityTWD: paperrisk.TMFCapitalTWD, AccountHighWaterTWD: paperrisk.TMFCapitalTWD, AvailableMarginTWD: paperrisk.TMFCapitalTWD}, Order: paperrisk.TMFOrder{Session: paperrisk.TMFTradingSessionDay, Quantity: 1, Side: side, PositionEffect: paperrisk.PositionEffectOpen, PlannedLossTWD: plannedLoss, EntryPriceTWD: entry.Close, ProtectiveStopTWD: *raw.Broker.ProtectiveStopTWD, PointValueTWD: paperrisk.TMFPointValueTWD, CostsTWD: paperrisk.TMFRoundTripCostsTWD, EstimatedMarginTWD: paperbroker.TMFEstimatedMarginTWD}, EvaluatedAt: at, Evidence: evidence}
-	return paperFixture{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), Market: runtime.MarketFrame{FrameID: *raw.Market.FrameID, Session: *raw.Market.Session}, Signals: signals, Risk: risk, EntryMarket: entry, ExitMarket: exit, ProtectiveStopTWD: *raw.Broker.ProtectiveStopTWD}, nil
+	return paperFixture{CycleID: *raw.CycleID, Timestamp: *raw.At, At: at, LeaseJSON: append([]byte(nil), raw.PolicyLease...), PortfolioDecision: decision, Market: runtime.MarketFrame{FrameID: *raw.Market.FrameID, Product: "TMF", Session: *raw.Market.Session}, Signals: signals, Risk: risk, EntryMarket: entry, ExitMarket: exit, ProtectiveStopTWD: *raw.Broker.ProtectiveStopTWD}, nil
+}
+
+func decodePaperDecision(raw *rawPortfolioDecision, lease policylease.Lease, signals []runtime.StrategySignal) (*runtime.PortfolioDecision, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if raw.Decision == nil || raw.Rationale == nil || strings.TrimSpace(*raw.Rationale) == "" || strings.TrimSpace(*raw.Rationale) != *raw.Rationale {
+		return nil, errors.New("invalid portfolio decision")
+	}
+	decision := &runtime.PortfolioDecision{Decision: *raw.Decision, Rationale: *raw.Rationale}
+	if raw.StrategyID != nil {
+		decision.StrategyID = *raw.StrategyID
+	}
+	if raw.StrategyVersion != nil {
+		decision.StrategyVersion = *raw.StrategyVersion
+	}
+	switch decision.Decision {
+	case "cash":
+		if decision.StrategyID != "" || decision.StrategyVersion != "" || !lease.NoTrade {
+			return nil, errors.New("cash portfolio decision does not match lease")
+		}
+	case "orders":
+		if decision.StrategyID == "" || decision.StrategyVersion == "" || lease.NoTrade || len(lease.StrategyAllocations) != 1 || len(signals) != 1 {
+			return nil, errors.New("orders portfolio decision does not match lease")
+		}
+		allocation := lease.StrategyAllocations[0]
+		if allocation.StrategyID != decision.StrategyID || allocation.StrategyVersion != decision.StrategyVersion || signals[0].StrategyID != decision.StrategyID || signals[0].StrategyVersion != decision.StrategyVersion {
+			return nil, errors.New("portfolio decision identity drift")
+		}
+	default:
+		return nil, errors.New("portfolio decision type invalid")
+	}
+	return decision, nil
 }
 
 func decodePaperMarket(raw *rawPaperTMFMarket) (paperbroker.TMFMarketSummary, error) {

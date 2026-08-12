@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	RuntimeModeOfflineRehearsal = "offline_rehearsal"
-	RuntimeModeLocalPaper       = "local_paper"
-	OperationalEffectNone       = "none"
-	OperationalEffectLocalPaper = "local_paper"
+	RuntimeModeOfflineRehearsal  = "offline_rehearsal"
+	RuntimeModeLocalPaper        = "local_paper"
+	OperationalEffectNone        = "none"
+	OperationalEffectLocalPaper  = "local_paper"
+	ForeignPositioningStrategyID = "tmf-foreign-options-agreement-only"
 )
 
 type runtimeIdentity struct {
@@ -31,12 +32,13 @@ type runtimeIdentity struct {
 var offlineRehearsalIdentity = runtimeIdentity{mode: RuntimeModeOfflineRehearsal, operationalEffect: OperationalEffectNone, executionReason: "offline_simulated", completionReason: "offline_completed"}
 
 type RunInput struct {
-	CycleID      string
-	At           time.Time
-	LeaseJSON    []byte
-	EvidencePath string
-	Ports        Ports
-	Evidence     EvidencePublisher
+	CycleID           string
+	At                time.Time
+	LeaseJSON         []byte
+	EvidencePath      string
+	PortfolioDecision *PortfolioDecision
+	Ports             Ports
+	Evidence          EvidencePublisher
 }
 type Ports struct {
 	Market         MarketSnapshotPort
@@ -138,6 +140,15 @@ type LeaseIdentity struct {
 	LeaseVersion string `json:"lease_version"`
 	SHA256       string `json:"sha256"`
 }
+
+// PortfolioDecision is the Agent's explicit daily choice. Runtime validates
+// its identity against the Policy Lease but never creates the choice.
+type PortfolioDecision struct {
+	Decision        string `json:"decision"`
+	StrategyID      string `json:"strategy_id,omitempty"`
+	StrategyVersion string `json:"strategy_version,omitempty"`
+	Rationale       string `json:"rationale"`
+}
 type CycleSnapshot struct {
 	CycleID string       `json:"cycle_id"`
 	Session string       `json:"session"`
@@ -159,6 +170,7 @@ type RunResult struct {
 	At                string                `json:"at"`
 	Cycle             CycleSnapshot         `json:"cycle"`
 	Lease             LeaseIdentity         `json:"lease"`
+	PortfolioDecision *PortfolioDecision    `json:"portfolio_decision,omitempty"`
 	Outcome           string                `json:"outcome"`
 	Target            int                   `json:"target"`
 	GovernancePending bool                  `json:"governance_pending"`
@@ -190,6 +202,9 @@ func run(ctx context.Context, input RunInput, identity runtimeIdentity) (RunResu
 	}
 	if err := policylease.Validate(lease, input.At); err != nil {
 		return fail(cycle, result, "lease_invalid", err)
+	}
+	if err := validatePortfolioDecision(input.PortfolioDecision, lease); err != nil {
+		return fail(cycle, result, "portfolio_decision_invalid", err)
 	}
 	if err := apply(cycle, runtimecycle.EventLeaseValidated, "lease_matched"); err != nil {
 		return fail(cycle, result, "cycle_transition", err)
@@ -359,6 +374,32 @@ func validateSignals(allocations []policylease.StrategyAllocation, signals []Str
 	}
 	return aggregate, nil
 }
+
+func validatePortfolioDecision(decision *PortfolioDecision, lease policylease.Lease) error {
+	if decision == nil {
+		return nil
+	}
+	if strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
+		return errors.New("portfolio decision rationale 無效")
+	}
+	switch decision.Decision {
+	case "cash":
+		if decision.StrategyID != "" || decision.StrategyVersion != "" || !lease.NoTrade || lease.RiskBudget.MaxContracts != 0 || len(lease.StrategyAllocations) != 0 {
+			return errors.New("cash decision 與 no-trade lease 不一致")
+		}
+	case "orders":
+		if decision.StrategyID == "" || decision.StrategyVersion == "" || lease.NoTrade || lease.RiskBudget.MaxContracts != 1 || len(lease.StrategyAllocations) != 1 {
+			return errors.New("orders decision 與 one-contract lease 不一致")
+		}
+		allocation := lease.StrategyAllocations[0]
+		if allocation.StrategyID != decision.StrategyID || allocation.StrategyVersion != decision.StrategyVersion || allocation.WeightBPS != 10000 {
+			return errors.New("orders decision identity 與 lease 不一致")
+		}
+	default:
+		return errors.New("portfolio decision 類型無效")
+	}
+	return nil
+}
 func validateReceipt(receipt ExecutionReceipt, target int) error {
 	if err := requireTrimmed(receipt.OrderID); err != nil {
 		return err
@@ -408,7 +449,12 @@ func apply(cycle *runtimecycle.Cycle, event runtimecycle.EventType, reason strin
 	return cycle.Apply(runtimecycle.Event{Type: event, ReasonCode: reason})
 }
 func newResult(cycle *runtimecycle.Cycle, lease policylease.Lease, input RunInput, identity runtimeIdentity) RunResult {
-	return RunResult{RuntimeMode: identity.mode, OperationalEffect: identity.operationalEffect, RiskAccess: identity.riskAccess, BrokerAccess: identity.brokerAccess, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}}
+	var decision *PortfolioDecision
+	if input.PortfolioDecision != nil {
+		copy := *input.PortfolioDecision
+		decision = &copy
+	}
+	return RunResult{RuntimeMode: identity.mode, OperationalEffect: identity.operationalEffect, RiskAccess: identity.riskAccess, BrokerAccess: identity.brokerAccess, At: input.At.Format(time.RFC3339), Cycle: snapshot(cycle.Snapshot()), Lease: LeaseIdentity{LeaseID: lease.LeaseID, LeaseVersion: lease.LeaseVersion, SHA256: sha256Hex(input.LeaseJSON)}, PortfolioDecision: decision}
 }
 func fail(cycle *runtimecycle.Cycle, result RunResult, reason string, cause error) (RunResult, error) {
 	if !isTerminal(cycle.Snapshot().State) {
