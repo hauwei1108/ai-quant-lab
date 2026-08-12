@@ -291,19 +291,19 @@ printf 'data_restored=yes transaction_authority=false reconciliation_required=ye
             throw 'Diagnostic Paper request must contain 1 to 16384 bytes.'
         }
         $encoded = [Convert]::ToBase64String($raw).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-        Invoke-HostCommand "sudo /usr/local/bin/aiql-host submit-diagnostic-paper $encoded"
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-diagnostic-paper submit $encoded"
     }
     'observe-diagnostic-paper' {
         if ($CycleId -notmatch '^diagnostic-[0-9]{8}$') {
             throw '-CycleId must use diagnostic-YYYYMMDD.'
         }
-        Invoke-HostCommand "sudo /usr/local/bin/aiql-host observe-diagnostic-paper $CycleId"
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-diagnostic-paper observe $CycleId"
     }
     'diagnostic-paper-status' {
         if ($CycleId -notmatch '^diagnostic-[0-9]{8}$') {
             throw '-CycleId must use diagnostic-YYYYMMDD.'
         }
-        Invoke-HostCommand "sudo /usr/local/bin/aiql-host diagnostic-paper-status $CycleId"
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-diagnostic-paper status $CycleId"
     }
     'sync-data' {
         $outputs = Get-StackOutputs

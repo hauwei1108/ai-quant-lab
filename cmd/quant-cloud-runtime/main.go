@@ -50,7 +50,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		return diagnosticPaperStatus(ctx, *environment, *dbPath, *cycleID, stdout, stderr)
 	}
 	config := cloudruntime.Config{Environment: *environment, DBPath: *dbPath, HealthPath: *healthPath, InitializeIfMissing: *initializeIfMissing}
-	if command == "serve" && *environment == "operational" && os.Getenv("AIQL_DIAGNOSTIC_PAPER_ENABLED") == "true" {
+	if command == "serve" && *environment == "operational" {
 		root := os.Getenv("AIQL_REPOSITORY_ROOT")
 		worker, workerErr := diagnosticpaper.NewWorker(diagnosticpaper.WorkerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), DBPath: *dbPath})
 		if workerErr != nil {
@@ -89,7 +89,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 }
 
 func submitDiagnosticPaper(ctx context.Context, environment, dbPath, encoded string, stdout, stderr io.Writer) int {
-	if environment != "operational" || os.Getenv("AIQL_DIAGNOSTIC_PAPER_ENABLED") != "true" || len(encoded) == 0 || len(encoded) > 32<<10 || dbPath == "" {
+	if environment != "operational" || len(encoded) == 0 || len(encoded) > 32<<10 || dbPath == "" {
 		fmt.Fprintln(stderr, "bounded diagnostic Paper submission is unavailable")
 		return 2
 	}
@@ -125,7 +125,7 @@ func submitDiagnosticPaper(ctx context.Context, environment, dbPath, encoded str
 }
 
 func observeDiagnosticPaper(ctx context.Context, environment, dbPath, cycleID string, stdout, stderr io.Writer) int {
-	if environment != "operational" || os.Getenv("AIQL_DIAGNOSTIC_PAPER_ENABLED") != "true" || dbPath == "" || cycleID == "" {
+	if environment != "operational" || dbPath == "" || cycleID == "" {
 		fmt.Fprintln(stderr, "diagnostic Paper observation is unavailable")
 		return 2
 	}

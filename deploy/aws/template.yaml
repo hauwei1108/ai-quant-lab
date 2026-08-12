@@ -408,7 +408,7 @@ Resources:
           }
 
           deploy_container() {
-            local environment="$1" image="$2" name base restart memory current previous initialize diagnostic_paper
+            local environment="$1" image="$2" name base restart memory current previous initialize
             require_environment "$environment"
             require_image_digest "$image"
             name=$(container_name "$environment")
@@ -444,18 +444,15 @@ Resources:
               fi
               restart=unless-stopped
               memory=512m
-              diagnostic_paper=true
             else
               restart=no
               memory=1200m
-              diagnostic_paper=false
             fi
             docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
               --security-opt no-new-privileges:true --cap-drop ALL \
               --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
               --env "AIQL_ENVIRONMENT=$environment" \
               --env "AIQL_INITIALIZE_DB=$initialize" \
-              --env "AIQL_DIAGNOSTIC_PAPER_ENABLED=$diagnostic_paper" \
               --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
               --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
               --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
@@ -481,7 +478,7 @@ Resources:
           action="$1"
           shift
           case "$action" in
-            status|logs|diagnostic-paper-status) ;;
+            status|logs) ;;
             complete-recovery)
               exec 9>"$CONTROL_LOCK"
               flock -x 9
@@ -556,22 +553,6 @@ Resources:
               trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
               docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
               ;;
-            submit-diagnostic-paper)
-              test "$#" -eq 1 || { echo "usage: aiql-host submit-diagnostic-paper REQUEST_BASE64URL" >&2; exit 2; }
-              start_container operational
-              docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime submit-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --request "$1"
-              ;;
-            observe-diagnostic-paper)
-              test "$#" -eq 1 || { echo "usage: aiql-host observe-diagnostic-paper CYCLE_ID" >&2; exit 2; }
-              [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "invalid diagnostic cycle id" >&2; exit 2; }
-              start_container operational
-              docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime observe-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
-              ;;
-            diagnostic-paper-status)
-              test "$#" -eq 1 || { echo "usage: aiql-host diagnostic-paper-status CYCLE_ID" >&2; exit 2; }
-              [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "invalid diagnostic cycle id" >&2; exit 2; }
-              docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
-              ;;
             sync-data)
               test "$#" -eq 0 || exit 2
               aws s3 sync "s3://$ARTIFACT_BUCKET/development/data/" /srv/aiql/development/workspace/data/ --delete --only-show-errors
@@ -585,7 +566,7 @@ Resources:
               aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
               ;;
             *)
-              echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, observe-diagnostic-paper, submit-diagnostic-paper, diagnostic-paper-status, sync-data, upload-artifact, or complete-recovery" >&2
+              echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, sync-data, upload-artifact, or complete-recovery" >&2
               exit 2
               ;;
           esac
@@ -753,6 +734,69 @@ Resources:
               printf 'shioaji_validation=passed version=%s futures_accounts=%s contracts=%s transaction_authority=false live_effect=none\n' "$version" "$account_count" "$contract_count"
               SHIOAJI_VALIDATOR
               chmod 0755 /usr/local/bin/aiql-validate-shioaji
+
+  DiagnosticPaperHostAssociation:
+    Type: AWS::SSM::Association
+    DependsOn: RuntimeInstance
+    Properties:
+      AssociationName: !Sub ${ProjectName}-diagnostic-paper-host
+      Name: AWS-RunShellScript
+      Targets:
+        - Key: InstanceIds
+          Values:
+            - !Ref RuntimeInstance
+      WaitForSuccessTimeoutSeconds: 300
+      Parameters:
+        commands:
+          - |
+              set -euo pipefail
+              cloud-init status --wait >/dev/null
+              cat >/usr/local/bin/aiql-diagnostic-paper <<'DIAGNOSTIC_PAPER_HOST'
+              #!/bin/bash
+              set -euo pipefail
+              RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
+              CONTROL_LOCK=/var/lib/aiql-host/control.lock
+
+              require_healthy_operational() {
+                state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
+              }
+
+              action="${1:-}"
+              shift || true
+              case "$action" in
+                observe|submit)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
+                  require_healthy_operational
+                  ;;
+                status)
+                  require_healthy_operational
+                  ;;
+                *)
+                  echo "action must be observe, submit, or status" >&2
+                  exit 2
+                  ;;
+              esac
+
+              case "$action" in
+                observe)
+                  test "$#" -eq 1 && [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "usage: aiql-diagnostic-paper observe diagnostic-YYYYMMDD" >&2; exit 2; }
+                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime observe-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
+                  ;;
+                submit)
+                  test "$#" -eq 1 && test "${#1}" -le 32768 || { echo "usage: aiql-diagnostic-paper submit REQUEST_BASE64URL" >&2; exit 2; }
+                  [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "invalid diagnostic request encoding" >&2; exit 2; }
+                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime submit-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --request "$1"
+                  ;;
+                status)
+                  test "$#" -eq 1 && [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "usage: aiql-diagnostic-paper status diagnostic-YYYYMMDD" >&2; exit 2; }
+                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
+                  ;;
+              esac
+              DIAGNOSTIC_PAPER_HOST
+              chmod 0755 /usr/local/bin/aiql-diagnostic-paper
 
   RuntimeDataVolume:
     Type: AWS::EC2::Volume
