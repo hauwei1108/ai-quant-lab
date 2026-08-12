@@ -10,7 +10,14 @@ from tools.backtest.lib.institutional_global_intraday import (
 )
 
 
-def institutional_day(day: str, futures_net: int, option_direction: int) -> list[dict]:
+def institutional_day(
+    day: str,
+    futures_net: int,
+    option_direction: int,
+    *,
+    futures_flow: int = 0,
+    option_flow: int = 0,
+) -> list[dict]:
     futures_base = 100
     option_base = 100
     return [
@@ -20,8 +27,8 @@ def institutional_day(day: str, futures_net: int, option_direction: int) -> list
             "product": "TX",
             "option_type": None,
             "investor": "foreign",
-            "long_deal_volume": 100,
-            "short_deal_volume": 100,
+            "long_deal_volume": 100 + max(futures_flow, 0),
+            "short_deal_volume": 100 + max(-futures_flow, 0),
             "long_open_interest": futures_base + max(futures_net, 0),
             "short_open_interest": futures_base + max(-futures_net, 0),
             "observation_status": "complete",
@@ -32,8 +39,8 @@ def institutional_day(day: str, futures_net: int, option_direction: int) -> list
             "product": "TXO",
             "option_type": "call",
             "investor": "foreign",
-            "long_deal_volume": 100,
-            "short_deal_volume": 100,
+            "long_deal_volume": 100 + max(option_flow, 0),
+            "short_deal_volume": 100 + max(-option_flow, 0),
             "long_open_interest": option_base + max(option_direction, 0),
             "short_open_interest": option_base + max(-option_direction, 0),
             "observation_status": "complete",
@@ -44,8 +51,8 @@ def institutional_day(day: str, futures_net: int, option_direction: int) -> list
             "product": "TXO",
             "option_type": "put",
             "investor": "foreign",
-            "long_deal_volume": 100,
-            "short_deal_volume": 100,
+            "long_deal_volume": 100 + max(-option_flow, 0),
+            "short_deal_volume": 100 + max(option_flow, 0),
             "long_open_interest": option_base + max(-option_direction, 0),
             "short_open_interest": option_base + max(option_direction, 0),
             "observation_status": "complete",
@@ -148,6 +155,53 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
         self.assertEqual(result["trade_log"][0]["us_direction"], -1)
         self.assertEqual(result["trade_log"][0]["foreign_options_direction"], 1)
         self.assertEqual(result["trade_log"][0]["exit_reason"], "day_close")
+        self.assertEqual(result["period_log"][0]["end_of_day_position"], 0)
+
+    def test_transaction_flow_agreement_uses_prior_completed_observation_and_flats_at_close(self) -> None:
+        institutional_rows = [
+            row
+            for day, futures_flow, option_flow in (
+                ("2026-07-27", 5, 5),
+                ("2026-07-28", -10, -10),
+                ("2026-07-29", 15, 15),
+                ("2026-07-30", 60, 40),
+                ("2026-07-31", -100, -100),
+            )
+            for row in institutional_day(
+                day,
+                10,
+                0,
+                futures_flow=futures_flow,
+                option_flow=option_flow,
+            )
+        ]
+        hypothesis = {
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_transaction_flow_agreement",
+                "minimum_prior_flow_observations": 2,
+                "flow_lookback_observations": 3,
+                "flow_strength_percentile": 0.50,
+                "require_futures_position_and_change_agreement": False,
+                "require_futures_and_options_flow_agreement": True,
+            }
+        }
+
+        result = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            hypothesis,
+        )
+
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["trade_log"][0]["institutional_date"], "2026-07-30")
+        self.assertEqual(result["trade_log"][0]["direction"], "long")
+        self.assertEqual(result["trade_log"][0]["futures_flow_direction"], 1)
+        self.assertEqual(result["trade_log"][0]["foreign_options_flow_direction"], 1)
+        self.assertEqual(result["metrics"]["maximum_daily_round_trips_observed"], 1)
         self.assertEqual(result["period_log"][0]["end_of_day_position"], 0)
 
     def test_unusually_large_opening_move_in_signal_direction_stays_cash(self) -> None:
