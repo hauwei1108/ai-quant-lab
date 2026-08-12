@@ -1059,10 +1059,15 @@ tools:
       tests: 70_passed_2026-08-02
 automations:
   one-time-aws-diagnostic-paper:
+    id: ai-quant-lab-aws-paper
+    status: active
     definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
     definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
-    control_plane_id: null
-    control_plane_status: handler_unavailable_failed_closed
+    automation_definition_sha256: bbaec08b00d15dc267c8668b7732e0af90e240ec73f5657a1de6ac6a9db6aa86
+    versioned_definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
+    versioned_definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
+    control_plane_id: ai-quant-lab-aws-paper
+    control_plane_status: verified_active
     blocker_issue: https://github.com/hauwei1108/ai-quant-lab/issues/25
     kind: project_cron
     project: C:\repos\AI Quant Lab
@@ -1076,6 +1081,6 @@ automations:
 verification:
   status: source_and_targeted_tests_required
   historical_runtime_evidence: git_history_only
-  active_automation_count: 0
+  active_automation_count: 1
   paper_cycle_count: 0
   live_enabled: false
