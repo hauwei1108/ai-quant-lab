@@ -866,6 +866,7 @@ Resources:
               chown 10001:aiql-runtime "$validation_dir"/*.yaml
               chmod 0440 "$validation_dir"/*.yaml
               test ! -e "$diagnostic_context" || { echo "diagnostic Paper context already exists; candidate validation fails closed" >&2; exit 1; }
+              diagnostic_context_created=true
               cat >"$diagnostic_context" <<'DIAGNOSTIC_CONTEXT'
               task_id: diagnostic-paper-candidate-validation
               mode: simulation
@@ -878,7 +879,6 @@ Resources:
               DIAGNOSTIC_CONTEXT
               chown 10001:aiql-runtime "$diagnostic_context"
               chmod 0640 "$diagnostic_context"
-              diagnostic_context_created=true
               /usr/local/bin/aiql-install-host-broker "$image"
               broker_status=0
               broker_output=$(timeout 180s docker run --rm --name aiql-shioaji-broker-validation \
