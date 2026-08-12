@@ -8,16 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
-)
 
-const maxBrokerOutput = 1 << 20
+	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
+)
 
 type ShioajiBrokerConfig struct {
 	RepositoryRoot string
@@ -25,13 +23,13 @@ type ShioajiBrokerConfig struct {
 	CycleID        string
 	TaskID         string
 	Now            func() time.Time
+	HostTool       HostToolRunner
 }
 
 type ShioajiBroker struct {
 	repositoryRoot string
 	workspaceRoot  string
-	python         string
-	script         string
+	hostTool       HostToolRunner
 	contextPath    string
 	cycleID        string
 	taskID         string
@@ -47,18 +45,17 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	if err != nil {
 		return nil, ErrInvalidRequest
 	}
-	python, err := exec.LookPath("python")
-	if err != nil {
-		return nil, fmt.Errorf("broker python unavailable: %w", err)
-	}
-	script := filepath.Join(root, "tools", "broker", "bin", "broker.py")
-	if info, statErr := os.Stat(script); statErr != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("broker tool unavailable")
+	hostTool := config.HostTool
+	if hostTool == nil {
+		hostTool, err = newHostToolRunner()
+		if err != nil {
+			return nil, fmt.Errorf("host Broker Tool unavailable: %w", err)
+		}
 	}
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, python: python, script: script, contextPath: filepath.Join(workspace, "automation", "diagnostic-paper-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
+	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "diagnostic-paper-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
 	}
@@ -88,7 +85,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if cycleID != b.cycleID {
 		return AccountSnapshot{}, ErrInvalidRequest
 	}
-	output := filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation.json")
+	output := filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation-"+b.now().Format("20060102T150405.000000000")+".json")
 	result, err := b.run(ctx, "simulation-snapshot", "--context", b.contextPath, "--output", output, "--format", "json")
 	if err != nil {
 		return AccountSnapshot{}, err
@@ -101,6 +98,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
+	defer os.Remove(output)
 	var snapshot simulationSnapshot
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -172,7 +170,6 @@ func (b *ShioajiBroker) Cleanup() error {
 	targets := []string{
 		b.contextPath,
 		filepath.Join(b.workspaceRoot, "automation", "diagnostic-market-context.json"),
-		filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
@@ -183,6 +180,11 @@ func (b *ShioajiBroker) Cleanup() error {
 		return err
 	}
 	targets = append(targets, realtimeMatches...)
+	snapshotMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "risk", "snapshots", b.cycleID+"-simulation-*.json"))
+	if err != nil {
+		return err
+	}
+	targets = append(targets, snapshotMatches...)
 	root := filepath.Clean(b.workspaceRoot) + string(filepath.Separator)
 	for _, target := range targets {
 		clean := filepath.Clean(target)
@@ -229,22 +231,17 @@ func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...st
 	if !allowed[command] {
 		return brokerResult{}, ErrInvalidRequest
 	}
-	process := exec.CommandContext(ctx, b.python, append([]string{"-B", b.script, command}, arguments...)...)
-	process.Dir = b.repositoryRoot
-	process.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
-	var stdout, stderr bytes.Buffer
-	process.Stdout, process.Stderr = &limitedWriter{writer: &stdout, remaining: maxBrokerOutput}, &limitedWriter{writer: &stderr, remaining: 64 << 10}
-	err := process.Run()
-	if ctx.Err() != nil {
-		return brokerResult{}, ctx.Err()
+	result, err := b.hostTool.Run(ctx, "broker", append([]string{command}, arguments...)...)
+	if err != nil {
+		return brokerResult{}, fmt.Errorf("host Broker Tool unavailable: %w", err)
 	}
 	var envelope brokerEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(stdout.Bytes()))
+	decoder := json.NewDecoder(bytes.NewReader(result.Stdout))
 	decoder.UseNumber()
 	if decodeErr := decoder.Decode(&envelope); decodeErr != nil || envelope.SchemaVersion != "1" || envelope.Tool != "broker" || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
 		return brokerResult{}, fmt.Errorf("broker contract invalid")
 	}
-	if err != nil || envelope.Status != "ok" {
+	if result.ExitCode != 0 || envelope.Status != "ok" {
 		return brokerResult{}, fmt.Errorf("broker %s failed", command)
 	}
 	productionAccessed, exists := boolValue(envelope.Data, "production_accessed")
@@ -345,7 +342,7 @@ func writeImmutableOrEqual(path string, value any) error {
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".diagnostic-*.tmp")
@@ -354,7 +351,7 @@ func writeImmutableOrEqual(path string, value any) error {
 	}
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
-	if err = temporary.Chmod(0o600); err == nil {
+	if err = temporary.Chmod(0o640); err == nil {
 		_, err = temporary.Write(raw)
 	}
 	if closeErr := temporary.Close(); err == nil {
@@ -412,7 +409,7 @@ func sameAuthorization(left, right map[string]any) bool {
 }
 
 func replaceFile(path string, raw []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".diagnostic-*.tmp")
@@ -421,7 +418,7 @@ func replaceFile(path string, raw []byte) error {
 	}
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
-	if err = temporary.Chmod(0o600); err == nil {
+	if err = temporary.Chmod(0o640); err == nil {
 		_, err = temporary.Write(raw)
 	}
 	if closeErr := temporary.Close(); err == nil {
@@ -460,16 +457,4 @@ func digestText(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-type limitedWriter struct {
-	writer    io.Writer
-	remaining int
-}
-
-func (w *limitedWriter) Write(value []byte) (int, error) {
-	if len(value) > w.remaining {
-		return 0, fmt.Errorf("output limit exceeded")
-	}
-	n, err := w.writer.Write(value)
-	w.remaining -= n
-	return n, err
-}
+var _ HostToolRunner = (*hosttool.Client)(nil)

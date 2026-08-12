@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+from unittest import mock
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+MODULE_PATH = ROOT / "deploy/host-broker/gateway.py"
+SPEC = importlib.util.spec_from_file_location("host_broker_gateway", MODULE_PATH)
+assert SPEC and SPEC.loader
+gateway_module = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gateway_module)
+
+
+class HostBrokerGatewayTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.temporary.name)
+        self.release = root / "release"
+        self.operational = root / "operational"
+        (self.release / "workspace/contexts").mkdir(parents=True)
+        (self.operational / "workspace/data").mkdir(parents=True)
+        (self.operational / "workspace/broker").mkdir(parents=True)
+        (self.operational / "runtime").mkdir(parents=True)
+        self.calls: list[tuple[str, list[str]]] = []
+        self.gateway = gateway_module.Gateway(
+            self.release,
+            self.operational,
+            root / "secrets",
+            runner=self._run,
+        )
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def _run(self, tool: str, arguments: list[str]) -> tuple[int, str, str]:
+        self.calls.append((tool, arguments))
+        return 0, '{"schema_version":1,"status":"ok"}\n', ""
+
+    def test_accepts_registered_read_only_commands(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "capabilities",
+                    "--context",
+                    "/opt/aiql/workspace/contexts/read-only.yaml",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        self.assertEqual(self.calls[0][0], "broker")
+        self.assertEqual(
+            pathlib.Path(self.calls[0][1][2]),
+            self.release / "workspace/contexts/read-only.yaml",
+        )
+
+        for tool, command in (("broker", "execution-submit"), ("market", "news"), ("shell", "whoami")):
+            denied = self.gateway.execute(
+                {"schema_version": 1, "tool": tool, "arguments": [command]}
+            )
+            self.assertEqual(denied["exit_code"], 2)
+
+    def test_allows_only_bounded_diagnostic_simulation_execution(self) -> None:
+        client_order_id = "diagnostic-20260813-entry"
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": [
+                    "execution-submit",
+                    "--context",
+                    "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                    "--authorization",
+                    f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
+                    "--client-order-id",
+                    client_order_id,
+                    "--confirm-simulation",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+        translated = self.calls[0][1]
+        self.assertEqual(
+            pathlib.Path(translated[translated.index("--authorization") + 1]),
+            self.operational / f"workspace/execution/authorizations/{client_order_id}.json",
+        )
+
+        rejected_arguments = [
+            [
+                "execution-submit",
+                "--context",
+                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "--authorization",
+                f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
+                "--client-order-id",
+                client_order_id,
+                "--format",
+                "json",
+            ],
+            [
+                "execution-submit",
+                "--context",
+                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "--authorization",
+                f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
+                "--client-order-id",
+                client_order_id,
+                "--confirm-simulation",
+                "--confirm-taiwan-ip",
+                "--format",
+                "json",
+            ],
+            [
+                "execution-status",
+                "--context",
+                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "--client-order-id",
+                "ordinary-paper-order",
+                "--refresh",
+                "--format",
+                "json",
+            ],
+        ]
+        for arguments in rejected_arguments:
+            with self.subTest(arguments=arguments):
+                denied = self.gateway.execute(
+                    {"schema_version": 1, "tool": "broker", "arguments": arguments}
+                )
+                self.assertEqual(denied["exit_code"], 2)
+
+        self.assertEqual(len(self.calls), 1)
+
+    def test_maps_persistent_outputs_to_operational_ebs(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "market",
+                "arguments": [
+                    "contracts",
+                    "--product",
+                    "TX",
+                    "--context=/opt/aiql/workspace/contexts/market.yaml",
+                    "--output",
+                    "/opt/aiql/workspace/data/market/contracts.json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        arguments = self.calls[0][1]
+        self.assertIn(
+            f"--context={self.release / 'workspace/contexts/market.yaml'}",
+            arguments,
+        )
+        output = pathlib.Path(arguments[arguments.index("--output") + 1])
+        self.assertEqual(output, self.operational / "workspace/data/market/contracts.json")
+
+    def test_rejects_host_paths_text_output_and_unknown_fields(self) -> None:
+        requests = [
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities", "--context", "/etc/passwd"],
+            },
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities", "--format", "text"],
+            },
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": ["capabilities"],
+                "shell": True,
+            },
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                response = self.gateway.execute(request)
+                self.assertEqual(response["exit_code"], 2)
+        self.assertEqual(self.calls, [])
+
+    def test_run_tool_routes_shioaji_log_to_runtime_memory(self) -> None:
+        python = self.release / "venv/bin/python"
+        script = self.release / "tools/broker/bin/broker.py"
+        python.parent.mkdir(parents=True)
+        script.parent.mkdir(parents=True)
+        python.touch()
+        script.touch()
+        self.gateway.secret_root.mkdir(parents=True)
+        (self.gateway.secret_root / "SHIOAJI_API_KEY").write_text("test-key", encoding="utf-8")
+        (self.gateway.secret_root / "SHIOAJI_SECRET_KEY").write_text(
+            "test-secret", encoding="utf-8"
+        )
+        completed = mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(gateway_module.subprocess, "run", return_value=completed) as run:
+            self.gateway._run_tool("broker", ["health"])
+
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["SJ_LOG_PATH"], "/run/aiql-broker/shioaji.log")
+        self.assertEqual(
+            environment["AIQL_MARKET_RUNTIME_ROOT"],
+            str(self.operational),
+        )
+        self.assertNotIn("AIQL_MARKET_CONTEXT_ROOT", environment)
+
+
+if __name__ == "__main__":
+    unittest.main()

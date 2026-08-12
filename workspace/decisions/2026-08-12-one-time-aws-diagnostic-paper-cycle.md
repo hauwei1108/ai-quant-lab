@@ -31,7 +31,8 @@ The diagnostic submission is stored once in the canonical Operational SQLite dat
 - Agent: may choose Buy, Sell, or cash from current evidence; cannot choose contract, quantity, order type, Risk limit, or Live mode.
 - Go Runtime: gains one durable Operational diagnostic worker and no general remote shell or arbitrary Operational Tool execution.
 - Risk: the existing TMF Policy 1.3 limits now apply equally to local Paper and Shioaji simulation.
-- Broker: reuses the existing authorized simulation submit/status/reconcile commands; no Live command is added.
+- Broker: the exact-digest host-native Gateway exposes only the existing diagnostic `simulation-instrument`, `simulation-snapshot`, `execution-submit`, `execution-status`, and `execution-reconcile` commands. It requires the fixed diagnostic Context, deterministic `diagnostic-YYYYMMDD-entry|exit` IDs, matching Authorization paths, `--confirm-simulation`, and external refresh; production confirmation, Live, cancel, change, arbitrary Paper IDs, and arbitrary paths remain unavailable.
+- Secrets and isolation: Shioaji remains on the Host. The Operational container reaches it only through the private Unix socket, and Host-created compatibility artifacts use the shared non-root Runtime group so Go can reconcile and remove them after completion.
 - AWS: adds only fixed submit/status host actions and an Operational worker flag. Development isolation remains unchanged.
 - Automation: a single current daily Agent wake-up may submit this cycle; after successful completion, SQLite rejects every later submission.
 - Evidence: runtime state, decisions, reconciliation, and review remain append-only in SQLite. Temporary Broker compatibility artifacts stay on the Operational volume only for crash recovery and are not committed.

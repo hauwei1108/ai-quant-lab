@@ -94,6 +94,51 @@ def combined_kbars(*datasets: dict[str, list[float | int]]) -> dict[str, list[fl
 
 
 class MarketCliTest(unittest.TestCase):
+    def test_futures_contracts_prefers_shioaji_1_7_query_api(self) -> None:
+        contracts = [SimpleNamespace(code="TXFH6")]
+
+        class ContractQuery:
+            def __init__(self) -> None:
+                self.roots: list[str] = []
+
+            def futures(self, root: str) -> list[SimpleNamespace]:
+                self.roots.append(root)
+                return contracts
+
+        query = ContractQuery()
+        api = SimpleNamespace(contracts=query)
+
+        self.assertEqual(market_cli.futures_contracts(api, "TX"), contracts)
+        self.assertEqual(query.roots, ["TXF"])
+
+    def test_load_context_accepts_only_repository_or_explicit_gateway_root(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repository = root / "repository"
+            runtime_root = root / "operational"
+            gateway_root = runtime_root / "runtime"
+            denied_root = root / "denied"
+            repository.mkdir()
+            gateway_root.mkdir(parents=True)
+            denied_root.mkdir()
+            allowed = gateway_root / "market.yaml"
+            denied = denied_root / "market.yaml"
+            allowed.write_text("status: active\n", encoding="utf-8")
+            denied.write_text("status: active\n", encoding="utf-8")
+            original_repository = market_cli.REPOSITORY_ROOT
+            original_runtime = market_cli.MARKET_RUNTIME_ROOT
+            market_cli.REPOSITORY_ROOT = repository
+            market_cli.MARKET_RUNTIME_ROOT = runtime_root
+            try:
+                context, context_path, _ = market_cli.load_context(str(allowed))
+                self.assertEqual(context["status"], "active")
+                self.assertEqual(context_path, allowed.resolve())
+                with self.assertRaises(market_cli.CliError):
+                    market_cli.load_context(str(denied))
+            finally:
+                market_cli.REPOSITORY_ROOT = original_repository
+                market_cli.MARKET_RUNTIME_ROOT = original_runtime
+
     def test_invalid_input_returns_json_and_exit_two(self) -> None:
         result = subprocess.run(
             [sys.executable, "-B", str(MODULE_PATH), "summary"],

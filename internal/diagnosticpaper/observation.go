@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,6 +19,7 @@ type ObservationConfig struct {
 	WorkspaceRoot  string
 	CycleID        string
 	Now            func() time.Time
+	HostTool       HostToolRunner
 }
 
 type Observation struct {
@@ -46,19 +46,20 @@ func Observe(ctx context.Context, config ObservationConfig) (Observation, []byte
 	if config.CycleID != "diagnostic-"+date || now.Hour() != 8 || now.Minute() < 45 || now.Minute() > 59 {
 		return Observation{}, nil, "", ErrInvalidRequest
 	}
-	root, _ := filepath.Abs(config.RepositoryRoot)
 	workspace, _ := filepath.Abs(config.WorkspaceRoot)
 	contextPath := filepath.Join(workspace, "automation", "diagnostic-market-context.json")
 	contextValue := map[string]any{"task_id": "diagnostic-paper-" + date, "status": "active", "realtime_market_data": map[string]any{"source": "sinopac_shioaji", "environment": "production_market_data", "read_only_login_approved": true, "account_queries": false, "trading": false, "subscribe_trade": false}}
 	if err := writeImmutableOrEqual(contextPath, contextValue); err != nil {
 		return Observation{}, nil, "", err
 	}
-	runner, err := newMarketRunner(root)
+	defer os.Remove(contextPath)
+	runner, err := newMarketRunner(config.HostTool)
 	if err != nil {
 		return Observation{}, nil, "", err
 	}
 	suffix := now.Format("20060102T150405.000000")
 	contractsPath := filepath.Join(workspace, "data", "market", "realtime", config.CycleID+"-"+suffix+"-contracts.json")
+	defer os.Remove(contractsPath)
 	contracts, err := runner.run(ctx, "contracts", "--product", "TMF", "--context", contextPath, "--output", contractsPath, "--format", "json")
 	if err != nil {
 		return Observation{}, nil, "", err
@@ -76,6 +77,7 @@ func Observe(ctx context.Context, config ObservationConfig) (Observation, []byte
 		return Observation{}, nil, "", ErrBrokerStateUnknown
 	}
 	quotePath := filepath.Join(workspace, "data", "market", "realtime", config.CycleID+"-"+suffix+"-quote.json")
+	defer os.Remove(quotePath)
 	quote, err := runner.run(ctx, "quote", "--product", "TMF", "--contract", contractCode, "--max-age-seconds", "60", "--context", contextPath, "--output", quotePath, "--format", "json")
 	if err != nil {
 		return Observation{}, nil, "", err
@@ -131,33 +133,26 @@ func currentContract(rows []any, now time.Time) (map[string]any, bool) {
 }
 
 type marketRunner struct {
-	root   string
-	python string
-	script string
+	hostTool HostToolRunner
 }
 
-func newMarketRunner(root string) (*marketRunner, error) {
-	python, err := exec.LookPath("python")
-	if err != nil {
-		return nil, err
+func newMarketRunner(hostTool HostToolRunner) (*marketRunner, error) {
+	var err error
+	if hostTool == nil {
+		hostTool, err = newHostToolRunner()
+		if err != nil {
+			return nil, fmt.Errorf("host Market Tool unavailable: %w", err)
+		}
 	}
-	script := filepath.Join(root, "tools", "market", "bin", "market.py")
-	if info, statErr := os.Stat(script); statErr != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("market tool unavailable")
-	}
-	return &marketRunner{root: root, python: python, script: script}, nil
+	return &marketRunner{hostTool: hostTool}, nil
 }
 
 func (r *marketRunner) run(ctx context.Context, command string, arguments ...string) (brokerResult, error) {
 	if command != "contracts" && command != "quote" {
 		return brokerResult{}, ErrInvalidRequest
 	}
-	process := exec.CommandContext(ctx, r.python, append([]string{"-B", r.script, command}, arguments...)...)
-	process.Dir = r.root
-	process.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
-	var stdout, stderr bytes.Buffer
-	process.Stdout, process.Stderr = &limitedWriter{writer: &stdout, remaining: maxBrokerOutput}, &limitedWriter{writer: &stderr, remaining: 64 << 10}
-	if err := process.Run(); err != nil {
+	result, err := r.hostTool.Run(ctx, "market", append([]string{command}, arguments...)...)
+	if err != nil || result.ExitCode != 0 {
 		return brokerResult{}, fmt.Errorf("market %s failed", command)
 	}
 	var envelope struct {
@@ -167,7 +162,7 @@ func (r *marketRunner) run(ctx context.Context, command string, arguments ...str
 		Status        string         `json:"status"`
 		Data          map[string]any `json:"data"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(stdout.Bytes()))
+	decoder := json.NewDecoder(bytes.NewReader(result.Stdout))
 	decoder.UseNumber()
 	if err := decoder.Decode(&envelope); err != nil || envelope.SchemaVersion != "1" || envelope.Tool != "market" || envelope.Command != command || envelope.Status != "ok" || envelope.Data == nil {
 		return brokerResult{}, fmt.Errorf("market %s contract invalid", command)

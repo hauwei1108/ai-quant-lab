@@ -1,6 +1,7 @@
 package diagnosticpaper
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,7 +9,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
 )
+
+type fakeHostTool struct {
+	results []hosttool.Result
+	calls   []hostToolCall
+}
+
+type hostToolCall struct {
+	tool      string
+	arguments []string
+}
+
+func (f *fakeHostTool) Run(_ context.Context, tool string, arguments ...string) (hosttool.Result, error) {
+	f.calls = append(f.calls, hostToolCall{tool: tool, arguments: append([]string(nil), arguments...)})
+	if len(f.results) == 0 {
+		return hosttool.Result{}, errors.New("unexpected host Tool call")
+	}
+	result := f.results[0]
+	f.results = f.results[1:]
+	return result, nil
+}
 
 func TestSubmissionUsesVerifiedBacktestedCatalogWithoutPromotingEdge(t *testing.T) {
 	root := t.TempDir()
@@ -76,6 +99,43 @@ func TestExpiredUnusedAuthorizationCanRefreshButSubmittedOrderCannot(t *testing.
 	later := now.Add(20 * time.Minute)
 	if err = writeRefreshableAuthorization(path, requestPath, testAuthorization(later, later.Add(15*time.Minute)), later); !errors.Is(err, ErrBrokerStateUnknown) {
 		t.Fatalf("err=%v, want broker state unknown", err)
+	}
+}
+
+func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
+	root := t.TempDir()
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-instrument","status":"ok","data":{"production_accessed":false,"instrument":{"reference":321.5}}}`)}}}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "diagnostic-20260813", TaskID: "diagnostic-paper-20260813", HostTool: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	price, err := broker.ReferencePrice(context.Background(), "TMFR1")
+	if err != nil || price != 321.5 {
+		t.Fatalf("price=%v err=%v", price, err)
+	}
+	if len(host.calls) != 1 || host.calls[0].tool != "broker" || host.calls[0].arguments[0] != "simulation-instrument" {
+		t.Fatalf("calls=%#v", host.calls)
+	}
+
+	host.results = []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-instrument","status":"ok","data":{"production_accessed":true,"instrument":{"reference":321.5}}}`)}}
+	if _, err = broker.ReferencePrice(context.Background(), "TMFR1"); err == nil {
+		t.Fatal("production access proof must fail closed")
+	}
+}
+
+func TestObservationUsesReadOnlyHostMarketGateway(t *testing.T) {
+	now := time.Date(2026, 8, 13, 8, 46, 0, 0, taipei())
+	host := &fakeHostTool{results: []hosttool.Result{
+		{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"market","command":"contracts","status":"ok","data":{"source_environment":"production_market_data","read_only":true,"order_effect":"none","contracts":[{"code":"TMFH6","delivery_month":"202608"}]}}`)},
+		{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"market","command":"quote","status":"ok","data":{"source_environment":"production_market_data","read_only":true,"order_effect":"none","observation":{"fresh":true,"price":45123}}}`)},
+	}}
+	root := t.TempDir()
+	observation, _, _, err := Observe(context.Background(), ObservationConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "diagnostic-20260813", Now: func() time.Time { return now }, HostTool: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !observation.ReadOnly || observation.OrderEffect != "none" || len(host.calls) != 2 || host.calls[0].tool != "market" || host.calls[1].tool != "market" {
+		t.Fatalf("observation=%#v calls=%#v", observation, host.calls)
 	}
 }
 

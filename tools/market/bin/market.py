@@ -41,7 +41,15 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.market.lib import sources as market_sources
 
-DATA_ROOT = REPOSITORY_ROOT / "workspace" / "data" / "market"
+_runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
+if _runtime_root_value:
+    _runtime_root_path = Path(_runtime_root_value)
+    if not _runtime_root_path.is_absolute():
+        raise RuntimeError("AIQL_MARKET_RUNTIME_ROOT must be absolute")
+    MARKET_RUNTIME_ROOT = _runtime_root_path.resolve()
+else:
+    MARKET_RUNTIME_ROOT = REPOSITORY_ROOT
+DATA_ROOT = MARKET_RUNTIME_ROOT / "workspace" / "data" / "market"
 REALTIME_ROOT = DATA_ROOT / "realtime"
 TAIFEX_MARGIN_ROOT = DATA_ROOT / "taifex" / "margins"
 PRODUCT_SPEC_PATHS = {
@@ -210,6 +218,14 @@ def validate_context(context: str | None) -> list[dict[str, Any]]:
     ]
 
 
+def allowed_context_roots() -> tuple[Path, ...]:
+    roots = [REPOSITORY_ROOT.resolve()]
+    runtime_root = MARKET_RUNTIME_ROOT.resolve()
+    if runtime_root != roots[0]:
+        roots.append((runtime_root / "runtime").resolve())
+    return tuple(roots)
+
+
 def load_context(context: str) -> tuple[dict[str, Any], Path, str]:
     if yaml is None:
         raise CliError(3, "yaml_unavailable", "YAML能力不可用")
@@ -217,10 +233,8 @@ def load_context(context: str) -> tuple[dict[str, Any], Path, str]:
     if not path.is_absolute():
         path = REPOSITORY_ROOT / path
     path = path.resolve()
-    try:
-        path.relative_to(REPOSITORY_ROOT.resolve())
-    except ValueError as exc:
-        raise CliError(4, "invalid_context", "任務Context必須位於Repository") from exc
+    if not any(path == root or root in path.parents for root in allowed_context_roots()):
+        raise CliError(4, "invalid_context", "任務Context必須位於核准的 Root")
     if not path.is_file():
         raise CliError(2, "invalid_context", "指定的任務Context不存在")
     try:
@@ -351,19 +365,26 @@ def normalize_snapshot_observation(
 
 
 def resolve_futures_contract(api: Any, product: str, contract_code: str) -> Any:
-    group = futures_contract_group(api, product)
-    contract = getattr(group, contract_code, None) if group is not None else None
-    if contract is None and group is not None:
+    query = getattr(getattr(api, "contracts", None), "get", None)
+    if callable(query):
         try:
-            contract = group[contract_code]
-        except Exception:
-            contract = None
+            contract = query(contract_code)
+        except Exception as exc:
+            raise CliError(4, "contract_not_found", "找不到指定的明確期貨契約") from exc
+    else:
+        group = legacy_futures_contract_group(api, product)
+        contract = getattr(group, contract_code, None)
+        if contract is None:
+            try:
+                contract = group[contract_code]
+            except Exception:
+                contract = None
     if contract is None or str(object_value(contract, "code")) != contract_code:
         raise CliError(4, "contract_not_found", "找不到指定的明確期貨契約")
     return contract
 
 
-def futures_contract_group(api: Any, product: str) -> Any:
+def legacy_futures_contract_group(api: Any, product: str) -> Any:
     futures = getattr(getattr(api, "Contracts", None), "Futures", None)
     group = getattr(futures, product, None)
     if group is None:
@@ -374,6 +395,15 @@ def futures_contract_group(api: Any, product: str) -> Any:
     if group is None:
         raise CliError(4, "product_contracts_not_found", "找不到指定商品的期貨契約群組")
     return group
+
+
+def futures_contracts(api: Any, product: str) -> list[Any]:
+    root = {"TX": "TXF", "TMF": "TMF"}.get(product, product)
+    query = getattr(getattr(api, "contracts", None), "futures", None)
+    if callable(query):
+        return list(query(root))
+
+    return list(legacy_futures_contract_group(api, product))
 
 
 def realtime_output_path(value: str) -> Path:
@@ -3374,9 +3404,8 @@ def command_contracts(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     product = args.product.upper()
     output_path = realtime_output_path(args.output)
     with realtime_market_session() as (api, sdk_version):
-        group = futures_contract_group(api, product)
         try:
-            contracts = list(group)
+            contracts = futures_contracts(api, product)
         except Exception as exc:
             raise CliError(4, "contracts_unavailable", "無法列出指定商品契約") from exc
     rows = []

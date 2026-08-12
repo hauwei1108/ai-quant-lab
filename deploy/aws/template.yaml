@@ -354,273 +354,322 @@ Resources:
           install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
           install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
-          cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
-          #!/bin/bash
-          set -euo pipefail
-          REGION="${AWS::Region}"
-          LOG_GROUP="/${ProjectName}/runtime"
-          ARTIFACT_BUCKET="${ArtifactBucket}"
-          SECRET_PREFIX="/${ProjectName}"
-          RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
-          CONTROL_LOCK="/var/lib/aiql-host/control.lock"
-          install -d -m 0700 /run/aiql-secrets /var/lib/aiql-host
 
-          require_environment() {
-            case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
-          }
+  HostControlAssociation:
+    Type: AWS::SSM::Association
+    DependsOn: ShioajiValidationAssociation
+    Properties:
+      AssociationName: !Sub ${ProjectName}-host-control
+      Name: AWS-RunShellScript
+      Targets:
+        - Key: InstanceIds
+          Values:
+            - !Ref RuntimeInstance
+      WaitForSuccessTimeoutSeconds: 600
+      Parameters:
+        commands:
+          - !Sub |
+              cat >/usr/local/bin/aiql-host <<'AIQL_HOST'
+              #!/bin/bash
+              set -euo pipefail
+              REGION="${AWS::Region}"
+              LOG_GROUP="/${ProjectName}/runtime"
+              ARTIFACT_BUCKET="${ArtifactBucket}"
+              SECRET_PREFIX="/${ProjectName}"
+              RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
+              CONTROL_LOCK="/var/lib/aiql-host/control.lock"
+              HOST_BROKER_REQUIRED="/srv/aiql/deployments/operational.host-broker-required"
+              install -d -o root -g aiql-broker -m 0710 /run/aiql-secrets
+              install -d -m 0700 /var/lib/aiql-host
 
-          require_image_digest() {
-            if ! [[ "$1" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
-              echo "image must be an exact ECR sha256 digest" >&2
-              exit 2
-            fi
-          }
+              require_environment() {
+                case "$1" in development|operational) ;; *) echo "environment must be development or operational" >&2; exit 2;; esac
+              }
 
-          container_name() { printf 'aiql-%s' "$1"; }
+              require_image_digest() {
+                if ! [[ "$1" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+                  echo "image must be an exact ECR sha256 digest" >&2
+                  exit 2
+                fi
+              }
 
-          seed_workspace_state() {
-            local environment="$1" image="$2" base seed_name state_dir
-            base="/srv/aiql/$environment"
-            test -e "$base/workspace/.seeded-from-image" && return 0
-            seed_name="aiql-seed-$environment"
-            docker rm -f "$seed_name" >/dev/null 2>&1 || true
-            docker create --name "$seed_name" "$image" true >/dev/null
-            for state_dir in risk execution broker automation; do
-              install -d -m 0755 "$base/workspace/$state_dir"
-              docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
-            done
-            docker rm -f "$seed_name" >/dev/null
-            touch "$base/workspace/.seeded-from-image"
-            chown -R 10001:10001 "$base/workspace"
-          }
+              container_name() { printf 'aiql-%s' "$1"; }
 
-          fetch_secret() {
-            local secret_name="$1" destination="$2" temporary
-            temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
-            if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
-              chmod 0400 "$temporary"
-              chown 10001:10001 "$temporary"
-              mv -f "$temporary" "$destination"
-              return 0
-            fi
-            rm -f "$temporary"
-            return 1
-          }
+              seed_workspace_state() {
+                local environment="$1" image="$2" base seed_name state_dir
+                base="/srv/aiql/$environment"
+                test -e "$base/workspace/.seeded-from-image" && return 0
+                seed_name="aiql-seed-$environment"
+                docker rm -f "$seed_name" >/dev/null 2>&1 || true
+                docker create --name "$seed_name" "$image" true >/dev/null
+                for state_dir in risk execution broker automation; do
+                  install -d -m 0755 "$base/workspace/$state_dir"
+                  docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
+                done
+                docker rm -f "$seed_name" >/dev/null
+                touch "$base/workspace/.seeded-from-image"
+                chown -R 10001:10001 "$base/workspace"
+              }
 
-          deploy_container() {
-            local environment="$1" image="$2" name base restart memory current previous initialize
-            require_environment "$environment"
-            require_image_digest "$image"
-            name=$(container_name "$environment")
-            base="/srv/aiql/$environment"
-            current="/srv/aiql/deployments/$environment.current"
-            previous="/srv/aiql/deployments/$environment.previous"
-            if test "$environment" = operational && test -e "$RECOVERY_GATE"; then
-              echo "operational recovery requires approved Broker reconciliation" >&2
-              exit 1
-            fi
-            docker pull "$image" >/dev/null
-            seed_workspace_state "$environment" "$image"
-            initialize=false
-            if ! test -e "$base/runtime/runtime.sqlite3"; then
-              test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
-              initialize=true
-            fi
-            if test -s "$current" && test "$(cat "$current")" != "$image"; then cp -f "$current" "$previous"; fi
-            printf '%s\n' "$image" >"$current.tmp"
-            mv -f "$current.tmp" "$current"
-            docker rm -f "$name" >/dev/null 2>&1 || true
+              fetch_secret() {
+                local secret_name="$1" destination="$2" owner="10001:10001" temporary
+                test "$#" -lt 3 || owner="$3"
+                temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
+                if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
+                  chmod 0400 "$temporary"
+                  chown "$owner" "$temporary"
+                  mv -f "$temporary" "$destination"
+                  return 0
+                fi
+                rm -f "$temporary"
+                return 1
+              }
 
-            local -a secret_mounts=()
-            if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
-              secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
-            fi
-            if test "$environment" = operational; then
-              if fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY; then
-                secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly)
-              fi
-              if fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY; then
-                secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly)
-              fi
-              restart=unless-stopped
-              memory=512m
-            else
-              restart=no
-              memory=1200m
-            fi
-            docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
-              --security-opt no-new-privileges:true --cap-drop ALL \
-              --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
-              --env "AIQL_ENVIRONMENT=$environment" \
-              --env "AIQL_INITIALIZE_DB=$initialize" \
-              --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
-              --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
-              --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
-              --mount "type=bind,source=$base/workspace/execution,target=/opt/aiql/workspace/execution" \
-              --mount "type=bind,source=$base/workspace/broker,target=/opt/aiql/workspace/broker" \
-              --mount "type=bind,source=$base/workspace/automation,target=/opt/aiql/workspace/automation" \
-              --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
-              "${!secret_mounts[@]}" "$image" >/dev/null
-            if test "$environment" = operational; then docker start "$name" >/dev/null; fi
-          }
-
-          start_container() {
-            local environment="$1" name current
-            require_environment "$environment"
-            name=$(container_name "$environment")
-            if docker start "$name" >/dev/null 2>&1; then return 0; fi
-            current="/srv/aiql/deployments/$environment.current"
-            test -s "$current" || { echo "no current exact digest for $environment" >&2; exit 1; }
-            deploy_container "$environment" "$(cat "$current")"
-            if test "$environment" = development; then docker start "$name" >/dev/null; fi
-          }
-
-          action="$1"
-          shift
-          case "$action" in
-            status|logs) ;;
-            complete-recovery)
-              exec 9>"$CONTROL_LOCK"
-              flock -x 9
-              ;;
-            *)
-              exec 9>"$CONTROL_LOCK"
-              flock -x 9
-              if test -e "$RECOVERY_GATE"; then
-                echo "recovery in progress; only status, logs, and complete-recovery are allowed" >&2
-                exit 1
-              fi
-              ;;
-          esac
-          case "$action" in
-            deploy)
-              test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
-              deploy_container "$1" "$2"
-              ;;
-            validate-shioaji)
-              test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
-              test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; exit 1; }
-              /usr/local/bin/aiql-validate-shioaji "$1"
-              ;;
-            rollback)
-              test "$#" -ge 1 || { echo "usage: aiql-host rollback ENV [APPROVED_DIGEST]" >&2; exit 2; }
-              require_environment "$1"
-              test -s "/srv/aiql/deployments/$1.previous" || { echo "no previous digest" >&2; exit 1; }
-              rollback_digest=$(cat "/srv/aiql/deployments/$1.previous")
-              if test "$1" = operational; then
-                test "$#" -eq 2 || { echo "operational rollback requires the approved exact digest" >&2; exit 2; }
-                test "$2" = "$rollback_digest" || { echo "approved digest does not match rollback candidate" >&2; exit 2; }
-              else
-                test "$#" -eq 1 || { echo "development rollback does not accept an approval argument" >&2; exit 2; }
-              fi
-              deploy_container "$1" "$rollback_digest"
-              ;;
-            status)
-              for environment in operational development; do
+              deploy_container() {
+                local environment="$1" image="$2" name base restart memory current previous initialize
+                local -a secret_mounts=() host_mounts=()
+                require_environment "$environment"
+                require_image_digest "$image"
                 name=$(container_name "$environment")
-                docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
-              done
-              ;;
-            start|stop)
-              test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
-              require_environment "$1"
-              if test "$action" = start && test "$1" = operational && test -e "$RECOVERY_GATE"; then
-                echo "operational recovery requires approved Broker reconciliation" >&2
-                exit 1
+                base="/srv/aiql/$environment"
+                current="/srv/aiql/deployments/$environment.current"
+                previous="/srv/aiql/deployments/$environment.previous"
+                if test "$environment" = operational && test -e "$RECOVERY_GATE"; then
+                  echo "operational recovery requires approved Broker reconciliation" >&2
+                  exit 1
+                fi
+                docker pull "$image" >/dev/null
+                seed_workspace_state "$environment" "$image"
+                initialize=false
+                if ! test -e "$base/runtime/runtime.sqlite3"; then
+                  test ! -s "$current" || { echo "canonical SQLite is missing after initial deployment" >&2; exit 1; }
+                  initialize=true
+                fi
+                if fetch_secret FINMIND_TOKEN /run/aiql-secrets/FINMIND_TOKEN; then
+                  secret_mounts+=(--mount type=bind,source=/run/aiql-secrets/FINMIND_TOKEN,target=/run/secrets/FINMIND_TOKEN,readonly)
+                fi
+                if test "$environment" = operational; then
+                  test -x /usr/local/bin/aiql-install-host-broker || { echo "host Broker installer is unavailable" >&2; exit 1; }
+                  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+                  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+                  /usr/local/bin/aiql-install-host-broker "$image"
+                  host_mounts+=(--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly)
+                  restart=unless-stopped
+                  memory=512m
+                else
+                  restart=no
+                  memory=1200m
+                fi
+                if test -s "$current" && test "$(cat "$current")" != "$image"; then cp -f "$current" "$previous"; fi
+                printf '%s\n' "$image" >"$current.tmp"
+                mv -f "$current.tmp" "$current"
+                docker rm -f "$name" >/dev/null 2>&1 || true
+                docker create --name "$name" --restart "$restart" --memory "$memory" --cpus 1.5 \
+                  --security-opt no-new-privileges:true --cap-drop ALL \
+                  --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
+                  --env "AIQL_ENVIRONMENT=$environment" \
+                  --env "AIQL_INITIALIZE_DB=$initialize" \
+                  --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
+                  --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
+                  --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
+                  --mount "type=bind,source=$base/workspace/execution,target=/opt/aiql/workspace/execution" \
+                  --mount "type=bind,source=$base/workspace/broker,target=/opt/aiql/workspace/broker" \
+                  --mount "type=bind,source=$base/workspace/automation,target=/opt/aiql/workspace/automation" \
+                  --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
+                  "${!secret_mounts[@]}" "${!host_mounts[@]}" "$image" >/dev/null
+              if test "$environment" = operational; then
+                docker start "$name" >/dev/null
+                touch "$HOST_BROKER_REQUIRED"
               fi
-              if test "$action" = start; then
-                start_container "$1"
-              else
-                docker stop "$(container_name "$1")"
-              fi
-              ;;
-            complete-recovery)
-              test "$#" -eq 0 || exit 2
-              test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
-              systemctl start aiql-watchdog.timer
-              rm -f "$RECOVERY_GATE"
-              echo "recovery gate cleared; operational remains stopped"
-              ;;
-            logs)
-              test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
-              require_environment "$1"
-              [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "lines must be 1..9999" >&2; exit 2; }
-              docker logs --tail "$2" "$(container_name "$1")"
-              ;;
-            run-tool)
-              test "$#" -eq 1 || { echo "usage: aiql-host run-tool REQUEST_BASE64URL" >&2; exit 2; }
-              start_container development
-              trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
-              docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
-              ;;
-            sync-data)
-              test "$#" -eq 0 || exit 2
-              aws s3 sync "s3://$ARTIFACT_BUCKET/development/data/" /srv/aiql/development/workspace/data/ --delete --only-show-errors
-              chown -R 10001:10001 /srv/aiql/development/workspace/data
-              ;;
-            upload-artifact)
-              test "$#" -eq 2 || { echo "usage: aiql-host upload-artifact RELATIVE_PATH OBJECT_KEY" >&2; exit 2; }
-              source_path=$(realpath -e "/srv/aiql/development/exports/$1")
-              case "$source_path" in /srv/aiql/development/exports/*) ;; *) echo "artifact leaves development exports" >&2; exit 2;; esac
-              [[ "$2" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid object key" >&2; exit 2; }
-              aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
-              ;;
-            *)
-              echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, sync-data, upload-artifact, or complete-recovery" >&2
-              exit 2
-              ;;
-          esac
-          AIQL_HOST
-          chmod 0755 /usr/local/bin/aiql-host
+              }
 
-          cat >/usr/local/bin/aiql-watchdog <<'AIQL_WATCHDOG'
-          #!/bin/bash
-          set -euo pipefail
-          REGION="${AWS::Region}"
-          PROJECT="${ProjectName}"
-          metric=0
-          recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
-          if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"; then
-            metric=1
-          fi
-          if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
-            state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
-            if test "$state" != "running healthy"; then
-              image=$(cat /srv/aiql/deployments/operational.current)
-              /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
-              for attempt in $(seq 1 18); do
-                sleep 5
+              start_container() {
+                local environment="$1" name current
+                require_environment "$environment"
+                name=$(container_name "$environment")
+                if docker start "$name" >/dev/null 2>&1; then return 0; fi
+                current="/srv/aiql/deployments/$environment.current"
+                test -s "$current" || { echo "no current exact digest for $environment" >&2; exit 1; }
+                deploy_container "$environment" "$(cat "$current")"
+                if test "$environment" = development; then docker start "$name" >/dev/null; fi
+              }
+
+              action="$1"
+              shift
+              case "$action" in
+                status|logs) ;;
+                run-host-tool)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  ;;
+                complete-recovery)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  ;;
+                *)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  if test -e "$RECOVERY_GATE"; then
+                    echo "recovery in progress; only status, logs, and complete-recovery are allowed" >&2
+                    exit 1
+                  fi
+                  ;;
+              esac
+              case "$action" in
+                deploy)
+                  test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
+                  deploy_container "$1" "$2"
+                  ;;
+                validate-shioaji)
+                  test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
+                  test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; exit 1; }
+                  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+                  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+                  /usr/local/bin/aiql-validate-shioaji "$1"
+                  ;;
+                rollback)
+                  test "$#" -ge 1 || { echo "usage: aiql-host rollback ENV [APPROVED_DIGEST]" >&2; exit 2; }
+                  require_environment "$1"
+                  test -s "/srv/aiql/deployments/$1.previous" || { echo "no previous digest" >&2; exit 1; }
+                  rollback_digest=$(cat "/srv/aiql/deployments/$1.previous")
+                  if test "$1" = operational; then
+                    test "$#" -eq 2 || { echo "operational rollback requires the approved exact digest" >&2; exit 2; }
+                    test "$2" = "$rollback_digest" || { echo "approved digest does not match rollback candidate" >&2; exit 2; }
+                  else
+                    test "$#" -eq 1 || { echo "development rollback does not accept an approval argument" >&2; exit 2; }
+                  fi
+                  deploy_container "$1" "$rollback_digest"
+                  ;;
+                status)
+                  if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
+                    host_digest=$(basename "$(readlink -f /opt/aiql/host-broker/current)")
+                    echo "host-broker active socket=local digest=sha256:$host_digest"
+                  else
+                    echo "host-broker inactive socket=local"
+                  fi
+                  for environment in operational development; do
+                    name=$(container_name "$environment")
+                    docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
+                  done
+                  ;;
+                start|stop)
+                  test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
+                  require_environment "$1"
+                  if test "$action" = start && test "$1" = operational && test -e "$RECOVERY_GATE"; then
+                    echo "operational recovery requires approved Broker reconciliation" >&2
+                    exit 1
+                  fi
+                  if test "$action" = start; then
+                    start_container "$1"
+                  else
+                    docker stop "$(container_name "$1")"
+                  fi
+                  ;;
+                complete-recovery)
+                  test "$#" -eq 0 || exit 2
+                  test -e "$RECOVERY_GATE" || { echo "no recovery gate is active" >&2; exit 1; }
+                  systemctl start aiql-watchdog.timer
+                  rm -f "$RECOVERY_GATE"
+                  echo "recovery gate cleared; operational remains stopped"
+                  ;;
+                logs)
+                  test "$#" -eq 2 || { echo "usage: aiql-host logs ENV LINES" >&2; exit 2; }
+                  require_environment "$1"
+                  [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "lines must be 1..9999" >&2; exit 2; }
+                  docker logs --tail "$2" "$(container_name "$1")"
+                  ;;
+                run-tool)
+                  test "$#" -eq 1 || { echo "usage: aiql-host run-tool REQUEST_BASE64URL" >&2; exit 2; }
+                  start_container development
+                  trap 'docker stop -t 20 aiql-development >/dev/null 2>&1 || true' EXIT
+                  docker exec aiql-development /opt/aiql/bin/entrypoint quant-cloud-tool --request "$1"
+                  ;;
+                run-host-tool)
+                  test "$#" -eq 1 || { echo "usage: aiql-host run-host-tool REQUEST_BASE64URL" >&2; exit 2; }
+                  test -s /srv/aiql/deployments/operational.current || { echo "no current operational exact digest" >&2; exit 1; }
+                  image=$(cat /srv/aiql/deployments/operational.current)
+                  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
+                  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+                  /usr/local/bin/aiql-install-host-broker "$image"
+                  test -x /usr/local/bin/aiql-run-host-tool || { echo "host Tool runner is unavailable" >&2; exit 1; }
+                  /usr/local/bin/aiql-run-host-tool "$1"
+                  ;;
+                sync-data)
+                  test "$#" -eq 0 || exit 2
+                  aws s3 sync "s3://$ARTIFACT_BUCKET/development/data/" /srv/aiql/development/workspace/data/ --delete --only-show-errors
+                  chown -R 10001:10001 /srv/aiql/development/workspace/data
+                  ;;
+                upload-artifact)
+                  test "$#" -eq 2 || { echo "usage: aiql-host upload-artifact RELATIVE_PATH OBJECT_KEY" >&2; exit 2; }
+                  source_path=$(realpath -e "/srv/aiql/development/exports/$1")
+                  case "$source_path" in /srv/aiql/development/exports/*) ;; *) echo "artifact leaves development exports" >&2; exit 2;; esac
+                  [[ "$2" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid object key" >&2; exit 2; }
+                  aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
+                  ;;
+                *)
+                  echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+                  exit 2
+                  ;;
+              esac
+              AIQL_HOST
+              chmod 0755 /usr/local/bin/aiql-host
+
+              cat >/usr/local/bin/aiql-watchdog <<'AIQL_WATCHDOG'
+              #!/bin/bash
+              set -euo pipefail
+              REGION="${AWS::Region}"
+              PROJECT="${ProjectName}"
+              metric=0
+              recovery_gate=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
+              host_broker_required=/srv/aiql/deployments/operational.host-broker-required
+              if mountpoint -q /srv/aiql && ! test -e "$recovery_gate"; then
+                metric=1
+              fi
+              if test "$metric" -eq 1 && test -s /srv/aiql/deployments/operational.current; then
+                if test -e "$host_broker_required" && { ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; }; then
+                  image=$(cat /srv/aiql/deployments/operational.current)
+                  /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
+                fi
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
-                test "$state" = "running healthy" && break
-              done
-            fi
-            test "$state" = "running healthy" || metric=0
-          fi
-          aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
-            --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
-          test "$metric" -eq 1
-          AIQL_WATCHDOG
-          chmod 0755 /usr/local/bin/aiql-watchdog
-          cat >/etc/systemd/system/aiql-watchdog.service <<'WATCHDOG_SERVICE'
-          [Unit]
-          Description=AI Quant Lab operational container watchdog
-          After=docker.service network-online.target
-          [Service]
-          Type=oneshot
-          ExecStart=/usr/local/bin/aiql-watchdog
-          WATCHDOG_SERVICE
-          cat >/etc/systemd/system/aiql-watchdog.timer <<'WATCHDOG_TIMER'
-          [Unit]
-          Description=Check AI Quant Lab operational container every five minutes
-          [Timer]
-          OnBootSec=3min
-          OnUnitActiveSec=5min
-          Persistent=true
-          [Install]
-          WantedBy=timers.target
-          WATCHDOG_TIMER
-          systemctl daemon-reload
-          systemctl enable --now aiql-watchdog.timer
+                if test "$state" != "running healthy"; then
+                  image=$(cat /srv/aiql/deployments/operational.current)
+                  /usr/local/bin/aiql-host deploy operational "$image" >/dev/null 2>&1 || true
+                  for attempt in $(seq 1 18); do
+                    sleep 5
+                    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                    test "$state" = "running healthy" && break
+                  done
+                fi
+                test "$state" = "running healthy" || metric=0
+                if test -e "$host_broker_required"; then
+                  systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock || metric=0
+                fi
+              fi
+              aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+                --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=$PROJECT}],Value=$metric,Unit=Count"
+              test "$metric" -eq 1
+              AIQL_WATCHDOG
+              chmod 0755 /usr/local/bin/aiql-watchdog
+              cat >/etc/systemd/system/aiql-watchdog.service <<'WATCHDOG_SERVICE'
+              [Unit]
+              Description=AI Quant Lab operational container watchdog
+              After=docker.service network-online.target
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/bin/aiql-watchdog
+              WATCHDOG_SERVICE
+              cat >/etc/systemd/system/aiql-watchdog.timer <<'WATCHDOG_TIMER'
+              [Unit]
+              Description=Check AI Quant Lab operational container every five minutes
+              [Timer]
+              OnBootSec=3min
+              OnUnitActiveSec=5min
+              Persistent=true
+              [Install]
+              WantedBy=timers.target
+              WATCHDOG_TIMER
+              systemctl daemon-reload
+              systemctl enable --now aiql-watchdog.timer
 
   ShioajiValidationAssociation:
     Type: AWS::SSM::Association
@@ -632,35 +681,125 @@ Resources:
         - Key: InstanceIds
           Values:
             - !Ref RuntimeInstance
-      WaitForSuccessTimeoutSeconds: 300
+      WaitForSuccessTimeoutSeconds: 600
       Parameters:
         commands:
           - !Sub |
+              dnf install -y python3 python3-pip libgomp libstdc++
+              getent group aiql-runtime >/dev/null || groupadd --gid 10001 aiql-runtime
+              getent group aiql-broker >/dev/null || groupadd --gid 10002 aiql-broker
+              id aiql-broker >/dev/null 2>&1 || useradd --uid 10002 --gid aiql-broker --groups aiql-runtime --home-dir /var/lib/aiql-broker --shell /sbin/nologin --system aiql-broker
+              install -d -o aiql-broker -g aiql-broker -m 0700 /var/lib/aiql-broker
+              install -d -o root -g root -m 0755 /opt/aiql/host-broker/releases
+              chgrp -R aiql-runtime /srv/aiql/operational
+              chmod -R g+rwX /srv/aiql/operational
+
+              cat >/etc/systemd/system/aiql-host-broker.service <<'HOST_BROKER_SERVICE'
+              [Unit]
+              Description=AI Quant Lab host-native Shioaji Tool gateway
+              After=network-online.target docker.service
+              Wants=network-online.target
+              [Service]
+              Type=simple
+              User=aiql-broker
+              Group=aiql-runtime
+              SupplementaryGroups=aiql-broker
+              WorkingDirectory=/opt/aiql/host-broker/current
+              ExecStart=/usr/bin/python3 -B /opt/aiql/host-broker/current/gateway.py
+              Environment=AIQL_BROKER_SOCKET=/run/aiql-broker/broker.sock
+              Environment=AIQL_BROKER_SOCKET_GID=10001
+              RuntimeDirectory=aiql-broker
+              RuntimeDirectoryMode=0755
+              Restart=on-failure
+              RestartSec=5
+              TimeoutStopSec=20
+              NoNewPrivileges=true
+              PrivateTmp=true
+              ProtectHome=true
+              ProtectSystem=strict
+              ReadWritePaths=/run/aiql-broker /run/aiql-secrets /srv/aiql/operational /var/lib/aiql-broker
+              RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+              LockPersonality=true
+              MemoryDenyWriteExecute=true
+              UMask=0007
+              [Install]
+              WantedBy=multi-user.target
+              HOST_BROKER_SERVICE
+
+              cat >/usr/local/bin/aiql-install-host-broker <<'HOST_BROKER_INSTALLER'
+              #!/bin/bash
+              set -euo pipefail
+              image="$1"
+              if ! [[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+                echo "image must be an exact ECR sha256 digest" >&2
+                exit 2
+              fi
+              digest=$(printf '%s' "$image" | sed 's/^.*@sha256://')
+              release_dir="/opt/aiql/host-broker/releases/$digest"
+              docker pull "$image" >/dev/null
+              if ! test -x "$release_dir/gateway.py"; then
+                staging=$(mktemp -d /opt/aiql/host-broker/releases/.staging-XXXXXX)
+                short_digest=$(printf '%.12s' "$digest")
+                container="aiql-host-broker-extract-$short_digest"
+                cleanup_install() {
+                  docker rm -f "$container" >/dev/null 2>&1 || true
+                  test "$staging" = "$release_dir" || rm -rf "$staging"
+                }
+                trap cleanup_install EXIT
+                docker create --name "$container" "$image" true >/dev/null
+                docker cp "$container:/opt/aiql/host-broker/." "$staging/"
+                docker cp "$container:/opt/aiql/tools" "$staging/tools"
+                docker cp "$container:/opt/aiql/workspace" "$staging/workspace"
+                docker rm -f "$container" >/dev/null
+                python3 -m venv "$staging/venv"
+                "$staging/venv/bin/pip" install --disable-pip-version-check --no-index --find-links "$staging/wheelhouse" --requirement "$staging/requirements.txt" >/dev/null
+                chmod 0755 "$staging/gateway.py"
+                chown -R root:root "$staging"
+                mv "$staging" "$release_dir"
+                staging="$release_dir"
+                trap - EXIT
+              fi
+              chmod 0755 "$release_dir"
+              ln -sfn "$release_dir" /opt/aiql/host-broker/.current-new
+              mv -Tf /opt/aiql/host-broker/.current-new /opt/aiql/host-broker/current
+              systemctl daemon-reload
+              systemctl enable aiql-host-broker.service >/dev/null
+              systemctl restart aiql-host-broker.service
+              for attempt in $(seq 1 30); do
+                test -S /run/aiql-broker/broker.sock && exit 0
+                sleep 1
+              done
+              echo "host Broker Tool socket did not become ready" >&2
+              exit 1
+              HOST_BROKER_INSTALLER
+              chmod 0755 /usr/local/bin/aiql-install-host-broker
+
+              cat >/usr/local/bin/aiql-run-host-tool <<'HOST_TOOL_RUNNER'
+              #!/bin/bash
+              set -euo pipefail
+              request="$1"
+              image=$(cat /srv/aiql/deployments/operational.current)
+              docker rm -f aiql-host-tool >/dev/null 2>&1 || true
+              cleanup_host_tool() { docker rm -f aiql-host-tool >/dev/null 2>&1 || true; }
+              trap cleanup_host_tool EXIT
+              docker run --rm --name aiql-host-tool --network none --memory 128m --cpus 0.5 \
+                --read-only --security-opt no-new-privileges:true --cap-drop ALL \
+                --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
+                --mount type=bind,source=/srv/aiql/operational/runtime,target=/var/lib/aiql \
+                --mount type=bind,source=/srv/aiql/operational/workspace/data,target=/opt/aiql/workspace/data \
+                --mount type=bind,source=/srv/aiql/operational/workspace/risk,target=/opt/aiql/workspace/risk \
+                --mount type=bind,source=/srv/aiql/operational/workspace/execution,target=/opt/aiql/workspace/execution \
+                --mount type=bind,source=/srv/aiql/operational/workspace/broker,target=/opt/aiql/workspace/broker \
+                --mount type=bind,source=/srv/aiql/operational/workspace/automation,target=/opt/aiql/workspace/automation \
+                --mount type=bind,source=/srv/aiql/operational/exports,target=/opt/aiql/workspace/exports \
+                --tmpfs /tmp:rw,noexec,nosuid,size=16m --tmpfs /home/aiql:rw,noexec,nosuid,size=16m \
+                "$image" quant-host-tool --request "$request"
+              HOST_TOOL_RUNNER
+              chmod 0755 /usr/local/bin/aiql-run-host-tool
+
               cat >/usr/local/bin/aiql-validate-shioaji <<'SHIOAJI_VALIDATOR'
               #!/bin/bash
               set -euo pipefail
-              REGION="${AWS::Region}"
-              SECRET_PREFIX="/${ProjectName}"
-
-              require_image_digest() {
-                if ! [[ "$1" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
-                  echo "image must be an exact ECR sha256 digest" >&2
-                  exit 2
-                fi
-              }
-
-              fetch_secret() {
-                local secret_name="$1" destination="$2" temporary
-                temporary=$(mktemp /run/aiql-secrets/.secret-XXXXXX)
-                if aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_PREFIX/$secret_name" --query SecretString --output text >"$temporary" 2>/dev/null && test -s "$temporary"; then
-                  chmod 0400 "$temporary"
-                  chown 10001:10001 "$temporary"
-                  mv -f "$temporary" "$destination"
-                  return 0
-                fi
-                rm -f "$temporary"
-                return 1
-              }
 
               validation_failure() {
                 local stage="$1" output="$2" status="$3" code exception_type
@@ -673,17 +812,40 @@ Resources:
               }
 
               image="$1"
-              require_image_digest "$image"
-              install -d -m 0700 /run/aiql-secrets
-              validation_dir=$(mktemp -d /run/aiql-shioaji-validation-XXXXXX)
+              if ! [[ "$image" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+                echo "image must be an exact ECR sha256 digest" >&2
+                exit 2
+              fi
+              prior_image=""
+              test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
+              validation_dir=/srv/aiql/operational/runtime/candidate-validation
+              market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
+              diagnostic_context=/srv/aiql/operational/workspace/automation/diagnostic-paper-context.json
+              diagnostic_context_created=false
               cleanup_validation() {
-                docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation >/dev/null 2>&1 || true
+                local cleanup_secrets=false
+                docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation aiql-shioaji-simulation-validation >/dev/null 2>&1 || true
                 rm -rf "$validation_dir"
+                rm -f "$market_artifact"
+                if test "$diagnostic_context_created" = true; then rm -f "$diagnostic_context"; fi
+                if test -n "$prior_image" && test "$prior_image" != "$image"; then
+                  if ! /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1; then
+                    systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                    cleanup_secrets=true
+                  fi
+                elif test -z "$prior_image"; then
+                  systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                  cleanup_secrets=true
+                fi
+                if test "$cleanup_secrets" = true; then
+                  rm -f /run/aiql-secrets/SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY
+                fi
               }
               trap cleanup_validation EXIT
-              docker pull "$image" >/dev/null
-              fetch_secret SHIOAJI_API_KEY "$validation_dir/SHIOAJI_API_KEY" || { echo "Shioaji API key unavailable" >&2; exit 1; }
-              fetch_secret SHIOAJI_SECRET_KEY "$validation_dir/SHIOAJI_SECRET_KEY" || { echo "Shioaji secret key unavailable" >&2; exit 1; }
+              rm -rf "$validation_dir"
+              install -d -o 10001 -g aiql-runtime -m 0770 "$validation_dir"
+              install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$market_artifact")"
+              rm -f "$market_artifact"
               cat >"$validation_dir/broker-context.yaml" <<'BROKER_CONTEXT'
               task_id: cloud-release-shioaji-candidate-validation
               mode: production_read_only
@@ -701,39 +863,62 @@ Resources:
                 trading: false
                 subscribe_trade: false
               MARKET_CONTEXT
-              chown 10001:10001 "$validation_dir/broker-context.yaml" "$validation_dir/market-context.yaml"
-              chmod 0400 "$validation_dir/broker-context.yaml" "$validation_dir/market-context.yaml"
+              chown 10001:aiql-runtime "$validation_dir"/*.yaml
+              chmod 0440 "$validation_dir"/*.yaml
+              test ! -e "$diagnostic_context" || { echo "diagnostic Paper context already exists; candidate validation fails closed" >&2; exit 1; }
+              cat >"$diagnostic_context" <<'DIAGNOSTIC_CONTEXT'
+              task_id: diagnostic-paper-candidate-validation
+              mode: simulation
+              status: active
+              test_only: true
+              products:
+                - TMF
+              trading: true
+              execution_authorization_ttl_minutes: 15
+              DIAGNOSTIC_CONTEXT
+              chown 10001:aiql-runtime "$diagnostic_context"
+              chmod 0640 "$diagnostic_context"
+              diagnostic_context_created=true
+              /usr/local/bin/aiql-install-host-broker "$image"
               broker_status=0
-              broker_output=$(timeout 90s docker run --rm --name aiql-shioaji-broker-validation \
+              broker_output=$(timeout 180s docker run --rm --name aiql-shioaji-broker-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
                 --env AIQL_ENVIRONMENT=operational-validation \
-                --mount "type=bind,source=$validation_dir/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly" \
-                --mount "type=bind,source=$validation_dir/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly" \
-                --mount "type=bind,source=$validation_dir/broker-context.yaml,target=/run/validation/context.yaml,readonly" \
+                --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
+                --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-                "$image" python3 -B /opt/aiql/tools/broker/bin/broker.py capabilities --context /run/validation/context.yaml --format json) || broker_status=$?
+                "$image" quant-host-tool broker capabilities --context /var/lib/aiql/candidate-validation/broker-context.yaml --format json) || broker_status=$?
               broker_output=$(printf '%s\n' "$broker_output" | sed -n '/^{/,$p')
               test "$broker_status" -eq 0 || validation_failure broker "$broker_output" "$broker_status"
-              version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == 1 and .status == "ok" and .data.connection == "可用" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
+              version=$(printf '%s' "$broker_output" | jq -er 'select(.schema_version == "1" and .status == "ok" and .data.fetch_contract == false and .data.subscribe_trade == false and .data.ca_activated == false and .data.order_permission_exposed == false) | .data.shioaji_version')
               account_count=$(printf '%s' "$broker_output" | jq -er '.data.futures_account_count | select(type == "number" and . > 0)')
               market_status=0
-              market_output=$(timeout 90s docker run --rm --name aiql-shioaji-market-validation \
+              market_output=$(timeout 180s docker run --rm --name aiql-shioaji-market-validation \
                 --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
                 --env AIQL_ENVIRONMENT=operational-validation \
-                --mount "type=bind,source=$validation_dir/SHIOAJI_API_KEY,target=/run/secrets/SHIOAJI_API_KEY,readonly" \
-                --mount "type=bind,source=$validation_dir/SHIOAJI_SECRET_KEY,target=/run/secrets/SHIOAJI_SECRET_KEY,readonly" \
-                --mount "type=bind,source=$validation_dir/market-context.yaml,target=/run/validation/context.yaml,readonly" \
+                --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
+                --mount "type=bind,source=$validation_dir,target=/var/lib/aiql/candidate-validation" \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-                --tmpfs /opt/aiql/workspace/data/market/realtime:rw,noexec,nosuid,size=16m \
-                "$image" python3 -B /opt/aiql/tools/market/bin/market.py contracts --product TX --context /run/validation/context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/candidate-validation.json) || market_status=$?
+                "$image" quant-host-tool market contracts --product TX --context /var/lib/aiql/candidate-validation/market-context.yaml --format json --output /opt/aiql/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json) || market_status=$?
               market_output=$(printf '%s\n' "$market_output" | sed -n '/^{/,$p')
               test "$market_status" -eq 0 || validation_failure market "$market_output" "$market_status"
-              printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == 1 and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
+              printf '%s' "$market_output" | jq -e --arg version "$version" 'select(.schema_version == "1" and .status == "ok" and .data.sdk_version == $version and .data.read_only == true and .data.account_queries == false and .data.order_effect == "none")' >/dev/null
               contract_count=$(printf '%s' "$market_output" | jq -er '.data.contracts | length | select(. > 0)')
+              simulation_status=0
+              simulation_output=$(timeout 180s docker run --rm --name aiql-shioaji-simulation-validation \
+                --memory 512m --cpus 1 --read-only --security-opt no-new-privileges:true --cap-drop ALL \
+                --env AIQL_ENVIRONMENT=operational-validation \
+                --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
+                --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
+                "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/diagnostic-paper-context.json --contract TMFR1 --format json) || simulation_status=$?
+              simulation_output=$(printf '%s\n' "$simulation_output" | sed -n '/^{/,$p')
+              test "$simulation_status" -eq 0 || validation_failure simulation "$simulation_output" "$simulation_status"
+              printf '%s' "$simulation_output" | jq -e 'select(.schema_version == "1" and .status == "ok" and .data.product == "TMF" and .data.simulation == true and .data.production_accessed == false and .data.read_only == true and .data.instrument.reference > 0)' >/dev/null
               [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid Shioaji version" >&2; exit 1; }
-              printf 'shioaji_validation=passed version=%s futures_accounts=%s contracts=%s transaction_authority=false live_effect=none\n' "$version" "$account_count" "$contract_count"
+              printf 'shioaji_validation=passed version=%s futures_accounts=%s contracts=%s simulation_instrument=TMFR1 transaction_authority=false live_effect=none\n' "$version" "$account_count" "$contract_count"
               SHIOAJI_VALIDATOR
               chmod 0755 /usr/local/bin/aiql-validate-shioaji
+              systemctl daemon-reload
 
   DiagnosticPaperHostAssociation:
     Type: AWS::SSM::Association
