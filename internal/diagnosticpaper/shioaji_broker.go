@@ -384,12 +384,12 @@ func writeRefreshableAuthorization(path, requestPath string, value any, now time
 	}
 	var existingValue map[string]any
 	var newValue map[string]any
-	if json.Unmarshal(existing, &existingValue) != nil || json.Unmarshal(raw, &newValue) != nil || !sameAuthorization(existingValue, newValue) {
+	if json.Unmarshal(existing, &existingValue) != nil || json.Unmarshal(raw, &newValue) != nil {
 		return ErrBrokerStateUnknown
 	}
 	expiresAt, ok := stringValue(existingValue, "expires_at")
 	expires, parseErr := time.Parse(time.RFC3339Nano, expiresAt)
-	if !ok || parseErr != nil {
+	if !ok || parseErr != nil || !sameAuthorization(existingValue, newValue) {
 		return ErrBrokerStateUnknown
 	}
 	if expires.After(now.Add(30 * time.Second)) {

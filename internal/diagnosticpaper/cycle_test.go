@@ -61,8 +61,8 @@ func TestCycleResumeReconcilesKnownEntryBeforeAnyRetry(t *testing.T) {
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
 		snapshotFixture(at, 1, 0),
 		snapshotFixture(at, 1, 0),
-		snapshotFixture(at.Add(4*time.Hour+25*time.Minute), 1, 100),
-		snapshotFixture(at.Add(4*time.Hour+26*time.Minute), 0, 80),
+		snapshotFixture(at.Add(4*time.Hour+40*time.Minute), 1, 100),
+		snapshotFixture(at.Add(4*time.Hour+41*time.Minute), 0, 80),
 	}}
 	journal := &recordingJournal{}
 	cycle, err := New(broker, journal, &jumpClock{now: at, jumpTo: time.Date(at.Year(), at.Month(), at.Day(), 13, 35, 0, 0, at.Location())})
