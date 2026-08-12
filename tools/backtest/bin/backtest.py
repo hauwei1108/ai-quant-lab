@@ -62,6 +62,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.evidence import resolve_relocated_artifact_path
 from tools.backtest.lib.day_flat_features import (
     SIGNAL_DIRECTIONS,
     SIGNAL_FAMILIES,
@@ -908,7 +909,7 @@ def load_market(product: str, start: date, end: date):
         for index, item in enumerate(snapshots):
             if isinstance(item, dict) and item.get("manifest_path"):
                 snapshot_order[
-                    str(Path(str(item["manifest_path"])).resolve())
+                    str(resolve_relocated_artifact_path(root, item["manifest_path"]))
                 ] = index
     manifests: list[tuple[Path, dict[str, Any]]] = []
     for manifest_path in root.glob("*.manifest.json"):
@@ -925,7 +926,10 @@ def load_market(product: str, start: date, end: date):
     rows_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     evidence = []
     for manifest_path, manifest in manifests:
-        data_path = Path(manifest.get("data_path", ""))
+        data_path = resolve_relocated_artifact_path(
+            manifest_path.parent,
+            manifest.get("data_path", ""),
+        )
         expected = manifest.get("sha256")
         if not data_path.is_file() or file_hash(data_path) != expected:
             raise CliError(4, "market_data_integrity_failed", "Market Artifact 雜湊驗證失敗")
@@ -993,8 +997,14 @@ def load_official_us_risk_market(
         requested_end = parse_day(snapshot.get("requested_end"), "official US requested end")
         if requested_end < start or requested_start > end:
             continue
-        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
-        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        manifest_path = resolve_relocated_artifact_path(
+            OFFICIAL_US_RISK_ROOT,
+            snapshot.get("manifest_path", ""),
+        )
+        data_path = resolve_relocated_artifact_path(
+            OFFICIAL_US_RISK_ROOT,
+            snapshot.get("data_path", ""),
+        )
         if not manifest_path.is_file() or not data_path.is_file():
             raise CliError(4, "official_us_market_missing", "Official US close snapshot files are missing")
         manifest_hash = file_hash(manifest_path)
@@ -1011,7 +1021,11 @@ def load_official_us_risk_market(
         if (
             any(manifest.get(field) != value for field, value in expected_manifest.items())
             or manifest.get("sha256") != data_hash
-            or Path(str(manifest.get("data_path", ""))).resolve() != data_path
+            or resolve_relocated_artifact_path(
+                OFFICIAL_US_RISK_ROOT,
+                manifest.get("data_path", ""),
+            )
+            != data_path
         ):
             raise CliError(4, "official_us_market_manifest_invalid", "Official US close manifest safety contract is invalid")
         evidence.append(
@@ -1081,8 +1095,14 @@ def load_institutional_derivatives_market(
         requested_end = parse_day(snapshot.get("requested_end"), "institutional requested end")
         if requested_end < start or requested_start > end:
             continue
-        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
-        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        manifest_path = resolve_relocated_artifact_path(
+            INSTITUTIONAL_DERIVATIVES_ROOT,
+            snapshot.get("manifest_path", ""),
+        )
+        data_path = resolve_relocated_artifact_path(
+            INSTITUTIONAL_DERIVATIVES_ROOT,
+            snapshot.get("data_path", ""),
+        )
         if not manifest_path.is_file() or not data_path.is_file():
             raise CliError(4, "institutional_market_missing", "Institutional snapshot files are missing")
         manifest_hash = file_hash(manifest_path)
@@ -1099,7 +1119,11 @@ def load_institutional_derivatives_market(
         if (
             any(manifest.get(field) != value for field, value in expected_manifest.items())
             or manifest.get("sha256") != data_hash
-            or Path(str(manifest.get("data_path", ""))).resolve() != data_path
+            or resolve_relocated_artifact_path(
+                INSTITUTIONAL_DERIVATIVES_ROOT,
+                manifest.get("data_path", ""),
+            )
+            != data_path
         ):
             raise CliError(4, "institutional_market_manifest_invalid", "Institutional manifest safety contract is invalid")
         evidence.append(
@@ -1201,8 +1225,14 @@ def load_shioaji_minute_market(
         requested_end = parse_day(snapshot.get("requested_end"), "minute requested end")
         if requested_end < start or requested_start > end:
             continue
-        manifest_path = Path(str(snapshot.get("manifest_path", ""))).resolve()
-        data_path = Path(str(snapshot.get("data_path", ""))).resolve()
+        manifest_path = resolve_relocated_artifact_path(
+            root,
+            snapshot.get("manifest_path", ""),
+        )
+        data_path = resolve_relocated_artifact_path(
+            root,
+            snapshot.get("data_path", ""),
+        )
         if not manifest_path.is_file() or not data_path.is_file():
             raise CliError(4, "minute_market_data_missing", "Shioaji minute snapshot files are missing")
         manifest_hash = file_hash(manifest_path)

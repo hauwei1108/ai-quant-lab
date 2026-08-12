@@ -4806,7 +4806,7 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
             (daily_product / "calendar.manifest.json").write_text(
                 json.dumps(
                     {
-                        "data_path": str(daily_data_path),
+                        "data_path": rf"C:\source\TX\{daily_data_path.name}",
                         "sha256": BACKTEST.file_hash(daily_data_path),
                     }
                 ),
@@ -4883,7 +4883,7 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
                         "dates": coverage,
                     }
                 },
-                "data_path": str(minute_data_path),
+                "data_path": rf"C:\source\TX\{minute_data_path.name}",
                 "sha256": BACKTEST.file_hash(minute_data_path),
                 "immutable": True,
                 "read_only": True,
@@ -4909,9 +4909,9 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
                                 "snapshot_id": "test-snapshot",
                                 "requested_start": "2026-08-03",
                                 "requested_end": "2026-08-06",
-                                "manifest_path": str(minute_manifest_path),
+                                "manifest_path": rf"C:\source\TX\{minute_manifest_path.name}",
                                 "manifest_sha256": BACKTEST.file_hash(minute_manifest_path),
-                                "data_path": str(minute_data_path),
+                                "data_path": rf"C:\source\TX\{minute_data_path.name}",
                                 "data_sha256": BACKTEST.file_hash(minute_data_path),
                             }
                         ],
@@ -5530,6 +5530,45 @@ class OperationalSessionEvidenceTests(unittest.TestCase):
 
 
 class OfficialUsRiskLoaderTests(unittest.TestCase):
+    def test_daily_loader_relocates_cross_platform_manifest_data_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            market_root = Path(temporary)
+            product_root = market_root / "TMF"
+            product_root.mkdir(parents=True)
+            row = {
+                "date": "2026-07-30",
+                "contract_date": "202608",
+                "trading_session": "position",
+            }
+            data_path = product_root / "snapshot.jsonl"
+            data_path.write_text(
+                json.dumps(row, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            manifest_path = product_root / "snapshot.manifest.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "data_path": r"C:\source\workspace\data\snapshot.jsonl",
+                        "sha256": BACKTEST.file_hash(data_path),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.MARKET_ROOT
+            BACKTEST.MARKET_ROOT = market_root
+            try:
+                rows, evidence = BACKTEST.load_market(
+                    "TMF",
+                    date(2026, 7, 30),
+                    date(2026, 7, 30),
+                )
+            finally:
+                BACKTEST.MARKET_ROOT = original_root
+
+        self.assertEqual(rows, [row])
+        self.assertEqual(len(evidence), 1)
+
     def test_loader_verifies_read_only_manifest_and_deduplicates_latest_snapshot(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "US-RISK"
@@ -5559,7 +5598,7 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
                     "dataset": "GlobalDailyClose",
                     "product": "US-RISK",
                     "series": ["SP500", "NASDAQCOM", "VIX"],
-                    "data_path": str(data_path),
+                    "data_path": rf"C:\source\US-RISK\{data_path.name}",
                     "sha256": data_hash,
                     "immutable": True,
                     "read_only": True,
@@ -5573,9 +5612,9 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
                     {
                         "requested_start": "2026-07-30",
                         "requested_end": "2026-07-30",
-                        "manifest_path": str(manifest_path),
+                        "manifest_path": rf"C:\source\US-RISK\{manifest_path.name}",
                         "manifest_sha256": BACKTEST.file_hash(manifest_path),
-                        "data_path": str(data_path),
+                        "data_path": rf"C:\source\US-RISK\{data_path.name}",
                         "data_sha256": data_hash,
                     }
                 )
@@ -5660,7 +5699,7 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
                 "product": "TX-INSTITUTIONAL",
                 "investor": "foreign",
                 "markets": ["futures", "options"],
-                "data_path": str(data_path),
+                "data_path": rf"C:\source\TX-INSTITUTIONAL\{data_path.name}",
                 "sha256": data_hash,
                 "immutable": True,
                 "read_only": True,
@@ -5679,9 +5718,9 @@ class OfficialUsRiskLoaderTests(unittest.TestCase):
                             {
                                 "requested_start": "2026-07-30",
                                 "requested_end": "2026-07-30",
-                                "manifest_path": str(manifest_path),
+                                "manifest_path": rf"C:\source\TX-INSTITUTIONAL\{manifest_path.name}",
                                 "manifest_sha256": BACKTEST.file_hash(manifest_path),
-                                "data_path": str(data_path),
+                                "data_path": rf"C:\source\TX-INSTITUTIONAL\{data_path.name}",
                                 "data_sha256": data_hash,
                             }
                         ],

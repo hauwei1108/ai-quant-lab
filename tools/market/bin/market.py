@@ -39,6 +39,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.evidence import resolve_relocated_artifact_path
 from tools.market.lib import sources as market_sources
 
 _runtime_root_value = os.environ.get("AIQL_MARKET_RUNTIME_ROOT")
@@ -1552,7 +1553,14 @@ def load_manifests(product: str) -> list[dict[str, Any]]:
             )
         for index, item in enumerate(snapshots):
             if isinstance(item, dict) and item.get("manifest_path"):
-                indexed_order[str(Path(str(item["manifest_path"])).resolve())] = index
+                indexed_order[
+                    str(
+                        resolve_relocated_artifact_path(
+                            root,
+                            item["manifest_path"],
+                        )
+                    )
+                ] = index
     manifests: list[dict[str, Any]] = []
     for path in sorted(root.glob("*.manifest.json")):
         try:
@@ -1625,7 +1633,10 @@ def load_rows(product: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
                 "sha256": manifest_hash,
             }
         )
-        data_path = Path(str(manifest["data_path"]))
+        data_path = resolve_relocated_artifact_path(
+            manifest_path.parent,
+            manifest["data_path"],
+        )
         if not data_path.is_file():
             continue
         actual_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()

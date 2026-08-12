@@ -49,6 +49,25 @@ def digest_path(path: Path) -> str:
     return digest_bytes(path.read_bytes())
 
 
+def resolve_relocated_artifact_path(root: Path, recorded_path: object) -> Path:
+    """Resolve an immutable artifact after its directory tree moves across hosts.
+
+    Manifests retain the producer's absolute path as provenance.  When that path
+    is unavailable, only the recorded basename may be rebound inside the
+    caller-supplied trusted artifact directory; callers still verify hashes.
+    """
+
+    recorded = str(recorded_path or "")
+    original = Path(recorded)
+    if original.is_file():
+        return original.resolve()
+    basename = recorded.replace("\\", "/").rsplit("/", 1)[-1]
+    relocated = (root / basename).resolve()
+    if basename and relocated.is_file():
+        return relocated
+    return original.resolve()
+
+
 def read_snapshot(path: Path) -> ByteSnapshot:
     try:
         content = path.read_bytes()

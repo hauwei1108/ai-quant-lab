@@ -2234,6 +2234,58 @@ class MarketCliTest(unittest.TestCase):
             2,
         )
 
+    def test_load_rows_relocates_cross_platform_snapshot_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_root = Path(temp_dir) / "workspace" / "data" / "market"
+            product_root = (
+                data_root / "finmind" / "TaiwanFuturesDaily" / "TX"
+            )
+            product_root.mkdir(parents=True)
+            data_path = product_root / "snapshot.jsonl"
+            data_path.write_text(
+                json.dumps(SAMPLE_ROWS[0], sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            data_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()
+            manifest_path = product_root / "snapshot.manifest.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "data_start": SAMPLE_ROWS[0]["date"],
+                        "data_end": SAMPLE_ROWS[0]["date"],
+                        "record_count": 1,
+                        "sessions": ["position"],
+                        "data_path": r"C:\source\workspace\data\snapshot.jsonl",
+                        "sha256": data_hash,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (product_root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "snapshots": [
+                            {
+                                "manifest_path": r"C:\source\workspace\data\snapshot.manifest.json"
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_data_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = data_root
+            try:
+                loaded_rows, evidence = market_cli.load_rows("TX")
+            finally:
+                market_cli.DATA_ROOT = original_data_root
+
+        self.assertEqual(loaded_rows, [SAMPLE_ROWS[0]])
+        self.assertEqual(
+            len([item for item in evidence if item["type"] == "dataset"]),
+            1,
+        )
+
     def test_session_evidence_retries_only_bounded_data_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
