@@ -18,12 +18,17 @@ MECHANISMS = {
     "foreign_overrides_us_with_options_confirmation",
     "foreign_transaction_flow_agreement",
     "foreign_position_unwind_with_options_flow",
+    "foreign_flow_position_disagreement",
 }
 RESEARCH_ONLY_MECHANISMS = {
     "foreign_transaction_flow_agreement",
     "foreign_position_unwind_with_options_flow",
+    "foreign_flow_position_disagreement",
 }
-FLOW_THRESHOLD_MECHANISMS = {"foreign_transaction_flow_agreement"}
+FLOW_THRESHOLD_MECHANISMS = {
+    "foreign_transaction_flow_agreement",
+    "foreign_flow_position_disagreement",
+}
 
 
 class InstitutionalGlobalIntradayError(Exception):
@@ -371,6 +376,16 @@ def _mechanism_position(
     foreign: dict[str, Any],
     us: dict[str, Any] | None,
 ) -> int:
+    if mechanism == "foreign_flow_position_disagreement":
+        direction = int(foreign["futures_flow_direction"])
+        return (
+            direction
+            if foreign["flow_qualified"]
+            and foreign["position_large"]
+            and direction == -int(foreign["futures_direction"])
+            and int(foreign["foreign_options_flow_direction"]) == direction
+            else 0
+        )
     if mechanism == "foreign_position_unwind_with_options_flow":
         direction = int(foreign["futures_change_direction"])
         return (
