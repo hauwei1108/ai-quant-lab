@@ -24,6 +24,9 @@ type PaperCycleRequest struct {
 	At                time.Time
 	LeaseJSON         []byte
 	PortfolioDecision *runtime.PortfolioDecision
+	RequestID         string
+	AssessmentDigest  string
+	ContextDigest     string
 	Market            runtime.MarketSnapshotPort
 	Signals           runtime.SignalCalculationPort
 	Risk              paperrisk.TMFPolicy13Request
@@ -69,6 +72,23 @@ func (c PaperCycle) Run(ctx context.Context, request PaperCycleRequest) (PaperCy
 	if request.CycleID == "" || request.At.IsZero() || len(request.LeaseJSON) == 0 || request.Market == nil || request.Signals == nil ||
 		(!noTrade && (request.EntryMarket.Session != paperbroker.TMFSessionDay || request.ExitMarket.Session != paperbroker.TMFSessionDay || request.ProtectiveStopTWD <= 0)) {
 		return PaperCycleResult{}, ErrPaperCycleInvalid
+	}
+	if request.RequestID != "" {
+		if request.PortfolioDecision == nil || request.AssessmentDigest == "" || request.ContextDigest == "" {
+			return PaperCycleResult{}, ErrPaperCycleInvalid
+		}
+		decisionReference, journal, ok := request.PortfolioDecision, c.journal, false
+		if decisionReference != nil {
+			if decisionJournal, exists := journal.(runtime.AgentDecisionJournalPort); exists {
+				ok = true
+				if _, err := decisionJournal.JournalAgentDecision(ctx, runtime.AgentDecisionJournalInput{CycleID: request.CycleID, At: request.At, RequestID: request.RequestID, AssessmentDigest: request.AssessmentDigest, ContextDigest: request.ContextDigest, Decision: *decisionReference}); err != nil {
+					return PaperCycleResult{}, fmt.Errorf("%w: agent decision: %v", ErrPaperJournalFailure, err)
+				}
+			}
+		}
+		if !ok {
+			return PaperCycleResult{}, ErrPaperCycleInvalid
+		}
 	}
 	rawLedger := paperbroker.NewLocalLedger()
 	ledger, err := NewJournaledTMFLedger(rawLedger, c.journal)

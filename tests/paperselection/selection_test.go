@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/marketdata"
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperselection"
 	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtime"
@@ -19,18 +20,7 @@ func TestSelectorWithNoPaperEligibleStrategiesBuildsCashLocalPaperRequest(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 8, 12, 8, 46, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
-	assessment, err := selector.Assess(context.Background(), paperselection.AssessmentRequest{
-		CycleID: "daily-empty-20260812",
-		At:      at,
-		Market: runtime.MarketFrame{
-			FrameID:  "frame-empty",
-			Product:  "TMF",
-			Session:  "day",
-			AsOf:     "2026-08-12",
-			Evidence: []runtime.SourceEvidence{{Type: "market", Path: "memory://market", SHA256: testSHA}},
-		},
-	})
+	assessment, err := selector.Assess(context.Background(), assessmentRequest("daily-empty-20260812", "2026-08-12"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +163,30 @@ func TestSelectorRejectsSelectionOutsideCandidateSet(t *testing.T) {
 	}
 }
 
+func TestSelectorRejectsForgedAssessmentAndBoundRequest(t *testing.T) {
+	selector, err := paperselection.NewSelector(emptyCatalog{}, rejectingSignals{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assessment, err := selector.Assess(context.Background(), assessmentRequest("forgery", "2026-08-12"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := assessment
+	forged.Context.Status = "retired"
+	if _, err := selector.BuildLocalPaperRequest(forged, paperselection.AgentDecision{Decision: paperselection.DecisionCash, Rationale: "Context 被改寫時必須保持空手。"}); !errors.Is(err, paperselection.ErrInvalidRequest) {
+		t.Fatalf("forged assessment err=%v", err)
+	}
+	request, err := selector.BuildLocalPaperRequest(assessment, paperselection.AgentDecision{Decision: paperselection.DecisionCash, Rationale: "今日沒有候選，保持現金。"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Decision.Rationale = "caller changed rationale"
+	if _, err := request.BindLocalPaper(paperselection.LocalPaperBindings{Market: emptyMarket{}}); !errors.Is(err, paperselection.ErrInvalidRequest) {
+		t.Fatalf("forged request err=%v", err)
+	}
+}
+
 func TestSelectorFailsClosedForDriftIneligibleAndMissingEvidence(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -307,7 +321,7 @@ func eligibleDetails(id, version, stage string) strategycatalog.StrategyDetails 
 
 func assessmentRequest(cycleID, asOf string) paperselection.AssessmentRequest {
 	at, _ := time.Parse("2006-01-02T15:04:05-07:00", asOf+"T08:46:00+08:00")
-	return paperselection.AssessmentRequest{CycleID: cycleID, At: at, Market: runtime.MarketFrame{FrameID: "frame-" + cycleID, Product: "TMF", Session: "day", AsOf: asOf, Evidence: []runtime.SourceEvidence{{Type: "market", Path: "memory://market", SHA256: testSHA}}}}
+	return paperselection.AssessmentRequest{CycleID: cycleID, At: at, Market: runtime.MarketFrame{FrameID: "frame-" + cycleID, Product: "TMF", Session: "day", AsOf: asOf, Evidence: []runtime.SourceEvidence{{Type: "market", Path: "memory://market", SHA256: testSHA}}}, Context: papercontract.TaskContext{SchemaVersion: 3, ContextID: "paper-context", Version: "1.0.0", TaskID: "paper-task-" + cycleID, Mode: "paper", Status: "active", Product: "TMF", Products: []string{"TMF"}, AsOf: asOf, ExecutionSession: "day", MaximumTotalContracts: 1}, Regime: papercontract.MarketRegime{SchemaVersion: 1, RegimeID: "regime-" + cycleID, AsOf: asOf, Product: "TMF", Session: "day", Direction: "Sideway", Volatility: "Normal", Confidence: 1, FinalDecider: "Market Agent", Evidence: []papercontract.Evidence{{Type: "market_agent_regime", Path: "memory://regime", SHA256: testSHA}}}, Contract: papercontract.Contract{Product: "TMF", Session: "day", Frequency: "daily"}}
 }
 
 func signalEvidence() []runtime.SourceEvidence {

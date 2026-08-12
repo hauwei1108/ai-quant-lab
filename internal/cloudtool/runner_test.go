@@ -21,6 +21,17 @@ func TestDecodeAcceptsKnownToolWithoutShellParsing(t *testing.T) {
 	}
 }
 
+func TestDecodeAcceptsRegisteredDailyPaperEntry(t *testing.T) {
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(`{"schema_version":1,"tool":"paper","arguments":["daily","--input","workspace/paper-daily.json","--db","workspace/runtime/paper.sqlite3"]}`))
+	request, err := Decode(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if request.Tool != "paper" || request.Arguments[0] != "daily" {
+		t.Fatalf("request=%+v", request)
+	}
+}
+
 func TestDecodeRejectsUnknownToolTrailingJSONAndNUL(t *testing.T) {
 	for _, content := range []string{
 		`{"schema_version":1,"tool":"shell","arguments":["whoami"]}`,
@@ -42,6 +53,17 @@ func TestRunRefusesOperationalEnvironment(t *testing.T) {
 	}
 	code, err := runner.Run(context.Background(), "operational", Request{SchemaVersion: 1, Tool: "market", Arguments: []string{"status"}}, &bytes.Buffer{}, &bytes.Buffer{})
 	if code != 1 || err != ErrEnvironment {
+		t.Fatalf("code=%d err=%v", code, err)
+	}
+}
+
+func TestRunRejectsLegacyPaperArgumentsAtRegisteredToolBoundary(t *testing.T) {
+	runner, err := New(fakeRepository(t), pythonExecutable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := runner.Run(context.Background(), "development", Request{SchemaVersion: 1, Tool: "paper", Arguments: []string{"run-paper", "--input", "workspace/legacy.json"}}, &bytes.Buffer{}, &bytes.Buffer{})
+	if code != 2 || err != ErrRequest {
 		t.Fatalf("code=%d err=%v", code, err)
 	}
 }

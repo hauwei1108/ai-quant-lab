@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
 	"github.com/hauwei1108/ai-quant-lab/internal/runtimecycle"
 )
@@ -379,26 +380,13 @@ func validatePortfolioDecision(decision *PortfolioDecision, lease policylease.Le
 	if decision == nil {
 		return nil
 	}
-	if strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
-		return errors.New("portfolio decision rationale 無效")
+	allocations := make([]papercontract.Identity, 0, len(lease.StrategyAllocations))
+	weights := make([]int, 0, len(lease.StrategyAllocations))
+	for _, allocation := range lease.StrategyAllocations {
+		allocations = append(allocations, papercontract.Identity{StrategyID: allocation.StrategyID, StrategyVersion: allocation.StrategyVersion})
+		weights = append(weights, allocation.WeightBPS)
 	}
-	switch decision.Decision {
-	case "cash":
-		if decision.StrategyID != "" || decision.StrategyVersion != "" || !lease.NoTrade || lease.RiskBudget.MaxContracts != 0 || len(lease.StrategyAllocations) != 0 {
-			return errors.New("cash decision 與 no-trade lease 不一致")
-		}
-	case "orders":
-		if decision.StrategyID == "" || decision.StrategyVersion == "" || lease.NoTrade || lease.RiskBudget.MaxContracts != 1 || len(lease.StrategyAllocations) != 1 {
-			return errors.New("orders decision 與 one-contract lease 不一致")
-		}
-		allocation := lease.StrategyAllocations[0]
-		if allocation.StrategyID != decision.StrategyID || allocation.StrategyVersion != decision.StrategyVersion || allocation.WeightBPS != 10000 {
-			return errors.New("orders decision identity 與 lease 不一致")
-		}
-	default:
-		return errors.New("portfolio decision 類型無效")
-	}
-	return nil
+	return papercontract.ValidateDecision(papercontract.Decision{Decision: decision.Decision, StrategyID: decision.StrategyID, StrategyVersion: decision.StrategyVersion, Rationale: decision.Rationale}, papercontract.LeaseState{NoTrade: lease.NoTrade, MaxContracts: lease.RiskBudget.MaxContracts, Allocations: allocations, AllocationWeight: weights}, allocations, true)
 }
 func validateReceipt(receipt ExecutionReceipt, target int) error {
 	if err := requireTrimmed(receipt.OrderID); err != nil {

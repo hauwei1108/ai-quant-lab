@@ -1,6 +1,6 @@
 // Package cloudtool is the development-only container execution seam for the
-// deterministic Python Tools. It never invokes a shell and cannot run in the
-// operational container.
+// deterministic Python Tools and the registered read-only daily Paper entry.
+// It never invokes a shell and cannot run in the operational container.
 package cloudtool
 
 import (
@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/paperentry"
 )
 
 const MaxRequestBytes = 64 << 10
@@ -78,6 +80,10 @@ var toolScripts = map[string]string{
 	"ops":       "tools/ops/bin/ops.py",
 }
 
+var registeredTools = map[string]struct{}{
+	"market": {}, "strategy": {}, "backtest": {}, "portfolio": {}, "risk": {}, "broker": {}, "report": {}, "memory": {}, "ops": {}, "paper": {},
+}
+
 func Decode(encoded string) (Request, error) {
 	if encoded == "" || len(encoded) > base64.RawURLEncoding.EncodedLen(MaxRequestBytes) {
 		return Request{}, ErrRequest
@@ -99,7 +105,7 @@ func Decode(encoded string) (Request, error) {
 	if request.SchemaVersion != 1 {
 		return Request{}, ErrRequest
 	}
-	if _, exists := toolScripts[request.Tool]; !exists {
+	if _, exists := registeredTools[request.Tool]; !exists {
 		return Request{}, ErrRequest
 	}
 	if len(request.Arguments) == 0 || len(request.Arguments) > 64 {
@@ -116,6 +122,13 @@ func Decode(encoded string) (Request, error) {
 func (r *Runner) Run(ctx context.Context, environment string, request Request, stdout, stderr io.Writer) (int, error) {
 	if environment != "development" {
 		return 1, ErrEnvironment
+	}
+	if request.Tool == "paper" {
+		inputPath, dbPath, ok := paperArguments(request.Arguments)
+		if !ok || request.SchemaVersion != 1 {
+			return 2, ErrRequest
+		}
+		return paperentry.RunFile(ctx, r.root, dbPath, inputPath, stdout, stderr), nil
 	}
 	script, exists := r.scripts[request.Tool]
 	if !exists || request.SchemaVersion != 1 {
@@ -138,6 +151,16 @@ func (r *Runner) Run(ctx context.Context, environment string, request Request, s
 		return 1, ctx.Err()
 	}
 	return 1, fmt.Errorf("run deterministic tool: %w", err)
+}
+
+func paperArguments(arguments []string) (string, string, bool) {
+	if len(arguments) == 5 && arguments[0] == "daily" && arguments[1] == "--input" && arguments[2] != "" && arguments[3] == "--db" && arguments[4] != "" {
+		return arguments[2], arguments[4], true
+	}
+	if len(arguments) == 3 && arguments[0] == "daily" && arguments[1] == "--input" && arguments[2] != "" {
+		return arguments[2], "workspace/runtime/ai-quant-lab.sqlite3", true
+	}
+	return "", "", false
 }
 
 func fixedUTF8Environment(environment []string) []string {

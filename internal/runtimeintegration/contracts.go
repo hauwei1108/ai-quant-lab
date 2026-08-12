@@ -12,6 +12,13 @@ type EvaluationSource interface {
 	Evaluate(context.Context, EvaluationRequest) (EvaluationResult, error)
 }
 
+// PaperEvaluationSource is the explicit prospective Paper counterpart to
+// EvaluationSource.  Keeping it separate prevents a research dry-run source
+// from being silently reused by the daily Paper path.
+type PaperEvaluationSource interface {
+	EvaluatePaper(context.Context, PaperEvaluationRequest) (EvaluationResult, error)
+}
+
 // EvaluationRequest 是呼叫端提供的策略身分與唯讀評估範圍。
 type EvaluationRequest struct {
 	Identity   StrategyIdentity
@@ -19,6 +26,12 @@ type EvaluationRequest struct {
 	Session    string
 	AsOf       string
 	ConfigPath string
+}
+
+type PaperEvaluationRequest struct {
+	EvaluationRequest
+	MarketRegimePath    string
+	SessionEvidencePath string
 }
 
 // StrategyIdentity 將凍結策略身分與其 Repository-relative 定義位置一起傳遞。
@@ -65,6 +78,10 @@ type EvaluationAuthority struct {
 // ResearchDryRunAuthority 是此契約唯一允許的 authority 組合。
 func ResearchDryRunAuthority() EvaluationAuthority {
 	return EvaluationAuthority{Purpose: "research", DryRun: true}
+}
+
+func PaperReadOnlyAuthority() EvaluationAuthority {
+	return EvaluationAuthority{Purpose: "paper", DryRun: false}
 }
 
 // EvidenceReference 是來源 artifact 的身分與 SHA-256，不依賴任何 adapter package。

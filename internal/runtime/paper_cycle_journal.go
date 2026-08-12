@@ -35,3 +35,16 @@ type PaperCycleJournalInput struct {
 type PaperCycleJournalPort interface {
 	JournalPaperCycle(context.Context, PaperCycleJournalInput) (EvidenceReference, error)
 }
+
+type AgentDecisionJournalInput struct {
+	CycleID          string
+	At               time.Time
+	RequestID        string
+	AssessmentDigest string
+	ContextDigest    string
+	Decision         PortfolioDecision
+}
+
+type AgentDecisionJournalPort interface {
+	JournalAgentDecision(context.Context, AgentDecisionJournalInput) (EvidenceReference, error)
+}

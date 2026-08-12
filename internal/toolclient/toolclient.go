@@ -70,10 +70,28 @@ type StrategyEvaluateRunner interface {
 	Evaluate(context.Context, StrategyEvaluateRequest) (Result, error)
 }
 
+// StrategyPaperEvaluateRequest is the prospective, read-only Paper signal
+// contract.  It is intentionally separate from StrategyEvaluateRequest so a
+// daily Paper cycle cannot accidentally fall back to research dry-run.
+type StrategyPaperEvaluateRequest struct {
+	StrategyID          string
+	StrategyVersion     string
+	Product             string
+	ConfigPath          string
+	AsOf                string
+	MarketRegimePath    string
+	SessionEvidencePath string
+}
+
+type StrategyPaperEvaluateRunner interface {
+	EvaluatePaper(context.Context, StrategyPaperEvaluateRequest) (Result, error)
+}
+
 // ProductionAdapter 同時提供既有唯讀查詢及固定的 evaluate 呼叫。
 type ProductionAdapter interface {
 	Runner
 	StrategyEvaluateRunner
+	StrategyPaperEvaluateRunner
 }
 
 type productionAdapter struct {
@@ -194,6 +212,38 @@ func (adapter *productionAdapter) Evaluate(ctx context.Context, request Strategy
 		"--as-of", request.AsOf,
 		"--purpose", "research",
 		"--dry-run",
+	}
+	return adapter.Run(ctx, Strategy, args...)
+}
+
+// EvaluatePaper uses purpose=paper, prospective as-of and same-day Regime.
+// It does not pass --dry-run: the Strategy Tool must produce a verifiable
+// Paper signal artifact/evidence, while it still has no Portfolio, Risk, or
+// Broker authority.
+func (adapter *productionAdapter) EvaluatePaper(ctx context.Context, request StrategyPaperEvaluateRequest) (Result, error) {
+	configPath, err := adapter.repositoryRelativeFile(request.ConfigPath)
+	if err != nil {
+		return Result{}, err
+	}
+	regimePath, err := adapter.repositoryRelativeFile(request.MarketRegimePath)
+	if err != nil {
+		return Result{}, err
+	}
+	args := []string{
+		"evaluate", "--id", request.StrategyID,
+		"--version", request.StrategyVersion,
+		"--data", request.Product,
+		"--config", configPath,
+		"--as-of", request.AsOf,
+		"--purpose", "paper",
+		"--market-regime", regimePath,
+	}
+	if strings.TrimSpace(request.SessionEvidencePath) != "" {
+		sessionPath, pathErr := adapter.repositoryRelativeFile(request.SessionEvidencePath)
+		if pathErr != nil {
+			return Result{}, pathErr
+		}
+		args = append(args, "--session-evidence", sessionPath)
 	}
 	return adapter.Run(ctx, Strategy, args...)
 }
@@ -379,7 +429,7 @@ func permittedCommand(tool Tool, args []string) (string, error) {
 		if matchesOptions(args, "show", []string{"--id", "--version"}, nil) {
 			return "show", nil
 		}
-		if matchesStrategyEvaluate(args) {
+		if matchesStrategyPaperEvaluate(args) || matchesStrategyEvaluate(args) {
 			return "evaluate", nil
 		}
 	case Market:
@@ -418,13 +468,32 @@ func matchesStrategyEvaluate(args []string) bool {
 	return err == nil
 }
 
+func matchesStrategyPaperEvaluate(args []string) bool {
+	if len(args) != 15 && len(args) != 17 {
+		return false
+	}
+	if args[0] != "evaluate" || args[1] != "--id" || args[3] != "--version" || args[5] != "--data" || args[7] != "--config" || args[9] != "--as-of" || args[11] != "--purpose" || args[12] != "paper" || args[13] != "--market-regime" {
+		return false
+	}
+	if !safeIdentityPart(args[2]) || !safeIdentityPart(args[4]) || !contains([]string{"TX", "TMF"}, args[6]) || strings.TrimSpace(args[8]) == "" || strings.ContainsRune(args[8], '\x00') || strings.TrimSpace(args[10]) != args[10] {
+		return false
+	}
+	if _, err := time.Parse("2006-01-02", args[10]); err != nil || strings.TrimSpace(args[14]) == "" || strings.ContainsRune(args[14], '\x00') {
+		return false
+	}
+	if len(args) == 17 && (args[15] != "--session-evidence" || strings.TrimSpace(args[16]) == "") {
+		return false
+	}
+	return len(args) == 15 || (args[15] == "--session-evidence" && len(args) == 17)
+}
+
 func safeIdentityPart(value string) bool {
 	return strings.TrimSpace(value) == value && value != "" && value != "." && value != ".." && !strings.ContainsAny(value, `/\\`) && !strings.ContainsRune(value, '\x00')
 }
 
 func (adapter *productionAdapter) validateEvaluateArgs(args []string) (string, error) {
-	if !matchesStrategyEvaluate(args) {
-		return "", fmt.Errorf("%w: evaluate 必須是固定 research dry-run 契約", ErrConfiguration)
+	if !matchesStrategyEvaluate(args) && !matchesStrategyPaperEvaluate(args) {
+		return "", fmt.Errorf("%w: evaluate 必須是固定 research 或 Paper 契約", ErrConfiguration)
 	}
 	strategyPath := filepath.ToSlash(filepath.Join("strategies", "library", args[2], args[4]+".yaml"))
 	if _, err := adapter.repositoryRelativeFile(strategyPath); err != nil {

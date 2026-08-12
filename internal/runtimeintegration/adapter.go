@@ -17,16 +17,19 @@ import (
 // StrategyConfiguration is the explicit, manifest-friendly mapping from a
 // lease identity to its immutable definition and evaluation configuration.
 type StrategyConfiguration struct {
-	Identity   StrategyIdentity
-	ConfigPath string
+	Identity            StrategyIdentity
+	ConfigPath          string
+	MarketRegimePath    string
+	SessionEvidencePath string
 }
 
 // Adapter wires only the read-only market and signal seams of Runtime.
 type Adapter struct {
-	product marketdata.Product
-	data    marketdata.Data
-	source  EvaluationSource
-	configs map[string]StrategyConfiguration
+	product     marketdata.Product
+	data        marketdata.Data
+	source      EvaluationSource
+	paperSource PaperEvaluationSource
+	configs     map[string]StrategyConfiguration
 }
 
 var _ runtime.MarketSnapshotPort = (*Adapter)(nil)
@@ -51,6 +54,27 @@ func NewAdapter(product marketdata.Product, data marketdata.Data, source Evaluat
 		configs[key] = configuration
 	}
 	return &Adapter{product: product, data: data, source: source, configs: configs}, nil
+}
+
+func NewPaperAdapter(product marketdata.Product, data marketdata.Data, source PaperEvaluationSource, configurations []StrategyConfiguration) (*Adapter, error) {
+	if product != marketdata.ProductTX && product != marketdata.ProductTMF {
+		return nil, errors.New("runtimeintegration: product 無效")
+	}
+	if data == nil || source == nil {
+		return nil, errors.New("runtimeintegration: data/paper source 不可為 nil")
+	}
+	configs := make(map[string]StrategyConfiguration, len(configurations))
+	for _, configuration := range configurations {
+		if err := validateConfiguration(configuration); err != nil {
+			return nil, err
+		}
+		key := strategyKey(configuration.Identity.ID, configuration.Identity.Version)
+		if _, exists := configs[key]; exists {
+			return nil, errors.New("runtimeintegration: strategy configuration 重複")
+		}
+		configs[key] = configuration
+	}
+	return &Adapter{product: product, data: data, paperSource: source, configs: configs}, nil
 }
 
 func (a *Adapter) Snapshot(ctx context.Context, lease policylease.Lease) (runtime.MarketFrame, error) {
@@ -99,11 +123,20 @@ func (a *Adapter) Calculate(ctx context.Context, frame runtime.MarketFrame, allo
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		evaluation, err := a.source.Evaluate(ctx, EvaluationRequest{Identity: configuration.Identity, Product: frame.Product, Session: frame.Session, AsOf: frame.AsOf, ConfigPath: configuration.ConfigPath})
+		var evaluation EvaluationResult
+		var err error
+		if a.paperSource != nil {
+			if strings.TrimSpace(configuration.MarketRegimePath) == "" {
+				return nil, errors.New("strategy Paper Market Regime configuration 缺漏")
+			}
+			evaluation, err = a.paperSource.EvaluatePaper(ctx, PaperEvaluationRequest{EvaluationRequest: EvaluationRequest{Identity: configuration.Identity, Product: frame.Product, Session: frame.Session, AsOf: frame.AsOf, ConfigPath: configuration.ConfigPath}, MarketRegimePath: configuration.MarketRegimePath, SessionEvidencePath: configuration.SessionEvidencePath})
+		} else {
+			evaluation, err = a.source.Evaluate(ctx, EvaluationRequest{Identity: configuration.Identity, Product: frame.Product, Session: frame.Session, AsOf: frame.AsOf, ConfigPath: configuration.ConfigPath})
+		}
 		if err != nil {
 			return nil, fmt.Errorf("strategy evaluate: %w", err)
 		}
-		if err := validateEvaluation(evaluation, configuration.Identity, frame); err != nil {
+		if err := validateEvaluationForMode(evaluation, configuration.Identity, frame, a.paperSource != nil); err != nil {
 			return nil, err
 		}
 		direction, err := signalDirection(evaluation.Signal.Effective)
@@ -149,13 +182,21 @@ func validateFrame(frame runtime.MarketFrame, product marketdata.Product) error 
 }
 
 func validateEvaluation(evaluation EvaluationResult, identity StrategyIdentity, frame runtime.MarketFrame) error {
+	return validateEvaluationForMode(evaluation, identity, frame, false)
+}
+
+func validateEvaluationForMode(evaluation EvaluationResult, identity StrategyIdentity, frame runtime.MarketFrame, paper bool) error {
 	if evaluation.Identity != identity || evaluation.Product != frame.Product || evaluation.Session != frame.Session || evaluation.AsOf != frame.AsOf {
 		return errors.New("strategy evaluate identity/product/session/as-of 不一致")
 	}
 	if strings.TrimSpace(evaluation.Window.ConfigStartDate) == "" || strings.TrimSpace(evaluation.Window.ConfigEndDate) == "" || evaluation.Window.MarketDataCutoff != frame.AsOf || !evaluation.Window.HistoricalConfigUnchanged {
 		return errors.New("strategy evaluate window 不一致")
 	}
-	if evaluation.Authority != ResearchDryRunAuthority() {
+	if paper {
+		if evaluation.Authority != PaperReadOnlyAuthority() {
+			return errors.New("strategy Paper evaluate authority 不符")
+		}
+	} else if evaluation.Authority != ResearchDryRunAuthority() {
 		return errors.New("strategy evaluate authority 不符")
 	}
 	if len(evaluation.Evidence) == 0 {

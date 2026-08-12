@@ -5,8 +5,6 @@ package paperselection
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/hauwei1108/ai-quant-lab/internal/marketdata"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperbroker"
+	"github.com/hauwei1108/ai-quant-lab/internal/papercontract"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperrisk"
 	"github.com/hauwei1108/ai-quant-lab/internal/paperruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/policylease"
@@ -25,8 +24,8 @@ import (
 )
 
 const (
-	DecisionCash   = "cash"
-	DecisionOrders = "orders"
+	DecisionCash   = papercontract.DecisionCash
+	DecisionOrders = papercontract.DecisionOrders
 )
 
 var (
@@ -49,21 +48,29 @@ type SignalSource interface {
 }
 
 type Selector struct {
-	catalog Catalog
-	signals SignalSource
+	catalog                Catalog
+	signals                SignalSource
+	requirePaperProvenance bool
 }
 
 // AssessmentRequest describes one daily, day-session assessment.
 type AssessmentRequest struct {
-	CycleID string
-	At      time.Time
-	Market  runtime.MarketFrame
+	CycleID  string
+	At       time.Time
+	Market   runtime.MarketFrame
+	Context  papercontract.TaskContext
+	Regime   papercontract.MarketRegime
+	Contract papercontract.Contract
 }
 
 type CandidateEvaluation struct {
-	Ref    strategycatalog.StrategyRef `json:"strategy"`
-	Stage  string                      `json:"stage"`
-	Signal runtime.StrategySignal      `json:"signal"`
+	Ref           strategycatalog.StrategyRef `json:"strategy"`
+	Stage         string                      `json:"stage"`
+	Signal        runtime.StrategySignal      `json:"signal"`
+	AsOf          string                      `json:"as_of"`
+	MarketFrameID string                      `json:"market_frame_id"`
+	ContextID     string                      `json:"context_id"`
+	RegimeID      string                      `json:"regime_id"`
 }
 
 type CandidateRejection struct {
@@ -72,12 +79,16 @@ type CandidateRejection struct {
 }
 
 type Assessment struct {
-	CycleID    string                `json:"cycle_id"`
-	At         time.Time             `json:"at"`
-	Market     runtime.MarketFrame   `json:"market"`
-	Candidates []CandidateEvaluation `json:"candidates"`
-	Rejected   []CandidateRejection  `json:"rejected"`
-	Blocked    bool                  `json:"blocked"`
+	CycleID          string                     `json:"cycle_id"`
+	At               time.Time                  `json:"at"`
+	Market           runtime.MarketFrame        `json:"market"`
+	Candidates       []CandidateEvaluation      `json:"candidates"`
+	Rejected         []CandidateRejection       `json:"rejected"`
+	Blocked          bool                       `json:"blocked"`
+	Context          papercontract.TaskContext  `json:"task_context"`
+	Regime           papercontract.MarketRegime `json:"market_regime"`
+	Contract         papercontract.Contract     `json:"contract"`
+	assessmentDigest string
 }
 
 // AgentDecision is the only selection input accepted from the Agent. The
@@ -89,14 +100,20 @@ type AgentDecision = runtime.PortfolioDecision
 // lease allocation, decision identity, and signal identity are deliberately
 // repeated so the receiving Runtime can cross-check them.
 type LocalPaperRequest struct {
-	RequestID  string                    `json:"request_id"`
-	CycleID    string                    `json:"cycle_id"`
-	At         time.Time                 `json:"at"`
-	Decision   runtime.PortfolioDecision `json:"portfolio_decision"`
-	Lease      policylease.Lease         `json:"policy_lease"`
-	LeaseJSON  []byte                    `json:"lease_json"`
-	Candidates []CandidateEvaluation     `json:"candidates"`
-	Signals    []runtime.StrategySignal  `json:"signals"`
+	RequestID        string                     `json:"request_id"`
+	CycleID          string                     `json:"cycle_id"`
+	At               time.Time                  `json:"at"`
+	Decision         runtime.PortfolioDecision  `json:"portfolio_decision"`
+	Lease            policylease.Lease          `json:"policy_lease"`
+	LeaseJSON        []byte                     `json:"lease_json"`
+	Candidates       []CandidateEvaluation      `json:"candidates"`
+	Signals          []runtime.StrategySignal   `json:"signals"`
+	Context          papercontract.TaskContext  `json:"task_context"`
+	Regime           papercontract.MarketRegime `json:"market_regime"`
+	Contract         papercontract.Contract     `json:"contract"`
+	AssessmentDigest string                     `json:"assessment_digest"`
+	ContextDigest    string                     `json:"context_digest"`
+	requestDigest    string
 }
 
 // LocalPaperBindings are already-authorized local adapters and fixture market
@@ -115,6 +132,13 @@ func (r LocalPaperRequest) BindLocalPaper(bindings LocalPaperBindings) (paperrun
 	if strings.TrimSpace(r.RequestID) == "" || strings.TrimSpace(r.CycleID) == "" || r.At.IsZero() || len(r.LeaseJSON) == 0 || bindings.Market == nil {
 		return paperruntime.PaperCycleRequest{}, ErrInvalidRequest
 	}
+	date, err := papercontract.DateAt(r.At)
+	if err != nil || papercontract.ValidateTaskContext(r.Context, "TMF", "day", date) != nil || papercontract.ValidateRegime(r.Regime, "TMF", "day", date) != nil || papercontract.ValidateContract(r.Contract, "TMF", "day") != nil || r.AssessmentDigest == "" || r.ContextDigest == "" {
+		return paperruntime.PaperCycleRequest{}, ErrInvalidRequest
+	}
+	if r.requestDigest == "" || r.requestDigest != localPaperDigest(r) || r.RequestID != "local-paper-request-"+r.requestDigest[:32] {
+		return paperruntime.PaperCycleRequest{}, fmt.Errorf("%w: request integrity mismatch", ErrInvalidRequest)
+	}
 	decodedLease, err := policylease.DecodeStrict(r.LeaseJSON)
 	if err != nil {
 		return paperruntime.PaperCycleRequest{}, fmt.Errorf("%w: lease decode: %v", ErrInvalidRequest, err)
@@ -131,6 +155,7 @@ func (r LocalPaperRequest) BindLocalPaper(bindings LocalPaperBindings) (paperrun
 	decision := r.Decision
 	return paperruntime.PaperCycleRequest{
 		CycleID: r.CycleID, At: r.At, LeaseJSON: append([]byte(nil), r.LeaseJSON...), PortfolioDecision: &decision,
+		RequestID: r.RequestID, AssessmentDigest: r.AssessmentDigest, ContextDigest: r.ContextDigest,
 		Market: bindings.Market, Signals: boundSignalPort{signals: append([]runtime.StrategySignal(nil), r.Signals...), entry: bindings.EntryMarket, at: r.At},
 		Risk: bindings.Risk, EntryMarket: bindings.EntryMarket, ExitMarket: bindings.ExitMarket, ProtectiveStopTWD: bindings.ProtectiveStopTWD,
 	}, nil
@@ -178,6 +203,19 @@ func NewRuntimeSelector(product marketdata.Product, data marketdata.Data, catalo
 	return NewSelector(catalog, adapter)
 }
 
+// NewPaperRuntimeSelector is the explicit prospective Paper counterpart to
+// NewRuntimeSelector.  It cannot consume the research dry-run EvaluationSource.
+func NewPaperRuntimeSelector(product marketdata.Product, data marketdata.Data, catalog Catalog, source runtimeintegration.PaperEvaluationSource, configurations []runtimeintegration.StrategyConfiguration) (*Selector, error) {
+	if catalog == nil {
+		return nil, ErrInvalidRequest
+	}
+	adapter, err := runtimeintegration.NewPaperAdapter(product, data, source, configurations)
+	if err != nil {
+		return nil, err
+	}
+	return &Selector{catalog: catalog, signals: adapter, requirePaperProvenance: true}, nil
+}
+
 // Assess lists every registered strategy, then evaluates only candidates that
 // are independently Paper eligible for this product/session. A bad candidate
 // is recorded as rejected and cannot turn into exposure by omission.
@@ -189,6 +227,10 @@ func (s *Selector) Assess(ctx context.Context, request AssessmentRequest) (Asses
 		!validDate(request.Market.AsOf) {
 		return Assessment{}, ErrInvalidRequest
 	}
+	asOf, err := papercontract.DateAt(request.At)
+	if err != nil || request.Market.AsOf != asOf || papercontract.ValidateEvidence(convertEvidence(request.Market.Evidence)) != nil || papercontract.ValidateTaskContext(request.Context, request.Market.Product, request.Market.Session, asOf) != nil || papercontract.ValidateRegime(request.Regime, request.Market.Product, request.Market.Session, asOf) != nil || papercontract.ValidateContract(request.Contract, request.Market.Product, request.Market.Session) != nil {
+		return Assessment{}, ErrInvalidRequest
+	}
 	if err := ctx.Err(); err != nil {
 		return Assessment{}, err
 	}
@@ -196,7 +238,7 @@ func (s *Selector) Assess(ctx context.Context, request AssessmentRequest) (Asses
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment := Assessment{CycleID: request.CycleID, At: request.At, Market: request.Market, Candidates: []CandidateEvaluation{}, Rejected: []CandidateRejection{}}
+	assessment := Assessment{CycleID: request.CycleID, At: request.At, Market: request.Market, Candidates: []CandidateEvaluation{}, Rejected: []CandidateRejection{}, Context: request.Context, Regime: request.Regime, Contract: request.Contract}
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return Assessment{}, err
@@ -215,7 +257,7 @@ func (s *Selector) Assess(ctx context.Context, request AssessmentRequest) (Asses
 			assessment.Blocked = true
 			continue
 		}
-		if reason := eligibleReason(details, request.Market); reason != "" {
+		if reason := eligibleReason(details, request.Market, request.Contract); reason != "" {
 			assessment.Rejected = append(assessment.Rejected, CandidateRejection{Ref: ref, Reason: reason})
 			if reason != "strategy_not_paper_eligible" {
 				assessment.Blocked = true
@@ -239,8 +281,14 @@ func (s *Selector) Assess(ctx context.Context, request AssessmentRequest) (Asses
 			assessment.Blocked = true
 			continue
 		}
-		assessment.Candidates = append(assessment.Candidates, CandidateEvaluation{Ref: ref, Stage: details.Lifecycle.Stage, Signal: calculated[0]})
+		if s.requirePaperProvenance && !regimeEvidenceMatches(calculated[0], request.Regime) {
+			assessment.Rejected = append(assessment.Rejected, CandidateRejection{Ref: ref, Reason: "market_regime_evidence_mismatch"})
+			assessment.Blocked = true
+			continue
+		}
+		assessment.Candidates = append(assessment.Candidates, CandidateEvaluation{Ref: ref, Stage: details.Lifecycle.Stage, Signal: calculated[0], AsOf: asOf, MarketFrameID: request.Market.FrameID, ContextID: request.Context.ContextID, RegimeID: request.Regime.RegimeID})
 	}
+	assessment.assessmentDigest = assessmentDigest(assessment)
 	return assessment, nil
 }
 
@@ -248,7 +296,11 @@ func (s *Selector) Assess(ctx context.Context, request AssessmentRequest) (Asses
 // constructs a single no-trade or one-contract Policy Lease.
 func (s *Selector) BuildLocalPaperRequest(assessment Assessment, decision AgentDecision) (LocalPaperRequest, error) {
 	if s == nil || strings.TrimSpace(assessment.CycleID) == "" || assessment.At.IsZero() ||
-		assessment.Market.Product != "TMF" || assessment.Market.Session != string(policylease.SessionDay) {
+		assessment.Market.Product != "TMF" || assessment.Market.Session != string(policylease.SessionDay) || assessment.assessmentDigest == "" || assessment.assessmentDigest != assessmentDigest(assessment) {
+		return LocalPaperRequest{}, ErrInvalidRequest
+	}
+	asOf, dateErr := papercontract.DateAt(assessment.At)
+	if dateErr != nil || papercontract.ValidateTaskContext(assessment.Context, "TMF", "day", asOf) != nil || papercontract.ValidateRegime(assessment.Regime, "TMF", "day", asOf) != nil || papercontract.ValidateContract(assessment.Contract, "TMF", "day") != nil {
 		return LocalPaperRequest{}, ErrInvalidRequest
 	}
 	if strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
@@ -308,19 +360,11 @@ func buildRequest(assessment Assessment, decision AgentDecision, selected *Candi
 	if err != nil {
 		return LocalPaperRequest{}, fmt.Errorf("%w: encode policy lease: %v", ErrInvalidRequest, err)
 	}
-	material, err := json.Marshal(struct {
-		CycleID  string
-		At       time.Time
-		Decision runtime.PortfolioDecision
-		Lease    policylease.Lease
-		Signals  []runtime.StrategySignal
-	}{assessment.CycleID, assessment.At, decision, lease, signals})
+	contextDigest, err := papercontract.Digest(assessment.Context)
 	if err != nil {
-		return LocalPaperRequest{}, fmt.Errorf("%w: request identity: %v", ErrInvalidRequest, err)
+		return LocalPaperRequest{}, fmt.Errorf("%w: context identity", ErrInvalidRequest)
 	}
-	digest := sha256.Sum256(material)
-	return LocalPaperRequest{
-		RequestID:  "local-paper-request-" + hex.EncodeToString(digest[:])[:32],
+	request := LocalPaperRequest{
 		CycleID:    assessment.CycleID,
 		At:         assessment.At,
 		Decision:   decision,
@@ -328,17 +372,23 @@ func buildRequest(assessment Assessment, decision AgentDecision, selected *Candi
 		LeaseJSON:  leaseJSON,
 		Candidates: append([]CandidateEvaluation(nil), assessment.Candidates...),
 		Signals:    signals,
-	}, nil
+		Context:    assessment.Context, Regime: assessment.Regime, Contract: assessment.Contract,
+		AssessmentDigest: assessment.assessmentDigest, ContextDigest: contextDigest,
+	}
+	digest := localPaperDigest(request)
+	request.RequestID = "local-paper-request-" + digest[:32]
+	request.requestDigest = digest
+	return request, nil
 }
 
-func eligibleReason(details strategycatalog.StrategyDetails, market runtime.MarketFrame) string {
+func eligibleReason(details strategycatalog.StrategyDetails, market runtime.MarketFrame, contract papercontract.Contract) string {
 	if details.Ref.StrategyID == "" || details.Ref.Version == "" || details.Ref.StrategyID != details.Lifecycle.StrategyID || details.Ref.Version != details.Lifecycle.Version {
 		return "strategy_identity_drift"
 	}
 	if !paperStage(details.Lifecycle.Stage) || !details.PortfolioEvaluationEligible || !details.PortfolioEligible {
 		return "strategy_not_paper_eligible"
 	}
-	if details.Market.Product != market.Product || details.Market.Session != market.Session {
+	if details.Market.Product != market.Product || details.Market.Session != market.Session || details.Market.Product != contract.Product || details.Market.Session != contract.Session || details.Market.Frequency != contract.Frequency {
 		return "strategy_market_scope_mismatch"
 	}
 	if len(details.EvidenceRefs) == 0 {
@@ -379,28 +429,73 @@ func signalReason(signal runtime.StrategySignal) string {
 	return ""
 }
 
-func validateBoundDecision(decision runtime.PortfolioDecision, lease policylease.Lease, signals []runtime.StrategySignal) error {
-	if strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
-		return ErrInvalidDecision
+func regimeEvidenceMatches(signal runtime.StrategySignal, regime papercontract.MarketRegime) bool {
+	for _, expected := range regime.Evidence {
+		for _, actual := range signal.Evidence {
+			if actual.Type == expected.Type && actual.Path == expected.Path && actual.SHA256 == expected.SHA256 {
+				return true
+			}
+		}
 	}
-	switch decision.Decision {
-	case DecisionCash:
-		if decision.StrategyID != "" || decision.StrategyVersion != "" || !lease.NoTrade || lease.RiskBudget.MaxContracts != 0 || len(lease.StrategyAllocations) != 0 || len(signals) != 0 {
-			return ErrInvalidDecision
-		}
-	case DecisionOrders:
-		if lease.NoTrade || lease.RiskBudget.MaxContracts != 1 || len(lease.StrategyAllocations) != 1 || len(signals) != 1 {
-			return ErrInvalidDecision
-		}
-		allocation := lease.StrategyAllocations[0]
-		signal := signals[0]
-		if allocation.WeightBPS != 10000 || decision.StrategyID != allocation.StrategyID || decision.StrategyVersion != allocation.StrategyVersion || signal.StrategyID != allocation.StrategyID || signal.StrategyVersion != allocation.StrategyVersion {
-			return ErrInvalidDecision
-		}
-	default:
+	return false
+}
+
+func validateBoundDecision(decision runtime.PortfolioDecision, lease policylease.Lease, signals []runtime.StrategySignal) error {
+	allocations := make([]papercontract.Identity, 0, len(lease.StrategyAllocations))
+	weights := make([]int, 0, len(lease.StrategyAllocations))
+	for _, allocation := range lease.StrategyAllocations {
+		allocations = append(allocations, papercontract.Identity{StrategyID: allocation.StrategyID, StrategyVersion: allocation.StrategyVersion})
+		weights = append(weights, allocation.WeightBPS)
+	}
+	identities := make([]papercontract.Identity, 0, len(signals))
+	for _, signal := range signals {
+		identities = append(identities, papercontract.Identity{StrategyID: signal.StrategyID, StrategyVersion: signal.StrategyVersion})
+	}
+	err := papercontract.ValidateDecision(papercontract.Decision{Decision: decision.Decision, StrategyID: decision.StrategyID, StrategyVersion: decision.StrategyVersion, Rationale: decision.Rationale}, papercontract.LeaseState{NoTrade: lease.NoTrade, MaxContracts: lease.RiskBudget.MaxContracts, Allocations: allocations, AllocationWeight: weights}, identities, true)
+	if err != nil {
 		return ErrInvalidDecision
 	}
 	return nil
+}
+
+func convertEvidence(items []runtime.SourceEvidence) []papercontract.Evidence {
+	result := make([]papercontract.Evidence, 0, len(items))
+	for _, item := range items {
+		result = append(result, papercontract.Evidence{Type: item.Type, Path: item.Path, SHA256: item.SHA256})
+	}
+	return result
+}
+
+func assessmentDigest(value Assessment) string {
+	digest, _ := papercontract.Digest(struct {
+		CycleID    string
+		At         time.Time
+		Market     runtime.MarketFrame
+		Candidates []CandidateEvaluation
+		Rejected   []CandidateRejection
+		Blocked    bool
+		Context    papercontract.TaskContext
+		Regime     papercontract.MarketRegime
+		Contract   papercontract.Contract
+	}{value.CycleID, value.At, value.Market, value.Candidates, value.Rejected, value.Blocked, value.Context, value.Regime, value.Contract})
+	return digest
+}
+
+func localPaperDigest(value LocalPaperRequest) string {
+	digest, _ := papercontract.Digest(struct {
+		CycleID          string
+		At               time.Time
+		Decision         runtime.PortfolioDecision
+		Lease            policylease.Lease
+		Candidates       []CandidateEvaluation
+		Signals          []runtime.StrategySignal
+		Context          papercontract.TaskContext
+		Regime           papercontract.MarketRegime
+		Contract         papercontract.Contract
+		AssessmentDigest string
+		ContextDigest    string
+	}{value.CycleID, value.At, value.Decision, value.Lease, value.Candidates, value.Signals, value.Context, value.Regime, value.Contract, value.AssessmentDigest, value.ContextDigest})
+	return digest
 }
 
 func validSignalValue(value string) bool {
