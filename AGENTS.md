@@ -17,6 +17,7 @@
 9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 只保留於 Git 歷史；目前工作樹只保留仍生效或本次任務需要的檔案，不得為了相容舊治理而複製同類 artifact。
 10. 沒有活動 Task Context 時，投資、Paper 與 Live 工作一律 fail closed；不得從歷史 Context 推定權限。
 11. Go Runtime 的 Paper、Risk、Broker、Reconciliation 與 Review 營運紀錄以 SQLite 為主資料源；不得為每個事件在 Repository 建立鏡像檔。只有明確的備份、QA 或 Qualification 批次才匯出，目的完成後移除目前工作樹中的匯出物。
+12. 策略研究可在本機使用不含秘密與帳戶能力的歷史資料快速回測，用於探索與淘汰想法；本機結果不得授予 Strategy 升級、Qualification、Signal、Paper、Risk、Broker 或 Live 權限。任何準備進入正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結的資料契約、參數、成本與樣本切分在 AWS Development 重跑，只有 AWS 結果可作為正式 Qualification Evidence。
 
 ## 新需求與設計變動 Grill 鐵律
 
