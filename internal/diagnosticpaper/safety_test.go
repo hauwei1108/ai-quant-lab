@@ -5,9 +5,33 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestSubmissionUsesVerifiedBacktestedCatalogWithoutPromotingEdge(t *testing.T) {
+	root := t.TempDir()
+	statePath := filepath.Join(root, "strategies", "state", "tmf-candidate", "0.1.0.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte(`{"strategy_id":"tmf-candidate","version":"0.1.0","stage":"backtested"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	submission := Submission{SchemaVersion: 1, CycleID: "diagnostic-20260813", TradingDate: "2026-08-13", StrategyID: "tmf-candidate", StrategyVersion: "0.1.0", StrategyStage: "backtested", Side: Buy, AssessmentSHA256: strings.Repeat("a", 64)}
+	if err := VerifyCatalog(root, submission); err != nil {
+		t.Fatal(err)
+	}
+	request, err := submission.Request("")
+	if err != nil || request.StrategyStatus != "diagnostic_paper" {
+		t.Fatalf("request=%#v err=%v", request, err)
+	}
+	submission.StrategyStage = "experimental_paper"
+	if err = VerifyCatalog(root, submission); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("err=%v, want invalid request", err)
+	}
+}
 
 func TestCurrentContractSkipsExpiredDeliveryMonths(t *testing.T) {
 	now := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())

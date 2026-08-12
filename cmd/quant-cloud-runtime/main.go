@@ -103,6 +103,10 @@ func submitDiagnosticPaper(ctx context.Context, environment, dbPath, encoded str
 		fmt.Fprintln(stderr, "diagnostic Paper request is invalid")
 		return 2
 	}
+	if err = diagnosticpaper.VerifyCatalog(os.Getenv("AIQL_REPOSITORY_ROOT"), submission); err != nil {
+		fmt.Fprintln(stderr, "diagnostic Paper strategy catalog identity is invalid")
+		return 2
+	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
 	if err != nil {
 		fmt.Fprintln(stderr, err)

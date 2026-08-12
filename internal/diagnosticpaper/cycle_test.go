@@ -10,10 +10,10 @@ import (
 func TestCycleRunsOneRiskBoundTMFSimulationRoundTripAndExpiresFlat(t *testing.T) {
 	at := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
-		validSnapshot(at, 0, 0),
-		validSnapshot(at, 1, 0),
-		validSnapshot(at.Add(4*time.Hour+40*time.Minute), 1, 500),
-		validSnapshot(at.Add(4*time.Hour+41*time.Minute), 0, 420),
+		snapshotFixture(at, 0, 0),
+		snapshotFixture(at, 1, 0),
+		snapshotFixture(at.Add(4*time.Hour+40*time.Minute), 1, 500),
+		snapshotFixture(at.Add(4*time.Hour+41*time.Minute), 0, 420),
 	}}
 	journal := &recordingJournal{}
 	cycle, err := New(broker, journal, &jumpClock{now: at, jumpTo: time.Date(at.Year(), at.Month(), at.Day(), 13, 35, 0, 0, at.Location())})
@@ -40,7 +40,7 @@ func TestCycleRunsOneRiskBoundTMFSimulationRoundTripAndExpiresFlat(t *testing.T)
 
 func TestCycleFailsClosedBeforeBrokerWhenRiskRejectsTwoContracts(t *testing.T) {
 	at := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())
-	broker := &recordingBroker{snapshots: []AccountSnapshot{validSnapshot(at, 0, 0)}}
+	broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, 0, 0)}}
 	journal := &recordingJournal{}
 	cycle, err := New(broker, journal, &jumpClock{now: at, jumpTo: time.Date(at.Year(), at.Month(), at.Day(), 13, 35, 0, 0, at.Location())})
 	if err != nil {
@@ -59,10 +59,10 @@ func TestCycleFailsClosedBeforeBrokerWhenRiskRejectsTwoContracts(t *testing.T) {
 func TestCycleResumeReconcilesKnownEntryBeforeAnyRetry(t *testing.T) {
 	at := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
-		validSnapshot(at, 1, 0),
-		validSnapshot(at, 1, 0),
-		validSnapshot(at.Add(4*time.Hour+25*time.Minute), 1, 100),
-		validSnapshot(at.Add(4*time.Hour+26*time.Minute), 0, 80),
+		snapshotFixture(at, 1, 0),
+		snapshotFixture(at, 1, 0),
+		snapshotFixture(at.Add(4*time.Hour+25*time.Minute), 1, 100),
+		snapshotFixture(at.Add(4*time.Hour+26*time.Minute), 0, 80),
 	}}
 	journal := &recordingJournal{}
 	cycle, err := New(broker, journal, &jumpClock{now: at, jumpTo: time.Date(at.Year(), at.Month(), at.Day(), 13, 35, 0, 0, at.Location())})
@@ -86,10 +86,10 @@ func TestCycleResumeReconcilesKnownEntryBeforeAnyRetry(t *testing.T) {
 func TestCycleTriggersRiskReducingExitAtLossLimitWithoutWaitingForAgent(t *testing.T) {
 	at := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
-		validSnapshot(at, 0, 0),
-		validSnapshot(at, -1, 0),
-		validSnapshot(at.Add(time.Minute), -1, -4_000),
-		validSnapshot(at.Add(time.Minute), 0, -4_080),
+		snapshotFixture(at, 0, 0),
+		snapshotFixture(at, -1, 0),
+		snapshotFixture(at.Add(time.Minute), -1, -4_000),
+		snapshotFixture(at.Add(time.Minute), 0, -4_080),
 	}}
 	cycle, err := New(broker, &recordingJournal{}, &stepClock{now: at, step: time.Minute})
 	if err != nil {
@@ -176,13 +176,13 @@ func validRequest(at time.Time, side Side) Request {
 	return Request{
 		CycleID: "diagnostic-20260813", TaskID: "diagnostic-paper-20260813", At: at,
 		CloseAt:    closeAt,
-		StrategyID: "tmf-diagnostic", StrategyVersion: "1.0.0", StrategyStatus: "experimental_paper",
+		StrategyID: "tmf-diagnostic", StrategyVersion: "1.0.0", StrategyStatus: "diagnostic_paper",
 		Contract: "TMFR1", Side: side, Quantity: 1,
 		ProtectiveStopLossTWD: 4_000, AssessmentSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	}
 }
 
-func validSnapshot(at time.Time, position int, pnl float64) AccountSnapshot {
+func snapshotFixture(at time.Time, position int, pnl float64) AccountSnapshot {
 	return AccountSnapshot{Verified: true, AsOf: at, EquityTWD: 200_000 + pnl, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 200_000 + pnl, Position: position, DailyRealizedPNLTWD: pnl}
 }
 

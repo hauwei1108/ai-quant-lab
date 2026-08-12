@@ -246,7 +246,7 @@ func validProposalIdentity(identity TMFProposalIdentity) bool {
 }
 func paperAllowedStrategyStatus(status TMFStrategyStatus) bool {
 	switch status {
-	case "experimental_paper", "validated_candidate", "paper", "live_eligible", "live":
+	case "diagnostic_paper", "experimental_paper", "validated_candidate", "paper", "live_eligible", "live":
 		return true
 	default:
 		return false
