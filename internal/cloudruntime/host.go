@@ -31,6 +31,11 @@ type Config struct {
 	HealthPath          string
 	InitializeIfMissing bool
 	Now                 func() time.Time
+	DiagnosticPaper     DiagnosticPaperWorker
+}
+
+type DiagnosticPaperWorker interface {
+	RunPending(context.Context) (bool, error)
 }
 
 type Health struct {
@@ -171,11 +176,39 @@ func (h *Host) Run(ctx context.Context) error {
 	if err = writeHealth(h.config.HealthPath, health); err != nil {
 		return err
 	}
-	<-ctx.Done()
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return nil
+	if h.config.DiagnosticPaper == nil {
+		<-ctx.Done()
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil
+		}
+		return ctx.Err()
 	}
-	return ctx.Err()
+	for {
+		active, workerErr := h.config.DiagnosticPaper.RunPending(ctx)
+		if ctx.Err() != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil
+			}
+			return ctx.Err()
+		}
+		delay := 5 * time.Second
+		if workerErr != nil {
+			fmt.Fprintf(os.Stderr, "diagnostic paper worker failed closed: %v\n", workerErr)
+			delay = 30 * time.Second
+		} else if active {
+			delay = time.Second
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil
+			}
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func writeHealth(path string, health Health) error {

@@ -72,6 +72,18 @@ func TestEvaluateTMFPolicy13RequiresExactRoundTripCostAndRecomputesGolden(t *tes
 	assertTMFRejected(t, request, ReasonPlannedLossExceeded)
 }
 
+func TestEvaluateTMFPolicy13AppliesSameAbsoluteLimitsToShioajiSimulation(t *testing.T) {
+	request := validTMFPolicyRequest()
+	request.Context.Mode = "simulation"
+	request.Proposal.Mode = "simulation"
+	decision, err := EvaluateTMFPolicy13(context.Background(), request)
+	if err != nil || !decision.Allowed() {
+		t.Fatalf("simulation decision=%+v err=%v, want approved", decision, err)
+	}
+	request.Order.Quantity = 2
+	assertTMFRejected(t, request, ReasonOrderLimitExceeded)
+}
+
 func TestEvaluateTMFPolicy13RequiresMatchingPassedOvernightStress(t *testing.T) {
 	request := validTMFPolicyRequest()
 	request.Order.Session = TMFTradingSessionNight

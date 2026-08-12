@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'validate-shioaji', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'sync-data', 'download')]
+    [ValidateSet('preflight', 'deploy-infrastructure', 'restore-data', 'complete-recovery', 'status', 'deploy', 'validate-shioaji', 'rollback', 'start', 'stop', 'logs', 'run-tool', 'observe-diagnostic-paper', 'submit-diagnostic-paper', 'diagnostic-paper-status', 'sync-data', 'download')]
     [string]$Action = 'status',
 
     [ValidateSet('development', 'operational')]
@@ -10,6 +10,8 @@ param(
     [string]$ImageDigest,
     [string]$AlertEmail,
     [string]$SnapshotId,
+    [string]$RequestPath,
+    [string]$CycleId,
     [switch]$ApproveDataRestore,
     [switch]$ApproveReconciliation,
     [string]$Tool,
@@ -278,6 +280,30 @@ printf 'data_restored=yes transaction_authority=false reconciliation_required=ye
         $request = @{ schema_version = 1; tool = $Tool; arguments = @($ToolArguments) } | ConvertTo-Json -Compress
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($request)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
         Invoke-HostCommand "sudo /usr/local/bin/aiql-host run-tool $encoded"
+    }
+    'submit-diagnostic-paper' {
+        if ([string]::IsNullOrWhiteSpace($RequestPath)) {
+            throw '-RequestPath is required.'
+        }
+        $resolved = Resolve-Path -LiteralPath $RequestPath -ErrorAction Stop
+        $raw = [IO.File]::ReadAllBytes($resolved.Path)
+        if ($raw.Length -eq 0 -or $raw.Length -gt 16384) {
+            throw 'Diagnostic Paper request must contain 1 to 16384 bytes.'
+        }
+        $encoded = [Convert]::ToBase64String($raw).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-host submit-diagnostic-paper $encoded"
+    }
+    'observe-diagnostic-paper' {
+        if ($CycleId -notmatch '^diagnostic-[0-9]{8}$') {
+            throw '-CycleId must use diagnostic-YYYYMMDD.'
+        }
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-host observe-diagnostic-paper $CycleId"
+    }
+    'diagnostic-paper-status' {
+        if ($CycleId -notmatch '^diagnostic-[0-9]{8}$') {
+            throw '-CycleId must use diagnostic-YYYYMMDD.'
+        }
+        Invoke-HostCommand "sudo /usr/local/bin/aiql-host diagnostic-paper-status $CycleId"
     }
     'sync-data' {
         $outputs = Get-StackOutputs

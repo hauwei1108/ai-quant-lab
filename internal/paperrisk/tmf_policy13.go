@@ -242,7 +242,7 @@ func allowedInState(evidence EvidenceIdentity, state RiskState) Decision {
 	return Decision{allowed: true, reasonCode: reason, evidence: evidence, riskState: state}
 }
 func validProposalIdentity(identity TMFProposalIdentity) bool {
-	return requiredPolicyString(string(identity.TaskID)) && identity.Mode == "paper" && identity.Product == "TMF" && requiredPolicyString(string(identity.StrategyID)) && requiredPolicyString(string(identity.StrategyVersion)) && requiredPolicyString(string(identity.StrategyStatus))
+	return requiredPolicyString(string(identity.TaskID)) && (identity.Mode == "paper" || identity.Mode == "simulation") && identity.Product == "TMF" && requiredPolicyString(string(identity.StrategyID)) && requiredPolicyString(string(identity.StrategyVersion)) && requiredPolicyString(string(identity.StrategyStatus))
 }
 func paperAllowedStrategyStatus(status TMFStrategyStatus) bool {
 	switch status {
