@@ -1068,7 +1068,6 @@ automations:
     versioned_definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
     control_plane_id: ai-quant-lab-aws-paper
     control_plane_status: verified_active
-    blocker_issue: https://github.com/hauwei1108/ai-quant-lab/issues/25
     kind: project_cron
     project: C:\repos\AI Quant Lab
     timezone: Asia/Taipei
