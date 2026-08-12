@@ -8,7 +8,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN go test ./internal/diagnosticpaper ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./cmd/quant-cloud-runtime && \
+RUN go test ./internal/diagnosticpaper ./internal/opsruntime ./internal/paperrisk ./internal/cloudruntime ./internal/hosttool ./cmd/quant-cloud-runtime ./cmd/quant-host-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-runtime ./cmd/quant-cloud-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-cloud-tool ./cmd/quant-cloud-tool && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-host-tool ./cmd/quant-host-tool && \
@@ -25,8 +25,13 @@ RUN python -m venv /opt/venv && \
 
 FROM --platform=$TARGETPLATFORM python:3.9.25-slim-bookworm@sha256:a02e9c5406c416c504d6c9a1a306ff4080c3173f1008d192f953bd20382a2d5c AS host-python-deps
 
+WORKDIR /src
+COPY . .
 COPY deploy/host-broker/requirements.txt /requirements.txt
-RUN python -m pip download --disable-pip-version-check --only-binary=:all: \
+RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.0.2" && \
+    python tests/cloud/test_host_broker_gateway.py && \
+    python tests/cloud/test_deployment_contract.py && \
+    python -m pip download --disable-pip-version-check --only-binary=:all: \
     --dest /wheelhouse --requirement /requirements.txt
 
 FROM cgr.dev/chainguard/python:latest-dev@sha256:b08980b41611a3887dfca3823286a84b2b8557c70ec7f151265c1d53fd67c68e
