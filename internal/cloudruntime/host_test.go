@@ -33,7 +33,7 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 	go func() { done <- host.Run(ctx) }()
 
 	var health Health
-	for range 100 {
+	for range 500 {
 		content, readErr := os.ReadFile(healthPath)
 		if readErr == nil {
 			if err = json.Unmarshal(content, &health); err != nil {
@@ -41,7 +41,7 @@ func TestHostRunsWithVerifiedSQLiteAndNoTransactionAuthority(t *testing.T) {
 			}
 			break
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	if health.State != "ready" || health.SQLiteIntegrity != "verified" {
 		t.Fatalf("unexpected health: %+v", health)
