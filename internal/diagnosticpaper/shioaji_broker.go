@@ -216,7 +216,8 @@ func (b *ShioajiBroker) ensureAuthorization(path string, order AuthorizedOrder) 
 		"order": map[string]any{"product": "TMF", "contract": order.Contract, "action": string(order.Side), "position_effect": string(order.PositionEffect), "quantity": 1, "price_type": "MKT", "price": 0, "time_in_force": "IOC", "estimated_margin": 31_800},
 		"risk":  map[string]any{"reason_code": order.RiskDecision.ReasonCode(), "state": string(order.RiskDecision.RiskState()), "evidence": map[string]any{"kind": order.RiskDecision.Evidence().Kind(), "path": order.RiskDecision.Evidence().Path(), "sha256": order.RiskDecision.Evidence().SHA256()}},
 	}
-	return writeImmutableOrEqual(path, payload)
+	requestPath := filepath.Join(b.workspaceRoot, "broker", "executions", order.ClientOrderID, "request.json")
+	return writeRefreshableAuthorization(path, requestPath, payload, now)
 }
 
 type brokerResult struct {
@@ -345,6 +346,73 @@ func writeImmutableOrEqual(path string, value any) error {
 		return readErr
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".diagnostic-*.tmp")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err = temporary.Chmod(0o600); err == nil {
+		_, err = temporary.Write(raw)
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(temporaryPath, path)
+}
+
+func writeRefreshableAuthorization(path, requestPath string, value any, now time.Time) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	existing, readErr := os.ReadFile(path)
+	if errors.Is(readErr, os.ErrNotExist) {
+		return writeImmutableOrEqual(path, value)
+	}
+	if readErr != nil {
+		return readErr
+	}
+	if bytes.Equal(existing, raw) {
+		return nil
+	}
+	var existingValue map[string]any
+	var newValue map[string]any
+	if json.Unmarshal(existing, &existingValue) != nil || json.Unmarshal(raw, &newValue) != nil || !sameAuthorization(existingValue, newValue) {
+		return ErrBrokerStateUnknown
+	}
+	expiresAt, ok := stringValue(existingValue, "expires_at")
+	expires, parseErr := time.Parse(time.RFC3339Nano, expiresAt)
+	if !ok || parseErr != nil {
+		return ErrBrokerStateUnknown
+	}
+	if expires.After(now.Add(30 * time.Second)) {
+		return nil
+	}
+	if _, statErr := os.Stat(requestPath); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+		return ErrBrokerStateUnknown
+	}
+	return replaceFile(path, raw)
+}
+
+func sameAuthorization(left, right map[string]any) bool {
+	delete(left, "issued_at")
+	delete(left, "expires_at")
+	delete(right, "issued_at")
+	delete(right, "expires_at")
+	leftRaw, leftErr := json.Marshal(left)
+	rightRaw, rightErr := json.Marshal(right)
+	return leftErr == nil && rightErr == nil && bytes.Equal(leftRaw, rightRaw)
+}
+
+func replaceFile(path string, raw []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".diagnostic-*.tmp")

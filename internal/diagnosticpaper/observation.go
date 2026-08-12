@@ -67,21 +67,11 @@ func Observe(ctx context.Context, config ObservationConfig) (Observation, []byte
 	if !ok || len(rows) == 0 {
 		return Observation{}, nil, "", ErrBrokerStateUnknown
 	}
-	available := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		if value, rowOK := row.(map[string]any); rowOK {
-			available = append(available, value)
-		}
-	}
-	sort.Slice(available, func(left, right int) bool {
-		leftMonth, _ := stringValue(available[left], "delivery_month")
-		rightMonth, _ := stringValue(available[right], "delivery_month")
-		return leftMonth < rightMonth
-	})
-	if len(available) == 0 {
+	contract, ok := currentContract(rows, now)
+	if !ok {
 		return Observation{}, nil, "", ErrBrokerStateUnknown
 	}
-	contractCode, ok := stringValue(available[0], "code")
+	contractCode, ok := stringValue(contract, "code")
 	if !ok || contractCode == "" {
 		return Observation{}, nil, "", ErrBrokerStateUnknown
 	}
@@ -100,13 +90,44 @@ func Observe(ctx context.Context, config ObservationConfig) (Observation, []byte
 	if !freshOK || !fresh || !effectOK || orderEffect != "none" || !readOnlyOK || !readOnly {
 		return Observation{}, nil, "", ErrBrokerStateUnknown
 	}
-	result := Observation{SchemaVersion: 1, CycleID: config.CycleID, ObservedAt: now.Format(time.RFC3339Nano), Product: "TMF", Session: "day", Contract: available[0], Quote: observation, ReadOnly: true, OrderEffect: "none"}
+	result := Observation{SchemaVersion: 1, CycleID: config.CycleID, ObservedAt: now.Format(time.RFC3339Nano), Product: "TMF", Session: "day", Contract: contract, Quote: observation, ReadOnly: true, OrderEffect: "none"}
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return Observation{}, nil, "", err
 	}
 	digest := sha256.Sum256(raw)
 	return result, raw, hex.EncodeToString(digest[:]), nil
+}
+
+func currentContract(rows []any, now time.Time) (map[string]any, bool) {
+	currentMonth := now.Format("200601")
+	available := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		value, rowOK := row.(map[string]any)
+		if !rowOK {
+			continue
+		}
+		deliveryMonth, monthOK := stringValue(value, "delivery_month")
+		code, codeOK := stringValue(value, "code")
+		if !monthOK || len(deliveryMonth) != 6 || deliveryMonth < currentMonth || !codeOK || code == "" {
+			continue
+		}
+		available = append(available, value)
+	}
+	sort.Slice(available, func(left, right int) bool {
+		leftMonth, _ := stringValue(available[left], "delivery_month")
+		rightMonth, _ := stringValue(available[right], "delivery_month")
+		if leftMonth == rightMonth {
+			leftCode, _ := stringValue(available[left], "code")
+			rightCode, _ := stringValue(available[right], "code")
+			return leftCode < rightCode
+		}
+		return leftMonth < rightMonth
+	})
+	if len(available) == 0 {
+		return nil, false
+	}
+	return available[0], true
 }
 
 type marketRunner struct {
