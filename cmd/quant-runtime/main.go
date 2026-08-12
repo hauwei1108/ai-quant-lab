@@ -30,6 +30,7 @@ import (
 const rejectedExitCode = 5
 const invalidTimestamp = "1970-01-01T00:00:00Z"
 const invalidRunIDFallback = "invalid-4f53cda18c2baa0c0354bb5f"
+const foreignPositioningStrategyID = "tmf-foreign-options-agreement-only"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -201,7 +202,7 @@ func runPaper(inputPath, dbPath string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", nil, nil, errorValue("runtime_failed"))
 	}
-	result, err := cycle.Run(contextBackground{}, paperruntime.PaperCycleRequest{CycleID: manifest.CycleID, At: manifest.At, LeaseJSON: manifest.LeaseJSON, Market: paperMarketPort{frame: manifest.Market}, Signals: paperSignalPort{signals: manifest.Signals}, Risk: manifest.Risk, EntryMarket: manifest.EntryMarket, ExitMarket: manifest.ExitMarket, ProtectiveStopTWD: manifest.ProtectiveStopTWD})
+	result, err := cycle.Run(contextBackground{}, paperruntime.PaperCycleRequest{CycleID: manifest.CycleID, At: manifest.At, LeaseJSON: manifest.LeaseJSON, Market: paperMarketPort{frame: manifest.Market}, Signals: paperSignalPort{signals: manifest.Signals, entry: manifest.EntryMarket, at: manifest.At}, Risk: manifest.Risk, EntryMarket: manifest.EntryMarket, ExitMarket: manifest.ExitMarket, ProtectiveStopTWD: manifest.ProtectiveStopTWD})
 	if err != nil {
 		fmt.Fprintln(stderr, "local Paper cycle fail closed")
 		return writeEnvelope(stdout, cli.RuntimeFailure, "run-paper", manifest.CycleID, manifest.Timestamp, "failed", result, paperEnvelopeEvidence(result), errorValue("runtime_failed"))
@@ -271,9 +272,17 @@ type rawMarket struct {
 	Session *string `json:"session"`
 }
 type rawSignal struct {
-	StrategyID      *string `json:"strategy_id"`
-	StrategyVersion *string `json:"strategy_version"`
-	Direction       *int    `json:"direction"`
+	StrategyID      *string             `json:"strategy_id"`
+	StrategyVersion *string             `json:"strategy_version"`
+	Direction       *int                `json:"direction"`
+	OpeningGapGuard *rawOpeningGapGuard `json:"opening_gap_guard"`
+}
+
+type rawOpeningGapGuard struct {
+	ExecutionDate               *string  `json:"execution_date"`
+	Contract                    *string  `json:"contract"`
+	PriorClose                  *float64 `json:"prior_close"`
+	MaximumDirectionalGapReturn *float64 `json:"maximum_directional_gap_return"`
 }
 type rawRiskDecision struct {
 	Allowed    *bool   `json:"allowed"`
@@ -353,6 +362,7 @@ type rawPaperBroker struct {
 
 type rawPaperTMFMarket struct {
 	EvidenceID *string  `json:"evidence_id"`
+	Contract   *string  `json:"contract"`
 	Session    *string  `json:"session"`
 	ObservedAt *string  `json:"observed_at"`
 	Open       *float64 `json:"open"`
@@ -402,7 +412,18 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 		if signal.StrategyID == nil || signal.StrategyVersion == nil || signal.Direction == nil {
 			return paperFixture{}, errors.New("missing paper signal field")
 		}
-		signals = append(signals, runtime.StrategySignal{StrategyID: *signal.StrategyID, StrategyVersion: *signal.StrategyVersion, Direction: *signal.Direction})
+		decoded := runtime.StrategySignal{StrategyID: *signal.StrategyID, StrategyVersion: *signal.StrategyVersion, Direction: *signal.Direction}
+		if signal.OpeningGapGuard != nil {
+			guard := signal.OpeningGapGuard
+			if guard.ExecutionDate == nil || guard.Contract == nil || guard.PriorClose == nil || guard.MaximumDirectionalGapReturn == nil {
+				return paperFixture{}, errors.New("missing opening gap guard field")
+			}
+			decoded.OpeningGapGuard = &runtime.OpeningGapGuard{ExecutionDate: *guard.ExecutionDate, Contract: *guard.Contract, PriorClose: *guard.PriorClose, MaximumDirectionalGapReturn: *guard.MaximumDirectionalGapReturn}
+		}
+		if decoded.StrategyID == foreignPositioningStrategyID && decoded.Direction != 0 && decoded.OpeningGapGuard == nil {
+			return paperFixture{}, errors.New("foreign positioning entry requires opening gap guard")
+		}
+		signals = append(signals, decoded)
 	}
 	evidence, err := paperrisk.NewEvidenceIdentity(*raw.Risk.Evidence.Kind, *raw.Risk.Evidence.Path, *raw.Risk.Evidence.SHA256)
 	if err != nil {
@@ -416,8 +437,8 @@ func decodePaperFixture(content []byte) (paperFixture, error) {
 	if err != nil {
 		return paperFixture{}, err
 	}
-	if len(signals) != 1 || signals[0].Direction == 0 {
-		return paperFixture{}, errors.New("controlled Paper requires one nonzero signal")
+	if len(signals) != 1 || signals[0].Direction < -1 || signals[0].Direction > 1 {
+		return paperFixture{}, errors.New("controlled Paper requires one bounded signal")
 	}
 	side := paperrisk.OrderSideBuy
 	if signals[0].Direction < 0 {
@@ -437,7 +458,11 @@ func decodePaperMarket(raw *rawPaperTMFMarket) (paperbroker.TMFMarketSummary, er
 	if err != nil {
 		return paperbroker.TMFMarketSummary{}, err
 	}
-	return paperbroker.TMFMarketSummary{EvidenceID: *raw.EvidenceID, Session: paperbroker.TMFSessionDay, ObservedAt: at, Open: *raw.Open, Low: *raw.Low, High: *raw.High, Close: *raw.Close, Completed: *raw.Completed}, nil
+	contract := ""
+	if raw.Contract != nil {
+		contract = *raw.Contract
+	}
+	return paperbroker.TMFMarketSummary{EvidenceID: *raw.EvidenceID, Contract: contract, Session: paperbroker.TMFSessionDay, ObservedAt: at, Open: *raw.Open, Low: *raw.Low, High: *raw.High, Close: *raw.Close, Completed: *raw.Completed}, nil
 }
 
 type paperMarketPort struct{ frame runtime.MarketFrame }
@@ -446,8 +471,12 @@ func (p paperMarketPort) Snapshot(context.Context, policylease.Lease) (runtime.M
 	return p.frame, nil
 }
 
-type paperSignalPort struct{ signals []runtime.StrategySignal }
+type paperSignalPort struct {
+	signals []runtime.StrategySignal
+	entry   paperbroker.TMFMarketSummary
+	at      time.Time
+}
 
 func (p paperSignalPort) Calculate(context.Context, runtime.MarketFrame, []policylease.StrategyAllocation) ([]runtime.StrategySignal, error) {
-	return append([]runtime.StrategySignal(nil), p.signals...), nil
+	return runtime.ApplyOpeningGapGuards(p.signals, runtime.OpeningObservation{Contract: p.entry.Contract, ObservedAt: p.entry.ObservedAt, Open: p.entry.Open, Completed: p.entry.Completed, EvaluatedAt: p.at}), nil
 }

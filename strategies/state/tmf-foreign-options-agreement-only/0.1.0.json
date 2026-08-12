@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tmf-foreign-options-agreement-only",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-12T09:47:56.283366+08:00",
+      "evidence": "cad94431cf59970d4e44d07d5be14720ee86184e3795218ed5007cc6d1e27b26"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-12T09:52:51.000458+08:00",
+      "evidence": "bt-9f2b7cf6bced91e2f08f"
+    }
+  ]
+}

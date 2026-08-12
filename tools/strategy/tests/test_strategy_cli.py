@@ -144,6 +144,13 @@ class CandidateSchemaTests(unittest.TestCase):
                                 "signal": {
                                     "as_of": "2026-07-27",
                                     "raw_signal": "long",
+                                    "opening_gap_guard": {
+                                        "execution_date": "2026-07-27",
+                                        "contract": "202608",
+                                        "prior_close": 45000.0,
+                                        "maximum_directional_gap_return": 0.01,
+                                    },
+                                    "protective_stop_distance_points": 250.0,
                                 },
                                 "signal_window": {
                                     "config_start_date": "2024-07-29",
@@ -220,6 +227,14 @@ class CandidateSchemaTests(unittest.TestCase):
             research_payload["data"]["signal_runtime_window"][
                 "prospective_extension_used"
             ]
+        )
+        self.assertEqual(
+            paper_payload["data"]["opening_gap_guard"]["contract"],
+            "202608",
+        )
+        self.assertEqual(
+            paper_payload["data"]["protective_stop_distance_points"],
+            250.0,
         )
 
     def test_regime_gate_requires_confidence_and_allowed_position(self):
@@ -435,6 +450,24 @@ class CandidateSchemaTests(unittest.TestCase):
             "direction": ["uncertain"],
             "volatility": ["uncertain"],
         }
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_accepts_frozen_foreign_options_signal_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-foreign-positioning-global-intraday"
+        value["parameters"] = {
+            "mechanism": "foreign_options_agreement_only",
+            "require_futures_position_and_change_agreement": True,
+            "end_of_day_flat": True,
+            "maximum_round_trips_per_day": 1,
+        }
+        value["parameter_constraints"] = sorted(
+            STRATEGY.FOREIGN_POSITIONING_INTRADAY_CONSTRAINTS
+        )
+
         self.assertEqual(
             STRATEGY.validate(value),
             ("tx-autonomous-carry", "0.1.0"),

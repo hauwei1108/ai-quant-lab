@@ -6,6 +6,7 @@ from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
     build_selected_contract_opening_gap_history,
     evaluate_institutional_global_intraday,
+    evaluate_institutional_signal,
 )
 
 
@@ -257,6 +258,91 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
                 self.config,
                 unsafe,
             )
+
+    def test_signal_uses_prior_complete_context_without_execution_day_prices(self) -> None:
+        hypothesis = {
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_options_agreement_only",
+            }
+        }
+
+        signal = evaluate_institutional_signal(
+            self.day_rows[:-1],
+            self.night_rows,
+            self.institutional_rows,
+            self.us_rows,
+            self.config,
+            hypothesis,
+            "2026-07-31",
+        )
+
+        self.assertEqual(signal["as_of"], "2026-07-31")
+        self.assertEqual(signal["raw_signal"], "long")
+        self.assertEqual(signal["effective_session"], "day")
+        self.assertEqual(signal["selected_contract"], "202608")
+        self.assertEqual(signal["opening_gap_guard"]["execution_date"], "2026-07-31")
+        self.assertEqual(signal["opening_gap_guard"]["contract"], "202608")
+        self.assertEqual(signal["opening_gap_guard"]["prior_close"], 100.0)
+        self.assertGreaterEqual(
+            signal["opening_gap_guard"]["maximum_directional_gap_return"],
+            0.0,
+        )
+        self.assertEqual(signal["maximum_round_trips_per_day"], 1)
+        self.assertTrue(signal["end_of_day_flat"])
+
+    def test_signal_stays_cash_when_positioning_is_stale(self) -> None:
+        hypothesis = {
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_options_agreement_only",
+            }
+        }
+
+        signal = evaluate_institutional_signal(
+            self.day_rows,
+            self.night_rows,
+            self.institutional_rows,
+            self.us_rows,
+            self.config,
+            hypothesis,
+            "2026-08-10",
+        )
+
+        self.assertEqual(signal["raw_signal"], "flat")
+        self.assertEqual(signal["decision_reason"], "positioning_or_night_context_stale")
+        self.assertIsNone(signal["opening_gap_guard"])
+
+    def test_signal_preserves_the_frozen_short_direction(self) -> None:
+        institutional_rows = [
+            row
+            for day, futures_net in (
+                ("2026-07-27", -10),
+                ("2026-07-28", -20),
+                ("2026-07-29", -30),
+                ("2026-07-30", -60),
+            )
+            for row in institutional_day(day, futures_net, -20)
+        ]
+        hypothesis = {
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_options_agreement_only",
+            }
+        }
+
+        signal = evaluate_institutional_signal(
+            self.day_rows[:-1],
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            hypothesis,
+            "2026-07-31",
+        )
+
+        self.assertEqual(signal["raw_signal"], "short")
+        self.assertEqual(signal["opening_gap_guard"]["contract"], "202608")
 
 
 if __name__ == "__main__":

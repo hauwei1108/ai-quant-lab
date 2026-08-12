@@ -294,6 +294,144 @@ def _mechanism_position(
     return direction if us_opposes and options_agree else 0
 
 
+def evaluate_institutional_signal(
+    day_rows: list[dict[str, Any]],
+    night_rows: list[dict[str, Any]],
+    institutional_rows: list[dict[str, Any]],
+    us_rows: list[dict[str, Any]],
+    config: dict[str, Any],
+    hypothesis: dict[str, Any],
+    as_of: str | date,
+) -> dict[str, Any]:
+    """Build a pre-open direction and a runtime-owned opening-gap guard."""
+
+    parameters = _validate(config, hypothesis)
+    execution_day = _day(as_of)
+    foreign_features = _position_features(institutional_rows, parameters)
+    foreign = next(
+        (item for item in reversed(foreign_features) if item["day"] < execution_day),
+        None,
+    )
+    nights = sorted(
+        (item for item in night_rows if _day(item.get("date")) < execution_day),
+        key=lambda item: str(item.get("date", "")),
+    )
+    night = nights[-1] if nights else None
+    context_fresh = bool(
+        foreign is not None
+        and night is not None
+        and (execution_day - foreign["day"]).days
+        <= parameters["maximum_calendar_gap_days"]
+        and (execution_day - _day(night.get("date"))).days
+        <= parameters["maximum_calendar_gap_days"]
+    )
+    if not context_fresh:
+        return _cash_signal(execution_day, "positioning_or_night_context_stale")
+
+    us_features = build_us_risk_features(us_rows, parameters) if us_rows else []
+    us = next(
+        (item for item in reversed(us_features) if item["day"] < execution_day),
+        None,
+    )
+    us_fresh = bool(
+        us is not None
+        and (execution_day - us["day"]).days
+        <= parameters["maximum_calendar_gap_days"]
+    )
+    mechanism = parameters["mechanism"]
+    if mechanism != "foreign_options_agreement_only" and not us_fresh:
+        return _cash_signal(execution_day, "us_context_stale")
+
+    contract = str(night.get("contract", ""))
+    if _contract_is_expiry_unsafe(contract, execution_day):
+        return _cash_signal(execution_day, "execution_contract_unsafe")
+    position = _mechanism_position(mechanism, foreign, us if us_fresh else None)
+    if position == 0:
+        return _cash_signal(execution_day, "foreign_signal_not_confirmed")
+
+    histories = sorted(
+        (
+            item
+            for item in day_rows
+            if str(item.get("contract", "")) == contract
+            and _day(item.get("date")) < execution_day
+        ),
+        key=lambda item: str(item.get("date", "")),
+    )
+    if not histories:
+        return _cash_signal(execution_day, "selected_contract_history_missing")
+    try:
+        prior_close = float(histories[-1]["close"])
+    except (KeyError, TypeError, ValueError):
+        return _cash_signal(execution_day, "selected_contract_history_missing")
+    if prior_close <= 0:
+        return _cash_signal(execution_day, "selected_contract_history_missing")
+
+    opening_gap_history = build_selected_contract_opening_gap_history(
+        day_rows,
+        night_rows,
+        maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
+    )
+    prior_gaps = [
+        item["absolute_gap"]
+        for item in opening_gap_history
+        if item["day"] < execution_day
+    ][-parameters["gap_lookback_observations"] :]
+    if len(prior_gaps) < parameters["minimum_prior_gap_observations"]:
+        return _cash_signal(execution_day, "opening_gap_history_missing")
+    gap_threshold = _percentile(
+        prior_gaps,
+        parameters["maximum_directional_gap_percentile"],
+    )
+
+    prior_ranges = []
+    for item in histories[-parameters["stop_range_lookback_days"] :]:
+        try:
+            high, low = float(item["high"]), float(item["low"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if high >= low > 0:
+            prior_ranges.append(high - low)
+    if len(prior_ranges) < parameters["stop_range_lookback_days"]:
+        return _cash_signal(execution_day, "stop_history_missing")
+
+    return {
+        "as_of": execution_day.isoformat(),
+        "raw_signal": "long" if position > 0 else "short",
+        "effective_session": "day",
+        "decision_reason": "foreign_position_and_options_confirmed",
+        "institutional_date": foreign["date"],
+        "night_context_date": str(night.get("date")),
+        "selected_contract": contract,
+        "opening_gap_guard": {
+            "execution_date": execution_day.isoformat(),
+            "contract": contract,
+            "prior_close": prior_close,
+            "maximum_directional_gap_return": gap_threshold,
+        },
+        "protective_stop_distance_points": statistics.median(prior_ranges)
+        * parameters["stop_range_multiple"],
+        "maximum_round_trips_per_day": 1,
+        "end_of_day_flat": True,
+        "uses_execution_day_close": False,
+    }
+
+
+def _cash_signal(execution_day: date, reason: str) -> dict[str, Any]:
+    return {
+        "as_of": execution_day.isoformat(),
+        "raw_signal": "flat",
+        "effective_session": "day",
+        "decision_reason": reason,
+        "selected_contract": None,
+        "opening_gap_guard": None,
+        "protective_stop_distance_points": None,
+        "maximum_round_trips_per_day": 1,
+        "end_of_day_flat": True,
+        "uses_execution_day_close": False,
+    }
+
+
 def evaluate_institutional_global_intraday(
     day_rows: list[dict[str, Any]],
     night_rows: list[dict[str, Any]],
@@ -525,7 +663,7 @@ def evaluate_institutional_global_intraday(
         "trade_log": trade_log,
         "round_trip_log": trade_log,
         "warnings": [
-            "Research-only engine; unavailable to Agent Signal and Go Runtime trading paths",
+            "Historical research result grants no Signal, Paper, Risk, Broker, or Live authority",
             "Foreign positioning and US closes must be complete before the next TX day session",
             "An unusually large opening move in the signal direction, missing context, or unsafe execution contract results in cash",
         ],

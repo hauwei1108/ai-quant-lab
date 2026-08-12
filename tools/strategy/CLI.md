@@ -41,7 +41,7 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - `strategy list` 會回傳 Schema、Engine、Family 與 Evaluation Use，供 Agent 去重與治理。
 - 舊版 Candidate 可讀取與稽核，但新的自主研究應使用 Schema v5。
 - CLI 不執行歷史績效回測、不做 Portfolio 決策、不批准策略。
-- `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal`。
+- `evaluate`接受`experimental_paper`、`validated_candidate`以上策略，目前支援`tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday`。
 - `research` 可使用 trailing-only Regime 證據，但產物固定標記 `portfolio_decision=false`、`risk_approved=false`、`execution_authorized=false`。
 - `paper`／`live` 必須提供同日 Market Agent Regime Artifact；信心不足、Regime 不適用或 uncertain 時，effective signal 固定為 `flat`。
 - `paper`接受`experimental_paper`以上且`portfolio_eligible=true`的策略；`live`仍只接受`live`，Experimental Paper不能藉Signal Runtime取得Live權限。
@@ -52,5 +52,6 @@ Validation Agent使用`record-validation`寫入正式結果。Mandate 2.0下，`
 - Signal Artifact 保存於 `workspace/signals/<as-of>/<signal_id>.json`，相同證據與規則冪等，不同內容不得覆寫。
 - `--session-evidence`只允許Paper／Live營運訊號；Research會拒絕。現行只批准
   `tx-day-price-shock-night-reversal`使用受治理的Shioaji完整日盤證據。
+- `tx-foreign-positioning-global-intraday` 的 Agent Signal 只決定盤前方向並附上開盤安全條件；Go Runtime 以 08:46 已完成第一根一分鐘 K 棒做最後縮減式檢查。這份開盤觀察不是 Strategy `--session-evidence`，任何不一致只會變成空手。
 - `evaluate` 透過 Backtest Signal CLI 執行凍結狀態機；Strategy Tool 本身不重寫策略數學。
 - `evaluate --purpose research`維持凍結Config期間硬閘門；`paper`／`live`在既有生命週期、Portfolio資格及同日Market Regime閘門通過後，會向Backtest Signal Runtime明確請求前瞻`as-of`延伸。延伸只讀取Config `end_date`之後、截至`as-of`的新完整市場資料，不修改Config、參數或歷史證據；Signal Artifact會保存日期契約與市場資料截止日。

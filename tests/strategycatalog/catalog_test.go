@@ -42,6 +42,19 @@ func TestListParsesAndFiltersOnGoSide(t *testing.T) {
 	}
 }
 
+func TestListAcceptsOptionalDisplayName(t *testing.T) {
+	row := map[string]any{"strategy_id": "x", "version": "1.0.0", "stage": "idea", "name": nil, "candidate_schema_version": 5, "engine_id": "engine-x", "strategy_role": "return_seeking", "research_family_id": "family", "evaluation_use": "exploratory_only"}
+	f := &fakeRunner{result: envelope("list", map[string]any{"count": 1, "strategies": []any{row}})}
+	c, _ := strategycatalog.NewProductionCatalog(f)
+	got, err := c.List(context.Background(), strategycatalog.ListQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != nil {
+		t.Fatalf("unexpected optional name: %#v", got)
+	}
+}
+
 func validShowCandidate() map[string]any {
 	return map[string]any{"candidate_schema_version": 4, "strategy_id": "x", "version": "1.0.0", "stage": "idea", "engine_id": "engine-x", "strategy_role": "regime_specialist", "market": map[string]any{"product": "TMF", "session": "day_to_night", "frequency": "daily"}}
 }

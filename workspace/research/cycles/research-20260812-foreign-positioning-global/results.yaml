@@ -1,7 +1,7 @@
 research_result_schema_version: 1
 cycle_id: research-20260812-foreign-positioning-global
 completed_at: 2026-08-12T01:40:00+08:00
-decision: paper_worthy_candidate_selected_signal_runtime_required
+decision: paper_worthy_candidate_registered_runtime_verified
 paper_worthy_candidate:
   hypothesis_id: tx-foreign-options-agreement-only
   version: 0.1.0
@@ -9,7 +9,10 @@ paper_worthy_candidate:
   qualification_scope: experimental_paper_review_only
   selected_direction_scope: bidirectional
   direction_scope_selected_by: Human
-  formal_strategy_registered: false
+  formal_strategy_registered: true
+  formal_strategy_id: tmf-foreign-options-agreement-only
+  formal_strategy_version: 0.1.0
+  lifecycle_stage: backtested
   statistically_confirmed_edge: false
   live_eligible: false
 discovery:
@@ -35,8 +38,14 @@ holdout:
 authentic_tmf_transfer:
   evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
   source_available_from: 2024-07-29
-  result: {run_id: bt-3ded2a0dabe7ad0d949b, round_trips: 13, long_round_trips: 0, short_round_trips: 13, gross_pnl_points: 1996.5, net_pnl_points: 1840.5, pnl_twd_per_contract: 92025.0, sharpe_zero_rate: 0.6511504893305775, max_drawdown: -0.023684210526315752, win_rate: 0.6923076923076923}
+  result: {run_id: bt-9bb2d35f3d72f0168f5e, round_trips: 13, long_round_trips: 0, short_round_trips: 13, gross_pnl_points: 1996.5, net_pnl_points: 1840.5, pnl_twd_per_contract: 18405.0, sharpe_zero_rate: 0.6511504893305775, max_drawdown: -0.023684210526315752, win_rate: 0.6923076923076923}
   concentration: {2025: {round_trips: 2, net_pnl_points: -245.5}, 2026: {round_trips: 11, net_pnl_points: 2086.0}, best_trade_points: 1465.0, worst_trade_points: -1012.5, net_without_best_trade_points: 375.5}
+formal_strategy_reproduction:
+  run_id: bt-9f2b7cf6bced91e2f08f
+  artifact_sha256: 01e96e8907531ca9a9d3b25426e00a85a406960e401bb199dd8ca127efbfb9fb
+  result_matches_corrected_tmf_transfer: true
+  lifecycle_transition: idea_to_backtested
+  raw_run_summarized_then_removed: true
 combined_tx_evidence:
   round_trips: 57
   net_pnl_points: 2804.0
@@ -68,21 +77,42 @@ qualification_judgment:
     - Daily OHLC cannot prove real stop fill quality, latency, slippage, or same-day source availability; those remain for prospective Paper evidence.
   direction_scope_decision_required: false
   direction_scope_decision: Keep the frozen bidirectional rule to avoid post-result overfit; Paper must report long and short evidence separately.
-  experimental_paper_blocker: Deterministic Strategy Signal Runtime does not support this engine.
+  experimental_paper_blocker: Qualification and an authorized operational source for the completed 08:46 TMF minute bar remain required.
 tool_gap:
-  status: open
+  status: implemented_and_verified
   repository: hauwei1108/ai-quant-lab
   issue_number: 21
   url: https://github.com/hauwei1108/ai-quant-lab/issues/21
   title: "Tool Gap: add deterministic Signal Runtime for foreign-positioning strategy"
-  effect: Blocks formal Strategy registration and Experimental Paper activation only; Research remains complete.
+  effect: No longer blocks Strategy registration or deterministic Signal evaluation. GitHub issue remains open pending maintainer review; Paper activation is separately gated by Qualification and operational opening evidence.
+runtime_implementation:
+  agent_signal:
+    uses_execution_day_close: false
+    supported_directions: [long, short, flat]
+    missing_or_stale_evidence: flat
+    contract_or_expiry_uncertain: flat
+  go_opening_gap_guard:
+    observation: completed_08_46_taipei_first_minute_bar
+    behavior: preserve_or_reduce_only
+    contract_mismatch: flat_before_risk_and_broker
+    stale_or_incomplete_observation: flat_before_risk_and_broker
+    excessive_directional_gap: flat_before_risk_and_broker
+  live_effect: none
 implementation_correction:
   issue: Preliminary runs incorrectly required 126 opening-gap observations within one expiry month, suppressing valid signals.
   resolution: Gap history now follows the exact contract selected by each completed prior night across rolls, uses prior-only observations, and keeps expiry-unsafe contracts in cash.
   thresholds_changed: false
   preliminary_runs_valid: false
+accounting_correction:
+  issue: The preliminary TMF transfer config used a 50 TWD point value instead of the active TMF product specification value of 10 TWD.
+  github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/23
+  corrected_run_id: bt-9bb2d35f3d72f0168f5e
+  signal_dates_directions_point_pnl_and_costs_changed: false
+  corrected_pnl_twd_per_contract: 18405.0
+  prior_twd_summary_valid: false
 uncertainties:
   - Stable same-day operational availability of FinMind foreign derivatives positioning is UNKNOWN.
+  - The authorized operational provider and adapter for the completed 08:46 TMF minute bar is UNKNOWN; the Go contract exists but no new Shioaji operational permission is inferred.
   - Whether foreign positions represent directional conviction rather than hedging on each signal date is UNKNOWN.
   - The Holdout is not globally pristine because TX target returns were used by earlier unrelated research, though it was unopened for this family before selection.
   - Prospective execution quality and Paper persistence are UNKNOWN.

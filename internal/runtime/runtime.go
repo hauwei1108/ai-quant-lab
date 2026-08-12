@@ -80,12 +80,14 @@ type MarketFrame struct {
 	Evidence []SourceEvidence `json:"evidence,omitempty"`
 }
 type StrategySignal struct {
-	StrategyID      string           `json:"strategy_id"`
-	StrategyVersion string           `json:"strategy_version"`
-	Direction       int              `json:"direction"`
-	RawSignal       string           `json:"raw_signal,omitempty"`
-	EffectiveSignal string           `json:"effective_signal,omitempty"`
-	Evidence        []SourceEvidence `json:"evidence,omitempty"`
+	StrategyID       string            `json:"strategy_id"`
+	StrategyVersion  string            `json:"strategy_version"`
+	Direction        int               `json:"direction"`
+	RawSignal        string            `json:"raw_signal,omitempty"`
+	EffectiveSignal  string            `json:"effective_signal,omitempty"`
+	OpeningGapGuard  *OpeningGapGuard  `json:"opening_gap_guard,omitempty"`
+	EntryGuardResult *EntryGuardResult `json:"entry_guard_result,omitempty"`
+	Evidence         []SourceEvidence  `json:"evidence,omitempty"`
 }
 
 // SourceEvidence 是唯讀來源資料的可驗證參考；它不代表 Runtime 發布的 evidence。

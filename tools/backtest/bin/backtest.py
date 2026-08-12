@@ -56,7 +56,6 @@ RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
-    "tx-foreign-positioning-global-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -80,6 +79,7 @@ from tools.backtest.lib.global_risk_intraday import (
 from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
     evaluate_institutional_global_intraday,
+    evaluate_institutional_signal,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -8521,6 +8521,7 @@ def command_signal(args: argparse.Namespace):
         "tx-directional-carry",
         "tx-prior-day-carry-intraday",
         "tx-prior-day-price-shock-intraday-reversal",
+        "tx-foreign-positioning-global-intraday",
         "tx-day-price-shock-night-reversal",
         "tx-day-price-shock-cross-session-reversal",
     ):
@@ -8537,6 +8538,21 @@ def command_signal(args: argparse.Namespace):
     if as_of < start or (prospective_extension_used and not allow_prospective):
         raise CliError(2, "signal_date_outside_config", "Signal as-of 不在固定 Config 期間內")
     rows, data_evidence = load_market(args.data, start, as_of)
+    institutional_rows: list[dict[str, Any]] = []
+    official_us_rows: list[dict[str, Any]] = []
+    if engine_id == "tx-foreign-positioning-global-intraday":
+        institutional_rows, institutional_evidence = load_institutional_derivatives_market(
+            start,
+            as_of,
+        )
+        data_evidence = [*data_evidence, *institutional_evidence]
+        mechanism = str(strategy.get("parameters", {}).get("mechanism", ""))
+        if mechanism != "foreign_options_agreement_only":
+            official_us_rows, official_us_evidence = load_official_us_risk_market(
+                start,
+                as_of,
+            )
+            data_evidence = [*data_evidence, *official_us_evidence]
     operational_session_evidence = getattr(args, "session_evidence", None)
     operational_evidence_item: dict[str, Any] | None = None
     if operational_session_evidence:
@@ -8572,7 +8588,20 @@ def command_signal(args: argparse.Namespace):
         as_of.year
     )
     apply_official_future_expiry_calendar(curve_series, official_calendar)
-    if engine_id == "tx-prior-day-carry-intraday":
+    if engine_id == "tx-foreign-positioning-global-intraday":
+        try:
+            signal = evaluate_institutional_signal(
+                contract_series(rows, "day"),
+                front_series(rows, "night"),
+                institutional_rows,
+                official_us_rows,
+                config,
+                strategy,
+                as_of,
+            )
+        except InstitutionalGlobalIntradayError as exc:
+            raise CliError(2, exc.code, exc.message) from exc
+    elif engine_id == "tx-prior-day-carry-intraday":
         signal = evaluate_prior_day_intraday_signal(
             curve_series,
             price_series,

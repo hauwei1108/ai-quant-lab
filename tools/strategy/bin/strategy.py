@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -53,6 +54,7 @@ SUPPORTED_ENGINE_IDS = {
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-prior-day-session-feature-intraday",
+    "tx-foreign-positioning-global-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 }
@@ -98,6 +100,16 @@ DAY_FLAT_FEATURE_CONSTRAINTS = {
     "execution contract change or unsafe expiry results in cash",
     "each position exists only from next complete day-session open to close",
     "intraday pnl uses only the signal-day explicit near contract on execution-day open and close",
+}
+FOREIGN_POSITIONING_INTRADAY_CONSTRAINTS = {
+    "mechanism == foreign_options_agreement_only",
+    "all positioning, gap, and stop references precede the execution day",
+    "foreign futures position and change must agree",
+    "foreign options must confirm the same direction",
+    "Go Runtime evaluates the opening gap using the completed 08:46 minute bar",
+    "missing or stale evidence, contract mismatch, or unsafe expiry results in cash",
+    "maximum_round_trips_per_day == 1",
+    "end_of_day_flat == true",
 }
 PRICE_SHOCK_NIGHT_CONSTRAINTS = {
     "0 < shock_percentile < 1",
@@ -511,6 +523,25 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                     "regime_eligibility_invalid",
                     "Day-Flat Feature Candidate must predeclare long, short, or both for each explicit regime",
                 )
+        if engine_id == "tx-foreign-positioning-global-intraday":
+            constraints = candidate.get("parameter_constraints")
+            parameters = candidate.get("parameters")
+            if (
+                not isinstance(constraints, list)
+                or not FOREIGN_POSITIONING_INTRADAY_CONSTRAINTS.issubset(
+                    {str(item) for item in constraints}
+                )
+                or not isinstance(parameters, dict)
+                or parameters.get("mechanism") != "foreign_options_agreement_only"
+                or parameters.get("require_futures_position_and_change_agreement") is not True
+                or parameters.get("end_of_day_flat") is not True
+                or parameters.get("maximum_round_trips_per_day") != 1
+            ):
+                raise CliError(
+                    2,
+                    "parameter_constraints_incomplete",
+                    "Foreign Positioning Candidate is missing its frozen day-flat safety contract",
+                )
         if engine_id == "tx-day-price-shock-night-reversal":
             constraints = candidate.get("parameter_constraints")
             if not isinstance(constraints, list) or not PRICE_SHOCK_NIGHT_CONSTRAINTS.issubset(
@@ -575,6 +606,7 @@ def command_health(_: argparse.Namespace):
                     "tx-directional-carry",
                     "tx-prior-day-carry-intraday",
                     "tx-prior-day-price-shock-intraday-reversal",
+                    "tx-foreign-positioning-global-intraday",
                     "tx-day-price-shock-night-reversal",
                     "tx-day-price-shock-cross-session-reversal",
                 ],
@@ -752,6 +784,44 @@ def command_evaluate(args: argparse.Namespace):
     raw_signal = str(raw.get("raw_signal"))
     if raw_signal not in ("long", "short", "flat"):
         raise CliError(4, "signal_engine_invalid_output", "原始訊號分類無效")
+    opening_gap_guard = raw.get("opening_gap_guard")
+    protective_stop_distance_points = raw.get("protective_stop_distance_points")
+    if opening_gap_guard is not None:
+        if not isinstance(opening_gap_guard, dict):
+            raise CliError(4, "signal_engine_invalid_output", "開盤安全條件格式無效")
+        try:
+            guard_prior_close = float(opening_gap_guard.get("prior_close"))
+            guard_maximum_gap = float(
+                opening_gap_guard.get("maximum_directional_gap_return")
+            )
+        except (TypeError, ValueError) as exc:
+            raise CliError(4, "signal_engine_invalid_output", "開盤安全條件數值無效") from exc
+        if (
+            opening_gap_guard.get("execution_date") != parsed_as_of
+            or not isinstance(opening_gap_guard.get("contract"), str)
+            or not opening_gap_guard["contract"].strip()
+            or not math.isfinite(guard_prior_close)
+            or guard_prior_close <= 0
+            or not math.isfinite(guard_maximum_gap)
+            or guard_maximum_gap < 0
+            or guard_maximum_gap >= 1
+        ):
+            raise CliError(4, "signal_engine_invalid_output", "開盤安全條件內容無效")
+    if protective_stop_distance_points is not None:
+        if isinstance(protective_stop_distance_points, bool):
+            raise CliError(4, "signal_engine_invalid_output", "保護停損距離無效")
+        try:
+            stop_distance = float(protective_stop_distance_points)
+        except (TypeError, ValueError) as exc:
+            raise CliError(4, "signal_engine_invalid_output", "保護停損距離無效") from exc
+        if not math.isfinite(stop_distance) or stop_distance <= 0:
+            raise CliError(4, "signal_engine_invalid_output", "保護停損距離無效")
+    if (
+        candidate.get("engine_id") == "tx-foreign-positioning-global-intraday"
+        and raw_signal != "flat"
+        and (opening_gap_guard is None or protective_stop_distance_points is None)
+    ):
+        raise CliError(4, "signal_engine_invalid_output", "外資定位訊號缺少開盤或停損安全條件")
 
     market_regime = None
     market_regime_path = None
@@ -872,6 +942,8 @@ def command_evaluate(args: argparse.Namespace):
             "as_of": parsed_as_of,
             "raw_signal": raw_signal,
             "effective_signal": effective_signal,
+            "opening_gap_guard": opening_gap_guard,
+            "protective_stop_distance_points": protective_stop_distance_points,
             "signal_runtime_window": signal_window,
             "portfolio_eligible": state.get("portfolio_eligible") is True,
             "portfolio_decision": False,

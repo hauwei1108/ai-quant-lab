@@ -60,7 +60,7 @@ type strategySummaryDTO struct {
 	StrategyID             string  `json:"strategy_id"`
 	Version                string  `json:"version"`
 	Stage                  string  `json:"stage"`
-	Name                   string  `json:"name"`
+	Name                   *string `json:"name"`
 	CandidateSchemaVersion int     `json:"candidate_schema_version"`
 	EngineID               string  `json:"engine_id"`
 	StrategyRole           *string `json:"strategy_role"`

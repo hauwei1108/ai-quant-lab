@@ -33,7 +33,7 @@ type StrategySummary struct {
 	StrategyID       string  `json:"strategy_id"`
 	Version          string  `json:"version"`
 	Stage            string  `json:"stage"`
-	Name             string  `json:"name"`
+	Name             *string `json:"name"`
 	CandidateSchema  int     `json:"candidate_schema_version"`
 	EngineID         string  `json:"engine_id"`
 	StrategyRole     *string `json:"strategy_role"`
@@ -270,7 +270,7 @@ func parseSummary(row map[string]any) (StrategySummary, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Name, err = requiredString(row, "name")
+	s.Name, err = optionalStringPtr(row, "name")
 	if err != nil {
 		return s, err
 	}

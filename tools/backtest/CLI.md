@@ -22,12 +22,14 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 
-`tx-foreign-positioning-global-intraday` 只接受凍結 Research Hypothesis。外資 TX 期貨淨部位與其
+`tx-foreign-positioning-global-intraday` 的歷史探索接受凍結 Research Hypothesis；正式 Signal 則必須使用已登錄且通過生命週期閘門的凍結 Strategy。外資 TX 期貨淨部位與其
 日變化必須同方向，且兩者絕對值都達到只用過去一年資料計算的門檻；美國市場或外資 TXO 部位依
 假說提供確認。執行固定使用前一個已完成 TX 夜盤的相同明確契約，在下一個日盤開盤進場，遇凍結
 波動停損或日盤收盤即歸零，每日最多一個 round trip。資料過舊、跳空歷史或停損歷史不足、開盤
-已沿訊號方向跳空過大、契約到期不安全時保持空手。此 Engine 只供研究；不支援 Agent Signal、
-Go Runtime、Paper、Risk、Broker 或 Live。
+已沿訊號方向跳空過大、契約到期不安全時保持空手。Signal 只用執行日前已完成的資料決定方向，
+並輸出明確契約、前收盤、凍結跳空上限與保護停損距離；不讀取執行日收盤。Go Runtime 只在
+08:46 收到已完成的第一根日盤一分鐘 K 棒後，檢查契約、新鮮度與方向性跳空；失敗只能把方向降為
+空手，不能建立或反轉部位。這項支援本身不授予 Paper、Risk、Broker 或 Live 權限。
 
 ## Research Hypothesis Run 契約
 
@@ -83,7 +85,7 @@ Go Runtime、Paper、Risk、Broker 或 Live。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
-`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`與`tx-day-price-shock-cross-session-reversal` Engine（含 Schema v4 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
+`signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday` Engine（含 Schema v4／v5 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
 `tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday` 與 `tx-same-day-opening-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
@@ -94,6 +96,8 @@ Go Runtime、Paper、Risk、Broker 或 Live。
 近月與次近月月份相鄰，各有恰好300根08:46至13:45連續一分鐘K棒，且每層雜湊與OHLCV
 彙總一致。這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
 績效回測。輸出會明示`operational_session_evidence_used`並綁定Artifact SHA-256。
+
+外資定位策略的 08:46 第一根 K 棒不是 `signal --session-evidence` 的輸入：Agent 在盤前先完成方向判斷，Go Runtime 再從 Paper manifest 的 `broker.entry_market` 取得已完成的一分鐘開盤觀察，套用 Signal 內的 `opening_gap_guard`。契約不同、觀察未完成、時間不是 08:46、資料過舊或跳空超標時都保持空手，Risk 與 Broker 不會收到新部位要求。
 
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 

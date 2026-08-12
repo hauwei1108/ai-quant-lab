@@ -6,6 +6,10 @@ mode: research
 engine_id: tx-foreign-positioning-global-intraday
 hypothesis: The unchanged foreign TX futures plus foreign TXO confirmation rule transfers to authentic TMF day-session prices without overnight exposure.
 market: {product: TMF, execution_session: day, frequency: daily}
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
 parameters:
   mechanism: foreign_options_agreement_only
   minimum_prior_position_observations: 126

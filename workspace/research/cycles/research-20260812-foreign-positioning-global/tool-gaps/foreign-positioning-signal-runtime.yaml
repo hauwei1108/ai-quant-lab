@@ -1,10 +1,10 @@
 tool_gap_schema_version: 1
 tool_gap_id: foreign-positioning-signal-runtime
 recorded_at: 2026-08-12T01:58:00+08:00
-status: open
+status: implemented_and_verified
 scope: strategy_registration_and_deterministic_signal_runtime
-problem: The research Backtest Engine exists, but Strategy CLI does not register or evaluate tx-foreign-positioning-global-intraday.
-blocked_step: Register the selected bidirectional candidate and satisfy the deterministic Signal Runtime gate for Experimental Paper.
+problem: The research Backtest Engine previously existed without Strategy CLI registration, deterministic Signal evaluation, or the Go Runtime opening-gap guard.
+blocked_step: none
 unblocked_work: Research conclusion, data snapshots, historical Backtest evidence, and safety findings remain valid.
 required_behavior:
   direction_scope: [long, short]
@@ -16,8 +16,8 @@ required_behavior:
   overnight_exposure: forbidden
 effects:
   research: none
-  strategy_registration: blocked
-  experimental_paper: blocked
+  strategy_registration: enabled
+  experimental_paper: qualification_and_operational_opening_observation_still_required
   risk: none
   broker: none
   live: none
@@ -34,3 +34,11 @@ evidence:
 release_effect: none
 authority_effect: none
 issue_closed: false
+resolution:
+  strategy_id: tmf-foreign-options-agreement-only
+  strategy_version: 0.1.0
+  lifecycle_stage: backtested
+  signal_runtime_verified: true
+  go_opening_gap_guard_verified: true
+  risk_or_broker_authority_added: false
+  operational_0846_observation_source: UNKNOWN

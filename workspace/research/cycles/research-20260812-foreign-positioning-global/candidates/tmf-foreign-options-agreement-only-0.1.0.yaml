@@ -1,0 +1,102 @@
+candidate_schema_version: 5
+strategy_id: tmf-foreign-options-agreement-only
+version: 0.1.0
+stage: idea
+created_at: 2026-08-12T09:43:32+08:00
+owner: Research Agent
+engine_id: tx-foreign-positioning-global-intraday
+strategy_role: return_seeking
+hypothesis: Strong same-direction foreign TX futures position and daily change, confirmed by foreign TXO positioning, contains a next-day TMF day-session edge.
+falsifiable_claim: The frozen bidirectional rule remains positive after 12 TX points of round-trip cost and authentic TMF transfer, without overnight exposure or post-result direction selection.
+market:
+  product: TMF
+  session: day
+  frequency: daily
+rules:
+  signal: Use only completed prior foreign TX futures positioning and change; require same-direction foreign TXO confirmation.
+  direction: Positive confirmation maps to long and negative confirmation maps to short.
+  opening_filter: Go Runtime checks the completed 08:46 minute-bar open against the frozen prior-only gap threshold.
+  entry: Enter at most one TMF contract after the Runtime opening filter passes.
+  exit: Frozen volatility stop or mandatory day-session close, whichever occurs first.
+  missing_stale_or_mismatched_evidence: cash
+  unsafe_expiry: cash
+parameters:
+  mechanism: foreign_options_agreement_only
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_days: 20
+  stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  require_futures_position_and_change_agreement: true
+  end_of_day_flat: true
+  maximum_round_trips_per_day: 1
+parameter_constraints:
+  - mechanism == foreign_options_agreement_only
+  - all positioning, gap, and stop references precede the execution day
+  - foreign futures position and change must agree
+  - foreign options must confirm the same direction
+  - Go Runtime evaluates the opening gap using the completed 08:46 minute bar
+  - missing or stale evidence, contract mismatch, or unsafe expiry results in cash
+  - maximum_round_trips_per_day == 1
+  - end_of_day_flat == true
+regime_spec:
+  id: tmf-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tmf-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Bull
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Bear
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+    - direction: Sideway
+      volatility: [Low, Normal, High]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [uncertain]
+    volatility: [uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+failure_conditions:
+  - Missing, stale, incomplete, or mismatched positioning, contract, opening, gap, or stop evidence.
+  - Opening move in the intended direction exceeds the frozen prior-only threshold.
+  - Contract is at or past the frozen expiry-safety boundary.
+  - More than one round trip, any overnight exposure, or any end-of-day open position.
+  - Prospective Paper evidence fails to persist outside the concentrated 2026 sample.
+research_lineage:
+  family_id: tmf-foreign-positioning-global
+  cycle_id: research-20260812-foreign-positioning-global
+  hypothesis_fingerprint: 410ed09f3b2f3c4fed2a7bcd4fcc614769ebeaa1026b2cce36d13426b247e104
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 4
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: Positive unchanged Discovery, Validation, family Holdout, and authentic TMF transfer under frozen cost, with bounded day-only exposure.
+  data_reuse_disclosure: The family Holdout was unopened for this family but is not globally pristine; Paper is required for prospective confirmation.
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260812-foreign-positioning-global/coverage/tmf-foreign-options-agreement-only.json
+    sha256: ad18ed867944a321f98c0a898c9249f36dc2b696b847ed235f2fa6b91c299d5c

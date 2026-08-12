@@ -234,6 +234,112 @@ class ProspectiveSignalWindowTests(unittest.TestCase):
         self.assertEqual(error.exception.error_code, "signal_date_outside_config")
 
 
+class InstitutionalSignalCommandTests(unittest.TestCase):
+    def setUp(self):
+        names = (
+            "load_strategy",
+            "strategy_engine_id",
+            "load_yaml",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "load_market",
+            "load_institutional_derivatives_market",
+            "load_official_us_risk_market",
+            "load_official_market_calendar",
+            "apply_official_future_expiry_calendar",
+            "apply_contract_expiry_calendar",
+            "evaluate_institutional_signal",
+        )
+        self.originals = {name: getattr(BACKTEST, name, None) for name in names}
+        self.fake_path = Path("workspace/fake.yaml")
+        BACKTEST.load_strategy = lambda *_args: (
+            {
+                "market": {"product": "TMF"},
+                "parameters": {"mechanism": "foreign_options_agreement_only"},
+            },
+            self.fake_path,
+            "strategy-hash",
+        )
+        BACKTEST.strategy_engine_id = lambda *_args: "tx-foreign-positioning-global-intraday"
+        BACKTEST.load_yaml = lambda *_args: (
+            {"start_date": "2026-01-01", "end_date": "2026-08-10", "session": "day"},
+            self.fake_path,
+            "config-hash",
+        )
+        BACKTEST.load_regime_spec = lambda *_args: (
+            {"regime_spec_id": "test", "version": "1"},
+            self.fake_path,
+            "regime-hash",
+        )
+        BACKTEST.load_product_spec = lambda *_args: (
+            {"product": "TMF"},
+            self.fake_path,
+            "product-hash",
+        )
+        BACKTEST.validate_product_alignment = lambda *_args: None
+        BACKTEST.load_market = lambda *_args: (
+            [],
+            [{"type": "market_manifest", "path": "market.json", "sha256": "market-hash"}],
+        )
+        BACKTEST.load_institutional_derivatives_market = lambda *_args: (
+            [],
+            [{"type": "institutional_market_manifest", "path": "institutional.json", "sha256": "institutional-hash"}],
+        )
+        BACKTEST.load_official_us_risk_market = lambda *_args: self.fail(
+            "options-only signal must not require US data"
+        )
+        BACKTEST.load_official_market_calendar = lambda *_args: (
+            {"holidays": []},
+            self.fake_path,
+            "calendar-hash",
+        )
+        BACKTEST.apply_official_future_expiry_calendar = lambda *_args: None
+        BACKTEST.apply_contract_expiry_calendar = lambda *_args: None
+        BACKTEST.evaluate_institutional_signal = lambda *_args: {
+            "as_of": "2026-08-11",
+            "raw_signal": "short",
+            "opening_gap_guard": {
+                "execution_date": "2026-08-11",
+                "contract": "202609",
+                "prior_close": 45000.0,
+                "maximum_directional_gap_return": 0.01,
+            },
+            "protective_stop_distance_points": 120.0,
+            "end_of_day_flat": True,
+        }
+
+    def tearDown(self):
+        for name, value in self.originals.items():
+            if value is None:
+                delattr(BACKTEST, name)
+            else:
+                setattr(BACKTEST, name, value)
+
+    def test_signal_dispatches_options_only_rule_without_us_dependency(self):
+        payload, code = BACKTEST.command_signal(
+            Namespace(
+                strategy="tmf-foreign-options-agreement-only",
+                version="0.1.0",
+                data="TMF",
+                config=str(self.fake_path),
+                as_of="2026-08-11",
+                allow_prospective_as_of=True,
+                session_evidence=None,
+            )
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["signal"]["raw_signal"], "short")
+        self.assertEqual(
+            payload["data"]["signal"]["opening_gap_guard"]["contract"],
+            "202609",
+        )
+        self.assertTrue(
+            any(item["type"] == "institutional_market_manifest" for item in payload["evidence"])
+        )
+
+
 class EngineFingerprintTests(unittest.TestCase):
     def test_registered_engine_fingerprint_is_deterministic(self):
         first, first_evidence = BACKTEST.build_engine_fingerprint(
@@ -2582,6 +2688,25 @@ class TermStructureCarryTests(unittest.TestCase):
                 {"point_value_twd": 200},
             )
         self.assertEqual(context.exception.error_code, "point_value_mismatch")
+
+    def test_foreign_tmf_transfer_binds_the_active_product_point_value(self):
+        hypothesis_path = (
+            BACKTEST.ROOT
+            / "workspace"
+            / "research"
+            / "cycles"
+            / "research-20260812-foreign-positioning-global"
+            / "hypotheses"
+            / "tmf-foreign-options-agreement-only-transfer-0.1.0.yaml"
+        )
+        config_path = hypothesis_path.parents[1] / "configs" / "tmf-holdout-transfer.yaml"
+        hypothesis, _, _ = BACKTEST.load_yaml(str(hypothesis_path), "Research Hypothesis")
+        config, _, _ = BACKTEST.load_yaml(str(config_path), "Backtest Config")
+        product_spec, _, _ = BACKTEST.load_product_spec(hypothesis)
+
+        self.assertIsNotNone(product_spec)
+        BACKTEST.validate_product_alignment(hypothesis, product_spec, "TMF", config)
+        self.assertEqual(config["point_value_twd"], 10)
 
     def test_readiness_execution_profile_verifies_mapped_product_point_value(self):
         original_root = BACKTEST.ROOT

@@ -136,7 +136,7 @@ func (s *Store) PaperCycleEvidence(ctx context.Context, cycleID string) (PaperCy
 }
 
 func validatePaperCycle(input traderuntime.PaperCycleJournalInput) error {
-	if !validIdentifier(input.CycleID) || input.CompletedAt.IsZero() || input.Runtime.Cycle.CycleID != input.CycleID || input.Runtime.RuntimeMode != traderuntime.RuntimeModeLocalPaper || input.Runtime.OperationalEffect != traderuntime.OperationalEffectLocalPaper || input.Runtime.Cycle.State != "completed" || input.Runtime.Target == 0 || !input.Runtime.RiskAccess || !input.Runtime.BrokerAccess || input.Runtime.CanaryEligible || input.Runtime.Risk == nil || input.Runtime.Reconciliation == nil || !input.Runtime.Reconciliation.Reconciled || input.FinalPosition != 0 || !input.FinalReconciled || input.Review.ExecutionIntegrity != traderuntime.PaperReviewPassed || input.Review.EdgeQualification != traderuntime.PaperEdgeUnknown || input.Review.ReasonCode == "" {
+	if !validIdentifier(input.CycleID) || input.CompletedAt.IsZero() || input.Runtime.Cycle.CycleID != input.CycleID || input.Runtime.RuntimeMode != traderuntime.RuntimeModeLocalPaper || input.Runtime.OperationalEffect != traderuntime.OperationalEffectLocalPaper || input.Runtime.Cycle.State != "completed" || !input.Runtime.RiskAccess || !input.Runtime.BrokerAccess || input.Runtime.CanaryEligible || input.Runtime.Reconciliation == nil || !input.Runtime.Reconciliation.Reconciled || input.FinalPosition != 0 || !input.FinalReconciled || input.Review.ExecutionIntegrity != traderuntime.PaperReviewPassed || input.Review.EdgeQualification != traderuntime.PaperEdgeUnknown || input.Review.ReasonCode == "" {
 		return fmt.Errorf("paper cycle evidence 不完整")
 	}
 	if err := paperbroker.ValidateTMFAuditChain(input.BrokerEvents); err != nil {
@@ -144,13 +144,18 @@ func validatePaperCycle(input traderuntime.PaperCycleJournalInput) error {
 	}
 	var want []paperbroker.TMFAuditKind
 	switch input.Runtime.Outcome {
+	case "no_trade":
+		if input.Runtime.Target != 0 || input.Runtime.NewRisk || input.Runtime.Risk != nil || input.Runtime.Receipt != nil || input.Runtime.Reconciliation.ActualPosition != 0 {
+			return fmt.Errorf("paper cycle no-trade evidence 不完整")
+		}
+		want = []paperbroker.TMFAuditKind{}
 	case "reconciled":
-		if !input.Runtime.NewRisk || !input.Runtime.Risk.Allowed || input.Runtime.Receipt == nil || input.Runtime.Reconciliation.ActualPosition != input.Runtime.Target {
+		if input.Runtime.Target == 0 || input.Runtime.Risk == nil || !input.Runtime.NewRisk || !input.Runtime.Risk.Allowed || input.Runtime.Receipt == nil || input.Runtime.Reconciliation.ActualPosition != input.Runtime.Target {
 			return fmt.Errorf("paper cycle execution evidence 不完整")
 		}
 		want = []paperbroker.TMFAuditKind{paperbroker.TMFAuditSubmitted, paperbroker.TMFAuditFilled, paperbroker.TMFAuditSnapshot, paperbroker.TMFAuditStopChecked, paperbroker.TMFAuditForceFlat, paperbroker.TMFAuditSnapshot}
 	case "risk_rejected":
-		if input.Runtime.NewRisk || input.Runtime.Risk.Allowed || input.Runtime.Receipt != nil || input.Runtime.Reconciliation.ActualPosition != 0 {
+		if input.Runtime.Target == 0 || input.Runtime.Risk == nil || input.Runtime.NewRisk || input.Runtime.Risk.Allowed || input.Runtime.Receipt != nil || input.Runtime.Reconciliation.ActualPosition != 0 {
 			return fmt.Errorf("paper cycle rejection evidence 不完整")
 		}
 		want = []paperbroker.TMFAuditKind{}

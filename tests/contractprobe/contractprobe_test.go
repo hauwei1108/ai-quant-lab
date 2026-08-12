@@ -74,7 +74,11 @@ func TestContractprobeBlackBoxReadOnlyContracts(t *testing.T) {
 				if got.Data["operation"] != "strategy_list" {
 					t.Fatalf("operation = %#v", got.Data["operation"])
 				}
-				if count, ok := got.Data["count"].(float64); !ok || count != 0 {
+				strategies, ok := got.Data["strategies"].([]any)
+				if !ok {
+					t.Fatalf("strategies = %#v", got.Data["strategies"])
+				}
+				if count, ok := got.Data["count"].(float64); !ok || int(count) != len(strategies) {
 					t.Fatalf("count = %#v", got.Data["count"])
 				}
 			},
@@ -104,8 +108,6 @@ func TestContractprobeFailsClosedWithoutCurrentStrategyOrMarketData(t *testing.T
 		args []string
 	}{
 		{"strategy_show", []string{"strategy", "show", "--id", "retired-strategy", "--version", "0.1.0"}},
-		{"market_status", []string{"market", "status", "--product", "TMF"}},
-		{"market_summary", []string{"market", "summary", "--product", "TMF", "--session", "day"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stdout, stderr, exitCode := runProbe(t, tc.args...)
@@ -114,6 +116,33 @@ func TestContractprobeFailsClosedWithoutCurrentStrategyOrMarketData(t *testing.T
 			}
 			got := assertSingleEnvelope(t, stdout, "error")
 			if got.Error == nil {
+				t.Fatalf("missing fail-closed error: %#v", got)
+			}
+		})
+	}
+}
+
+func TestContractprobeMarketReadsCurrentDataOrFailsClosedWhenAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"market_status", []string{"market", "status", "--product", "TMF"}},
+		{"market_summary", []string{"market", "summary", "--product", "TMF", "--session", "day"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, exitCode := runProbe(t, tc.args...)
+			if stderr != "" || (exitCode != 0 && exitCode != 4) {
+				t.Fatalf("stderr=%q exit=%d stdout=%s", stderr, exitCode, stdout)
+			}
+			status := "ok"
+			if exitCode == 4 {
+				status = "error"
+			}
+			got := assertSingleEnvelope(t, stdout, status)
+			if exitCode == 0 {
+				assertTopLevelEvidence(t, got)
+			} else if got.Error == nil {
 				t.Fatalf("missing fail-closed error: %#v", got)
 			}
 		})

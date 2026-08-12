@@ -52,6 +52,7 @@ type TMFSubmitRequest struct {
 }
 type TMFMarketSummary struct {
 	EvidenceID string
+	Contract   string
 	Session    TMFSession
 	ObservedAt time.Time
 	Open       float64
