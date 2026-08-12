@@ -204,6 +204,50 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["maximum_daily_round_trips_observed"], 1)
         self.assertEqual(result["period_log"][0]["end_of_day_position"], 0)
 
+    def test_position_unwind_follows_confirmed_exit_flow_and_flats_at_close(self) -> None:
+        institutional_rows = [
+            row
+            for day, futures_net, option_flow in (
+                ("2026-07-27", 20, 5),
+                ("2026-07-28", 40, 5),
+                ("2026-07-29", 80, 5),
+                ("2026-07-30", 50, -40),
+                ("2026-07-31", 150, 100),
+            )
+            for row in institutional_day(
+                day,
+                futures_net,
+                0,
+                option_flow=option_flow,
+            )
+        ]
+        hypothesis = {
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_position_unwind_with_options_flow",
+                "require_futures_position_and_change_agreement": False,
+                "require_futures_and_options_flow_agreement": True,
+            }
+        }
+        falling_day = [dict(row) for row in self.day_rows]
+        falling_day[-1].update({"high": 101.0, "low": 88.0, "close": 90.0})
+
+        result = evaluate_institutional_global_intraday(
+            falling_day,
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            hypothesis,
+        )
+
+        self.assertEqual(result["metrics"]["round_trips"], 1)
+        self.assertEqual(result["trade_log"][0]["institutional_date"], "2026-07-30")
+        self.assertEqual(result["trade_log"][0]["direction"], "short")
+        self.assertEqual(result["trade_log"][0]["foreign_options_flow_direction"], -1)
+        self.assertEqual(result["metrics"]["maximum_daily_round_trips_observed"], 1)
+        self.assertEqual(result["period_log"][0]["end_of_day_position"], 0)
+
     def test_unusually_large_opening_move_in_signal_direction_stays_cash(self) -> None:
         gapped = [dict(row) for row in self.day_rows]
         gapped[-1].update({"open": 120.0, "high": 125.0, "low": 119.0, "close": 124.0})

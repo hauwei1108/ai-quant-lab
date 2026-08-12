@@ -1,0 +1,34 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-foreign-position-unwind-with-options-flow
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-foreign-positioning-global-intraday
+hypothesis: When a large completed foreign TX futures position starts unwinding strongly, the unwind direction continues through the next TX day session only when completed foreign TXO transaction flow agrees.
+market: {product: TX, execution_session: day, frequency: daily}
+parameters:
+  mechanism: foreign_position_unwind_with_options_flow
+  minimum_prior_position_observations: 126
+  position_lookback_observations: 252
+  position_strength_percentile: 0.70
+  minimum_prior_flow_observations: 126
+  flow_lookback_observations: 252
+  flow_strength_percentile: 0.70
+  minimum_prior_us_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.70
+  minimum_prior_gap_observations: 126
+  gap_lookback_observations: 252
+  maximum_directional_gap_percentile: 0.70
+  stop_range_lookback_days: 20
+  stop_range_multiple: 1.0
+  maximum_calendar_gap_days: 4
+  require_futures_position_and_change_agreement: false
+  require_futures_and_options_flow_agreement: true
+  end_of_day_flat: true
+  maximum_round_trips_per_day: 1
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

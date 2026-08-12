@@ -17,8 +17,13 @@ MECHANISMS = {
     "foreign_options_agreement_only",
     "foreign_overrides_us_with_options_confirmation",
     "foreign_transaction_flow_agreement",
+    "foreign_position_unwind_with_options_flow",
 }
-RESEARCH_FLOW_MECHANISMS = {"foreign_transaction_flow_agreement"}
+RESEARCH_ONLY_MECHANISMS = {
+    "foreign_transaction_flow_agreement",
+    "foreign_position_unwind_with_options_flow",
+}
+FLOW_THRESHOLD_MECHANISMS = {"foreign_transaction_flow_agreement"}
 
 
 class InstitutionalGlobalIntradayError(Exception):
@@ -167,7 +172,7 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
             "Institutional research parameters are incomplete",
         ) from exc
     flow_values: dict[str, Any] = {}
-    if values["mechanism"] in RESEARCH_FLOW_MECHANISMS:
+    if values["mechanism"] in FLOW_THRESHOLD_MECHANISMS:
         try:
             flow_values = {
                 "minimum_prior_flow_observations": int(
@@ -204,19 +209,22 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
         or values["point_value_twd"] <= 0
         or values["evaluation_end_date"] < values["evaluation_start_date"]
         or (
-            values["mechanism"] not in RESEARCH_FLOW_MECHANISMS
+            values["mechanism"] not in RESEARCH_ONLY_MECHANISMS
             and parameters.get("require_futures_position_and_change_agreement") is not True
         )
         or (
-            values["mechanism"] in RESEARCH_FLOW_MECHANISMS
+            values["mechanism"] in FLOW_THRESHOLD_MECHANISMS
             and (
                 flow_values["minimum_prior_flow_observations"] < 2
                 or flow_values["flow_lookback_observations"]
                 < flow_values["minimum_prior_flow_observations"]
                 or not 0 < flow_values["flow_strength_percentile"] < 1
-                or parameters.get("require_futures_and_options_flow_agreement")
-                is not True
             )
+        )
+        or (
+            values["mechanism"] in RESEARCH_ONLY_MECHANISMS
+            and parameters.get("require_futures_and_options_flow_agreement")
+            is not True
         )
         or parameters.get("end_of_day_flat") is not True
         or parameters.get("maximum_round_trips_per_day") != 1
@@ -314,6 +322,7 @@ def _position_features(
                 "futures_position_threshold": position_threshold,
                 "futures_change_threshold": change_threshold,
                 "futures_direction": position_direction,
+                "futures_change_direction": change_direction,
                 "foreign_options_direction": options_direction,
                 "futures_net_deal_volume": futures_flow,
                 "futures_flow_threshold": flow_threshold,
@@ -323,6 +332,24 @@ def _position_features(
                     flow_threshold is not None
                     and futures_flow_direction != 0
                     and abs(futures_flow) >= flow_threshold
+                ),
+                "position_large": bool(
+                    position_threshold is not None
+                    and abs(futures_net) >= position_threshold
+                ),
+                "change_large": bool(
+                    futures_change is not None
+                    and change_threshold is not None
+                    and abs(futures_change) >= change_threshold
+                ),
+                "position_unwind_qualified": bool(
+                    futures_change is not None
+                    and position_threshold is not None
+                    and change_threshold is not None
+                    and position_direction != 0
+                    and change_direction == -position_direction
+                    and abs(futures_net) >= position_threshold
+                    and abs(futures_change) >= change_threshold
                 ),
                 "qualified": bool(
                     futures_change is not None
@@ -344,6 +371,14 @@ def _mechanism_position(
     foreign: dict[str, Any],
     us: dict[str, Any] | None,
 ) -> int:
+    if mechanism == "foreign_position_unwind_with_options_flow":
+        direction = int(foreign["futures_change_direction"])
+        return (
+            direction
+            if foreign["position_unwind_qualified"]
+            and int(foreign["foreign_options_flow_direction"]) == direction
+            else 0
+        )
     if mechanism == "foreign_transaction_flow_agreement":
         direction = int(foreign["futures_flow_direction"])
         return (
@@ -379,7 +414,7 @@ def evaluate_institutional_signal(
     """Build a pre-open direction and a runtime-owned opening-gap guard."""
 
     parameters = _validate(config, hypothesis)
-    if parameters["mechanism"] in RESEARCH_FLOW_MECHANISMS:
+    if parameters["mechanism"] in RESEARCH_ONLY_MECHANISMS:
         raise InstitutionalGlobalIntradayError(
             "institutional_signal_mechanism_unsupported",
             "Transaction-flow mechanisms are research-only and have no Signal Runtime",
