@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-01
+updated_at: 2026-08-12
 tools:
   market:
     contract: tools/market/CLI.md
@@ -1057,7 +1057,22 @@ tools:
       preflight_scenario_source_drift: fail_closed_before_execution
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
-automations: {}
+automations:
+  one-time-aws-diagnostic-paper:
+    definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
+    definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
+    control_plane_id: null
+    control_plane_status: handler_unavailable_failed_closed
+    blocker_issue: https://github.com/hauwei1108/ai-quant-lab/issues/25
+    kind: project_cron
+    project: C:\repos\AI Quant Lab
+    timezone: Asia/Taipei
+    weekdays_at: "08:35"
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    desired_status: ACTIVE
+    successful_cycles_allowed: 1
+    live_effect: none
 verification:
   status: source_and_targeted_tests_required
   historical_runtime_evidence: git_history_only

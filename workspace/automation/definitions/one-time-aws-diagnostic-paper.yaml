@@ -1,0 +1,57 @@
+schema_version: 1
+automation_key: one-time-aws-diagnostic-paper
+purpose: Obtain exactly one successful diagnostic Shioaji simulation cycle through the target AWS architecture.
+authority:
+  decision: workspace/decisions/2026-08-12-one-time-aws-diagnostic-paper-cycle.md
+  successful_cycles_allowed: 1
+  live: forbidden
+  certificate_authority: forbidden
+  account_queries: forbidden
+  direct_broker_calls_by_agent: forbidden
+runtime:
+  expected_operational_image: 681311246911.dkr.ecr.ap-east-2.amazonaws.com/ai-quant-lab-runtime@sha256:72532242fed3483156e3505bb1a66bfbd5d86eb0bb53c9be46eaf743b600b13f
+  environment: aws
+  product: TMFR1
+  session: day
+  quantity: 1
+  maximum_planned_loss_twd: 4000
+  forced_flat_time: "13:35"
+strategy:
+  id: tmf-foreign-options-agreement-only
+  version: 0.1.0
+  catalog_stage: backtested
+  config: workspace/research/cycles/research-20260812-foreign-positioning-global/configs/tmf-holdout-transfer.yaml
+schedule:
+  timezone: Asia/Taipei
+  weekdays_at: "08:35"
+  desired_status: ACTIVE
+  stop_condition: first externally reconciled completed cycle
+model:
+  id: gpt-5.6-sol
+  reasoning_effort: high
+runbook:
+  - Read AGENTS.md, the authority decision, and this definition before acting.
+  - Get the current Asia/Taipei date and time. Do not backfill a missed trading date.
+  - Verify AWS Operational is healthy, uses the exact expected image, has Live disabled, and exposes no transaction authority outside this diagnostic path. Any mismatch means cash and stop.
+  - Before considering new exposure, inspect recent diagnostic cycle status. If any earlier cycle is completed, do not submit again and report that the one-time authority is exhausted.
+  - Through scripts/cloud.ps1 run-tool on AWS Development, synchronize FinMind TMF futures-daily and TX-INSTITUTIONAL institutional-derivatives data for the ten calendar days ending yesterday. Do not query an account and do not use local data execution.
+  - Through the same AWS Development route, run backtest signal for tmf-foreign-options-agreement-only version 0.1.0 using the frozen config, current Taipei date as as-of, and allow-prospective-as-of.
+  - Missing, stale, ambiguous, failed, holiday, or flat signal means cash. Do not observe or submit a diagnostic Paper request.
+  - Map only raw_signal long to Buy and raw_signal short to Sell. The Agent may not change contract, quantity, risk limit, session, exit time, Broker, or mode.
+  - For a non-flat signal, during 08:45 through 08:59 Asia/Taipei only, call scripts/cloud.ps1 observe-diagnostic-paper with cycle diagnostic-YYYYMMDD. If the time window is missed or observation is not successful, stop without submission.
+  - Build the strict request JSON in an operating-system temporary file outside the Repository. Use schema version 1, today's cycle and trading date, the exact strategy identity and backtested stage, Side Buy or Sell, and the returned assessment_sha256.
+  - Submit only through scripts/cloud.ps1 submit-diagnostic-paper. Remove the temporary request immediately after the command returns.
+  - Submission with an unknown result must not be retried. Query diagnostic-paper-status and let Go Runtime perform Risk, Broker, Shioaji simulation, reconciliation, forced exit, and append-only review.
+  - Never call Shioaji, Broker, Risk, SQLite, AWS APIs, or third-party APIs directly. Never read .env or print secrets.
+reporting:
+  always_report: true
+  distinguish:
+    - cash_no_submission
+    - submitted_runtime_owns_cycle
+    - completed_transaction_safe_edge_unknown
+    - failed_closed
+  completion_claim_requires:
+    - final_position_zero
+    - external_reconciliation_verified
+    - append_only_review_present
+  edge_claim: forbidden
