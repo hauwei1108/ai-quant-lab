@@ -1,0 +1,95 @@
+research_result_schema_version: 1
+cycle_id: research-20260812-foreign-transaction-flow
+completed_at: 2026-08-12T22:08:27+08:00
+decision: reject_all_new_transaction_flow_mechanisms_keep_existing_candidate_unchanged
+discovery:
+  evaluation_period: {start: 2019-01-02, end: 2022-12-30}
+  cost: {points_per_side: 6, round_trip_points: 12}
+  results:
+    - hypothesis_id: tx-foreign-transaction-flow-agreement
+      run_id: bt-491594a0cca16e032265
+      artifact_sha256: 80f6810b953f0b25ae96793ac1c03a7ca4e13aafd9e749f2851f1384ae85eb37
+      round_trips: 126
+      long_round_trips: 59
+      short_round_trips: 67
+      gross_pnl_points: 232.5
+      net_pnl_points: -1279.5
+      win_rate: 0.40476
+      sharpe_zero_rate_rounded: -0.6383
+      max_drawdown_rounded: -0.108967
+      selection: rejected_before_validation
+      reason: Negative after frozen cost despite ample trade count.
+    - hypothesis_id: tx-foreign-position-unwind-with-options-flow
+      run_id: bt-5d8d4c5cb2719645d399
+      artifact_sha256: 511ea6e08dffd8455da011fbc07f7e256ddd9acfdfbc0269b17d564ecf38884b
+      round_trips: 8
+      long_round_trips: 0
+      short_round_trips: 8
+      gross_pnl_points: -172.5
+      net_pnl_points: -268.5
+      win_rate: 0.125
+      sharpe_zero_rate: -1.1043974863635584
+      max_drawdown: -0.02568047021979869
+      selection: rejected_before_validation
+      reason: Negative before and after cost with very sparse signals.
+    - hypothesis_id: tx-foreign-flow-position-disagreement
+      run_id: bt-0fc3184782ab906825f0
+      artifact_sha256: 175e2d19ef1ad7e91c496ad74453df51e530f24a1bd56499650175a9371ebdac
+      round_trips: 9
+      long_round_trips: 1
+      short_round_trips: 8
+      gross_pnl_points: -112.5
+      net_pnl_points: -220.5
+      win_rate: 0.2222222222222222
+      sharpe_zero_rate: -0.9561163695256439
+      max_drawdown: -0.02568047021979869
+      selection: rejected_before_validation
+      reason: Negative before and after cost with very sparse signals.
+  new_survivor_count: 0
+  validation_opened: false
+control_reproduction:
+  hypothesis_id: tx-foreign-options-agreement-only
+  role: unchanged_existing_candidate_control
+  prior_run_id: bt-a78aee68ed8d4277bcdd
+  final_engine_run_id: bt-b09279804e04c4b77f2a
+  artifact_sha256: 40a559f2245d5d7e8993a81099434856b675e2614ab386ab5b59a8756ee181c9
+  round_trips: 18
+  long_round_trips: 12
+  short_round_trips: 6
+  gross_pnl_points: 330.5
+  net_pnl_points: 114.5
+  win_rate: 0.4444444444444444
+  sharpe_zero_rate: -0.20938845023611027
+  max_drawdown: -0.04487532379989345
+  exact_core_metric_match: true
+  existing_strategy_state_unchanged: true
+conclusion:
+  new_edge_found: false
+  existing_paper_worthy_candidate_changed: false
+  threshold_or_direction_changes_after_results: false
+  next_research_action: Do not validate or transfer these rejected transaction-flow mechanisms; choose a genuinely different predeclared family before additional backtests.
+limitations:
+  - Transaction-flow agreement had enough trades to show frozen cost overwhelms its small gross edge.
+  - Unwind and flow-position disagreement mechanisms produced only eight and nine trades, but both were already negative before cost.
+  - This batch does not increase evidence for the existing candidate; the control only verifies engine stability.
+uncertainties:
+  - Whether another transaction-flow definition with an independently justified economic mechanism has edge is UNKNOWN and was not searched after results.
+  - Prospective execution quality, same-day source availability, and Paper persistence remain UNKNOWN.
+safety_evidence:
+  research_only: true
+  maximum_daily_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  signal_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+raw_run_artifacts: summarized_then_removed
+tool_gap:
+  repository: hauwei1108/ai-quant-lab
+  issue_number: 26
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/26
+  implementation_status: implemented_and_aws_verified
+  maintainer_close_status: open

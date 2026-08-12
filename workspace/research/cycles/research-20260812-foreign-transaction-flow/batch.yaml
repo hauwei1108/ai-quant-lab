@@ -1,0 +1,51 @@
+research_batch_schema_version: 1
+cycle_id: research-20260812-foreign-transaction-flow
+created_at: 2026-08-12T21:32:25+08:00
+completed_at: 2026-08-12T22:08:27+08:00
+owner: AI Quant Team
+context: workspace/context/tmf-foreign-transaction-flow-research-1.0.0.yaml
+objective: Test three distinct completed foreign transaction-flow mechanisms against the unchanged foreign-positioning control without threshold or direction tuning.
+discovery_product: TX
+eventual_transfer_product: TMF
+engine_id: tx-foreign-positioning-global-intraday
+engine_version: 1.30.0
+data_contract:
+  tx_daily: {source: finmind, dataset: TaiwanFuturesDaily, sessions: [day, night]}
+  foreign_derivatives: {source: finmind, dataset: InstitutionalDerivatives, product: TX-INSTITUTIONAL}
+execution_contract:
+  entry: next TX day-session open after completed foreign derivatives and matching completed TX night context
+  exit: frozen volatility stop or same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_stale_or_mismatched_context: cash
+  unusually_large_directional_opening_gap: cash
+  nominal_expiry_or_later_old_contract: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_split:
+  discovery: {evaluation_start: 2019-01-02, evaluation_end: 2022-12-30, config_start: 2018-06-05}
+hypothesis_count: 4
+hypotheses:
+  - hypotheses/tx-foreign-transaction-flow-agreement-0.1.0.yaml
+  - hypotheses/tx-foreign-position-unwind-with-options-flow-0.1.0.yaml
+  - hypotheses/tx-foreign-flow-position-disagreement-0.1.0.yaml
+  - ../research-20260812-foreign-positioning-global/hypotheses/tx-foreign-options-agreement-only-0.1.0.yaml
+control_hypothesis_reused_without_copy: true
+selection_rule:
+  discovery: Every new hypothesis with positive total PnL after frozen cost enters chronological Validation unchanged.
+  control: Reproduce the existing frozen candidate under the final engine; do not treat it as a new strategy.
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_cost_change: forbidden
+  future_data_use: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: completed
+outcome: zero_new_discovery_survivors_existing_control_reproduced
+result: results.yaml

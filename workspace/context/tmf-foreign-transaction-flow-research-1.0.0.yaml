@@ -3,7 +3,7 @@ context_id: tmf-foreign-transaction-flow-research
 version: 1.0.0
 task_id: tmf-foreign-transaction-flow-research-20260812
 mode: research
-status: active
+status: completed
 created_at: 2026-08-12T21:32:25+08:00
 owner: AI Quant Team
 objective: Test whether completed foreign TX and TXO transaction flow, position unwind, or flow-position disagreement contains a day-only edge distinct from the existing position-accumulation candidate.
@@ -50,3 +50,6 @@ completion:
   accepted_outcomes: [zero_qualified_hypotheses, one_or_more_validation_survivors]
   required_output: Evidence-backed conclusion with every uncertainty marked UNKNOWN.
 tool_gap: https://github.com/hauwei1108/ai-quant-lab/issues/26
+completed_at: 2026-08-12T22:08:27+08:00
+outcome: zero_new_transaction_flow_survivors_existing_positioning_candidate_unchanged
+result: workspace/research/cycles/research-20260812-foreign-transaction-flow/results.yaml
