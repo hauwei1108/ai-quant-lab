@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.33.0"
+ENGINE_VERSION = "1.34.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -90,6 +90,11 @@ from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
     evaluate_institutional_global_intraday,
     evaluate_institutional_signal,
+)
+from tools.backtest.lib.overnight_gap_opening import (
+    SUPPORTED_IDS as OVERNIGHT_GAP_HYPOTHESIS_IDS,
+    OvernightGapOpeningError,
+    evaluate_overnight_gap_opening,
 )
 from tools.backtest.lib.large_trader_intraday import (
     LargeTraderIntradayError,
@@ -9261,7 +9266,22 @@ def command_run(args: argparse.Namespace):
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
     engine_source_paths = [Path(__file__).resolve()]
-    if engine_id == "tx-intraday-mechanism-research":
+    if subject_id in OVERNIGHT_GAP_HYPOTHESIS_IDS:
+        engine_source_paths.extend(
+            [
+                (
+                    ROOT / "tools" / "backtest" / "lib" / "overnight_gap_opening.py"
+                ).resolve(),
+                (
+                    ROOT
+                    / "tools"
+                    / "backtest"
+                    / "lib"
+                    / "institutional_global_intraday.py"
+                ).resolve(),
+            ]
+        )
+    elif engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
         )
@@ -9357,12 +9377,23 @@ def command_run(args: argparse.Namespace):
                 strategy,
             )
         elif engine_id == "tx-same-day-opening-intraday":
-            result = run_same_day_opening_intraday(
-                minute_days or [],
-                [str(item["date"]) for item in series],
-                config,
-                strategy,
-            )
+            if subject_id in OVERNIGHT_GAP_HYPOTHESIS_IDS:
+                try:
+                    result = evaluate_overnight_gap_opening(
+                        contract_series(rows, "day"),
+                        minute_days or [],
+                        config,
+                        strategy,
+                    )
+                except OvernightGapOpeningError as exc:
+                    raise CliError(2, exc.code, exc.message) from exc
+            else:
+                result = run_same_day_opening_intraday(
+                    minute_days or [],
+                    [str(item["date"]) for item in series],
+                    config,
+                    strategy,
+                )
         elif engine_id == "tx-intraday-mechanism-research":
             try:
                 result = evaluate_intraday_hypothesis(
@@ -9528,6 +9559,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-session-feature-intraday"
                 else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
                 if engine_id == "tx-prior-day-minute-structure-intraday"
+                else "prior_day_close_to_completed_0846_gap_response_0847_entry_explicit_contract"
+                if subject_id in OVERNIGHT_GAP_HYPOTHESIS_IDS
                 else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
                 if engine_id == "tx-same-day-opening-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
@@ -9660,6 +9693,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-session-feature-intraday"
             else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
             if engine_id == "tx-prior-day-minute-structure-intraday"
+            else "prior_day_close_to_completed_0846_gap_response_0847_entry_explicit_contract"
+            if subject_id in OVERNIGHT_GAP_HYPOTHESIS_IDS
             else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
             if engine_id == "tx-same-day-opening-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"

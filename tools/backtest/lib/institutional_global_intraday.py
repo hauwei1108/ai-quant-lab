@@ -95,7 +95,7 @@ def _next_contract_month(year: int, month: int) -> str:
     return f"{year:04d}{month + 1:02d}"
 
 
-def _continuous_r1_delivery_month(
+def continuous_r1_delivery_month(
     execution_day: date,
     trading_days: set[date],
 ) -> str | None:
@@ -693,7 +693,7 @@ def evaluate_institutional_global_intraday(
     )
     if entry_observations is not None:
         for day_text, item in entry_observations.items():
-            item["delivery_month"] = _continuous_r1_delivery_month(
+            item["delivery_month"] = continuous_r1_delivery_month(
                 _day(day_text),
                 trading_days,
             )

@@ -223,6 +223,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 固定持有從進場 K 棒起算；`day_close` 最晚在 13:45 close 歸零。任一結果的 `end_of_day_position` 固定為 0。
 - 同一根 K 棒同時碰到停損與停利時保守採停損優先；持倉後若跳空越過保護價，以該 K 棒 open 成交，不假設能成交在較佳的保護價。
 - Artifact 明示資訊截止、進出時間、方向別損益、退出原因、無未來參考與零隔夜曝險；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
+- 另只對 `tx-overnight-gap-opening-confirmation-continuation` 與 `tx-overnight-gap-opening-rejection-reversal` 兩個凍結 ID 啟用隔夜跳空規則：跳空固定為當日 08:46 open 減前一完整日盤同一明確 R1 月契約 close；極端門檻只用先前最多 252 筆、至少 126 筆絕對跳空的第 80 分位。前者要求已完成 08:46 bar 與跳空同向，後者要求該 bar 收回至少一半跳空；最早 08:47 open 進場並於同日日盤 close 歸零。換月、到期日或明確契約不一致時持有現金，不允許以連續契約價差替代。
 
 `tx-prior-day-price-shock-intraday-reversal` Engine 使用相同的明確 near 契約、到期安全與日內執行鏈，但訊號不使用期限結構斜率：
 

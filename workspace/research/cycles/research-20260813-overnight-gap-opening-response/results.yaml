@@ -1,0 +1,74 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-overnight-gap-opening-response
+completed_at: 2026-08-13T13:49:46+08:00
+outcome: zero_qualified_hypotheses
+decision: reject_entire_frozen_family_before_validation
+reason: Neither frozen hypothesis passed the predeclared Discovery gate of positive net PnL after 12 points round-trip cost, at least 60 round trips, and complete day-flat integrity.
+data_evidence:
+  tx_daily:
+    source: finmind
+    dataset: TaiwanFuturesDaily
+    requested_range: [2020-03-23, 2023-12-29]
+    immutable_snapshot_sha256: 51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f
+  tx_minute:
+    source: shioaji
+    dataset: FuturesKbars1m
+    contract: TXFR1
+    requested_range: [2020-03-23, 2023-12-29]
+    complete_bars_per_day: 300
+  chronological_validation_2024_2025: sealed_not_opened
+  later_evidence_2026: sealed_not_opened
+frozen_cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+discovery_results:
+  - hypothesis: tx-overnight-gap-opening-confirmation-continuation-0.1.0
+    run_id: bt-b568ed627ab5b84a4d69
+    run_sha256: 54967c31eb27a21bb4b48d8703268411a63e2c0d219d43fa3b141c75eeb8055c
+    observations: 918
+    round_trips: 66
+    long_round_trips: 39
+    short_round_trips: 27
+    gross_pnl_points: -147.0
+    net_pnl_points: -939.0
+    average_net_pnl_points_per_trade: -14.2273
+    win_rate: 0.5152
+    profit_factor: 0.7701
+    sharpe_zero_rate: -0.4585
+    max_drawdown: -0.0960
+    trade_pnl_t_statistic: -0.8081
+    trade_pnl_two_sided_normal_p_value: 0.4190
+    gate: rejected_negative_before_and_after_cost
+  - hypothesis: tx-overnight-gap-opening-rejection-reversal-0.1.0
+    run_id: bt-018bf99bc76cd2160ccf
+    run_sha256: d7d051736efb166ca1b6ef4c532f4691aaa46c9a181087c6f90777a710a3ac20
+    observations: 918
+    round_trips: 0
+    long_round_trips: 0
+    short_round_trips: 0
+    gross_pnl_points: 0.0
+    net_pnl_points: 0.0
+    qualifying_extreme_gap_rejections: 0
+    gate: rejected_insufficient_sample
+safety_integrity:
+  maximum_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  contract_mismatch_or_roll_unsafe_effect: cash
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+unknowns:
+  - Whether another independently motivated overnight-gap mechanism has edge is UNKNOWN; these results reject only the two frozen response rules.
+  - Transfer performance from TX research to TMF is UNKNOWN because neither hypothesis survived Discovery.
+  - The exact executable slippage distribution at the 08:47 TMF Paper entry is UNKNOWN and was not tested because neither TX hypothesis passed Discovery.
+limitations:
+  - The TX minute history is existing research data and is not a globally pristine holdout; the 2024-2025 and 2026 windows remained sealed for these hypotheses.
+  - The gap incorporates all price movement between the prior day-session close and current 08:46 open, but does not decompose which overnight event caused it.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: Do not tune either rule against the same history. Continue with an independently motivated strategy family while the Paper mainline proceeds separately.

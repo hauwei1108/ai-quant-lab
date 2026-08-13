@@ -45,7 +45,8 @@ discovery_survival:
 capability_precheck:
   daily_data: existing
   complete_minute_data: existing
-  exact_backtest_hypotheses: missing
+  exact_backtest_hypotheses: implemented_and_verified
   implementation_scope: extend one existing research-only opening engine for exactly these two hypotheses
-status: frozen_awaiting_bounded_capability
+result: results.yaml
+status: completed_zero_survivors
 effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
