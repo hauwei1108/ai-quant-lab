@@ -1,0 +1,19 @@
+research_idea_schema_version: 1
+hypothesis_id: tx-overnight-gap-opening-confirmation-continuation
+version: 0.1.0
+status: selected_before_performance
+mechanism: A historically extreme overnight gap that is confirmed by the completed 08:46 bar reflects information transfer that continues through the day session.
+signal:
+  gap: 08:46 open minus prior complete TX day close
+  extreme: absolute gap at or above the prior-only 80th percentile
+  confirmation: 08:46 close minus open has the same nonzero sign as the gap
+  direction: gap direction
+reference:
+  observations: prior 252 eligible gaps excluding the signal day and future data
+  minimum_prior_observations: 126
+execution: {entry: 08:47 open, exit: day_session_close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+cost: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Missing complete prior day or 08:46/08:47/day-close bar.
+  - Contract identity, expiry safety, duplicate handling, or prior-only reference cannot be verified.
+effects: {signal: none, paper: none, risk: none, broker: none, live: none}

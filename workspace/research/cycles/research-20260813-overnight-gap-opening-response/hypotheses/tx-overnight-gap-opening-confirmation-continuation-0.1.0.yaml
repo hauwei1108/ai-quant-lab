@@ -1,0 +1,27 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-overnight-gap-opening-confirmation-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: An extreme overnight gap confirmed by the completed 08:46 bar continues from the 08:47 open through the TX day-session close.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-overnight-gap-opening-response/ideas/tx-overnight-gap-opening-confirmation-continuation-0.1.0.yaml
+  sha256: c23673750ae4afd458293cdc12801fb59fb27e816b35ef8a98916b69a4df3330
+parameters:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  absolute_gap_percentile: 0.80
+  opening_bar_time: "08:46"
+  entry_bar_time: "08:47"
+  opening_response: same_direction_confirmation
+  rejection_fraction: null
+  exit: day_session_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

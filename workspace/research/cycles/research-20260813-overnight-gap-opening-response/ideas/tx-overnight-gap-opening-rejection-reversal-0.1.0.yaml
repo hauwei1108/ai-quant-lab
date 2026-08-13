@@ -1,0 +1,19 @@
+research_idea_schema_version: 1
+hypothesis_id: tx-overnight-gap-opening-rejection-reversal
+version: 0.1.0
+status: selected_before_performance
+mechanism: A historically extreme overnight gap that gives back at least half of its size during the completed 08:46 bar is rejected and reverses through the day session.
+signal:
+  gap: 08:46 open minus prior complete TX day close
+  extreme: absolute gap at or above the prior-only 80th percentile
+  rejection: 08:46 close moves toward prior close by at least 50 percent of the absolute gap
+  direction: opposite the gap direction
+reference:
+  observations: prior 252 eligible gaps excluding the signal day and future data
+  minimum_prior_observations: 126
+execution: {entry: 08:47 open, exit: day_session_close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+cost: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Missing complete prior day or 08:46/08:47/day-close bar.
+  - Contract identity, expiry safety, duplicate handling, or prior-only reference cannot be verified.
+effects: {signal: none, paper: none, risk: none, broker: none, live: none}

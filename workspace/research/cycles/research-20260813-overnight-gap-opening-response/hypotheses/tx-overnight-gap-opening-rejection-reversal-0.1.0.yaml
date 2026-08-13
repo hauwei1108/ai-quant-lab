@@ -1,0 +1,27 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-overnight-gap-opening-rejection-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-same-day-opening-intraday
+hypothesis: An extreme overnight gap rejected by at least half during the completed 08:46 bar reverses from the 08:47 open through the TX day-session close.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-overnight-gap-opening-response/ideas/tx-overnight-gap-opening-rejection-reversal-0.1.0.yaml
+  sha256: 3df5dc8d775c3c52fd4a54c87455506e59017873b253b693bd2514b6f67a943e
+parameters:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  absolute_gap_percentile: 0.80
+  opening_bar_time: "08:46"
+  entry_bar_time: "08:47"
+  opening_response: half_gap_rejection
+  rejection_fraction: 0.50
+  exit: day_session_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

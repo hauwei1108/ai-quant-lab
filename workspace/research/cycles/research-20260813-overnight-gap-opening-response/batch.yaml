@@ -1,0 +1,51 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-overnight-gap-opening-response
+created_at: 2026-08-13T13:37:12+08:00
+owner: Research Agent
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective_product: TMF
+discovery_product: TX
+research_family: overnight-gap-opening-response
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+idea_count: 2
+formal_candidate_count: 0
+ideas:
+  - ideas/tx-overnight-gap-opening-confirmation-continuation-0.1.0.yaml
+  - ideas/tx-overnight-gap-opening-rejection-reversal-0.1.0.yaml
+data_contract:
+  daily_source: existing immutable TX day-session snapshot
+  minute_source: existing immutable Shioaji TXFR1 complete day-session snapshot
+  gap_definition: execution-day 08:46 bar open versus prior complete TX day-session close
+  opening_observation: completed 08:46 one-minute bar
+  earliest_entry: 08:47 bar open
+  future_data: forbidden
+execution_contract:
+  entry: 08:47 open after completed 08:46 observation
+  exit: same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  contract_mismatch_or_unsafe_expiry: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {start: 2020-03-23, end: 2023-12-29}
+  validation: {start: 2024-01-02, end: 2025-12-31, status: sealed}
+  later_evidence: {start: 2026-01-02, end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+discovery_survival:
+  positive_net_pnl_after_frozen_cost: required
+  minimum_round_trips: 60
+  complete_day_flat_integrity: required
+  qualification_decision: not_automatic_requires_sample_cost_oos_drawdown_stability_and_statistical_review
+capability_precheck:
+  daily_data: existing
+  complete_minute_data: existing
+  exact_backtest_hypotheses: missing
+  implementation_scope: extend one existing research-only opening engine for exactly these two hypotheses
+status: frozen_awaiting_bounded_capability
+effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
