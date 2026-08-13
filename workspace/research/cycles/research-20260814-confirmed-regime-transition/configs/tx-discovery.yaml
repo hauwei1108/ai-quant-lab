@@ -1,0 +1,8 @@
+start_date: 2003-01-02
+end_date: 2021-12-31
+evaluation_start_date: 2005-01-03
+evaluation_end_date: 2021-12-31
+session: day
+cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 200

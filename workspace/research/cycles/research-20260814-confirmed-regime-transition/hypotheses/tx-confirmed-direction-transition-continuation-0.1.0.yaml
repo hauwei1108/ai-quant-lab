@@ -1,0 +1,35 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-confirmed-direction-transition-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-14T00:40:00+08:00
+owner: Research Agent
+family_id: confirmed-regime-transition-continuation
+strategy_role: regime_specialist
+engine_id: tx-regime-transition-intraday
+hypothesis: 當 TX 慢速方向 Regime 原本不是目標方向，接著連續兩個完整日盤都確認切換到同一目標方向，代表中期資金狀態可能已完成轉換；只在下一個完整日盤順勢持有，可能取得轉換初期的延續報酬。
+market: {product: TX, contract: explicit_monthly_near, session: day, frequency: daily}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {transition: BullTransitionConfirmed, allowed_position: long}
+    - {transition: BearTransitionConfirmed, allowed_position: short}
+  all_other_or_uncertain: cash
+parameters:
+  mechanism: confirmed_direction_transition_continuation
+  confirmation_days: 2
+  transition_prior_state: not_target_and_not_uncertain
+  applicable_volatility: [Low, Normal, High]
+  entry: next_complete_day_open
+  exit: same_day_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

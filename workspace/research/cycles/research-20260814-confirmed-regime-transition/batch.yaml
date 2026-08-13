@@ -1,0 +1,71 @@
+research_batch_schema_version: 1
+cycle_id: research-20260814-confirmed-regime-transition
+created_at: 2026-08-14T00:40:00+08:00
+owner: Research Agent
+context: workspace/context/tmf-confirmed-regime-transition-research-1.0.0.yaml
+objective_product: TMF
+discovery_product: TX
+engine_id: tx-regime-transition-intraday
+engine_minimum_version: 1.43.0
+research_frontier:
+  retained_question: 慢速方向 Regime 從非目標方向切換後，連續兩個完整日盤確認同向，下一個日盤是否仍有短期延續。
+  distinct_from_rejected_regime_gated_intraday_families: 不使用美股、夜盤、開盤型態、成交量或盤中特徵；唯一訊號是三個已完成日盤的方向 Regime 序列。
+  distinct_from_unapproved_failed_transition_reversal: 本輪只測已確認轉換後的順勢延續，不測切換失敗後反向。
+memory_recall:
+  cutoff: 2026-08-14T00:30:16.065294+08:00
+  index: {artifact: workspace/memory/indexes/2026-08-14/memory-index-46fceb47ad78cb1c4231.json, sha256: b338a0bd8e5fe1aac301504a85f791b6c931a2a2d547ef970aba05ecad596527}
+  exact_transition_query:
+    - {artifact: workspace/memory/recalls/2026-08-14/memory-recall-3cc40e85f793bb58ffe9.json, sha256: c378493bdb5e0e9fe32b38b22729fc9ebb477c83df4c06220aadfb2467cc910b, hits: 0}
+    - {artifact: workspace/memory/recalls/2026-08-14/memory-recall-00cba63e1f60565fb45b.json, sha256: 3c4dec13f545bcc0e4e9b0d9c2a90d1f1990b2b0f90ce3d60475209c2778615c, hits: 0}
+  broad_regime_query: {artifact: workspace/memory/recalls/2026-08-14/memory-recall-d387621d77c6bd24ef0e.json, sha256: aee3fb57bb12235d5235b392f710e5545368d1423746e3e752d11bb17bbd8cdc, hits: 30}
+  audit: passed_6_of_6
+  applicability: 相近 Regime 與日內家族多次失敗，但這個精確的兩日確認轉換順勢規則尚未開啟績效。
+data_contract:
+  tx_daily: {source: finmind, dataset: TaiwanFuturesDaily, session: day, data_start: 1998-07-21, status_checked_at: 2026-08-14T00:39:25+08:00}
+  regime: {id: tx-daily-two-dimensional, version: 1.0.0, information_cutoff: prior_complete_day}
+  execution_contract: signal_day_max_volume_explicit_month_must_remain_execution_day_max_volume_contract
+execution_contract:
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  contract_change_uncertain_regime_or_expiry_unsafe: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_split:
+  discovery: {config: configs/tx-discovery.yaml, evaluation_start: 2005-01-03, evaluation_end: 2021-12-31}
+  chronological_robustness: {config: configs/tx-chronological-robustness.yaml, evaluation_start: 2022-01-03, evaluation_end: 2024-12-31, status: sealed_until_discovery_survivor}
+  tmf_transfer: {status: unopened_until_unchanged_tx_survivor}
+hypotheses:
+  - hypotheses/tx-confirmed-direction-transition-continuation-0.1.0.yaml
+selection_rule:
+  discovery:
+    minimum_total_round_trips: 30
+    minimum_long_round_trips: 10
+    minimum_short_round_trips: 10
+    total_net_pnl_points: positive
+    long_net_pnl_points: positive
+    short_net_pnl_points: positive
+    total_net_pnl_after_removing_best_trade: positive
+    long_net_pnl_after_removing_best_long_trade: positive
+    short_net_pnl_after_removing_best_short_trade: positive
+    forbidden_or_uncertain_regime_exposure_observations: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+  year_by_year_profitability_required: false
+  survivor_effect: open unchanged chronological robustness only
+  failure_effect: reject without confirmation, direction, Regime, cost, or exit tuning
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_confirmation_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_regime_filter_change: forbidden
+  post_result_cost_change: forbidden
+  same_history_rescue_variant: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: frozen_before_performance

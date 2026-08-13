@@ -211,7 +211,8 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.42.0
+      - tx-regime-transition-intraday
+    engine_version: 1.43.0
     research_only_engines:
       tx-same-day-opening-intraday:
         signal_runtime: unsupported
@@ -239,6 +240,18 @@ tools:
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
         official_us_operational_availability_before_taiwan_open: unknown
+      tx-regime-transition-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        signal: non_target_then_two_completed_target_direction_regimes
+        signal_information_cutoff: prior_complete_day_only
+        entry: next_complete_day_open
+        exit: same_day_close
+        specialists: [BullTransitionConfirmed-long, BearTransitionConfirmed-short]
+        applicable_volatility: [Low, Normal, High]
+        unmatched_or_uncertain_effect: cash
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity

@@ -3470,6 +3470,12 @@ def run_minute_research_cli_fixture(
             engine_source.write_bytes(
                 (originals["ROOT"] / "tools" / "backtest" / "lib" / "global_risk_intraday.py").read_bytes()
             )
+        if engine_id == "tx-regime-transition-intraday":
+            engine_source = root / "tools" / "backtest" / "lib" / "regime_transition_intraday.py"
+            engine_source.parent.mkdir(parents=True)
+            engine_source.write_bytes(
+                (originals["ROOT"] / "tools" / "backtest" / "lib" / "regime_transition_intraday.py").read_bytes()
+            )
     daily_product = market_root / "TX"
     daily_product.mkdir(parents=True)
     daily_data_path = daily_product / "calendar.jsonl"
@@ -3737,6 +3743,155 @@ def run_minute_research_cli_fixture(
 
 
 class MinuteStructureResearchCliTests(unittest.TestCase):
+    def test_confirmed_bull_transition_enters_next_day_open_and_exits_day_close(self):
+        trading_days = [date(2026, 8, day) for day in range(3, 11)]
+        closes = (100, 101, 102, 103, 100, 102, 104, 110)
+        day_prices = [
+            (trading_day, close - 1, close, close)
+            for trading_day, close in zip(trading_days, closes)
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        hypothesis_fields = {
+            "regime_spec": {
+                "id": "test-daily-two-dimensional",
+                "version": "1.0.0",
+                "path": "rules/market-regime/test-daily.yaml",
+            },
+            "regime_eligibility": {
+                "applicable": [
+                    {"transition": "BullTransitionConfirmed", "allowed_position": "long"},
+                    {"transition": "BearTransitionConfirmed", "allowed_position": "short"},
+                ],
+                "all_other_or_uncertain": "cash",
+            },
+        }
+        parameters = {
+            "mechanism": "confirmed_direction_transition_continuation",
+            "confirmation_days": 2,
+            "transition_prior_state": "not_target_and_not_uncertain",
+            "applicable_volatility": ["Low", "Normal", "High"],
+            "entry": "next_complete_day_open",
+            "exit": "same_day_close",
+            "maximum_round_trips_per_day": 1,
+            "end_of_day_flat": True,
+        }
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-confirmed-direction-transition-continuation-test",
+            parameters,
+            day_prices,
+            evaluation_start="2026-08-10",
+            evaluation_end="2026-08-10",
+            use_hypothesis_file=True,
+            engine_id="tx-regime-transition-intraday",
+            hypothesis_fields=hypothesis_fields,
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["transition"], "BullTransitionConfirmed")
+        self.assertEqual(trade["regime_sequence"], ["Bear", "Bull", "Bull"])
+        self.assertEqual(trade["signal_date"], "2026-08-09")
+        self.assertEqual(trade["execution_date"], "2026-08-10")
+        self.assertEqual(trade["entry_price"], 109.0)
+        self.assertEqual(trade["exit_price"], 110.0)
+        self.assertEqual(trade["exit_reason"], "day_close")
+        self.assertEqual(trade["end_of_day_position"], 0)
+        self.assertFalse(artifact["result"]["regime_evidence"]["uses_execution_day_regime"])
+
+    def test_confirmed_bear_transition_enters_next_day_short(self):
+        trading_days = [date(2026, 8, day) for day in range(3, 11)]
+        closes = (100, 101, 102, 103, 110, 108, 106, 100)
+        day_prices = [
+            (trading_day, close + 1, close, close)
+            for trading_day, close in zip(trading_days, closes)
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-confirmed-bear-transition-test",
+            {
+                "mechanism": "confirmed_direction_transition_continuation",
+                "confirmation_days": 2,
+                "transition_prior_state": "not_target_and_not_uncertain",
+                "applicable_volatility": ["Low", "Normal", "High"],
+                "entry": "next_complete_day_open",
+                "exit": "same_day_close",
+                "maximum_round_trips_per_day": 1,
+                "end_of_day_flat": True,
+            },
+            day_prices,
+            evaluation_start="2026-08-10",
+            evaluation_end="2026-08-10",
+            use_hypothesis_file=True,
+            engine_id="tx-regime-transition-intraday",
+            hypothesis_fields={
+                "regime_spec": {
+                    "id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/test-daily.yaml",
+                },
+                "regime_eligibility": {
+                    "applicable": [
+                        {"transition": "BullTransitionConfirmed", "allowed_position": "long"},
+                        {"transition": "BearTransitionConfirmed", "allowed_position": "short"},
+                    ],
+                    "all_other_or_uncertain": "cash",
+                },
+            },
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["transition"], "BearTransitionConfirmed")
+        self.assertEqual(trade["regime_sequence"], ["Bull", "Bear", "Bear"])
+        self.assertEqual(trade["execution_date"], "2026-08-10")
+        self.assertEqual(trade["entry_price"], 101.0)
+        self.assertEqual(trade["exit_price"], 100.0)
+        self.assertEqual(trade["end_of_day_position"], 0)
+
     def test_regime_shock_flip_waits_for_0915_confirmation_before_short_entry(self):
         trading_days = [date(2026, 8, day) for day in range(3, 9)]
         day_prices = [

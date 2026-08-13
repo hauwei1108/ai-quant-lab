@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.42.0"
+ENGINE_VERSION = "1.43.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -41,6 +41,7 @@ SUPPORTED_STRATEGIES = [
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-regime-transition-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
@@ -53,6 +54,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-regime-transition-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
@@ -62,6 +64,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-regime-transition-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
     "tx-market-wide-options-sentiment-intraday",
@@ -85,6 +88,10 @@ from tools.backtest.lib.intraday_mechanisms import (
 from tools.backtest.lib.global_risk_intraday import (
     GlobalRiskIntradayError,
     evaluate_global_risk_intraday,
+)
+from tools.backtest.lib.regime_transition_intraday import (
+    RegimeTransitionIntradayError,
+    evaluate_regime_transition_intraday,
 )
 from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
@@ -9367,6 +9374,10 @@ def command_run(args: argparse.Namespace):
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "global_risk_intraday.py").resolve()
         )
+    elif engine_id == "tx-regime-transition-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "regime_transition_intraday.py").resolve()
+        )
     elif engine_id == "tx-foreign-positioning-global-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "institutional_global_intraday.py").resolve()
@@ -9491,6 +9502,17 @@ def command_run(args: argparse.Namespace):
                     ),
                 )
             except GlobalRiskIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-regime-transition-intraday":
+            try:
+                result = evaluate_regime_transition_intraday(
+                    series,
+                    contract_series(rows, "day"),
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except RegimeTransitionIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-foreign-positioning-global-intraday":
             try:
@@ -9640,6 +9662,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-intraday-mechanism-research"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
                 if engine_id == "tx-global-risk-night-response-intraday"
+                else "three_prior_completed_daily_regimes_next_tx_day_open_to_close_explicit_near_contract"
+                if engine_id == "tx-regime-transition-intraday"
                 else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
                 if engine_id == "tx-foreign-positioning-global-intraday"
                 else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
@@ -9772,6 +9796,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-intraday-mechanism-research"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
             if engine_id == "tx-global-risk-night-response-intraday"
+            else "three_prior_completed_daily_regimes_next_tx_day_open_to_close_explicit_near_contract"
+            if engine_id == "tx-regime-transition-intraday"
             else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
             if engine_id == "tx-foreign-positioning-global-intraday"
             else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"

@@ -22,6 +22,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。既有機制使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。`regime_shock_flip_opening_confirmation` 機制則只接受單一 Bull-short 或 Bear-long Specialist：美股與完整 TX 夜盤都必須是各自 prior-only 252 筆歷史的前 20% 同向強波動，方向必須反對前一完整 TX 日盤 Regime；日盤前 30 根完整一分鐘 K 棒還必須維持同向並收在完整夜盤高低點之外，才於下一根 K 棒 open 進場。持有後若一分鐘 close 回到夜盤區間，於下一根 open 退出；若先反向穿越開盤 30 分鐘區間 0.50 倍的緊急停損則保守停損；不設停利且最晚日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、Regime 不符、盤中未確認、日夜盤契約不一致或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 
+`tx-regime-transition-intraday` 只接受凍結 Research Hypothesis，且只使用交易日前三個已完成日盤的 `tx-daily-two-dimensional` Regime 標籤。若方向依序為「不是 Bull、Bull、Bull」，下一個完整 TX 日盤開盤做多；若依序為「不是 Bear、Bear、Bear」，則開盤做空。三天中任何方向或波動標籤為 `uncertain`、執行日主力契約已改變、契約到期不安全或明確契約價格缺漏，都不建立部位。每次最多一口、同日日盤收盤歸零，不讀取執行日尚未完成的 Regime，也不重複交易持續不變的 Bull／Bear 狀態。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。
+
 `tx-foreign-positioning-global-intraday` 的歷史探索接受凍結 Research Hypothesis；正式 Signal 則必須使用已登錄且通過生命週期閘門的凍結 Strategy。外資 TX 期貨淨部位與其
 日變化必須同方向，且兩者絕對值都達到只用過去一年資料計算的門檻；美國市場或外資 TXO 部位依
 假說提供確認。執行固定使用前一個已完成 TX 夜盤的相同明確契約，在下一個日盤開盤進場，遇凍結

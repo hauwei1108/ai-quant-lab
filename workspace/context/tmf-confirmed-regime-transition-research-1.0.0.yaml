@@ -1,0 +1,55 @@
+context_schema_version: 3
+context_id: tmf-confirmed-regime-transition-research
+version: 1.0.0
+task_id: tmf-confirmed-regime-transition-research-20260814
+mode: research
+status: active
+created_at: 2026-08-14T00:40:00+08:00
+updated_at: 2026-08-14T00:40:00+08:00
+owner: AI Quant Team
+objective: 研究 TX 慢速方向 Regime 從非目標方向切換後，連續兩個完整日盤都確認為相同 Bull 或 Bear 時，下一個完整日盤順勢持有至收盤是否具有可驗證 Edge；策略只需在此轉換 Regime 有效，不要求全年獲利。
+scope:
+  discovery_product: TX
+  transfer_product: TMF
+  regime_information_cutoff: prior_complete_tx_day
+  signal_sequence: non_target_then_two_completed_target_direction_regimes
+  execution: next_complete_day_open
+  exit: same_day_close
+  execution_session: day
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+research_controls:
+  logical_strategy_count: 1
+  directions: [BullTransitionConfirmed-long, BearTransitionConfirmed-short]
+  formal_selection_before_performance: true
+  parameter_grid_search: forbidden
+  post_result_confirmation_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_regime_filter_change: forbidden
+  post_result_exit_change: forbidden
+  evaluation_use: exploratory_only
+  prospective_evidence_required_for_credible_edge: true
+  reason: 相同 TX 日線與 Regime 歷史已被多個策略家族重複檢視；本輪可嚴格淘汰或支持後續未開封期間重跑，但不是全新獨立 OOS。
+permissions:
+  market_data_read: true
+  deterministic_backtest: true
+  research_hypothesis_input: true
+  strategy_registration: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - rejected_at_tx_discovery
+    - warrants_unchanged_tx_chronological_robustness
+  required_output: 分開報告多頭與空頭筆數、成本後損益、各自移除最佳單後損益、時間集中、Regime 外零曝險與 UNKNOWN；不得要求逐年獲利。
+authority_effect: none
