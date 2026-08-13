@@ -57,7 +57,9 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
     def test_registered_ops_publish_path_uses_github_not_aws_cli(self):
         source = self.ops_path.read_text(encoding="utf-8")
         self.assertIn('commands.add_parser("paper-decision")', source)
-        self.assertIn('"gh", "workflow", "run"', source)
+        self.assertIn("api.github.com/repos/hauwei1108/ai-quant-lab/actions/workflows/paper-decision.yml/dispatches", source)
+        self.assertIn('["git", "credential", "fill"]', source)
+        self.assertNotIn('"gh", "workflow", "run"', source)
         self.assertNotIn('"aws", "s3"', source)
         self.assertNotIn("aws sso", source.lower())
 

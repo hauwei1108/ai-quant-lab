@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
@@ -7933,20 +7935,7 @@ def dispatch_paper_decision(
     if workflow != "paper-decision.yml" or ref != "main":
         raise CliError(2, "paper_transport_target_invalid", "Paper Decision 只能送往 main 的固定 OIDC Workflow")
     envelope_b64 = base64.b64encode(encoded).decode("ascii")
-    command = [
-        "gh", "workflow", "run", workflow,
-        "--ref", ref,
-        "-f", f"envelope_b64={envelope_b64}",
-    ]
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受")
+    _dispatch_github_workflow(envelope_b64, ref)
     return {
         "decision_sha256": digest_bytes(encoded),
         "cycle_id": payload.get("cycle_id"),
@@ -7961,6 +7950,49 @@ def dispatch_paper_decision(
         "execution_authorization": False,
         "live_effect": "none",
     }
+
+
+def _dispatch_github_workflow(envelope_b64: str, ref: str) -> None:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        credential = subprocess.run(
+            ["git", "credential", "fill"],
+            cwd=ROOT,
+            input="protocol=https\nhost=github.com\n\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if credential.returncode == 0:
+            fields = dict(
+                line.split("=", 1)
+                for line in credential.stdout.splitlines()
+                if "=" in line
+            )
+            token = fields.get("password")
+    if not token or not token.strip():
+        raise CliError(6, "paper_transport_credential_unavailable", "既有 GitHub 認證不可用；Paper 維持 cash")
+    body = json.dumps(
+        {"ref": ref, "inputs": {"envelope_b64": envelope_b64}},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.github.com/repos/hauwei1108/ai-quant-lab/actions/workflows/paper-decision.yml/dispatches",
+        data=body,
+        method="POST",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token.strip(),
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if response.status != 204:
+                raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受")
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+        raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受；Paper 維持 cash") from exc
 
 
 def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:

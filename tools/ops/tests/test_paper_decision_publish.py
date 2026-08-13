@@ -22,11 +22,9 @@ class PaperDecisionPublishTests(unittest.TestCase):
             strategy_id=None, strategy_version=None, side=None,
             at="2026-08-14T08:15:00+08:00", workflow="paper-decision.yml", ref="main",
         )
-        completed = mock.Mock(returncode=0, stdout="", stderr="")
-        with mock.patch.object(OPS.subprocess, "run", return_value=completed) as runner:
+        with mock.patch.object(OPS, "_dispatch_github_workflow") as dispatcher:
             result = OPS.command_paper_decision_submit(args)
-        command = runner.call_args.args[0]
-        encoded = command[command.index("-f") + 1].split("=", 1)[1]
+        encoded = dispatcher.call_args.args[0]
         payload = json.loads(base64.b64decode(encoded))
         self.assertEqual(payload["cycle_id"], "agent-paper-20260814")
         self.assertEqual(payload["automation_id"], "ai-quant-lab-paper-premarket")
@@ -34,7 +32,7 @@ class PaperDecisionPublishTests(unittest.TestCase):
         self.assertNotIn("strategy", payload)
         self.assertEqual(result["transport"], "github_actions_oidc")
 
-    def test_publish_uses_gh_workflow_and_never_aws_cli(self):
+    def test_publish_uses_fixed_github_workflow_and_never_aws_cli(self):
         with tempfile.TemporaryDirectory() as temporary:
             decision = pathlib.Path(temporary) / "decision.json"
             payload = {
@@ -53,15 +51,10 @@ class PaperDecisionPublishTests(unittest.TestCase):
             }
             decision.write_text(json.dumps(payload), encoding="utf-8")
             args = argparse.Namespace(decision=str(decision), workflow="paper-decision.yml", ref="main")
-            completed = mock.Mock(returncode=0, stdout="", stderr="")
-
-            with mock.patch.object(OPS.subprocess, "run", return_value=completed) as runner:
+            with mock.patch.object(OPS, "_dispatch_github_workflow") as dispatcher:
                 result = OPS.command_paper_decision_publish(args)
 
-            command = runner.call_args.args[0]
-            self.assertEqual(command[:3], ["gh", "workflow", "run"])
-            self.assertNotIn("aws", command)
-            encoded = command[command.index("-f") + 1].split("=", 1)[1]
+            encoded = dispatcher.call_args.args[0]
             self.assertEqual(json.loads(base64.b64decode(encoded)), payload)
             self.assertEqual(result["transport"], "github_actions_oidc")
             self.assertFalse(result["aws_sso_required"])
@@ -76,6 +69,19 @@ class PaperDecisionPublishTests(unittest.TestCase):
                 with self.assertRaises(OPS.CliError):
                     OPS.command_paper_decision_publish(args)
             runner.assert_not_called()
+
+    def test_dispatch_uses_existing_git_credential_without_exposing_it(self):
+        credential = mock.Mock(returncode=0, stdout="protocol=https\nhost=github.com\npassword=secret-token\n", stderr="")
+        response = mock.MagicMock()
+        response.__enter__.return_value.status = 204
+        with mock.patch.dict(OPS.os.environ, {}, clear=True), mock.patch.object(
+            OPS.subprocess, "run", return_value=credential
+        ) as runner, mock.patch.object(OPS.urllib.request, "urlopen", return_value=response) as opener:
+            OPS._dispatch_github_workflow("ZW52ZWxvcGU=", "main")
+        self.assertEqual(runner.call_args.args[0], ["git", "credential", "fill"])
+        request = opener.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.github.com/repos/hauwei1108/ai-quant-lab/actions/workflows/paper-decision.yml/dispatches")
+        self.assertNotIn("secret-token", request.data.decode("utf-8"))
 
 
 if __name__ == "__main__":
