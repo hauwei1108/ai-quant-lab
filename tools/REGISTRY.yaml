@@ -211,24 +211,8 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.37.0
+    engine_version: 1.38.0
     research_only_engines:
-      tx-global-risk-night-response-intraday:
-        signal_runtime: unsupported
-        paper_runtime: unsupported_until_go_parity
-        signal_cutoff: completed_official_us_cash_closes
-        allowed_mechanisms:
-          - coherent_us_risk_transfer
-          - nasdaq_leadership_transfer
-          - night_underreaction_continuation
-          - night_overreaction_reversal
-          - night_disagreement_us_correction
-          - night_disagreement_local_persistence
-        contract_selection: matching_completed_target_product_night_session
-        execution_window: next_complete_target_product_day_open_to_close
-        maximum_round_trips_per_day: 1
-        overnight_exposure: forbidden
-        pre_taiwan_open_operational_availability: UNKNOWN
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity

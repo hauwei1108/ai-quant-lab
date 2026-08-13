@@ -1,0 +1,78 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-nasdaq-leadership-transfer
+completed_at: 2026-08-13T16:47:00+08:00
+owner: Review Agent
+mode: research
+evaluation_use: exploratory_only
+hypothesis:
+  id: tmf-nasdaq-leadership-transfer
+  version: 0.1.0
+  mechanism: nasdaq_leadership_transfer
+  frozen_rule: S&P 500 與 NASDAQ 同向、VIX 反向確認、NASDAQ 同向領先幅度達 prior-only 252 筆 65 分位，且美股綜合絕對變動至少 0.3%。
+execution:
+  product: TMF
+  entry: next complete day-session open
+  exit: same day-session close
+  maximum_contracts: 1
+  overnight_exposure: forbidden
+  cost_points_per_side: 6
+sample:
+  start: 2024-07-29
+  end: 2026-08-10
+  observations: 494
+  round_trips: 127
+result:
+  gross_pnl_points: 1618.0
+  frozen_cost_points: 1524.0
+  net_pnl_points: 94.0
+  net_pnl_twd_per_contract: 940.0
+  gross_points_per_trade: 12.7401574803
+  win_rate: 0.4803149606
+  total_return_price_normalized: -0.0577525110
+  annualized_return_price_normalized: -0.0298899440
+  annualized_volatility: 0.1093622888
+  sharpe_zero_rate: -0.2231480797
+  max_drawdown: -0.2458713501
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+stability:
+  yearly_net_points: {2024: 763.0, 2025: -2446.0, 2026: 1777.0}
+  long_net_points: -924.0
+  short_net_points: 1018.0
+  net_points_without_largest_winner: -1477.0
+  net_points_without_five_largest_winners: -6592.0
+statistical_check:
+  mean_net_points_per_trade: 0.7401574803
+  approximate_iid_t_statistic: 0.0198672897
+  approximate_iid_95_percent_mean_interval_points: [-72.2798005860, 73.7601155466]
+  caveat: 此區間未處理序列相依，只能作為低可信度警示，不是正式顯著性證明。
+integrity:
+  look_ahead_detected: false
+  frozen_rule_changed_after_result: false
+  contract_mismatch_effect: cash
+  unsafe_expiry_cash_observations: 47
+  missing_context_cash_observations: 42
+  historical_validation_allowed: false
+  reason: 同一 global-risk 家族結果與重疊的 TMF 報酬在本次選擇前已被查看。
+evidence:
+  backtest_run_id: bt-3d8e67b7449d8087618e
+  backtest_artifact_sha256: 52dc5d706c82bbac47b2ed34a1e9cf0600a34d8b95ee05c8269b9ab4b537a71a
+  frozen_hypothesis_sha256: 92098693d465f834c79a728075b5ad2abb8eb969b53f3e2043106d0dea2ea8c2
+  frozen_config_sha256: f1315f1c998f0d3670699e4c5feb1c75c47767bf9f7792e1eecee308db6a3daa
+  engine_version: 1.37.0
+review:
+  coarse_interest_gate: passed_positive_net_and_minimum_trade_count
+  qualification: rejected
+  reason: 淨利幾乎等於估計誤差，成本吃掉 94.2% 毛利，年度與方向不穩，且結果高度依賴少數極端獲利；沒有合理證據顯示存在可重複 Edge。
+  strategy_library_effect: none
+  prospective_shadow_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+unknowns:
+  - 三個美國收盤值能否在每個臺灣日盤前穩定取得為 UNKNOWN。
+  - 實際滑價與流動性成本為 UNKNOWN；本結果僅使用凍結的每邊 6 點成本。
+outcome: exploratory_rejection
+next_step: 回到獨立機制研究；不得調整此版本門檻或方向後重跑。
+
