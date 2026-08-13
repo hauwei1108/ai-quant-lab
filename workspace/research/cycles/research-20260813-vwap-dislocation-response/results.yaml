@@ -1,0 +1,132 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-vwap-dislocation-response
+completed_at: 2026-08-13T15:07:00+08:00
+owner: Review Agent
+outcome: zero_qualified_hypotheses
+decision: reject_both_frozen_hypotheses_before_validation
+reason: The continuation response had enough observations but its gross edge did not pay the frozen 12-point round-trip cost; the reversion response was materially negative before and after cost.
+frozen_source:
+  revision: 3955730
+  commit_message: "research: freeze vwap dislocation hypotheses"
+  task_context:
+    historical_path: workspace/context/tmf-vwap-dislocation-research-1.0.0.yaml
+    sha256: 2123dfd422297c81de51cfd4719a2eb4e25e7c972f5feb274131b91b7a2fde5e
+  engine:
+    id: tx-vwap-dislocation-response-intraday
+    version: 1.34.0
+    module_sha256: 8f364dd2844451ef19337494fc9c960197ed5dbbd89a2b6ffd964e660895b941
+frozen_rule:
+  observation: complete TXFR1 bars from 08:46 through 10:30
+  vwap: volume-weighted typical price
+  dislocation: absolute 10:30 close minus VWAP divided by completed-morning range
+  trigger: at or above the prior-only rolling 70th percentile using at least 126 and at most 252 observations
+  responses: [continuation, reversion]
+  entry: next 10:31 minute open
+  initial_stop: one completed-morning range from entry
+  exit: stop or 13:45 close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  cost: {points_per_side: 6, round_trip_points: 12}
+data_evidence:
+  source: shioaji
+  dataset: FuturesKbars1m
+  product: TX
+  contract: TXFR1
+  discovery_window: [2020-03-23, 2023-12-29]
+  complete_evaluation_observations: 919
+  ordered_input_manifest_aggregate_sha256: 6aaf9833dfa674c76996c72fff2ea3903dd13e45aa600e478660e31be3d625b4
+  chronological_validation_2024_2025_h1: sealed_not_opened
+  holdout_2025_h2_2026: sealed_not_opened
+discovery_results:
+  - hypothesis: tx-morning-vwap-dislocation-continuation-0.1.0
+    run_id: bt-246d8cf4d8d7a2fcf104
+    run_sha256: ee9cce4183592dd753132cf1ebd1b6414b8a86684c7e5fff0347b80311a2f0e4
+    round_trips: 245
+    long_round_trips: 133
+    short_round_trips: 112
+    gross_pnl_points: 2590.0
+    frozen_cost_points: 2940.0
+    net_pnl_points: -350.0
+    average_net_pnl_points_per_trade: -1.4285714285714286
+    win_rate: 0.4448979591836735
+    sharpe_zero_rate: -0.11174240374047753
+    max_drawdown: -0.07483147486471753
+    trade_pnl_t_statistic: -0.2806377410117348
+    annual_net_points:
+      2020: {round_trips: 23, gross: 353.0, net: 77.0}
+      2021: {round_trips: 77, gross: 1095.0, net: 171.0}
+      2022: {round_trips: 72, gross: 99.0, net: -765.0}
+      2023: {round_trips: 73, gross: 1043.0, net: 167.0}
+    direction_net_points:
+      long: {round_trips: 133, gross: 876.0, net: -720.0}
+      short: {round_trips: 112, gross: 1714.0, net: 370.0}
+    largest_win_points: 438.0
+    largest_loss_points: -198.0
+    top_three_winners_share_of_positive_pnl: 0.1476
+    gate: rejected_non_positive_net_edge_after_frozen_cost
+  - hypothesis: tx-morning-vwap-dislocation-reversion-0.1.0
+    run_id: bt-e595327b7e9eb1d0bfc7
+    run_sha256: bfa7be6eb3106fb00ca5030948c8b5da1fe73fafaece470eeea8a13b7e72b86f
+    round_trips: 245
+    long_round_trips: 112
+    short_round_trips: 133
+    gross_pnl_points: -3173.0
+    frozen_cost_points: 2940.0
+    net_pnl_points: -6113.0
+    average_net_pnl_points_per_trade: -24.951020408163266
+    win_rate: 0.33877551020408164
+    sharpe_zero_rate: -2.6412706644194532
+    max_drawdown: -0.3277415805987126
+    trade_pnl_t_statistic: -5.17755098299179
+    annual_net_points:
+      2020: {round_trips: 23, gross: -468.0, net: -744.0}
+      2021: {round_trips: 77, gross: -1157.0, net: -2081.0}
+      2022: {round_trips: 72, gross: -317.0, net: -1181.0}
+      2023: {round_trips: 73, gross: -1231.0, net: -2107.0}
+    direction_net_points:
+      long: {round_trips: 112, gross: -1717.0, net: -3061.0}
+      short: {round_trips: 133, gross: -1456.0, net: -3052.0}
+    largest_win_points: 220.0
+    largest_loss_points: -473.0
+    top_three_winners_share_of_positive_pnl: 0.1497
+    gate: rejected_negative_gross_and_net_edge
+review:
+  facts:
+    - Both rules, cutoff, percentile, stop, exit, cost, and sample split were committed before actual performance was read.
+    - Both hypotheses had 245 trades, so rejection is not caused by the minimum-80 sample gate.
+    - Continuation earned 10.57 gross points per trade, less than the frozen 12-point round-trip cost.
+    - Continuation was net positive in three calendar years but lost 765 points in 2022 and had negative long contribution overall.
+    - Reversion was gross-negative in every year and in both directions.
+  interpretation:
+    - The exact VWAP continuation trigger may describe weak directional persistence, but it is not a tradable Edge under the frozen cost model.
+    - Selecting short-only, changing the cutoff, lowering cost, or adding a 2022 filter after seeing these results would be post-result fitting and is not allowed for this cycle.
+safety_integrity:
+  information_cutoff: completed_10_30_bar
+  earliest_entry: 10_31_open
+  maximum_daily_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+tmf_transfer:
+  executed: false
+  reason: No TX hypothesis survived Discovery after realistic frozen cost.
+paper_qualification:
+  executed: false
+  reason: Neither rule has positive cost-adjusted historical Edge, so no Signal Runtime or Go Runtime work is justified.
+unknowns:
+  - Whether a genuinely different VWAP mechanism, exit design, or independently motivated directional restriction has Edge is UNKNOWN and cannot be inferred from this rejected pair.
+  - Authentic TMF behavior and prospective Paper execution are UNKNOWN because transfer and Validation were correctly not opened.
+limitations:
+  - The TX Discovery period has been used by unrelated prior families, so this is family-specific predeclared evidence rather than a globally pristine holdout.
+  - The exact rule used fixed 10:30 entry and day-close exit; no parameter grid or alternative exit was inspected.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  rejected_family_engine: preserved_in_git_history_then_removed_from_current_tree
+  detailed_freeze_inputs: preserved_in_git_revision_3955730_then_removed_from_current_tree
+  current_tree_retained_artifact: this_results_summary_only
+next_step: Do not tune this family against the same history. Continue research with a genuinely independent information source while the existing foreign-positioning strategy remains the sole Paper-worthy candidate.
