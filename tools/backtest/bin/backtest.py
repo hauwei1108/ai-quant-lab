@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.34.0"
+ENGINE_VERSION = "1.33.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -37,7 +37,6 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-prior-day-session-feature-intraday",
-    "tx-post-expiry-reset-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -50,7 +49,6 @@ SUPPORTED_STRATEGIES = [
     "tx-day-price-shock-cross-session-reversal",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
-    "tx-post-expiry-reset-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -61,7 +59,6 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-market-wide-options-sentiment-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
-    "tx-post-expiry-reset-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
@@ -101,11 +98,6 @@ from tools.backtest.lib.large_trader_intraday import (
 from tools.backtest.lib.market_open_interest_intraday import (
     MarketOpenInterestIntradayError,
     evaluate_market_open_interest_intraday,
-)
-from tools.backtest.lib.post_expiry_reset import (
-    SUPPORTED_IDS as POST_EXPIRY_HYPOTHESIS_IDS,
-    PostExpiryResetError,
-    evaluate_post_expiry_reset,
 )
 from tools.backtest.lib.txo_put_call_intraday import (
     TxoPutCallIntradayError,
@@ -9269,11 +9261,7 @@ def command_run(args: argparse.Namespace):
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
     engine_source_paths = [Path(__file__).resolve()]
-    if subject_id in POST_EXPIRY_HYPOTHESIS_IDS:
-        engine_source_paths.append(
-            (ROOT / "tools" / "backtest" / "lib" / "post_expiry_reset.py").resolve()
-        )
-    elif engine_id == "tx-intraday-mechanism-research":
+    if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
         )
@@ -9442,15 +9430,6 @@ def command_run(args: argparse.Namespace):
                 )
             except TxoPutCallIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
-        elif engine_id == "tx-post-expiry-reset-intraday":
-            try:
-                result = evaluate_post_expiry_reset(
-                    contract_series(rows, "day"),
-                    config,
-                    strategy,
-                )
-            except PostExpiryResetError as exc:
-                raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -9545,8 +9524,6 @@ def command_run(args: argparse.Namespace):
             "data_method": (
                 "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-carry-intraday"
-                else "completed_monthly_expiry_direction_next_day_explicit_r1_open_to_close"
-                if subject_id in POST_EXPIRY_HYPOTHESIS_IDS
                 else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-session-feature-intraday"
                 else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"
@@ -9679,8 +9656,6 @@ def command_run(args: argparse.Namespace):
         "data_method": (
             "prior_complete_day_curve_signal_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-carry-intraday"
-            else "completed_monthly_expiry_direction_next_day_explicit_r1_open_to_close"
-            if subject_id in POST_EXPIRY_HYPOTHESIS_IDS
             else "prior_complete_day_feature_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-session-feature-intraday"
             else "prior_complete_txfr1_minutes_next_day_open_to_close_continuous_contract"

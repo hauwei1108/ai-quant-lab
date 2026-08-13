@@ -47,7 +47,7 @@ discovery_survival:
 capability_precheck:
   daily_data: existing
   official_expiry_rule: existing
-  exact_backtest_hypotheses: implemented_and_verified
+  exact_backtest_hypotheses: implemented_for_discovery_then_removed_after_rejection
   implementation_scope: one disposable research-only module behind the existing Backtest CLI seam
 result: results.yaml
 status: completed_zero_survivors
