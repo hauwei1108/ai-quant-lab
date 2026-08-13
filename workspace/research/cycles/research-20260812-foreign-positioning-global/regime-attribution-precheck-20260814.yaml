@@ -1,0 +1,89 @@
+research_result_schema_version: 1
+created_at: 2026-08-14T07:42:18+08:00
+owner: Review Agent
+mode: research
+evaluation_use: exploratory_only
+strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+purpose: Reproduce the unchanged formal strategy under the current Runtime-parity backtest and determine whether existing evidence can support market-Regime attribution.
+context:
+  path: workspace/context/tmf-foreign-positioning-global-research-1.0.0.yaml
+  sha256: b5929d95ed330b3b0b07e94a41dc0338cd4a0d083ced27882056fe590b19493a
+memory_precheck:
+  index_and_recall_completed: true
+  relevant_prior_sources_recalled: 8
+  authority_effect: none
+reproduction:
+  engine_id: tx-foreign-positioning-global-intraday
+  engine_version: 1.43.0
+  run_id: bt-c1df782675d609954b14
+  artifact_sha256: 6227ba6798c7c11ebdb3ce20c8fd949a75420ed9120c1e183ce1b002fa99e0c4
+  artifact_lifecycle: summarized_then_removed
+  strategy_sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064
+  config_sha256: e69cb395f7e944083db498a5a9a3e054ac27202386b19053b810d2f6387bfe9e
+  evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
+  execution_contract: completed_08_46_bar_close_entry_with_runtime_parity_guards
+metrics:
+  round_trips: 12
+  long_round_trips: 0
+  short_round_trips: 12
+  gross_pnl_points: 1626.5
+  net_pnl_points: 1482.5
+  pnl_twd_per_contract: 14825.0
+  win_rate: 0.6666666666666666
+  sharpe_zero_rate: 0.5124802226934664
+  max_drawdown: -0.023696959767828263
+  market_exposure_ratio: 0.031007751937984496
+  opening_gap_blocks: 4
+integrity:
+  maximum_daily_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+comparison_to_pre_parity_summary:
+  prior_round_trips: 13
+  current_round_trips: 12
+  prior_net_pnl_points: 1840.5
+  current_net_pnl_points: 1482.5
+  interpretation: The unchanged strategy remains positive after current Runtime-parity replay, but the positive estimate is smaller and historical evidence remains sparse, short-only, and time-concentrated.
+regime_attribution:
+  status: UNKNOWN
+  blocking_evidence:
+    - The formal Strategy declares versioned Regime eligibility, but the current engine does not apply historical Regime eligibility during performance evaluation.
+    - The run does not emit historical Regime on period_log or round_trip_log and has no regime_evidence section.
+    - Market CLI intentionally provides indicators but does not independently decide historical Regime.
+  prohibited_inference: Do not manually classify the profitable trades outside a registered CLI or claim that aggregate positive PnL proves Edge in any Bull, Bear, Sideway, Low, Normal, or High subset.
+  github_issue:
+    repository: hauwei1108/ai-quant-lab
+    issue_number: 32
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/32
+    state: open
+    connector_receipt_verified: true
+    priority: research_evidence_gap_not_paper_mainline_blocker
+research_frontier:
+  day_flat_registered_engines:
+    status: currently_exhausted_for_materially_distinct_frozen_families
+    evidence_basis: Repository research cycles cover prior-day features, minute structure, same-day opening, intraday mechanisms, global risk and night response, Regime transitions, foreign positioning and flow, large-trader and market open interest, and market-wide options sentiment.
+  independent_twse_breadth_family:
+    status: blocked
+    issue: https://github.com/hauwei1108/ai-quant-lab/issues/29
+    edge_status: UNKNOWN
+  confirmed_reversion_day_flat_adaptation:
+    status: unsupported_by_current_registered_engine
+    reason: The existing confirmed-reversion engine applies close-to-close multi-day returns; forcing one holding day would include overnight exposure and would not test the approved day-session-only target.
+  next_honest_step: A new independent information source or one bounded day-flat research capability is required before another materially distinct historical hypothesis can be tested without reusing rejected families or adding look-after-result filters.
+review:
+  strategy_edge: reasonable_for_experimental_paper_evidence_collection_not_statistically_confirmed
+  regime_specific_edge: UNKNOWN
+  new_strategy_qualified: false
+  strategy_or_parameter_change_justified: false
+  paper_mainline_should_wait_for_issue_32: false
+effects:
+  strategy_lifecycle: none
+  agent_decision: none
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  reconciliation: none
+  automation: none
+  live: none
