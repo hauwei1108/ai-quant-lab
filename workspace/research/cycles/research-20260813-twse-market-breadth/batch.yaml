@@ -48,7 +48,23 @@ capability_precheck:
   market_cli_dataset: missing
   backtest_engine: missing
   implementation_scope: one official dataset and one engine accepting only the two frozen hypotheses
-status: frozen_awaiting_bounded_capability
+  investigation_result: blocked_before_capability_commit
+  official_daily_json_single_date: verified
+  official_historical_batch_access: blocked_by_twse_hinetcdn_security_response
+  official_openapi_history: unavailable_latest_day_only
+  government_open_data_csv_history: unavailable_latest_day_only
+  unofficial_substitution_used: false
+  performance_observed: false
+blocker:
+  status: open
+  github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/29
+  scope: this research family only
+  paper_mainline_effect: none
+  edge_status: UNKNOWN
+  resolution_requires:
+    - official historical batch download or explicitly supported stable API
+    - or human-approved alternative with source, license, coverage, and survivorship-bias assessment
+status: blocked_official_history_access
 effects:
   strategy_registration: none
   paper: none
