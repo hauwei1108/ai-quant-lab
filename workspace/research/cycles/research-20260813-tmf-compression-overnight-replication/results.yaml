@@ -1,0 +1,128 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-tmf-compression-overnight-replication
+completed_at: 2026-08-13T15:50:00+08:00
+owner: Review Agent
+outcome: zero_qualified_hypotheses
+decision: reject_both_frozen_hypotheses_before_validation
+reason: Compression breakout had adequate samples but a gross edge far below cost; overnight-aligned breakout was cost-negative and far below the minimum sample gate.
+frozen_source:
+  revision: 7039248
+  task_context:
+    historical_path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+    sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+  memory_cutoff: 2026-08-13T15:46:22.251239+08:00
+  memory_index_sha256: 8e9fbb2ff56417e0dd78cfa99e8f374c49bd0146770416e5d36fd1eb010a6d63
+  focused_recall_sha256: 1d93f1ce4033e48be49609418bce42194a096e460cf1db4e27d72c88b96eb7cb
+  broad_recall_sha256: 932e3001b99779d0798c29b3d9508e68522bace1650af3fd734872b746fb024d
+  engine:
+    id: tx-intraday-mechanism-research
+    version: 1.33.0
+    source_aggregate_sha256: 6737a6581e53cc796170379048aa27588f30216194fa3d1eb47dce8b9f3dc096
+prior_result_disclosure:
+  tx_compression_breakout: eliminated_after_356_trades_with_407.933_gross_and_minus_3864.067_net_points
+  tx_overnight_aligned_breakout: eliminated_after_153_trades_with_498.9_gross_and_minus_1337.1_net_points
+  inference_status: result_informed_product_replication_not_pristine_discovery
+frozen_rule:
+  product: TMF
+  signal_contract: TMFR1
+  execution_session: day
+  information_sessions: [completed_prior_night_when_required, completed_day_minutes]
+  entry: next one-minute open after completed-bar confirmation
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  end_of_day_flat: true
+  overnight_exposure: forbidden
+  cost: {points_per_side: 6, round_trip_points: 12, point_value_twd: 10}
+  discovery_gate: positive net points, at least 30 complete round trips, and complete day-flat integrity
+data_evidence:
+  day_minute_source: shioaji FuturesKbars1m
+  context_source: finmind TaiwanFuturesDaily
+  product: TMF
+  contract: TMFR1
+  discovery_requested_window: [2024-07-29, 2025-06-30]
+  observed_evaluation_window: [2024-07-30, 2025-06-30]
+  complete_evaluation_days: 217
+  ordered_input_data_sha256: 121d76a011b0b72cd9d7b8d3d379265d0cbdb94f407de4696dac9c452cd32bdd
+  validation_2025_07_01_through_2026_03_31: sealed_not_opened
+  holdout_2026_04_01_through_2026_08_10: sealed_not_opened
+discovery_results:
+  - hypothesis: tmf-compression-breakout-continuation-replication-0.1.0
+    run_id: bt-42b90f3ab3a1ad91dd34
+    run_sha256: 4af55d58d9c889f68bdc8e4b3e61051439946d7ab864243e7cf894c85fb50061
+    hypothesis_sha256: 5128e9cb6b4c45cd6f3589ae92aeba7531457ba4f7d5d1b35be45b38c42c505d
+    config_sha256: 34539a16cf4de95ee9c9b87b7b53d33986aa8fd7f778069ba4f8b3cdf430a986
+    round_trips: 92
+    long_round_trips: 53
+    short_round_trips: 39
+    gross_pnl_points: 256.183333333327
+    frozen_cost_points: 1104.0
+    net_pnl_points: -847.816666666673
+    average_gross_pnl_points_per_trade: 2.7846014492752937
+    average_net_pnl_points_per_trade: -9.215398550724705
+    win_rate: 0.2391304347826087
+    sharpe_zero_rate: -2.783780782333704
+    max_drawdown: -0.04533470203128842
+    long_net_pnl_points: -367.8500000000058
+    short_net_pnl_points: -479.96666666666715
+    gate: rejected_gross_edge_far_below_frozen_cost
+  - hypothesis: tmf-overnight-aligned-day-breakout-replication-0.1.0
+    run_id: bt-4fceb25d2cdc8ce147ec
+    run_sha256: 756802475ed325521a6b8c69be9c033c76da0d19985960f8ca9f350a4d6e0812
+    hypothesis_sha256: 4e03b73dbc220c05867f918c4bfbdecce3e7b765ec3539ef7802728b724f56b4
+    config_sha256: 34539a16cf4de95ee9c9b87b7b53d33986aa8fd7f778069ba4f8b3cdf430a986
+    round_trips: 7
+    long_round_trips: 2
+    short_round_trips: 5
+    gross_pnl_points: 35.8166666666657
+    frozen_cost_points: 84.0
+    net_pnl_points: -48.1833333333343
+    average_gross_pnl_points_per_trade: 5.116666666666528
+    average_net_pnl_points_per_trade: -6.883333333333472
+    win_rate: 0.42857142857142855
+    sharpe_zero_rate: -0.5831871841826269
+    max_drawdown: -0.004164746438227951
+    long_net_pnl_points: 13.466666666667152
+    short_net_pnl_points: -61.650000000001455
+    gate: rejected_negative_net_and_insufficient_sample
+review:
+  facts:
+    - Compression breakout exceeded the 30-trade gate, but gross performance averaged only 2.78 points per trade versus 12 points frozen cost.
+    - Overnight-aligned breakout produced only seven trades and averaged 5.12 gross points per trade versus 12 points frozen cost.
+    - Compression breakout was net-negative in both directions.
+    - The overnight rule's two long trades were net-positive, but selecting long-only after this result would be unsupported post-result filtering.
+    - Both exact mechanisms were cost-negative on TX and remained cost-negative on authentic TMF data.
+  interpretation:
+    - TMF did not rescue either weak TX mechanism.
+    - The overnight rule may describe rare directional continuation, but seven trades cannot establish reliability and its observed gross magnitude did not pay realistic cost.
+tool_gap:
+  github_issue: 30
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/30
+  observed_finding: Runs bound TMF data and specs but minute_integrity_evidence.signal_contract reported TXFR1.
+  decision_effect: Does not weaken rejection; no Qualification was attempted.
+safety_integrity:
+  entry_uses_next_bar_open: true
+  future_bar_signal_use: false
+  maximum_daily_round_trips_observed: 2
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+paper_qualification:
+  executed: false
+  reason: Neither frozen rule passed the Discovery gate, so Validation, Signal Runtime, and Go Runtime work are not justified.
+unknowns:
+  - Whether another independently motivated cross-session mechanism has Edge is UNKNOWN.
+  - Validation, Holdout, and prospective Paper behavior are UNKNOWN because those stages were correctly not opened.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  detailed_freeze_inputs: preserved_in_git_revision_7039248_then_removed_from_current_tree
+  memory_artifacts: summarized_then_removed_from_current_tree
+  current_tree_retained_artifact: this_results_summary_only
+portfolio_status:
+  new_paper_worthy_strategy_count: 0
+  existing_paper_worthy_candidate_unchanged: tmf-foreign-options-agreement-only-0.1.0
+next_step: Do not lower the overnight percentile, select long-only, or change exits against this history. Continue with a genuinely different information source or mechanism.
