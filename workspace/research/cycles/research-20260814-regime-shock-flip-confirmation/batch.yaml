@@ -1,0 +1,85 @@
+research_batch_schema_version: 1
+cycle_id: research-20260814-regime-shock-flip-confirmation
+created_at: 2026-08-14T00:05:00+08:00
+owner: Research Agent
+context: workspace/context/tmf-regime-shock-flip-confirmation-research-1.0.0.yaml
+objective_product: TMF
+discovery_product: TX
+engine_id: tx-global-risk-night-response-intraday
+engine_minimum_version: 1.42.0
+research_frontier:
+  retained_question: 慢速 Regime 遇到海外與夜盤共同極端反向時，是否只有在隔日日盤真正越過完整夜盤區間後才形成短期方向翻轉。
+  distinct_from_rejected_global_transfer: 不在日盤開盤直接跟隨美股；必須反對既有 Regime、夜盤同為自身前 20% 強波動且 09:15 仍越過整段夜盤高低點。
+  distinct_from_rejected_opening_impulse: 開盤 30 分鐘走勢不是主觸發；它只能確認事前已由 Regime、美股與夜盤共同定義的翻向事件。
+  prior_rejection_evidence:
+    global_risk_direct_transfer: {round_trips: 303, net_pnl_points: -5854}
+    overnight_gap_first_minute_confirmation: {round_trips: 66, net_pnl_points: -939}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-13/memory-index-487374874d63888a996e.json
+  opening_query: {artifact: memory-recall-6ecafe4d5225b1c3e850.json, sha256: 787a8ef6fba7a96230f49689409337a905a84f51a02b1c29df154288c787f57a}
+  rejected_query: {artifact: memory-recall-859ea7575153e7f8e1f2.json, sha256: 7a72f9109630b6a9711eedca5eadffc9c3f8789483858bc8c39b7f24edab0df7}
+  audit: passed_6_of_6
+data_contract:
+  tx_daily: {source: finmind, dataset: TaiwanFuturesDaily, sessions: [day, night]}
+  tx_intraday: {source: shioaji, dataset: FuturesKbars1m, contract: TXFR1, session: day, complete_bars_per_day: 300}
+  us_risk: {source: official-us-close, dataset: GlobalDailyClose, series: [SP500, NASDAQCOM, VIX]}
+  regime: {id: tx-daily-two-dimensional, version: 1.0.0, information_date: prior_complete_day}
+common_parameters:
+  minimum_prior_us_observations: 126
+  minimum_prior_night_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.80
+  maximum_calendar_gap_days: 4
+  require_equity_direction_agreement: true
+  require_vix_confirmation: true
+  observation_minutes: 30
+  require_opening_direction_agreement: true
+  require_break_of_completed_night_extreme: true
+  exit_on_close_back_inside_night_range: true
+  emergency_stop_opening_range_multiple: 0.50
+  take_profit: none
+  end_of_day_flat: true
+execution_contract:
+  entry: next one-minute bar open after the completed 09:15 bar
+  failed_breakout_exit: next one-minute bar open after a completed close returns inside the night range
+  emergency_stop: adverse 0.50 times the first-30-minute high-low range from entry
+  emergency_gap_or_touch: bar open when already beyond stop, otherwise stop price
+  take_profit: none
+  final_exit: TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_stale_conflicting_or_unconfirmed_context: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_split:
+  discovery: {config: configs/tx-discovery.yaml, evaluation_start: 2020-03-23, evaluation_end: 2023-12-29}
+  chronological_robustness: {config: configs/tx-chronological-robustness.yaml, status: sealed_until_discovery_survivor}
+  tmf_transfer: {status: unopened_until_unchanged_tx_survivor}
+hypotheses:
+  - hypotheses/tx-bull-regime-shock-flip-short-0.1.0.yaml
+  - hypotheses/tx-bear-regime-shock-flip-long-0.1.0.yaml
+selection_rule:
+  discovery_per_specialist:
+    minimum_round_trips: 30
+    total_net_pnl_points: positive
+    net_pnl_after_removing_best_trade: positive
+    forbidden_or_uncertain_regime_exposure_observations: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+  year_by_year_profitability_required: false
+  survivor_effect: open unchanged chronological robustness only
+  failure_effect: reject specialist without threshold or exit tuning
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_cost_change: forbidden
+  same_history_rescue_variant: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: frozen
+

@@ -1,0 +1,57 @@
+context_schema_version: 3
+context_id: tmf-regime-shock-flip-confirmation-research
+version: 1.0.0
+task_id: tmf-regime-shock-flip-confirmation-research-20260814
+mode: research
+status: active
+created_at: 2026-08-14T00:05:00+08:00
+updated_at: 2026-08-14T00:05:00+08:00
+owner: AI Quant Team
+objective: 研究既有慢速方向 Regime 被美股與台指夜盤共同強烈反向後，隔日日盤若再於前 30 分鐘突破完整夜盤區間，是否形成可驗證的 Bull-to-short 與 Bear-to-long Regime Specialist；不要求全年或不適用 Regime 獲利。
+scope:
+  discovery_product: TX
+  transfer_product: TMF
+  slow_regime_information_cutoff: prior_complete_tx_day
+  overseas_information_cutoff: completed_us_cash_close
+  night_information_cutoff: completed_matching_tx_night
+  intraday_information_cutoff: completed_first_30_day_minutes
+  execution: next_one_minute_bar_open
+  execution_session: day
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+research_controls:
+  logical_strategy_count: 2
+  specialists: [Bull-to-short, Bear-to-long]
+  formal_selection_before_performance: true
+  parameter_grid_search: forbidden
+  post_result_regime_selection: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  post_result_exit_change: forbidden
+  evaluation_use: exploratory_only
+  prospective_evidence_required_for_credible_edge: true
+  reason: 相同美股、夜盤、Regime 與 TX 分鐘歷史已被其他策略家族檢視；本輪可嚴格淘汰或支持後續前瞻觀察，但不是全新獨立 OOS。
+permissions:
+  market_data_read: true
+  deterministic_backtest: true
+  research_hypothesis_input: true
+  strategy_registration: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - both_specialists_rejected
+    - one_specialist_warrants_unchanged_chronological_robustness
+    - both_specialists_warrant_unchanged_chronological_robustness
+  required_output: 分開報告 Bull-to-short 與 Bear-to-long 的樣本、成本後結果、移除最佳單後結果、時間集中、Regime 外零曝險與 UNKNOWN；不得要求逐年獲利。
+

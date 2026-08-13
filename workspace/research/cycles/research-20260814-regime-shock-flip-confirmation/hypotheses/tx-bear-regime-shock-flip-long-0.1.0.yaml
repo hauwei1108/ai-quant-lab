@@ -1,0 +1,43 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bear-regime-shock-flip-long
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-14T00:05:00+08:00
+owner: Research Agent
+family_id: regime-shock-flip-opening-confirmation
+strategy_role: regime_specialist
+engine_id: tx-global-risk-night-response-intraday
+hypothesis: 前一完整 TX 日盤仍屬 Bear，但完整美股與同日期 TX 夜盤都出現各自歷史前 20% 的強烈上漲時，若次日日盤前 30 分鐘仍突破完整夜盤高點，代表突發風險偏好已暫時壓過慢速空頭環境，日盤剩餘時段可能延續向上。
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Bull, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  mechanism: regime_shock_flip_opening_confirmation
+  minimum_prior_us_observations: 126
+  minimum_prior_night_observations: 126
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.80
+  maximum_calendar_gap_days: 4
+  require_equity_direction_agreement: true
+  require_vix_confirmation: true
+  observation_minutes: 30
+  require_opening_direction_agreement: true
+  require_break_of_completed_night_extreme: true
+  exit_on_close_back_inside_night_range: true
+  emergency_stop_opening_range_multiple: 0.50
+  take_profit: none
+  end_of_day_flat: true
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

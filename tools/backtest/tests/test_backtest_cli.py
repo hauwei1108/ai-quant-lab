@@ -3376,6 +3376,7 @@ def run_minute_research_cli_fixture(
     engine_id="tx-prior-day-minute-structure-intraday",
     minute_bars_by_date=None,
     night_rows_by_date=None,
+    us_rows=None,
     hypothesis_fields=None,
     regime_spec=None,
 ):
@@ -3385,12 +3386,14 @@ def run_minute_research_cli_fixture(
         "MARKET_ROOT": BACKTEST.MARKET_ROOT,
         "RUN_ROOT": BACKTEST.RUN_ROOT,
         "SHIOAJI_MINUTE_ROOT": getattr(BACKTEST, "SHIOAJI_MINUTE_ROOT", None),
+        "OFFICIAL_US_RISK_ROOT": getattr(BACKTEST, "OFFICIAL_US_RISK_ROOT", None),
     }
     temporary = tempfile.TemporaryDirectory()
     root = Path(temporary.name)
     library = root / "strategies"
     market_root = root / "daily"
     minute_root = root / "minute"
+    official_us_root = root / "official-us"
     strategy_dir = library / strategy_id
     hypothesis_path = root / "research" / "hypothesis.yaml"
     if use_hypothesis_file:
@@ -3461,6 +3464,12 @@ def run_minute_research_cli_fixture(
         regime_path = root / "rules" / "market-regime" / "test-daily.yaml"
         regime_path.parent.mkdir(parents=True)
         regime_path.write_text(yaml.safe_dump(regime_spec), encoding="utf-8")
+        if engine_id == "tx-global-risk-night-response-intraday":
+            engine_source = root / "tools" / "backtest" / "lib" / "global_risk_intraday.py"
+            engine_source.parent.mkdir(parents=True)
+            engine_source.write_bytes(
+                (originals["ROOT"] / "tools" / "backtest" / "lib" / "global_risk_intraday.py").read_bytes()
+            )
     daily_product = market_root / "TX"
     daily_product.mkdir(parents=True)
     daily_data_path = daily_product / "calendar.jsonl"
@@ -3639,11 +3648,63 @@ def run_minute_research_cli_fixture(
         ),
         encoding="utf-8",
     )
+    if us_rows is not None:
+        official_us_root.mkdir(parents=True)
+        us_data_path = official_us_root / "snapshot.jsonl"
+        us_data_path.write_text(
+            "\n".join(json.dumps(item, sort_keys=True) for item in us_rows) + "\n",
+            encoding="utf-8",
+        )
+        us_manifest_path = official_us_root / "snapshot.manifest.json"
+        us_manifest_path.write_text(
+            json.dumps(
+                {
+                    "source": "official-us-close",
+                    "dataset": "GlobalDailyClose",
+                    "product": "US-RISK",
+                    "series": ["SP500", "NASDAQCOM", "VIX"],
+                    "requested_start": day_prices[0][0].isoformat(),
+                    "requested_end": day_prices[-1][0].isoformat(),
+                    "data_path": str(us_data_path),
+                    "sha256": BACKTEST.file_hash(us_data_path),
+                    "immutable": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                    "operational_availability_before_taiwan_open": "UNKNOWN",
+                },
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+        (official_us_root / "latest-index.json").write_text(
+            json.dumps(
+                {
+                    "source": "official-us-close",
+                    "dataset": "GlobalDailyClose",
+                    "product": "US-RISK",
+                    "snapshots": [
+                        {
+                            "requested_start": day_prices[0][0].isoformat(),
+                            "requested_end": day_prices[-1][0].isoformat(),
+                            "manifest_path": str(us_manifest_path),
+                            "manifest_sha256": BACKTEST.file_hash(us_manifest_path),
+                            "data_path": str(us_data_path),
+                            "data_sha256": BACKTEST.file_hash(us_data_path),
+                        }
+                    ],
+                },
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
     if regime_spec is not None:
         BACKTEST.ROOT = root
     BACKTEST.LIBRARY = library
     BACKTEST.MARKET_ROOT = market_root
     BACKTEST.SHIOAJI_MINUTE_ROOT = minute_root
+    BACKTEST.OFFICIAL_US_RISK_ROOT = official_us_root
     BACKTEST.RUN_ROOT = root / "runs"
     try:
         payload, exit_code = BACKTEST.command_run(
@@ -3668,10 +3729,141 @@ def run_minute_research_cli_fixture(
             delattr(BACKTEST, "SHIOAJI_MINUTE_ROOT")
         else:
             BACKTEST.SHIOAJI_MINUTE_ROOT = originals["SHIOAJI_MINUTE_ROOT"]
+        if originals["OFFICIAL_US_RISK_ROOT"] is None:
+            delattr(BACKTEST, "OFFICIAL_US_RISK_ROOT")
+        else:
+            BACKTEST.OFFICIAL_US_RISK_ROOT = originals["OFFICIAL_US_RISK_ROOT"]
         temporary.cleanup()
 
 
 class MinuteStructureResearchCliTests(unittest.TestCase):
+    def test_regime_shock_flip_waits_for_0915_confirmation_before_short_entry(self):
+        trading_days = [date(2026, 8, day) for day in range(3, 9)]
+        day_prices = [
+            (trading_day, 100.0, 100.0, close)
+            for trading_day, close in zip(trading_days, (100, 102, 104, 106, 108, 80))
+        ]
+        signal_bars = []
+        previous = 100.0
+        for index in range(300):
+            if index < 30:
+                close = 100.0 - 11.0 * (index + 1) / 30
+            elif index == 30:
+                close = 88.0
+            else:
+                close = 80.0
+            signal_bars.append(
+                {
+                    "open": previous,
+                    "high": max(previous, close),
+                    "low": min(previous, close),
+                    "close": close,
+                    "volume": 1.0,
+                }
+            )
+            previous = close
+        flat_bars = [
+            {"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 1.0}
+            for _ in range(300)
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        hypothesis_fields = {
+            "regime_spec": {
+                "id": "test-daily-two-dimensional",
+                "version": "1.0.0",
+                "path": "rules/market-regime/test-daily.yaml",
+            },
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["Low", "Normal", "High"],
+                        "allowed_position": "short",
+                    }
+                ],
+                "forbidden": ["Bear", "Sideway", "uncertain"],
+                "signal_conflict": "cash",
+                "missing_prior_complete_regime": "cash",
+            },
+        }
+        parameters = {
+            "mechanism": "regime_shock_flip_opening_confirmation",
+            "minimum_prior_us_observations": 2,
+            "minimum_prior_night_observations": 2,
+            "strong_move_lookback_observations": 3,
+            "strong_move_percentile": 0.80,
+            "maximum_calendar_gap_days": 4,
+            "require_equity_direction_agreement": True,
+            "require_vix_confirmation": True,
+            "observation_minutes": 30,
+            "require_opening_direction_agreement": True,
+            "require_break_of_completed_night_extreme": True,
+            "exit_on_close_back_inside_night_range": True,
+            "emergency_stop_opening_range_multiple": 0.50,
+            "take_profit": "none",
+            "end_of_day_flat": True,
+        }
+        us_rows = [
+            {"date": "2026-08-03", "sp500_close": 100, "nasdaq_close": 200, "vix_close": 20, "observation_status": "complete"},
+            {"date": "2026-08-04", "sp500_close": 101, "nasdaq_close": 202, "vix_close": 19, "observation_status": "complete"},
+            {"date": "2026-08-05", "sp500_close": 102, "nasdaq_close": 204, "vix_close": 18, "observation_status": "complete"},
+            {"date": "2026-08-06", "sp500_close": 104, "nasdaq_close": 208, "vix_close": 17, "observation_status": "complete"},
+            {"date": "2026-08-07", "sp500_close": 90, "nasdaq_close": 180, "vix_close": 25, "observation_status": "complete"},
+        ]
+        night_rows = {
+            "2026-08-04": {"open": 100, "high": 102, "low": 99, "close": 101},
+            "2026-08-05": {"open": 100, "high": 103, "low": 99, "close": 102},
+            "2026-08-06": {"open": 100, "high": 104, "low": 99, "close": 103},
+            "2026-08-07": {"open": 100, "high": 101, "low": 90, "close": 90},
+        }
+
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-bull-regime-shock-flip-short-test",
+            parameters,
+            day_prices,
+            evaluation_start="2026-08-08",
+            evaluation_end="2026-08-08",
+            use_hypothesis_file=True,
+            engine_id="tx-global-risk-night-response-intraday",
+            minute_bars_by_date={
+                trading_day.isoformat(): signal_bars if trading_day == trading_days[-1] else flat_bars
+                for trading_day in trading_days
+            },
+            night_rows_by_date=night_rows,
+            us_rows=us_rows,
+            hypothesis_fields=hypothesis_fields,
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["regime_information_date"], "2026-08-07")
+        self.assertEqual(trade["regime_direction"], "Bull")
+        self.assertEqual(trade["information_cutoff"], "2026-08-08T09:15:00+08:00")
+        self.assertEqual(trade["entry_timestamp"], "2026-08-08T09:16:00+08:00")
+        self.assertEqual(trade["exit_reason"], "day_close")
+        self.assertEqual(trade["end_of_day_position"], 0)
+
     def test_intraday_mechanism_reports_only_the_configured_evaluation_window(self):
         flat_day = [
             {"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "volume": 1.0}

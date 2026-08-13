@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.41.0"
+ENGINE_VERSION = "1.42.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -9306,12 +9306,17 @@ def command_run(args: argparse.Namespace):
     institutional_rows: list[dict[str, Any]] | None = None
     large_trader_rows: list[dict[str, Any]] | None = None
     txo_put_call_rows: list[dict[str, Any]] | None = None
+    regime_shock_flip = bool(
+        engine_id == "tx-global-risk-night-response-intraday"
+        and strategy.get("parameters", {}).get("mechanism")
+        == "regime_shock_flip_opening_confirmation"
+    )
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
         "tx-foreign-positioning-global-intraday",
-    }:
+    } or regime_shock_flip:
         minute_days, minute_evidence = load_shioaji_minute_market(
             args.data,
             start,
@@ -9478,6 +9483,12 @@ def command_run(args: argparse.Namespace):
                     official_us_rows or [],
                     config,
                     strategy,
+                    minute_days=minute_days if regime_shock_flip else None,
+                    regime_tags=(
+                        tag_regimes(series, regime_spec)
+                        if regime_shock_flip and regime_spec is not None
+                        else None
+                    ),
                 )
             except GlobalRiskIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
