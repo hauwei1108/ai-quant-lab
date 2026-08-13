@@ -1,0 +1,24 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: twse-breadth-index-divergence-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-twse-market-breadth-intraday
+hypothesis: An extreme prior-day disagreement between TWSE stock breadth and the TX day return identifies a capitalization-driven or narrow move that reverses during the next TX day session.
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-twse-market-breadth/ideas/twse-breadth-index-divergence-reversal-0.1.0.yaml
+  sha256: 44d65deb2c5bdedf383e79c9e2fd760e68e0cf5bbf068ff0ca2c4d3f4313517e
+parameters:
+  breadth_scope: stocks
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

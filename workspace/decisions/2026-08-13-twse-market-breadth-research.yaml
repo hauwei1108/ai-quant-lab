@@ -1,0 +1,52 @@
+decision_schema_version: 1
+decision_id: twse-market-breadth-research-source-20260813
+version: 1.0.0
+created_at: 2026-08-13T12:45:42+08:00
+knowledge_cutoff: 2026-08-13T12:45:42+08:00
+source_agent: Research Agent
+status: active
+decision: 採用臺灣證券交易所官方每日收盤行情中的股票上漲與下跌家數，建立只供研究與回測的唯讀市場廣度資料契約。
+human_approval:
+  source: current Codex task
+  answer: A
+  approved_scope:
+    - 驗證證交所官方歷史資料完整度
+    - 建立 Market CLI 唯讀不可變 Snapshot
+    - 建立只接受兩條事前凍結規則的 Backtest CLI 研究引擎
+  prohibited:
+    - 帳戶查詢
+    - Agent Signal
+    - Go Runtime
+    - Paper
+    - Risk
+    - Broker
+    - Automation
+    - deployment
+    - Live
+external_contract:
+  owner: 臺灣證券交易所
+  endpoint: https://www.twse.com.tw/exchangeReport/MI_INDEX
+  report: 每日收盤行情－大盤統計資訊
+  selected_scope: 股票
+  selected_fields: [上漲, 漲停, 下跌, 跌停, 持平, 未成交, 無比價]
+  authentication: none
+  secret_required: false
+  decision_usable_from: next_trading_day_only
+  exact_historical_publication_time: UNKNOWN
+rollback:
+  method: 移除新增的 Market／Backtest CLI 分支、測試、文件與未提交的資料 Snapshot；既有交易與 Paper 路徑不受影響。
+bounded_impact_check:
+  permissions_capital_and_live: unchanged
+  risk_broker_execution_reconciliation: unchanged
+  affected_context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  affected_cli_contracts: [tools/market/CLI.md, tools/backtest/CLI.md]
+  runtime_callers: none
+  deployment_and_automation: none
+  secret_and_notification_effect: none
+  data_safety:
+    immutable_snapshot: required
+    duplicate_or_conflict: fail_closed
+    missing_day: no_fill
+    source_schema_drift: fail_closed
+confidence: high
+next_receiver: Market Tool Developer

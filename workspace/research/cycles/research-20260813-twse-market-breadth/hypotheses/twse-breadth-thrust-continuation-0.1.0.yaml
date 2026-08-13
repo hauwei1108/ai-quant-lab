@@ -1,0 +1,24 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: twse-breadth-thrust-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-twse-market-breadth-intraday
+hypothesis: An extreme prior-day share of advancing or declining TWSE-listed stocks, confirmed by the same-direction TX day return, continues during the next TX day session.
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-twse-market-breadth/ideas/twse-breadth-thrust-continuation-0.1.0.yaml
+  sha256: 1a839c4f6fedf25a5c54fff9f60f7c7c7454d3fdcf3b3d3014b10632048cd0ae
+parameters:
+  breadth_scope: stocks
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

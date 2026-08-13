@@ -1,0 +1,58 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-twse-market-breadth
+created_at: 2026-08-13T12:45:42+08:00
+owner: Research Agent
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-13-twse-market-breadth-research.yaml
+objective_product: TMF
+discovery_product: TX
+research_family: twse-stock-market-breadth
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+idea_count: 2
+formal_candidate_count: 0
+ideas:
+  - ideas/twse-breadth-thrust-continuation-0.1.0.yaml
+  - ideas/twse-breadth-index-divergence-reversal-0.1.0.yaml
+selected_for_capability_precheck:
+  - twse-breadth-thrust-continuation-0.1.0
+  - twse-breadth-index-divergence-reversal-0.1.0
+data_contract:
+  required_source: official_twse
+  required_dataset: daily stock advance and decline counts from MI_INDEX
+  selected_scope: 股票
+  openapi_latest_only: true
+  historical_endpoint: official daily MI_INDEX report
+  historical_start_and_completeness: UNKNOWN
+  exact_historical_publication_time: UNKNOWN
+  decision_usable_from: next_trading_day_only
+execution_contract:
+  signal_cutoff: prior completed TWSE and TX day sessions
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_conflicting_or_unsafe_evidence: cash_or_integrity_failure
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {start: 2010-01-04, end: 2018-12-28}
+  validation: {start: 2019-01-02, end: 2022-12-30, status: sealed}
+  later_evidence: {start: 2023-01-03, end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+capability_precheck:
+  market_cli_dataset: missing
+  backtest_engine: missing
+  implementation_scope: one official dataset and one engine accepting only the two frozen hypotheses
+status: frozen_awaiting_bounded_capability
+effects:
+  strategy_registration: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none

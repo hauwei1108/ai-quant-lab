@@ -1,0 +1,33 @@
+idea_brief_schema_version: 1
+hypothesis_id: twse-breadth-index-divergence-reversal
+version: 0.1.0
+created_at: 2026-08-13T12:45:42+08:00
+owner: Research Agent
+family_id: twse-market-breadth
+status: blocked_at_capability_precheck
+hypothesis: An extreme prior-day disagreement between TWSE stock breadth and the TX day return identifies a capitalization-driven or narrow move that reverses during the next TX day session.
+economic_mechanism: A rising capitalization-weighted index with unusually weak stock participation, or a falling index with unusually strong participation, may reflect temporary movement in a few large constituents rather than broad repricing.
+falsifiable_rule:
+  source_observation: prior completed TWSE stock advance and decline counts
+  breadth_ratio: advances / (advances + declines)
+  reference: prior 252 eligible breadth observations excluding the signal day and all future observations
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  mapping:
+    breadth_at_or_below_lower_and_tx_return_positive: short
+    breadth_at_or_above_upper_and_tx_return_negative: long
+    otherwise: cash
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+failure_conditions:
+  - Discovery total PnL is not positive after the frozen 12-point round-trip cost.
+  - Discovery has fewer than 80 complete round trips.
+  - Data date, stock-only scope, duplicate handling, contract identity, expiry safety, prior-only reference, or day-flat integrity cannot be verified.
+  - Any threshold, direction, or breadth definition is changed after performance is observed.
+data_reuse_disclosure: TX returns overlap earlier unrelated research, but official TWSE stock breadth is a new information source. Discovery is family-specific and is not globally pristine OOS.
+qualification_effect: none
+paper_effect: none
+live_effect: none
