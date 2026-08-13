@@ -1,0 +1,29 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tmf-nasdaq-leadership-transfer
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-global-risk-night-response-intraday
+hypothesis: 當 S&P 500 與 NASDAQ 同方向、VIX 反向確認，且 NASDAQ 相對 S&P 500 的同向領先幅度高於只用過去資料計算的門檻時，下一個 TMF 日盤會沿美股方向延續。
+market: {product: TMF, execution_session: day, frequency: daily}
+parameters:
+  mechanism: nasdaq_leadership_transfer
+  minimum_prior_us_observations: 60
+  strong_move_lookback_observations: 252
+  strong_move_percentile: 0.65
+  leadership_lookback_observations: 252
+  leadership_percentile: 0.65
+  minimum_equity_composite_absolute_return: 0.003
+  underreaction_maximum_ratio: 0.50
+  overreaction_minimum_ratio: 1.50
+  maximum_calendar_gap_days: 4
+  require_equity_direction_agreement: true
+  require_vix_confirmation: true
+  end_of_day_flat: true
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+
