@@ -11,6 +11,7 @@ from typing import Any
 
 MECHANISMS = {
     "coherent_us_risk_transfer",
+    "nasdaq_leadership_transfer",
     "night_underreaction_continuation",
     "night_overreaction_reversal",
     "night_disagreement_us_correction",
@@ -74,6 +75,15 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
         underreaction = float(parameters["underreaction_maximum_ratio"])
         overreaction = float(parameters["overreaction_minimum_ratio"])
         maximum_gap = int(parameters["maximum_calendar_gap_days"])
+        leadership_lookback = int(
+            parameters.get("leadership_lookback_observations", lookback)
+        )
+        leadership_percentile = float(
+            parameters.get("leadership_percentile", percentile)
+        )
+        minimum_composite_return = float(
+            parameters.get("minimum_equity_composite_absolute_return", 0)
+        )
         cost = float(config["cost_points_per_side"])
         annualization = int(config["annualization_periods"])
         point_value = float(config["point_value_twd"])
@@ -92,6 +102,12 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
         or not 0 < underreaction < 1
         or overreaction <= 1
         or maximum_gap < 1
+        or leadership_lookback < minimum_history
+        or not 0 < leadership_percentile < 1
+        or (
+            mechanism == "nasdaq_leadership_transfer"
+            and minimum_composite_return <= 0
+        )
         or cost < 0
         or annualization <= 0
         or point_value <= 0
@@ -113,6 +129,9 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
         "underreaction_maximum_ratio": underreaction,
         "overreaction_minimum_ratio": overreaction,
         "maximum_calendar_gap_days": maximum_gap,
+        "leadership_lookback_observations": leadership_lookback,
+        "leadership_percentile": leadership_percentile,
+        "minimum_equity_composite_absolute_return": minimum_composite_return,
         "cost_points_per_side": cost,
         "annualization_periods": annualization,
         "point_value_twd": point_value,
@@ -127,6 +146,18 @@ def build_us_risk_features(
 ) -> list[dict[str, Any]]:
     ordered = sorted(rows, key=lambda item: str(item.get("date", "")))
     returns: list[dict[str, Any]] = []
+    leadership_lookback = int(
+        parameters.get(
+            "leadership_lookback_observations",
+            parameters["strong_move_lookback_observations"],
+        )
+    )
+    leadership_percentile = float(
+        parameters.get(
+            "leadership_percentile",
+            parameters["strong_move_percentile"],
+        )
+    )
     for previous, current in zip(ordered, ordered[1:]):
         try:
             sp_return = float(current["sp500_close"]) / float(previous["sp500_close"]) - 1
@@ -147,9 +178,39 @@ def build_us_risk_features(
             if len(prior_magnitudes) >= parameters["minimum_prior_us_observations"]
             else None
         )
+        prior_leadership_magnitudes = [
+            abs(item["nasdaq_return"] - item["sp500_return"])
+            for item in returns[-leadership_lookback:]
+        ]
+        leadership_threshold = (
+            _percentile(
+                prior_leadership_magnitudes,
+                leadership_percentile,
+            )
+            if len(prior_leadership_magnitudes)
+            >= parameters["minimum_prior_us_observations"]
+            else None
+        )
         direction = 1 if composite > 0 else -1 if composite < 0 else 0
+        nasdaq_leadership = direction * (nasdaq_return - sp_return)
         equity_agreement = sp_return * nasdaq_return > 0
         vix_confirmation = direction != 0 and vix_return * direction < 0
+        if parameters["mechanism"] == "nasdaq_leadership_transfer":
+            qualified = bool(
+                leadership_threshold is not None
+                and nasdaq_leadership >= leadership_threshold
+                and abs(composite)
+                >= parameters["minimum_equity_composite_absolute_return"]
+                and equity_agreement
+                and vix_confirmation
+            )
+        else:
+            qualified = bool(
+                threshold is not None
+                and abs(composite) >= threshold
+                and equity_agreement
+                and vix_confirmation
+            )
         returns.append(
             {
                 "date": str(current["date"]),
@@ -160,13 +221,10 @@ def build_us_risk_features(
                 "equity_composite_return": composite,
                 "absolute_equity_composite_return": abs(composite),
                 "strong_move_threshold": threshold,
+                "nasdaq_leadership_magnitude": nasdaq_leadership,
+                "nasdaq_leadership_threshold": leadership_threshold,
                 "direction": direction,
-                "qualified": bool(
-                    threshold is not None
-                    and abs(composite) >= threshold
-                    and equity_agreement
-                    and vix_confirmation
-                ),
+                "qualified": qualified,
             }
         )
     return returns
@@ -179,7 +237,10 @@ def _position(
     night_return: float | None,
     parameters: dict[str, Any],
 ) -> int:
-    if mechanism == "coherent_us_risk_transfer":
+    if mechanism in {
+        "coherent_us_risk_transfer",
+        "nasdaq_leadership_transfer",
+    }:
         return us_direction
     if night_return is None or night_return == 0 or us_magnitude <= 0:
         return 0
@@ -313,6 +374,14 @@ def evaluate_global_risk_intraday(
                     "net_pnl_points": net,
                     "winning": net > 0,
                     "equity_composite_return": feature["equity_composite_return"],
+                    "sp500_return": feature["sp500_return"],
+                    "nasdaq_return": feature["nasdaq_return"],
+                    "nasdaq_leadership_magnitude": feature[
+                        "nasdaq_leadership_magnitude"
+                    ],
+                    "nasdaq_leadership_threshold": feature[
+                        "nasdaq_leadership_threshold"
+                    ],
                     "vix_return": feature["vix_return"],
                     "night_return": night_return,
                 }
@@ -375,7 +444,7 @@ def evaluate_global_risk_intraday(
         "round_trip_log": trade_log,
         "warnings": [
             "Research-only engine; unavailable to Agent Signal and Go Runtime trading paths",
-            "Only completed US cash closes and the matching completed TX night session may inform the next TX day session",
+            "Only completed US cash closes and the matching completed target-product night session may inform the next target-product day session",
             "Missing context, contract mismatch, or expiry uncertainty results in cash",
         ],
     }

@@ -20,7 +20,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-intraday-mechanism-research` 只接受凍結 Research Hypothesis；訊號只使用已完成的一分鐘 K 棒，下一分鐘開盤才進場，並固定使用初始停損、只收緊的追蹤停損、每日最多兩次往返、訊號重置、震盪過濾與日盤收盤歸零。已完成夜盤資料只可作為盤前背景，策略不得持有夜盤部位。此 Engine 不支援 Signal、Paper、Risk、Broker 或 Live。
 
-`tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
+`tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，可測試整體美股方向、NASDAQ 相對 S&P 500 的同向領先，以及相同美國日期完成的目標商品夜盤反應；最多在下一個目標商品日盤開盤建立一口方向部位並於同日日盤收盤歸零。門檻只用訊號日前已完成的歷史計算。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 
 `tx-foreign-positioning-global-intraday` 的歷史探索接受凍結 Research Hypothesis；正式 Signal 則必須使用已登錄且通過生命週期閘門的凍結 Strategy。外資 TX 期貨淨部位與其
 日變化必須同方向，且兩者絕對值都達到只用過去一年資料計算的門檻；美國市場或外資 TXO 部位依
