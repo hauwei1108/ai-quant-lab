@@ -45,7 +45,7 @@ discovery_survival:
 capability_precheck:
   daily_data: existing
   complete_minute_data: existing
-  exact_backtest_hypotheses: implemented_and_verified
+  exact_backtest_hypotheses: implemented_for_discovery_then_removed_after_rejection
   implementation_scope: extend one existing research-only opening engine for exactly these two hypotheses
 result: results.yaml
 status: completed_zero_survivors

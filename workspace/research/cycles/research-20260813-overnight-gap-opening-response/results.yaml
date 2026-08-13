@@ -70,5 +70,6 @@ limitations:
   - The gap incorporates all price movement between the prior day-session close and current 08:46 open, but does not decompose which overnight event caused it.
 artifact_lifecycle:
   raw_backtest_runs: summarized_then_removed
+  rejected_family_engine: preserved_in_git_history_then_removed_from_current_tree
   local_market_snapshots: retained_as_git_ignored_source_data
 next_step: Do not tune either rule against the same history. Continue with an independently motivated strategy family while the Paper mainline proceeds separately.
