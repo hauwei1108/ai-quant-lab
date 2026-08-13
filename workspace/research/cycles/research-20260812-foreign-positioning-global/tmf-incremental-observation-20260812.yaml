@@ -1,0 +1,44 @@
+incremental_observation_schema_version: 1
+created_at: 2026-08-13T10:29:36+08:00
+owner: Backtest Agent
+strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+purpose: Evaluate all newly available complete TMF days after the original 2026-08-10 research cutoff without changing strategy parameters.
+evaluation_period: {start: 2026-08-11, end: 2026-08-12, complete_days: 2}
+inputs:
+  strategy: {path: strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml, sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064}
+  config: {path: workspace/research/cycles/research-20260812-foreign-positioning-global/configs/tmf-incremental-20260811-20260812.yaml, sha256: 3abb7fec47c9fe455653ecbc4d648f8d65d779f1b621659db09d7533059ffe6e}
+  tmf_manifest_sha256: bf5e80348359eb04184523c05522a14f4859b6bcabc4d00a0cc4f32088318db2
+  institutional_manifest_sha256: afc063f8bb363599b5f40d418e6b39502f9e21eba3a4947328fa41ba18339bee
+run:
+  run_id: bt-9b742441a7ff7234bbfd
+  artifact_sha256: 354e0c38f9f3193f4c02a151518e5ee3a72dc7b7f28b90a13f0e2d3fd1fa308a
+  engine_version: 1.32.0
+  raw_run_lifecycle: summarized_then_removed
+result:
+  round_trips: 0
+  long_round_trips: 0
+  short_round_trips: 0
+  net_pnl_points: 0.0
+  market_exposure_ratio: 0.0
+  cash_ratio: 1.0
+  dates:
+    - {date: 2026-08-11, position: 0, result: cash}
+    - {date: 2026-08-12, position: 0, result: cash}
+judgment:
+  new_edge_evidence: none
+  contradiction_of_prior_edge: none
+  strategy_change_justified: false
+  qualification_change_justified: false
+  interpretation: Two new complete days produced no qualifying signal, so they add operational coverage but no trade-level evidence about profitability.
+limitations:
+  - This observation uses the historical daily-open execution model and does not resolve the post-08:46 Runtime entry-parity gap in GitHub Issue 28.
+  - Two cash days cannot establish or reject Edge.
+  - The next independent TXO market-wide sentiment family remains blocked by GitHub Issue 27.
+effects:
+  strategy_lifecycle: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none
+next_step: Continue collecting genuinely new complete days without tuning; run the frozen independent TXO sentiment Discovery only after Issue 27 supplies its registered data and engine capabilities.
