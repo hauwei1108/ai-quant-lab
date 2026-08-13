@@ -1,0 +1,22 @@
+research_idea_schema_version: 1
+hypothesis_id: tx-morning-direction-afternoon-continuation
+version: 0.1.0
+status: selected_before_performance
+strategy_role: return_seeking
+mechanism: A large and directionally efficient move through the completed 11:00 bar reflects sustained price discovery that continues into the afternoon session.
+signal:
+  direction: sign of the 08:46 open to completed 11:00 close return
+  strength: absolute morning return at or above its prior-only rolling 70th percentile
+  confirmation: morning directional efficiency at least 0.35
+  information_cutoff: completed 11:00 TXFR1 minute bar
+execution: {entry: next 11:01 minute open, direction: continuation, initial_stop: one completed morning range, exit: stop or 13:45 close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+regime:
+  applicable: all Bull Bear and Sideway volatility states
+  prohibited: uncertain direction or volatility
+  conflict_or_missing_result: cash
+cost: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Fewer than 126 prior complete morning observations or missing, duplicate, conflicting, or invalid minute bars.
+  - Current-day data enters the percentile reference or any bar after 11:00 enters the signal.
+  - Entry occurs before 11:01, more than one round trip occurs, or any position remains after day close.
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

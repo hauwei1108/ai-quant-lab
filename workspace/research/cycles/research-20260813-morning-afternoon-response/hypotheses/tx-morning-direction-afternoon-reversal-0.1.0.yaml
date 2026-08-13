@@ -1,0 +1,30 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-morning-direction-afternoon-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-morning-afternoon-response-intraday
+hypothesis: A large and directionally efficient completed morning move exhausts and reverses from the next 11:01 minute open through the afternoon session.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-morning-afternoon-response/ideas/tx-morning-direction-afternoon-reversal-0.1.0.yaml
+  sha256: d1f897d89033c60d49ab3c980b8548dd0da2a86489156bb607be68178d4937d2
+parameters:
+  observation_start: "08:46"
+  observation_end: "11:00"
+  minimum_prior_observations: 126
+  reference_lookback_observations: 252
+  absolute_morning_return_percentile: 0.70
+  minimum_directional_efficiency: 0.35
+  response: reversal
+  entry: next_minute_open
+  initial_stop_morning_range_multiple: 1.0
+  exit: day_session_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+automation_effect: none
+live_effect: none

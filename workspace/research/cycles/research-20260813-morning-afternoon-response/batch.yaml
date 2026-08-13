@@ -1,0 +1,52 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-morning-afternoon-response
+created_at: 2026-08-13T14:35:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+objective_product: TMF
+discovery_product: TX
+research_family: morning-afternoon-response
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+prior_family_review:
+  same_day_opening: workspace/research/cycles/research-20260811-tx-same-day-opening/conclusion.yaml
+  intraday_mechanisms: workspace/research/cycles/research-20260811-tx-intraday-mechanisms/results.yaml
+  distinction: This family freezes the full 08:46-11:00 completed morning move and a fixed 11:01 entry; prior families used 15-60 minute opening windows or event-driven intraday entries.
+idea_count: 2
+formal_candidate_count: 0
+ideas:
+  - ideas/tx-morning-direction-afternoon-continuation-0.1.0.yaml
+  - ideas/tx-morning-direction-afternoon-reversal-0.1.0.yaml
+data_contract:
+  source: existing immutable Shioaji FuturesKbars1m TX snapshots
+  signal_contract: TXFR1
+  required_complete_bars: 300 from 08:46 through 13:45
+  signal_cutoff: completed 11:00 minute bar
+  execution: next 11:01 minute open through stop or 13:45 close
+  future_data: forbidden
+execution_contract:
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  initial_stop: one completed morning range from entry
+  overnight_exposure: forbidden
+  end_of_day_flat: required
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {data_start: 2020-03-23, evaluation_end: 2023-12-29}
+  validation: {evaluation_start: 2024-01-02, evaluation_end: 2025-06-30, status: sealed}
+  holdout: {evaluation_start: 2025-07-01, evaluation_end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  post_result_exit_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+  if_both_survive_discovery: validate_both_unchanged
+discovery_survival:
+  positive_net_pnl_after_frozen_cost: required
+  minimum_round_trips: 80
+  complete_day_flat_integrity: required
+  qualification_decision: not_automatic_requires_cost_oos_drawdown_stability_concentration_and_tmf_transfer_review
+effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
