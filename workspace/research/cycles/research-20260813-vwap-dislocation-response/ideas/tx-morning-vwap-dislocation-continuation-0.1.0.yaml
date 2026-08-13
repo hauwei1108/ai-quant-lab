@@ -1,0 +1,28 @@
+research_idea_schema_version: 1
+hypothesis_id: tx-morning-vwap-dislocation-continuation
+version: 0.1.0
+status: selected_before_performance
+strategy_role: return_seeking
+mechanism: A large completed-morning price displacement from volume-weighted consensus reflects informed directional order flow that persists into the afternoon.
+signal:
+  direction: sign of completed 10:30 close minus completed-morning typical-price VWAP
+  strength: absolute displacement divided by completed-morning range at or above its prior-only rolling 70th percentile
+  information_cutoff: completed 10:30 TXFR1 minute bar
+execution:
+  entry: next 10:31 minute open
+  direction: continuation
+  initial_stop: one completed-morning range
+  exit: stop or 13:45 close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime:
+  applicable: all historically identifiable Bull Bear and Sideway volatility states
+  prohibited: uncertain direction or volatility
+  conflict_or_missing_result: cash
+cost: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Fewer than 126 prior valid observations, zero morning volume, zero morning range, or invalid minute data.
+  - Current-day or future observations enter the rolling boundary.
+  - Entry occurs before 10:31, more than one round trip occurs, or a position remains after day close.
+  - Discovery has fewer than 80 trades or non-positive net PnL after frozen cost.
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

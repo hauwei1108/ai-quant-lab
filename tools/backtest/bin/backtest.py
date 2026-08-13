@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.33.0"
+ENGINE_VERSION = "1.34.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -39,6 +39,7 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-session-feature-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
+    "tx-vwap-dislocation-response-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
@@ -51,6 +52,7 @@ SUPPORTED_STRATEGIES = [
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
+    "tx-vwap-dislocation-response-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
@@ -60,6 +62,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
+    "tx-vwap-dislocation-response-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-large-trader-open-interest-intraday",
@@ -102,6 +105,10 @@ from tools.backtest.lib.market_open_interest_intraday import (
 from tools.backtest.lib.txo_put_call_intraday import (
     TxoPutCallIntradayError,
     evaluate_txo_put_call_intraday,
+)
+from tools.backtest.lib.vwap_dislocation_response import (
+    VwapDislocationResponseError,
+    evaluate_vwap_dislocation_response,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -9216,6 +9223,7 @@ def command_run(args: argparse.Namespace):
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
+        "tx-vwap-dislocation-response-intraday",
         "tx-intraday-mechanism-research",
         "tx-foreign-positioning-global-intraday",
     }:
@@ -9264,6 +9272,10 @@ def command_run(args: argparse.Namespace):
     if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
+        )
+    elif engine_id == "tx-vwap-dislocation-response-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "vwap_dislocation_response.py").resolve()
         )
     elif engine_id == "tx-global-risk-night-response-intraday":
         engine_source_paths.append(
@@ -9363,6 +9375,16 @@ def command_run(args: argparse.Namespace):
                 config,
                 strategy,
             )
+        elif engine_id == "tx-vwap-dislocation-response-intraday":
+            try:
+                result = evaluate_vwap_dislocation_response(
+                    minute_days or [],
+                    [str(item["date"]) for item in series],
+                    config,
+                    strategy,
+                )
+            except VwapDislocationResponseError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-intraday-mechanism-research":
             try:
                 result = evaluate_intraday_hypothesis(
@@ -9530,6 +9552,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-minute-structure-intraday"
                 else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
                 if engine_id == "tx-same-day-opening-intraday"
+                else "completed_1030_vwap_dislocation_1031_entry_to_day_close_txfr1"
+                if engine_id == "tx-vwap-dislocation-response-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
                 if engine_id == "tx-intraday-mechanism-research"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
@@ -9662,6 +9686,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-minute-structure-intraday"
             else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
             if engine_id == "tx-same-day-opening-intraday"
+            else "completed_1030_vwap_dislocation_1031_entry_to_day_close_txfr1"
+            if engine_id == "tx-vwap-dislocation-response-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
             if engine_id == "tx-intraday-mechanism-research"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"

@@ -211,8 +211,16 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.33.0
+    engine_version: 1.34.0
     research_only_engines:
+      tx-vwap-dislocation-response-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_historical_edge_and_go_parity
+        signal_cutoff: completed_10_30_txfr1_bar
+        entry: next_10_31_minute_open
+        execution_window: same_day_to_day_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity

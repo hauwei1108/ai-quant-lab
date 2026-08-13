@@ -1,0 +1,31 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-morning-vwap-dislocation-continuation
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-vwap-dislocation-response-intraday
+hypothesis: An unusually large completed-morning price displacement from VWAP continues from the next 10:31 minute open through the afternoon.
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-vwap-dislocation-response/ideas/tx-morning-vwap-dislocation-continuation-0.1.0.yaml
+  sha256: 138d9857ea5054cf294f0d9cb2023c46acfbe0379033b2661f64123b7571bd22
+parameters:
+  observation_start: "08:46"
+  observation_end: "10:30"
+  vwap_price: typical_price
+  normalization: completed_morning_range
+  minimum_prior_observations: 126
+  reference_lookback_observations: 252
+  absolute_dislocation_percentile: 0.70
+  response: continuation
+  entry: next_minute_open
+  initial_stop_morning_range_multiple: 1.0
+  exit: day_session_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+automation_effect: none
+live_effect: none

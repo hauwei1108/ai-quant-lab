@@ -1,0 +1,68 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-vwap-dislocation-response
+created_at: 2026-08-13T14:58:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-vwap-dislocation-research-1.0.0.yaml
+  sha256: 2123dfd422297c81de51cfd4719a2eb4e25e7c972f5feb274131b91b7a2fde5e
+objective_product: TMF
+discovery_product: TX
+research_family: same-day-morning-vwap-dislocation-response
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+memory_recall:
+  index:
+    path: workspace/memory/indexes/2026-08-13/memory-index-7402f4ff0e7c4d86c0ec.json
+    sha256: 6ca6f5dc2b5446bf9cbfcbae559dd402b6b36828b77c89a4fef608204e1ed376
+  focused:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-8f45df7b940ebb2192fc.json
+    sha256: f122cc36225a4ce6dbe84a2fb1bf04f0d9f1f5ca6873f9a825559cea757613fc
+    result_count: 0
+  broad:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-ad57e8b1d5394f366288.json
+    sha256: 1f71e15c31375e550cd94e514815b535a530d460161918ec52dd1d8169b94410
+    result_count: 0
+prior_family_review:
+  late_session_volume_reversal: workspace/research/cycles/research-20260811-tx-minute-reversal-validation/conclusion.yaml
+  morning_afternoon_direction: workspace/research/cycles/research-20260813-morning-afternoon-response/results.yaml
+  distinction: This family uses same-day cumulative price-volume location at 10:30; prior late-session research forecast the next day and prior morning-afternoon research used raw return plus directional efficiency at 11:00.
+idea_count: 2
+formal_candidate_count: 0
+ideas:
+  - ideas/tx-morning-vwap-dislocation-continuation-0.1.0.yaml
+  - ideas/tx-morning-vwap-dislocation-reversion-0.1.0.yaml
+data_contract:
+  source: existing immutable Shioaji FuturesKbars1m TX snapshots
+  signal_contract: TXFR1
+  required_complete_bars: 300 from 08:46 through 13:45
+  signal_cutoff: completed 10:30 minute bar
+  execution: next 10:31 minute open through stop or 13:45 close
+  future_data: forbidden
+execution_contract:
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  initial_stop: one completed-morning range from entry
+  overnight_exposure: forbidden
+  end_of_day_flat: required
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {data_start: 2020-03-23, evaluation_end: 2023-12-29}
+  validation: {evaluation_start: 2024-01-02, evaluation_end: 2025-06-30, status: sealed}
+  holdout: {evaluation_start: 2025-07-01, evaluation_end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  post_result_exit_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+  if_both_survive_discovery: validate_both_unchanged
+discovery_survival:
+  positive_net_pnl_after_frozen_cost: required
+  minimum_round_trips: 80
+  complete_day_flat_integrity: required
+  qualification_decision: not_automatic_requires_cost_oos_drawdown_stability_concentration_and_tmf_transfer_review
+effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
+capability_lifecycle:
+  exact_backtest_hypotheses: implemented_for_discovery_then_removed_if_both_rejected
+  implementation_scope: one disposable research-only module behind the existing Backtest CLI seam
+status: frozen_before_discovery
