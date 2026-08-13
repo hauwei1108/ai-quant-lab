@@ -10,6 +10,7 @@ reviewed_evidence:
   - {path: tools/backtest/lib/institutional_global_intraday.py, sha256: b1b0fcf73149763a9a37b14419159af32d3267ab85b858ac3aa2a660d6464945}
   - {path: internal/runtime/opening_gap.go, sha256: d9f9ccdf4d44c061654b8f6f89a892653e160d09389bea432a1c12caee5c4398}
   - {path: internal/paperentry/entry.go, sha256: 2c628830d0909586cfe01ee5aea45c99ba42fe98f5e24df0727001600b45d786}
+  - {path: internal/runtime/local_paper_ports.go, sha256: 0960f2eaa3ee2f7050f2f53ae86605dea3f5c11005735456da66520c0b90dffe}
 reproduction:
   run_id: bt-7104a85f196be5c7e458
   engine_version: 1.32.0
