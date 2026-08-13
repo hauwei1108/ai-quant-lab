@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.34.0"
+ENGINE_VERSION = "1.35.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",

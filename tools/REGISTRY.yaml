@@ -212,7 +212,7 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.34.0
+    engine_version: 1.35.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -229,6 +229,7 @@ tools:
         leader_contract: TXFR1
         target_contract: TMFR1
         signal_cutoff: completed_timestamp_aligned_same_day_minutes
+        missing_complete_leader_day_effect: explicit_cash_day
         execution_window: next_tmf_minute_open_to_bounded_day_exit
         maximum_open_contracts: 1
         maximum_round_trips_per_day: 2

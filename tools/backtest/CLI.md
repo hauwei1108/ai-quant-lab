@@ -20,7 +20,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-intraday-mechanism-research` 只接受凍結 Research Hypothesis；訊號只使用已完成的一分鐘 K 棒，下一分鐘開盤才進場，並固定使用初始停損、只收緊的追蹤停損、每日最多兩次往返、訊號重置、震盪過濾與日盤收盤歸零。已完成夜盤資料只可作為盤前背景，策略不得持有夜盤部位。此 Engine 不支援 Signal、Paper、Risk、Broker 或 Live。
 
-`tx-tmf-lead-lag-intraday` 只接受凍結 Research Hypothesis。它只在 TXFR1 與 TMFR1 同一交易日的完整一分鐘 K 棒逐筆對時成功後，使用已完成的同一分鐘資料判斷 TX 是否暫時領先，並只在下一分鐘開盤交易 TMFR1。最多一口、每日最多兩次往返、固定初始停損、限時退出且日盤收盤歸零；資料日期或時間戳不一致即拒絕評估。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker、Automation 或 Live。
+`tx-tmf-lead-lag-intraday` 只接受凍結 Research Hypothesis。它只在 TXFR1 與 TMFR1 同一交易日的完整一分鐘 K 棒逐筆對時成功後，使用已完成的同一分鐘資料判斷 TX 是否暫時領先，並只在下一分鐘開盤交易 TMFR1。TMF 完整但 TX 整日資料缺失時，該日明確記為 cash；兩者都有資料但分鐘時間戳不一致時仍拒絕評估。最多一口、每日最多兩次往返、固定初始停損、限時退出且日盤收盤歸零。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker、Automation 或 Live。
 
 `tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 

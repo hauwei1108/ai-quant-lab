@@ -11,8 +11,12 @@ from tools.backtest.lib.lead_lag_intraday import (
 TAIPEI = ZoneInfo("Asia/Taipei")
 
 
-def minute_day(product: str, *, tx_impulse: bool = False) -> dict:
-    trading_day = date(2026, 7, 30)
+def minute_day(
+    product: str,
+    *,
+    tx_impulse: bool = False,
+    trading_day: date = date(2026, 7, 30),
+) -> dict:
     start = datetime.combine(
         trading_day,
         datetime.min.time(),
@@ -112,6 +116,24 @@ class LeadLagIntradayTest(unittest.TestCase):
             )
 
         self.assertEqual(raised.exception.code, "lead_lag_market_alignment_invalid")
+
+    def test_missing_leader_day_is_recorded_as_cash(self):
+        second_day = date(2026, 7, 31)
+        result = evaluate_lead_lag_hypothesis(
+            [minute_day("TX", tx_impulse=True)],
+            [
+                minute_day("TMF"),
+                minute_day("TMF", trading_day=second_day),
+            ],
+            config(),
+            hypothesis(),
+        )
+
+        self.assertEqual(result["sample"]["observations"], 2)
+        self.assertEqual(result["metrics"]["missing_leader_cash_days"], 1)
+        self.assertEqual(result["period_log"][1]["signal_date"], "2026-07-31")
+        self.assertEqual(result["period_log"][1]["round_trips"], 0)
+        self.assertEqual(result["period_log"][1]["net_pnl_points"], 0.0)
 
     def test_is_bounded_and_day_flat(self):
         result = evaluate_lead_lag_hypothesis(

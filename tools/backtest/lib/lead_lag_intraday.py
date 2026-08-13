@@ -144,7 +144,13 @@ def _validate(
 def _paired_days(
     tx_minute_days: list[dict[str, Any]],
     tmf_minute_days: list[dict[str, Any]],
-) -> list[tuple[str, list[dict[str, Any]], list[dict[str, Any]]]]:
+) -> list[
+    tuple[
+        str,
+        list[dict[str, Any]] | None,
+        list[dict[str, Any]],
+    ]
+]:
     tx_by_date = {str(item.get("date")): item for item in tx_minute_days}
     tmf_by_date = {str(item.get("date")): item for item in tmf_minute_days}
     if (
@@ -152,31 +158,39 @@ def _paired_days(
         or not tmf_by_date
         or len(tx_by_date) != len(tx_minute_days)
         or len(tmf_by_date) != len(tmf_minute_days)
-        or set(tx_by_date) != set(tmf_by_date)
     ):
         raise LeadLagIntradayError(
             "lead_lag_market_alignment_invalid",
-            "TX and TMF complete-day coverage must match exactly",
+            "TX and TMF minute-day identities must be unique and non-empty",
         )
     paired = []
     for day_text in sorted(tmf_by_date):
-        tx_day = tx_by_date[day_text]
+        tx_day = tx_by_date.get(day_text)
         tmf_day = tmf_by_date[day_text]
-        tx_bars = tx_day.get("bars")
         tmf_bars = tmf_day.get("bars")
         if (
-            tx_day.get("contract") != "TXFR1"
-            or tmf_day.get("contract") != "TMFR1"
-            or not isinstance(tx_bars, list)
+            tmf_day.get("contract") != "TMFR1"
             or not isinstance(tmf_bars, list)
-            or len(tx_bars) != 300
             or len(tmf_bars) != 300
+        ):
+            raise LeadLagIntradayError(
+                "lead_lag_market_alignment_invalid",
+                "TMF target minute bars must be complete",
+            )
+        if tx_day is None:
+            paired.append((day_text, None, tmf_bars))
+            continue
+        tx_bars = tx_day.get("bars")
+        if (
+            tx_day.get("contract") != "TXFR1"
+            or not isinstance(tx_bars, list)
+            or len(tx_bars) != 300
             or [item.get("timestamp") for item in tx_bars]
             != [item.get("timestamp") for item in tmf_bars]
         ):
             raise LeadLagIntradayError(
                 "lead_lag_market_alignment_invalid",
-                "TX and TMF minute bars must be complete and timestamp-aligned",
+                "Available TX and TMF minute bars must be complete and timestamp-aligned",
             )
         paired.append((day_text, tx_bars, tmf_bars))
     return paired
@@ -297,8 +311,27 @@ def evaluate_lead_lag_hypothesis(
     returns = []
     pnl_points = []
     daily_round_trip_counts = []
+    missing_leader_cash_days = 0
 
     for day_text, tx_bars, tmf_bars in paired:
+        if tx_bars is None:
+            missing_leader_cash_days += 1
+            period_log.append(
+                {
+                    "signal_date": day_text,
+                    "position": 0,
+                    "end_of_day_position": 0,
+                    "net_pnl_points": 0.0,
+                    "price_normalized_return": 0.0,
+                    "turnover_sides": 0,
+                    "round_trips": 0,
+                    "cash_reason": "leader_tx_complete_day_missing",
+                }
+            )
+            returns.append(0.0)
+            pnl_points.append(0.0)
+            daily_round_trip_counts.append(0)
+            continue
         day_trades = []
         next_signal_index = earliest_signal_index
         index = earliest_signal_index
@@ -429,6 +462,7 @@ def evaluate_lead_lag_hypothesis(
             "round_trip_limit_violations": sum(
                 value > maximum_round_trips for value in daily_round_trip_counts
             ),
+            "missing_leader_cash_days": missing_leader_cash_days,
             "overnight_exposure_observations": 0,
             "end_of_day_open_position_observations": 0,
         },
@@ -436,6 +470,7 @@ def evaluate_lead_lag_hypothesis(
             "leader_contract": "TXFR1",
             "target_contract": "TMFR1",
             "paired_timestamp_alignment": True,
+            "missing_leader_effect": "cash",
             "entry_uses_next_bar_open": True,
             "intraday_agent_discretion": False,
             "future_bar_signal_use": False,
