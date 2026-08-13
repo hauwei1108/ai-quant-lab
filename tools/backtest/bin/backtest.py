@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.31.0"
+ENGINE_VERSION = "1.32.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -43,6 +43,7 @@ SUPPORTED_STRATEGIES = [
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
+    "tx-market-open-interest-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -53,12 +54,14 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
+    "tx-market-open-interest-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-large-trader-open-interest-intraday",
+    "tx-market-open-interest-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -88,6 +91,10 @@ from tools.backtest.lib.institutional_global_intraday import (
 from tools.backtest.lib.large_trader_intraday import (
     LargeTraderIntradayError,
     evaluate_large_trader_intraday,
+)
+from tools.backtest.lib.market_open_interest_intraday import (
+    MarketOpenInterestIntradayError,
+    evaluate_market_open_interest_intraday,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -1793,6 +1800,11 @@ def contract_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, 
                 "low": float(row.get("min", row.get("low"))),
                 "close": float(row["close"]),
                 "volume": float(row.get("volume") or 0),
+                "open_interest": (
+                    float(row["open_interest"])
+                    if row.get("open_interest") not in (None, "")
+                    else None
+                ),
             }
         )
     return sorted(series, key=lambda item: (item["date"], item["contract"]))
@@ -9015,7 +9027,10 @@ def command_run(args: argparse.Namespace):
     end = parse_day(config.get("end_date"), "結束日期")
     rows, data_evidence = (
         load_bounded_market_snapshot(args.data, start, end)
-        if engine_id == "tx-large-trader-open-interest-intraday"
+        if engine_id in {
+            "tx-large-trader-open-interest-intraday",
+            "tx-market-open-interest-intraday",
+        }
         else load_market(args.data, start, end)
     )
     series = front_series(rows, config.get("session", "day"))
@@ -9079,6 +9094,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-large-trader-open-interest-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "large_trader_intraday.py").resolve()
+        )
+    elif engine_id == "tx-market-open-interest-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "market_open_interest_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -9204,6 +9223,16 @@ def command_run(args: argparse.Namespace):
                 )
             except LargeTraderIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-market-open-interest-intraday":
+            try:
+                result = evaluate_market_open_interest_intraday(
+                    contract_series(rows, "day"),
+                    front_series(rows, "night"),
+                    config,
+                    strategy,
+                )
+            except MarketOpenInterestIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -9312,6 +9341,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-foreign-positioning-global-intraday"
                 else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
                 if engine_id == "tx-large-trader-open-interest-intraday"
+                else "prior_completed_tx_day_price_and_same_contract_market_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
+                if engine_id == "tx-market-open-interest-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -9440,6 +9471,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-foreign-positioning-global-intraday"
             else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
             if engine_id == "tx-large-trader-open-interest-intraday"
+            else "prior_completed_tx_day_price_and_same_contract_market_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
+            if engine_id == "tx-market-open-interest-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

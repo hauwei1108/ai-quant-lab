@@ -1,0 +1,93 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-market-open-interest
+completed_at: 2026-08-13T09:18:00+08:00
+outcome: zero_qualified_hypotheses
+decision: reject_entire_frozen_family_before_validation
+reason: No frozen hypothesis passed the predeclared Discovery gate of positive net PnL after 12 points round-trip cost, at least 80 round trips, and complete day-flat integrity.
+data_evidence:
+  source: finmind
+  dataset: TaiwanFuturesDaily
+  product: TX
+  requested_range: [2010-01-04, 2018-12-28]
+  sha256: d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c
+  bounded_snapshot: true
+  chronological_validation_2019_2022: sealed_not_opened
+  data_2023_onward: sealed_not_opened
+frozen_cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+discovery_results:
+  - hypothesis: tx-market-oi-build-continuation-0.1.0
+    run_id: bt-2cf8f65754ee0255b3fe
+    mechanism: build_continuation
+    round_trips: 84
+    gross_pnl_points: -532.875
+    net_pnl_points: -1540.875
+    win_rate: 0.3452
+    profit_factor: 0.4411
+    sharpe_zero_rate: -1.0915
+    max_drawdown: -0.1741
+    trade_pnl_t_statistic: -3.153
+    trade_pnl_two_sided_normal_p_value: 0.001618
+    gate: rejected_negative_before_and_after_cost
+  - hypothesis: tx-market-oi-liquidation-reversal-0.1.0
+    run_id: bt-b06c10741dd150c68924
+    mechanism: liquidation_reversal
+    round_trips: 79
+    gross_pnl_points: 511.125
+    net_pnl_points: -436.875
+    win_rate: 0.4430
+    profit_factor: 0.7764
+    sharpe_zero_rate: -0.1910
+    max_drawdown: -0.0896
+    trade_pnl_t_statistic: -0.833
+    trade_pnl_two_sided_normal_p_value: 0.404838
+    gate: rejected_gross_edge_below_frozen_cost_and_below_minimum_sample
+  - hypothesis: tx-market-oi-build-night-agreement-0.1.0
+    run_id: bt-3030e35378e094373a10
+    mechanism: build_night_agreement
+    round_trips: 4
+    gross_pnl_points: 5.375
+    net_pnl_points: -42.625
+    win_rate: 0.5000
+    profit_factor: 0.6686
+    sharpe_zero_rate: -0.1247
+    max_drawdown: -0.0065
+    trade_pnl_t_statistic: -0.334
+    trade_pnl_two_sided_normal_p_value: 0.738233
+    gate: rejected_negative_net_pnl_and_insufficient_sample
+  - hypothesis: tx-market-oi-build-night-rejection-0.1.0
+    run_id: bt-a9ab21f305b99a1a9027
+    mechanism: build_night_rejection
+    round_trips: 1
+    gross_pnl_points: 123.0
+    net_pnl_points: 111.0
+    win_rate: 1.0000
+    profit_factor: null
+    sharpe_zero_rate: 0.3575
+    max_drawdown: 0.0000
+    trade_pnl_t_statistic: null
+    trade_pnl_two_sided_normal_p_value: null
+    gate: rejected_insufficient_sample
+safety_integrity:
+  maximum_round_trips_observed: 1
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  missing_open_interest: cash
+  contract_change: cash
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+unknowns:
+  - Whether a materially different and independently motivated total-market open-interest mechanism has edge is UNKNOWN; this result only rejects the four frozen mechanisms.
+  - The one profitable night-rejection trade does not establish frequency, stability, drawdown, or statistical credibility; all are UNKNOWN for that mechanism.
+  - Transfer performance from TX research to TMF is UNKNOWN because no hypothesis survived to transfer testing.
+  - Exact semantic reconciliation of FinMind contract open interest against an independent official TAIFEX extract was not performed and remains UNKNOWN; it cannot rescue hypotheses that already failed Discovery.
+limitations:
+  - TX target returns in this period were used by earlier unrelated research, so this is family-specific predeclared Discovery rather than a globally pristine holdout.
+  - Chronological Validation and 2023 onward data remained unopened because no hypothesis passed the frozen Discovery gate.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: Do not tune this family against the same history. Keep the existing foreign-positioning candidate unchanged and choose a genuinely independent next research family or prioritize prospective Paper evidence.

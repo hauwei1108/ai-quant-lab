@@ -1,0 +1,74 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-market-open-interest
+created_at: 2026-08-13T09:05:00+08:00
+owner: Research Agent
+context: workspace/context/tmf-market-open-interest-research-1.0.0.yaml
+objective_product: TMF
+discovery_product: TX
+engine_id: tx-market-open-interest-intraday
+data_contract:
+  source: finmind
+  dataset: TaiwanFuturesDaily
+  sessions: [day, night]
+  signal_contract: highest-volume explicit outright contract on each completed TX day
+  open_interest_change: same signal contract versus its preceding completed day observation
+  local_visible_data_end: 2022-12-31
+execution_contract:
+  signal: prior completed TX day price move and same-contract total market open-interest change, optionally followed by that date's completed TX night response
+  entry: next TX day-session open in the unchanged explicit contract
+  exit: same TX day-session close or prior-range protective stop
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_context: cash
+  contract_change: cash
+  nominal_expiry_or_later_old_contract: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+common_parameters:
+  minimum_prior_observations: 126
+  lookback_observations: 252
+  return_strength_percentile: 0.70
+  open_interest_strength_percentile: 0.70
+  minimum_prior_night_observations: 126
+  night_lookback_observations: 252
+  night_strength_percentile: 0.60
+  stop_range_lookback_days: 20
+  stop_range_multiple: 0.75
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+sample_split:
+  discovery: {evaluation_start: 2011-01-03, evaluation_end: 2018-12-28, config_start: 2010-01-04}
+  chronological_validation: {evaluation_start: 2019-01-02, evaluation_end: 2022-12-30, config_start: 2018-01-02, status: sealed_until_discovery_selection}
+  data_2023_onward: {status: sealed}
+hypothesis_count: 4
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+hypotheses:
+  - hypotheses/tx-market-oi-build-continuation-0.1.0.yaml
+  - hypotheses/tx-market-oi-liquidation-reversal-0.1.0.yaml
+  - hypotheses/tx-market-oi-build-night-agreement-0.1.0.yaml
+  - hypotheses/tx-market-oi-build-night-rejection-0.1.0.yaml
+selection_rule:
+  discovery: An unchanged hypothesis enters Validation only if net PnL after the frozen 12-point round-trip cost is positive, it has at least 80 round trips, and all day-flat integrity metrics pass.
+  validation: Review unchanged survivors holistically across sample size, cost margin, chronological OOS, drawdown, time concentration, and statistical credibility; no single metric grants Qualification.
+  formal_qualification: Only unchanged reasonable survivors are rerun in AWS Development.
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_cost_change: forbidden
+  validation_before_discovery_selection: forbidden
+  data_after_2022_use: forbidden
+strategy_library_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+status: completed
+completed_at: 2026-08-13T09:18:00+08:00
+result: results.yaml
+discovery_survivors: 0
+validation_opened: false
+aws_qualification_candidates: 0

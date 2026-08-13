@@ -196,7 +196,8 @@ tools:
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
       - tx-large-trader-open-interest-intraday
-    engine_version: 1.31.0
+      - tx-market-open-interest-intraday
+    engine_version: 1.32.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -213,6 +214,17 @@ tools:
         signal_cutoff: prior_completed_taifex_report
         optional_information: completed_report_date_night_response
         execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-market-open-interest-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_go_parity
+        signal_cutoff: prior_completed_tx_day
+        signal_inputs: [same_contract_price_move, same_contract_total_market_open_interest_change]
+        optional_information: completed_signal_date_night_response
+        execution_window: next_complete_day_open_to_close
+        missing_open_interest_effect: cash
+        contract_change_effect: cash
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
     research_regime_coverage_precheck:
