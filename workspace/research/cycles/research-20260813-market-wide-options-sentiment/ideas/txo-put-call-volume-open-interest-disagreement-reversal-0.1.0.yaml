@@ -1,0 +1,37 @@
+idea_brief_schema_version: 1
+hypothesis_id: txo-put-call-volume-open-interest-disagreement-reversal
+version: 0.1.0
+created_at: 2026-08-13T10:30:00+08:00
+owner: Research Agent
+family_id: market-wide-txo-put-call-volume-open-interest-disagreement
+status: blocked_at_capability_precheck
+hypothesis: A large disagreement between prior-day market-wide TXO put/call volume and open-interest sentiment represents transient hedging or speculation that partially reverses during the next TX day session.
+economic_mechanism: Market-wide option volume reflects the latest flow while open interest reflects positions retained across days. Put-heavy volume that is much more extreme than the standing open-interest mix may be short-lived protection demand, while call-heavy volume that is much more extreme may be short-lived optimism; the frozen test is contrarian to that transient disagreement.
+falsifiable_rule:
+  source_observation: prior completed and verifiably published market-wide TXO put/call volume ratio and open-interest ratio
+  reference: separate prior 252 eligible observations for each ratio, excluding the signal day and all future observations
+  minimum_prior_observations_per_ratio: 126
+  volume_percentile_rank: rank the completed signal-day volume ratio against its prior-only reference
+  open_interest_percentile_rank: rank the completed signal-day open-interest ratio against its prior-only reference
+  disagreement_score: volume_percentile_rank minus open_interest_percentile_rank
+  positive_disagreement_threshold: 0.40
+  negative_disagreement_threshold: -0.40
+  mapping:
+    score_at_or_above_positive_threshold: long
+    score_at_or_below_negative_threshold: short
+    otherwise: cash
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+failure_conditions:
+  - Discovery total PnL is not positive after the frozen 12-point round-trip cost.
+  - Discovery has fewer than 80 complete round trips.
+  - Either direction is absent or too sparse to interpret without changing the frozen bidirectional rule.
+  - Profit depends on one year, one direction, or a small number of extreme trades without broader stability.
+  - Publication time, ratio definitions, duplicate handling, contract identity, expiry safety, no-future-data, or day-flat integrity cannot be verified.
+  - The disagreement threshold, mapping, or direction is changed after performance is observed.
+data_reuse_disclosure: TX target returns overlap earlier unrelated research; Discovery is family-specific and must not be called globally pristine OOS.
+qualification_effect: none
+paper_effect: none
+live_effect: none

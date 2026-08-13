@@ -5,7 +5,7 @@ status: open
 blocked_step: capability_precheck_before_candidate_registration
 missing_capabilities:
   - Market CLI official-TAIFEX immutable market-wide TXO put/call statistics dataset
-  - Backtest CLI deterministic prior-only market-wide options crowding engine
+  - Backtest CLI deterministic prior-only engine for the two exact frozen market-wide options sentiment rules
 github:
   repository: hauwei1108/ai-quant-lab
   issue_number: 27
@@ -17,7 +17,9 @@ github:
   authority_effect: none
   release_effect: none
 required_research_boundary:
-  exact_frozen_idea: ideas/txo-put-call-open-interest-crowding-reversal-0.1.0.yaml
+  exact_frozen_ideas:
+    - ideas/txo-put-call-open-interest-crowding-reversal-0.1.0.yaml
+    - ideas/txo-put-call-volume-open-interest-disagreement-reversal-0.1.0.yaml
   generic_formula_language: forbidden
   paper_risk_broker_automation_live_effect: none
-resolution_effect: Capability completion permits the frozen Discovery test only; it does not register, qualify, promote, or trade the strategy.
+resolution_effect: Capability completion permits only the two frozen Discovery tests; it does not register, qualify, promote, or trade either strategy.

@@ -5,15 +5,17 @@ owner: Research Agent
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 objective_product: TMF
 discovery_product: TX
-research_family: market-wide-txo-put-call-open-interest-crowding
+research_family: market-wide-txo-put-call-sentiment
 selection_completed_before_performance_inspection: true
 performance_seen_before_selection: false
-idea_count: 1
+idea_count: 2
 formal_candidate_count: 0
 ideas:
   - ideas/txo-put-call-open-interest-crowding-reversal-0.1.0.yaml
+  - ideas/txo-put-call-volume-open-interest-disagreement-reversal-0.1.0.yaml
 selected_for_capability_precheck:
   - txo-put-call-open-interest-crowding-reversal-0.1.0
+  - txo-put-call-volume-open-interest-disagreement-reversal-0.1.0
 data_contract:
   required_source: official_taifex
   required_dataset: market-wide TXO put/call volume and open-interest statistics
