@@ -1,0 +1,50 @@
+context_schema_version: 3
+context_id: tmf-regime-directional-range-research
+version: 1.0.0
+task_id: tmf-regime-directional-range-research-20260813
+mode: research
+status: active
+created_at: 2026-08-13T17:06:04+08:00
+owner: AI Quant Team
+objective: 研究方向性振幅擴張是否只在 Bull High 與 Bear High Regime 具有次日日盤 Edge，並以真實 TMF 合約資料檢查轉移。
+scope:
+  discovery_product: TX
+  transfer_product: TMF
+  signal: 前一完整日盤的方向性振幅擴張
+  execution: 次一完整日盤 open 到 close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+regime_scope:
+  applicable:
+    - Bull High long only
+    - Bear High short only
+  all_other_regimes: cash
+  uncertain: cash
+research_controls:
+  evaluation_use: exploratory_only
+  historical_validation_allowed: false
+  reason: 相同 TX 與 TMF 歷史報酬已被其他策略研究使用；本輪不能宣稱獨立 OOS。
+  parameter_grid_search: forbidden
+  post_result_regime_selection: forbidden
+  post_result_parameter_change: forbidden
+  post_result_direction_change: forbidden
+permissions:
+  market_data_read_and_sync: true
+  deterministic_backtest: true
+  strategy_registration: true
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes: [exploratory_rejection, prospective_evidence_warranted]
+  required_output: 以 Regime 內樣本、成本、跨期穩定性、回撤、方向與極端交易依賴判斷，未知標示 UNKNOWN。
+

@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tmf-regime-directional-range-expansion-continuation",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-13T17:09:12.119263+08:00",
+      "evidence": "8690ab7b0bdfb141e8feb36d4e38f36dc142acdfa26f47faaf3a3ca720ecabc8"
+    }
+  ]
+}

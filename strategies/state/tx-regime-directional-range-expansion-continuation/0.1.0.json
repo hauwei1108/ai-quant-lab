@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tx-regime-directional-range-expansion-continuation",
+  "version": "0.1.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-13T17:09:11.844070+08:00",
+      "evidence": "9673b9f3de7520a654c46b0f690e56eefb3f11cec45ab143fdf1430c5e2ac87d"
+    }
+  ]
+}

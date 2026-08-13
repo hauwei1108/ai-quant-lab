@@ -1,0 +1,113 @@
+registration:
+  registered_at: '2026-08-13T17:09:11.839168+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260813-regime-directional-range\candidates\tx-regime-directional-range-expansion-continuation-0.1.0.yaml
+  source_sha256: 9673b9f3de7520a654c46b0f690e56eefb3f11cec45ab143fdf1430c5e2ac87d
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-regime-directional-range-expansion-continuation
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-13 17:06:04+08:00
+  owner: Research Agent
+  engine_id: tx-prior-day-session-feature-intraday
+  strategy_role: regime_specialist
+  hypothesis: Bull High 的向上方向性振幅擴張會延續至次一 TX 日盤；Bear High 的向下方向性振幅擴張亦然。
+  falsifiable_claim: 只在事前指定的 Bull High 多單與 Bear High 空單中，次日日盤 open-to-close 扣除每邊 6
+    點後仍有非集中且可重複的正 Edge。
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: 前一完整日盤的 day_range/open 乘以 close_location；絕對值達 prior-only 252 筆 80 分位。
+    direction: 正值只在 Bull High 做多；負值只在 Bear High 做空。
+    entry: 次一完整日盤使用訊號日明確 near 契約的 open。
+    exit: 同一契約同日日盤 close 強制歸零。
+    no_matching_regime: cash
+    contract_change_or_unsafe_expiry: cash
+  parameters:
+    minimum_reference_observations: 126
+    signal_family: directional_range_expansion
+    signal_direction: continuation
+  parameter_space:
+    reference_observations:
+    - 252
+    entry_percentile:
+    - 0.8
+    volume_lookback:
+    - 20
+    minimum_volume_ratio:
+    - 1.0
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return, directional_range_expansion}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day
+    open and close
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - High
+      allowed_positions:
+      - short
+    prohibited:
+      direction:
+      - Sideway
+      - uncertain
+      volatility:
+      - Low
+      - Normal
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: day_session_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    round_trip_points: 12
+  failure_conditions:
+  - Discovery 淨利不為正、少於 30 筆、日盤歸零完整性失敗或明顯依賴單筆極端獲利。
+  - 任何 Regime 外、uncertain、換月或到期不安全曝險。
+  research_lineage:
+    family_id: regime-directional-range-expansion
+    cycle_id: research-20260813-regime-directional-range
+    hypothesis_fingerprint: f5c80338e4908ae2e584a5a95fb7a2e02ca9dd2ac4df9fcaaeac70382246d816
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 2
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 長期 TX 提供足夠 Bull High 與 Bear High 樣本；訊號、Regime 與日盤歸零 Exposure
+      均可由現有 Engine 重現。
+    data_reuse_disclosure: 相同 TX 歷史曾用於其他策略，禁止宣稱獨立 OOS。
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260813-regime-directional-range/coverage/tx.json
+      sha256: 52c82054ab98260bba0747a7d98cacdb07d5264f199651801435801651b80ff9

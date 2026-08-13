@@ -1,0 +1,16 @@
+start_date: 2024-07-29
+end_date: 2026-08-10
+evaluation_start_date: 2024-07-29
+evaluation_end_date: 2026-08-10
+session: day
+signal_family: directional_range_expansion
+signal_direction: continuation
+reference_observations: 252
+entry_percentile: 0.8
+volume_lookback: 20
+minimum_volume_ratio: 1.0
+minimum_trading_days_to_expiry: 3
+comparison_warmup: 252
+cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 10

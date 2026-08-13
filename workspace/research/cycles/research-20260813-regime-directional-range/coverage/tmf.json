@@ -1,0 +1,122 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-prior-day-session-feature-intraday",
+    "minimum_eligible_regime_observations": 12,
+    "product": "TMF",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bull",
+          "volatility": [
+            "High"
+          ]
+        },
+        {
+          "allowed_positions": [
+            "short"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "Low",
+          "Normal",
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tmf-daily-two-dimensional",
+      "path": "rules/market-regime/tmf-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "7aab0948ee81f0fb48552af916825b1d65a0e2acb49a49a644607f6af713e33b",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-directional-range\\candidates\\tmf-regime-directional-range-expansion-continuation-0.1.0.yaml",
+    "sha256": "48f1222f26cea8a00a81b9587f4134938d3369e103fd78274a995f8ae0d3b1d5"
+  },
+  "config": {
+    "end_date": "2026-08-10",
+    "evaluation_end_date": "2026-08-10",
+    "evaluation_start_date": "2024-07-29",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-directional-range\\configs\\tmf-transfer.yaml",
+    "sha256": "6d09b5005ac2d9712f582f023e2e99f8847b06f673c1bddb8194607400528495",
+    "start_date": "2024-07-29"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bull|High": 143
+    },
+    "classification_ready_observations": 222,
+    "eligible_regime_observations": 143,
+    "eligible_regime_ratio": 0.2894736842105263,
+    "evaluation_observations": 494,
+    "market_day_observations": 494,
+    "minimum_eligible_regime_observations": 12
+  },
+  "created_at": "2026-08-13T17:08:45.647620+08:00",
+  "decision": "coverage_sufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-directional-range\\candidates\\tmf-regime-directional-range-expansion-continuation-0.1.0.yaml",
+      "sha256": "48f1222f26cea8a00a81b9587f4134938d3369e103fd78274a995f8ae0d3b1d5",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-directional-range\\configs\\tmf-transfer.yaml",
+      "sha256": "6d09b5005ac2d9712f582f023e2e99f8847b06f673c1bddb8194607400528495",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tmf-daily-1.0.0.yaml",
+      "sha256": "0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tmf-1.0.0.json",
+      "sha256": "54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2001-01-01_2026-08-10.94351b2eb9734ad2b05d3c2b37ff3e88.jsonl",
+      "manifest_sha256": "84e32b802f5c780dd4ab90d573784b41ad7977c18b32d4791b69bb61283642eb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2001-01-01_2026-08-10.94351b2eb9734ad2b05d3c2b37ff3e88.manifest.json",
+      "sha256": "f4a818ecfc31f91ca1884d142f97c172315ab67f67491413a5b42a71d9b4c61d",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-08-11_2026-08-12.eb1541c768e04eb6937567551f66e1c0.jsonl",
+      "manifest_sha256": "bf5e80348359eb04184523c05522a14f4859b6bcabc4d00a0cc4f32088318db2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TMF\\2026-08-11_2026-08-12.eb1541c768e04eb6937567551f66e1c0.manifest.json",
+      "sha256": "19cf1dc4459605faffd64001fd49e878a10dae7216ccf6a2eb4476652be491f1",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-36424379b4ffca8d1c81",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}
