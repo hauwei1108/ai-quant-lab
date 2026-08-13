@@ -85,7 +85,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-directional-carry`：以相鄰月份期限結構決定明確近月單一期貨方向的持有策略。
 - `tx-prior-day-carry-intraday`：以前一完整日盤訊號決定次日日盤開盤至收盤的明確契約日內部位。
 - `tx-prior-day-price-shock-intraday-reversal`：以前一完整日盤明確 near 契約的價格衝擊與真實波幅，決定次日日盤反向 open-to-close 部位。
-- `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置或成交量確認報酬擇一，依事先固定的順勢／反轉方向決定次日日盤 open-to-close 部位。
+- `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置、成交量確認報酬或方向性振幅擴張擇一，依事先固定的順勢／反轉方向與 Regime Eligibility 決定次日日盤 open-to-close 部位。
 - `tx-prior-day-minute-structure-intraday`：研究專用；只讀取 Market CLI 驗證的完整 `TXFR1` 分鐘日，執行事先凍結的尾盤量價或開盤失敗結構，次日日盤 open-to-close 並強制收盤歸零。
 - `tx-same-day-opening-intraday`：只接受凍結 Research Hypothesis；使用已完成的同日開盤觀察窗，下一分鐘 open 才能進場，依凍結的時間／停損／停利退出，並強制日盤收盤前歸零。
 - `tx-large-trader-open-interest-intraday`：研究專用；以前一完成報告日的期貨／選擇權大額交易人未沖銷部位，選擇性搭配已完成夜盤反應，決定次日日盤 open-to-close 部位並強制收盤歸零。
@@ -201,7 +201,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 
 `tx-prior-day-session-feature-intraday` 是刻意受限的探索計算器：
 
-- 每個 Candidate 只能選 `prior_return`、`close_location` 或 `volume_confirmed_return` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。
+- 每個 Candidate 只能選 `prior_return`、`close_location`、`volume_confirmed_return` 或 `directional_range_expansion` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。`directional_range_expansion` 固定為「當日振幅／開盤價 × 收盤在當日高低區間的位置」，正值表示收在上方、負值表示收在下方，門檻分布只使用訊號日前的合格觀察。
 - 觸發門檻只使用訊號日前的 rolling strength percentile。成交量確認使用當日量除以前期平均量；當日與未來資料不進入自己的參考門檻。
 - 最多再套用 Candidate 既有的一組 Regime eligibility；不能加入任意公式、第二主訊號或廣泛參數掃描。
 - Candidate 必須在每個適用 Regime 事先固定允許 `long`、`short` 或兩者；不在允許範圍內的原始方向固定轉為現金，並記錄 `direction_filter_cash_observations`。

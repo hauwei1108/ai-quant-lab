@@ -211,7 +211,7 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.38.0
+    engine_version: 1.39.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -220,6 +220,7 @@ tools:
           - prior_return
           - close_location
           - volume_confirmed_return
+          - directional_range_expansion
         maximum_primary_signals_per_candidate: 1
         maximum_regime_filters_per_candidate: 1
       tx-large-trader-open-interest-intraday:

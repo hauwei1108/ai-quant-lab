@@ -437,7 +437,8 @@ class CandidateSchemaTests(unittest.TestCase):
         value = autonomous_candidate()
         value["engine_id"] = "tx-prior-day-session-feature-intraday"
         value["parameter_constraints"] = sorted(
-            STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
+            STRATEGY.DAY_FLAT_FEATURE_BASE_CONSTRAINTS
+            | {STRATEGY.LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT}
         )
         value["regime_eligibility"]["applicable"] = [
             {
@@ -450,6 +451,39 @@ class CandidateSchemaTests(unittest.TestCase):
             "direction": ["uncertain"],
             "volatility": ["uncertain"],
         }
+        self.assertEqual(
+            STRATEGY.validate(value),
+            ("tx-autonomous-carry", "0.1.0"),
+        )
+
+    def test_schema_v4_accepts_directional_range_expansion_constraints(self):
+        value = autonomous_candidate()
+        value["engine_id"] = "tx-prior-day-session-feature-intraday"
+        value["parameters"] = {
+            "minimum_reference_observations": 126,
+            "signal_family": "directional_range_expansion",
+            "signal_direction": "continuation",
+        }
+        value["parameter_constraints"] = sorted(
+            STRATEGY.DAY_FLAT_FEATURE_CONSTRAINTS
+        )
+        value["regime_eligibility"]["applicable"] = [
+            {
+                "direction": "Bull",
+                "volatility": ["High"],
+                "allowed_positions": ["long"],
+            },
+            {
+                "direction": "Bear",
+                "volatility": ["High"],
+                "allowed_positions": ["short"],
+            },
+        ]
+        value["regime_eligibility"]["prohibited"] = {
+            "direction": ["uncertain"],
+            "volatility": ["uncertain"],
+        }
+
         self.assertEqual(
             STRATEGY.validate(value),
             ("tx-autonomous-carry", "0.1.0"),

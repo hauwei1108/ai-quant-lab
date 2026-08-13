@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.38.0"
+ENGINE_VERSION = "1.39.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -155,8 +155,13 @@ STRATEGY_INTEGRITY_FAILURE_CODES = {
     "cross_session_contract_price_missing",
     "overnight_exposure",
 }
-DAY_FLAT_FEATURE_CONSTRAINTS = {
-    "signal_family in {prior_return, close_location, volume_confirmed_return}",
+LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT = (
+    "signal_family in {prior_return, close_location, volume_confirmed_return}"
+)
+DAY_FLAT_FEATURE_FAMILY_CONSTRAINT = (
+    "signal_family in {prior_return, close_location, volume_confirmed_return, directional_range_expansion}"
+)
+DAY_FLAT_FEATURE_BASE_CONSTRAINTS = {
     "signal_direction in {continuation, reversal}",
     "0 < entry_percentile < 1",
     "minimum_reference_observations <= reference_observations",
@@ -167,6 +172,9 @@ DAY_FLAT_FEATURE_CONSTRAINTS = {
     "execution contract change or unsafe expiry results in cash",
     "each position exists only from next complete day-session open to close",
     "intraday pnl uses only the signal-day explicit near contract on execution-day open and close",
+}
+DAY_FLAT_FEATURE_CONSTRAINTS = DAY_FLAT_FEATURE_BASE_CONSTRAINTS | {
+    DAY_FLAT_FEATURE_FAMILY_CONSTRAINT
 }
 FINGERPRINT_SCHEMA_VERSION = "1"
 ENGINE_FINGERPRINT_SPECS = {
@@ -3145,8 +3153,22 @@ def validate_day_flat_feature_declaration(strategy: dict[str, Any]) -> None:
             "Day-Flat Feature research must be a regime_specialist",
         )
     constraints = strategy.get("parameter_constraints")
-    if not isinstance(constraints, list) or not DAY_FLAT_FEATURE_CONSTRAINTS.issubset(
+    declared_constraints = (
         {str(item) for item in constraints}
+        if isinstance(constraints, list)
+        else set()
+    )
+    signal_family = str(strategy.get("parameters", {}).get("signal_family", ""))
+    family_constraint_valid = (
+        DAY_FLAT_FEATURE_FAMILY_CONSTRAINT in declared_constraints
+        or (
+            signal_family != "directional_range_expansion"
+            and LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT in declared_constraints
+        )
+    )
+    if (
+        not DAY_FLAT_FEATURE_BASE_CONSTRAINTS.issubset(declared_constraints)
+        or not family_constraint_valid
     ):
         raise CliError(
             4,
@@ -6544,6 +6566,7 @@ def run_day_flat_feature_intraday(
                 "feature_strength": strength,
                 "reference_count": feature.get("reference_count"),
                 "entry_boundary": boundary,
+                "day_range_fraction": feature.get("day_range_fraction"),
                 "volume_ratio": feature.get("volume_ratio"),
                 "volume_filter_passed": feature["volume_filter_passed"],
                 "reference_ready": feature["reference_ready"],

@@ -1424,6 +1424,47 @@ class DayFlatFeatureResearchTests(unittest.TestCase):
         self.assertEqual(BACKTEST.position_for_signal(0.1, "continuation"), 1)
         self.assertEqual(BACKTEST.position_for_signal(0.1, "reversal"), -1)
 
+    def test_directional_range_expansion_combines_range_and_close_location(self):
+        curve = self.make_curve()
+        records = self.build(curve, "directional_range_expansion")
+
+        self.assertAlmostEqual(records[0]["day_range_fraction"], 0.12)
+        self.assertAlmostEqual(records[0]["signed_feature"], 0.02)
+        self.assertEqual(records[3]["reference_count"], 3)
+        self.assertEqual(
+            records[:6],
+            self.build(curve[:6], "directional_range_expansion"),
+        )
+
+    def test_directional_range_expansion_requires_expanded_family_contract(self):
+        strategy = {
+            "strategy_role": "regime_specialist",
+            "parameters": {"signal_family": "directional_range_expansion"},
+            "parameter_constraints": sorted(
+                BACKTEST.DAY_FLAT_FEATURE_BASE_CONSTRAINTS
+                | {BACKTEST.LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT}
+            ),
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["High"],
+                        "allowed_positions": ["long"],
+                    }
+                ],
+                "prohibited": {
+                    "direction": ["uncertain"],
+                    "volatility": ["uncertain"],
+                },
+                "signal_conflict_result": "cash",
+                "no_matching_regime_result": "cash",
+            },
+        }
+
+        with self.assertRaises(BACKTEST.CliError) as context:
+            BACKTEST.validate_day_flat_feature_declaration(strategy)
+        self.assertEqual(context.exception.error_code, "parameter_constraints_invalid")
+
     def test_run_forces_cash_on_contract_change_and_flattens_every_day(self):
         curve = self.make_curve()
         curve[6]["near_contract"] = "202003"

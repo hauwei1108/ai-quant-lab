@@ -88,8 +88,13 @@ PRICE_SHOCK_INTRADAY_CONSTRAINTS = {
     "每筆部位只存在於下一個完整日盤，日盤收盤後部位必須為零",
     "日內損益只使用訊號日明確 near 契約在執行日的 open 與 close",
 }
-DAY_FLAT_FEATURE_CONSTRAINTS = {
-    "signal_family in {prior_return, close_location, volume_confirmed_return}",
+LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT = (
+    "signal_family in {prior_return, close_location, volume_confirmed_return}"
+)
+DAY_FLAT_FEATURE_FAMILY_CONSTRAINT = (
+    "signal_family in {prior_return, close_location, volume_confirmed_return, directional_range_expansion}"
+)
+DAY_FLAT_FEATURE_BASE_CONSTRAINTS = {
     "signal_direction in {continuation, reversal}",
     "0 < entry_percentile < 1",
     "minimum_reference_observations <= reference_observations",
@@ -100,6 +105,9 @@ DAY_FLAT_FEATURE_CONSTRAINTS = {
     "execution contract change or unsafe expiry results in cash",
     "each position exists only from next complete day-session open to close",
     "intraday pnl uses only the signal-day explicit near contract on execution-day open and close",
+}
+DAY_FLAT_FEATURE_CONSTRAINTS = DAY_FLAT_FEATURE_BASE_CONSTRAINTS | {
+    DAY_FLAT_FEATURE_FAMILY_CONSTRAINT
 }
 FOREIGN_POSITIONING_INTRADAY_CONSTRAINTS = {
     "mechanism == foreign_options_agreement_only",
@@ -485,8 +493,18 @@ def validate(candidate: dict[str, Any]) -> tuple[str, str]:
                 )
         if engine_id == "tx-prior-day-session-feature-intraday":
             constraints = candidate.get("parameter_constraints")
-            if not isinstance(constraints, list) or not DAY_FLAT_FEATURE_CONSTRAINTS.issubset(
+            declared_constraints = (
                 {str(item) for item in constraints}
+                if isinstance(constraints, list)
+                else set()
+            )
+            family_constraint_valid = bool(
+                DAY_FLAT_FEATURE_FAMILY_CONSTRAINT in declared_constraints
+                or LEGACY_DAY_FLAT_FEATURE_FAMILY_CONSTRAINT in declared_constraints
+            )
+            if (
+                not DAY_FLAT_FEATURE_BASE_CONSTRAINTS.issubset(declared_constraints)
+                or not family_constraint_valid
             ):
                 raise CliError(
                     2,
