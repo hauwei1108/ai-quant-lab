@@ -48,5 +48,6 @@ bounded_impact_check:
     duplicate_or_conflict: fail_closed
     missing_day: no_fill
     source_schema_drift: fail_closed
+research_window_note: Discovery starts at 2016-01-04 to keep the official one-report-per-date probe bounded while retaining about three years and more than the frozen 126-observation warm-up; this was fixed before any breadth performance was observed.
 confidence: high
 next_receiver: Market Tool Developer
