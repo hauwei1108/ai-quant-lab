@@ -274,6 +274,10 @@ Resources:
                 Condition:
                   StringEquals:
                     cloudwatch:namespace: AIQuantLab
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref AlertTopic
 
   RuntimeInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -469,6 +473,7 @@ Resources:
                   --log-driver awslogs --log-opt "awslogs-region=$REGION" --log-opt "awslogs-group=$LOG_GROUP" --log-opt "awslogs-stream=$environment" \
                   --env "AIQL_ENVIRONMENT=$environment" \
                   --env "AIQL_INITIALIZE_DB=$initialize" \
+                  --env "AIQL_IMAGE_DIGEST=$image" \
                   --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
                   --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
                   --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
@@ -941,16 +946,54 @@ Resources:
               set -euo pipefail
               RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
               CONTROL_LOCK=/var/lib/aiql-host/control.lock
+              REGION="${AWS::Region}"
+              ALERT_TOPIC_ARN="${AlertTopic}"
+              NOTIFICATION_OUTBOX_ROOT=/var/lib/aiql-host/diagnostic-paper-notifications
+              NOTIFICATION_ATTEMPTED=/var/lib/aiql-host/diagnostic-paper-notification-attempted
 
               require_healthy_operational() {
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
                 test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
               }
 
+              queue_result() {
+                outcome="$1"
+                case "$outcome" in
+                  cash_no_submission) summary='今天不交易：非交易日或必要條件未通過。' ;;
+                  failed_closed) summary='今天不交易：安全檢查或執行未能完成。' ;;
+                  submitted_runtime_owns_cycle) summary='已交給執行程式，但結果尚未確認；不會重送。' ;;
+                  completed_transaction_safe_edge_unknown) summary='模擬買賣已完成，部位為零且對帳成功；這不代表策略有獲利能力。' ;;
+                  *) echo "invalid diagnostic Paper outcome" >&2; exit 2;;
+                esac
+                install -d -m 0700 "$NOTIFICATION_OUTBOX_ROOT"
+                NOTIFICATION_OUTBOX="$NOTIFICATION_OUTBOX_ROOT/$(date -u +%Y%m%dT%H%M%S%N)-$outcome"
+                printf '%s\n' "$NOTIFICATION_OUTBOX" >"$NOTIFICATION_ATTEMPTED.path"
+                rm -f "$NOTIFICATION_ATTEMPTED"
+                temporary=$(mktemp "$NOTIFICATION_OUTBOX_ROOT/.notification-XXXXXX")
+                printf '%s\n%s\n' "$outcome" "$summary" >"$temporary"
+                chmod 0600 "$temporary"
+                mv -f "$temporary" "$NOTIFICATION_OUTBOX"
+                systemctl start aiql-diagnostic-paper-notify.service >/dev/null 2>&1 || true
+                test -e "$NOTIFICATION_ATTEMPTED" || { echo "diagnostic Paper notification was not attempted" >&2; exit 1; }
+              }
+
+              notify_result() {
+                NOTIFICATION_OUTBOX=$(cat "$NOTIFICATION_ATTEMPTED.path" 2>/dev/null || true)
+                test -n "$NOTIFICATION_OUTBOX" || return 1
+                test -s "$NOTIFICATION_OUTBOX" || return 0
+                outcome=$(sed -n '1p' "$NOTIFICATION_OUTBOX")
+                summary=$(sed -n '2p' "$NOTIFICATION_OUTBOX")
+                touch "$NOTIFICATION_ATTEMPTED"
+                aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC_ARN" \
+                  --subject 'AI Quant Lab 診斷 Paper 結果' \
+                  --message "結果：$outcome\n$summary" >/dev/null
+                rm -f "$NOTIFICATION_OUTBOX" "$NOTIFICATION_ATTEMPTED.path"
+              }
+
               action="${1:-}"
               shift || true
               case "$action" in
-                observe|submit)
+                scheduled-run)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
@@ -959,29 +1002,114 @@ Resources:
                 status)
                   require_healthy_operational
                   ;;
+                queue-result|notify-result)
+                  ;;
                 *)
-                  echo "action must be observe, submit, or status" >&2
+                  echo "action must be status, scheduled-run, queue-result, or notify-result" >&2
                   exit 2
                   ;;
               esac
 
               case "$action" in
-                observe)
-                  test "$#" -eq 1 && [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "usage: aiql-diagnostic-paper observe diagnostic-YYYYMMDD" >&2; exit 2; }
-                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime observe-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
-                  ;;
-                submit)
-                  test "$#" -eq 1 && test "${#1}" -le 32768 || { echo "usage: aiql-diagnostic-paper submit REQUEST_BASE64URL" >&2; exit 2; }
-                  [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "invalid diagnostic request encoding" >&2; exit 2; }
-                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime submit-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --request "$1"
-                  ;;
                 status)
                   test "$#" -eq 1 && [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "usage: aiql-diagnostic-paper status diagnostic-YYYYMMDD" >&2; exit 2; }
                   docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
                   ;;
+                scheduled-run)
+                  test "$#" -eq 0 || { echo "usage: aiql-diagnostic-paper scheduled-run" >&2; exit 2; }
+                  cycle="diagnostic-$(TZ=Asia/Taipei date +%Y%m%d)"
+                  set +e
+                  schedule_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime schedule-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$cycle" --task-context /var/lib/aiql/diagnostic-paper-context.json 2>/dev/null)
+                  schedule_status=$?
+                  set -e
+                  if test "$schedule_status" -eq 3; then
+                    queue_result cash_no_submission
+                    exit 0
+                  fi
+                  if test "$schedule_status" -eq 4; then
+                    queue_result completed_transaction_safe_edge_unknown
+                    systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
+                    exit 0
+                  fi
+                  if test "$schedule_status" -ne 0; then
+                    queue_result failed_closed
+                    exit 0
+                  fi
+                  printf '%s' "$schedule_output" | jq -e 'select(.status == "submitted" and .rehearsal == "passed" and .side == "Buy" and .quantity == 1 and .strategy_signal_used == false and .simulation == true and .live_effect == "none")' >/dev/null
+                  for attempt in $(seq 1 120); do
+                    set +e
+                    status_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$cycle" 2>/dev/null)
+                    status_code=$?
+                    set -e
+                    if test "$status_code" -eq 0; then
+                      state=$(printf '%s' "$status_output" | jq -r '.status')
+                      if test "$state" = completed; then
+                        printf '%s' "$status_output" | jq -e 'select(.details.position == 0 and .details.reconciled == true and .details.execution_integrity == "passed" and .details.edge_qualification == "UNKNOWN" and .details.review_present == true)' >/dev/null
+                        queue_result completed_transaction_safe_edge_unknown
+                        systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
+                        exit 0
+                      fi
+                      if test "$state" = failed_closed; then
+                        queue_result failed_closed
+                        exit 0
+                      fi
+                    fi
+                    sleep 5
+                  done
+                  queue_result submitted_runtime_owns_cycle
+                  exit 0
+                  ;;
+                queue-result)
+                  test "$#" -eq 1 || { echo "usage: aiql-diagnostic-paper queue-result OUTCOME" >&2; exit 2; }
+                  queue_result "$1"
+                  ;;
+                notify-result)
+                  test "$#" -eq 0 || { echo "usage: aiql-diagnostic-paper notify-result" >&2; exit 2; }
+                  notify_result
+                  ;;
               esac
               DIAGNOSTIC_PAPER_HOST
               chmod 0755 /usr/local/bin/aiql-diagnostic-paper
+
+              cat >/etc/systemd/system/aiql-diagnostic-paper.service <<'DIAGNOSTIC_PAPER_SERVICE'
+              [Unit]
+              Description=AI Quant Lab one-time diagnostic Paper cycle
+              After=docker.service network-online.target aiql-watchdog.service
+              Wants=network-online.target
+              OnFailure=aiql-diagnostic-paper-failure-notify.service
+              [Service]
+              Type=oneshot
+              ExecStartPre=/usr/local/bin/aiql-watchdog
+              ExecStart=/usr/local/bin/aiql-diagnostic-paper scheduled-run
+              DIAGNOSTIC_PAPER_SERVICE
+              cat >/etc/systemd/system/aiql-diagnostic-paper-failure-notify.service <<'DIAGNOSTIC_PAPER_FAILURE_SERVICE'
+              [Unit]
+              Description=Queue fail-closed diagnostic Paper result
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/bin/aiql-diagnostic-paper queue-result failed_closed
+              DIAGNOSTIC_PAPER_FAILURE_SERVICE
+              cat >/etc/systemd/system/aiql-diagnostic-paper-notify.service <<'DIAGNOSTIC_PAPER_NOTIFY_SERVICE'
+              [Unit]
+              Description=Deliver diagnostic Paper result email
+              After=network-online.target
+              Wants=network-online.target
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/bin/aiql-diagnostic-paper notify-result
+              DIAGNOSTIC_PAPER_NOTIFY_SERVICE
+              cat >/etc/systemd/system/aiql-diagnostic-paper.timer <<'DIAGNOSTIC_PAPER_TIMER'
+              [Unit]
+              Description=Run the one-time diagnostic Paper cycle on trading weekdays
+              [Timer]
+              OnCalendar=Mon..Fri *-*-* 08:45:00 Asia/Taipei
+              Persistent=true
+              Unit=aiql-diagnostic-paper.service
+              [Install]
+              WantedBy=timers.target
+              DIAGNOSTIC_PAPER_TIMER
+              systemctl daemon-reload
+              systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
 
   RuntimeDataVolume:
     Type: AWS::EC2::Volume

@@ -73,6 +73,14 @@ S3 Bucket、Log Group 與 Secrets 使用 Retain policy，刪除 Stack 不會默�
 
 `run-tool` 的參數會編碼成固定 JSON Request，由 Container 內的 Go Module 驗證 Tool 名稱，再以無 shell 程序呼叫既有 CLI。
 
+本機介面只供人工部署、恢復與唯讀診斷。正式的一次性診斷 Paper 不會從本機啟動，也不依賴本機 AWS SSO：AWS Host 的 `aiql-watchdog.timer` 每五分鐘自行檢查及修復。部署只安裝 `aiql-diagnostic-paper.timer` 並保持停用；等使用者日後明確決定啟用，而且 exact-digest Operational Release、獨立 QA 與一份有效且未過期的 Task Context 都通過後，它才可在平日 08:45（Asia/Taipei）啟動。舊的 Codex Automation 必須保持 `PAUSED`。
+
+## One-time diagnostic Paper
+
+這個排程只驗證部署後的 Paper 安全路徑，不是策略交易，也不提供 Edge 證據。每次嘗試先在 AWS 內以 mock data 演練 Risk、`Buy Open`、`Sell Close`、對帳與歸零；演練完全不接觸 Shioaji。只有演練通過，才可建立固定的 Shioaji simulation 請求：`TMFR1` 一口、日盤、先買後賣、MKT IOC、立即歸零。
+
+非交易日、未知日曆、08:45–08:59 時窗錯過、Recovery Gate、健康檢查或演練失敗，全部維持 cash 且不送單。提交結果不明時只做 Status 與 Reconciliation，絕不盲目重送。每次嘗試會向既有 SNS Topic 送出一封固定、去識別的結果通知；通知結果不明也不會觸發重送交易。SQLite 一旦確認一個實際模擬週期已買、已賣、對帳成功且部位為零，就永久拒絕新提交並停用 timer。
+
 ## Image Release
 
 `.github/workflows/cloud-runtime.yml` 在 `main` push 時建置 `linux/arm64` Image、推送 ECR，並以實際 digest 自動部署 Development。Image 同時攜帶 Go Runtime、Host Broker Gateway、Python 3.9 ARM64 wheelhouse 與固定 Shioaji `1.7.2`；部署程式從同一 exact digest 解出 Host payload，因此 Container 與 Gateway 一起上版、一起回滾。Shioaji 不安裝在 Container Runtime venv。OIDC Trust 同時綁定不可變的 GitHub Owner／Repository ID 與 `development` Environment；Role 只能呼叫固定的 Development SSM Document，不能執行任意 Shell，也不能部署 Operational。Operational 只接受本人透過本機 SSO 命令提供完整 `ECR URI@sha256`，不接受 `latest` 或可移動 tag。
@@ -96,7 +104,7 @@ Stack 建立後，必須把 Outputs 設成 GitHub Repository Variables：
 
 只有下列步驟需要本人完成：
 
-1. AWS SSO／MFA 過期時完成瀏覽器登入。
+1. 需要人工部署、恢復或本機唯讀操作時，若 AWS SSO／MFA 過期才完成瀏覽器登入；AWS 內的健康檢查與一次性診斷 Paper 排程不依賴這個登入。
 2. 在 Secrets Manager 分別輸入 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY`。不要把值貼到聊天、終端參數或 Repository。
 3. 點擊 SNS 寄出的 Email confirmation link。
 4. Operational Release 時人工批准 exact Image digest；第一次 Live 仍需另一個明確人類批准。

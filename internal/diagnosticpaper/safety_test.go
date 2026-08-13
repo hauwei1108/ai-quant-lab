@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -33,39 +32,31 @@ func (f *fakeHostTool) Run(_ context.Context, tool string, arguments ...string) 
 	return result, nil
 }
 
-func TestSubmissionUsesVerifiedBacktestedCatalogWithoutPromotingEdge(t *testing.T) {
-	root := t.TempDir()
-	statePath := filepath.Join(root, "strategies", "state", "tmf-candidate", "0.1.0.json")
-	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+func TestScheduledSubmissionIsFixedDiagnosticIntentWithoutStrategySignal(t *testing.T) {
+	submission, raw, err := NewScheduledSubmission(
+		"diagnostic-20260813",
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"diagnostic-paper-release",
+		"example.invalid/aiql@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+		"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+		"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(statePath, []byte(`{"strategy_id":"tmf-candidate","version":"0.1.0","stage":"backtested"}`), 0o600); err != nil {
+	decoded, err := DecodeSubmission(raw)
+	if err != nil {
 		t.Fatal(err)
 	}
-	submission := Submission{SchemaVersion: 1, CycleID: "diagnostic-20260813", TradingDate: "2026-08-13", StrategyID: "tmf-candidate", StrategyVersion: "0.1.0", StrategyStage: "backtested", Side: Buy, AssessmentSHA256: strings.Repeat("a", 64)}
-	if err := VerifyCatalog(root, submission); err != nil {
-		t.Fatal(err)
+	request, err := decoded.Request("")
+	if err != nil || request.StrategyStatus != "diagnostic_paper" || request.StrategyID != DiagnosticStrategyID || request.Side != Buy || request.Quantity != 1 || !request.ImmediateExit {
+		t.Fatalf("submission=%#v request=%#v err=%v", submission, request, err)
 	}
-	request, err := submission.Request("")
-	if err != nil || request.StrategyStatus != "diagnostic_paper" {
-		t.Fatalf("request=%#v err=%v", request, err)
-	}
-	submission.StrategyStage = "experimental_paper"
-	if err = VerifyCatalog(root, submission); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("err=%v, want invalid request", err)
-	}
-}
-
-func TestCurrentContractSkipsExpiredDeliveryMonths(t *testing.T) {
-	now := time.Date(2026, 8, 13, 8, 45, 0, 0, taipei())
-	rows := []any{
-		map[string]any{"code": "TMFG6", "delivery_month": "202607"},
-		map[string]any{"code": "TMFI6", "delivery_month": "202609"},
-		map[string]any{"code": "TMFH6", "delivery_month": "202608"},
-	}
-	contract, ok := currentContract(rows, now)
-	if !ok || contract["code"] != "TMFH6" {
-		t.Fatalf("contract=%v ok=%v", contract, ok)
+	changed := []byte(`{"diagnostic_paper_schema_version":2,"cycle_id":"diagnostic-20260813","trading_date":"2026-08-13","purpose":"system_round_trip","side":"Sell","quantity":1,"immediate_exit":true,"assessment_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
+	if _, err = DecodeSubmission(changed); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("err=%v, want fixed Buy request rejection", err)
 	}
 }
 
@@ -120,22 +111,6 @@ func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
 	host.results = []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-instrument","status":"ok","data":{"production_accessed":true,"instrument":{"reference":321.5}}}`)}}
 	if _, err = broker.ReferencePrice(context.Background(), "TMFR1"); err == nil {
 		t.Fatal("production access proof must fail closed")
-	}
-}
-
-func TestObservationUsesReadOnlyHostMarketGateway(t *testing.T) {
-	now := time.Date(2026, 8, 13, 8, 46, 0, 0, taipei())
-	host := &fakeHostTool{results: []hosttool.Result{
-		{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"market","command":"contracts","status":"ok","data":{"source_environment":"production_market_data","read_only":true,"order_effect":"none","contracts":[{"code":"TMFH6","delivery_month":"202608"}]}}`)},
-		{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"market","command":"quote","status":"ok","data":{"source_environment":"production_market_data","read_only":true,"order_effect":"none","observation":{"fresh":true,"price":45123}}}`)},
-	}}
-	root := t.TempDir()
-	observation, _, _, err := Observe(context.Background(), ObservationConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "diagnostic-20260813", Now: func() time.Time { return now }, HostTool: host})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !observation.ReadOnly || observation.OrderEffect != "none" || len(host.calls) != 2 || host.calls[0].tool != "market" || host.calls[1].tool != "market" {
-		t.Fatalf("observation=%#v calls=%#v", observation, host.calls)
 	}
 }
 

@@ -66,6 +66,54 @@ type diagnosticPaperPayload struct {
 	Details       map[string]any  `json:"details,omitempty"`
 }
 
+// OpenDiagnosticCycle opens the formal schedule-claim container for the
+// one-time Paper diagnostic. Unlike a rehearsal Cycle, it requires a release
+// that independent QA has already promoted to operational_ready.
+func (s *Store) OpenDiagnosticCycle(ctx context.Context, input CycleInput) (Cycle, error) {
+	if err := validCycleInput(input); err != nil {
+		return Cycle{}, err
+	}
+	cycleID := input.ReleaseID + ":" + input.TradingDate
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return Cycle{}, err
+	}
+	defer rollback(tx)
+	var releaseState string
+	if err = tx.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", input.ReleaseID).Scan(&releaseState); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Cycle{}, fmt.Errorf("%w: diagnostic release does not exist", ErrConflict)
+		}
+		return Cycle{}, err
+	}
+	if releaseState != "operational_ready" {
+		return Cycle{}, fmt.Errorf("%w: diagnostic release is not operational ready", ErrConflict)
+	}
+	var state string
+	err = tx.QueryRowContext(ctx, "SELECT state FROM cycles WHERE cycle_id=?", cycleID).Scan(&state)
+	if err == nil {
+		return Cycle{CycleID: cycleID, ReleaseID: input.ReleaseID, State: state}, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Cycle{}, err
+	}
+	timestamp := stamp(input.At)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO cycles(cycle_id,release_id,trading_date,state,runtime_mode,required_sessions_json,canary_eligible,created_at,updated_at) VALUES(?,?,?,'running','canary','["day"]',0,?,?)`, cycleID, input.ReleaseID, input.TradingDate, timestamp, timestamp); err != nil {
+		return Cycle{}, fmt.Errorf("create diagnostic cycle: %w", err)
+	}
+	snapshot, err := rowSnapshot(ctx, tx, "SELECT * FROM cycles WHERE cycle_id=?", cycleID)
+	if err != nil {
+		return Cycle{}, err
+	}
+	if err = s.recordEvent(ctx, tx, "cycle.opened", input.ReleaseID, cycleID, "", map[string]any{"snapshot": map[string]any{"cycle": snapshot}, "purpose": "one_time_diagnostic_paper"}, input.At); err != nil {
+		return Cycle{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Cycle{}, err
+	}
+	return Cycle{CycleID: cycleID, ReleaseID: input.ReleaseID, State: "running"}, nil
+}
+
 func (s *Store) SubmitDiagnosticPaper(ctx context.Context, input DiagnosticPaperSubmission) error {
 	if s == nil || s.db == nil || !validIdentifier(input.CycleID) || input.At.IsZero() || !json.Valid(input.RequestJSON) {
 		return fmt.Errorf("diagnostic paper submission is invalid")
@@ -101,6 +149,55 @@ func (s *Store) SubmitDiagnosticPaper(ctx context.Context, input DiagnosticPaper
 		return err
 	}
 	return tx.Commit()
+}
+
+func terminalDiagnosticSchedule(ctx context.Context, store *Store, tx *sql.Tx, diagnosticCycleID string, request []byte, at time.Time) error {
+	var binding struct {
+		SchemaVersion        int    `json:"diagnostic_paper_schema_version"`
+		OperationalReleaseID string `json:"operational_release_id"`
+	}
+	if json.Unmarshal(request, &binding) != nil || binding.SchemaVersion != 2 || !validIdentifier(binding.OperationalReleaseID) || len(diagnosticCycleID) != len("diagnostic-20060102") {
+		return nil // historical schema-1 evidence keeps its original semantics
+	}
+	date, err := time.Parse("20060102", diagnosticCycleID[len("diagnostic-"):])
+	if err != nil {
+		return ErrConflict
+	}
+	cycleID := binding.OperationalReleaseID + ":" + date.Format(time.DateOnly)
+	const scheduleID = "one-time-aws-diagnostic-paper"
+	var state, leaseUntil string
+	var attempt int
+	if err = tx.QueryRowContext(ctx, `SELECT state,attempt,lease_until FROM schedule_runs WHERE release_id=? AND cycle_id=? AND schedule_id=? ORDER BY attempt DESC LIMIT 1`, binding.OperationalReleaseID, cycleID, scheduleID).Scan(&state, &attempt, &leaseUntil); err != nil {
+		return fmt.Errorf("%w: diagnostic schedule claim missing", ErrConflict)
+	}
+	if state != "claimed" && state != "running" {
+		return fmt.Errorf("%w: diagnostic schedule is not active", ErrConflict)
+	}
+	leaseTime, err := parseDBTime("lease_until", leaseUntil)
+	if err != nil {
+		return err
+	}
+	late := leaseTime.Before(at)
+	if _, err = tx.ExecContext(ctx, `UPDATE schedule_runs SET state='terminal',terminal_at=?,late=?,outcome='completed_transaction_safe_edge_unknown',transaction_state='flat_reconciled',governance_state='async_completed',updated_at=? WHERE release_id=? AND cycle_id=? AND schedule_id=? AND attempt=?`, stamp(at), boolInt(late), stamp(at), binding.OperationalReleaseID, cycleID, scheduleID, attempt); err != nil {
+		return err
+	}
+	snapshot, err := scheduleSnapshot(ctx, tx, cycleID, scheduleID, attempt)
+	if err != nil {
+		return err
+	}
+	return store.recordEvent(ctx, tx, "schedule.terminal", binding.OperationalReleaseID, cycleID, scheduleID, map[string]any{"snapshot": map[string]any{"schedule": snapshot}, "diagnostic_cycle_id": diagnosticCycleID}, at)
+}
+
+func (s *Store) DiagnosticPaperExpired(ctx context.Context) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, fmt.Errorf("diagnostic paper store is unavailable")
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer rollback(tx)
+	return diagnosticCompletionExists(ctx, tx)
 }
 
 func (s *Store) RecordDiagnosticPaperAssessment(ctx context.Context, assessment DiagnosticPaperAssessment) error {
@@ -168,7 +265,8 @@ func (s *Store) RecordDiagnosticPaperState(ctx context.Context, input Diagnostic
 	if input.State == DiagnosticPaperCompleted {
 		position, positionOK := integerDetail(input.Details, "position")
 		reconciled, reconciledOK := input.Details["reconciled"].(bool)
-		if !positionOK || position != 0 || !reconciledOK || !reconciled {
+		reviewPresent, reviewOK := input.Details["review_present"].(bool)
+		if !positionOK || position != 0 || !reconciledOK || !reconciled || !reviewOK || !reviewPresent || input.Details["execution_integrity"] != "passed" || input.Details["edge_qualification"] != "UNKNOWN" {
 			return fmt.Errorf("diagnostic paper completion requires verified flat reconciliation")
 		}
 	}
@@ -194,6 +292,15 @@ func (s *Store) RecordDiagnosticPaperState(ctx context.Context, input Diagnostic
 		}
 		return ErrDiagnosticPaperExpired
 	}
+	if input.State == DiagnosticPaperCompleted {
+		verified, verifyErr := diagnosticRoundTripVerified(ctx, tx, input.CycleID)
+		if verifyErr != nil {
+			return verifyErr
+		}
+		if !verified {
+			return fmt.Errorf("diagnostic paper completion requires verified entry and exit evidence")
+		}
+	}
 	payload := map[string]any{
 		"diagnostic_paper_event_schema_version": 1,
 		"state":                                 input.State,
@@ -204,7 +311,65 @@ func (s *Store) RecordDiagnosticPaperState(ctx context.Context, input Diagnostic
 	if err = s.recordEvent(ctx, tx, diagnosticPaperEventType, "", input.CycleID, "", payload, input.At); err != nil {
 		return err
 	}
+	if input.State == DiagnosticPaperCompleted {
+		if err = terminalDiagnosticSchedule(ctx, s, tx, input.CycleID, request, input.At); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func diagnosticRoundTripVerified(ctx context.Context, tx *sql.Tx, cycleID string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT payload_json FROM runtime_events WHERE event_type=? AND cycle_id=? ORDER BY event_sequence", diagnosticPaperEventType, cycleID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	stage := 0
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return false, err
+		}
+		var payload diagnosticPaperPayload
+		if json.Unmarshal([]byte(raw), &payload) != nil {
+			return false, ErrConflict
+		}
+		switch payload.State {
+		case DiagnosticPaperSubmitted:
+			if stage == 0 {
+				stage = 1
+			}
+		case DiagnosticPaperRiskApproved:
+			if stage == 1 {
+				stage = 2
+			}
+		case DiagnosticPaperEntrySubmitted:
+			if stage == 2 && payload.Details["client_order_id"] == cycleID+"-entry" {
+				stage = 3
+			}
+		case DiagnosticPaperEntryReconciled:
+			if stage == 3 && verifiedDiagnosticOrderDetails(payload.Details, cycleID+"-entry") {
+				stage = 4
+			}
+		case DiagnosticPaperExitSubmitted:
+			if stage == 4 && payload.Details["client_order_id"] == cycleID+"-exit" {
+				stage = 5
+			}
+		case DiagnosticPaperExitReconciled:
+			if stage == 5 && verifiedDiagnosticOrderDetails(payload.Details, cycleID+"-exit") {
+				stage = 6
+			}
+		}
+	}
+	return stage == 6, rows.Err()
+}
+
+func verifiedDiagnosticOrderDetails(details map[string]any, expectedID string) bool {
+	external, ok := details["external_verified"].(bool)
+	requestSHA, requestOK := details["request_sha256"].(string)
+	eventSHA, eventOK := details["last_event_sha256"].(string)
+	return details["client_order_id"] == expectedID && ok && external && requestOK && sha256Pattern.MatchString(requestSHA) && eventOK && sha256Pattern.MatchString(eventSHA)
 }
 
 func (s *Store) PendingDiagnosticPaper(ctx context.Context) (DiagnosticPaperWork, error) {

@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-12
+updated_at: 2026-08-13
 tools:
   market:
     contract: tools/market/CLI.md
@@ -1095,26 +1095,30 @@ tools:
 automations:
   one-time-aws-diagnostic-paper:
     id: ai-quant-lab-aws-paper
-    status: active
+    status: paused_pending_operational_release
     definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
-    definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
-    automation_definition_sha256: bbaec08b00d15dc267c8668b7732e0af90e240ec73f5657a1de6ac6a9db6aa86
+    definition_sha256: 307760c0a2e8d81ce22eb46d8bdc60242bc26df74cfacfc683c37495cb2fe6df
+    automation_definition_sha256: 0b6dfb568bbd7f672ddc5778eccbf9e73350351413247a1611644e89b8338c1b
     versioned_definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
-    versioned_definition_sha256: b0976324e4f368e1ac139c2feb1cd67733649d9521c890dda340c449f2d6457c
+    versioned_definition_sha256: 307760c0a2e8d81ce22eb46d8bdc60242bc26df74cfacfc683c37495cb2fe6df
     control_plane_id: ai-quant-lab-aws-paper
-    control_plane_status: verified_active
+    control_plane_status: handler_unavailable_paused_fallback
     kind: project_cron
     project: C:\repos\AI Quant Lab
     timezone: Asia/Taipei
     weekdays_at: "08:35"
     model: gpt-5.6-sol
     reasoning_effort: high
-    desired_status: ACTIVE
+    desired_status: PAUSED
+    execution_owner: aws_systemd
+    runtime_timer: aiql-diagnostic-paper.timer
+    runtime_weekdays_at: "08:45"
+    runtime_desired_status: PENDING_OPERATIONAL_RELEASE
     successful_cycles_allowed: 1
     live_effect: none
 verification:
   status: source_and_targeted_tests_required
   historical_runtime_evidence: git_history_only
-  active_automation_count: 1
+  active_automation_count: 0
   paper_cycle_count: 0
   live_enabled: false

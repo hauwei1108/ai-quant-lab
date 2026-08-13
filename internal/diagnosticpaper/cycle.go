@@ -57,6 +57,7 @@ type Request struct {
 	ProtectiveStopLossTWD float64
 	AssessmentSHA256      string
 	ResumeState           string
+	ImmediateExit         bool
 }
 
 type AccountSnapshot struct {
@@ -168,17 +169,33 @@ func (c *Cycle) Run(ctx context.Context, request Request) (result Result, runErr
 			return result, ErrFinalPositionNotFlat
 		}
 		result.FinalPosition, result.Reconciled, result.ExecutionIntegrity, result.ExitReason = 0, true, "passed", "recovered_exit"
-		if err = c.journal.Record(ctx, StateCompleted, map[string]any{"position": 0, "reconciled": true, "execution_integrity": "passed", "edge_qualification": "UNKNOWN", "exit_reason": "recovered_exit"}, c.clock.Now()); err != nil {
+		if request.ResumeState == StateExitSubmitted {
+			exitStatus, statusErr := verifiedOrder(ctx, c.broker, exitID)
+			if statusErr != nil {
+				return result, statusErr
+			}
+			if err = c.journal.Record(ctx, StateExitReconciled, map[string]any{"client_order_id": exitID, "state": exitStatus.State, "external_verified": exitStatus.ExternalVerified, "request_sha256": exitStatus.RequestSHA256, "last_event_sha256": exitStatus.LastEventSHA256}, c.clock.Now()); err != nil {
+				return result, err
+			}
+		}
+		if err = c.journal.Record(ctx, StateCompleted, completionDetails("recovered_exit", 0, 0), c.clock.Now()); err != nil {
 			return result, err
 		}
 		return result, nil
 	}
 	if request.ResumeState == StateEntryReconciled && snapshot.Position == 0 {
-		if _, err = verifiedOrder(ctx, c.broker, exitID); err != nil {
+		exitStatus, statusErr := verifiedOrder(ctx, c.broker, exitID)
+		if statusErr != nil {
 			return result, fmt.Errorf("%w: flat position has no verified exit", ErrBrokerStateUnknown)
 		}
 		result.FinalPosition, result.Reconciled, result.ExecutionIntegrity, result.ExitReason = 0, true, "passed", "recovered_exit"
-		if err = c.journal.Record(ctx, StateCompleted, map[string]any{"position": 0, "reconciled": true, "execution_integrity": "passed", "edge_qualification": "UNKNOWN", "exit_reason": "recovered_exit"}, c.clock.Now()); err != nil {
+		if err = c.journal.Record(ctx, StateExitSubmitted, map[string]any{"client_order_id": exitID, "reason": "recovered_legacy_submission", "submission_result": "externally_verified_before_record"}, c.clock.Now()); err != nil {
+			return result, err
+		}
+		if err = c.journal.Record(ctx, StateExitReconciled, map[string]any{"client_order_id": exitID, "state": exitStatus.State, "external_verified": exitStatus.ExternalVerified, "request_sha256": exitStatus.RequestSHA256, "last_event_sha256": exitStatus.LastEventSHA256}, c.clock.Now()); err != nil {
+			return result, err
+		}
+		if err = c.journal.Record(ctx, StateCompleted, completionDetails("recovered_exit", 0, 0), c.clock.Now()); err != nil {
 			return result, err
 		}
 		return result, nil
@@ -206,14 +223,14 @@ func (c *Cycle) Run(ctx context.Context, request Request) (result Result, runErr
 			return result, err
 		}
 		order := AuthorizedOrder{ClientOrderID: entryID, CycleID: request.CycleID, Contract: request.Contract, Side: request.Side, PositionEffect: Open, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", RiskDecision: decision}
+		if err = c.journal.Record(ctx, StateEntrySubmitted, map[string]any{"client_order_id": entryID, "submission_result": "pending_reconciliation"}, c.clock.Now()); err != nil {
+			return result, err
+		}
 		status, submitErr := c.broker.Submit(ctx, order)
 		if submitErr != nil || !validOrderIdentity(status, entryID) {
 			if _, err = verifiedOrder(ctx, c.broker, entryID); err != nil {
 				return result, fmt.Errorf("%w: entry submit result", ErrBrokerStateUnknown)
 			}
-		}
-		if err = c.journal.Record(ctx, StateEntrySubmitted, map[string]any{"client_order_id": entryID}, c.clock.Now()); err != nil {
-			return result, err
 		}
 		if _, err = verifiedOrder(ctx, c.broker, entryID); err != nil {
 			return result, err
@@ -232,8 +249,9 @@ func (c *Cycle) Run(ctx context.Context, request Request) (result Result, runErr
 		return result, err
 	}
 
-	exitReason := "session_close"
-	for c.clock.Now().Before(request.CloseAt) {
+	exitReason := "diagnostic_round_trip"
+	for !request.ImmediateExit && c.clock.Now().Before(request.CloseAt) {
+		exitReason = "session_close"
 		next := c.clock.Now().Add(time.Minute)
 		if next.After(request.CloseAt) {
 			next = request.CloseAt
@@ -257,14 +275,14 @@ func (c *Cycle) Run(ctx context.Context, request Request) (result Result, runErr
 		return result, err
 	}
 	exit := AuthorizedOrder{ClientOrderID: exitID, CycleID: request.CycleID, Contract: request.Contract, Side: closeSide, PositionEffect: Close, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", RiskDecision: decision}
+	if err = c.journal.Record(ctx, StateExitSubmitted, map[string]any{"client_order_id": exitID, "reason": exitReason, "submission_result": "pending_reconciliation"}, c.clock.Now()); err != nil {
+		return result, err
+	}
 	status, submitErr := c.broker.Submit(ctx, exit)
 	if submitErr != nil || !validOrderIdentity(status, exitID) {
 		if _, err = verifiedOrder(ctx, c.broker, exitID); err != nil {
 			return result, fmt.Errorf("%w: exit submit result", ErrBrokerStateUnknown)
 		}
-	}
-	if err = c.journal.Record(ctx, StateExitSubmitted, map[string]any{"client_order_id": exitID, "reason": exitReason}, c.clock.Now()); err != nil {
-		return result, err
 	}
 	exitStatus, err := verifiedOrder(ctx, c.broker, exitID)
 	if err != nil {
@@ -278,10 +296,19 @@ func (c *Cycle) Run(ctx context.Context, request Request) (result Result, runErr
 		return result, ErrFinalPositionNotFlat
 	}
 	result.FinalPosition, result.Reconciled, result.ExecutionIntegrity, result.ExitReason = 0, true, "passed", exitReason
-	if err = c.journal.Record(ctx, StateCompleted, map[string]any{"position": 0, "reconciled": true, "execution_integrity": "passed", "edge_qualification": "UNKNOWN", "exit_reason": exitReason, "daily_realized_pnl_twd": final.DailyRealizedPNLTWD, "daily_unrealized_pnl_twd": final.DailyUnrealizedPNLTWD}, c.clock.Now()); err != nil {
+	if err = c.journal.Record(ctx, StateCompleted, completionDetails(exitReason, final.DailyRealizedPNLTWD, final.DailyUnrealizedPNLTWD), c.clock.Now()); err != nil {
 		return result, err
 	}
 	return result, nil
+}
+
+func completionDetails(exitReason string, realized, unrealized float64) map[string]any {
+	return map[string]any{
+		"position": 0, "reconciled": true, "execution_integrity": "passed",
+		"edge_qualification": "UNKNOWN", "review_present": true,
+		"review_reason_code": "diagnostic_cycle_cannot_qualify_edge", "exit_reason": exitReason,
+		"daily_realized_pnl_twd": realized, "daily_unrealized_pnl_twd": unrealized,
+	}
 }
 
 func evaluateRisk(ctx context.Context, request Request, snapshot AccountSnapshot, effect PositionEffect, side Side, referencePrice float64, at time.Time) (paperrisk.Decision, error) {
