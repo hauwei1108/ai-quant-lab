@@ -44,15 +44,17 @@ PATH_OPTIONS = {
     "--output": "write",
 }
 
-DIAGNOSTIC_COMMANDS = {
+AGENT_PAPER_COMMANDS = {
     "simulation-instrument",
     "simulation-snapshot",
     "execution-submit",
     "execution-status",
     "execution-reconcile",
 }
-DIAGNOSTIC_CONTEXT = "/opt/aiql/workspace/automation/diagnostic-paper-context.json"
-DIAGNOSTIC_ORDER_ID = re.compile(r"^diagnostic-[0-9]{8}-(entry|exit)$")
+AGENT_PAPER_CONTEXT = "/opt/aiql/workspace/automation/agent-paper-broker-context.json"
+AGENT_PAPER_ORDER_ID = re.compile(
+    r"^agent-paper-[0-9]{8}-(entry|exit|switch-entry|switch-exit)$"
+)
 
 
 class ProtocolError(Exception):
@@ -137,15 +139,15 @@ class Gateway:
                     raise ProtocolError("only JSON output is allowed")
             if value.startswith("--format=") and value != "--format=json":
                 raise ProtocolError("only JSON output is allowed")
-        if tool == "broker" and arguments[0] in DIAGNOSTIC_COMMANDS:
-            self._validate_diagnostic_command(arguments)
+        if tool == "broker" and arguments[0] in AGENT_PAPER_COMMANDS:
+            self._validate_agent_paper_command(arguments)
         return tool, list(arguments)
 
-    def _validate_diagnostic_command(self, arguments: list[str]) -> None:
+    def _validate_agent_paper_command(self, arguments: list[str]) -> None:
         command = arguments[0]
         options = self._options(arguments[1:])
-        if options.get("--context") != DIAGNOSTIC_CONTEXT:
-            raise ProtocolError("diagnostic simulation context is required")
+        if options.get("--context") != AGENT_PAPER_CONTEXT:
+            raise ProtocolError("Agent Paper simulation context is required")
         if "--confirm-taiwan-ip" in options or "--dry-run" in options:
             raise ProtocolError("production or dry-run execution is not allowed")
         if command == "simulation-instrument":
@@ -155,21 +157,21 @@ class Gateway:
         if command == "simulation-snapshot":
             output = options.get("--output", "")
             if not re.fullmatch(
-                r"/opt/aiql/workspace/risk/snapshots/diagnostic-[0-9]{8}-simulation-[0-9T.]+\.json",
+                r"/opt/aiql/workspace/risk/snapshots/agent-paper-[0-9]{8}-simulation-[0-9T.]+\.json",
                 output,
             ):
-                raise ProtocolError("diagnostic snapshot path is invalid")
+                raise ProtocolError("Agent Paper snapshot path is invalid")
             return
         client_order_id = options.get("--client-order-id", "")
-        if not DIAGNOSTIC_ORDER_ID.fullmatch(client_order_id):
-            raise ProtocolError("diagnostic client order id is invalid")
+        if not AGENT_PAPER_ORDER_ID.fullmatch(client_order_id):
+            raise ProtocolError("Agent Paper client order id is invalid")
         if command == "execution-submit":
             expected = (
                 "/opt/aiql/workspace/execution/authorizations/"
                 f"{client_order_id}.json"
             )
             if options.get("--authorization") != expected:
-                raise ProtocolError("diagnostic authorization path is invalid")
+                raise ProtocolError("Agent Paper authorization path is invalid")
             if "--confirm-simulation" not in options:
                 raise ProtocolError("simulation confirmation is required")
         elif "--refresh" not in options:

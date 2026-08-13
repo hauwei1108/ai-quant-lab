@@ -1,0 +1,164 @@
+package agentpaper
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestSessionSwitchesOnceAndEndsFlat(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	premarket := sessionDecision(at, PhasePremarket, ActionEnter, "first")
+	intraday := sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionSwitch, "second")
+	executor := &recordingExecutor{}
+	session, err := NewSession(SessionDependencies{
+		Executor: executor,
+		Review:   fixedReview{decision: intraday},
+		Clock:    &sessionClock{now: at},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := session.Run(context.Background(), SessionRequest{
+		Premarket: premarket,
+		ReviewAt:  at.Add(150 * time.Minute),
+		CloseAt:   at.Add(4*time.Hour + 55*time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"open:first", "close:intraday_switch", "open:second", "close:end_of_day", "reconcile"}
+	if !equalStrings(executor.operations, want) {
+		t.Fatalf("operations=%v want=%v", executor.operations, want)
+	}
+	if !result.IntradayRechecked || result.Switches != 1 || !result.EndOfDayFlat || !result.Reconciled || result.FillCount != 4 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+func TestSessionFlattensWhenIntradayDecisionIsMissing(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	executor := &recordingExecutor{}
+	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{err: errors.New("missing")}, Clock: &sessionClock{now: at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"open:first", "close:intraday_recheck_unavailable", "reconcile"}
+	if !equalStrings(executor.operations, want) {
+		t.Fatalf("operations=%v want=%v", executor.operations, want)
+	}
+	if result.IntradayRechecked || !result.EndOfDayFlat || !result.Reconciled || result.FillCount != 2 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+func TestSessionCashNeverCreatesExposureButStillRechecksAndReconciles(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	executor := &recordingExecutor{}
+	session, err := NewSession(SessionDependencies{Executor: executor, Review: fixedReview{decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionFlatten, "")}, Clock: &sessionClock{now: at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalStrings(executor.operations, []string{"reconcile"}) || result.FillCount != 0 || !result.IntradayRechecked || !result.EndOfDayFlat {
+		t.Fatalf("cash path created exposure or skipped checks: operations=%v result=%+v", executor.operations, result)
+	}
+}
+
+func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	executor := &recordingExecutor{lossExceeded: true}
+	session, err := NewSession(SessionDependencies{
+		Executor: executor,
+		Review:   fixedReview{decision: sessionDecision(at.Add(150*time.Minute), PhaseIntraday, ActionHold, "first")},
+		Clock:    &sessionClock{now: at},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalStrings(executor.operations, []string{"open:first", "close:protective_stop", "reconcile"}) {
+		t.Fatalf("operations=%v", executor.operations)
+	}
+	if result.ExitReason != "protective_stop" || !result.IntradayRechecked || !result.EndOfDayFlat || !result.Reconciled || result.FillCount != 2 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+type recordingExecutor struct {
+	position     *StrategyBinding
+	operations   []string
+	lossExceeded bool
+}
+
+func (e *recordingExecutor) Open(_ context.Context, decision Decision) (int, error) {
+	copy := decision.Strategy
+	e.position = &copy
+	e.operations = append(e.operations, "open:"+copy.ID)
+	return 1, nil
+}
+func (e *recordingExecutor) Close(_ context.Context, reason string) (int, error) {
+	if e.position == nil {
+		return 0, nil
+	}
+	e.position = nil
+	e.operations = append(e.operations, "close:"+reason)
+	return 1, nil
+}
+func (e *recordingExecutor) HasPosition(context.Context) (bool, error) { return e.position != nil, nil }
+func (e *recordingExecutor) LossExceeded(context.Context, float64) (bool, error) {
+	return e.lossExceeded, nil
+}
+func (e *recordingExecutor) Reconcile(context.Context) (bool, error) {
+	e.operations = append(e.operations, "reconcile")
+	return e.position == nil, nil
+}
+
+type fixedReview struct {
+	decision Decision
+	err      error
+}
+
+func (r fixedReview) Decision(context.Context, time.Time) (Decision, error) { return r.decision, r.err }
+
+type sessionClock struct{ now time.Time }
+
+func (c *sessionClock) Now() time.Time                             { return c.now }
+func (c *sessionClock) Wait(_ context.Context, at time.Time) error { c.now = at; return nil }
+
+func sessionDecision(at time.Time, phase Phase, action Action, strategy string) Decision {
+	automation := PremarketAutomationID
+	if phase == PhaseIntraday {
+		automation = IntradayAutomationID
+	}
+	decision := Decision{SchemaVersion: 1, CycleID: "agent-paper-" + at.Format("20060102"), TradingDate: at.Format(time.DateOnly), Phase: phase, IssuedAt: at, ExpiresAt: at.Add(10 * time.Minute), AutomationID: automation, Action: action, Rationale: "session test", Limits: Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	if strategy != "" {
+		decision.Strategy = StrategyBinding{ID: strategy, Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: testSHA, StateSHA256: testSHA}
+		decision.Side = SideBuy
+	}
+	return decision
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}

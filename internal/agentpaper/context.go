@@ -1,0 +1,75 @@
+package agentpaper
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+)
+
+var imageDigestPattern = regexp.MustCompile(`^[^[:space:]@]+@sha256:[0-9a-f]{64}$`)
+
+type RuntimeContext struct {
+	SchemaVersion             int       `json:"context_schema_version"`
+	ContextID                 string    `json:"context_id"`
+	Version                   string    `json:"version"`
+	TaskID                    string    `json:"task_id"`
+	Mode                      string    `json:"mode"`
+	Status                    string    `json:"status"`
+	Product                   string    `json:"product"`
+	ExecutionSession          string    `json:"execution_session"`
+	MaximumTotalContracts     int       `json:"maximum_total_contracts"`
+	MaximumPlannedLossTWD     float64   `json:"maximum_planned_loss_twd"`
+	NotBefore                 time.Time `json:"not_before"`
+	ExpiresAt                 time.Time `json:"expires_at"`
+	OperationalReleaseID      string    `json:"operational_release_id"`
+	ExactImageDigest          string    `json:"exact_image_digest"`
+	DecisionSHA256            string    `json:"decision_sha256"`
+	PremarketDefinitionSHA256 string    `json:"premarket_definition_sha256"`
+	IntradayDefinitionSHA256  string    `json:"intraday_definition_sha256"`
+	RuntimeDefinitionSHA256   string    `json:"runtime_definition_sha256"`
+}
+
+func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now time.Time) (RuntimeContext, string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
+		return RuntimeContext{}, "", ErrSessionInvalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var contextValue RuntimeContext
+	if err = decoder.Decode(&contextValue); err != nil {
+		return RuntimeContext{}, "", ErrSessionInvalid
+	}
+	var trailing any
+	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return RuntimeContext{}, "", ErrSessionInvalid
+	}
+	now = now.In(taipeiLocation())
+	if contextValue.SchemaVersion != 2 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.0.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
+		return RuntimeContext{}, "", ErrSessionInvalid
+	}
+	bindings := []struct{ relative, expected string }{
+		{"workspace/decisions/2026-08-14-agent-directed-daily-paper.md", contextValue.DecisionSHA256},
+		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
+		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
+		{"workspace/automation/definitions/agent-paper-aws-runtime.yaml", contextValue.RuntimeDefinitionSHA256},
+	}
+	for _, binding := range bindings {
+		if !hashPattern.MatchString(binding.expected) {
+			return RuntimeContext{}, "", ErrSessionInvalid
+		}
+		content, readErr := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(binding.relative)))
+		if readErr != nil || digest(content) != binding.expected {
+			return RuntimeContext{}, "", ErrSessionInvalid
+		}
+	}
+	value := sha256.Sum256(raw)
+	return contextValue, hex.EncodeToString(value[:]), nil
+}

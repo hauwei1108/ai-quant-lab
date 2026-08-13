@@ -1,0 +1,229 @@
+package agentpaper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var ErrSessionInvalid = errors.New("agent Paper session invalid")
+
+// Executor is the only exposure-bearing port. Its concrete AWS adapter must
+// perform Risk, record submission intent, use Broker Tool, Status and
+// reconciliation; Session itself has no Broker or credential access.
+type Executor interface {
+	Open(context.Context, Decision) (fillCount int, err error)
+	Close(context.Context, string) (fillCount int, err error)
+	HasPosition(context.Context) (bool, error)
+	LossExceeded(context.Context, float64) (bool, error)
+	Reconcile(context.Context) (flat bool, err error)
+}
+
+type ReviewSource interface {
+	Decision(context.Context, time.Time) (Decision, error)
+}
+
+type SessionClock interface {
+	Now() time.Time
+	Wait(context.Context, time.Time) error
+}
+
+type SessionDependencies struct {
+	Executor Executor
+	Review   ReviewSource
+	Clock    SessionClock
+}
+
+type SessionRequest struct {
+	Premarket Decision
+	ReviewAt  time.Time
+	CloseAt   time.Time
+}
+
+type SessionResult struct {
+	TradingDate       string `json:"trading_date"`
+	IntradayRechecked bool   `json:"intraday_rechecked"`
+	Switches          int    `json:"switches"`
+	EndOfDayFlat      bool   `json:"end_of_day_flat"`
+	Reconciled        bool   `json:"reconciled"`
+	FillCount         int    `json:"fill_count"`
+	ExitReason        string `json:"exit_reason"`
+}
+
+type Session struct{ dependencies SessionDependencies }
+
+func NewSession(dependencies SessionDependencies) (*Session, error) {
+	if dependencies.Executor == nil || dependencies.Review == nil || dependencies.Clock == nil {
+		return nil, ErrSessionInvalid
+	}
+	return &Session{dependencies: dependencies}, nil
+}
+
+func (s *Session) Run(ctx context.Context, request SessionRequest) (result SessionResult, runErr error) {
+	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
+		return result, ErrSessionInvalid
+	}
+	result.TradingDate = request.Premarket.TradingDate
+	exitReason := "end_of_day"
+	current := request.Premarket.Strategy
+	if request.Premarket.Action == ActionEnter {
+		fills, err := s.dependencies.Executor.Open(ctx, request.Premarket)
+		if err != nil {
+			return s.reconcile(ctx, result, "premarket_open_failed", err)
+		}
+		result.FillCount += fills
+	}
+	stopped, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.ReviewAt, request.Premarket.Limits.MaximumPlannedLossTWD)
+	result.FillCount += protectiveFills
+	if err != nil {
+		return s.flattenAndReconcile(ctx, result, "intraday_recheck_unavailable", err)
+	}
+	if stopped {
+		exitReason = "protective_stop"
+	}
+	review, reviewErr := s.dependencies.Review.Decision(ctx, request.ReviewAt)
+	hasPosition, positionErr := s.dependencies.Executor.HasPosition(ctx)
+	if positionErr != nil {
+		return s.flattenAndReconcile(ctx, result, "position_unknown", positionErr)
+	}
+	if reviewErr != nil || !validIntradayReview(review, request.Premarket) {
+		if hasPosition {
+			fills, closeErr := s.dependencies.Executor.Close(context.WithoutCancel(ctx), "intraday_recheck_unavailable")
+			result.FillCount += fills
+			if closeErr != nil {
+				return s.reconcile(context.WithoutCancel(ctx), result, "intraday_recheck_unavailable", closeErr)
+			}
+		}
+		exitReason = "intraday_recheck_unavailable"
+	} else {
+		result.IntradayRechecked = true
+		switch review.Action {
+		case ActionHold:
+			if (!hasPosition && !stopped) || review.Strategy.ID != current.ID || review.Strategy.Version != current.Version {
+				return s.flattenAndReconcile(ctx, result, "intraday_hold_identity_mismatch", ErrSessionInvalid)
+			}
+		case ActionFlatten:
+			if hasPosition {
+				fills, err := s.dependencies.Executor.Close(ctx, "intraday_flatten")
+				result.FillCount += fills
+				if err != nil {
+					return s.reconcile(ctx, result, "intraday_flatten_failed", err)
+				}
+			}
+			exitReason = "intraday_flatten"
+		case ActionSwitch:
+			if !hasPosition {
+				exitReason = "switch_without_position"
+				break
+			}
+			if review.Strategy.ID == current.ID && review.Strategy.Version == current.Version {
+				return s.flattenAndReconcile(ctx, result, "switch_requires_different_strategy", ErrSessionInvalid)
+			}
+			fills, err := s.dependencies.Executor.Close(ctx, "intraday_switch")
+			result.FillCount += fills
+			if err != nil {
+				return s.reconcile(ctx, result, "intraday_switch_close_failed", err)
+			}
+			fills, err = s.dependencies.Executor.Open(ctx, review)
+			result.FillCount += fills
+			if err != nil {
+				return s.reconcile(ctx, result, "intraday_switch_open_failed", err)
+			}
+			result.Switches = 1
+			current = review.Strategy
+		}
+	}
+	stoppedAfterReview, protectiveFills, err := s.waitWithProtectiveStop(ctx, request.CloseAt, request.Premarket.Limits.MaximumPlannedLossTWD)
+	result.FillCount += protectiveFills
+	if err != nil {
+		return s.flattenAndReconcile(ctx, result, "end_of_day_wait_failed", err)
+	}
+	if stoppedAfterReview {
+		exitReason = "protective_stop"
+	}
+	hasPosition, err = s.dependencies.Executor.HasPosition(ctx)
+	if err != nil {
+		return s.flattenAndReconcile(ctx, result, "end_of_day_position_unknown", err)
+	}
+	if hasPosition {
+		fills, closeErr := s.dependencies.Executor.Close(ctx, "end_of_day")
+		result.FillCount += fills
+		if closeErr != nil {
+			return s.reconcile(ctx, result, "end_of_day_close_failed", closeErr)
+		}
+	}
+	return s.reconcile(ctx, result, exitReason, nil)
+}
+
+func (s *Session) waitWithProtectiveStop(ctx context.Context, until time.Time, maximumLoss float64) (bool, int, error) {
+	stopped := false
+	fills := 0
+	for s.dependencies.Clock.Now().Before(until) {
+		next := s.dependencies.Clock.Now().Add(time.Minute)
+		if next.After(until) {
+			next = until
+		}
+		if err := s.dependencies.Clock.Wait(ctx, next); err != nil {
+			return stopped, fills, err
+		}
+		hasPosition, err := s.dependencies.Executor.HasPosition(ctx)
+		if err != nil {
+			return stopped, fills, err
+		}
+		if !hasPosition {
+			continue
+		}
+		exceeded, err := s.dependencies.Executor.LossExceeded(ctx, maximumLoss)
+		if err != nil {
+			return stopped, fills, err
+		}
+		if exceeded {
+			closedFills, closeErr := s.dependencies.Executor.Close(context.WithoutCancel(ctx), "protective_stop")
+			fills += closedFills
+			if closeErr != nil {
+				return stopped, fills, closeErr
+			}
+			stopped = true
+		}
+	}
+	return stopped, fills, nil
+}
+
+func validIntradayReview(review, premarket Decision) bool {
+	if review.Phase != PhaseIntraday || review.TradingDate != premarket.TradingDate || review.CycleID != premarket.CycleID || review.AutomationID != IntradayAutomationID || review.Limits.MaximumContracts != 1 || review.Limits.MaximumPlannedLossTWD != 4000 || !review.Simulation || review.LiveEffect != "none" {
+		return false
+	}
+	return review.Action == ActionHold || review.Action == ActionSwitch || review.Action == ActionFlatten
+}
+
+func (s *Session) flattenAndReconcile(ctx context.Context, result SessionResult, reason string, cause error) (SessionResult, error) {
+	hasPosition, err := s.dependencies.Executor.HasPosition(ctx)
+	if err == nil && hasPosition {
+		fills, closeErr := s.dependencies.Executor.Close(context.WithoutCancel(ctx), reason)
+		result.FillCount += fills
+		if closeErr != nil && cause == nil {
+			cause = closeErr
+		}
+	} else if err != nil && cause == nil {
+		cause = err
+	}
+	return s.reconcile(context.WithoutCancel(ctx), result, reason, cause)
+}
+
+func (s *Session) reconcile(ctx context.Context, result SessionResult, reason string, cause error) (SessionResult, error) {
+	flat, err := s.dependencies.Executor.Reconcile(ctx)
+	result.EndOfDayFlat = flat
+	result.Reconciled = err == nil
+	result.ExitReason = reason
+	if err != nil {
+		return result, fmt.Errorf("%w: reconciliation: %v", ErrSessionInvalid, err)
+	}
+	if !flat {
+		return result, fmt.Errorf("%w: final position is not flat", ErrSessionInvalid)
+	}
+	if cause != nil {
+		return result, cause
+	}
+	return result, nil
+}

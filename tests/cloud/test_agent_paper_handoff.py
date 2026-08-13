@@ -1,0 +1,79 @@
+import pathlib
+import unittest
+
+import yaml
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+class CloudFormationLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_intrinsic(loader, _suffix, node):
+    if isinstance(node, yaml.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    return loader.construct_mapping(node)
+
+
+CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
+
+
+class AgentPaperHandoffContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow_path = ROOT / ".github/workflows/paper-decision.yml"
+        cls.template_path = ROOT / "deploy/aws/template.yaml"
+        cls.ops_path = ROOT / "tools/ops/bin/ops.py"
+
+    def test_github_oidc_transports_decision_without_aws_sso_or_long_lived_key(self):
+        workflow = yaml.safe_load(self.workflow_path.read_text(encoding="utf-8"))
+        source = self.workflow_path.read_text(encoding="utf-8")
+        permissions = workflow["permissions"]
+        self.assertEqual(permissions["contents"], "read")
+        self.assertEqual(permissions["id-token"], "write")
+        job = workflow["jobs"]["publish-paper-decision"]
+        self.assertEqual(job["environment"], "paper")
+        self.assertIn("AWS_PAPER_DECISION_ROLE_ARN", source)
+        self.assertIn("s3api put-object", source)
+        self.assertIn("--if-none-match '*'", source)
+        self.assertNotIn("AWS_ACCESS_KEY_ID", source)
+        self.assertNotIn("aws sso", source.lower())
+
+    def test_oidc_role_can_only_put_daily_decision_objects(self):
+        template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
+        role = template["Resources"]["GitHubPaperDecisionRole"]
+        trust = str(role["Properties"]["AssumeRolePolicyDocument"])
+        policies = str(role["Properties"]["Policies"])
+        self.assertIn("environment:paper", trust)
+        self.assertIn("s3:PutObject", policies)
+        self.assertIn("paper-decisions/*", policies)
+        for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:GetObject", "s3:DeleteObject"):
+            self.assertNotIn(forbidden, policies)
+
+    def test_registered_ops_publish_path_uses_github_not_aws_cli(self):
+        source = self.ops_path.read_text(encoding="utf-8")
+        self.assertIn('commands.add_parser("paper-decision")', source)
+        self.assertIn('"gh", "workflow", "run"', source)
+        self.assertNotIn('"aws", "s3"', source)
+        self.assertNotIn("aws sso", source.lower())
+
+    def test_old_one_time_diagnostic_control_plane_is_removed(self):
+        self.assertFalse((ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml").exists())
+        self.assertFalse((ROOT / "workspace/decisions/2026-08-13-unattended-one-time-aws-diagnostic-paper-cycle.md").exists())
+        for path in (
+            ROOT / "deploy/aws/template.yaml",
+            ROOT / "cmd/quant-cloud-runtime/main.go",
+            ROOT / "scripts/cloud.ps1",
+            ROOT / "tools/REGISTRY.yaml",
+        ):
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn("one-time-aws-diagnostic-paper", source)
+            self.assertNotIn("aiql-diagnostic-paper", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

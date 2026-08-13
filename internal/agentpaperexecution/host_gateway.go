@@ -1,4 +1,4 @@
-package diagnosticpaper
+package agentpaperexecution
 
 import (
 	"context"

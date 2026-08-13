@@ -73,13 +73,15 @@ S3 Bucket、Log Group 與 Secrets 使用 Retain policy，刪除 Stack 不會默�
 
 `run-tool` 的參數會編碼成固定 JSON Request，由 Container 內的 Go Module 驗證 Tool 名稱，再以無 shell 程序呼叫既有 CLI。
 
-本機介面只供人工部署、恢復與唯讀診斷。正式的一次性診斷 Paper 不會從本機啟動，也不依賴本機 AWS SSO：AWS Host 的 `aiql-watchdog.timer` 每五分鐘自行檢查及修復。部署只安裝 `aiql-diagnostic-paper.timer` 並保持停用；等使用者日後明確決定啟用，而且 exact-digest Operational Release、獨立 QA 與一份有效且未過期的 Task Context 都通過後，它才可在平日 08:45（Asia/Taipei）啟動。舊的 Codex Automation 必須保持 `PAUSED`。
+本機介面只供人工部署、恢復與唯讀診斷。每日 Paper 的決策交接不使用本機 AWS CLI，也不依賴本機 AWS SSO：Codex Agent 只呼叫 `ops paper-decision submit`，由 GitHub Actions 透過短效 OIDC 權限把不可覆寫的決策放入 S3；AWS Host 再自行下載、驗證並執行。AWS SSO 只在正式部署、回滾或啟用 Operational Release 時需要，不在每日交易路徑上。
 
-## One-time diagnostic Paper
+## Agent-directed daily Paper
 
-這個排程只驗證部署後的 Paper 安全路徑，不是策略交易，也不提供 Edge 證據。每次嘗試先在 AWS 內以 mock data 演練 Risk、`Buy Open`、`Sell Close`、對帳與歸零；演練完全不接觸 Shioaji。只有演練通過，才可建立固定的 Shioaji simulation 請求：`TMFR1` 一口、日盤、先買後賣、MKT IOC、立即歸零。
+Agent 於交易日前 08:15 產生盤前決策，08:20 只允許一次重試；沒有合格策略、資料失敗或 Agent 失敗都維持 cash。AWS 於 08:30 消費盤前決策，11:05 消費盤中複核，13:25 由獨立安全程序強制查部位、平倉及對帳。盤中決策只能續抱、平倉或切換至另一個已合格策略，而且每天最多切換一次。
 
-非交易日、未知日曆、08:45–08:59 時窗錯過、Recovery Gate、健康檢查或演練失敗，全部維持 cash 且不送單。提交結果不明時只做 Status 與 Reconciliation，絕不盲目重送。每次嘗試會向既有 SNS Topic 送出一封固定、去識別的結果通知；通知結果不明也不會觸發重送交易。SQLite 一旦確認一個實際模擬週期已買、已賣、對帳成功且部位為零，就永久拒絕新提交並停用 timer。
+Runtime 只允許 TMF 日盤、Shioaji simulation、一口、每筆預計最大損失新台幣 4,000 元，並禁止任何 Live 效果。Agent 決策本身不具 Risk 或 Broker 權限；AWS 會重新驗證 Strategy stage、檔案雜湊、有效期限、Task Context、exact image digest 與 Operational Release。三個正式交易日連續完成盤中複核、收盤歸零及對帳，且至少有一次真實 Shioaji simulation fill 後才自動暫停。
+
+部署只安裝 `aiql-agent-paper-session.timer`、`aiql-agent-paper-intraday.timer` 與 `aiql-agent-paper-eod.timer`，三者預設都停用。只有 exact-digest Operational Release、獨立 QA、有效 Task Context、正式 Codex Automations 與至少一個合格策略全部通過後，才能正式啟用。
 
 ## Image Release
 

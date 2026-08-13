@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
 import hashlib
 import json
@@ -7895,6 +7896,140 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def command_paper_decision_publish(args: argparse.Namespace) -> dict[str, Any]:
+    """Transport one already-made Agent decision through GitHub OIDC.
+
+    This command does not choose a strategy, grant Risk authority, or call AWS.
+    The AWS runtime remains responsible for revalidating the same envelope.
+    """
+    path = Path(args.decision).resolve()
+    if not path.is_file():
+        raise CliError(2, "paper_decision_missing", "Paper Decision 不存在")
+    encoded = path.read_bytes()
+    if not encoded or len(encoded) > 32 * 1024 or encoded.startswith((b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")) or b"\x00" in encoded:
+        raise CliError(2, "paper_decision_invalid", "Paper Decision 必須是小於 32 KiB 的原生 UTF-8 JSON")
+    try:
+        payload = json.loads(encoded.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CliError(2, "paper_decision_invalid", "Paper Decision 無法解析") from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("agent_paper_decision_schema_version") != 1
+        or payload.get("simulation") is not True
+        or payload.get("live_effect") != "none"
+        or payload.get("phase") not in ("premarket", "intraday")
+        or payload.get("action") not in ("cash", "enter", "hold", "switch", "flatten")
+    ):
+        raise CliError(5, "paper_decision_not_transportable", "Paper Decision 未證明模擬隔離或欄位無效")
+    return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
+
+
+def dispatch_paper_decision(
+    encoded: bytes,
+    payload: dict[str, Any],
+    workflow: str,
+    ref: str,
+) -> dict[str, Any]:
+    if workflow != "paper-decision.yml" or ref != "main":
+        raise CliError(2, "paper_transport_target_invalid", "Paper Decision 只能送往 main 的固定 OIDC Workflow")
+    envelope_b64 = base64.b64encode(encoded).decode("ascii")
+    command = [
+        "gh", "workflow", "run", workflow,
+        "--ref", ref,
+        "-f", f"envelope_b64={envelope_b64}",
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受")
+    return {
+        "decision_sha256": digest_bytes(encoded),
+        "cycle_id": payload.get("cycle_id"),
+        "phase": payload.get("phase"),
+        "transport": "github_actions_oidc",
+        "workflow": workflow,
+        "ref": ref,
+        "aws_sso_required": False,
+        "long_lived_aws_key": False,
+        "investment_decision": False,
+        "risk_approval": False,
+        "execution_authorization": False,
+        "live_effect": "none",
+    }
+
+
+def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
+    at = parse_time(args.at, "Agent 決策時間")
+    trading_date = at.date().isoformat()
+    permitted = {
+        "premarket": {"cash", "enter"},
+        "intraday": {"hold", "switch", "flatten"},
+    }
+    if args.phase not in permitted or args.action not in permitted[args.phase]:
+        raise CliError(2, "paper_decision_phase_invalid", "Paper Decision 的階段與動作不相容")
+    requires_strategy = args.action in {"enter", "hold", "switch"}
+    if requires_strategy:
+        if not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"}:
+            raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
+        validate_identifier(args.strategy_id, "策略 ID")
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
+            raise CliError(2, "paper_strategy_version_invalid", "策略版本格式無效")
+        definition = ROOT / "strategies" / "library" / args.strategy_id / f"{args.strategy_version}.yaml"
+        state_path = ROOT / "strategies" / "state" / args.strategy_id / f"{args.strategy_version}.json"
+        if not definition.is_file() or not state_path.is_file():
+            raise CliError(5, "paper_strategy_missing", "策略定義或狀態不存在")
+        state = load_document(state_path, "策略狀態")
+        if (
+            not isinstance(state, dict)
+            or state.get("strategy_id") != args.strategy_id
+            or state.get("version") != args.strategy_version
+            or state.get("stage") not in {"experimental_paper", "paper"}
+        ):
+            raise CliError(5, "paper_strategy_not_eligible", "策略尚未取得 Paper 資格")
+        strategy = {
+            "strategy_id": args.strategy_id,
+            "strategy_version": args.strategy_version,
+            "stage": state["stage"],
+            "definition_sha256": digest(definition),
+            "state_sha256": digest(state_path),
+        }
+    else:
+        if args.strategy_id or args.strategy_version or args.side:
+            raise CliError(2, "paper_no_exposure_binding_invalid", "現金或歸零動作不得夾帶策略與方向")
+        strategy = None
+    automation_id = (
+        "ai-quant-lab-paper-premarket"
+        if args.phase == "premarket"
+        else "ai-quant-lab-paper-intraday"
+    )
+    payload: dict[str, Any] = {
+        "agent_paper_decision_schema_version": 1,
+        "cycle_id": "agent-paper-" + at.strftime("%Y%m%d"),
+        "trading_date": trading_date,
+        "phase": args.phase,
+        "issued_at": at.isoformat(),
+        "expires_at": (at + timedelta(minutes=20)).isoformat(),
+        "automation_id": automation_id,
+        "action": args.action,
+        "rationale": args.rationale,
+        "limits": {"maximum_contracts": 1, "maximum_planned_loss_twd": 4000},
+        "simulation": True,
+        "live_effect": "none",
+    }
+    if not isinstance(args.rationale, str) or not args.rationale.strip() or args.rationale.strip() != args.rationale:
+        raise CliError(2, "paper_rationale_required", "Agent 必須提供決策理由")
+    if strategy is not None:
+        payload["strategy"] = strategy
+        payload["side"] = args.side
+    encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
+
+
 def add_common_time(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--at", help="離線測試用ISO-8601含時區時間")
 
@@ -7907,6 +8042,27 @@ def build_parser() -> Parser:
 
     health = commands.add_parser("health")
     health.set_defaults(handler=command_health)
+
+    paper_decision = commands.add_parser("paper-decision")
+    paper_decision_commands = paper_decision.add_subparsers(
+        dest="paper_decision_command", required=True
+    )
+    publish_paper_decision = paper_decision_commands.add_parser("publish")
+    publish_paper_decision.add_argument("--decision", required=True)
+    publish_paper_decision.add_argument("--workflow", default="paper-decision.yml")
+    publish_paper_decision.add_argument("--ref", default="main")
+    publish_paper_decision.set_defaults(handler=command_paper_decision_publish)
+    submit_paper_decision = paper_decision_commands.add_parser("submit")
+    submit_paper_decision.add_argument("--phase", choices=("premarket", "intraday"), required=True)
+    submit_paper_decision.add_argument("--action", choices=("cash", "enter", "hold", "switch", "flatten"), required=True)
+    submit_paper_decision.add_argument("--rationale", required=True)
+    submit_paper_decision.add_argument("--strategy-id")
+    submit_paper_decision.add_argument("--strategy-version")
+    submit_paper_decision.add_argument("--side", choices=("Buy", "Sell"))
+    submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
+    submit_paper_decision.add_argument("--workflow", default="paper-decision.yml")
+    submit_paper_decision.add_argument("--ref", default="main")
+    submit_paper_decision.set_defaults(handler=command_paper_decision_submit)
 
     db = commands.add_parser("db")
     db_commands = db.add_subparsers(dest="db_command", required=True)

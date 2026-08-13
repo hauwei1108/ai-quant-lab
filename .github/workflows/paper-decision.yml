@@ -1,0 +1,70 @@
+name: Paper Decision Handoff
+
+on:
+  workflow_dispatch:
+    inputs:
+      envelope_b64:
+        description: Base64-encoded Agent Paper decision envelope
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: paper-decision-handoff
+  cancel-in-progress: false
+
+jobs:
+  publish-paper-decision:
+    runs-on: ubuntu-latest
+    environment: paper
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Decode and validate the bounded decision
+        env:
+          ENVELOPE_B64: ${{ inputs.envelope_b64 }}
+        run: |
+          set -euo pipefail
+          decision="$RUNNER_TEMP/paper-decision.json"
+          printf '%s' "$ENVELOPE_B64" | base64 --decode >"$decision"
+          test "$(wc -c <"$decision")" -le 32768
+          jq -e '
+            .agent_paper_decision_schema_version == 1 and
+            .simulation == true and
+            .live_effect == "none" and
+            (.phase == "premarket" or .phase == "intraday") and
+            (.action == "cash" or .action == "enter" or .action == "hold" or .action == "switch" or .action == "flatten")
+          ' "$decision" >/dev/null
+          go run ./cmd/quant-cloud-runtime validate-agent-paper-decision \
+            --repository-root "$GITHUB_WORKSPACE" \
+            --decision "$decision"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_PAPER_DECISION_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Publish one immutable daily phase decision
+        env:
+          ENVELOPE_B64: ${{ inputs.envelope_b64 }}
+          BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
+        run: |
+          set -euo pipefail
+          decision="$RUNNER_TEMP/paper-decision.json"
+          printf '%s' "$ENVELOPE_B64" | base64 --decode >"$decision"
+          trading_date=$(jq -r '.trading_date' "$decision")
+          phase=$(jq -r '.phase' "$decision")
+          sha256=$(sha256sum "$decision" | awk '{print $1}')
+          test "$trading_date" = "$(TZ=Asia/Taipei date +%F)"
+          case "$phase" in premarket|intraday) ;; *) exit 2 ;; esac
+          aws s3api put-object \
+            --bucket "$BUCKET" \
+            --key "paper-decisions/$trading_date/$phase.json" \
+            --body "$decision" \
+            --content-type application/json \
+            --server-side-encryption AES256 \
+            --metadata "sha256=$sha256,repository=${GITHUB_REPOSITORY},commit=${GITHUB_SHA},run-id=${GITHUB_RUN_ID}" \
+            --if-none-match '*'

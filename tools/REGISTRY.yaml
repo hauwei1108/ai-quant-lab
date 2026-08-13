@@ -1119,6 +1119,7 @@ tools:
       - replay cycle|definition-derive|scenario-derive
       - qa runtime-smoke
       - qa fault-probe
+      - paper-decision submit|publish
     authority:
       investment_decision: false
       market: false
@@ -1145,28 +1146,56 @@ tools:
       preflight_trace_scenario_path_sha_identity: exact
       tests: 70_passed_2026-08-02
 automations:
-  one-time-aws-diagnostic-paper:
-    id: ai-quant-lab-aws-paper
+  agent-paper-premarket:
+    id: ai-quant-lab-paper-premarket
     status: paused_pending_operational_release
-    definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
-    definition_sha256: 307760c0a2e8d81ce22eb46d8bdc60242bc26df74cfacfc683c37495cb2fe6df
-    automation_definition_sha256: 0b6dfb568bbd7f672ddc5778eccbf9e73350351413247a1611644e89b8338c1b
-    versioned_definition: workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml
-    versioned_definition_sha256: 307760c0a2e8d81ce22eb46d8bdc60242bc26df74cfacfc683c37495cb2fe6df
-    control_plane_id: ai-quant-lab-aws-paper
-    control_plane_status: handler_unavailable_paused_fallback
+    definition: workspace/automation/definitions/agent-paper-premarket.yaml
+    definition_sha256: 68bd14e6f1b5c048f4ff058c2f82134c9668cf282c9e287c7777f3a9309097d2
+    control_plane_id: ai-quant-lab-paper-premarket
+    control_plane_status: formal_handler_unavailable_not_created
     kind: project_cron
     project: C:\repos\AI Quant Lab
     timezone: Asia/Taipei
-    weekdays_at: "08:35"
+    weekdays_at:
+      - "08:15"
+      - "08:20"
     model: gpt-5.6-sol
     reasoning_effort: high
     desired_status: PAUSED
+    transport: github_actions_oidc
+    aws_sso_required: false
+    live_effect: none
+  agent-paper-intraday:
+    id: ai-quant-lab-paper-intraday
+    status: paused_pending_operational_release
+    definition: workspace/automation/definitions/agent-paper-intraday.yaml
+    definition_sha256: 792ddbd1c17e2e3c010991563e57b77fd8296ec0e92692bac9bfaad4e39865c3
+    control_plane_id: ai-quant-lab-paper-intraday
+    control_plane_status: formal_handler_unavailable_not_created
+    kind: project_cron
+    project: C:\repos\AI Quant Lab
+    timezone: Asia/Taipei
+    weekdays_at:
+      - "11:00"
+      - "11:03"
+    model: gpt-5.6-sol
+    reasoning_effort: high
+    desired_status: PAUSED
+    transport: github_actions_oidc
+    aws_sso_required: false
+    live_effect: none
+  agent-paper-aws-runtime:
+    id: aiql-agent-paper
+    status: pending_operational_release
+    definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
+    definition_sha256: 12ccfe5f90bfd65849cf2965b353e65647bf80f4dc050089ad5a6ed98c85821c
     execution_owner: aws_systemd
-    runtime_timer: aiql-diagnostic-paper.timer
-    runtime_weekdays_at: "08:45"
-    runtime_desired_status: PENDING_OPERATIONAL_RELEASE
-    successful_cycles_allowed: 1
+    timezone: Asia/Taipei
+    installed_state: disabled
+    premarket_consume_at: "08:30"
+    intraday_consume_at: "11:05"
+    end_of_day_flatten_at: "13:25"
+    local_aws_sso_dependency: forbidden
     live_effect: none
 verification:
   status: source_and_targeted_tests_required

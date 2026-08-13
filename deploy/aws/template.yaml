@@ -152,6 +152,12 @@ Resources:
             ExpirationInDays: 30
             NoncurrentVersionExpiration:
               NoncurrentDays: 7
+          - Id: ExpirePaperDecisionInbox
+            Status: Enabled
+            Prefix: paper-decisions/
+            ExpirationInDays: 14
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -825,14 +831,14 @@ Resources:
               test ! -s /srv/aiql/deployments/operational.current || prior_image=$(cat /srv/aiql/deployments/operational.current)
               validation_dir=/srv/aiql/operational/runtime/candidate-validation
               market_artifact=/srv/aiql/operational/workspace/data/market/realtime/cloud-release-shioaji-candidate-validation-contracts.json
-              diagnostic_context=/srv/aiql/operational/workspace/automation/diagnostic-paper-context.json
-              diagnostic_context_created=false
+              agent_paper_context=/srv/aiql/operational/workspace/automation/agent-paper-broker-context.json
+              agent_paper_context_created=false
               cleanup_validation() {
                 local cleanup_secrets=false
                 docker rm -f aiql-shioaji-broker-validation aiql-shioaji-market-validation aiql-shioaji-simulation-validation >/dev/null 2>&1 || true
                 rm -rf "$validation_dir"
                 rm -f "$market_artifact"
-                if test "$diagnostic_context_created" = true; then rm -f "$diagnostic_context"; fi
+                if test "$agent_paper_context_created" = true; then rm -f "$agent_paper_context"; fi
                 if test -n "$prior_image" && test "$prior_image" != "$image"; then
                   if ! /usr/local/bin/aiql-install-host-broker "$prior_image" >/dev/null 2>&1; then
                     systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
@@ -870,10 +876,10 @@ Resources:
               MARKET_CONTEXT
               chown 10001:aiql-runtime "$validation_dir"/*.yaml
               chmod 0440 "$validation_dir"/*.yaml
-              test ! -e "$diagnostic_context" || { echo "diagnostic Paper context already exists; candidate validation fails closed" >&2; exit 1; }
-              diagnostic_context_created=true
-              cat >"$diagnostic_context" <<'DIAGNOSTIC_CONTEXT'
-              task_id: diagnostic-paper-candidate-validation
+              test ! -e "$agent_paper_context" || { echo "Agent Paper context already exists; candidate validation fails closed" >&2; exit 1; }
+              agent_paper_context_created=true
+              cat >"$agent_paper_context" <<'AGENT_PAPER_CONTEXT'
+              task_id: agent-paper-candidate-validation
               mode: simulation
               status: active
               test_only: true
@@ -881,9 +887,9 @@ Resources:
                 - TMF
               trading: true
               execution_authorization_ttl_minutes: 15
-              DIAGNOSTIC_CONTEXT
-              chown 10001:aiql-runtime "$diagnostic_context"
-              chmod 0640 "$diagnostic_context"
+              AGENT_PAPER_CONTEXT
+              chown 10001:aiql-runtime "$agent_paper_context"
+              chmod 0640 "$agent_paper_context"
               /usr/local/bin/aiql-install-host-broker "$image"
               broker_status=0
               broker_output=$(timeout 180s docker run --rm --name aiql-shioaji-broker-validation \
@@ -915,7 +921,7 @@ Resources:
                 --env AIQL_ENVIRONMENT=operational-validation \
                 --mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker,readonly \
                 --tmpfs /tmp:rw,noexec,nosuid,size=32m --tmpfs /home/aiql:rw,noexec,nosuid,size=32m \
-                "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/diagnostic-paper-context.json --contract TMFR1 --format json) || simulation_status=$?
+                "$image" quant-host-tool broker simulation-instrument --context /opt/aiql/workspace/automation/agent-paper-broker-context.json --contract TMFR1 --format json) || simulation_status=$?
               simulation_output=$(printf '%s\n' "$simulation_output" | sed -n '/^{/,$p')
               test "$simulation_status" -eq 0 || validation_failure simulation "$simulation_output" "$simulation_status"
               printf '%s' "$simulation_output" | jq -e 'select(.schema_version == "1" and .status == "ok" and .data.product == "TMF" and .data.simulation == true and .data.production_accessed == false and .data.read_only == true and .data.instrument.reference > 0)' >/dev/null
@@ -925,11 +931,11 @@ Resources:
               chmod 0755 /usr/local/bin/aiql-validate-shioaji
               systemctl daemon-reload
 
-  DiagnosticPaperHostAssociation:
+  AgentPaperHostAssociation:
     Type: AWS::SSM::Association
     DependsOn: RuntimeInstance
     Properties:
-      AssociationName: !Sub ${ProjectName}-diagnostic-paper-host
+      AssociationName: !Sub ${ProjectName}-agent-paper-host
       Name: AWS-RunShellScript
       Targets:
         - Key: InstanceIds
@@ -941,175 +947,157 @@ Resources:
           - |
               set -euo pipefail
               cloud-init status --wait >/dev/null
-              cat >/usr/local/bin/aiql-diagnostic-paper <<'DIAGNOSTIC_PAPER_HOST'
+              cat >/usr/local/bin/aiql-agent-paper <<'AGENT_PAPER_HOST'
               #!/bin/bash
               set -euo pipefail
               RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
               CONTROL_LOCK=/var/lib/aiql-host/control.lock
               REGION="${AWS::Region}"
-              ALERT_TOPIC_ARN="${AlertTopic}"
-              NOTIFICATION_OUTBOX_ROOT=/var/lib/aiql-host/diagnostic-paper-notifications
-              NOTIFICATION_ATTEMPTED=/var/lib/aiql-host/diagnostic-paper-notification-attempted
+              ARTIFACT_BUCKET="${ArtifactBucket}"
+              INBOX_ROOT=/srv/aiql/operational/workspace/automation/agent-paper-inbox
+              RUNTIME_CONTEXT=/var/lib/aiql/agent-paper-runtime-context.json
 
               require_healthy_operational() {
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
                 test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
               }
 
-              queue_result() {
-                outcome="$1"
-                case "$outcome" in
-                  cash_no_submission) summary='今天不交易：非交易日或必要條件未通過。' ;;
-                  failed_closed) summary='今天不交易：安全檢查或執行未能完成。' ;;
-                  submitted_runtime_owns_cycle) summary='已交給執行程式，但結果尚未確認；不會重送。' ;;
-                  completed_transaction_safe_edge_unknown) summary='模擬買賣已完成，部位為零且對帳成功；這不代表策略有獲利能力。' ;;
-                  *) echo "invalid diagnostic Paper outcome" >&2; exit 2;;
-                esac
-                install -d -m 0700 "$NOTIFICATION_OUTBOX_ROOT"
-                NOTIFICATION_OUTBOX="$NOTIFICATION_OUTBOX_ROOT/$(date -u +%Y%m%dT%H%M%S%N)-$outcome"
-                printf '%s\n' "$NOTIFICATION_OUTBOX" >"$NOTIFICATION_ATTEMPTED.path"
-                rm -f "$NOTIFICATION_ATTEMPTED"
-                temporary=$(mktemp "$NOTIFICATION_OUTBOX_ROOT/.notification-XXXXXX")
-                printf '%s\n%s\n' "$outcome" "$summary" >"$temporary"
-                chmod 0600 "$temporary"
-                mv -f "$temporary" "$NOTIFICATION_OUTBOX"
-                systemctl start aiql-diagnostic-paper-notify.service >/dev/null 2>&1 || true
-                test -e "$NOTIFICATION_ATTEMPTED" || { echo "diagnostic Paper notification was not attempted" >&2; exit 1; }
-              }
-
-              notify_result() {
-                NOTIFICATION_OUTBOX=$(cat "$NOTIFICATION_ATTEMPTED.path" 2>/dev/null || true)
-                test -n "$NOTIFICATION_OUTBOX" || return 1
-                test -s "$NOTIFICATION_OUTBOX" || return 0
-                outcome=$(sed -n '1p' "$NOTIFICATION_OUTBOX")
-                summary=$(sed -n '2p' "$NOTIFICATION_OUTBOX")
-                touch "$NOTIFICATION_ATTEMPTED"
-                aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC_ARN" \
-                  --subject 'AI Quant Lab 診斷 Paper 結果' \
-                  --message "結果：$outcome\n$summary" >/dev/null
-                rm -f "$NOTIFICATION_OUTBOX" "$NOTIFICATION_ATTEMPTED.path"
+              stage_decision() {
+                phase="$1"
+                trading_date=$(TZ=Asia/Taipei date +%F)
+                target="$INBOX_ROOT/$trading_date/$phase.json"
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$target")"
+                test ! -e "$target" || return 0
+                pending="$target.pending"
+                rm -f "$pending"
+                if ! aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "paper-decisions/$trading_date/$phase.json" "$pending" >/dev/null 2>&1; then
+                  rm -f "$pending"
+                  return 3
+                fi
+                chown 10001:aiql-runtime "$pending"
+                chmod 0440 "$pending"
+                docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime validate-agent-paper-decision \
+                  --repository-root /opt/aiql --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json.pending" >/dev/null
+                mv "$pending" "$target"
               }
 
               action="${1:-}"
               shift || true
               case "$action" in
-                scheduled-run)
+                run-session|eod-safety)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
                   require_healthy_operational
                   ;;
-                status)
+                stage-intraday)
                   require_healthy_operational
                   ;;
-                queue-result|notify-result)
-                  ;;
                 *)
-                  echo "action must be status, scheduled-run, queue-result, or notify-result" >&2
+                  echo "action must be run-session, stage-intraday, or eod-safety" >&2
                   exit 2
                   ;;
               esac
 
               case "$action" in
-                status)
-                  test "$#" -eq 1 && [[ "$1" =~ ^diagnostic-[0-9]{8}$ ]] || { echo "usage: aiql-diagnostic-paper status diagnostic-YYYYMMDD" >&2; exit 2; }
-                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$1"
-                  ;;
-                scheduled-run)
-                  test "$#" -eq 0 || { echo "usage: aiql-diagnostic-paper scheduled-run" >&2; exit 2; }
-                  cycle="diagnostic-$(TZ=Asia/Taipei date +%Y%m%d)"
+                stage-intraday)
+                  test "$#" -eq 0 || exit 2
                   set +e
-                  schedule_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime schedule-diagnostic-paper --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$cycle" --task-context /var/lib/aiql/diagnostic-paper-context.json 2>/dev/null)
-                  schedule_status=$?
+                  stage_decision intraday
+                  stage_status=$?
                   set -e
-                  if test "$schedule_status" -eq 3; then
-                    queue_result cash_no_submission
-                    exit 0
-                  fi
-                  if test "$schedule_status" -eq 4; then
-                    queue_result completed_transaction_safe_edge_unknown
-                    systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
-                    exit 0
-                  fi
-                  if test "$schedule_status" -ne 0; then
-                    queue_result failed_closed
-                    exit 0
-                  fi
-                  printf '%s' "$schedule_output" | jq -e 'select(.status == "submitted" and .rehearsal == "passed" and .side == "Buy" and .quantity == 1 and .strategy_signal_used == false and .simulation == true and .live_effect == "none")' >/dev/null
-                  for attempt in $(seq 1 120); do
-                    set +e
-                    status_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime diagnostic-paper-status --environment operational --db /var/lib/aiql/runtime.sqlite3 --cycle-id "$cycle" 2>/dev/null)
-                    status_code=$?
-                    set -e
-                    if test "$status_code" -eq 0; then
-                      state=$(printf '%s' "$status_output" | jq -r '.status')
-                      if test "$state" = completed; then
-                        printf '%s' "$status_output" | jq -e 'select(.details.position == 0 and .details.reconciled == true and .details.execution_integrity == "passed" and .details.edge_qualification == "UNKNOWN" and .details.review_present == true)' >/dev/null
-                        queue_result completed_transaction_safe_edge_unknown
-                        systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
-                        exit 0
-                      fi
-                      if test "$state" = failed_closed; then
-                        queue_result failed_closed
-                        exit 0
-                      fi
-                    fi
-                    sleep 5
-                  done
-                  queue_result submitted_runtime_owns_cycle
-                  exit 0
+                  test "$stage_status" -eq 0 || test "$stage_status" -eq 3
                   ;;
-                queue-result)
-                  test "$#" -eq 1 || { echo "usage: aiql-diagnostic-paper queue-result OUTCOME" >&2; exit 2; }
-                  queue_result "$1"
+                run-session)
+                  test "$#" -eq 0 || exit 2
+                  stage_decision premarket
+                  trading_date=$(TZ=Asia/Taipei date +%F)
+                  session_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime run-agent-paper-session \
+                    --environment operational \
+                    --repository-root /opt/aiql \
+                    --db /var/lib/aiql/runtime.sqlite3 \
+                    --task-context "$RUNTIME_CONTEXT" \
+                    --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
+                    --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json")
+                  printf '%s\n' "$session_output"
+                  if printf '%s' "$session_output" | jq -e '.auto_pause == true' >/dev/null; then
+                    systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
+                  fi
                   ;;
-                notify-result)
-                  test "$#" -eq 0 || { echo "usage: aiql-diagnostic-paper notify-result" >&2; exit 2; }
-                  notify_result
+                eod-safety)
+                  test "$#" -eq 0 || exit 2
+                  trading_date=$(TZ=Asia/Taipei date +%F)
+                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime flatten-agent-paper-session \
+                    --environment operational \
+                    --repository-root /opt/aiql \
+                    --db /var/lib/aiql/runtime.sqlite3 \
+                    --task-context "$RUNTIME_CONTEXT" \
+                    --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
+                    --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json"
                   ;;
               esac
-              DIAGNOSTIC_PAPER_HOST
-              chmod 0755 /usr/local/bin/aiql-diagnostic-paper
+              AGENT_PAPER_HOST
+              chmod 0755 /usr/local/bin/aiql-agent-paper
 
-              cat >/etc/systemd/system/aiql-diagnostic-paper.service <<'DIAGNOSTIC_PAPER_SERVICE'
+              cat >/etc/systemd/system/aiql-agent-paper-session.service <<'AGENT_PAPER_SESSION_SERVICE'
               [Unit]
-              Description=AI Quant Lab one-time diagnostic Paper cycle
+              Description=AI Quant Lab Agent-directed Paper session
               After=docker.service network-online.target aiql-watchdog.service
               Wants=network-online.target
-              OnFailure=aiql-diagnostic-paper-failure-notify.service
               [Service]
               Type=oneshot
               ExecStartPre=/usr/local/bin/aiql-watchdog
-              ExecStart=/usr/local/bin/aiql-diagnostic-paper scheduled-run
-              DIAGNOSTIC_PAPER_SERVICE
-              cat >/etc/systemd/system/aiql-diagnostic-paper-failure-notify.service <<'DIAGNOSTIC_PAPER_FAILURE_SERVICE'
+              ExecStart=/usr/local/bin/aiql-agent-paper run-session
+              AGENT_PAPER_SESSION_SERVICE
+              cat >/etc/systemd/system/aiql-agent-paper-session.timer <<'AGENT_PAPER_SESSION_TIMER'
               [Unit]
-              Description=Queue fail-closed diagnostic Paper result
+              Description=Start Agent-directed Paper session on weekdays
+              [Timer]
+              OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei
+              Persistent=true
+              Unit=aiql-agent-paper-session.service
+              [Install]
+              WantedBy=timers.target
+              AGENT_PAPER_SESSION_TIMER
+              cat >/etc/systemd/system/aiql-agent-paper-intraday.service <<'AGENT_PAPER_INTRADAY_SERVICE'
+              [Unit]
+              Description=Stage AI Quant Lab intraday Agent decision
+              After=docker.service network-online.target
               [Service]
               Type=oneshot
-              ExecStart=/usr/local/bin/aiql-diagnostic-paper queue-result failed_closed
-              DIAGNOSTIC_PAPER_FAILURE_SERVICE
-              cat >/etc/systemd/system/aiql-diagnostic-paper-notify.service <<'DIAGNOSTIC_PAPER_NOTIFY_SERVICE'
+              ExecStart=/usr/local/bin/aiql-agent-paper stage-intraday
+              AGENT_PAPER_INTRADAY_SERVICE
+              cat >/etc/systemd/system/aiql-agent-paper-intraday.timer <<'AGENT_PAPER_INTRADAY_TIMER'
               [Unit]
-              Description=Deliver diagnostic Paper result email
-              After=network-online.target
+              Description=Stage intraday Agent decision on weekdays
+              [Timer]
+              OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei
+              Persistent=true
+              Unit=aiql-agent-paper-intraday.service
+              [Install]
+              WantedBy=timers.target
+              AGENT_PAPER_INTRADAY_TIMER
+              cat >/etc/systemd/system/aiql-agent-paper-eod.service <<'AGENT_PAPER_EOD_SERVICE'
+              [Unit]
+              Description=Flatten and reconcile AI Quant Lab Agent Paper session
+              After=docker.service network-online.target
               Wants=network-online.target
               [Service]
               Type=oneshot
-              ExecStart=/usr/local/bin/aiql-diagnostic-paper notify-result
-              DIAGNOSTIC_PAPER_NOTIFY_SERVICE
-              cat >/etc/systemd/system/aiql-diagnostic-paper.timer <<'DIAGNOSTIC_PAPER_TIMER'
+              ExecStart=/usr/local/bin/aiql-agent-paper eod-safety
+              AGENT_PAPER_EOD_SERVICE
+              cat >/etc/systemd/system/aiql-agent-paper-eod.timer <<'AGENT_PAPER_EOD_TIMER'
               [Unit]
-              Description=Run the one-time diagnostic Paper cycle on trading weekdays
+              Description=Enforce Agent Paper end-of-day flat position on weekdays
               [Timer]
-              OnCalendar=Mon..Fri *-*-* 08:45:00 Asia/Taipei
+              OnCalendar=Mon..Fri *-*-* 13:25:00 Asia/Taipei
               Persistent=true
-              Unit=aiql-diagnostic-paper.service
+              Unit=aiql-agent-paper-eod.service
               [Install]
               WantedBy=timers.target
-              DIAGNOSTIC_PAPER_TIMER
+              AGENT_PAPER_EOD_TIMER
               systemctl daemon-reload
-              systemctl disable --now aiql-diagnostic-paper.timer >/dev/null 2>&1 || true
+              systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
 
   RuntimeDataVolume:
     Type: AWS::EC2::Volume
@@ -1300,6 +1288,33 @@ Resources:
                   - ssm:GetCommandInvocation
                 Resource: "*"
 
+  GitHubPaperDecisionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:paper
+      Policies:
+        - PolicyName: PublishBoundedPaperDecision
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub ${ArtifactBucket.Arn}/paper-decisions/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
+
 Outputs:
   ArtifactBucketName:
     Value: !Ref ArtifactBucket
@@ -1309,6 +1324,8 @@ Outputs:
     Value: !GetAtt RuntimeRepository.RepositoryUri
   GitHubDeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
+  GitHubPaperDecisionRoleArn:
+    Value: !GetAtt GitHubPaperDecisionRole.Arn
   DevelopmentDeployDocumentName:
     Value: !Ref DevelopmentDeployDocument
   DataVolumeId:

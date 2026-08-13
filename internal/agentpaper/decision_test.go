@@ -1,0 +1,156 @@
+package agentpaper
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestValidateDecisionAcceptsCashWithoutStrategy(t *testing.T) {
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	decision := Decision{
+		SchemaVersion: 1,
+		CycleID:       "agent-paper-20260814",
+		TradingDate:   "2026-08-14",
+		Phase:         PhasePremarket,
+		IssuedAt:      now.Add(-time.Minute),
+		ExpiresAt:     now.Add(15 * time.Minute),
+		AutomationID:  PremarketAutomationID,
+		Action:        ActionCash,
+		Rationale:     "No qualified strategy has a valid signal; remain cash.",
+		Limits:        Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000},
+		Simulation:    true,
+		LiveEffect:    "none",
+	}
+
+	if err := ValidateDecision("", decision, now); err != nil {
+		t.Fatalf("cash decision should validate: %v", err)
+	}
+}
+
+func TestValidateDecisionRejectsUnqualifiedStrategy(t *testing.T) {
+	root := t.TempDir()
+	writeStrategy(t, root, "candidate", "1.0.0", "backtested")
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, "candidate", "1.0.0")
+
+	if err := ValidateDecision(root, decision, now); err == nil {
+		t.Fatal("backtested strategy must not enter Paper")
+	}
+}
+
+func TestValidateDecisionAcceptsQualifiedStrategyAndBindsHashes(t *testing.T) {
+	root := t.TempDir()
+	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, "qualified", "1.0.0")
+
+	if err := ValidateDecision(root, decision, now); err != nil {
+		t.Fatalf("qualified strategy should validate: %v", err)
+	}
+	decision.Strategy.StateSHA256 = testSHA
+	if err := ValidateDecision(root, decision, now); err == nil {
+		t.Fatal("strategy state hash drift must fail closed")
+	}
+}
+
+func TestValidateDecisionEnforcesPhaseActionsAndLimits(t *testing.T) {
+	root := t.TempDir()
+	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
+	now := taipeiTime(t, "2026-08-14T11:00:00+08:00")
+	decision := validStrategyDecision(t, root, now, PhaseIntraday, ActionSwitch, "qualified", "1.0.0")
+	decision.Limits.MaximumContracts = 2
+	if err := ValidateDecision(root, decision, now); err == nil {
+		t.Fatal("more than one contract must fail closed")
+	}
+	decision.Limits.MaximumContracts = 1
+	decision.Limits.MaximumPlannedLossTWD = 4001
+	if err := ValidateDecision(root, decision, now); err == nil {
+		t.Fatal("planned loss above TWD 4,000 must fail closed")
+	}
+	decision.Limits.MaximumPlannedLossTWD = 4000
+	decision.Action = ActionEnter
+	if err := ValidateDecision(root, decision, now); err == nil {
+		t.Fatal("intraday phase must not accept a second ordinary enter")
+	}
+}
+
+func TestMissingOrInvalidIntradayDecisionFlattensExistingPosition(t *testing.T) {
+	for _, input := range []IntradayInput{
+		{HasPosition: true, DecisionAvailable: false},
+		{HasPosition: true, DecisionAvailable: true, DecisionValid: false},
+	} {
+		outcome := ResolveIntraday(input)
+		if outcome.Action != ActionFlatten || outcome.NewRiskPermitted {
+			t.Fatalf("intraday failure must flatten without new risk: %+v", outcome)
+		}
+	}
+}
+
+func TestIntradaySwitchIsAllowedAtMostOnce(t *testing.T) {
+	first := ResolveIntraday(IntradayInput{HasPosition: true, DecisionAvailable: true, DecisionValid: true, RequestedAction: ActionSwitch, SwitchesToday: 0})
+	if first.Action != ActionSwitch || !first.NewRiskPermitted {
+		t.Fatalf("first valid switch should be allowed: %+v", first)
+	}
+	second := ResolveIntraday(IntradayInput{HasPosition: true, DecisionAvailable: true, DecisionValid: true, RequestedAction: ActionSwitch, SwitchesToday: 1})
+	if second.Action != ActionFlatten || second.NewRiskPermitted {
+		t.Fatalf("second switch must flatten and fail closed: %+v", second)
+	}
+}
+
+func validStrategyDecision(t *testing.T, root string, now time.Time, phase Phase, action Action, id, version string) Decision {
+	t.Helper()
+	definition := filepath.Join(root, "strategies", "library", id, version+".yaml")
+	state := filepath.Join(root, "strategies", "state", id, version+".json")
+	automation := PremarketAutomationID
+	if phase == PhaseIntraday {
+		automation = IntradayAutomationID
+	}
+	return Decision{
+		SchemaVersion: 1, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: phase,
+		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(10 * time.Minute), AutomationID: automation,
+		Action: action, Side: SideBuy, Rationale: "Qualified strategy remains valid for this phase.",
+		Limits:     Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000},
+		Strategy:   StrategyBinding{ID: id, Version: version, Stage: "experimental_paper", DefinitionSHA256: fileDigest(t, definition), StateSHA256: fileDigest(t, state)},
+		Simulation: true, LiveEffect: "none",
+	}
+}
+
+func fileDigest(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return digest(raw)
+}
+
+func writeStrategy(t *testing.T, root, id, version, stage string) {
+	t.Helper()
+	definition := filepath.Join(root, "strategies", "library", id, version+".yaml")
+	state := filepath.Join(root, "strategies", "state", id, version+".json")
+	if err := os.MkdirAll(filepath.Dir(definition), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(definition, []byte("strategy_id: "+id+"\nversion: "+version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte(`{"strategy_id":"`+id+`","version":"`+version+`","stage":"`+stage+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func taipeiTime(t *testing.T, value string) time.Time {
+	t.Helper()
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed.In(time.FixedZone("Asia/Taipei", 8*60*60))
+}
+
+const testSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

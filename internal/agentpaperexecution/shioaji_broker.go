@@ -1,4 +1,4 @@
-package diagnosticpaper
+package agentpaperexecution
 
 import (
 	"bytes"
@@ -55,7 +55,7 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "diagnostic-paper-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
+	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
 	}
@@ -169,11 +169,15 @@ func (b *ShioajiBroker) Reconcile(ctx context.Context, clientOrderID string) (Or
 func (b *ShioajiBroker) Cleanup() error {
 	targets := []string{
 		b.contextPath,
-		filepath.Join(b.workspaceRoot, "automation", "diagnostic-market-context.json"),
+		filepath.Join(b.workspaceRoot, "automation", "agent-paper-market-context.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
+		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-switch-entry.json"),
+		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-switch-exit.json"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-entry"),
 		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-exit"),
+		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-switch-entry"),
+		filepath.Join(b.workspaceRoot, "broker", "executions", b.cycleID+"-switch-exit"),
 	}
 	realtimeMatches, err := filepath.Glob(filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-*"))
 	if err != nil {
@@ -450,7 +454,7 @@ func numberValue(data map[string]any, key string) (float64, bool) {
 	}
 }
 func validClientOrderID(value, cycleID string) bool {
-	return value == cycleID+"-entry" || value == cycleID+"-exit"
+	return value == cycleID+"-entry" || value == cycleID+"-exit" || value == cycleID+"-switch-entry" || value == cycleID+"-switch-exit"
 }
 func digestText(value string) string {
 	sum := sha256.Sum256([]byte(value))

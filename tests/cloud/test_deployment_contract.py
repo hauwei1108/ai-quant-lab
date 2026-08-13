@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import pathlib
 import re
 import unittest
@@ -42,9 +41,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.host_requirements = (ROOT / "deploy/host-broker/requirements.txt").read_text(encoding="utf-8")
         cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
         cls.local_control = (ROOT / "scripts/cloud.ps1").read_text(encoding="utf-8")
-        cls.diagnostic_definition_path = ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml"
-        cls.diagnostic_definition_bytes = cls.diagnostic_definition_path.read_bytes()
-        cls.diagnostic_definition = yaml.safe_load(cls.diagnostic_definition_bytes)
+        cls.agent_runtime_definition = yaml.safe_load(
+            (ROOT / "workspace/automation/definitions/agent-paper-aws-runtime.yaml").read_bytes()
+        )
 
     def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
         self.assertEqual(self.template["Parameters"]["InstanceType"]["Default"], "t4g.small")
@@ -289,85 +288,70 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertIn("quant-host-tool broker simulation-instrument", self.validation_script)
         self.assertIn(".data.production_accessed == false", self.validation_script)
-        self.assertIn('rm -f "$diagnostic_context"', self.validation_script)
+        self.assertIn('rm -f "$agent_paper_context"', self.validation_script)
         self.assertIn("start_container development", user_data)
         self.assertNotIn("activate_ca", self.validation_script)
         self.assertNotIn("place_order", self.validation_script)
         self.assertIn('"execution-submit"', self.host_gateway)
-        self.assertIn("DIAGNOSTIC_CONTEXT", self.host_gateway)
-        self.assertIn("DIAGNOSTIC_ORDER_ID", self.host_gateway)
+        self.assertIn("AGENT_PAPER_CONTEXT", self.host_gateway)
+        self.assertIn("AGENT_PAPER_ORDER_ID", self.host_gateway)
         self.assertIn('"--confirm-simulation"', self.host_gateway)
         self.assertNotIn('"execution-cancel"', self.host_gateway)
         self.assertIn('"--confirm-taiwan-ip" in options', self.host_gateway)
         self.assertIn('"broker": {', self.host_gateway)
         self.assertIn('"market": {"quote", "contracts", "session-evidence"}', self.host_gateway)
 
-    def test_diagnostic_paper_host_path_is_operational_bounded_and_shared_non_root(self) -> None:
-        association = self.resources["DiagnosticPaperHostAssociation"]
+    def test_agent_paper_host_path_is_operational_bounded_and_shared_non_root(self) -> None:
+        association = self.resources["AgentPaperHostAssociation"]
         script = association["Properties"]["Parameters"]["commands"][0]
         self.assertIn("require_healthy_operational", script)
         self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", script)
-        self.assertIn("quant-cloud-runtime schedule-diagnostic-paper", script)
-        self.assertIn("quant-cloud-runtime diagnostic-paper-status", script)
-        self.assertNotIn("quant-cloud-runtime observe-diagnostic-paper", script)
-        self.assertNotIn("quant-cloud-runtime submit-diagnostic-paper", script)
+        self.assertIn("quant-cloud-runtime run-agent-paper-session", script)
+        self.assertIn("quant-cloud-runtime flatten-agent-paper-session", script)
+        self.assertIn("validate-agent-paper-decision", script)
         self.assertNotIn("quant-cloud-tool", script)
         self.assertIn("User=aiql-broker", self.validation_script)
         self.assertIn("Group=aiql-runtime", self.validation_script)
         self.assertIn("SupplementaryGroups=aiql-broker", self.validation_script)
 
-    def test_one_time_diagnostic_runs_inside_aws_without_interactive_login(self) -> None:
-        association = self.resources["DiagnosticPaperHostAssociation"]
+    def test_agent_paper_runs_inside_aws_without_interactive_login(self) -> None:
+        association = self.resources["AgentPaperHostAssociation"]
         script = association["Properties"]["Parameters"]["commands"][0]
-        self.assertIn("aiql-diagnostic-paper.service", script)
-        self.assertIn("aiql-diagnostic-paper.timer", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:45:00 Asia/Taipei", script)
+        self.assertIn("aiql-agent-paper-session.service", script)
+        self.assertIn("aiql-agent-paper-intraday.timer", script)
+        self.assertIn("aiql-agent-paper-eod.timer", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 13:25:00 Asia/Taipei", script)
         self.assertIn("Persistent=true", script)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
-        self.assertIn("ExecStart=/usr/local/bin/aiql-diagnostic-paper scheduled-run", script)
-        self.assertIn("systemctl disable --now aiql-diagnostic-paper.timer", script)
-        self.assertIn("diagnostic-paper-notification-attempted", script)
-        self.assertIn("diagnostic-paper-notifications", script)
-        self.assertIn(".details.review_present == true", script)
-        self.assertNotIn("queue-result OUTCOME SUMMARY", script)
+        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper run-session", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-session.timer", script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
 
-    def test_one_time_diagnostic_emails_every_outcome_and_stops_after_flat_completion(self) -> None:
-        role_policy = str(self.resources["RuntimeInstanceRole"]["Properties"]["Policies"])
-        self.assertIn("sns:Publish", role_policy)
-        association = self.resources["DiagnosticPaperHostAssociation"]
+    def test_agent_paper_uses_oidc_inbox_and_starts_disabled(self) -> None:
+        association = self.resources["AgentPaperHostAssociation"]
         script = association["Properties"]["Parameters"]["commands"][0]
-        self.assertIn("quant-cloud-runtime schedule-diagnostic-paper", script)
-        self.assertIn("quant-cloud-runtime diagnostic-paper-status", script)
-        self.assertIn("aws sns publish", script)
-        self.assertIn("AI Quant Lab 診斷 Paper 結果", script)
-        self.assertIn("cash_no_submission", script)
-        self.assertIn("failed_closed", script)
-        self.assertIn("completed_transaction_safe_edge_unknown", script)
-        self.assertIn("systemctl disable --now aiql-diagnostic-paper.timer", script)
+        self.assertIn("paper-decisions/$trading_date/$phase.json", script)
+        self.assertIn("aws s3api get-object", script)
+        self.assertIn("stage_decision intraday", script)
+        self.assertIn("flatten-agent-paper-session", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-session.timer", script)
+        self.assertIn(".auto_pause == true", script)
         self.assertNotIn("SHIOAJI_API_KEY", script)
         self.assertNotIn("SHIOAJI_SECRET_KEY", script)
 
-    def test_one_time_diagnostic_definition_is_unattended_mock_first_and_not_active(self) -> None:
-        definition = self.diagnostic_definition
-        self.assertEqual(
-            hashlib.sha256(self.diagnostic_definition_bytes).hexdigest(),
-            "307760c0a2e8d81ce22eb46d8bdc60242bc26df74cfacfc683c37495cb2fe6df",
-        )
+    def test_agent_paper_definition_is_not_active_before_operational_release(self) -> None:
+        definition = self.agent_runtime_definition
         self.assertEqual(definition["scheduler"]["owner"], "aws_systemd")
-        self.assertEqual(definition["scheduler"]["desired_status"], "PENDING_OPERATIONAL_RELEASE")
-        self.assertEqual(definition["scheduler"]["weekdays_at"], "08:45")
-        self.assertEqual(definition["authority"]["local_aws_login_dependency"], "forbidden")
-        self.assertEqual(definition["authority"]["strategy_signal"], "forbidden")
-        self.assertEqual(definition["rehearsal"]["data"], "mock")
-        self.assertEqual(definition["rehearsal"]["broker_effect"], "none")
-        self.assertTrue(definition["rehearsal"]["runs_before_every_attempt"])
-        self.assertEqual(definition["runtime"]["entry_side"], "Buy")
-        self.assertEqual(definition["runtime"]["exit_side"], "Sell")
-        self.assertEqual(definition["runtime"]["quantity"], 1)
-        self.assertTrue(definition["notifications"]["every_attempt"])
-        self.assertEqual(definition["notifications"]["ambiguous_delivery_retry"], "forbidden")
+        self.assertEqual(definition["status"], "PENDING_OPERATIONAL_RELEASE")
+        self.assertEqual(definition["scheduler"]["installed_state"], "disabled")
+        self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:30")
+        self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:05")
+        self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:25")
+        self.assertEqual(definition["transport"]["source"], "github_actions_oidc")
+        self.assertEqual(definition["transport"]["local_aws_sso_dependency"], "forbidden")
 
     def test_bootstrap_retries_until_fixed_egress_ip_is_ready(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]

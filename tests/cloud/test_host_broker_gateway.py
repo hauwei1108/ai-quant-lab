@@ -67,8 +67,8 @@ class HostBrokerGatewayTest(unittest.TestCase):
             )
             self.assertEqual(denied["exit_code"], 2)
 
-    def test_allows_only_bounded_diagnostic_simulation_execution(self) -> None:
-        client_order_id = "diagnostic-20260813-entry"
+    def test_allows_only_bounded_agent_paper_simulation_execution(self) -> None:
+        client_order_id = "agent-paper-20260814-entry"
         accepted = self.gateway.execute(
             {
                 "schema_version": 1,
@@ -76,7 +76,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
                 "arguments": [
                     "execution-submit",
                     "--context",
-                    "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                    "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
                     "--authorization",
                     f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
                     "--client-order-id",
@@ -98,7 +98,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
             [
                 "execution-submit",
                 "--context",
-                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
                 "--authorization",
                 f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
                 "--client-order-id",
@@ -109,7 +109,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
             [
                 "execution-submit",
                 "--context",
-                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
                 "--authorization",
                 f"/opt/aiql/workspace/execution/authorizations/{client_order_id}.json",
                 "--client-order-id",
@@ -122,7 +122,7 @@ class HostBrokerGatewayTest(unittest.TestCase):
             [
                 "execution-status",
                 "--context",
-                "/opt/aiql/workspace/automation/diagnostic-paper-context.json",
+                "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
                 "--client-order-id",
                 "ordinary-paper-order",
                 "--refresh",

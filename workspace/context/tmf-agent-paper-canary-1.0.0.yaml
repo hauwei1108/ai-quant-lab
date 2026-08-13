@@ -1,0 +1,20 @@
+context_schema_version: 1
+context_id: tmf-agent-paper-canary
+version: 1.0.0
+task_id: tmf-agent-paper-canary-operational-release
+mode: paper
+status: pending_operational_release
+product: TMF
+execution_session: day
+maximum_total_contracts: 1
+maximum_planned_loss_twd: 4000
+strategy_eligibility:
+  - experimental_paper
+  - paper
+live: forbidden
+activation_requires:
+  - exact_digest_operational_release
+  - independent_operational_qa
+  - formal_codex_automation_verification
+  - at_least_one_eligible_strategy
+decision: workspace/decisions/2026-08-14-agent-directed-daily-paper.md

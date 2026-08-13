@@ -1,4 +1,4 @@
-package diagnosticpaper
+package agentpaperexecution
 
 import (
 	"context"
@@ -30,34 +30,6 @@ func (f *fakeHostTool) Run(_ context.Context, tool string, arguments ...string) 
 	result := f.results[0]
 	f.results = f.results[1:]
 	return result, nil
-}
-
-func TestScheduledSubmissionIsFixedDiagnosticIntentWithoutStrategySignal(t *testing.T) {
-	submission, raw, err := NewScheduledSubmission(
-		"diagnostic-20260813",
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		"diagnostic-paper-release",
-		"example.invalid/aiql@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-		"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-		"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-		"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeSubmission(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, err := decoded.Request("")
-	if err != nil || request.StrategyStatus != "diagnostic_paper" || request.StrategyID != DiagnosticStrategyID || request.Side != Buy || request.Quantity != 1 || !request.ImmediateExit {
-		t.Fatalf("submission=%#v request=%#v err=%v", submission, request, err)
-	}
-	changed := []byte(`{"diagnostic_paper_schema_version":2,"cycle_id":"diagnostic-20260813","trading_date":"2026-08-13","purpose":"system_round_trip","side":"Sell","quantity":1,"immediate_exit":true,"assessment_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
-	if _, err = DecodeSubmission(changed); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("err=%v, want fixed Buy request rejection", err)
-	}
 }
 
 func TestExpiredUnusedAuthorizationCanRefreshButSubmittedOrderCannot(t *testing.T) {
@@ -96,7 +68,7 @@ func TestExpiredUnusedAuthorizationCanRefreshButSubmittedOrderCannot(t *testing.
 func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
 	root := t.TempDir()
 	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte(`{"schema_version":"1","tool":"broker","command":"simulation-instrument","status":"ok","data":{"production_accessed":false,"instrument":{"reference":321.5}}}`)}}}
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "diagnostic-20260813", TaskID: "diagnostic-paper-20260813", HostTool: host})
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary-operational-release", HostTool: host})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +89,7 @@ func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
 func testAuthorization(issuedAt, expiresAt time.Time) map[string]any {
 	return map[string]any{
 		"schema_version": 1, "authorization_id": "go-risk-test", "source_tool": "risk", "authorized": true, "overridable": false,
-		"issued_at": issuedAt.Format(time.RFC3339Nano), "expires_at": expiresAt.Format(time.RFC3339Nano), "task_id": "diagnostic-paper-20260813", "mode": "simulation",
+		"issued_at": issuedAt.Format(time.RFC3339Nano), "expires_at": expiresAt.Format(time.RFC3339Nano), "task_id": "tmf-agent-paper-canary-operational-release", "mode": "simulation",
 		"order": map[string]any{"product": "TMF", "contract": "TMFR1", "action": "Buy", "position_effect": "Open", "quantity": 1, "price_type": "MKT", "price": 0, "time_in_force": "IOC", "estimated_margin": 31800},
 		"risk":  map[string]any{"reason_code": "approved", "state": "normal"},
 	}

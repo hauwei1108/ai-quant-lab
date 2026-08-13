@@ -1,0 +1,226 @@
+// Package agentpaper owns the narrow trust boundary between a scheduled Agent
+// decision and the AWS Paper runtime. It validates decisions; it never chooses
+// a strategy and it never grants Live authority.
+package agentpaper
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	PremarketAutomationID = "ai-quant-lab-paper-premarket"
+	IntradayAutomationID  = "ai-quant-lab-paper-intraday"
+)
+
+type Phase string
+type Action string
+type Side string
+
+const (
+	PhasePremarket Phase = "premarket"
+	PhaseIntraday  Phase = "intraday"
+
+	ActionCash    Action = "cash"
+	ActionEnter   Action = "enter"
+	ActionHold    Action = "hold"
+	ActionSwitch  Action = "switch"
+	ActionFlatten Action = "flatten"
+
+	SideBuy  Side = "Buy"
+	SideSell Side = "Sell"
+)
+
+var (
+	ErrInvalidDecision = errors.New("agent Paper decision invalid")
+	identifierPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	versionPattern     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	hashPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+type Limits struct {
+	MaximumContracts      int     `json:"maximum_contracts"`
+	MaximumPlannedLossTWD float64 `json:"maximum_planned_loss_twd"`
+}
+
+type StrategyBinding struct {
+	ID               string `json:"strategy_id"`
+	Version          string `json:"strategy_version"`
+	Stage            string `json:"stage"`
+	DefinitionSHA256 string `json:"definition_sha256"`
+	StateSHA256      string `json:"state_sha256"`
+}
+
+type Decision struct {
+	SchemaVersion int             `json:"agent_paper_decision_schema_version"`
+	CycleID       string          `json:"cycle_id"`
+	TradingDate   string          `json:"trading_date"`
+	Phase         Phase           `json:"phase"`
+	IssuedAt      time.Time       `json:"issued_at"`
+	ExpiresAt     time.Time       `json:"expires_at"`
+	AutomationID  string          `json:"automation_id"`
+	Action        Action          `json:"action"`
+	Side          Side            `json:"side,omitempty"`
+	Strategy      StrategyBinding `json:"strategy,omitempty"`
+	Rationale     string          `json:"rationale"`
+	Limits        Limits          `json:"limits"`
+	Simulation    bool            `json:"simulation"`
+	LiveEffect    string          `json:"live_effect"`
+}
+
+// ValidateDecision revalidates all exposure-bearing fields against the exact
+// strategy files embedded in the running image. Transport authentication alone
+// is never treated as strategy or Risk authorization.
+func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) error {
+	now = now.In(taipeiLocation())
+	issued := decision.IssuedAt.In(taipeiLocation())
+	expires := decision.ExpiresAt.In(taipeiLocation())
+	if decision.SchemaVersion != 1 || now.IsZero() || decision.CycleID != "agent-paper-"+strings.ReplaceAll(decision.TradingDate, "-", "") || !validDate(decision.TradingDate) || strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
+		return ErrInvalidDecision
+	}
+	if issued.After(now) || now.Before(issued) || !now.Before(expires) || !issued.Before(expires) || expires.Sub(issued) > 30*time.Minute || now.Format(time.DateOnly) != decision.TradingDate {
+		return fmt.Errorf("%w: stale or future decision", ErrInvalidDecision)
+	}
+	if decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != 4000 {
+		return fmt.Errorf("%w: hard limits", ErrInvalidDecision)
+	}
+	if decision.LiveEffect != "none" || !decision.Simulation {
+		return fmt.Errorf("%w: simulation isolation", ErrInvalidDecision)
+	}
+	if err := validatePhase(decision); err != nil {
+		return err
+	}
+	if !requiresStrategy(decision.Action) {
+		if decision.Strategy != (StrategyBinding{}) || decision.Side != "" {
+			return fmt.Errorf("%w: no-exposure action carries strategy", ErrInvalidDecision)
+		}
+		return nil
+	}
+	if decision.Side != SideBuy && decision.Side != SideSell {
+		return fmt.Errorf("%w: side", ErrInvalidDecision)
+	}
+	return validateStrategyBinding(repositoryRoot, decision.Strategy)
+}
+
+func LoadDecision(path string) (Decision, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 || len(raw) > 32*1024 || bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(raw, 0) >= 0 {
+		return Decision{}, ErrInvalidDecision
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var decision Decision
+	if err = decoder.Decode(&decision); err != nil {
+		return Decision{}, ErrInvalidDecision
+	}
+	var trailing any
+	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return Decision{}, ErrInvalidDecision
+	}
+	return decision, nil
+}
+
+func validatePhase(decision Decision) error {
+	switch decision.Phase {
+	case PhasePremarket:
+		if decision.AutomationID != PremarketAutomationID || decision.Action != ActionCash && decision.Action != ActionEnter {
+			return fmt.Errorf("%w: premarket action", ErrInvalidDecision)
+		}
+	case PhaseIntraday:
+		if decision.AutomationID != IntradayAutomationID || decision.Action != ActionHold && decision.Action != ActionSwitch && decision.Action != ActionFlatten {
+			return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
+		}
+	default:
+		return fmt.Errorf("%w: phase", ErrInvalidDecision)
+	}
+	return nil
+}
+
+func requiresStrategy(action Action) bool {
+	return action == ActionEnter || action == ActionHold || action == ActionSwitch
+}
+
+func validateStrategyBinding(root string, binding StrategyBinding) error {
+	if strings.TrimSpace(root) == "" || !identifierPattern.MatchString(binding.ID) || !versionPattern.MatchString(binding.Version) || !hashPattern.MatchString(binding.DefinitionSHA256) || !hashPattern.MatchString(binding.StateSHA256) {
+		return fmt.Errorf("%w: strategy binding", ErrInvalidDecision)
+	}
+	definitionPath := filepath.Join(root, "strategies", "library", binding.ID, binding.Version+".yaml")
+	statePath := filepath.Join(root, "strategies", "state", binding.ID, binding.Version+".json")
+	definition, err := os.ReadFile(definitionPath)
+	if err != nil || digest(definition) != binding.DefinitionSHA256 {
+		return fmt.Errorf("%w: strategy definition drift", ErrInvalidDecision)
+	}
+	stateRaw, err := os.ReadFile(statePath)
+	if err != nil || digest(stateRaw) != binding.StateSHA256 {
+		return fmt.Errorf("%w: strategy state drift", ErrInvalidDecision)
+	}
+	var state struct {
+		StrategyID string `json:"strategy_id"`
+		Version    string `json:"version"`
+		Stage      string `json:"stage"`
+	}
+	if json.Unmarshal(stateRaw, &state) != nil || state.StrategyID != binding.ID || state.Version != binding.Version || state.Stage != binding.Stage || state.Stage != "experimental_paper" && state.Stage != "paper" {
+		return fmt.Errorf("%w: strategy is not Paper eligible", ErrInvalidDecision)
+	}
+	return nil
+}
+
+type IntradayInput struct {
+	HasPosition       bool
+	DecisionAvailable bool
+	DecisionValid     bool
+	RequestedAction   Action
+	SwitchesToday     int
+}
+
+type IntradayOutcome struct {
+	Action           Action
+	NewRiskPermitted bool
+	Reason           string
+}
+
+// ResolveIntraday is deliberately conservative: a missing, invalid, or second
+// switch instruction can remove exposure but can never create more exposure.
+func ResolveIntraday(input IntradayInput) IntradayOutcome {
+	if !input.HasPosition {
+		return IntradayOutcome{Action: ActionCash, Reason: "no_position"}
+	}
+	if !input.DecisionAvailable || !input.DecisionValid {
+		return IntradayOutcome{Action: ActionFlatten, Reason: "intraday_recheck_unavailable"}
+	}
+	switch input.RequestedAction {
+	case ActionHold:
+		return IntradayOutcome{Action: ActionHold, Reason: "validated_hold"}
+	case ActionFlatten:
+		return IntradayOutcome{Action: ActionFlatten, Reason: "agent_flatten"}
+	case ActionSwitch:
+		if input.SwitchesToday == 0 {
+			return IntradayOutcome{Action: ActionSwitch, NewRiskPermitted: true, Reason: "validated_first_switch"}
+		}
+		return IntradayOutcome{Action: ActionFlatten, Reason: "switch_limit_reached"}
+	default:
+		return IntradayOutcome{Action: ActionFlatten, Reason: "intraday_action_invalid"}
+	}
+}
+
+func digest(raw []byte) string {
+	value := sha256.Sum256(raw)
+	return hex.EncodeToString(value[:])
+}
+
+func validDate(value string) bool {
+	parsed, err := time.Parse(time.DateOnly, value)
+	return err == nil && parsed.Format(time.DateOnly) == value
+}
+
+func taipeiLocation() *time.Location { return time.FixedZone("Asia/Taipei", 8*60*60) }
