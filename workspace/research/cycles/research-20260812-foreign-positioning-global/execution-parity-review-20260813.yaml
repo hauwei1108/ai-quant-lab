@@ -1,5 +1,6 @@
 execution_parity_review_schema_version: 1
 created_at: 2026-08-13T10:09:57+08:00
+updated_at: 2026-08-13T11:39:18+08:00
 owner: Validation Agent
 strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
 purpose: Check whether the unchanged historical TMF transfer and the target Go Runtime use the same executable entry timing and price.
@@ -7,40 +8,100 @@ reviewed_evidence:
   - {path: workspace/research/cycles/research-20260812-foreign-positioning-global/tmf-transfer-robustness-20260813.yaml, sha256: 2c705cbebef648fbb9a5430889c23c93973a623664f368da0779e850c38a9540}
   - {path: workspace/research/cycles/research-20260812-foreign-positioning-global/results.yaml, sha256: 1728156ffc532d5075d19702333e93b2a12457c2eef18ab4ecd2763b36ef1619}
   - {path: strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml, sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064}
-  - {path: tools/backtest/lib/institutional_global_intraday.py, sha256: b1b0fcf73149763a9a37b14419159af32d3267ab85b858ac3aa2a660d6464945}
+  - {path: tools/backtest/bin/backtest.py, sha256: b0a0ac9de7fe01e2ef94e28ebd72413f997838a3bc6362a3201ee362939ad0d9}
+  - {path: tools/backtest/lib/institutional_global_intraday.py, sha256: abbbd1ab9a970b70081ccc4ee4e4b313235927a4c1a6f2f8cf46a8bdb51b1344}
+  - {path: tools/backtest/tests/test_foreign_positioning_runtime_parity.py, sha256: db5834ad57d266bfbbcc99b6829d365880740b8c649264bf17234de756313390}
   - {path: internal/runtime/opening_gap.go, sha256: d9f9ccdf4d44c061654b8f6f89a892653e160d09389bea432a1c12caee5c4398}
   - {path: internal/paperentry/entry.go, sha256: 2c628830d0909586cfe01ee5aea45c99ba42fe98f5e24df0727001600b45d786}
   - {path: internal/runtime/local_paper_ports.go, sha256: 0960f2eaa3ee2f7050f2f53ae86605dea3f5c11005735456da66520c0b90dffe}
-reproduction:
+implementation:
+  source_commit: e805fc4c6f1adc9ff1c1af668d6d2d2b03215855
+  github_actions_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31664046106
+  github_actions_result: success
+  aws_environment: development
+  aws_region: ap-east-2
+  image_digest: sha256:590575f37d2ad6f1da6c2f7e07edc5002518214893e8ac06e0aa18f3dc0237ee
+  operational_deployment_changed: false
+prior_daily_open_reproduction:
   run_id: bt-7104a85f196be5c7e458
   engine_version: 1.32.0
   round_trips: 13
   net_pnl_points: 1840.5
   opening_gap_blocks: 3
   result_scope: historical_daily_open_execution_model_only
+target_runtime_parity_replay:
+  execution_contract:
+    opening_gap_price: completed_08_46_open
+    earliest_entry_price: completed_08_46_close
+    first_protective_stop_bar: 08:47
+    mandatory_exit_price: completed_13_45_close
+    continuous_contract_identity: TMFR1_must_resolve_to_strategy_selected_delivery_month
+    unresolved_or_mismatched_contract: cash
+  aws_run:
+    run_id: bt-19cde8b11ae233ef9958
+    command_run_id: d9405a129cc74a32af41766b75f4597b
+    artifact_sha256: fcb726412a597457618f5e5862820240cb77628d8afd26ae17d4b493294d0396
+    engine_source_sha256:
+      backtest_cli: 5ffeaa848334fef07c8f7a8b0c6b11389cc01a731f2c4b1011b146ae462844dd
+      institutional_global_intraday: 709222871882471e339612547881a436c648b655e69b346545804cf89139f539
+  metrics:
+    round_trips: 12
+    long_round_trips: 0
+    short_round_trips: 12
+    gross_pnl_points: 1626.5
+    net_pnl_points: 1482.5
+    pnl_twd_per_contract: 14825.0
+    win_rate: 0.6666666666666666
+    sharpe_zero_rate: 0.5124802226934664
+    max_drawdown: -0.023696959767828263
+    volatility_stop_exits: 3
+    opening_gap_blocks: 4
+    missing_gap_history_cash_observations: 1
+    unsafe_expiry_cash_observations: 38
+    missing_context_cash_observations: 23
+    missing_entry_observation_cash_observations: 5
+    entry_contract_mismatch_cash_observations: 19
+    entry_contract_identity_unknown_cash_observations: 19
+    maximum_daily_round_trips_observed: 1
+    round_trip_limit_violations: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+  blocked_day_evidence:
+    newly_opening_gap_blocked_vs_daily_open_model: [2026-03-12]
+    missing_complete_minute_observation: [2025-02-03, 2025-04-07, 2025-04-10, 2026-01-08, 2026-01-09]
+    note: The five missing-minute days were already cash under the unchanged signal and did not remove a prior trade.
+  concentration:
+    best_trade: {date: 2026-07-29, net_pnl_points: 1613.0}
+    best_trade_share_of_total_net: 1.088026981450253
+    net_without_best_trade_points: -130.5
+    trade_level_t_stat: 0.64384971939954
 facts:
-  - The historical engine computes the opening gap from the complete daily row open and enters at that same daily open.
-  - Go Runtime waits for a completed observation timestamped 08:46 and uses that observation open only for the opening-gap guard.
-  - The local Paper entry path binds Risk entry price and the LMT ROD order price to the completed entry observation close.
-  - The historical daily-open entry therefore occurs before the target Runtime can finish its opening check and submit an order.
+  - The registered replay now uses immutable Shioaji TMFR1 minute evidence and exactly matches the Go local Paper timing contract: 08:46 open for the gap guard, 08:46 close for entry, and 08:47 onward for protective-stop evaluation.
+  - Continuous TMFR1 evidence is accepted only when the official settlement-day roll rule resolves it to the Strategy-selected actual delivery month; mismatch and ambiguous settlement-roll identity fail closed to cash.
+  - The unchanged strategy remains net positive after frozen cost in AWS Development, but all 12 trades are short and the total profit is more than fully explained by one 2026-07-29 trade.
+  - Local diagnostic replay produced identical metrics to the AWS Development replay; only the AWS run is formal Qualification Evidence.
 judgment:
-  exact_target_runtime_historical_parity: failed
+  exact_target_runtime_historical_parity: passed
+  registered_replay_tool_gap: resolved
   prior_daily_open_metrics_reproducible: true
-  historical_edge_under_target_runtime_execution: UNKNOWN
-  difference_direction_and_magnitude: UNKNOWN
-  prospective_paper_observation_value: true
-  experimental_paper_qualification_effect: requires_separate_formal_judgment
+  target_runtime_historical_net_result: positive
+  stable_historical_edge_under_target_runtime_execution: not_proven
+  direction_balance: short_only_in_observed_trades
+  concentration_risk: severe
+  prospective_paper_observation_value: high
+  experimental_paper_qualification_effect: eligible_for_separate_formal_qualification_judgment_not_automatically_authorized
   rationale:
-    - The prior result remains valid for its stated daily-open model, but cannot be represented as an exact historical replay of the current Agent-to-Go execution path.
-    - Prospective local Paper can measure the actual post-08:46 execution path, but it does not repair missing historical parity by itself.
-    - Signal direction, thresholds, stop, and direction scope must remain unchanged until a registered parity replay produces evidence.
+    - Execution parity is no longer UNKNOWN: the unchanged strategy, exact image digest, immutable data, and registered AWS CLI replay are recorded above.
+    - Edge durability remains weak because the sample has only 12 trades, no observed long trade, a trade-level t-stat below 1, and negative net PnL after removing the largest trade.
+    - Prospective bounded Paper is useful precisely because the historical evidence is concentrated; this review neither grants nor blocks Paper authority by itself.
+    - No thresholds, direction rules, stop, costs, or qualification gates were changed after seeing the parity result.
 tool_gap:
   github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/28
-  status: open
-  required_capability: Registered deterministic historical replay using the exact completed-08:46 observation and earliest executable entry-price contract.
+  status: resolved_by_e805fc4
+  remaining_unknown: Whether the observed short-only, single-trade-concentrated result persists prospectively is UNKNOWN until new Paper or independent evidence exists.
 related_independent_research_gap:
   github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/27
-  effect: The next independent market-wide TXO sentiment hypothesis remains blocked before data or backtest.
+  effect: The next independent market-wide TXO sentiment hypothesis remains a separate research task and is not a blocker for this parity conclusion.
 unchanged_safety_boundaries:
   maximum_contracts: 1
   execution_session: day
@@ -56,4 +117,4 @@ effects:
   broker: none
   automation: none
   live: none
-next_step: Implement Issue 28 in a separate platform task, then rerun the unchanged strategy under exact Runtime entry semantics; keep Issue 27 as the next independent strategy-family capability.
+next_step: Apply the corrected AWS evidence in the existing formal Strategy Qualification; if that separate judgment permits Experimental Paper, use Paper to test whether the concentrated historical result persists prospectively without changing the frozen strategy.
