@@ -20,6 +20,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `tx-intraday-mechanism-research` 只接受凍結 Research Hypothesis；訊號只使用已完成的一分鐘 K 棒，下一分鐘開盤才進場，並固定使用初始停損、只收緊的追蹤停損、每日最多兩次往返、訊號重置、震盪過濾與日盤收盤歸零。已完成夜盤資料只可作為盤前背景，策略不得持有夜盤部位。此 Engine 不支援 Signal、Paper、Risk、Broker 或 Live。
 
+`tx-tmf-lead-lag-intraday` 只接受凍結 Research Hypothesis。它只在 TXFR1 與 TMFR1 同一交易日的完整一分鐘 K 棒逐筆對時成功後，使用已完成的同一分鐘資料判斷 TX 是否暫時領先，並只在下一分鐘開盤交易 TMFR1。最多一口、每日最多兩次往返、固定初始停損、限時退出且日盤收盤歸零；資料日期或時間戳不一致即拒絕評估。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker、Automation 或 Live。
+
 `tx-global-risk-night-response-intraday` 只接受凍結 Research Hypothesis。它使用完整的 `SP500`、`NASDAQCOM`、`VIX` 美國日收盤交集，以及相同美國日期完成的 TX 夜盤，最多在下一個 TX 日盤開盤建立一口方向部位並於同日日盤收盤歸零。美股資料缺漏、日期過舊、夜盤缺漏、日夜盤契約不同或到期安全性不確定時保持空手。此 Engine 只供研究；不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。三個美國收盤值能否在每個臺灣日盤前穩定取得仍為 `UNKNOWN`。
 
 `tx-foreign-positioning-global-intraday` 的歷史探索接受凍結 Research Hypothesis；正式 Signal 則必須使用已登錄且通過生命週期閘門的凍結 Strategy。外資 TX 期貨淨部位與其
@@ -96,7 +98,7 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday` Engine（含 Schema v4／v5 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday` 與 `tx-market-wide-options-sentiment-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-tmf-lead-lag-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday` 與 `tx-market-wide-options-sentiment-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 
@@ -112,7 +114,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 
 共同契約：
 
-- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`與`tx-foreign-positioning-global-intraday`固定另讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
+- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-tmf-lead-lag-intraday`與`tx-foreign-positioning-global-intraday`固定另讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。`tx-tmf-lead-lag-intraday` 同時讀取 TX 與 TMF，且只接受完整對時的共同日期。
 - 只使用日盤 `position` 與單一期貨契約，排除價差契約。
 - 每日選擇成交量最大的單一期貨契約。
 - 當日收盤形成訊號，套用至下一期收盤報酬。

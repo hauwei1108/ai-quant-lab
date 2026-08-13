@@ -206,12 +206,13 @@ tools:
       - tx-prior-day-carry-intraday
       - tx-prior-day-price-shock-intraday-reversal
       - tx-prior-day-session-feature-intraday
+      - tx-tmf-lead-lag-intraday
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.33.0
+    engine_version: 1.34.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -222,6 +223,16 @@ tools:
           - volume_confirmed_return
         maximum_primary_signals_per_candidate: 1
         maximum_regime_filters_per_candidate: 1
+      tx-tmf-lead-lag-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_go_parity
+        leader_contract: TXFR1
+        target_contract: TMFR1
+        signal_cutoff: completed_timestamp_aligned_same_day_minutes
+        execution_window: next_tmf_minute_open_to_bounded_day_exit
+        maximum_open_contracts: 1
+        maximum_round_trips_per_day: 2
+        overnight_exposure: forbidden
       tx-large-trader-open-interest-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity
