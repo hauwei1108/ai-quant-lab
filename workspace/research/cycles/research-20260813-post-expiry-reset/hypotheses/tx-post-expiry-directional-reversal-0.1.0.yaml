@@ -1,0 +1,26 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-post-expiry-directional-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-prior-day-session-feature-intraday
+hypothesis: The completed monthly-expiry day direction reverses through the next TX day session after settlement pressure resets.
+market: {product: TX, contract: explicit_monthly, session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-post-expiry-reset/ideas/tx-post-expiry-directional-reversal-0.1.0.yaml
+  sha256: fd4515cd7004afcef19d3e85e610e9453adcad8fe58c0e0f85b972b689186a84
+parameters:
+  event: official_monthly_last_trading_day
+  signal_price_change: expiry_contract_close_minus_open
+  response: reversal
+  execution_day: next_complete_trading_day
+  execution_contract: newly_active_explicit_r1_month
+  entry: day_session_open
+  exit: day_session_close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

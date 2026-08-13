@@ -1,0 +1,21 @@
+research_idea_schema_version: 1
+hypothesis_id: tx-post-expiry-directional-continuation
+version: 0.1.0
+status: selected_before_performance
+strategy_role: return_seeking
+mechanism: Settlement-day direction reflects informed repositioning that continues after the monthly contract rolls into the next complete day session.
+signal:
+  event: official TX monthly contract last trading day
+  direction: sign of the expiring explicit contract close minus open
+  information_cutoff: completed expiry-day session close
+execution: {day: next complete TX trading day, contract: newly active explicit R1 month, entry: day_session_open, exit: day_session_close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+regime:
+  applicable: all Bull Bear and Sideway volatility states
+  prohibited: uncertain direction or volatility
+  conflict_or_missing_result: cash
+cost: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Official last-trading-day mapping, expiring contract identity, or next-day R1 identity cannot be verified.
+  - Signal or execution OHLC is missing, duplicated, non-positive, or contract-mismatched.
+  - Any future execution price enters the signal or any position remains after day close.
+effects: {signal: none, paper: none, risk: none, broker: none, live: none}

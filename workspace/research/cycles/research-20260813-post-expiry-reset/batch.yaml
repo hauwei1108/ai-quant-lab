@@ -1,0 +1,53 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-post-expiry-reset
+created_at: 2026-08-13T14:09:08+08:00
+owner: Research Agent
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective_product: TMF
+discovery_product: TX
+research_family: post-expiry-reset
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+memory_recall:
+  path: workspace/memory/recalls/2026-08-13/memory-recall-addc45f2096f0e2f0c57.json
+  sha256: 682687d0080bf1bca8dc48aaaa86ac0db9c360623d915d5ad04c8c4af50dea5c
+  matching_prior_hypotheses: 0
+idea_count: 2
+formal_candidate_count: 0
+ideas:
+  - ideas/tx-post-expiry-directional-continuation-0.1.0.yaml
+  - ideas/tx-post-expiry-directional-reversal-0.1.0.yaml
+data_contract:
+  source: existing immutable FinMind TaiwanFuturesDaily TX snapshots
+  expiry_calendar: versioned TX product specification plus verified TX day-session trading dates
+  signal: completed official monthly-expiry day open-to-close direction of the expiring explicit contract
+  execution: next complete TX day-session open-to-close on the newly active explicit R1 contract
+  future_data: forbidden
+execution_contract:
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  contract_mismatch_or_unsafe_expiry: cash
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {start: 2010-01-04, end: 2018-12-28}
+  validation: {start: 2019-01-02, end: 2022-12-30, status: sealed}
+  holdout: {start: 2023-01-03, end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_calendar_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+  if_both_survive_discovery: validate_both_unchanged
+discovery_survival:
+  positive_net_pnl_after_frozen_cost: required
+  minimum_round_trips: 80
+  complete_day_flat_integrity: required
+  qualification_decision: not_automatic_requires_sample_cost_oos_drawdown_stability_and_statistical_review
+capability_precheck:
+  daily_data: existing
+  official_expiry_rule: existing
+  exact_backtest_hypotheses: missing
+  implementation_scope: one disposable research-only module behind the existing Backtest CLI seam
+status: frozen_awaiting_bounded_capability
+effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
