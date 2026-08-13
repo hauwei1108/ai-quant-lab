@@ -1,21 +1,22 @@
 research_result_schema_version: 1
 cycle_id: research-20260813-market-wide-options-sentiment
-completed_at: 2026-08-13T09:36:43+08:00
-outcome: blocked_before_data_or_backtest
-decision: preserve_frozen_ideas_without_platform_scope_drift
-tested_hypothesis_count: 0
-rejected_hypothesis_count: 0
+completed_at: 2026-08-13T12:15:00+08:00
+outcome: discovery_completed_both_rejected
+decision: reject_both_frozen_hypotheses_without_validation_or_tuning
+tested_hypothesis_count: 2
+rejected_hypothesis_count: 2
 qualified_hypothesis_count: 0
 facts:
   - Both ideas and their contrarian directions, thresholds, cost, exposure, sample split, and failure conditions were fixed before performance inspection.
   - One idea tests standing open-interest crowding; the other tests transient volume sentiment relative to standing open interest, so neither is a post-result direction flip of the other.
-  - Market CLI does not currently expose the required official market-wide TXO statistics.
-  - Backtest CLI does not currently expose an engine for either frozen rule in this family.
-  - GitHub Issue 27 records the bounded Tool Gap; this research task did not implement it.
+  - Official TAIFEX market-wide monthly-and-weekly-combined TXO put/call totals were loaded through Market CLI for 2010-01-04 through 2018-12-28; 2223 immutable daily rows were stored with data SHA-256 91453eae7c8ea6cdb665a73bed4de4b62e7dfe88481f6aa2998d45a81cc2f4d8 and manifest SHA-256 ded0ef2592221f69fcdd353d31295fc1808bac19ae1e84525e3445ce948acda8.
+  - The frozen open-interest crowding reversal ran as bt-ca42f91ea1ae623a7e77 with artifact SHA-256 62305c20681a430fe3f6289be66ab414a8514f0aaf4b98ef9ae4ec6a596e2890; 866 round trips produced gross 2188 points, net -8204 points after the frozen 12-point round-trip cost, 40.88 percent wins, profit factor 0.6539, and t-statistic -4.487.
+  - The frozen volume/open-interest disagreement reversal ran as bt-1ce88a24f64c651a3696 with artifact SHA-256 3c1c6bdb7c9e968eb11870dd4e6b6d40d0f5bbaa542908cc8148386d212c2962; 534 round trips produced gross 1618 points, net -4790 points after the frozen 12-point round-trip cost, 40.64 percent wins, profit factor 0.6837, and t-statistic -3.233.
+  - Both hypotheses failed the pre-frozen positive-net-PnL Discovery condition. Validation and later-evidence windows remain sealed; no direction, threshold, mechanism, or cost was changed after seeing performance.
 unknowns:
-  - Historical official-source coverage and publication timestamps are UNKNOWN until the registered Market CLI can verify them.
-  - Discovery trade count, PnL, cost resilience, drawdown, stability, statistical credibility, and TMF transfer are UNKNOWN because no backtest was run.
-  - Whether either mechanism has any Edge is UNKNOWN.
+  - Historical per-observation TAIFEX publication timestamps remain UNKNOWN because the official historical dataset supplies dates but not publication times; these runs are exploratory only and cannot be Qualification Evidence.
+  - Whether any different, independently pre-frozen market-wide options-sentiment mechanism has Edge is UNKNOWN.
+  - TMF transfer is UNKNOWN because both TX Discovery hypotheses failed before transfer testing.
 effects:
   strategy_library: none
   paper: none
@@ -23,4 +24,4 @@ effects:
   broker: none
   automation: none
   live: none
-next_step: Resume both exact frozen Discovery tests only after Issue 27 provides the bounded registered CLI capabilities; do not add or tune further rules after performance is visible.
+next_step: Return to independent strategy research with a newly frozen hypothesis if this family is revisited; do not tune, reverse, or promote either rejected rule.

@@ -20,7 +20,9 @@ data_contract:
   required_source: official_taifex
   required_dataset: market-wide TXO put/call volume and open-interest statistics
   publication_lag_must_be_verified: true
-  current_availability: UNKNOWN
+  current_availability: available_for_exploration_only
+  historical_publication_time_status: UNKNOWN
+  qualification_eligible: false
 execution_contract:
   signal_cutoff: prior completed and published TAIFEX observation
   entry: next complete TX day-session open
@@ -40,10 +42,23 @@ anti_overfit:
   post_result_threshold_change: forbidden
   open_validation_without_unchanged_discovery_survival: forbidden
 capability_precheck:
-  market_cli_dataset: unavailable
-  backtest_engine: unavailable
+  market_cli_dataset: available_research_only
+  backtest_engine: available_for_two_frozen_hypotheses_only
   github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/27
-status: blocked_before_data_or_backtest
+discovery_results:
+  txo-put-call-open-interest-crowding-reversal:
+    run_id: bt-ca42f91ea1ae623a7e77
+    artifact_sha256: 62305c20681a430fe3f6289be66ab414a8514f0aaf4b98ef9ae4ec6a596e2890
+    round_trips: 866
+    net_points: -8204
+    decision: reject
+  txo-put-call-volume-open-interest-disagreement-reversal:
+    run_id: bt-1ce88a24f64c651a3696
+    artifact_sha256: 3c1c6bdb7c9e968eb11870dd4e6b6d40d0f5bbaa542908cc8148386d212c2962
+    round_trips: 534
+    net_points: -4790
+    decision: reject
+status: discovery_completed_both_rejected
 effects:
   strategy_registration: none
   paper: none

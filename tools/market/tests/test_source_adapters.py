@@ -26,6 +26,89 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_taifex_put_call_adapter_uses_official_totals_and_computes_ratios(self) -> None:
+        payload = (
+            "日期,賣權成交量,買權成交量,買賣權成交量比率%,賣權未平倉量,買權未平倉量,買賣權未平倉量比率%\r\n"
+            "2022/12/01,200,100,200.00,300,200,150.00,\r\n"
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ) as urlopen:
+            result = sources.fetch_taifex_put_call_ratio(
+                date(2022, 12, 1),
+                date(2022, 12, 1),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2022-12-01",
+                    "product": "TXO",
+                    "contract_scope": "monthly_and_weekly_combined",
+                    "put_volume": 200,
+                    "call_volume": 100,
+                    "put_call_volume_ratio": 2.0,
+                    "put_open_interest": 300,
+                    "call_open_interest": 200,
+                    "put_call_open_interest_ratio": 1.5,
+                    "official_volume_ratio_percent": 200.0,
+                    "official_open_interest_ratio_percent": 150.0,
+                    "publication_at": None,
+                    "publication_time_status": "UNKNOWN",
+                    "qualification_eligible": False,
+                    "observation_status": "complete",
+                }
+            ],
+        )
+        request = urlopen.call_args.args[0]
+        self.assertTrue(request.full_url.endswith("/cht/3/dlPcRatioDown"))
+        body = request.data.decode("ascii")
+        self.assertIn("queryStartDate=2022%2F12%2F01", body)
+        self.assertIn("queryEndDate=2022%2F12%2F01", body)
+
+    def test_taifex_put_call_adapter_rejects_conflicting_duplicate_date(self) -> None:
+        payload = (
+            "日期,賣權成交量,買權成交量,買賣權成交量比率%,賣權未平倉量,買權未平倉量,買賣權未平倉量比率%\r\n"
+            "2022/12/01,200,100,200.00,300,200,150.00,\r\n"
+            "2022/12/01,201,100,201.00,300,200,150.00,\r\n"
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_taifex_put_call_ratio(
+                    date(2022, 12, 1),
+                    date(2022, 12, 1),
+                )
+
+        self.assertEqual(raised.exception.error_code, "taifex_put_call_conflict")
+
+    def test_taifex_put_call_adapter_rejects_zero_call_denominator(self) -> None:
+        payload = (
+            "日期,賣權成交量,買權成交量,買賣權成交量比率%,賣權未平倉量,買權未平倉量,買賣權未平倉量比率%\r\n"
+            "2022/12/01,200,0,0.00,300,200,150.00,\r\n"
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_taifex_put_call_ratio(
+                    date(2022, 12, 1),
+                    date(2022, 12, 1),
+                )
+
+        self.assertEqual(raised.exception.error_code, "taifex_put_call_invalid")
+
     def test_taifex_large_trader_adapter_normalizes_complete_tx_futures_and_options(self) -> None:
         futures_csv = (
             "日期,商品(契約),商品名稱(契約名稱),到期月份(週別),交易人類別,"

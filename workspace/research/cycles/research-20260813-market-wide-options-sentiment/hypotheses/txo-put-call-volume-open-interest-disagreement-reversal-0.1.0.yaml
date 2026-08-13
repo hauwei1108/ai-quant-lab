@@ -1,0 +1,19 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: txo-put-call-volume-open-interest-disagreement-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-market-wide-options-sentiment-intraday
+hypothesis: A large disagreement between prior-day market-wide TXO put/call volume and open-interest sentiment represents transient hedging or speculation that partially reverses during the next TX day session.
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-market-wide-options-sentiment/ideas/txo-put-call-volume-open-interest-disagreement-reversal-0.1.0.yaml
+  sha256: d56ca274b28496c395bcfbbd8781f0421df2eb548bd4a414a56081c5236eef85
+parameters:
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

@@ -97,6 +97,19 @@ tools:
       account_queries: false
       order_effect: none
       operational_daily_availability: unknown
+    txo_put_call_ratio:
+      command: data sync
+      source: taifex
+      dataset: PutCallRatio
+      product: TXO-PUT-CALL
+      contract_scope: monthly_and_weekly_combined
+      ratio_definition: put_total_divided_by_call_total
+      immutable_artifact: true
+      publication_time_status: unknown
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -197,7 +210,8 @@ tools:
       - tx-day-price-shock-cross-session-reversal
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
-    engine_version: 1.32.0
+      - tx-market-wide-options-sentiment-intraday
+    engine_version: 1.33.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -225,6 +239,18 @@ tools:
         execution_window: next_complete_day_open_to_close
         missing_open_interest_effect: cash
         contract_change_effect: cash
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-market-wide-options-sentiment-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses:
+          - txo-put-call-open-interest-crowding-reversal
+          - txo-put-call-volume-open-interest-disagreement-reversal
+        signal_cutoff: prior_completed_txo_put_call_observation
+        publication_time_status: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
     research_regime_coverage_precheck:

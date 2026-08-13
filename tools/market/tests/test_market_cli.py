@@ -1789,6 +1789,72 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_taifex_put_call_sync_is_immutable_research_only_and_unknown_publication(self) -> None:
+        rows = [
+            {
+                "date": "2022-12-01",
+                "product": "TXO",
+                "contract_scope": "monthly_and_weekly_combined",
+                "put_volume": 200,
+                "call_volume": 100,
+                "put_call_volume_ratio": 2.0,
+                "put_open_interest": 300,
+                "call_open_interest": 200,
+                "put_call_open_interest_ratio": 1.5,
+                "official_volume_ratio_percent": 200.0,
+                "official_open_interest_ratio_percent": 150.0,
+                "publication_at": None,
+                "publication_time_status": "UNKNOWN",
+                "qualification_eligible": False,
+                "observation_status": "complete",
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_taifex_put_call_ratio",
+                    return_value=rows,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="taifex",
+                            dataset="put-call-ratio",
+                            product="TXO-PUT-CALL",
+                            start="2022-12-01",
+                            end="2022-12-01",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "PutCallRatio")
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertEqual(envelope["data"]["publication_time_status"], "UNKNOWN")
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                manifest = json.loads(Path(envelope["data"]["manifest"]).read_text(encoding="utf-8"))
+                self.assertEqual(manifest["contract_scope"], "monthly_and_weekly_combined")
+                self.assertEqual(manifest["publication_time_status"], "UNKNOWN")
+                self.assertFalse(manifest["qualification_eligible"])
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TXO-PUT-CALL")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 1)
+                self.assertEqual(status["data"]["sources"], ["taifex"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_night_summary_skips_current_incomplete_session(self) -> None:
         rows = [
             {

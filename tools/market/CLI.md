@@ -11,7 +11,8 @@ market data sync --source shioaji --dataset futures-kbars --product TX|TMF --sta
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER
+market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -48,6 +49,12 @@ FinMind 外資期貨與選擇權部位資料保存於：
 期交所大額交易人未沖銷部位資料保存於：
 
 `workspace/data/market/taifex/LargeTraderOpenInterest/TX-LARGE-TRADER/`
+
+期交所市場整體 TXO Put/Call 總量資料保存於：
+
+`workspace/data/market/taifex/PutCallRatio/TXO-PUT-CALL/`
+
+`put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 
 `large-trader-open-interest` 是研究與回測專用的唯讀能力。它直接讀取期交所 TX 期貨與 TXO 選擇權官方下載，固定使用「所有契約」口徑，並將前十大交易人與特定法人中的前十大交易人分開保存。每個完整報告日必須同時具有期貨、買權與賣權兩種身分範圍共六個觀察；缺任一項或出現衝突即拒絕，不補值。官方下載每次最多三個日曆月，因此 CLI 會自動分段後合併為單一不可變 Snapshot。資料只能從報告日後的下一個交易日開始使用，不查帳戶，也沒有 Order、Paper 或 Live 副作用。未來每日決策前能否穩定取得最新報告仍為 `UNKNOWN`。
 

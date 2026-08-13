@@ -1,0 +1,19 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: txo-put-call-open-interest-crowding-reversal
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-market-wide-options-sentiment-intraday
+hypothesis: Extreme prior-day market-wide TXO put/call open-interest ratios represent crowded protection or optimism that partially reverses during the next TX day session.
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260813-market-wide-options-sentiment/ideas/txo-put-call-open-interest-crowding-reversal-0.1.0.yaml
+  sha256: 9e1f4db2c3be522d9d1978cc95b11a2cde13ddd3adbc96c7acaec29ae36ba801
+parameters:
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

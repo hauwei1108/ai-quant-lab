@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.32.0"
+ENGINE_VERSION = "1.33.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -44,6 +44,7 @@ SUPPORTED_STRATEGIES = [
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
+    "tx-market-wide-options-sentiment-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -55,6 +56,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
+    "tx-market-wide-options-sentiment-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -62,6 +64,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-global-risk-night-response-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
+    "tx-market-wide-options-sentiment-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -96,6 +99,10 @@ from tools.backtest.lib.market_open_interest_intraday import (
     MarketOpenInterestIntradayError,
     evaluate_market_open_interest_intraday,
 )
+from tools.backtest.lib.txo_put_call_intraday import (
+    TxoPutCallIntradayError,
+    evaluate_txo_put_call_intraday,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
@@ -120,6 +127,15 @@ LARGE_TRADER_OPEN_INTEREST_ROOT = (
     / "taifex"
     / "LargeTraderOpenInterest"
     / "TX-LARGE-TRADER"
+)
+TXO_PUT_CALL_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "taifex"
+    / "PutCallRatio"
+    / "TXO-PUT-CALL"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -1443,6 +1459,133 @@ def load_large_trader_open_interest_market(
     if any(identities != required_identities for identities in identities_by_date.values()):
         raise CliError(4, "large_trader_market_incomplete", "Large-trader date is missing a required identity")
     return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_txo_put_call_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load one bounded immutable official TAIFEX TXO Put/Call snapshot."""
+
+    index_path = TXO_PUT_CALL_ROOT / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "txo_put_call_market_missing", "TAIFEX TXO Put/Call data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "txo_put_call_market_index_invalid", "TXO Put/Call snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "taifex"
+        or index.get("dataset") != "PutCallRatio"
+        or index.get("product") != "TXO-PUT-CALL"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "txo_put_call_market_index_invalid", "TXO Put/Call snapshot identity is invalid")
+    bounded = [
+        snapshot
+        for snapshot in snapshots
+        if isinstance(snapshot, dict)
+        and parse_day(snapshot.get("requested_start"), "TXO Put/Call requested start") <= start
+        and parse_day(snapshot.get("requested_end"), "TXO Put/Call requested end") <= end
+    ]
+    if not bounded:
+        raise CliError(
+            4,
+            "txo_put_call_bounded_snapshot_missing",
+            "No sealed TXO Put/Call snapshot stays within the requested research window",
+        )
+    snapshot = bounded[-1]
+    manifest_path = resolve_relocated_artifact_path(
+        TXO_PUT_CALL_ROOT,
+        snapshot.get("manifest_path", ""),
+    )
+    data_path = resolve_relocated_artifact_path(
+        TXO_PUT_CALL_ROOT,
+        snapshot.get("data_path", ""),
+    )
+    if not manifest_path.is_file() or not data_path.is_file():
+        raise CliError(4, "txo_put_call_market_missing", "TXO Put/Call snapshot files are missing")
+    manifest_hash = file_hash(manifest_path)
+    data_hash = file_hash(data_path)
+    if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+        raise CliError(4, "txo_put_call_market_integrity_failed", "TXO Put/Call snapshot hash check failed")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "txo_put_call_market_manifest_invalid", "TXO Put/Call manifest is invalid") from exc
+    expected_manifest = {
+        "source": "taifex",
+        "dataset": "PutCallRatio",
+        "product": "TXO-PUT-CALL",
+        "market": "options",
+        "contract_scope": "monthly_and_weekly_combined",
+        "ratio_definition": "put_total_divided_by_call_total",
+        "publication_at": None,
+        "publication_time_status": "UNKNOWN",
+        "exploratory_next_trading_day_assumption": True,
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    if (
+        any(manifest.get(field) != value for field, value in expected_manifest.items())
+        or manifest.get("sha256") != data_hash
+        or resolve_relocated_artifact_path(
+            TXO_PUT_CALL_ROOT,
+            manifest.get("data_path", ""),
+        )
+        != data_path
+    ):
+        raise CliError(4, "txo_put_call_market_manifest_invalid", "TXO Put/Call manifest safety contract is invalid")
+    selected: dict[str, dict[str, Any]] = {}
+    for line in data_path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+            row_day = parse_day(row.get("date"), "TXO Put/Call data date")
+            put_volume = int(row["put_volume"])
+            call_volume = int(row["call_volume"])
+            put_oi = int(row["put_open_interest"])
+            call_oi = int(row["call_open_interest"])
+            volume_ratio = float(row["put_call_volume_ratio"])
+            oi_ratio = float(row["put_call_open_interest_ratio"])
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise CliError(4, "txo_put_call_market_data_invalid", "TXO Put/Call row is invalid") from exc
+        if (
+            row.get("product") != "TXO"
+            or row.get("contract_scope") != "monthly_and_weekly_combined"
+            or row.get("publication_at") is not None
+            or row.get("publication_time_status") != "UNKNOWN"
+            or row.get("qualification_eligible") is not False
+            or row.get("observation_status") != "complete"
+            or min(put_volume, call_volume, put_oi, call_oi) < 0
+            or call_volume == 0
+            or call_oi == 0
+            or not math.isclose(volume_ratio, put_volume / call_volume, abs_tol=1e-12)
+            or not math.isclose(oi_ratio, put_oi / call_oi, abs_tol=1e-12)
+        ):
+            raise CliError(4, "txo_put_call_market_data_invalid", "TXO Put/Call row violates the data contract")
+        if start <= row_day <= end:
+            day_text = row_day.isoformat()
+            existing = selected.get(day_text)
+            if existing is not None and existing != row:
+                raise CliError(4, "txo_put_call_market_conflict", "TXO Put/Call rows conflict for one date")
+            selected[day_text] = row
+    if not selected:
+        raise CliError(4, "txo_put_call_market_missing", "No TXO Put/Call observations cover the requested period")
+    return [selected[key] for key in sorted(selected)], [
+        {
+            "type": "txo_put_call_market_manifest",
+            "path": str(manifest_path),
+            "manifest_sha256": manifest_hash,
+            "data_path": str(data_path),
+            "sha256": data_hash,
+        }
+    ]
 
 
 def load_shioaji_minute_market(
@@ -9060,6 +9203,7 @@ def command_run(args: argparse.Namespace):
         if engine_id in {
             "tx-large-trader-open-interest-intraday",
             "tx-market-open-interest-intraday",
+            "tx-market-wide-options-sentiment-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -9068,6 +9212,7 @@ def command_run(args: argparse.Namespace):
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None
     large_trader_rows: list[dict[str, Any]] | None = None
+    txo_put_call_rows: list[dict[str, Any]] | None = None
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
@@ -9106,6 +9251,12 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *large_trader_evidence]
+    if engine_id == "tx-market-wide-options-sentiment-intraday":
+        txo_put_call_rows, txo_put_call_evidence = load_txo_put_call_market(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *txo_put_call_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -9129,6 +9280,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-market-open-interest-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "market_open_interest_intraday.py").resolve()
+        )
+    elif engine_id == "tx-market-wide-options-sentiment-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "txo_put_call_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -9265,6 +9420,16 @@ def command_run(args: argparse.Namespace):
                 )
             except MarketOpenInterestIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-market-wide-options-sentiment-intraday":
+            try:
+                result = evaluate_txo_put_call_intraday(
+                    contract_series(rows, "day"),
+                    txo_put_call_rows or [],
+                    config,
+                    strategy,
+                )
+            except TxoPutCallIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -9375,6 +9540,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-large-trader-open-interest-intraday"
                 else "prior_completed_tx_day_price_and_same_contract_market_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
                 if engine_id == "tx-market-open-interest-intraday"
+                else "prior_official_market_wide_txo_put_call_totals_next_tx_day_open_to_close_exploratory_unknown_publication"
+                if engine_id == "tx-market-wide-options-sentiment-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -9505,6 +9672,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-large-trader-open-interest-intraday"
             else "prior_completed_tx_day_price_and_same_contract_market_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
             if engine_id == "tx-market-open-interest-intraday"
+            else "prior_official_market_wide_txo_put_call_totals_next_tx_day_open_to_close_exploratory_unknown_publication"
+            if engine_id == "tx-market-wide-options-sentiment-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

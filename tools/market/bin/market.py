@@ -494,6 +494,8 @@ def product_root(product: str) -> Path:
         return DATA_ROOT / "finmind" / "InstitutionalDerivatives" / "TX-INSTITUTIONAL"
     if product.upper() == "TX-LARGE-TRADER":
         return DATA_ROOT / "taifex" / "LargeTraderOpenInterest" / "TX-LARGE-TRADER"
+    if product.upper() == "TXO-PUT-CALL":
+        return DATA_ROOT / "taifex" / "PutCallRatio" / "TXO-PUT-CALL"
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
 
@@ -711,6 +713,16 @@ def request_taifex_large_trader_open_interest(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_taifex_put_call_ratio(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_taifex_put_call_ratio(start_date, end_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def request_taifex_index_margin() -> str:
     try:
         return market_sources.fetch_taifex_index_margin()
@@ -799,6 +811,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_global_daily": ["US-RISK"],
                 "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
                 "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
+                "historical_txo_put_call_ratio": ["TXO-PUT-CALL"],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -819,6 +832,80 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "taifex" and args.dataset == "put-call-ratio":
+        product = args.product.upper()
+        if product != "TXO-PUT-CALL":
+            raise CliError(
+                2,
+                "taifex_put_call_product_unsupported",
+                "TAIFEX Put/Call research contract only accepts TXO-PUT-CALL",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "taifex",
+                    "dataset": "PutCallRatio",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "research_only": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        rows = request_taifex_put_call_ratio(start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="taifex",
+            dataset="PutCallRatio",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "source_url": market_sources.TAIFEX_PUT_CALL_RATIO_URL,
+                "market": "options",
+                "contract_scope": "monthly_and_weekly_combined",
+                "ratio_definition": "put_total_divided_by_call_total",
+                "publication_at": None,
+                "publication_time_status": "UNKNOWN",
+                "exploratory_next_trading_day_assumption": True,
+                "qualification_eligible": False,
+                "research_only": True,
+            },
+        )
+        data.update(
+            {
+                "publication_time_status": "UNKNOWN",
+                "qualification_eligible": False,
+                "research_only": True,
+            }
+        )
+        return make_envelope(
+            "data sync",
+            run_id=run_id,
+            data=data,
+            evidence=evidence,
+            warnings=[
+                "Historical publication time is UNKNOWN; this snapshot is exploratory and cannot qualify a strategy or authorize Paper"
+            ],
+        ), 0
     if args.source == "taifex" and args.dataset == "large-trader-open-interest":
         product = args.product.upper()
         if product != "TX-LARGE-TRADER":
