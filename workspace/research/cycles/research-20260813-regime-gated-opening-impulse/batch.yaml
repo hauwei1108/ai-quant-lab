@@ -4,7 +4,7 @@ created_at: 2026-08-13T23:22:00+08:00
 owner: Research Agent
 context:
   path: workspace/context/tmf-regime-gated-opening-impulse-research-1.0.0.yaml
-  sha256: 77f8ef28ecb82f7e10d9e74bf4642d98637636d1de1b76763ad7c744ef410180
+  sha256: 5e5515738c5c3795aa5863f0db2e1682f5e37c56a619905205a5eeaf27b9fc2b
 objective_product: TMF
 discovery_product: TX
 research_family: regime-gated-opening-impulse
@@ -110,5 +110,5 @@ strategy_library_snapshot:
   run_id: a53f9e7b8ee04ff89eac4ef24a355bcd
   strategy_count: 10
   exact_regime_gated_opening_specialist_match: none_observed
-status: frozen_before_performance
+status: completed_at_tx_discovery
 effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

@@ -1,0 +1,104 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260813-regime-gated-opening-impulse
+completed_at: 2026-08-13T23:25:30+08:00
+owner: Review Agent
+context:
+  path: workspace/context/tmf-regime-gated-opening-impulse-research-1.0.0.yaml
+  sha256: 5e5515738c5c3795aa5863f0db2e1682f5e37c56a619905205a5eeaf27b9fc2b
+decision: both_specialists_rejected_at_tx_discovery
+evidence_grade: sufficient_for_rejection_only
+qualified_hypothesis_count: 0
+prospective_observation_candidate_count: 0
+discovery:
+  product: TX
+  period: 2020-03-23 through 2023-12-29
+  complete_evaluation_observations: 919
+  cost_points_per_side: 6
+  required_round_trips_per_specialist: 30
+  yearly_profitability_required: false
+  tx_chronological_robustness_opened: false
+  tmf_authentic_transfer_opened: false
+integrity:
+  engine_version: 1.41.0
+  engine_source_sha256: d97fabc39a1d4eea8aaff797011d419ec9434e5f570b72b661ec01993c0a5ee6
+  data_sha256: 6aaf9833dfa674c76996c72fff2ea3903dd13e45aa600e478660e31be3d625b4
+  regime_sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+  product_spec_sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+  signal_contract: TXFR1
+  regime_gate_uses_prior_complete_day: true
+  same_day_or_future_regime_use: false
+  entry_at_or_before_information_cutoff_violations: 0
+  forbidden_sideway_uncertain_or_conflicting_exposure_observations: 0
+  end_of_day_open_position_violations: 0
+results:
+  bull_long:
+    hypothesis_id: tx-opening-impulse-bull-regime-specialist
+    decision: rejected_at_discovery
+    evidence:
+      run_id: bt-10a6c697bc9fb0f195d2
+      artifact_sha256: 9a268dd3a68799a26ad67893dbb47246217a5a11bfaaeabf9bf07cad65ef6b6d
+      artifact_status: removed_after_research_summary
+    metrics:
+      round_trips: 13
+      net_points_after_cost: -663.0
+      total_return_price_normalized: -0.038108660000666816
+      sharpe_zero_rate: -1.5888620708149228
+      max_drawdown: -0.038108660000666816
+      win_rate: 0.07692307692307693
+      largest_winner_points: 55.5
+      net_points_without_largest_winner: -718.5
+      worst_trade_points: -76.5
+      market_exposure_ratio: 0.014145810663764961
+    exits:
+      stop_loss: {trades: 12, net_points: -718.5}
+      take_profit: {trades: 1, net_points: 55.5}
+    annual_diagnostic:
+      2021: {trades: 2, net_points: -128.25}
+      2022: {trades: 3, net_points: -180.0}
+      2023: {trades: 8, net_points: -354.75}
+    reason: 交易數少於 30 且成本後明顯為負；不因策略只要求適合 Regime 獲利而放寬，因為這些交易本身已全部位於事前指定 Bull Regime。
+  bear_short:
+    hypothesis_id: tx-opening-impulse-bear-regime-specialist
+    decision: rejected_at_discovery
+    evidence:
+      run_id: bt-e79920d2e37500ec78d9
+      artifact_sha256: 6a0430006dbbaa3c75ec5594f09c6dd4f7b17e3d265fd0542dc336ee97b23a35
+      artifact_status: removed_after_research_summary
+    metrics:
+      round_trips: 18
+      net_points_after_cost: 157.5
+      total_return_price_normalized: 0.013628837949189565
+      sharpe_zero_rate: 0.31605483473743734
+      max_drawdown: -0.020102855876687142
+      win_rate: 0.5
+      largest_winner_points: 121.5
+      net_points_without_largest_winner: 36.0
+      worst_trade_points: -90.75
+      market_exposure_ratio: 0.01958650707290533
+    exits:
+      take_profit: {trades: 8, net_points: 727.5}
+      stop_loss: {trades: 8, net_points: -534.0}
+      day_close: {trades: 2, net_points: -36.0}
+    annual_diagnostic:
+      2021: {trades: 3, net_points: -62.5}
+      2022: {trades: 14, net_points: 286.75}
+      2023: {trades: 1, net_points: -66.75}
+    reason: 成本後為正且拿掉最大贏家仍為正，但只有 18 筆，未達事前 30 筆；獲利高度集中在 2022，不能打開後段 TX 或 TMF 資料。
+review:
+  facts:
+    - 兩個邏輯策略及其 TX／TMF 商品綁定版本在任何本批績效開啟前已 commit 並 push 至 main commit e1bf0af。
+    - Bull 與 Bear 策略分開判定，未合併損益，也沒有要求所有年份獲利。
+    - 129 個原始 Opening Impulse 觸發中，只有 13 個符合 Bull-long Gate、18 個符合 Bear-short Gate；其餘固定為現金。
+    - 所有有效交易都使用前一完整交易日 Regime、完成 15 分鐘後下一根 open 進場，並在同日退出。
+  interpretation:
+    - Bull-long 在它聲明適合的 Regime 內仍沒有 Edge，屬直接拒絕。
+    - Bear-short 有弱正向訊號，但樣本與時間分布不足以通過；把它升為 Candidate、開後段資料或直接轉 TMF 都會違反事前規則。
+    - 不逐年獲利不是拒絕原因；拒絕原因是樣本不足，以及 Bull 成本後為負、Bear 尚無足夠證據排除偶然。
+research_frontier:
+  retained_observation: Bear Regime 下的負向 Opening Impulse 可列為未來新資料的自然觀察題目，但本批不建立 Strategy、Paper 或自動排程。
+  rejected_direction: Bull Regime 下的正向 Opening Impulse 搭配本批固定退出。
+  next_family_requirement: 下一研究方向必須有不同可解釋機制或不同事前資訊，不得只對本批調 percentile、Regime 子類、停損停利或持有時間。
+unknowns:
+  - Bear-short 在 2026-08-10 之後的全新資料能否累積到足以驗證的樣本仍是 UNKNOWN。
+  - 未開啟後段 TX 與真實 TMF，因此跨時段韌性及 TMF 可轉移性都是 UNKNOWN。
+effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

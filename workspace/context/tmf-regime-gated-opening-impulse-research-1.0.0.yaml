@@ -3,9 +3,10 @@ context_id: tmf-regime-gated-opening-impulse-research
 version: 1.0.0
 task_id: tmf-regime-gated-opening-impulse-research-20260813
 mode: research
-status: active
+status: completed
 created_at: 2026-08-13T23:22:00+08:00
-updated_at: 2026-08-13T23:22:00+08:00
+updated_at: 2026-08-13T23:25:30+08:00
+completed_at: 2026-08-13T23:25:30+08:00
 owner: AI Quant Team
 objective: 研究開盤前已知的方向 Regime 能否把同日 15 分鐘 Opening Impulse 拆成可驗證的 Bull 做多與 Bear 做空專家；策略只需在適合的 Regime 有 Edge，不要求全年或所有 Regime 獲利。
 scope:
@@ -54,3 +55,10 @@ completion:
     - one_specialist_warrants_prospective_observation
     - both_specialists_warrant_prospective_observation
   required_output: 分開報告 Bull-long 與 Bear-short 的樣本、成本後結果、最大單筆依賴、時間穩健性、Regime 外零曝險與 UNKNOWN；不得要求逐年獲利。
+outcome:
+  decision: both_specialists_rejected_at_tx_discovery
+  bull_long: negative_after_cost_and_insufficient_sample
+  bear_short: positive_but_insufficient_sample
+  downstream_tx_window_opened: false
+  tmf_transfer_opened: false
+  authority_effect: none
