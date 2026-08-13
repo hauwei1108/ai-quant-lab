@@ -11,7 +11,6 @@ SIGNAL_FAMILIES = {
     "prior_return",
     "close_location",
     "volume_confirmed_return",
-    "directional_range_expansion",
 }
 SIGNAL_DIRECTIONS = {"continuation", "reversal"}
 
@@ -69,7 +68,6 @@ def build_feature_observations(
 
         intraday_return = None
         close_location = None
-        day_range_fraction = None
         if ohlcv_complete:
             intraday_return = float(close_price) / float(open_price) - 1
             day_range = float(high_price) - float(low_price)
@@ -77,18 +75,12 @@ def build_feature_observations(
                 close_location = (
                     2 * (float(close_price) - float(low_price)) / day_range - 1
                 )
-                day_range_fraction = day_range / float(open_price)
 
-        if signal_family == "close_location":
-            signed_feature = close_location
-        elif signal_family == "directional_range_expansion":
-            signed_feature = (
-                close_location * day_range_fraction
-                if close_location is not None and day_range_fraction is not None
-                else None
-            )
-        else:
-            signed_feature = intraday_return
+        signed_feature = (
+            close_location
+            if signal_family == "close_location"
+            else intraday_return
+        )
         strength = (
             abs(float(signed_feature)) if signed_feature is not None else None
         )
@@ -145,7 +137,6 @@ def build_feature_observations(
                 "volume": volume,
                 "intraday_return": intraday_return,
                 "close_location": close_location,
-                "day_range_fraction": day_range_fraction,
                 "signed_feature": signed_feature,
                 "feature_strength": strength,
                 "reference_count": len(reference),

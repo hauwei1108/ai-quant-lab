@@ -1,0 +1,82 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-regime-directional-range
+completed_at: 2026-08-13T17:10:00+08:00
+owner: Review Agent
+mode: research
+evaluation_use: exploratory_only
+hypothesis:
+  id: regime-directional-range-expansion-continuation
+  frozen_signal: day_range/open multiplied by close_location, absolute strength at prior-only 252-observation 80th percentile
+  applicable_regimes:
+    - {direction: Bull, volatility: High, allowed_position: long}
+    - {direction: Bear, volatility: High, allowed_position: short}
+  all_other_regimes: cash
+execution:
+  product: TX
+  entry: next complete day-session open
+  exit: same day-session close
+  maximum_contracts: 1
+  overnight_exposure: forbidden
+  cost_points_per_side: 6
+coverage:
+  tx:
+    evaluation_observations: 4196
+    eligible_regime_observations: 694
+    by_regime: {Bear High: 505, Bull High: 189}
+  tmf:
+    classification_ready_observations: 222
+    eligible_regime_observations: 143
+    by_regime: {Bull High: 143, Bear High: 0}
+    bear_transfer_status: UNKNOWN
+    performance_opened: false
+discovery:
+  period: {start: 2005-01-03, end: 2021-12-31}
+  backtest_run_id: bt-4019d1fb2500ff33d656
+  backtest_artifact_sha256: 26cc4908e447ca32a1b62544015c46009912291f3ed9c6af0a052420eae3f8ae
+  round_trips: 95
+  long_round_trips: 25
+  short_round_trips: 70
+  gross_pnl_points: -2893.0
+  frozen_cost_points: 1140.0
+  net_pnl_points: -4033.0
+  net_pnl_twd_per_contract: -806600.0
+  long_net_pnl_points: -1567.0
+  short_net_pnl_points: -2466.0
+  win_rate: 0.3157894737
+  total_return_price_normalized: -0.4670217708
+  annualized_return_price_normalized: -0.0370959261
+  sharpe_zero_rate: -0.6827948960
+  max_drawdown: -0.4690719821
+  market_exposure_ratio: 0.0226460072
+  net_points_without_largest_winner: -4418.0
+stability:
+  years_with_trades: 15
+  positive_net_years: [2005, 2013, 2019]
+  negative_net_years: [2006, 2007, 2008, 2010, 2011, 2014, 2015, 2016, 2017, 2018, 2020, 2021]
+  interpretation: 成本前、成本後、多單、空單與大多數有交易年份皆為負；不是成本或單一 Regime 混用造成。
+integrity:
+  look_ahead_detected: false
+  frozen_rule_changed_after_result: false
+  forbidden_regime_exposure_ratio: 0.0
+  uncertain_regime_exposure_ratio: 0.0
+  expiry_unsafe_exposure_observations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  missing_held_contract_price_observations: 0
+review:
+  discovery_gate: failed
+  qualification: rejected
+  reason: 95 筆已足以否定此凍結版本的基本方向；成本前即虧損 2893 點，Bull High 多單與 Bear High 空單都失敗。
+  tx_robustness_opened: false
+  tmf_transfer_performance_opened: false
+  strategy_library_effect: removed_after_rejection
+  signal_effect: none
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+unknowns:
+  - TMF Bear High 空方轉移為 UNKNOWN，因可用 TMF 歷史沒有該 Regime 覆蓋。
+  - 其他事前定義且經濟機制不同的 Regime 專門策略是否有 Edge 為 UNKNOWN。
+outcome: exploratory_rejection
+next_step: 不調整此公式、分位、方向或 Regime 重跑；回到不同訊號來源的 Regime 專門研究。
