@@ -1,0 +1,58 @@
+execution_parity_review_schema_version: 1
+created_at: 2026-08-13T10:09:57+08:00
+owner: Validation Agent
+strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+purpose: Check whether the unchanged historical TMF transfer and the target Go Runtime use the same executable entry timing and price.
+reviewed_evidence:
+  - {path: workspace/research/cycles/research-20260812-foreign-positioning-global/tmf-transfer-robustness-20260813.yaml, sha256: 2c705cbebef648fbb9a5430889c23c93973a623664f368da0779e850c38a9540}
+  - {path: workspace/research/cycles/research-20260812-foreign-positioning-global/results.yaml, sha256: 1728156ffc532d5075d19702333e93b2a12457c2eef18ab4ecd2763b36ef1619}
+  - {path: strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml, sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064}
+  - {path: tools/backtest/lib/institutional_global_intraday.py, sha256: b1b0fcf73149763a9a37b14419159af32d3267ab85b858ac3aa2a660d6464945}
+  - {path: internal/runtime/opening_gap.go, sha256: d9f9ccdf4d44c061654b8f6f89a892653e160d09389bea432a1c12caee5c4398}
+  - {path: internal/paperentry/entry.go, sha256: 2c628830d0909586cfe01ee5aea45c99ba42fe98f5e24df0727001600b45d786}
+reproduction:
+  run_id: bt-7104a85f196be5c7e458
+  engine_version: 1.32.0
+  round_trips: 13
+  net_pnl_points: 1840.5
+  opening_gap_blocks: 3
+  result_scope: historical_daily_open_execution_model_only
+facts:
+  - The historical engine computes the opening gap from the complete daily row open and enters at that same daily open.
+  - Go Runtime waits for a completed observation timestamped 08:46 and uses that observation open only for the opening-gap guard.
+  - The local Paper entry path binds Risk entry price and the LMT ROD order price to the completed entry observation close.
+  - The historical daily-open entry therefore occurs before the target Runtime can finish its opening check and submit an order.
+judgment:
+  exact_target_runtime_historical_parity: failed
+  prior_daily_open_metrics_reproducible: true
+  historical_edge_under_target_runtime_execution: UNKNOWN
+  difference_direction_and_magnitude: UNKNOWN
+  prospective_paper_observation_value: true
+  experimental_paper_qualification_effect: requires_separate_formal_judgment
+  rationale:
+    - The prior result remains valid for its stated daily-open model, but cannot be represented as an exact historical replay of the current Agent-to-Go execution path.
+    - Prospective local Paper can measure the actual post-08:46 execution path, but it does not repair missing historical parity by itself.
+    - Signal direction, thresholds, stop, and direction scope must remain unchanged until a registered parity replay produces evidence.
+tool_gap:
+  github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/28
+  status: open
+  required_capability: Registered deterministic historical replay using the exact completed-08:46 observation and earliest executable entry-price contract.
+related_independent_research_gap:
+  github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/27
+  effect: The next independent market-wide TXO sentiment hypothesis remains blocked before data or backtest.
+unchanged_safety_boundaries:
+  maximum_contracts: 1
+  execution_session: day
+  mandatory_day_close_flat: true
+  overnight_exposure: forbidden
+  risk_override: forbidden
+  broker_bypass: forbidden
+  live_enabled: false
+effects:
+  strategy_lifecycle: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none
+next_step: Implement Issue 28 in a separate platform task, then rerun the unchanged strategy under exact Runtime entry semantics; keep Issue 27 as the next independent strategy-family capability.
