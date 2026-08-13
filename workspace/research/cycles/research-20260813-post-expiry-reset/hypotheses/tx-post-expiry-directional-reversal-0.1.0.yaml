@@ -6,6 +6,7 @@ mode: research
 engine_id: tx-prior-day-session-feature-intraday
 hypothesis: The completed monthly-expiry day direction reverses through the next TX day session after settlement pressure resets.
 market: {product: TX, contract: explicit_monthly, session: day, frequency: daily}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
 frozen_rule_source:
   path: workspace/research/cycles/research-20260813-post-expiry-reset/ideas/tx-post-expiry-directional-reversal-0.1.0.yaml
   sha256: fd4515cd7004afcef19d3e85e610e9453adcad8fe58c0e0f85b972b689186a84

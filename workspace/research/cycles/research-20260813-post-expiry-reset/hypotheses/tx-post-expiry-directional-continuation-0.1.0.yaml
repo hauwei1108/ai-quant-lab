@@ -6,6 +6,7 @@ mode: research
 engine_id: tx-prior-day-session-feature-intraday
 hypothesis: The completed monthly-expiry day direction continues through the next TX day session after the contract roll.
 market: {product: TX, contract: explicit_monthly, session: day, frequency: daily}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
 frozen_rule_source:
   path: workspace/research/cycles/research-20260813-post-expiry-reset/ideas/tx-post-expiry-directional-continuation-0.1.0.yaml
   sha256: 3f94af5428a49f4dc4cfd7445e258d8e02b45598d0f6793e1631cbfd9d594b58
