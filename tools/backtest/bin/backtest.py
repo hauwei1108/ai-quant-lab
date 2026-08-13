@@ -1450,7 +1450,9 @@ def load_shioaji_minute_market(
     start: date,
     end: date,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load complete TXFR1 day sessions from immutable, read-only Market snapshots."""
+    """Load complete product R1 day sessions from immutable, read-only Market snapshots."""
+    normalized_product = product.upper()
+    signal_contract = "TXFR1" if normalized_product == "TX" else f"{normalized_product}R1"
     root = SHIOAJI_MINUTE_ROOT / product.upper()
     index_path = root / "latest-index.json"
     if not index_path.is_file():
@@ -1515,7 +1517,7 @@ def load_shioaji_minute_market(
             or any(manifest.get(field) != value for field, value in expected_fields.items())
         ):
             raise CliError(4, "minute_market_manifest_invalid", "Shioaji minute manifest safety contract is invalid")
-        coverage = manifest.get("contract_coverage", {}).get("TXFR1")
+        coverage = manifest.get("contract_coverage", {}).get(signal_contract)
         coverage_dates = coverage.get("dates") if isinstance(coverage, dict) else None
         if (
             not isinstance(coverage_dates, dict)
@@ -1523,7 +1525,11 @@ def load_shioaji_minute_market(
             or coverage.get("signal_eligible") is not True
             or coverage.get("requires_complete_day") is not True
         ):
-            raise CliError(4, "minute_market_manifest_invalid", "TXFR1 signal coverage contract is invalid")
+            raise CliError(
+                4,
+                "minute_market_manifest_invalid",
+                f"{signal_contract} signal coverage contract is invalid",
+            )
 
         relevant_dates = {
             day_text
@@ -1539,7 +1545,7 @@ def load_shioaji_minute_market(
             except json.JSONDecodeError as exc:
                 raise CliError(4, "minute_market_data_invalid", "Shioaji minute JSONL is invalid") from exc
             trading_day = str(row.get("trading_date", ""))
-            if trading_day not in relevant_dates or row.get("contract") != "TXFR1":
+            if trading_day not in relevant_dates or row.get("contract") != signal_contract:
                 continue
             if (
                 row.get("source") != "shioaji"
@@ -1549,7 +1555,11 @@ def load_shioaji_minute_market(
                 or row.get("research_role") != "signal_source"
                 or row.get("signal_eligible") is not True
             ):
-                raise CliError(4, "minute_market_data_invalid", "TXFR1 signal row identity is invalid")
+                raise CliError(
+                    4,
+                    "minute_market_data_invalid",
+                    f"{signal_contract} signal row identity is invalid",
+                )
             rows_by_date[trading_day].append(row)
 
         for day_text in relevant_dates:
@@ -1564,7 +1574,11 @@ def load_shioaji_minute_market(
                 or status.get("missing_bar_count") != 0
                 or len(bars) != 300
             ):
-                raise CliError(4, "minute_market_day_incomplete", "TXFR1 complete-day declaration does not match data")
+                raise CliError(
+                    4,
+                    "minute_market_day_incomplete",
+                    f"{signal_contract} complete-day declaration does not match data",
+                )
             trading_day = parse_day(day_text, "minute trading date")
             expected_start = datetime.combine(
                 trading_day,
@@ -1573,9 +1587,17 @@ def load_shioaji_minute_market(
             ).replace(hour=8, minute=46)
             for index_value, bar in enumerate(bars):
                 if bar.get("timestamp") != (expected_start + timedelta(minutes=index_value)).isoformat():
-                    raise CliError(4, "minute_market_day_incomplete", "TXFR1 day-session minutes are not continuous")
+                    raise CliError(
+                        4,
+                        "minute_market_day_incomplete",
+                        f"{signal_contract} day-session minutes are not continuous",
+                    )
                 if any(bar.get(field) is None for field in ("open", "high", "low", "close", "volume")):
-                    raise CliError(4, "minute_market_data_invalid", "TXFR1 OHLCV contains missing values")
+                    raise CliError(
+                        4,
+                        "minute_market_data_invalid",
+                        f"{signal_contract} OHLCV contains missing values",
+                    )
             selected_days[day_text] = bars
         evidence.append(
             {
@@ -1587,9 +1609,17 @@ def load_shioaji_minute_market(
             }
         )
     if not selected_days:
-        raise CliError(4, "minute_market_data_missing", "No complete TXFR1 minute days are available in range")
+        raise CliError(
+            4,
+            "minute_market_data_missing",
+            f"No complete {signal_contract} minute days are available in range",
+        )
     return [
-        {"date": day_text, "bars": selected_days[day_text]}
+        {
+            "date": day_text,
+            "contract": signal_contract,
+            "bars": selected_days[day_text],
+        }
         for day_text in sorted(selected_days)
     ], evidence
 
@@ -9042,6 +9072,7 @@ def command_run(args: argparse.Namespace):
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
+        "tx-foreign-positioning-global-intraday",
     }:
         minute_days, minute_evidence = load_shioaji_minute_market(
             args.data,
@@ -9209,6 +9240,7 @@ def command_run(args: argparse.Namespace):
                     official_us_rows or [],
                     config,
                     strategy,
+                    minute_days=minute_days or [],
                 )
             except InstitutionalGlobalIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
@@ -9337,7 +9369,7 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-intraday-mechanism-research"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
                 if engine_id == "tx-global-risk-night-response-intraday"
-                else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
+                else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
                 if engine_id == "tx-foreign-positioning-global-intraday"
                 else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
                 if engine_id == "tx-large-trader-open-interest-intraday"
@@ -9467,7 +9499,7 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-intraday-mechanism-research"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
             if engine_id == "tx-global-risk-night-response-intraday"
-            else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
+            else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
             if engine_id == "tx-foreign-positioning-global-intraday"
             else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
             if engine_id == "tx-large-trader-open-interest-intraday"

@@ -146,6 +146,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             self.hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 1)
@@ -194,6 +195,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 1)
@@ -239,6 +241,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 1)
@@ -287,6 +290,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 1)
@@ -309,6 +313,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             self.hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 0)
@@ -329,6 +334,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 0)
@@ -355,6 +361,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             stale_us,
             self.config,
             hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 0)
@@ -371,6 +378,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             self.hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 0)
@@ -387,6 +395,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
             self.us_rows,
             self.config,
             self.hypothesis,
+            minute_days=None,
         )
 
         self.assertEqual(result["metrics"]["round_trips"], 1)
@@ -405,6 +414,7 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
                 self.us_rows,
                 self.config,
                 unsafe,
+                minute_days=None,
             )
 
     def test_signal_uses_prior_complete_context_without_execution_day_prices(self) -> None:

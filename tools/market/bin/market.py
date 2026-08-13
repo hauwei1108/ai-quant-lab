@@ -795,7 +795,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_sync": True,
                 "data_reconcile": True,
                 "data_status": True,
-                "historical_futures_kbars": ["TX"],
+                "historical_futures_kbars": ["TX", "TMF"],
                 "historical_global_daily": ["US-RISK"],
                 "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
                 "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
@@ -1243,12 +1243,16 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         ), 0
     if args.source == "shioaji" and args.dataset == "futures-kbars":
         product = args.product.upper()
-        if product != "TX":
+        if product not in {"TX", "TMF"}:
             raise CliError(
                 2,
                 "shioaji_kbars_product_unsupported",
-                "Shioaji歷史分鐘K棒研究契約只接受TX",
+                "Shioaji歷史分鐘K棒研究契約只接受TX或TMF",
             )
+        contract_prefix = "TXF" if product == "TX" else "TMF"
+        signal_contract = f"{contract_prefix}R1"
+        roll_contract = f"{contract_prefix}R2"
+        contract_codes = (signal_contract, roll_contract)
         start_date = parse_date(args.start, "開始日期")
         end_date = parse_date(args.end, "結束日期")
         if end_date < start_date:
@@ -1273,7 +1277,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                     "source": "shioaji",
                     "dataset": "FuturesKbars1m",
                     "product": product,
-                    "contracts": ["TXFR1", "TXFR2"],
+                    "contracts": list(contract_codes),
                     "start_date": start_date.isoformat(),
                     "end_date": end_date.isoformat(),
                     "target": str(data_path),
@@ -1321,7 +1325,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         excluded_signal_dates: dict[str, dict[str, Any]] = {}
         verified_timestamp_normalization: str | None = None
         with realtime_market_session() as (api, sdk_version):
-            for contract_code in ("TXFR1", "TXFR2"):
+            for contract_code in contract_codes:
                 contract = resolve_futures_contract(api, product, contract_code)
                 output = io.StringIO()
                 request_error_type: str | None = None
@@ -1334,11 +1338,11 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             timeout=30000,
                         )
                 except Exception as exc:
-                    if contract_code == "TXFR1":
+                    if contract_code == signal_contract:
                         raise CliError(
                             6,
                             "shioaji_kbars_request_failed",
-                            "Shioaji TXFR1 歷史 K 棒請求失敗",
+                            f"Shioaji {signal_contract} 歷史 K 棒請求失敗",
                             {"contract": contract_code, "exception_type": type(exc).__name__},
                         ) from exc
                     request_error_type = type(exc).__name__
@@ -1349,13 +1353,13 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             raw_kbars,
                             start_date=start_date,
                             end_date=end_date,
-                            require_complete=contract_code == "TXFR1",
+                            require_complete=contract_code == signal_contract,
                             allow_partial_complete_days=(
                                 start_date != end_date
                             ),
                             required_normalization=(
                                 verified_timestamp_normalization
-                                if contract_code == "TXFR2"
+                                if contract_code == roll_contract
                                 else None
                             ),
                         )
@@ -1366,7 +1370,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             exc.message,
                             {"contract": contract_code, **exc.details},
                         ) from exc
-                if contract_code == "TXFR1":
+                if contract_code == signal_contract:
                     excluded_signal_dates.update(excluded_dates)
                     normalizations = {
                         aggregate["timestamp_normalization"]
@@ -1376,27 +1380,27 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         raise CliError(
                             4,
                             "historical_day_session_timestamp_mapping_invalid",
-                            "TXFR1 歷史日盤時間正規化不一致",
+                            f"{signal_contract} 歷史日盤時間正規化不一致",
                         )
                     verified_timestamp_normalization = next(iter(normalizations))
                 else:
                     aggregates = [
                         aggregate
                         for aggregate in aggregates
-                        if aggregate["trading_date"] in contract_dates["TXFR1"]
+                        if aggregate["trading_date"] in contract_dates[signal_contract]
                     ]
                 contract_dates[contract_code] = [
                     aggregate["trading_date"] for aggregate in aggregates
                 ]
                 role = (
                     "signal_source"
-                    if contract_code == "TXFR1"
+                    if contract_code == signal_contract
                     else "roll_observation_only"
                 )
                 contract_coverage[contract_code] = {
                     "role": role,
-                    "signal_eligible": contract_code == "TXFR1",
-                    "requires_complete_day": contract_code == "TXFR1",
+                    "signal_eligible": contract_code == signal_contract,
+                    "requires_complete_day": contract_code == signal_contract,
                     "request_status": "failed" if request_error_type else "ok",
                     "request_error_type": request_error_type,
                     "dates": {
@@ -1418,7 +1422,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                             "contract": contract_code,
                             "continuous_contract": True,
                             "research_role": role,
-                            "signal_eligible": contract_code == "TXFR1",
+                            "signal_eligible": contract_code == signal_contract,
                             "trading_date": aggregate["trading_date"],
                             "session": "day",
                             **bar,
@@ -1426,11 +1430,13 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         for bar in aggregate["bars"]
                     )
 
-        if not set(contract_dates["TXFR2"]).issubset(contract_dates["TXFR1"]):
+        if not set(contract_dates[roll_contract]).issubset(
+            contract_dates[signal_contract]
+        ):
             raise CliError(
                 4,
                 "shioaji_kbars_contract_coverage_mismatch",
-                "TXFR1 與 TXFR2 的完整交易日不一致",
+                f"{signal_contract} 與 {roll_contract} 的完整交易日不一致",
                 {"contract_dates": contract_dates},
             )
         if not rows:
@@ -1440,14 +1446,14 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "Shioaji 未回傳指定範圍的完整日盤分鐘 K 棒",
             )
 
-        trading_dates = contract_dates["TXFR1"]
+        trading_dates = contract_dates[signal_contract]
         for trading_date in trading_dates:
-            contract_coverage["TXFR2"]["dates"].setdefault(
+            contract_coverage[roll_contract]["dates"].setdefault(
                 trading_date,
                 {
                     "status": (
                         "request_failed"
-                        if contract_coverage["TXFR2"]["request_status"] == "failed"
+                        if contract_coverage[roll_contract]["request_status"] == "failed"
                         else "no_trades"
                     ),
                     "expected_bar_count": 300,
@@ -1479,7 +1485,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "fetched_at": fetched_at,
             "record_count": len(rows),
             "sessions": ["day"],
-            "contracts": ["TXFR1", "TXFR2"],
+            "contracts": list(contract_codes),
             "contract_coverage": contract_coverage,
             "excluded_signal_dates": excluded_signal_dates,
             "data_path": str(data_path),
@@ -1555,7 +1561,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_start": trading_dates[0],
                 "data_end": trading_dates[-1],
                 "sessions": ["day"],
-                "contracts": ["TXFR1", "TXFR2"],
+                "contracts": list(contract_codes),
                 "contract_coverage": contract_coverage,
                 "excluded_signal_dates": excluded_signal_dates,
                 "artifact": str(data_path),

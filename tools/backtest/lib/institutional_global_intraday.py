@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 import statistics
 from bisect import bisect_left
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from tools.backtest.lib.global_risk_intraday import build_us_risk_features
 
@@ -88,11 +89,45 @@ def _contract_is_expiry_unsafe(contract: str, execution_day: date) -> bool:
     return execution_day >= third_wednesday
 
 
+def _next_contract_month(year: int, month: int) -> str:
+    if month == 12:
+        return f"{year + 1:04d}01"
+    return f"{year:04d}{month + 1:02d}"
+
+
+def _continuous_r1_delivery_month(
+    execution_day: date,
+    trading_days: set[date],
+) -> str | None:
+    """Resolve R1 only where Shioaji's settlement-day roll is unambiguous."""
+
+    first = execution_day.replace(day=1)
+    nominal = first.replace(day=1 + (2 - first.weekday()) % 7 + 14)
+    if execution_day < nominal:
+        return f"{execution_day.year:04d}{execution_day.month:02d}"
+    if execution_day > nominal + timedelta(days=7):
+        return _next_contract_month(execution_day.year, execution_day.month)
+    adjusted = next(
+        (
+            item
+            for item in sorted(trading_days)
+            if nominal <= item <= nominal + timedelta(days=7)
+        ),
+        None,
+    )
+    if adjusted is None or execution_day == adjusted:
+        return None
+    if execution_day < adjusted:
+        return f"{execution_day.year:04d}{execution_day.month:02d}"
+    return _next_contract_month(execution_day.year, execution_day.month)
+
+
 def build_selected_contract_opening_gap_history(
     day_rows: list[dict[str, Any]],
     night_rows: list[dict[str, Any]],
     *,
     maximum_calendar_gap_days: int,
+    opening_observations: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """Build prior-only TX opening gaps along the contract selected by completed nights."""
 
@@ -127,7 +162,11 @@ def build_selected_contract_opening_gap_history(
             continue
         try:
             prior_close = float(histories[-1]["close"])
-            current_open = float(row["open"])
+            current_open = float(
+                opening_observations[day_text]
+                if opening_observations is not None
+                else row["open"]
+            )
         except (KeyError, TypeError, ValueError):
             continue
         if prior_close <= 0 or current_open <= 0:
@@ -140,6 +179,73 @@ def build_selected_contract_opening_gap_history(
                 "absolute_gap": abs(current_open / prior_close - 1),
             }
         )
+    return observations
+
+
+def _completed_0846_observations(
+    minute_days: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Validate the immutable minute-loader seam and expose completed 08:46 bars."""
+
+    taipei = ZoneInfo("Asia/Taipei")
+    observations: dict[str, dict[str, Any]] = {}
+    for minute_day in minute_days:
+        day_text = str(minute_day.get("date", ""))
+        bars = minute_day.get("bars")
+        contract = str(minute_day.get("contract", ""))
+        try:
+            trading_day = _day(day_text)
+        except InstitutionalGlobalIntradayError:
+            raise
+        if contract != "TMFR1" or not isinstance(bars, list) or len(bars) != 300:
+            raise InstitutionalGlobalIntradayError(
+                "institutional_minute_market_invalid",
+                "Runtime-parity replay requires one complete TMFR1 day-session minute series",
+            )
+        expected_start = datetime.combine(
+            trading_day,
+            datetime.min.time(),
+            tzinfo=taipei,
+        ).replace(hour=8, minute=46)
+        for index, bar in enumerate(bars):
+            if not isinstance(bar, dict) or bar.get("timestamp") != (
+                expected_start + timedelta(minutes=index)
+            ).isoformat():
+                raise InstitutionalGlobalIntradayError(
+                    "institutional_minute_market_invalid",
+                    "Runtime-parity replay minute timestamps are incomplete or ambiguous",
+                )
+            try:
+                values = [float(bar[field]) for field in ("open", "high", "low", "close")]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise InstitutionalGlobalIntradayError(
+                    "institutional_minute_market_invalid",
+                    "Runtime-parity replay minute OHLC is invalid",
+                ) from exc
+            open_price, high_price, low_price, close_price = values
+            if (
+                min(values) <= 0
+                or high_price < max(open_price, close_price)
+                or low_price > min(open_price, close_price)
+                or high_price < low_price
+            ):
+                raise InstitutionalGlobalIntradayError(
+                    "institutional_minute_market_invalid",
+                    "Runtime-parity replay minute OHLC violates price integrity",
+                )
+        if day_text in observations:
+            raise InstitutionalGlobalIntradayError(
+                "institutional_minute_market_invalid",
+                "Runtime-parity replay contains duplicate minute days",
+            )
+        observations[day_text] = {
+            "contract": contract,
+            "observed_at": bars[0]["timestamp"],
+            "open": float(bars[0]["open"]),
+            "close": float(bars[0]["close"]),
+            "bars_after_entry": bars[1:],
+            "day_close": float(bars[-1]["close"]),
+        }
     return observations
 
 
@@ -567,6 +673,8 @@ def evaluate_institutional_global_intraday(
     us_rows: list[dict[str, Any]],
     config: dict[str, Any],
     hypothesis: dict[str, Any],
+    *,
+    minute_days: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
     """Evaluate one frozen foreign-positioning rule with bounded TX day exposure."""
 
@@ -577,10 +685,36 @@ def evaluate_institutional_global_intraday(
     us_days = [item["day"] for item in us_features]
     nights = sorted(night_rows, key=lambda item: str(item.get("date", "")))
     night_days = [_day(item.get("date")) for item in nights]
+    trading_days = {_day(item.get("date")) for item in day_rows}
+    entry_observations = (
+        _completed_0846_observations(minute_days)
+        if minute_days is not None
+        else None
+    )
+    if entry_observations is not None:
+        for day_text, item in entry_observations.items():
+            item["delivery_month"] = _continuous_r1_delivery_month(
+                _day(day_text),
+                trading_days,
+            )
+    contract_bound_opening_observations: dict[str, float] | None = None
+    if entry_observations is not None:
+        contract_bound_opening_observations = {}
+        for day_text, item in entry_observations.items():
+            execution_day = _day(day_text)
+            night_index = bisect_left(night_days, execution_day) - 1
+            selected_contract = (
+                str(nights[night_index].get("contract", ""))
+                if night_index >= 0
+                else ""
+            )
+            if item["delivery_month"] == selected_contract:
+                contract_bound_opening_observations[day_text] = item["open"]
     opening_gap_history = build_selected_contract_opening_gap_history(
         day_rows,
         night_rows,
         maximum_calendar_gap_days=parameters["maximum_calendar_gap_days"],
+        opening_observations=contract_bound_opening_observations,
     )
     opening_gap_days = [item["day"] for item in opening_gap_history]
 
@@ -617,6 +751,9 @@ def evaluate_institutional_global_intraday(
     stale_us_observations = 0
     unsafe_expiry = 0
     stop_exits = 0
+    missing_entry_observations = 0
+    entry_contract_mismatches = 0
+    entry_contract_identity_unknown = 0
     for day_text in evaluation_dates:
         execution_day = _day(day_text)
         foreign_index = bisect_left(foreign_days, execution_day) - 1
@@ -627,6 +764,16 @@ def evaluate_institutional_global_intraday(
         night = nights[night_index] if night_index >= 0 else None
         contract = str(night.get("contract", "")) if night else ""
         row = day_by_date_contract.get((day_text, contract))
+        entry_observation = (
+            entry_observations.get(day_text)
+            if entry_observations is not None
+            else None
+        )
+        entry_contract_matches = bool(
+            entry_observation is not None
+            and entry_observation["delivery_month"] is not None
+            and entry_observation["delivery_month"] == contract
+        )
         histories = [
             item
             for item in contract_history.get(contract, [])
@@ -652,9 +799,17 @@ def evaluate_institutional_global_intraday(
             unsafe_expiry += 1
         if not context_valid:
             missing_context += 1
+        if entry_observations is not None and entry_observation is None:
+            missing_entry_observations += 1
+        elif entry_observation is not None and entry_observation["delivery_month"] is None:
+            entry_contract_identity_unknown += 1
+        elif entry_observation is not None and not entry_contract_matches:
+            entry_contract_mismatches += 1
         position = (
             _mechanism_position(parameters["mechanism"], foreign, us if us_fresh else None)
-            if context_valid and not expiry_unsafe
+            if context_valid
+            and not expiry_unsafe
+            and (entry_observations is None or entry_contract_matches)
             else 0
         )
 
@@ -675,7 +830,10 @@ def evaluate_institutional_global_intraday(
         )
         opening_gap = None
         if context_valid:
-            opening_gap = float(row["open"]) / float(previous["close"]) - 1
+            if entry_observations is None:
+                opening_gap = float(row["open"]) / float(previous["close"]) - 1
+            elif entry_contract_matches:
+                opening_gap = float(entry_observation["open"]) / float(previous["close"]) - 1
         if position:
             if gap_threshold is None:
                 position = 0
@@ -694,15 +852,42 @@ def evaluate_institutional_global_intraday(
         gross = 0.0
         net = 0.0
         if position:
-            entry = float(row["open"])
+            entry = (
+                float(entry_observation["close"])
+                if entry_observation is not None
+                else float(row["open"])
+            )
             stop_distance = statistics.median(prior_ranges) * parameters["stop_range_multiple"]
             stop_price = entry - position * stop_distance
-            stop_hit = (
-                float(row["low"]) <= stop_price
-                if position > 0
-                else float(row["high"]) >= stop_price
+            stop_hit = False
+            exit_price = (
+                float(entry_observation["day_close"])
+                if entry_observation is not None
+                else float(row["close"])
             )
-            exit_price = stop_price if stop_hit else float(row["close"])
+            if entry_observation is not None:
+                for bar in entry_observation["bars_after_entry"]:
+                    bar_open = float(bar["open"])
+                    stop_touched = (
+                        float(bar["low"]) <= stop_price
+                        if position > 0
+                        else float(bar["high"]) >= stop_price
+                    )
+                    if stop_touched:
+                        stop_hit = True
+                        exit_price = (
+                            min(bar_open, stop_price)
+                            if position > 0
+                            else max(bar_open, stop_price)
+                        )
+                        break
+            else:
+                stop_hit = (
+                    float(row["low"]) <= stop_price
+                    if position > 0
+                    else float(row["high"]) >= stop_price
+                )
+                exit_price = stop_price if stop_hit else float(row["close"])
             exit_reason = "volatility_stop" if stop_hit else "day_close"
             gross = position * (exit_price - entry)
             net = gross - 2 * parameters["cost_points_per_side"]
@@ -715,6 +900,31 @@ def evaluate_institutional_global_intraday(
                     "contract": contract,
                     "direction": "long" if position > 0 else "short",
                     "entry_price": entry,
+                    "entry_price_source": (
+                        "completed_08_46_close"
+                        if entry_observation is not None
+                        else "daily_open_legacy"
+                    ),
+                    "entry_observation_at": (
+                        entry_observation["observed_at"]
+                        if entry_observation is not None
+                        else None
+                    ),
+                    "entry_market_contract": (
+                        entry_observation["contract"]
+                        if entry_observation is not None
+                        else None
+                    ),
+                    "entry_market_delivery_month": (
+                        entry_observation["delivery_month"]
+                        if entry_observation is not None
+                        else None
+                    ),
+                    "opening_gap_observation_open": (
+                        entry_observation["open"]
+                        if entry_observation is not None
+                        else float(row["open"])
+                    ),
                     "exit_price": exit_price,
                     "exit_reason": exit_reason,
                     "gross_pnl_points": gross,
@@ -732,7 +942,13 @@ def evaluate_institutional_global_intraday(
                     "stop_distance_points": stop_distance,
                 }
             )
-        base_price = float(row["open"]) if row is not None and float(row["open"]) > 0 else 1.0
+        base_price = (
+            float(entry_observation["close"])
+            if entry_observation is not None
+            else float(row["open"])
+            if row is not None and float(row["open"]) > 0
+            else 1.0
+        )
         normalized = net / base_price
         returns.append(normalized)
         gross_points.append(gross)
@@ -786,6 +1002,9 @@ def evaluate_institutional_global_intraday(
             "unsafe_expiry_cash_observations": unsafe_expiry,
             "volatility_stop_exits": stop_exits,
             "missing_context_cash_observations": missing_context,
+            "missing_entry_observation_cash_observations": missing_entry_observations,
+            "entry_contract_mismatch_cash_observations": entry_contract_mismatches,
+            "entry_contract_identity_unknown_cash_observations": entry_contract_identity_unknown,
             "maximum_daily_round_trips_observed": max(item["round_trips"] for item in period_log),
             "round_trip_limit_violations": 0,
             "overnight_exposure_observations": 0,
@@ -798,5 +1017,7 @@ def evaluate_institutional_global_intraday(
             "Historical research result grants no Signal, Paper, Risk, Broker, or Live authority",
             "Foreign positioning and US closes must be complete before the next TX day session",
             "An unusually large opening move in the signal direction, missing context, or unsafe execution contract results in cash",
+            "Runtime-parity replay uses the completed 08:46 bar open for the gap guard and its close for entry; protective-stop evaluation starts with 08:47",
+            "Continuous R1 evidence is used only when Shioaji's settlement-day roll rule resolves to the Strategy-selected delivery month; mismatch or ambiguous roll day remains cash",
         ],
     }

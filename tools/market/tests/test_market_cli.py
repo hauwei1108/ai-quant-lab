@@ -216,7 +216,7 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(payload["error"]["code"], "shioaji_kbars_range_too_large")
 
-    def test_shioaji_kbars_sync_rejects_non_tx_product_before_login(self) -> None:
+    def test_shioaji_kbars_sync_dry_run_accepts_tmf_continuous_contracts(self) -> None:
         environment = dict(os.environ)
         environment.pop("SHIOAJI_API_KEY", None)
         environment.pop("SHIOAJI_SECRET_KEY", None)
@@ -237,6 +237,7 @@ class MarketCliTest(unittest.TestCase):
                 "2026-01-01",
                 "--end",
                 "2026-01-30",
+                "--dry-run",
             ],
             capture_output=True,
             text=True,
@@ -246,8 +247,12 @@ class MarketCliTest(unittest.TestCase):
         )
 
         payload = json.loads(result.stdout)
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(payload["error"]["code"], "shioaji_kbars_product_unsupported")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(payload["data"]["product"], "TMF")
+        self.assertEqual(payload["data"]["contracts"], ["TMFR1", "TMFR2"])
+        self.assertTrue(payload["data"]["read_only"])
+        self.assertFalse(payload["data"]["account_queries"])
+        self.assertEqual(payload["data"]["order_effect"], "none")
 
     def test_health_never_returns_secret(self) -> None:
         args = type("Args", (), {"context": None})()
@@ -260,7 +265,7 @@ class MarketCliTest(unittest.TestCase):
         self.assertNotIn("super-secret-token", rendered)
         self.assertEqual(
             envelope["data"]["capabilities"]["historical_futures_kbars"],
-            ["TX"],
+            ["TX", "TMF"],
         )
         self.assertEqual(
             envelope["data"]["capabilities"]["historical_global_daily"],

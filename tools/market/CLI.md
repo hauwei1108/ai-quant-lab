@@ -7,7 +7,7 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 ```text
 market health
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
-market data sync --source shioaji --dataset futures-kbars --product TX --start <date> --end <date> [--dry-run]
+market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
@@ -35,7 +35,7 @@ market news --market taiwan-futures
 
 Shioaji 歷史分鐘資料保存於：
 
-`workspace/data/market/shioaji/FuturesKbars1m/TX/`
+`workspace/data/market/shioaji/FuturesKbars1m/<TX|TMF>/`
 
 官方美國日收盤資料保存於：
 

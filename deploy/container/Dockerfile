@@ -32,7 +32,9 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python tests/cloud/test_host_broker_gateway.py && \
     python tests/cloud/test_deployment_contract.py && \
     python -m unittest tools.backtest.tests.test_institutional_global_intraday && \
+    python -m unittest tools.backtest.tests.test_foreign_positioning_runtime_parity && \
     python -m unittest tools.market.tests.test_market_cli.MarketCliTest.test_load_rows_relocates_cross_platform_snapshot_paths && \
+    python -m unittest tools.market.tests.test_market_cli.MarketCliTest.test_shioaji_kbars_sync_dry_run_accepts_tmf_continuous_contracts && \
     python -m unittest tools.backtest.tests.test_backtest_cli.MinuteStructureResearchCliTests.test_run_uses_prior_complete_minute_day_and_exits_next_day_at_close && \
     python -m unittest tools.backtest.tests.test_backtest_cli.OfficialUsRiskLoaderTests && \
     python -m pip download --disable-pip-version-check --only-binary=:all: \

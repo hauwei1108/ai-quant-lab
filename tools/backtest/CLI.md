@@ -103,13 +103,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 彙總一致。這份資料只補足當日營運Signal，不改寫FinMind歷史，不可用於`run`、Research或
 績效回測。輸出會明示`operational_session_evidence_used`並綁定Artifact SHA-256。
 
-外資定位策略的 08:46 第一根 K 棒不是 `signal --session-evidence` 的輸入：Agent 在盤前先完成方向判斷，Go Runtime 再從 Paper manifest 的 `broker.entry_market` 取得已完成的一分鐘開盤觀察，套用 Signal 內的 `opening_gap_guard`。契約不同、觀察未完成、時間不是 08:46、資料過舊或跳空超標時都保持空手，Risk 與 Broker 不會收到新部位要求。
+外資定位策略的 08:46 第一根 K 棒不是 `signal --session-evidence` 的輸入：Agent 在盤前先完成方向判斷，Go Runtime 再從 Paper manifest 的 `broker.entry_market` 取得已完成的一分鐘開盤觀察，套用 Signal 內的 `opening_gap_guard`。契約不同、觀察未完成、時間不是 08:46、資料過舊或跳空超標時都保持空手，Risk 與 Broker 不會收到新部位要求。歷史 `run` 則固定讀取 Market CLI 驗證的 immutable Shioaji TMFR1 分鐘 Snapshot：先依 Shioaji 官方結算日換月規則與已驗證歷史交易日解析 R1 當日交割月份，只有與策略選定月份相同時才可重播；月份不符或換月日無法唯一判定即保持現金。08:46 bar 的 open 只用於 gap guard，該 bar 完成後以 close 作為最早進場價，停損從 08:47 起依序重播，最晚以 13:45 close 歸零；缺少完整分鐘日亦保持現金。
 
 Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆。未知年度、日曆缺失、持有契約缺價或證據不一致時 fail-closed；年度行事曆不能預知日後臨時休市，因此輸出會保留每日公告監控警告。
 
 共同契約：
 
-- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`與`tx-same-day-opening-intraday`固定改讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
+- 除下方明列的分鐘研究 Engine 外，歷史研究與`run`只讀取 Market Tool 已驗證的 FinMind `TaiwanFuturesDaily`不可變Snapshot；`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`與`tx-foreign-positioning-global-intraday`固定另讀 Market CLI 的 immutable Shioaji `FuturesKbars1m` Snapshot。
 - 只使用日盤 `position` 與單一期貨契約，排除價差契約。
 - 每日選擇成交量最大的單一期貨契約。
 - 當日收盤形成訊號，套用至下一期收盤報酬。
