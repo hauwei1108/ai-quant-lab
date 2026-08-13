@@ -1,0 +1,112 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-tx-tmf-lead-lag
+completed_at: 2026-08-13T16:19:00+08:00
+owner: Review Agent
+outcome: zero_qualified_hypotheses
+decision: reject_frozen_hypothesis_before_validation
+reason: The frozen TX-leads-TMF rule produced zero signals across 220 TMF Discovery days and failed the predeclared minimum sample gate of 30 round trips.
+frozen_source:
+  revision: f426192
+  task_context:
+    historical_path: workspace/context/tmf-tx-lead-lag-research-1.0.0.yaml
+    sha256: ac8a2d61ab3212dba86f79f9fe4587dddf3cd79af185309b85c35cdda8b31c3b
+  hypothesis:
+    historical_path: workspace/research/cycles/research-20260813-tx-tmf-lead-lag/hypotheses/tmf-tx-lead-catch-up-0.1.0.yaml
+    sha256: 192eccf537006ea9a602e651841db2e466c64042734dd8bfa997c6de962e41e1
+  config_sha256: 34539a16cf4de95ee9c9b87b7b53d33986aa8fd7f778069ba4f8b3cdf430a986
+  memory_cutoff: 2026-08-13T16:10:49.169347+08:00
+  memory_index_sha256: 511308602c857d3bffb8c11fe378b571ef363dc0e47c0cf8971a98585780c4a3
+  focused_recall_sha256: 226cc77f355b5f0c2948148128c2dc08cf9c70503449503cbad0921ffb589a0a
+  broad_recall_sha256: e54393fd0029c193047fe17e0a76b3c3cf085c52dc6ceb14e3de4b8c3f5b0908
+engine:
+  id: tx-tmf-lead-lag-intraday
+  run_version: 1.35.0
+  original_capability_revision: 96a4a61
+  missing_leader_cash_fix_revision: 3392fb3
+  run_source_aggregate_sha256: 6e2eb388cfb7babe66ea730eb7f4d4103c91313f65be06f52b15cf92c3853389
+  disposition: removed_from_current_tree_after_zero_surviving_hypotheses
+frozen_rule:
+  leader: {product: TX, contract: TXFR1}
+  target: {product: TMF, contract: TMFR1}
+  return_lookback_minutes: 5
+  minimum_tx_absolute_return: 0.002
+  minimum_tx_directional_efficiency: 0.60
+  maximum_tmf_to_tx_return_ratio: 0.50
+  minimum_same_direction_return_gap: 0.001
+  entry: next TMF one-minute open after completed aligned bars
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  maximum_holding_minutes: 10
+  end_of_day_flat: true
+  overnight_exposure: forbidden
+  cost: {points_per_side: 6, round_trip_points: 12, point_value_twd: 10}
+  discovery_gate: positive net points, at least 30 complete round trips, and complete day-flat integrity
+data_evidence:
+  source: shioaji FuturesKbars1m
+  requested_window: [2024-07-29, 2025-06-30]
+  observed_window: [2024-07-29, 2025-06-30]
+  tmf_complete_days: 220
+  tx_and_tmf_aligned_days: 219
+  missing_tx_cash_days: [2025-01-02]
+  ordered_input_data_sha256: 02a9ca14b9be9ab66b95aa1b5f1a2f6ae84fca917dfa1761516e7c0f945ba025
+  validation_2025_07_01_through_2026_03_31: sealed_not_opened
+  holdout_2026_04_01_through_2026_08_10: sealed_not_opened
+discovery_result:
+  run_id: bt-89ce46ee87af8a5ca3be
+  run_sha256: 722c189f281829e299f5fe260b279687cbf030cbd8e5770faa62834496cd61be
+  observations: 220
+  round_trips: 0
+  gross_pnl_points: 0.0
+  net_pnl_points: 0.0
+  cash_ratio: 1.0
+  maximum_daily_round_trips_observed: 0
+  missing_leader_cash_days: 1
+  gate: rejected_zero_signals_and_insufficient_sample
+review:
+  facts:
+    - No minute satisfied the complete frozen trigger; therefore no entry, cost, profit, or loss occurred.
+    - The single missing TX day was retained as an explicit cash day rather than deleted from the TMF sample.
+    - All available TX/TMF pairs passed exact timestamp alignment, and no future bar, overnight position, or end-of-day position was used.
+  interpretation:
+    - This exact five-minute, 20-basis-point TX impulse with at most 50-percent TMF participation is not a viable strategy on the observed one-minute sample.
+    - Zero triggers do not prove that every TX/TMF lead-lag relationship is absent.
+    - Whether economically useful lead-lag exists below one-minute resolution is UNKNOWN because that data was not tested.
+anti_overfit_decision:
+  lower_ratio_threshold_after_result: forbidden
+  lower_tx_move_threshold_after_result: forbidden
+  change_lookback_or_exit_after_result: forbidden
+  validation_opened: false
+tool_gap:
+  github_issue: 31
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/31
+  finding: TXFR1 lacks a complete 2025-01-02 minute day while TMFR1 is complete.
+  current_safe_effect: explicit_cash_day
+  source_data_remediation_status: open
+safety_integrity:
+  leader_contract: TXFR1
+  target_contract: TMFR1
+  paired_timestamp_alignment: true
+  entry_uses_next_bar_open: true
+  future_bar_signal_use: false
+  maximum_daily_round_trips_observed: 0
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+paper_qualification:
+  executed: false
+  reason: The frozen rule did not produce the minimum Discovery sample, so Validation and Go Runtime work are not justified.
+artifact_lifecycle:
+  raw_backtest_run: summarized_then_removed
+  detailed_freeze_inputs: preserved_in_git_revision_f426192_then_removed_from_current_tree
+  memory_artifacts: summarized_then_removed_from_current_tree
+  rejected_research_engine: preserved_in_git_revisions_then_removed_from_current_tree
+  current_tree_retained_artifact: this_results_summary_only
+portfolio_status:
+  new_paper_worthy_strategy_count: 0
+  existing_paper_worthy_candidate_unchanged: tmf-foreign-options-agreement-only-0.1.0
+next_step: Continue with a genuinely different information source or economic mechanism; do not retune this lead-lag rule on the same history.

@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.35.0"
+ENGINE_VERSION = "1.36.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -40,7 +40,6 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
-    "tx-tmf-lead-lag-intraday",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
@@ -53,7 +52,6 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
-    "tx-tmf-lead-lag-intraday",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
     "tx-large-trader-open-interest-intraday",
@@ -63,7 +61,6 @@ RESEARCH_HYPOTHESIS_ENGINES = {
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
-    "tx-tmf-lead-lag-intraday",
     "tx-global-risk-night-response-intraday",
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
@@ -93,10 +90,6 @@ from tools.backtest.lib.institutional_global_intraday import (
     InstitutionalGlobalIntradayError,
     evaluate_institutional_global_intraday,
     evaluate_institutional_signal,
-)
-from tools.backtest.lib.lead_lag_intraday import (
-    LeadLagIntradayError,
-    evaluate_lead_lag_hypothesis,
 )
 from tools.backtest.lib.large_trader_intraday import (
     LargeTraderIntradayError,
@@ -9216,7 +9209,6 @@ def command_run(args: argparse.Namespace):
     )
     series = front_series(rows, config.get("session", "day"))
     minute_days: list[dict[str, Any]] | None = None
-    leader_minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None
     large_trader_rows: list[dict[str, Any]] | None = None
@@ -9225,7 +9217,6 @@ def command_run(args: argparse.Namespace):
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
-        "tx-tmf-lead-lag-intraday",
         "tx-foreign-positioning-global-intraday",
     }:
         minute_days, minute_evidence = load_shioaji_minute_market(
@@ -9234,13 +9225,6 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *minute_evidence]
-    if engine_id == "tx-tmf-lead-lag-intraday":
-        leader_minute_days, leader_minute_evidence = load_shioaji_minute_market(
-            "TX",
-            start,
-            end,
-        )
-        data_evidence = [*data_evidence, *leader_minute_evidence]
     if engine_id == "tx-global-risk-night-response-intraday":
         official_us_rows, official_us_evidence = load_official_us_risk_market(
             start,
@@ -9280,10 +9264,6 @@ def command_run(args: argparse.Namespace):
     if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
-        )
-    elif engine_id == "tx-tmf-lead-lag-intraday":
-        engine_source_paths.append(
-            (ROOT / "tools" / "backtest" / "lib" / "lead_lag_intraday.py").resolve()
         )
     elif engine_id == "tx-global-risk-night-response-intraday":
         engine_source_paths.append(
@@ -9394,16 +9374,6 @@ def command_run(args: argparse.Namespace):
                     strategy,
                 )
             except IntradayMechanismError as exc:
-                raise CliError(2, exc.code, exc.message) from exc
-        elif engine_id == "tx-tmf-lead-lag-intraday":
-            try:
-                result = evaluate_lead_lag_hypothesis(
-                    leader_minute_days or [],
-                    minute_days or [],
-                    config,
-                    strategy,
-                )
-            except LeadLagIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-global-risk-night-response-intraday":
             try:
@@ -9562,8 +9532,6 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-same-day-opening-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
                 if engine_id == "tx-intraday-mechanism-research"
-                else "completed_aligned_tx_tmf_minutes_next_bar_tmf_entry_day_flat"
-                if engine_id == "tx-tmf-lead-lag-intraday"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
                 if engine_id == "tx-global-risk-night-response-intraday"
                 else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
@@ -9696,8 +9664,6 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-same-day-opening-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
             if engine_id == "tx-intraday-mechanism-research"
-            else "completed_aligned_tx_tmf_minutes_next_bar_tmf_entry_day_flat"
-            if engine_id == "tx-tmf-lead-lag-intraday"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
             if engine_id == "tx-global-risk-night-response-intraday"
             else "prior_foreign_tx_txo_positioning_completed_0846_open_guard_close_entry_bounded_intraday"
