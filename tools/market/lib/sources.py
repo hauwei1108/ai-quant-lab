@@ -17,12 +17,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 
 FINMIND_API = "https://api.finmindtrade.com/api/v4/data"
 TAIFEX_INDEX_MARGIN_URL = "https://www.taifex.com.tw/cht/5/indexMargingDetail"
+TAIFEX_LARGE_TRADER_FUTURES_URL = (
+    "https://www.taifex.com.tw/cht/3/largeTraderFutDown"
+)
+TAIFEX_LARGE_TRADER_OPTIONS_URL = (
+    "https://www.taifex.com.tw/cht/3/largeTraderOptDown"
+)
 FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 CBOE_VIX_HISTORY_URL = (
     "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
@@ -44,6 +50,285 @@ class MarketSourceError(Exception):
         self.error_code = error_code
         self.message = message
         self.details = details or {}
+
+
+def _add_months(value: date, months: int) -> date:
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    month_days = (
+        31,
+        29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    )
+    return date(year, month, min(value.day, month_days[month - 1]))
+
+
+def _taifex_large_trader_chunks(
+    start_date: date,
+    end_date: date,
+) -> Iterable[tuple[date, date]]:
+    current = start_date
+    while current <= end_date:
+        chunk_end = min(end_date, _add_months(current, 3) - timedelta(days=1))
+        yield current, chunk_end
+        current = chunk_end + timedelta(days=1)
+
+
+def _fetch_taifex_large_trader_csv(
+    endpoint: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, str]]:
+    body = urllib.parse.urlencode(
+        {
+            "queryStartDate": start_date.strftime("%Y/%m/%d"),
+            "queryEndDate": end_date.strftime("%Y/%m/%d"),
+        }
+    ).encode("ascii")
+    request = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={
+            "Accept": "text/csv",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            content = response.read()
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_large_trader_http_error",
+            "TAIFEX rejected the large-trader data request",
+            {"endpoint": endpoint, "http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_large_trader_unavailable",
+            "TAIFEX large-trader data is unavailable",
+            {"endpoint": endpoint},
+        ) from exc
+
+    document: str | None = None
+    for encoding in ("utf-8-sig", "cp950"):
+        try:
+            document = content.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if document is None:
+        raise MarketSourceError(
+            6,
+            "taifex_large_trader_invalid_response",
+            "TAIFEX large-trader response has an unsupported encoding",
+            {"endpoint": endpoint},
+        )
+    try:
+        reader = csv.DictReader(io.StringIO(document))
+        rows = [
+            {str(key).strip(): str(value).strip() for key, value in row.items()}
+            for row in reader
+            if row and any(str(value).strip() for value in row.values())
+        ]
+    except (csv.Error, AttributeError) as exc:
+        raise MarketSourceError(
+            6,
+            "taifex_large_trader_invalid_response",
+            "TAIFEX large-trader response is not valid CSV",
+            {"endpoint": endpoint},
+        ) from exc
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "taifex_large_trader_empty",
+            "TAIFEX large-trader request returned no observations",
+            {"endpoint": endpoint},
+        )
+    return rows
+
+
+def fetch_taifex_large_trader_open_interest(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch complete TX/TXO all-contract large-trader open interest."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+
+    raw_futures: list[dict[str, str]] = []
+    raw_options: list[dict[str, str]] = []
+    for chunk_start, chunk_end in _taifex_large_trader_chunks(start_date, end_date):
+        raw_futures.extend(
+            _fetch_taifex_large_trader_csv(
+                TAIFEX_LARGE_TRADER_FUTURES_URL,
+                chunk_start,
+                chunk_end,
+            )
+        )
+        raw_options.extend(
+            _fetch_taifex_large_trader_csv(
+                TAIFEX_LARGE_TRADER_OPTIONS_URL,
+                chunk_start,
+                chunk_end,
+            )
+        )
+
+    trader_scopes = {
+        "0": "all_large_traders",
+        "1": "specific_legal_entities",
+    }
+    option_types = {
+        "買權": "call",
+        "CALL": "call",
+        "call": "call",
+        "賣權": "put",
+        "PUT": "put",
+        "put": "put",
+    }
+
+    def normalize(
+        row: dict[str, str],
+        *,
+        market: str,
+        product: str,
+    ) -> dict[str, Any] | None:
+        row_product = str(row.get("商品(契約)") or row.get("契約") or "").strip()
+        contract_scope = str(row.get("到期月份(週別)") or "").strip()
+        if row_product != product or contract_scope != "999999":
+            return None
+        trader_scope = trader_scopes.get(str(row.get("交易人類別") or "").strip())
+        option_type = None
+        if market == "options":
+            option_type = option_types.get(str(row.get("買賣權") or "").strip())
+        if trader_scope is None or (market == "options" and option_type is None):
+            raise MarketSourceError(
+                4,
+                "taifex_large_trader_schema_mismatch",
+                "TAIFEX large-trader identity fields do not match the contract",
+                {"market": market},
+            )
+        try:
+            row_date = datetime.strptime(str(row["日期"]).strip(), "%Y/%m/%d").date()
+            values = {
+                "top5_long_open_interest": int(str(row["前五大交易人買方"]).replace(",", "")),
+                "top5_short_open_interest": int(str(row["前五大交易人賣方"]).replace(",", "")),
+                "top10_long_open_interest": int(str(row["前十大交易人買方"]).replace(",", "")),
+                "top10_short_open_interest": int(str(row["前十大交易人賣方"]).replace(",", "")),
+                "market_open_interest": int(str(row["全市場未沖銷部位數"]).replace(",", "")),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MarketSourceError(
+                4,
+                "taifex_large_trader_schema_mismatch",
+                "TAIFEX large-trader values do not match the contract",
+                {"market": market},
+            ) from exc
+        if not start_date <= row_date <= end_date or any(value < 0 for value in values.values()):
+            raise MarketSourceError(
+                4,
+                "taifex_large_trader_invalid",
+                "TAIFEX large-trader row is outside the requested contract",
+                {"market": market},
+            )
+        return {
+            "date": row_date.isoformat(),
+            "market": market,
+            "product": product,
+            "option_type": option_type,
+            "trader_scope": trader_scope,
+            "contract_scope": "all_contracts",
+            **values,
+            "observation_status": "complete",
+        }
+
+    normalized = [
+        item
+        for row in raw_futures
+        if (item := normalize(row, market="futures", product="TX")) is not None
+    ]
+    normalized.extend(
+        item
+        for row in raw_options
+        if (item := normalize(row, market="options", product="TXO")) is not None
+    )
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "taifex_large_trader_empty",
+            "TAIFEX returned no TX/TXO all-contract observations",
+        )
+
+    expected_identities = {
+        ("futures", None, "all_large_traders"),
+        ("futures", None, "specific_legal_entities"),
+        ("options", "call", "all_large_traders"),
+        ("options", "call", "specific_legal_entities"),
+        ("options", "put", "all_large_traders"),
+        ("options", "put", "specific_legal_entities"),
+    }
+    deduplicated: dict[tuple[str, str, str | None, str], dict[str, Any]] = {}
+    conflicting_dates: set[str] = set()
+    for row in normalized:
+        key = (
+            row["date"],
+            row["market"],
+            row["option_type"],
+            row["trader_scope"],
+        )
+        existing = deduplicated.get(key)
+        if existing is None:
+            deduplicated[key] = row
+        elif existing != row:
+            conflicting_dates.add(row["date"])
+    normalized = list(deduplicated.values())
+    identities_by_date: dict[str, set[tuple[str, str | None, str]]] = {}
+    for row in normalized:
+        identities_by_date.setdefault(row["date"], set()).add(
+            (row["market"], row["option_type"], row["trader_scope"])
+        )
+    incomplete_dates = sorted(
+        {
+            *conflicting_dates,
+            *(
+                day
+                for day, identities in identities_by_date.items()
+                if identities != expected_identities
+            ),
+        }
+    )
+    if incomplete_dates:
+        raise MarketSourceError(
+            4,
+            "taifex_large_trader_incomplete",
+            "TAIFEX large-trader data is incomplete or ambiguous",
+            {"dates": incomplete_dates},
+        )
+    market_order = {"futures": 0, "options": 1}
+    scope_order = {"all_large_traders": 0, "specific_legal_entities": 1}
+    return sorted(
+        normalized,
+        key=lambda row: (
+            row["date"],
+            market_order[row["market"]],
+            row["option_type"] or "",
+            scope_order[row["trader_scope"]],
+        ),
+    )
 
 
 def _fetch_csv(request: urllib.request.Request, source: str) -> list[dict[str, str]]:

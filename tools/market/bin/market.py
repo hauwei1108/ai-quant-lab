@@ -492,6 +492,8 @@ def product_root(product: str) -> Path:
         return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
     if product.upper() == "TX-INSTITUTIONAL":
         return DATA_ROOT / "finmind" / "InstitutionalDerivatives" / "TX-INSTITUTIONAL"
+    if product.upper() == "TX-LARGE-TRADER":
+        return DATA_ROOT / "taifex" / "LargeTraderOpenInterest" / "TX-LARGE-TRADER"
     return DATA_ROOT / "finmind" / "TaiwanFuturesDaily" / product.upper()
 
 
@@ -517,6 +519,143 @@ def canonical_rows(rows: list[dict[str, Any]]) -> bytes:
         for row in rows
     ]
     return (("\n".join(lines) + "\n") if lines else "").encode("utf-8")
+
+
+def persist_immutable_snapshot(
+    *,
+    run_id: str,
+    source: str,
+    dataset: str,
+    product: str,
+    start_date: date,
+    end_date: date,
+    rows: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
+    manifest_extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    target_root = product_root(product)
+    snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+    data_path = target_root / f"{snapshot_name}.jsonl"
+    manifest_path = target_root / f"{snapshot_name}.manifest.json"
+    index_path = target_root / "latest-index.json"
+    raw = canonical_rows(rows)
+    digest = hashlib.sha256(raw).hexdigest()
+    dates = sorted({str(row["date"]) for row in rows})
+    if not dates:
+        raise CliError(4, "data_unavailable", f"{dataset} returned no dated observations")
+
+    target_root.mkdir(parents=True, exist_ok=True)
+    temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
+    temporary_path.write_bytes(raw)
+    temporary_path.replace(data_path)
+    fetched_at = now_iso()
+    manifest = {
+        "schema_version": "1",
+        "snapshot_id": run_id,
+        "run_id": run_id,
+        "source": source,
+        "dataset": dataset,
+        "product": product,
+        "requested_start": start_date.isoformat(),
+        "requested_end": end_date.isoformat(),
+        "data_start": dates[0],
+        "data_end": dates[-1],
+        "fetched_at": fetched_at,
+        "record_count": len(rows),
+        "data_path": str(data_path),
+        "sha256": digest,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+        **(manifest_extra or {}),
+    }
+    manifest_bytes = (
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8")
+    manifest_temporary_path = target_root / f".{snapshot_name}.manifest.json.tmp"
+    manifest_temporary_path.write_bytes(manifest_bytes)
+    manifest_temporary_path.replace(manifest_path)
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+
+    existing_snapshots: list[dict[str, Any]] = []
+    if index_path.is_file():
+        try:
+            existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "snapshot_index_invalid", f"{dataset} Snapshot Index is invalid") from exc
+        if (
+            not isinstance(existing_index, dict)
+            or existing_index.get("source") != source
+            or existing_index.get("dataset") != dataset
+            or existing_index.get("product") != product
+            or not isinstance(existing_index.get("snapshots"), list)
+        ):
+            raise CliError(
+                4,
+                "snapshot_index_invalid",
+                f"{dataset} Snapshot Index identity is inconsistent",
+            )
+        existing_snapshots = list(existing_index["snapshots"])
+    index = {
+        "schema_version": "1",
+        "source": source,
+        "dataset": dataset,
+        "product": product,
+        "updated_at": fetched_at,
+        "snapshots": [
+            *existing_snapshots,
+            {
+                "snapshot_id": run_id,
+                "requested_start": start_date.isoformat(),
+                "requested_end": end_date.isoformat(),
+                "data_start": dates[0],
+                "data_end": dates[-1],
+                "fetched_at": fetched_at,
+                "manifest_path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "data_sha256": digest,
+            },
+        ],
+    }
+    index_bytes = (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    index_temporary_path = target_root / f".latest-index.{run_id}.json.tmp"
+    index_temporary_path.write_bytes(index_bytes)
+    index_temporary_path.replace(index_path)
+    index_hash = hashlib.sha256(index_bytes).hexdigest()
+    evidence.extend(
+        [
+            {"type": "dataset", "path": str(data_path), "sha256": digest},
+            {"type": "manifest", "path": str(manifest_path), "sha256": manifest_hash},
+            {
+                "type": "snapshot_index",
+                "path": str(index_path),
+                "sha256": index_hash,
+                "mutable_selector_only": True,
+            },
+        ]
+    )
+    return {
+        "source": source,
+        "dataset": dataset,
+        "product": product,
+        "record_count": len(rows),
+        "data_start": dates[0],
+        "data_end": dates[-1],
+        "artifact": str(data_path),
+        "manifest": str(manifest_path),
+        "manifest_sha256": manifest_hash,
+        "snapshot_index": str(index_path),
+        "snapshot_index_sha256": index_hash,
+        "immutable_snapshot": True,
+        "sha256": digest,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
 
 
 def request_finmind_futures_daily(
@@ -558,6 +697,16 @@ def request_finmind_foreign_derivatives_positioning(
             start_date,
             end_date,
         )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_taifex_large_trader_open_interest(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_taifex_large_trader_open_interest(start_date, end_date)
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
@@ -649,6 +798,7 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_futures_kbars": ["TX"],
                 "historical_global_daily": ["US-RISK"],
                 "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
+                "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -669,6 +819,76 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "taifex" and args.dataset == "large-trader-open-interest":
+        product = args.product.upper()
+        if product != "TX-LARGE-TRADER":
+            raise CliError(
+                2,
+                "taifex_large_trader_product_unsupported",
+                "TAIFEX large-trader research contract only accepts TX-LARGE-TRADER",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "taifex",
+                    "dataset": "LargeTraderOpenInterest",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        rows = request_taifex_large_trader_open_interest(start_date, end_date)
+        if not rows:
+            raise CliError(
+                4,
+                "taifex_large_trader_unavailable",
+                "TAIFEX returned no complete TX/TXO large-trader observations",
+            )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="taifex",
+            dataset="LargeTraderOpenInterest",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "source_urls": {
+                    "futures": market_sources.TAIFEX_LARGE_TRADER_FUTURES_URL,
+                    "options": market_sources.TAIFEX_LARGE_TRADER_OPTIONS_URL,
+                },
+                "markets": ["futures", "options"],
+                "contract_scope": "all_contracts",
+                "trader_scopes": [
+                    "all_large_traders",
+                    "specific_legal_entities",
+                ],
+                "sessions": ["post_close_open_interest"],
+                "decision_usable_from": "next_trading_day_only",
+                "operational_availability_before_taiwan_open": "UNKNOWN",
+            },
+        )
+        data["decision_usable_from"] = "next_trading_day_only"
+        data["operational_availability_before_taiwan_open"] = "UNKNOWN"
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "institutional-derivatives":
         product = args.product.upper()
         if product != "TX-INSTITUTIONAL":

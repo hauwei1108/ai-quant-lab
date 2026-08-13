@@ -4,7 +4,7 @@ tools:
   market:
     contract: tools/market/CLI.md
     status: implemented
-    implementation: immutable_finmind_snapshots_with_shioaji_read_only_complete_day_session_and_delayed_reconciliation
+    implementation: immutable_finmind_and_official_taifex_research_snapshots_with_shioaji_read_only_complete_day_session_and_delayed_reconciliation
     launcher: market.cmd
     external_validation: passed_2026-07-23
     history_start: 2010-01-04
@@ -83,6 +83,20 @@ tools:
       maintenance_margin_twd: 24400
       initial_margin_twd: 31800
       user_specific_fee_evidence: pending
+    large_trader_open_interest:
+      command: data sync
+      source: taifex
+      dataset: LargeTraderOpenInterest
+      product: TX-LARGE-TRADER
+      markets: [futures, options]
+      contract_scope: all_contracts
+      trader_scopes: [all_large_traders, specific_legal_entities]
+      decision_usable_from: next_trading_day_only
+      immutable_artifact: true
+      research_only: true
+      account_queries: false
+      order_effect: none
+      operational_daily_availability: unknown
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -181,7 +195,8 @@ tools:
       - tx-prior-day-session-feature-intraday
       - tx-day-price-shock-night-reversal
       - tx-day-price-shock-cross-session-reversal
-    engine_version: 1.22.0
+      - tx-large-trader-open-interest-intraday
+    engine_version: 1.31.0
     research_only_engines:
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
@@ -192,6 +207,14 @@ tools:
           - volume_confirmed_return
         maximum_primary_signals_per_candidate: 1
         maximum_regime_filters_per_candidate: 1
+      tx-large-trader-open-interest-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_go_parity
+        signal_cutoff: prior_completed_taifex_report
+        optional_information: completed_report_date_night_response
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
     research_regime_coverage_precheck:
       command: coverage
       candidate_schema_version: 5

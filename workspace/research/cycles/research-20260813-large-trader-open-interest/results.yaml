@@ -1,0 +1,116 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-large-trader-open-interest
+completed_at: 2026-08-13T08:40:00+08:00
+outcome: zero_qualified_hypotheses
+decision: reject_entire_frozen_family_before_validation
+reason: No frozen hypothesis passed the predeclared Discovery gate of positive net PnL after 12 points round-trip cost, at least 80 round trips, and complete day-flat integrity.
+data_evidence:
+  tx_price:
+    requested_range: [2010-01-04, 2018-12-28]
+    sha256: d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c
+    bounded_snapshot: true
+  taifex_large_trader:
+    requested_range: [2010-01-04, 2018-12-28]
+    normalized_observations: 13338
+    sha256: d6116fcccddc3f993d36c7a8e0a485acaee653f6b11fadf19bc4f9b1df5bc97c
+    bounded_snapshot: true
+    sources: [official_taifex_futures_large_trader_download, official_taifex_options_large_trader_download]
+  chronological_validation_2019_2022:
+    status: sealed_not_opened
+  data_2023_onward:
+    status: sealed_not_opened
+frozen_cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+discovery_results:
+  - hypothesis: tx-large-trader-futures-level-0.1.0
+    run_id: bt-c5773481807e5f1dbce5
+    mechanism: futures_level_continuation
+    round_trips: 539
+    gross_pnl_points: 1820.5
+    net_pnl_points: -4647.5
+    win_rate: 0.4007
+    profit_factor: 0.6928
+    sharpe_zero_rate: -1.0711
+    max_drawdown: -0.4466
+    trade_pnl_t_statistic: -3.278
+    trade_pnl_two_sided_normal_p_value: 0.001046
+    gate: rejected_negative_net_pnl
+  - hypothesis: tx-large-trader-futures-change-0.1.0
+    run_id: bt-1111edfd0029d19d306a
+    mechanism: futures_change_continuation
+    round_trips: 535
+    gross_pnl_points: 2226.875
+    net_pnl_points: -4193.125
+    win_rate: 0.4112
+    profit_factor: 0.7042
+    sharpe_zero_rate: -1.0969
+    max_drawdown: -0.4040
+    trade_pnl_t_statistic: -3.249
+    trade_pnl_two_sided_normal_p_value: 0.001158
+    gate: rejected_negative_net_pnl
+  - hypothesis: tx-large-trader-options-level-0.1.0
+    run_id: bt-873c6121c06f4b8e2bdc
+    mechanism: options_level_continuation
+    round_trips: 673
+    gross_pnl_points: 919.25
+    net_pnl_points: -7156.75
+    win_rate: 0.3819
+    profit_factor: 0.5752
+    sharpe_zero_rate: -1.8387
+    max_drawdown: -0.5518
+    trade_pnl_t_statistic: -5.729
+    trade_pnl_two_sided_normal_p_value: 0.000000
+    gate: rejected_negative_net_pnl
+  - hypothesis: tx-large-trader-futures-options-agreement-0.1.0
+    run_id: bt-2fd14de4f8ecd72435d3
+    mechanism: futures_options_level_agreement
+    round_trips: 503
+    gross_pnl_points: 657.875
+    net_pnl_points: -5378.125
+    win_rate: 0.3797
+    profit_factor: 0.5930
+    sharpe_zero_rate: -1.4359
+    max_drawdown: -0.4688
+    trade_pnl_t_statistic: -4.515
+    trade_pnl_two_sided_normal_p_value: 0.000006
+    gate: rejected_negative_net_pnl
+  - hypothesis: tx-large-trader-combined-change-night-agreement-0.1.0
+    run_id: bt-181fbb9a3cc262be9df5
+    mechanism: combined_change_night_agreement
+    round_trips: 28
+    gross_pnl_points: 147.375
+    net_pnl_points: -188.625
+    win_rate: 0.3929
+    profit_factor: 0.7312
+    sharpe_zero_rate: -0.2086
+    max_drawdown: -0.0339
+    trade_pnl_t_statistic: -0.671
+    trade_pnl_two_sided_normal_p_value: 0.502364
+    gate: rejected_negative_net_pnl_and_insufficient_sample
+  - hypothesis: tx-large-trader-combined-level-night-rejection-0.1.0
+    run_id: bt-f03c975558a1579e055e
+    mechanism: combined_level_night_rejection
+    round_trips: 6
+    gross_pnl_points: 54.0
+    net_pnl_points: -18.0
+    win_rate: 0.3333
+    profit_factor: 0.8941
+    sharpe_zero_rate: -0.0337
+    max_drawdown: -0.0080
+    trade_pnl_t_statistic: -0.097
+    trade_pnl_two_sided_normal_p_value: 0.922767
+    gate: rejected_negative_net_pnl_and_insufficient_sample
+safety_integrity:
+  maximum_round_trips_observed: 1
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+unknowns:
+  - Whether a materially different, independently motivated large-trader mechanism has edge is UNKNOWN; this result only rejects the six frozen mechanisms.
+  - Whether official reports are reliably available before every future decision deadline is UNKNOWN and was not needed after all hypotheses failed Discovery.
+  - Transfer performance from TX research to TMF is UNKNOWN because no hypothesis survived to transfer testing.
+next_step: Do not tune this family against the same history. Return research capacity to an independent strategy family while preserving the sealed validation windows.

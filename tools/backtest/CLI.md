@@ -31,6 +31,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 08:46 收到已完成的第一根日盤一分鐘 K 棒後，檢查契約、新鮮度與方向性跳空；失敗只能把方向降為
 空手，不能建立或反轉部位。這項支援本身不授予 Paper、Risk、Broker 或 Live 權限。
 
+`tx-large-trader-open-interest-intraday` 只接受凍結 Research Hypothesis。它使用期交所前一個已完成報告日的 TX 期貨與 TXO 選擇權大額交易人未沖銷部位，依凍結假說測試水位、日變化、期貨與選擇權一致性，以及完整夜盤反應是否確認或否決訊號。夜盤只可作為下一日盤的資訊；進場固定為次一完整 TX 日盤 open，最晚同日日盤 close 歸零，每日最多一個 round trip。資料缺漏、日期跳空、契約到期不安全或所需歷史不足時保持空手。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。
+
 ## Research Hypothesis Run 契約
 
 `run --hypothesis-file` 讓探索性研究直接綁定一份凍結假說，不必先在 Strategy Library 建立假的正式策略版本。
@@ -82,12 +84,13 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 - `tx-prior-day-session-feature-intraday`：研究專用；從前一完整日盤的報酬、收盤位置或成交量確認報酬擇一，依事先固定的順勢／反轉方向決定次日日盤 open-to-close 部位。
 - `tx-prior-day-minute-structure-intraday`：研究專用；只讀取 Market CLI 驗證的完整 `TXFR1` 分鐘日，執行事先凍結的尾盤量價或開盤失敗結構，次日日盤 open-to-close 並強制收盤歸零。
 - `tx-same-day-opening-intraday`：只接受凍結 Research Hypothesis；使用已完成的同日開盤觀察窗，下一分鐘 open 才能進場，依凍結的時間／停損／停利退出，並強制日盤收盤前歸零。
+- `tx-large-trader-open-interest-intraday`：研究專用；以前一完成報告日的期貨／選擇權大額交易人未沖銷部位，選擇性搭配已完成夜盤反應，決定次日日盤 open-to-close 部位並強制收盤歸零。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
 - `tx-day-price-shock-cross-session-reversal`：以完整日盤價格衝擊決定同日夜盤反向部位，跨越05:00至08:45閉市區間並最晚於下一完整日盤13:45歸零；週末與長假不進場。
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday` Engine（含 Schema v4／v5 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday` 與 `tx-same-day-opening-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday` 與 `tx-large-trader-open-interest-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 

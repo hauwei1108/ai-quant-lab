@@ -26,6 +26,141 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_taifex_large_trader_adapter_normalizes_complete_tx_futures_and_options(self) -> None:
+        futures_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            "2022/12/01,TX,臺股期貨(TX+MTX/4+TMF/20),999999,0,37354,38416,49320,50399,101717\r\n"
+            "2022/12/01,TX,臺股期貨(TX+MTX/4+TMF/20),999999,1,34264,33281,41472,42725,101717\r\n"
+        ).encode("cp950")
+        options_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),買賣權,到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            "2022/12/01,TXO,臺指選擇權,買權,999999,0,100,110,120,130,500\r\n"
+            "2022/12/01,TXO,臺指選擇權,買權,999999,1,80,90,95,105,500\r\n"
+            "2022/12/01,TXO,臺指選擇權,賣權,999999,0,140,150,160,170,600\r\n"
+            "2022/12/01,TXO,臺指選擇權,賣權,999999,1,115,125,135,145,600\r\n"
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[FakeResponse(futures_csv), FakeResponse(options_csv)],
+        ) as urlopen:
+            result = sources.fetch_taifex_large_trader_open_interest(
+                date(2022, 12, 1),
+                date(2022, 12, 1),
+            )
+
+        self.assertEqual(len(result), 6)
+        self.assertEqual(
+            result[0],
+            {
+                "date": "2022-12-01",
+                "market": "futures",
+                "product": "TX",
+                "option_type": None,
+                "trader_scope": "all_large_traders",
+                "contract_scope": "all_contracts",
+                "top5_long_open_interest": 37354,
+                "top5_short_open_interest": 38416,
+                "top10_long_open_interest": 49320,
+                "top10_short_open_interest": 50399,
+                "market_open_interest": 101717,
+                "observation_status": "complete",
+            },
+        )
+        self.assertEqual(
+            {
+                (row["market"], row["option_type"], row["trader_scope"])
+                for row in result
+            },
+            {
+                ("futures", None, "all_large_traders"),
+                ("futures", None, "specific_legal_entities"),
+                ("options", "call", "all_large_traders"),
+                ("options", "call", "specific_legal_entities"),
+                ("options", "put", "all_large_traders"),
+                ("options", "put", "specific_legal_entities"),
+            },
+        )
+        requests = [call.args[0] for call in urlopen.call_args_list]
+        self.assertTrue(requests[0].full_url.endswith("/cht/3/largeTraderFutDown"))
+        self.assertTrue(requests[1].full_url.endswith("/cht/3/largeTraderOptDown"))
+        for request in requests:
+            body = request.data.decode("ascii")
+            self.assertIn("queryStartDate=2022%2F12%2F01", body)
+            self.assertIn("queryEndDate=2022%2F12%2F01", body)
+
+    def test_taifex_large_trader_adapter_rejects_incomplete_daily_identity(self) -> None:
+        futures_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            "2022/12/01,TX,臺股期貨,999999,0,1,2,3,4,10\r\n"
+            "2022/12/01,TX,臺股期貨,999999,1,1,2,3,4,10\r\n"
+        ).encode("cp950")
+        options_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),買賣權,到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            "2022/12/01,TXO,臺指選擇權,買權,999999,0,1,2,3,4,10\r\n"
+            "2022/12/01,TXO,臺指選擇權,買權,999999,1,1,2,3,4,10\r\n"
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[FakeResponse(futures_csv), FakeResponse(options_csv)],
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_taifex_large_trader_open_interest(
+                    date(2022, 12, 1),
+                    date(2022, 12, 1),
+                )
+
+        self.assertEqual(raised.exception.error_code, "taifex_large_trader_incomplete")
+
+    def test_taifex_large_trader_adapter_deduplicates_identical_provider_rows(self) -> None:
+        futures_rows = (
+            "2022/12/01,TX,臺股期貨,999999,0,1,2,3,4,10\r\n"
+            "2022/12/01,TX,臺股期貨,999999,1,1,2,3,4,10\r\n"
+        )
+        options_rows = (
+            "2022/12/01,TXO,臺指選擇權,買權,999999,0,1,2,3,4,10\r\n"
+            "2022/12/01,TXO,臺指選擇權,買權,999999,1,1,2,3,4,10\r\n"
+            "2022/12/01,TXO,臺指選擇權,賣權,999999,0,1,2,3,4,10\r\n"
+            "2022/12/01,TXO,臺指選擇權,賣權,999999,1,1,2,3,4,10\r\n"
+        )
+        futures_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            + futures_rows
+            + futures_rows
+        ).encode("cp950")
+        options_csv = (
+            "日期,商品(契約),商品名稱(契約名稱),買賣權,到期月份(週別),交易人類別,"
+            "前五大交易人買方,前五大交易人賣方,前十大交易人買方,"
+            "前十大交易人賣方,全市場未沖銷部位數\r\n"
+            + options_rows
+            + options_rows
+        ).encode("cp950")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[FakeResponse(futures_csv), FakeResponse(options_csv)],
+        ):
+            result = sources.fetch_taifex_large_trader_open_interest(
+                date(2022, 12, 1),
+                date(2022, 12, 1),
+            )
+
+        self.assertEqual(len(result), 6)
+
     def test_official_us_close_adapter_intersects_complete_daily_closes(self) -> None:
         sp500 = b"observation_date,SP500\n2026-07-30,6350.00\n2026-07-31,6400.00\n"
         nasdaq = b"observation_date,NASDAQCOM\n2026-07-30,21200.00\n2026-07-31,21400.00\n"

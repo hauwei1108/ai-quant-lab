@@ -1721,6 +1721,69 @@ class MarketCliTest(unittest.TestCase):
             finally:
                 market_cli.DATA_ROOT = original_root
 
+    def test_taifex_large_trader_sync_is_read_only_and_visible_through_status(self) -> None:
+        rows = []
+        for market, product, option_type in (
+            ("futures", "TX", None),
+            ("options", "TXO", "call"),
+            ("options", "TXO", "put"),
+        ):
+            for trader_scope in ("all_large_traders", "specific_legal_entities"):
+                rows.append(
+                    {
+                        "date": "2022-12-01",
+                        "market": market,
+                        "product": product,
+                        "option_type": option_type,
+                        "trader_scope": trader_scope,
+                        "contract_scope": "all_contracts",
+                        "top5_long_open_interest": 100,
+                        "top5_short_open_interest": 90,
+                        "top10_long_open_interest": 130,
+                        "top10_short_open_interest": 120,
+                        "market_open_interest": 500,
+                        "observation_status": "complete",
+                    }
+                )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_taifex_large_trader_open_interest",
+                    return_value=rows,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="taifex",
+                            dataset="large-trader-open-interest",
+                            product="TX-LARGE-TRADER",
+                            start="2022-12-01",
+                            end="2022-12-01",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "LargeTraderOpenInterest")
+                self.assertEqual(envelope["data"]["record_count"], 6)
+                self.assertTrue(envelope["data"]["read_only"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TX-LARGE-TRADER")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 6)
+                self.assertEqual(status["data"]["sources"], ["taifex"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
     def test_night_summary_skips_current_incomplete_session(self) -> None:
         rows = [
             {

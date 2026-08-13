@@ -10,7 +10,8 @@ market data sync --source finmind --dataset futures-daily --product TX|TMF --sta
 market data sync --source shioaji --dataset futures-kbars --product TX --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL
+market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -43,6 +44,12 @@ Shioaji 歷史分鐘資料保存於：
 FinMind 外資期貨與選擇權部位資料保存於：
 
 `workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/`
+
+期交所大額交易人未沖銷部位資料保存於：
+
+`workspace/data/market/taifex/LargeTraderOpenInterest/TX-LARGE-TRADER/`
+
+`large-trader-open-interest` 是研究與回測專用的唯讀能力。它直接讀取期交所 TX 期貨與 TXO 選擇權官方下載，固定使用「所有契約」口徑，並將前十大交易人與特定法人中的前十大交易人分開保存。每個完整報告日必須同時具有期貨、買權與賣權兩種身分範圍共六個觀察；缺任一項或出現衝突即拒絕，不補值。官方下載每次最多三個日曆月，因此 CLI 會自動分段後合併為單一不可變 Snapshot。資料只能從報告日後的下一個交易日開始使用，不查帳戶，也沒有 Order、Paper 或 Live 副作用。未來每日決策前能否穩定取得最新報告仍為 `UNKNOWN`。
 
 `institutional-derivatives` 是研究與回測專用的唯讀能力。每個完整交易日必須同時具有外資 TX
 期貨、TXO 買權與 TXO 賣權三個觀察；缺任一項、身分重複或欄位無法正規化即拒絕，不補值。

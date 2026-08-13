@@ -1,0 +1,27 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-large-trader-futures-change
+version: 0.1.0
+status: frozen
+mode: research
+engine_id: tx-large-trader-open-interest-intraday
+hypothesis: An unusually large one-day change in specific-legal-entity TX futures top-ten concentration continues into the next TX day session.
+market: {product: TX, execution_session: day, frequency: daily}
+parameters:
+  mechanism: futures_change_continuation
+  trader_scope: specific_legal_entities
+  minimum_prior_signal_observations: 126
+  signal_lookback_observations: 252
+  signal_strength_percentile: 0.70
+  minimum_prior_night_observations: 126
+  night_lookback_observations: 252
+  night_strength_percentile: 0.60
+  stop_range_lookback_days: 20
+  stop_range_multiple: 0.75
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

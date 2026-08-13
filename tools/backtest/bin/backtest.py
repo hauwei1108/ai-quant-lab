@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.30.0"
+ENGINE_VERSION = "1.31.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -42,6 +42,7 @@ SUPPORTED_STRATEGIES = [
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
+    "tx-large-trader-open-interest-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
 ]
@@ -51,11 +52,13 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
     "tx-foreign-positioning-global-intraday",
+    "tx-large-trader-open-interest-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
+    "tx-large-trader-open-interest-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -82,6 +85,10 @@ from tools.backtest.lib.institutional_global_intraday import (
     evaluate_institutional_global_intraday,
     evaluate_institutional_signal,
 )
+from tools.backtest.lib.large_trader_intraday import (
+    LargeTraderIntradayError,
+    evaluate_large_trader_intraday,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
@@ -97,6 +104,15 @@ INSTITUTIONAL_DERIVATIVES_ROOT = (
     / "finmind"
     / "InstitutionalDerivatives"
     / "TX-INSTITUTIONAL"
+)
+LARGE_TRADER_OPEN_INTEREST_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "taifex"
+    / "LargeTraderOpenInterest"
+    / "TX-LARGE-TRADER"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -955,6 +971,91 @@ def load_market(product: str, start: date, end: date):
     return list(rows_by_key.values()), evidence
 
 
+def load_bounded_market_snapshot(product: str, start: date, end: date):
+    """Load one immutable futures snapshot whose request never crosses the research end."""
+
+    product = product.upper()
+    root = MARKET_ROOT / product
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "bounded_market_snapshot_missing", "Bounded Market snapshot is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot Index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanFuturesDaily"
+        or index.get("product") != product
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot identity is invalid")
+    bounded: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "market_snapshot_index_invalid", "Market Snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "market requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "market requested end")
+        if requested_start <= start and requested_end <= end:
+            bounded.append(snapshot)
+    if not bounded:
+        raise CliError(
+            4,
+            "bounded_market_snapshot_missing",
+            "No futures snapshot stays within the requested research window",
+        )
+    snapshot = bounded[-1]
+    manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+    data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+    if not manifest_path.is_file() or not data_path.is_file():
+        raise CliError(4, "bounded_market_snapshot_missing", "Bounded Market snapshot files are missing")
+    manifest_hash = file_hash(manifest_path)
+    data_hash = file_hash(data_path)
+    if (
+        manifest_hash != snapshot.get("manifest_sha256")
+        or data_hash != snapshot.get("data_sha256")
+    ):
+        raise CliError(4, "market_data_integrity_failed", "Bounded Market snapshot hash check failed")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_manifest_invalid", "Bounded Market manifest is invalid") from exc
+    if (
+        manifest.get("source") != "finmind"
+        or manifest.get("dataset") != "TaiwanFuturesDaily"
+        or manifest.get("product") != product
+        or manifest.get("immutable") is not True
+        or manifest.get("sha256") != data_hash
+        or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+    ):
+        raise CliError(4, "market_manifest_invalid", "Bounded Market manifest contract is invalid")
+    rows_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for line in data_path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        row_day = parse_day(row.get("date"), "market data date")
+        if start <= row_day <= end:
+            rows_by_key[
+                (
+                    str(row.get("date")),
+                    str(row.get("contract_date")),
+                    str(row.get("trading_session")),
+                )
+            ] = row
+    if not rows_by_key:
+        raise CliError(4, "market_data_missing", "Bounded Market snapshot has no requested observations")
+    return list(rows_by_key.values()), [
+        {
+            "type": "market_manifest",
+            "path": str(manifest_path),
+            "manifest_sha256": manifest_hash,
+            "data_path": str(data_path),
+            "sha256": data_hash,
+            "bounded_research_snapshot": True,
+        }
+    ]
+
+
 def load_official_us_risk_market(
     start: date,
     end: date,
@@ -1181,6 +1282,159 @@ def load_institutional_derivatives_market(
     }
     if any(identities != required_identities for identities in identities_by_date.values()):
         raise CliError(4, "institutional_market_incomplete", "Institutional date is missing a directional identity")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_large_trader_open_interest_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load immutable TAIFEX TX/TXO large-trader observations."""
+
+    index_path = LARGE_TRADER_OPEN_INTEREST_ROOT / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "large_trader_market_missing", "TAIFEX large-trader data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "large_trader_market_index_invalid", "Large-trader snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "taifex"
+        or index.get("dataset") != "LargeTraderOpenInterest"
+        or index.get("product") != "TX-LARGE-TRADER"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "large_trader_market_index_invalid", "Large-trader snapshot identity is invalid")
+    expected_manifest = {
+        "source": "taifex",
+        "dataset": "LargeTraderOpenInterest",
+        "product": "TX-LARGE-TRADER",
+        "markets": ["futures", "options"],
+        "contract_scope": "all_contracts",
+        "trader_scopes": ["all_large_traders", "specific_legal_entities"],
+        "decision_usable_from": "next_trading_day_only",
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    bounded_snapshots: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "large_trader_market_index_invalid", "Large-trader snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "large-trader requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "large-trader requested end")
+        if requested_start <= start and requested_end <= end:
+            bounded_snapshots.append(snapshot)
+    if not bounded_snapshots:
+        raise CliError(
+            4,
+            "large_trader_bounded_snapshot_missing",
+            "No sealed large-trader snapshot stays within the requested research window",
+        )
+    selected: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in [bounded_snapshots[-1]]:
+        requested_start = parse_day(snapshot.get("requested_start"), "large-trader requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "large-trader requested end")
+        manifest_path = resolve_relocated_artifact_path(
+            LARGE_TRADER_OPEN_INTEREST_ROOT,
+            snapshot.get("manifest_path", ""),
+        )
+        data_path = resolve_relocated_artifact_path(
+            LARGE_TRADER_OPEN_INTEREST_ROOT,
+            snapshot.get("data_path", ""),
+        )
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "large_trader_market_missing", "Large-trader snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if (
+            manifest_hash != snapshot.get("manifest_sha256")
+            or data_hash != snapshot.get("data_sha256")
+        ):
+            raise CliError(4, "large_trader_market_integrity_failed", "Large-trader snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "large_trader_market_manifest_invalid", "Large-trader manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(
+                LARGE_TRADER_OPEN_INTEREST_ROOT,
+                manifest.get("data_path", ""),
+            )
+            != data_path
+        ):
+            raise CliError(4, "large_trader_market_manifest_invalid", "Large-trader manifest safety contract is invalid")
+        evidence.append(
+            {
+                "type": "large_trader_market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+            }
+        )
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "large-trader data date")
+                values = [
+                    int(row[field])
+                    for field in (
+                        "top5_long_open_interest",
+                        "top5_short_open_interest",
+                        "top10_long_open_interest",
+                        "top10_short_open_interest",
+                        "market_open_interest",
+                    )
+                ]
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "large_trader_market_data_invalid", "Large-trader row is invalid") from exc
+            market = str(row.get("market", ""))
+            option_type = row.get("option_type")
+            trader_scope = str(row.get("trader_scope", ""))
+            identity_valid = (
+                (market == "futures" and row.get("product") == "TX" and option_type is None)
+                or (
+                    market == "options"
+                    and row.get("product") == "TXO"
+                    and option_type in {"call", "put"}
+                )
+            )
+            if (
+                trader_scope not in {"all_large_traders", "specific_legal_entities"}
+                or row.get("contract_scope") != "all_contracts"
+                or row.get("observation_status") != "complete"
+                or not identity_valid
+                or any(value < 0 for value in values)
+                or values[-1] <= 0
+            ):
+                raise CliError(4, "large_trader_market_data_invalid", "Large-trader row violates the data contract")
+            if start <= row_day <= end:
+                selected[
+                    (str(row["date"]), market, str(option_type), trader_scope)
+                ] = row
+    if not selected:
+        raise CliError(4, "large_trader_market_missing", "No large-trader observations cover the requested period")
+    identities_by_date: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    for day_text, market, option_type, trader_scope in selected:
+        identities_by_date[day_text].add((market, option_type, trader_scope))
+    required_identities = {
+        (market, option_type, trader_scope)
+        for market, option_type in (
+            ("futures", "None"),
+            ("options", "call"),
+            ("options", "put"),
+        )
+        for trader_scope in ("all_large_traders", "specific_legal_entities")
+    }
+    if any(identities != required_identities for identities in identities_by_date.values()):
+        raise CliError(4, "large_trader_market_incomplete", "Large-trader date is missing a required identity")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -8759,11 +9013,16 @@ def command_run(args: argparse.Namespace):
     validate_product_alignment(strategy, product_spec, args.data, config)
     start = parse_day(config.get("start_date"), "開始日期")
     end = parse_day(config.get("end_date"), "結束日期")
-    rows, data_evidence = load_market(args.data, start, end)
+    rows, data_evidence = (
+        load_bounded_market_snapshot(args.data, start, end)
+        if engine_id == "tx-large-trader-open-interest-intraday"
+        else load_market(args.data, start, end)
+    )
     series = front_series(rows, config.get("session", "day"))
     minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None
+    large_trader_rows: list[dict[str, Any]] | None = None
     if engine_id in {
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
@@ -8795,6 +9054,12 @@ def command_run(args: argparse.Namespace):
             *official_us_evidence,
             *institutional_evidence,
         ]
+    if engine_id == "tx-large-trader-open-interest-intraday":
+        large_trader_rows, large_trader_evidence = load_large_trader_open_interest_market(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *large_trader_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -8810,6 +9075,10 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-foreign-positioning-global-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "institutional_global_intraday.py").resolve()
+        )
+    elif engine_id == "tx-large-trader-open-interest-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "large_trader_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -8924,6 +9193,17 @@ def command_run(args: argparse.Namespace):
                 )
             except InstitutionalGlobalIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-large-trader-open-interest-intraday":
+            try:
+                result = evaluate_large_trader_intraday(
+                    contract_series(rows, "day"),
+                    front_series(rows, "night"),
+                    large_trader_rows or [],
+                    config,
+                    strategy,
+                )
+            except LargeTraderIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         else:
             curve_series = term_structure_series(rows, config.get("session", "day"))
             if product_spec is not None:
@@ -9030,6 +9310,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-global-risk-night-response-intraday"
                 else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
                 if engine_id == "tx-foreign-positioning-global-intraday"
+                else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
+                if engine_id == "tx-large-trader-open-interest-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -9156,6 +9438,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-global-risk-night-response-intraday"
             else "prior_foreign_tx_txo_positioning_with_us_context_next_tx_day_bounded_intraday"
             if engine_id == "tx-foreign-positioning-global-intraday"
+            else "prior_taifex_tx_txo_large_trader_open_interest_with_optional_completed_night_context_next_tx_day_bounded_intraday"
+            if engine_id == "tx-large-trader-open-interest-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
