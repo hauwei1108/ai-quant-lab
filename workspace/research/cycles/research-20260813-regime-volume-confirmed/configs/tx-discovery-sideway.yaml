@@ -1,0 +1,16 @@
+start_date: 1998-07-21
+end_date: 2021-12-31
+evaluation_start_date: 2005-01-03
+evaluation_end_date: 2021-12-31
+session: day
+signal_family: volume_confirmed_return
+signal_direction: reversal
+reference_observations: 252
+entry_percentile: 0.9
+volume_lookback: 20
+minimum_volume_ratio: 1.5
+minimum_trading_days_to_expiry: 3
+comparison_warmup: 252
+cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 200

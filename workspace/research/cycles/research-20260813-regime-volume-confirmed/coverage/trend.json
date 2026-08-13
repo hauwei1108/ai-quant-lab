@@ -1,0 +1,143 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-prior-day-session-feature-intraday",
+    "minimum_eligible_regime_observations": 12,
+    "product": "TX",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long"
+          ],
+          "direction": "Bull",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        },
+        {
+          "allowed_positions": [
+            "short"
+          ],
+          "direction": "Bear",
+          "volatility": [
+            "Low",
+            "Normal",
+            "High"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Sideway",
+          "uncertain"
+        ],
+        "volatility": [
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "3964bb81453fc2193e04b695e2036844ce4d21e41777c50298e8129161fc1c11",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-volume-confirmed\\candidates\\tx-regime-volume-confirmed-trend-continuation-0.1.0.yaml",
+    "sha256": "0f97441b762c14d190ef43faa124f125765b8745f1fd4f20a2ea5fd7d03728ea"
+  },
+  "config": {
+    "end_date": "2021-12-31",
+    "evaluation_end_date": "2021-12-31",
+    "evaluation_start_date": "2005-01-03",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-volume-confirmed\\configs\\tx-discovery-trend.yaml",
+    "sha256": "c139bde10c41005405f9cbfc84e7aead019885545ec7e6d2795822c7f8619a2e",
+    "start_date": "1998-07-21"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Bear|High": 505,
+      "Bear|Low": 15,
+      "Bear|Normal": 161,
+      "Bull|High": 189,
+      "Bull|Low": 775,
+      "Bull|Normal": 426
+    },
+    "classification_ready_observations": 4196,
+    "eligible_regime_observations": 2071,
+    "eligible_regime_ratio": 0.49356530028598666,
+    "evaluation_observations": 4196,
+    "market_day_observations": 5849,
+    "minimum_eligible_regime_observations": 12
+  },
+  "created_at": "2026-08-13T17:29:21.980412+08:00",
+  "decision": "coverage_sufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-volume-confirmed\\candidates\\tx-regime-volume-confirmed-trend-continuation-0.1.0.yaml",
+      "sha256": "0f97441b762c14d190ef43faa124f125765b8745f1fd4f20a2ea5fd7d03728ea",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260813-regime-volume-confirmed\\configs\\tx-discovery-trend.yaml",
+      "sha256": "c139bde10c41005405f9cbfc84e7aead019885545ec7e6d2795822c7f8619a2e",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-a76158b81f950db15c26",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

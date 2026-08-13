@@ -1,0 +1,73 @@
+candidate_schema_version: 5
+strategy_id: tx-regime-volume-confirmed-trend-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-13T17:26:00+08:00
+owner: Research Agent
+engine_id: tx-prior-day-session-feature-intraday
+strategy_role: regime_specialist
+hypothesis: Bull 中的放量上漲與 Bear 中的放量下跌，可能在次日日盤延續；訊號與 Regime 不同向時空手
+falsifiable_claim: 事前固定的趨勢 Regime 同向放量策略，在長 TX 歷史扣除每筆 12 點成本後仍有正向且跨期可重複的 Edge
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day absolute return reaches its trailing 90th percentile and volume is at least 1.5 times its prior 20-day mean
+  direction: Bull permits positive-return continuation long; Bear permits negative-return continuation short; all other combinations are cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at that day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters: {minimum_reference_observations: 126, signal_family: volume_confirmed_return, signal_direction: continuation}
+parameter_space:
+  reference_observations: [252]
+  entry_percentile: [0.9]
+  volume_lookback: [20]
+  minimum_volume_ratio: [1.5]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - signal_family in {prior_return, close_location, volume_confirmed_return}
+  - signal_direction in {continuation, reversal}
+  - 0 < entry_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - volume_lookback >= 2
+  - minimum_volume_ratio >= 1
+  - minimum_trading_days_to_expiry >= 1
+  - all rolling references exclude the signal day and future observations
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+  - intraday pnl uses only the signal-day explicit near contract on execution-day open and close
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, status: tmf_equivalent_conservative_research_assumption}
+failure_conditions:
+  - fewer than 30 discovery round trips
+  - baseline gross or cost-adjusted total edge is not positive
+  - Edge depends on one isolated year or extreme trade
+  - any future-data, contract-substitution, expiry, direction-scope, or day-flat integrity failure
+research_lineage:
+  family_id: tx-regime-volume-confirmed-trend-continuation
+  cycle_id: research-20260813-regime-volume-confirmed
+  hypothesis_fingerprint: d3612dc65f05472da9806f6c570f996ee2d8d0a4b106e7059bcb7d40f102921c
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 2
+  formal_candidates_selected: 2
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 將成交量確認訊號限制為中期趨勢同向，與 Sideway 反轉候選在結果前同時凍結
+  data_reuse_disclosure: 已看過全 Regime 雙向放量結果與方向拆分，尚未看過本 Regime 配對結果；只作探索證據
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260813-regime-volume-confirmed/coverage/trend.json
+    sha256: e30556b54c9cd7e8e4b265f0ba9d2e9972ccabedf725aa9009d0b60f33d44dcb
