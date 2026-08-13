@@ -75,4 +75,3 @@ unknowns:
   - 實際滑價與流動性成本為 UNKNOWN；本結果僅使用凍結的每邊 6 點成本。
 outcome: exploratory_rejection
 next_step: 回到獨立機制研究；不得調整此版本門檻或方向後重跑。
-
