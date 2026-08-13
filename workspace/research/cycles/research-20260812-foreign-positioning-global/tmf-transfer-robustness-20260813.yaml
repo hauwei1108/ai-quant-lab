@@ -1,0 +1,67 @@
+robustness_result_schema_version: 1
+created_at: 2026-08-13T09:42:37+08:00
+owner: Validation Agent
+strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+purpose: Characterize fragility of the unchanged authentic TMF transfer without changing or promoting the strategy.
+reproduction:
+  run_id: bt-7104a85f196be5c7e458
+  artifact_sha256: 272908e9d5a6dcc169e9708eaaffcc3ffefd2f45acd5723c34038adbb6266132
+  engine_version: 1.32.0
+  config_sha256: e69cb395f7e944083db498a5a9a3e054ac27202386b19053b810d2f6387bfe9e
+  subject_sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064
+  market_data_sha256: ea4a10c5f56351570406c086945657d933678595b83aad3bc58e5b5dc3b8ca0c
+  result_matches_prior_transfer: true
+  raw_run_lifecycle: summarized_then_removed
+unchanged_scope:
+  direction: bidirectional
+  observed_transfer_directions: {long: 0, short: 13}
+  cost_points_per_side: 6
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  overnight_exposure: forbidden
+metrics:
+  round_trips: 13
+  gross_pnl_points: 1996.5
+  net_pnl_points: 1840.5
+  pnl_twd_per_contract: 18405.0
+  win_rate: 0.6923076923076923
+  max_drawdown: -0.023684210526315752
+  trade_level_t_statistic: 0.8356020833172809
+  best_trade: {date: 2026-07-29, net_pnl_points: 1465.0}
+  worst_trade: {date: 2026-08-04, net_pnl_points: -1012.5}
+  net_without_best_trade_points: 375.5
+  net_without_two_largest_winners_points: -309.5
+  yearly:
+    2025: {round_trips: 2, net_pnl_points: -245.5}
+    2026: {round_trips: 11, net_pnl_points: 2086.0}
+  net_without_2026_points: -245.5
+  break_even_round_trip_cost_points: 153.57692307692307
+  cost_stress:
+    - {round_trip_cost_points: 12, net_pnl_points: 1840.5}
+    - {round_trip_cost_points: 20, net_pnl_points: 1736.5}
+    - {round_trip_cost_points: 30, net_pnl_points: 1606.5}
+    - {round_trip_cost_points: 40, net_pnl_points: 1476.5}
+    - {round_trip_cost_points: 60, net_pnl_points: 1216.5}
+judgment:
+  cost_resilience: passed_for_research_characterization
+  time_stability: weak
+  direction_balance: unverified
+  statistical_confirmation: insufficient
+  reasonable_for_experimental_paper: true
+  rationale:
+    - The unchanged transfer remains positive after removing the single best trade and under severe arithmetic cost stress.
+    - Profit disappears when 2026 is removed and when the two largest winners are removed.
+    - Thirteen trades, a trade-level t-statistic below one, and zero long trades cannot establish stable or bidirectional historical Edge.
+  interpretation: Experimental Paper is justified as prospective evidence collection, not as confirmation that the strategy has a durable Edge.
+unknowns:
+  - Prospective long-side behavior is UNKNOWN.
+  - Whether 2026 represents a repeatable regime or a one-off concentration is UNKNOWN.
+  - Real opening execution, stop slippage, data timeliness, and Paper persistence remain UNKNOWN.
+effects:
+  strategy_lifecycle: none
+  qualification: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none
