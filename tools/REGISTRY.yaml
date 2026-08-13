@@ -211,8 +211,18 @@ tools:
       - tx-large-trader-open-interest-intraday
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
-    engine_version: 1.40.0
+    engine_version: 1.41.0
     research_only_engines:
+      tx-same-day-opening-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported_until_go_parity
+        signal_cutoff: completed_same_day_opening_window
+        entry: next_one_minute_bar_open
+        optional_regime_gate: prior_complete_day_only
+        regime_specialists: [Bull-long, Bear-short]
+        unmatched_or_uncertain_effect: cash
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
       tx-prior-day-session-feature-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported_until_go_parity

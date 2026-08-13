@@ -219,6 +219,8 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 `tx-same-day-opening-intraday` 是 Research Hypothesis 專用的同日分鐘計算器：
 
 - `observation_minutes` 完成後才形成訊號，最早只能使用下一根一分鐘 K 棒的 open 進場；門檻的 prior distribution 不包含當日。
+- 可選擇綁定一個版本化的日頻 Regime Specification 與一個單一方向 Specialist Gate；Gate 只接受 Bull-long 或 Bear-short，且 Low／Normal／High 波動都適用，Sideway、uncertain、相反 Regime 或相反開盤訊號固定為現金。
+- Regime Gate 固定使用交易日前一個完整交易日的標籤；不得使用交易日當天尚未完成的日線 close、當日 Regime 或未來 Regime。Artifact 會逐日保存 Regime 資訊日期、方向、波動、Gate 理由與禁止狀態零曝險證據。
 - 支援 opening impulse、opening range close location、opening volume expansion 與 failed opening drive 四種固定 family；方向、觀察時間、退出與保護倍數都必須寫在凍結假說內。
 - 固定持有從進場 K 棒起算；`day_close` 最晚在 13:45 close 歸零。任一結果的 `end_of_day_position` 固定為 0。
 - 同一根 K 棒同時碰到停損與停利時保守採停損優先；持倉後若跳空越過保護價，以該 K 棒 open 成交，不假設能成交在較佳的保護價。

@@ -1,0 +1,114 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-regime-gated-opening-impulse
+created_at: 2026-08-13T23:22:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-regime-gated-opening-impulse-research-1.0.0.yaml
+  sha256: 77f8ef28ecb82f7e10d9e74bf4642d98637636d1de1b76763ad7c744ef410180
+objective_product: TMF
+discovery_product: TX
+research_family: regime-gated-opening-impulse
+strategy_role: regime_specialist
+logical_strategy_count: 2
+product_bound_hypothesis_count: 4
+selection_completed_before_current_performance_inspection: true
+current_candidate_performance_seen_before_selection: false
+related_family_historical_performance_seen: true
+related_family_disclosure:
+  source: workspace/research/cycles/research-20260811-tx-same-day-opening/conclusion.yaml
+  known_result: 未加 Regime、固定持有 30 分鐘的 15 分鐘 Opening Impulse 全體成本後為負；long 與 short 分項已被看過。
+  effect: 本批是已揭露的新探索，不得宣稱 discovery、chronological robustness 或 TMF transfer 為全新獨立 OOS；正結果最多支持保持規則不變並開始未來觀察。
+logical_strategies:
+  - id: opening-impulse-bull-regime-specialist
+    role: regime_specialist
+    prior_complete_regime: Bull
+    opening_signal: positive
+    position: long
+  - id: opening-impulse-bear-regime-specialist
+    role: regime_specialist
+    prior_complete_regime: Bear
+    opening_signal: negative
+    position: short
+hypotheses:
+  tx:
+    - path: hypotheses/tx-opening-impulse-bull-regime-specialist-0.1.0.yaml
+      sha256: 3ad73492b0fa203cfbe662ed7a36532409f17f015fd199c944cb842a6efe185e
+    - path: hypotheses/tx-opening-impulse-bear-regime-specialist-0.1.0.yaml
+      sha256: e077da48191269c433f56fd16c43a48e486362bf108f835b74518f83d0ca653d
+  tmf_transfer_frozen_before_tx_results:
+    - path: hypotheses/tmf-opening-impulse-bull-regime-specialist-0.1.0.yaml
+      sha256: 262186d3237d5a538195423331f597f610ea1a556d6c85edd4f657750d17205f
+    - path: hypotheses/tmf-opening-impulse-bear-regime-specialist-0.1.0.yaml
+      sha256: fbe59d5a124e32b6c1202afebc0e74166693f853e39f59c2cd071fcf55c4ecf1
+fixed_rule:
+  regime_information: 前一個完整交易日的版本化二維 Regime；不得使用交易日當天收盤後才能知道的標籤。
+  applicable_volatility: [Low, Normal, High]
+  unmatched_sideway_uncertain_or_signal_conflict: cash
+  opening_observation_minutes: 15
+  opening_strength: absolute opening return at or above prior-only expanding 80th percentile
+  minimum_prior_opening_observations: 126
+  entry: next one-minute bar open
+  stop_loss: 0.75 opening range
+  take_profit: 1.50 opening range
+  final_exit: 13:45 day-session close
+  same_bar_stop_and_target: stop_first
+  protective_gap: adverse_bar_open
+  overnight: forbidden
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+sample_plan:
+  tx_discovery:
+    config: configs/tx-discovery.yaml
+    evaluation: 2020-03-23 through 2023-12-29
+  tx_chronological_robustness:
+    config: configs/tx-chronological-robustness.yaml
+    evaluation: 2024-01-02 through 2026-08-10
+    open_only_for_discovery_survivor: true
+  tmf_authentic_transfer:
+    config: configs/tmf-authentic-transfer.yaml
+    evaluation: 2024-07-29 through 2026-08-02
+    open_only_for_tx_survivor: true
+selection_rule:
+  tx_discovery:
+    minimum_complete_round_trips_per_specialist: 30
+    net_points_after_12_point_round_trip_cost: positive
+    net_points_after_removing_largest_winner: positive
+    integrity: clean
+  tx_chronological_robustness:
+    later_window_must_be_positive: false
+    combined_discovery_and_later_net_points: positive
+    later_window_must_not_erase_discovery_edge: true
+    single_trade_or_single_year_dependence: reject
+  tmf_authentic_transfer:
+    at_least_30_trades_and_positive_not_single_trade_dependent: historical_candidate_support_only
+    fewer_than_30_trades_but_positive: prospective_observation_only
+    negative_after_cost: reject
+  yearly_profitability_required: false
+  all_regime_profitability_required: false
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_specialist_combination: forbidden
+  post_result_direction_flip: forbidden
+  post_result_regime_or_volatility_filter: forbidden
+  post_result_threshold_or_exit_change: forbidden
+memory_before_selection:
+  cutoff: 2026-08-13T23:20:28+08:00
+  index:
+    path: workspace/memory/indexes/2026-08-13/memory-index-28b9145a0a4817d70bc8.json
+    sha256: ef319469ecc3666f5edf676b00e8cd0edb8a362c86a6f999ad551ed3247f8376
+  focused_recall:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-e04976ffb8261389a478.json
+    sha256: 93ab304c9794fa2f840c80225a7e3cdfd12699903bcfd3d21a2d5ad7b428599f
+    result_count: 0
+  broad_recall:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-1247f90b7dfb13498a6b.json
+    sha256: 6eff2b025d35485facba5c0f0fd179a8d0d60162f904e13f69e8e4afaada5690
+    result_count: 0
+  audit_checks_passed: 6
+  warning: 111 個來源因知識時間不明未納入，另有 2 個晚於 cutoff；零命中不取代對現行 Library 與已知同家族結論的直接去重。
+strategy_library_snapshot:
+  observed_at: 2026-08-13T23:20:30+08:00
+  run_id: a53f9e7b8ee04ff89eac4ef24a355bcd
+  strategy_count: 10
+  exact_regime_gated_opening_specialist_match: none_observed
+status: frozen_before_performance
+effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

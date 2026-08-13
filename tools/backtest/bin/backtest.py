@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.40.0"
+ENGINE_VERSION = "1.41.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -5970,8 +5970,10 @@ def run_minute_structure_intraday(
 def run_same_day_opening_intraday(
     minute_days: list[dict[str, Any]],
     trading_calendar: list[str],
+    regime_price_series: list[dict[str, Any]],
     config: dict[str, Any],
     hypothesis: dict[str, Any],
+    regime_spec: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Evaluate one frozen same-day opening hypothesis without reading future bars."""
     frozen = hypothesis.get("parameters")
@@ -6022,6 +6024,35 @@ def run_same_day_opening_intraday(
     ):
         raise CliError(2, "opening_hypothesis_invalid", "Protective exit multiples must be positive")
 
+    eligibility = hypothesis.get("regime_eligibility")
+    if (regime_spec is None) != (eligibility is None):
+        raise CliError(
+            2,
+            "opening_regime_gate_invalid",
+            "Opening Regime gate requires both a versioned specification and eligibility",
+        )
+    if eligibility is not None and (
+        not isinstance(eligibility, dict)
+        or not isinstance(eligibility.get("applicable"), list)
+        or not eligibility["applicable"]
+    ):
+        raise CliError(2, "opening_regime_gate_invalid", "Opening Regime eligibility is invalid")
+    if eligibility is not None:
+        rules = eligibility["applicable"]
+        rule = rules[0] if len(rules) == 1 and isinstance(rules[0], dict) else {}
+        direction = rule.get("direction")
+        expected_position = "long" if direction == "Bull" else "short" if direction == "Bear" else None
+        if (
+            len(rules) != 1
+            or set(rule.get("volatility", [])) != {"Low", "Normal", "High"}
+            or rule.get("allowed_position") != expected_position
+        ):
+            raise CliError(
+                2,
+                "opening_regime_gate_invalid",
+                "Opening Regime gate must declare exactly one Bull-long or Bear-short specialist",
+            )
+
     evaluation_start = parse_day(
         config.get("evaluation_start_date", trading_calendar[0] if trading_calendar else None),
         "opening evaluation start date",
@@ -6034,6 +6065,17 @@ def run_same_day_opening_intraday(
         raise CliError(2, "opening_hypothesis_invalid", "Opening evaluation window is invalid")
 
     days_by_date = {str(item["date"]): item["bars"] for item in minute_days}
+    signal_contract = str(minute_days[0].get("contract", "unknown")) if minute_days else "unknown"
+    regime_by_date = (
+        {item["date"]: item for item in tag_regimes(regime_price_series, regime_spec)}
+        if regime_spec is not None
+        else {}
+    )
+    prior_regime_date_by_execution: dict[str, str | None] = {}
+    prior_trading_day: str | None = None
+    for calendar_day in trading_calendar:
+        prior_regime_date_by_execution[calendar_day] = prior_trading_day
+        prior_trading_day = calendar_day
     prior_strengths: list[float] = []
     feature_log: list[dict[str, Any]] = []
     period_log: list[dict[str, Any]] = []
@@ -6100,6 +6142,26 @@ def run_same_day_opening_intraday(
             position = 1 if signed_signal > 0 else -1
             if signal_direction == "reversal":
                 position *= -1
+        raw_position = position
+        regime_information_date = prior_regime_date_by_execution.get(day_text)
+        regime_tag = (
+            regime_by_date.get(regime_information_date)
+            if regime_information_date is not None
+            else None
+        )
+        regime_applicable = None
+        regime_decision_reason = "regime_gate_not_configured"
+        if eligibility is not None:
+            if regime_tag is None:
+                position = 0
+                regime_applicable = False
+                regime_decision_reason = "prior_complete_regime_unavailable"
+            else:
+                position, regime_applicable, regime_decision_reason = regime_position(
+                    raw_position,
+                    regime_tag,
+                    eligibility,
+                )
         feature = {
             "date": day_text,
             "information_cutoff": observation[-1]["timestamp"],
@@ -6115,6 +6177,13 @@ def run_same_day_opening_intraday(
             "feature_boundary": boundary,
             "family_condition": family_condition,
             "triggered": triggered,
+            "raw_position": raw_position,
+            "position_after_regime_gate": position,
+            "regime_information_date": regime_information_date,
+            "regime_direction": regime_tag.get("direction") if regime_tag else None,
+            "regime_volatility": regime_tag.get("volatility") if regime_tag else None,
+            "regime_applicable": regime_applicable,
+            "regime_decision_reason": regime_decision_reason,
         }
         feature_log.append(feature)
         prior_strengths.append(strength)
@@ -6189,6 +6258,11 @@ def run_same_day_opening_intraday(
             {
                 "signal_date": day_text,
                 "position": position,
+                "raw_position": raw_position,
+                "regime_information_date": regime_information_date,
+                "regime_direction": regime_tag.get("direction") if regime_tag else None,
+                "regime_volatility": regime_tag.get("volatility") if regime_tag else None,
+                "regime_decision_reason": regime_decision_reason,
                 "end_of_day_position": 0,
                 "gross_pnl_points": gross_points,
                 "cost_points": cost_points,
@@ -6204,6 +6278,10 @@ def run_same_day_opening_intraday(
                 {
                     "direction": "long" if position > 0 else "short",
                     "signal_date": day_text,
+                    "regime_information_date": regime_information_date,
+                    "regime_direction": regime_tag.get("direction") if regime_tag else None,
+                    "regime_volatility": regime_tag.get("volatility") if regime_tag else None,
+                    "regime_decision_reason": regime_decision_reason,
                     "information_cutoff": observation[-1]["timestamp"],
                     "entry_date": day_text,
                     "entry_timestamp": bars[entry_index]["timestamp"],
@@ -6256,7 +6334,7 @@ def run_same_day_opening_intraday(
             "end_of_day_open_position_observations": 0,
         },
         "minute_integrity_evidence": {
-            "signal_contract": "TXFR1",
+            "signal_contract": signal_contract,
             "signal_information_cutoff": "same_day_frozen_completed_opening_window",
             "entry_uses_next_bar_open": True,
             "reference_includes_current": False,
@@ -6264,6 +6342,21 @@ def run_same_day_opening_intraday(
             "same_bar_stop_and_target_resolution": "stop_first",
             "gap_beyond_protective_exit_resolution": "bar_open",
             "position_after_day_close": 0,
+        },
+        "regime_integrity_evidence": {
+            "gate_uses_prior_complete_day": eligibility is not None,
+            "same_day_regime_use": False,
+            "future_regime_use": False,
+            "forbidden_or_uncertain_exposure_observations": (
+                sum(
+                    1
+                    for item in period_log
+                    if item["position"] != 0
+                    and item["regime_decision_reason"] != "regime_and_signal_match"
+                )
+                if eligibility is not None
+                else 0
+            ),
         },
         "feature_log": feature_log,
         "period_log": period_log,
@@ -9360,8 +9453,10 @@ def command_run(args: argparse.Namespace):
             result = run_same_day_opening_intraday(
                 minute_days or [],
                 [str(item["date"]) for item in series],
+                series,
                 config,
                 strategy,
+                regime_spec,
             )
         elif engine_id == "tx-intraday-mechanism-research":
             try:

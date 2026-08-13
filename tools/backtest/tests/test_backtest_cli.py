@@ -3376,8 +3376,11 @@ def run_minute_research_cli_fixture(
     engine_id="tx-prior-day-minute-structure-intraday",
     minute_bars_by_date=None,
     night_rows_by_date=None,
+    hypothesis_fields=None,
+    regime_spec=None,
 ):
     originals = {
+        "ROOT": BACKTEST.ROOT,
         "LIBRARY": BACKTEST.LIBRARY,
         "MARKET_ROOT": BACKTEST.MARKET_ROOT,
         "RUN_ROOT": BACKTEST.RUN_ROOT,
@@ -3392,29 +3395,29 @@ def run_minute_research_cli_fixture(
     hypothesis_path = root / "research" / "hypothesis.yaml"
     if use_hypothesis_file:
         hypothesis_path.parent.mkdir(parents=True)
+        hypothesis = {
+            "research_hypothesis_schema_version": 1,
+            "hypothesis_id": strategy_id,
+            "version": "0.1.0",
+            "status": "frozen",
+            "mode": "research",
+            "engine_id": engine_id,
+            "market": {
+                "product": "TX",
+                "session": "day",
+                "frequency": "1m",
+            },
+            "parameters": parameters,
+            "signal_effect": "none",
+            "paper_effect": "none",
+            "risk_effect": "none",
+            "broker_effect": "none",
+            "live_effect": "none",
+        }
+        if hypothesis_fields:
+            hypothesis.update(hypothesis_fields)
         hypothesis_path.write_text(
-            yaml.safe_dump(
-                {
-                    "research_hypothesis_schema_version": 1,
-                    "hypothesis_id": strategy_id,
-                    "version": "0.1.0",
-                    "status": "frozen",
-                    "mode": "research",
-                    "engine_id": engine_id,
-                    "market": {
-                        "product": "TX",
-                        "session": "day",
-                        "frequency": "1m",
-                    },
-                    "parameters": parameters,
-                    "signal_effect": "none",
-                    "paper_effect": "none",
-                    "risk_effect": "none",
-                    "broker_effect": "none",
-                    "live_effect": "none",
-                },
-                sort_keys=False,
-            ),
+            yaml.safe_dump(hypothesis, sort_keys=False),
             encoding="utf-8",
         )
     else:
@@ -3454,6 +3457,10 @@ def run_minute_research_cli_fixture(
         yaml.safe_dump(config),
         encoding="utf-8",
     )
+    if regime_spec is not None:
+        regime_path = root / "rules" / "market-regime" / "test-daily.yaml"
+        regime_path.parent.mkdir(parents=True)
+        regime_path.write_text(yaml.safe_dump(regime_spec), encoding="utf-8")
     daily_product = market_root / "TX"
     daily_product.mkdir(parents=True)
     daily_data_path = daily_product / "calendar.jsonl"
@@ -3632,6 +3639,8 @@ def run_minute_research_cli_fixture(
         ),
         encoding="utf-8",
     )
+    if regime_spec is not None:
+        BACKTEST.ROOT = root
     BACKTEST.LIBRARY = library
     BACKTEST.MARKET_ROOT = market_root
     BACKTEST.SHIOAJI_MINUTE_ROOT = minute_root
@@ -3651,6 +3660,7 @@ def run_minute_research_cli_fixture(
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         return payload, exit_code, artifact
     finally:
+        BACKTEST.ROOT = originals["ROOT"]
         BACKTEST.LIBRARY = originals["LIBRARY"]
         BACKTEST.MARKET_ROOT = originals["MARKET_ROOT"]
         BACKTEST.RUN_ROOT = originals["RUN_ROOT"]
@@ -4540,6 +4550,275 @@ class MinuteStructureResearchCliTests(unittest.TestCase):
         self.assertFalse(
             artifact["result"]["minute_integrity_evidence"]["reference_includes_current"]
         )
+
+    def test_same_day_opening_bull_specialist_uses_prior_complete_day_regime(self):
+        def minute_bars(opening_move, held_close):
+            bars = []
+            previous = 100.0
+            for index in range(300):
+                close = (
+                    100.0 + opening_move * (index + 1) / 15
+                    if index < 15
+                    else held_close
+                )
+                bars.append(
+                    {
+                        "open": previous,
+                        "high": max(previous, close),
+                        "low": min(previous, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                )
+                previous = close
+            return bars
+
+        trading_days = [date(2026, 8, day) for day in range(3, 9)]
+        daily_closes = [100, 102, 104, 106, 108, 90]
+        opening_moves = [1, 2, 3, 4, 5, 10]
+        day_prices = [
+            (trading_day, 100, 100 + opening_move, daily_close)
+            for trading_day, opening_move, daily_close in zip(
+                trading_days, opening_moves, daily_closes
+            )
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-bull-specialist-test",
+            {
+                "signal_family": "opening_impulse",
+                "signal_direction": "continuation",
+                "observation_minutes": 15,
+                "minimum_prior_observations": 2,
+                "feature_percentile": 0.8,
+                "exit": {"type": "day_close"},
+            },
+            day_prices,
+            evaluation_start="2026-08-08",
+            evaluation_end="2026-08-08",
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                trading_day.isoformat(): minute_bars(opening_move, 112)
+                for trading_day, opening_move in zip(trading_days, opening_moves)
+            },
+            hypothesis_fields={
+                "regime_spec": {
+                    "id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/test-daily.yaml",
+                },
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_position": "long",
+                        }
+                    ]
+                },
+            },
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "long")
+        self.assertEqual(trade["regime_information_date"], "2026-08-07")
+        self.assertEqual(trade["regime_direction"], "Bull")
+        self.assertEqual(
+            artifact["result"]["regime_integrity_evidence"],
+            {
+                "gate_uses_prior_complete_day": True,
+                "same_day_regime_use": False,
+                "future_regime_use": False,
+                "forbidden_or_uncertain_exposure_observations": 0,
+            },
+        )
+
+    def test_same_day_opening_rejects_a_non_specialist_regime_gate(self):
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        with self.assertRaises(BACKTEST.CliError) as raised:
+            run_minute_research_cli_fixture(
+                "tx-opening-not-a-specialist-test",
+                {
+                    "signal_family": "opening_impulse",
+                    "signal_direction": "continuation",
+                    "observation_minutes": 15,
+                    "minimum_prior_observations": 2,
+                    "feature_percentile": 0.8,
+                    "exit": {"type": "day_close"},
+                },
+                [
+                    (date(2026, 8, 3), 100, 101, 101),
+                    (date(2026, 8, 4), 100, 102, 102),
+                    (date(2026, 8, 5), 100, 103, 103),
+                ],
+                use_hypothesis_file=True,
+                engine_id="tx-same-day-opening-intraday",
+                hypothesis_fields={
+                    "regime_spec": {
+                        "id": "test-daily-two-dimensional",
+                        "version": "1.0.0",
+                        "path": "rules/market-regime/test-daily.yaml",
+                    },
+                    "regime_eligibility": {
+                        "applicable": [
+                            {
+                                "direction": "Bull",
+                                "volatility": ["Low", "Normal", "High"],
+                                "allowed_position": "long",
+                            },
+                            {
+                                "direction": "Bear",
+                                "volatility": ["Low", "Normal", "High"],
+                                "allowed_position": "short",
+                            },
+                        ]
+                    },
+                },
+                regime_spec=regime_spec,
+            )
+
+        self.assertEqual(raised.exception.error_code, "opening_regime_gate_invalid")
+
+    def test_same_day_opening_bear_specialist_shorts_and_keeps_opposite_signal_cash(self):
+        def minute_bars(opening_move, held_close):
+            bars = []
+            previous = 100.0
+            for index in range(300):
+                close = (
+                    100.0 + opening_move * (index + 1) / 15
+                    if index < 15
+                    else held_close
+                )
+                bars.append(
+                    {
+                        "open": previous,
+                        "high": max(previous, close),
+                        "low": min(previous, close),
+                        "close": close,
+                        "volume": 1.0,
+                    }
+                )
+                previous = close
+            return bars
+
+        trading_days = [date(2026, 8, day) for day in range(3, 10)]
+        daily_closes = [110, 108, 106, 104, 102, 100, 98]
+        opening_moves = [1, -2, -3, -4, -5, 10, -12]
+        day_prices = [
+            (trading_day, 100, 100 + opening_move, daily_close)
+            for trading_day, opening_move, daily_close in zip(
+                trading_days, opening_moves, daily_closes
+            )
+        ]
+        regime_spec = {
+            "regime_spec_id": "test-daily-two-dimensional",
+            "version": "1.0.0",
+            "dimensions": {
+                "direction": {
+                    "close_sma_window": 2,
+                    "return_lookback": 1,
+                    "bull": {"minimum_return": 0.01},
+                    "bear": {"maximum_return": -0.01},
+                },
+                "volatility": {
+                    "realized_window": 2,
+                    "annualization_periods": 252,
+                    "trailing_reference_window": 2,
+                    "reference_includes_current": False,
+                    "low_percentile": 0.30,
+                    "high_percentile": 0.70,
+                },
+            },
+        }
+        _, exit_code, artifact = run_minute_research_cli_fixture(
+            "tx-opening-bear-specialist-test",
+            {
+                "signal_family": "opening_impulse",
+                "signal_direction": "continuation",
+                "observation_minutes": 15,
+                "minimum_prior_observations": 2,
+                "feature_percentile": 0.8,
+                "exit": {"type": "day_close"},
+            },
+            day_prices,
+            evaluation_start="2026-08-08",
+            evaluation_end="2026-08-09",
+            use_hypothesis_file=True,
+            engine_id="tx-same-day-opening-intraday",
+            minute_bars_by_date={
+                trading_day.isoformat(): minute_bars(opening_move, 80)
+                for trading_day, opening_move in zip(trading_days, opening_moves)
+            },
+            hypothesis_fields={
+                "regime_spec": {
+                    "id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                    "path": "rules/market-regime/test-daily.yaml",
+                },
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_position": "short",
+                        }
+                    ]
+                },
+            },
+            regime_spec=regime_spec,
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            [item["position"] for item in artifact["result"]["period_log"]],
+            [0, -1],
+        )
+        self.assertEqual(len(artifact["result"]["round_trip_log"]), 1)
+        trade = artifact["result"]["round_trip_log"][0]
+        self.assertEqual(trade["direction"], "short")
+        self.assertEqual(trade["regime_information_date"], "2026-08-08")
+        self.assertEqual(trade["regime_direction"], "Bear")
 
     def test_same_day_opening_protective_exit_uses_stop_first_and_gap_open(self):
         def minute_bars(opening_move, held_bar):

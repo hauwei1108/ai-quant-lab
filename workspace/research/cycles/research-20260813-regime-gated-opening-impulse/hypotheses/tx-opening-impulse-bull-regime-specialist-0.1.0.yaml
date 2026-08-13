@@ -1,0 +1,36 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-opening-impulse-bull-regime-specialist
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-13T23:22:00+08:00
+owner: Research Agent
+family_id: regime-gated-opening-impulse
+strategy_role: regime_specialist
+engine_id: tx-same-day-opening-intraday
+hypothesis: 前一完整交易日已屬 Bull 時，當日開盤前 15 分鐘若出現歷史上較強的正向資訊衝擊，尚未完成的買盤調整可能延續至日盤內。
+market: {product: TX, contract: TXFR1, session: day, frequency: 1m}
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Bear, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  signal_family: opening_impulse
+  signal_direction: continuation
+  observation_minutes: 15
+  minimum_prior_observations: 126
+  feature_percentile: 0.80
+  exit: {type: day_close}
+  stop_loss_opening_range_multiple: 0.75
+  take_profit_opening_range_multiple: 1.50
+evaluation_use: exploratory_only
+prospective_evidence_required: true
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
