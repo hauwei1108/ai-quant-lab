@@ -47,7 +47,8 @@ discovery_survival:
 capability_precheck:
   daily_data: existing
   official_expiry_rule: existing
-  exact_backtest_hypotheses: missing
+  exact_backtest_hypotheses: implemented_and_verified
   implementation_scope: one disposable research-only module behind the existing Backtest CLI seam
-status: frozen_awaiting_bounded_capability
+result: results.yaml
+status: completed_zero_survivors
 effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}

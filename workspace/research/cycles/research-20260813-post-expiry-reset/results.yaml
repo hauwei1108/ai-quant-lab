@@ -1,0 +1,83 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-post-expiry-reset
+completed_at: 2026-08-13T14:17:06+08:00
+outcome: zero_qualified_hypotheses
+decision: reject_entire_frozen_family_before_validation
+reason: Neither frozen hypothesis passed the predeclared Discovery gate of positive net PnL after 12 points round-trip cost, at least 80 round trips, and complete day-flat integrity.
+paper_status_after_cycle:
+  experimental_paper_strategies: 0
+  closest_backtested_strategy: tmf-foreign-options-agreement-only-0.1.0
+  closest_strategy_changed: false
+data_evidence:
+  source: finmind
+  dataset: TaiwanFuturesDaily
+  product: TX
+  requested_range: [2010-01-04, 2018-12-28]
+  immutable_snapshot_sha256: d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c
+  expiry_rule: TX product specification 1.0.0 third Wednesday adjusted to next verified TX trading day
+  chronological_validation_2019_2022: sealed_not_opened
+  holdout_2023_2026: sealed_not_opened
+frozen_cost_assumption:
+  points_per_side: 6
+  round_trip_points: 12
+discovery_results:
+  - hypothesis: tx-post-expiry-directional-continuation-0.1.0
+    run_id: bt-430b42dcffa22126c29c
+    run_sha256: ee14b520f3eb83b27f8e2cf86b1e7a6aa0f1e5cbb75f51c6a145cd5ae7d125e2
+    eligible_expiry_events: 108
+    round_trips: 107
+    long_round_trips: 56
+    short_round_trips: 51
+    gross_pnl_points: -984.0
+    net_pnl_points: -2268.0
+    average_net_pnl_points_per_trade: -21.1963
+    win_rate: 0.3364
+    profit_factor: 0.3944
+    sharpe_zero_rate: -1.1753
+    max_drawdown: -0.2301
+    trade_pnl_t_statistic: -3.8939
+    trade_pnl_two_sided_normal_p_value: 0.000099
+    gate: rejected_negative_before_and_after_cost
+  - hypothesis: tx-post-expiry-directional-reversal-0.1.0
+    run_id: bt-8105ac7e0f159c157a28
+    run_sha256: 50fa21f58d24eea1a4f61add6efe5b9d72f4d7f633c979fe8970f1d4fc749342
+    eligible_expiry_events: 108
+    round_trips: 107
+    long_round_trips: 51
+    short_round_trips: 56
+    gross_pnl_points: 984.0
+    net_pnl_points: -300.0
+    average_gross_pnl_points_per_trade: 9.1963
+    average_net_pnl_points_per_trade: -2.8037
+    win_rate: 0.4953
+    profit_factor: 0.8810
+    sharpe_zero_rate: -0.2110
+    max_drawdown: -0.1124
+    trade_pnl_t_statistic: -0.5151
+    trade_pnl_two_sided_normal_p_value: 0.6065
+    positive_net_years: [2010, 2012, 2016, 2017, 2018]
+    negative_net_years: [2011, 2013, 2014, 2015]
+    gate: rejected_gross_edge_below_frozen_cost
+safety_integrity:
+  maximum_daily_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  explicit_contract_substitution_allowed: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+unknowns:
+  - Whether a different independently motivated calendar mechanism has edge is UNKNOWN; these results reject only post-expiry continuation and reversal.
+  - Transfer performance from TX research to TMF is UNKNOWN because neither hypothesis survived Discovery.
+  - Actual Paper slippage around post-expiry opens is UNKNOWN and unnecessary to test after the gross edge already failed the frozen cost.
+limitations:
+  - The Discovery period is not globally pristine because TX returns have been used by unrelated prior families; Validation and Holdout remained unopened for this family.
+  - A monthly event produces only about twelve opportunities per year, so even a surviving rule would require careful stability review.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  rejected_family_engine: preserved_in_git_history_then_removed_from_current_tree
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: Do not reduce costs, add filters, or flip directions against the same history. Continue with a different independent information source while separately completing formal Paper Qualification for the existing foreign-positioning candidate.
