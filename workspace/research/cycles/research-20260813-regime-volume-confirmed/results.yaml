@@ -1,0 +1,113 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-regime-volume-confirmed
+completed_at: 2026-08-13T17:32:00+08:00
+owner: Review Agent
+mode: research
+evaluation_use: exploratory_only
+outcome: zero_surviving_hypotheses
+regime_selection_contract:
+  historical_decision_cutoff: prior_complete_day_and_earlier
+  trend_strategy:
+    applicable: [Bull_long, Bear_short]
+    all_other_signal_or_regime_combinations: cash
+  sideway_strategy:
+    applicable: [Sideway_Low_bidirectional_reversal, Sideway_Normal_bidirectional_reversal]
+    all_other_regimes: cash
+  forbidden_or_uncertain_regime_exposure_ratio: 0.0
+  interpretation: Regime 是事前策略啟用條件，不是結果出來後的績效切片工具
+frozen_common_rule:
+  signal: prior-day absolute return at prior-only 252-observation 90th percentile with volume at least 1.5 times prior 20-day mean
+  execution: next complete TX day-session open to same-day close
+  maximum_contracts: 1
+  overnight_exposure: forbidden
+  cost_points_per_side: 6
+  discovery_period: {start: 2005-01-03, end: 2021-12-31}
+  minimum_round_trips: 30
+coverage:
+  trend: {eligible_regime_observations: 2071, decision: coverage_sufficient}
+  sideway: {eligible_regime_observations: 1499, decision: coverage_sufficient}
+discovery_results:
+  - hypothesis: tx-regime-volume-confirmed-trend-continuation
+    run_id: bt-3d31c45439f002a06962
+    artifact_sha256: 18b0e929ed461aa33ac35acd3a064852bc5c1294670222a9f9f8f8ebdf36da2e
+    decision: rejected_at_discovery
+    round_trips: 16
+    long_round_trips: 7
+    short_round_trips: 9
+    gross_pnl_points: -1635.0
+    frozen_cost_points: 192.0
+    net_pnl_points: -1827.0
+    long_net_pnl_points: -65.0
+    short_net_pnl_points: -1762.0
+    win_rate: 0.1875
+    sharpe_zero_rate: -0.5875587625
+    max_drawdown: -0.2231501058
+    best_trade_net_points: 71.0
+    worst_trade_net_points: -463.0
+    net_without_best_trade_points: -1898.0
+    active_years: 10
+    positive_net_years: [2009]
+    negative_net_years: [2006, 2008, 2011, 2014, 2015, 2016, 2017, 2020, 2021]
+    by_regime:
+      Bull_High: {round_trips: 2, gross_points: 20.0, net_points: -4.0}
+      Bull_Normal: {round_trips: 2, gross_points: 61.0, net_points: 37.0}
+      Bull_Low: {round_trips: 3, gross_points: -62.0, net_points: -98.0}
+      Bear_High: {round_trips: 8, gross_points: -1541.0, net_points: -1637.0}
+      Bear_Normal: {round_trips: 1, gross_points: -113.0, net_points: -125.0}
+    reason: 樣本低於事前 30 筆，且成本前、成本後、多單與空單整體皆失敗
+  - hypothesis: tx-regime-volume-confirmed-sideway-reversal
+    run_id: bt-a89e566e22ca233cfad1
+    artifact_sha256: d8aac453f03eafbf5e22b23ea8187d31847b05114f270919804dcdd9edd24553
+    decision: rejected_at_discovery
+    round_trips: 20
+    long_round_trips: 14
+    short_round_trips: 6
+    gross_pnl_points: -42.0
+    frozen_cost_points: 240.0
+    net_pnl_points: -282.0
+    long_net_pnl_points: -128.0
+    short_net_pnl_points: -154.0
+    win_rate: 0.3
+    sharpe_zero_rate: -0.3150842753
+    max_drawdown: -0.0380040536
+    best_trade_net_points: 109.0
+    worst_trade_net_points: -116.0
+    net_without_best_trade_points: -391.0
+    active_years: 12
+    positive_net_years: [2014, 2016, 2017]
+    zero_net_years: [2012]
+    negative_net_years: [2005, 2007, 2010, 2013, 2015, 2018, 2019, 2021]
+    by_regime:
+      Sideway_Low: {round_trips: 5, gross_points: 114.0, net_points: 54.0}
+      Sideway_Normal: {round_trips: 15, gross_points: -156.0, net_points: -336.0}
+    reason: 樣本低於事前 30 筆，且成本前、成本後、多單與空單整體皆失敗
+anti_overfit_review:
+  remove_bear_after_result: forbidden
+  select_only_bull_normal_after_result: forbidden
+  select_only_sideway_low_after_result: forbidden
+  lower_volume_or_percentile_threshold_after_result: forbidden
+  later_tx_robustness_opened: false
+  authentic_tmf_transfer_opened: false
+integrity:
+  reference_includes_signal_day: false
+  future_observations_used: false
+  expiry_unsafe_exposure_observations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  missing_held_contract_price_observations: 0
+effects:
+  strategy_library: rejected_candidates_removed
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none
+portfolio_status:
+  new_paper_worthy_strategy_count: 0
+  existing_paper_worthy_candidate_unchanged: tmf-foreign-options-agreement-only-0.1.0
+unknowns:
+  - 使用不同且獨立資訊來源的趨勢或 Sideway 專門策略是否有 Edge 為 UNKNOWN
+  - Sideway Low 的五筆表面正值是否可重複為 UNKNOWN；樣本不足且已被查看，不可當作合格 Edge
+  - TWSE 市場廣度是否能提供獨立 Regime 策略 Edge 為 UNKNOWN；官方歷史資料能力目前仍受既有 blocker 限制
+next_step: 停止擴張放量報酬家族；下一輪使用不同資訊來源，仍須在績效前固定適用 Regime，沒有相符策略時由 Portfolio Agent 持有現金
