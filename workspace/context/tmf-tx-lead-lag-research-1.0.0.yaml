@@ -1,0 +1,79 @@
+context_schema_version: 3
+context_id: tmf-tx-lead-lag-research
+version: 1.0.0
+task_id: tmf-tx-lead-lag-research-20260813
+mode: research
+status: active
+created_at: 2026-08-13T16:12:00+08:00
+updated_at: 2026-08-13T16:12:00+08:00
+owner: AI Quant Team
+objective: Test whether a completed intraday TX impulse temporarily leads TMF enough to support an unchanged, cost-positive TMF catch-up rule.
+authorization:
+  granted_by: human
+  granted_at: 2026-08-13T16:00:00+08:00
+  scope: Minimal pure-research TX to TMF lead-lag backtest capability and evidence generation.
+base_context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+architecture:
+  research_only: true
+  agent_signal_effect: none
+  go_runtime_effect: none
+  paper_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+scope:
+  leader_product: TX
+  leader_contract: TXFR1
+  execution_product: TMF
+  execution_contract: TMFR1
+  execution_session: day
+  signal_information_cutoff: completed timestamp-aligned same-day one-minute bars
+  entry_execution: next TMF one-minute bar open
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  overnight_exposure: forbidden
+  mandatory_flat_by_day_close: true
+data:
+  source: shioaji
+  dataset: FuturesKbars1m
+  required_complete_bars_per_contract_day: 300
+  timestamp_alignment: exact
+  missing_or_conflicting_pair_effect: fail_closed
+  account_queries: false
+  order_effect: none
+research_controls:
+  maximum_formal_hypotheses: 1
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_exit_change: forbidden
+  discovery_survivor_rule:
+    positive_net_points_after_frozen_cost: required
+    minimum_round_trips: 30
+    complete_day_flat_integrity: required
+  validation_rule: Only the unchanged Discovery survivor may open the sealed chronological Validation period.
+  holdout_rule: Only an unchanged Validation survivor may open the sealed Holdout period.
+permissions:
+  market_data_read: true
+  deterministic_backtest: true
+  research_hypothesis_input: true
+  strategy_registration: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  live_trading: false
+safety:
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - zero_qualified_hypotheses
+    - unchanged_validation_survivor
+  required_output: Evidence-backed conclusion with uncertainty marked UNKNOWN.
