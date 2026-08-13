@@ -50,3 +50,8 @@ discovery_survival:
   complete_day_flat_integrity: required
   qualification_decision: not_automatic_requires_cost_oos_drawdown_stability_concentration_and_tmf_transfer_review
 effects: {strategy_registration: none, paper: none, risk: none, broker: none, automation: none, live: none}
+capability_lifecycle:
+  exact_backtest_hypotheses: implemented_for_discovery_then_removed_after_rejection
+  implementation_scope: one disposable research-only module behind the existing Backtest CLI seam
+result: results.yaml
+status: completed_zero_survivors

@@ -1,0 +1,79 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-morning-afternoon-response
+completed_at: 2026-08-13T14:39:00+08:00
+outcome: zero_qualified_hypotheses
+decision: reject_both_frozen_hypotheses_before_validation
+reason: Both frozen hypotheses produced only one Discovery trade, far below the predeclared minimum of 80; continuation also lost after cost, while one profitable reversal observation cannot establish an Edge.
+data_evidence:
+  source: shioaji
+  dataset: FuturesKbars1m
+  product: TX
+  contract: TXFR1
+  requested_range: [2020-03-23, 2023-12-29]
+  complete_evaluation_observations: 919
+  ordered_input_manifest_aggregate_sha256: 6aaf9833dfa674c76996c72fff2ea3903dd13e45aa600e478660e31be3d625b4
+  chronological_validation_2024_2025_h1: sealed_not_opened
+  holdout_2025_h2_2026: sealed_not_opened
+frozen_cost_assumption: {points_per_side: 6, round_trip_points: 12}
+discovery_results:
+  - hypothesis: tx-morning-direction-afternoon-continuation-0.1.0
+    run_id: bt-25b21f0f2d0f3127fb33
+    run_sha256: 93d04514afdd1591043049e2ad433094db5f63246bdb9d85c88e7717c66ac702
+    round_trips: 1
+    long_round_trips: 1
+    short_round_trips: 0
+    gross_pnl_points: -57.0
+    net_pnl_points: -69.0
+    win_rate: 0.0
+    sharpe_zero_rate: -0.5236516962835839
+    max_drawdown: -0.004407819087773102
+    reference_missing_cash_observations: 126
+    directional_efficiency_cash_observations: 209
+    initial_stop_exits: 0
+    gate: rejected_negative_and_insufficient_sample
+  - hypothesis: tx-morning-direction-afternoon-reversal-0.1.0
+    run_id: bt-1c71423d3180c13c356d
+    run_sha256: 1460e0184cb1e20365c584da90c8c41acc122b7aa73d6e828d8eb53692cf0a2f
+    round_trips: 1
+    long_round_trips: 0
+    short_round_trips: 1
+    gross_pnl_points: 57.0
+    net_pnl_points: 45.0
+    win_rate: 1.0
+    sharpe_zero_rate: 0.5236516962835838
+    max_drawdown: 0.0
+    reference_missing_cash_observations: 126
+    directional_efficiency_cash_observations: 209
+    initial_stop_exits: 0
+    gate: rejected_insufficient_sample
+single_trade_observation:
+  date: 2023-02-23
+  morning_return: 0.014253320375769318
+  directional_efficiency: 0.4166666666666667
+  entry_price: 15654.0
+  exit_price: 15597.0
+  interpretation: The continuation and reversal results are the same single market move with opposite directions; they are not independent supporting observations.
+safety_integrity:
+  information_cutoff: completed_11_00_bar
+  earliest_entry: 11_01_open
+  maximum_daily_round_trips_observed: 1
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+unknowns:
+  - Whether a materially different and independently predeclared morning-to-afternoon mechanism has Edge is UNKNOWN; only these exact frozen percentile and efficiency rules are rejected.
+  - Authentic TMF transfer is UNKNOWN and unnecessary because neither hypothesis survived Discovery.
+  - Prospective Paper execution quality is UNKNOWN and unnecessary to test for these rejected hypotheses.
+limitations:
+  - The TX Discovery period has been used by unrelated prior families, so it is family-specific predeclared evidence rather than a globally pristine holdout.
+  - The combined large-move and directional-efficiency rule was extremely selective; lowering either threshold after seeing one event would be post-result tuning.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  rejected_family_engine: preserved_in_git_history_then_removed_from_current_tree
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: Do not lower the percentile or efficiency threshold against the same history. Continue with a genuinely independent information source while the existing foreign-positioning strategy remains the sole Paper-worthy candidate.

@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.34.0"
+ENGINE_VERSION = "1.33.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -37,7 +37,6 @@ SUPPORTED_STRATEGIES = [
     "tx-prior-day-carry-intraday",
     "tx-prior-day-price-shock-intraday-reversal",
     "tx-prior-day-session-feature-intraday",
-    "tx-morning-afternoon-response-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -50,7 +49,6 @@ SUPPORTED_STRATEGIES = [
     "tx-day-price-shock-cross-session-reversal",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
-    "tx-morning-afternoon-response-intraday",
     "tx-prior-day-minute-structure-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
@@ -61,7 +59,6 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-market-wide-options-sentiment-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
-    "tx-morning-afternoon-response-intraday",
     "tx-same-day-opening-intraday",
     "tx-intraday-mechanism-research",
     "tx-global-risk-night-response-intraday",
@@ -101,10 +98,6 @@ from tools.backtest.lib.large_trader_intraday import (
 from tools.backtest.lib.market_open_interest_intraday import (
     MarketOpenInterestIntradayError,
     evaluate_market_open_interest_intraday,
-)
-from tools.backtest.lib.morning_afternoon_response import (
-    MorningAfternoonResponseError,
-    evaluate_morning_afternoon_response,
 )
 from tools.backtest.lib.txo_put_call_intraday import (
     TxoPutCallIntradayError,
@@ -9221,7 +9214,6 @@ def command_run(args: argparse.Namespace):
     large_trader_rows: list[dict[str, Any]] | None = None
     txo_put_call_rows: list[dict[str, Any]] | None = None
     if engine_id in {
-        "tx-morning-afternoon-response-intraday",
         "tx-prior-day-minute-structure-intraday",
         "tx-same-day-opening-intraday",
         "tx-intraday-mechanism-research",
@@ -9269,11 +9261,7 @@ def command_run(args: argparse.Namespace):
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
     engine_source_paths = [Path(__file__).resolve()]
-    if engine_id == "tx-morning-afternoon-response-intraday":
-        engine_source_paths.append(
-            (ROOT / "tools" / "backtest" / "lib" / "morning_afternoon_response.py").resolve()
-        )
-    elif engine_id == "tx-intraday-mechanism-research":
+    if engine_id == "tx-intraday-mechanism-research":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "intraday_mechanisms.py").resolve()
         )
@@ -9375,16 +9363,6 @@ def command_run(args: argparse.Namespace):
                 config,
                 strategy,
             )
-        elif engine_id == "tx-morning-afternoon-response-intraday":
-            try:
-                result = evaluate_morning_afternoon_response(
-                    minute_days or [],
-                    [str(item["date"]) for item in series],
-                    config,
-                    strategy,
-                )
-            except MorningAfternoonResponseError as exc:
-                raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-intraday-mechanism-research":
             try:
                 result = evaluate_intraday_hypothesis(
@@ -9552,8 +9530,6 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-prior-day-minute-structure-intraday"
                 else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
                 if engine_id == "tx-same-day-opening-intraday"
-                else "completed_1100_morning_direction_1101_entry_to_day_close_txfr1"
-                if engine_id == "tx-morning-afternoon-response-intraday"
                 else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
                 if engine_id == "tx-intraday-mechanism-research"
                 else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
@@ -9686,8 +9662,6 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-prior-day-minute-structure-intraday"
             else "same_day_completed_opening_window_next_bar_entry_txfr1_continuous_contract"
             if engine_id == "tx-same-day-opening-intraday"
-            else "completed_1100_morning_direction_1101_entry_to_day_close_txfr1"
-            if engine_id == "tx-morning-afternoon-response-intraday"
             else "completed_intraday_signal_next_bar_entry_with_prior_day_and_night_context"
             if engine_id == "tx-intraday-mechanism-research"
             else "completed_us_close_and_matching_tx_night_context_next_tx_day_open_to_close"
