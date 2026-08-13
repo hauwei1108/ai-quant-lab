@@ -1,0 +1,126 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-tmf-microstructure-replication
+completed_at: 2026-08-13T15:41:00+08:00
+owner: Review Agent
+outcome: zero_qualified_hypotheses
+decision: reject_both_frozen_hypotheses_before_validation
+reason: Both unchanged TMF replications had adequate Discovery samples but negative gross and net performance in both directions.
+frozen_source:
+  revision: d46ce18
+  freeze_revision: 80d732e
+  contract_correction: Replaced an unsupported aggregate effects field with the existing five no-side-effect fields before any performance was read.
+  task_context:
+    historical_path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+    sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+  memory_recall:
+    historical_path: workspace/memory/recalls/2026-08-13/memory-recall-b6c55db484575f2a833b.json
+    sha256: f379e9aca71a0f60ca6b1d2649e75ddc5750365bade3c6cdd1499ccdb9f9e738
+  engine:
+    id: tx-intraday-mechanism-research
+    version: 1.33.0
+    source_aggregate_sha256: 6737a6581e53cc796170379048aa27588f30216194fa3d1eb47dce8b9f3dc096
+frozen_rule:
+  product: TMF
+  signal_contract: TMFR1
+  session: day
+  entry: next one-minute open after completed-bar confirmation
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  maximum_holding_minutes: 60
+  end_of_day_flat: true
+  overnight_exposure: forbidden
+  cost: {points_per_side: 6, round_trip_points: 12, point_value_twd: 10}
+  discovery_gate: positive net points, at least 30 complete round trips, and complete day-flat integrity
+data_evidence:
+  source: shioaji
+  dataset: FuturesKbars1m
+  product: TMF
+  contract: TMFR1
+  discovery_requested_window: [2024-07-29, 2025-06-30]
+  observed_evaluation_window: [2024-07-30, 2025-06-30]
+  complete_evaluation_days: 217
+  ordered_input_data_sha256: 121d76a011b0b72cd9d7b8d3d379265d0cbdb94f407de4696dac9c452cd32bdd
+  validation_2025_07_01_through_2026_03_31: sealed_not_opened
+  holdout_2026_04_01_through_2026_08_10: sealed_not_opened
+discovery_results:
+  - hypothesis: tmf-failed-breakout-reversal-replication-0.1.0
+    run_id: bt-757ae0116eafc706adeb
+    run_sha256: 2998248938953394c23b69f0ec6245a714023ae4e59218fde2bb39a76fe8f064
+    hypothesis_sha256: e164fc62a972fabc91a589f139042e11394e16dc425937f93119e777d316bd26
+    config_sha256: b7a294377f28419a773df4356f0ca68abaa42c9fd1b27d723242fc01b9c67437
+    round_trips: 271
+    long_round_trips: 136
+    short_round_trips: 135
+    gross_pnl_points: -567.2333333333445
+    frozen_cost_points: 3252.0
+    net_pnl_points: -3819.2333333333445
+    average_gross_pnl_points_per_trade: -2.0931119311193522
+    average_net_pnl_points_per_trade: -14.093111931119353
+    win_rate: 0.18450184501845018
+    sharpe_zero_rate: -6.212588101022656
+    max_drawdown: -0.16322737765271733
+    long_net_pnl_points: -2267.6000000000204
+    short_net_pnl_points: -1551.6333333333241
+    gate: rejected_negative_gross_and_net_edge
+  - hypothesis: tmf-high-volume-absorption-reversal-replication-0.1.0
+    run_id: bt-133c4af7270f47c731ad
+    run_sha256: 509e618b58f3639ca1b8092ae88c3e764fb305e07f0f7397dab3bf20f3b0d4a7
+    hypothesis_sha256: 0cc50ffe6fa63757bab67a70b87ba07a9cd74d33871b1e23fda8d0956f8df19b
+    config_sha256: b7a294377f28419a773df4356f0ca68abaa42c9fd1b27d723242fc01b9c67437
+    round_trips: 119
+    long_round_trips: 63
+    short_round_trips: 56
+    gross_pnl_points: -973.7666666666592
+    frozen_cost_points: 1428.0
+    net_pnl_points: -2401.766666666659
+    average_gross_pnl_points_per_trade: -8.182913165266044
+    average_net_pnl_points_per_trade: -20.182913165266044
+    win_rate: 0.12605042016806722
+    sharpe_zero_rate: -7.530960855797819
+    max_drawdown: -0.10422403789710699
+    long_net_pnl_points: -1368.7833333333365
+    short_net_pnl_points: -1032.9833333333227
+    gate: rejected_negative_gross_and_net_edge
+review:
+  facts:
+    - Both hypotheses exceeded the predeclared minimum of 30 round trips.
+    - Both hypotheses lost points before applying the frozen 12-point round-trip cost.
+    - Long and short contributions were both negative for both hypotheses.
+    - No future-bar signal use, daily round-trip violation, overnight exposure, or end-of-day open position was observed.
+  interpretation:
+    - The hypothesized TMF-specific failed-auction and absorption effects are not supported by this unchanged replication.
+    - Direction filtering, looser stops, lower assumed cost, or threshold changes after this result would be post-result fitting and are not allowed for this cycle.
+tool_gap:
+  github_issue: 30
+  url: https://github.com/hauwei1108/ai-quant-lab/issues/30
+  status: open
+  finding: The run correctly bound TMF data and specs, but minute_integrity_evidence.signal_contract was hardcoded as TXFR1.
+  decision_effect: Does not weaken the negative-performance rejection; blocks use of this engine's TMF integrity summary for future Qualification until corrected.
+safety_integrity:
+  data_product: TMF
+  entry_uses_next_bar_open: true
+  future_bar_signal_use: false
+  maximum_daily_round_trips_observed: 2
+  round_trip_limit_violations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  automation_effect: none
+  live_effect: none
+paper_qualification:
+  executed: false
+  reason: Neither mechanism has positive cost-adjusted historical Edge, so Validation and Signal Runtime work are not justified.
+unknowns:
+  - Whether another independently motivated TMF microstructure mechanism has Edge is UNKNOWN.
+  - Validation, holdout, and prospective Paper behavior are UNKNOWN because those stages were correctly not opened.
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  detailed_freeze_inputs: preserved_in_git_revisions_80d732e_and_d46ce18_then_removed_from_current_tree
+  memory_recall: summarized_then_removed_from_current_tree
+  current_tree_retained_artifact: this_results_summary_only
+portfolio_status:
+  new_paper_worthy_strategy_count: 0
+  existing_paper_worthy_candidate_unchanged: tmf-foreign-options-agreement-only-0.1.0
+next_step: Continue with a genuinely independent information source or mechanism; do not tune either rejected replication against the same history.
