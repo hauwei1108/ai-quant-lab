@@ -1,0 +1,29 @@
+idea_brief_schema_version: 1
+hypothesis_id: tx-confirmed-direction-transition-continuation
+version: 0.1.0
+created_at: 2026-08-13T19:26:03+08:00
+owner: Research Agent
+family_id: regime-direction-transition
+status: blocked_at_capability_precheck
+strategy_role: regime_specialist
+hypothesis_fingerprint: 9bcf89ea01464dde197333881ed0e865e5fc1f7fa84a4edfab56f339f7dbceac
+hypothesis: 方向 Regime 首次改為 Bull 或 Bear 並在下一個完整日盤收盤仍維持時，尚未完成的中期配置調整可能延續到再下一個日盤。
+economic_mechanism: 兩個連續完成日的方向狀態確認，刻意排除單日誤判；若轉換反映較慢的資產配置與避險需求，確認後的第一個可交易日仍可能存在同向需求。
+falsifiable_rule:
+  regime_spec: rules/market-regime/daily-direction-transition-overlay-1.0.0.yaml
+  applicable_states:
+    BullTransitionConfirmed: long
+    BearTransitionConfirmed: short
+  volatility: [High, Normal, Low]
+  all_other_or_uncertain_states: cash
+  entry: 訊號日後下一完整 TX 日盤，以訊號日明確 near 契約的 open 進場。
+  exit: 同一明確契約於該日盤 close 強制歸零。
+  repeat_without_new_transition: forbidden
+  maximum_round_trips_per_day: 1
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+failure_conditions:
+  - Discovery 少於 30 筆完整往返、成本後總 Edge 不為正，或明顯依賴單筆極端獲利。
+  - 任一不適用、uncertain、換月、到期不安全或日盤收盤後仍有曝險。
+  - 看過績效後改變確認天數、方向、波動範圍、成本或退出。
+data_reuse_disclosure: 相同 TX 與 TMF 報酬已被其他研究使用；結果只能 exploratory 淘汰或支持 prospective evidence，不得宣稱獨立 OOS。
+effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, live: none}

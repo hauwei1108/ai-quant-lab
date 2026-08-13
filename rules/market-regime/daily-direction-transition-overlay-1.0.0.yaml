@@ -1,0 +1,65 @@
+regime_spec_id: daily-direction-transition-overlay
+version: 1.0.0
+created_at: 2026-08-13T19:26:03+08:00
+owner: Research Agent
+purpose: 以不含未來資訊的方向 Regime 標籤序列，事前識別方向轉換確認與轉換失敗；只供研究 Coverage 與 Backtest，不授予交易權限。
+compatible_base_specs:
+  - {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+  - {id: tmf-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tmf-daily-1.0.0.yaml}
+inputs:
+  direction_labels: [Bull, Bear, Sideway, uncertain]
+  volatility_labels: [High, Normal, Low, uncertain]
+  required_completed_labels: 3
+  information_cutoff: current_complete_day_session_close
+states:
+  BullTransitionConfirmed:
+    sequence:
+      day_minus_2: not_Bull_and_not_uncertain
+      day_minus_1: Bull
+      day_0: Bull
+    allowed_position: long
+  BearTransitionConfirmed:
+    sequence:
+      day_minus_2: not_Bear_and_not_uncertain
+      day_minus_1: Bear
+      day_0: Bear
+    allowed_position: short
+  BullTransitionFailed:
+    sequence:
+      day_minus_2: not_Bull_and_not_uncertain
+      day_minus_1: Bull
+      day_0: not_Bull_and_not_uncertain
+    allowed_position: short
+  BearTransitionFailed:
+    sequence:
+      day_minus_2: not_Bear_and_not_uncertain
+      day_minus_1: Bear
+      day_0: not_Bear_and_not_uncertain
+    allowed_position: long
+  NoTransition:
+    condition: no_state_above_matches
+    allowed_position: cash
+  uncertain:
+    condition: any_required_direction_or_volatility_label_is_uncertain
+    allowed_position: cash
+volatility_scope:
+  applicable: [High, Normal, Low]
+  uncertain: cash
+execution_mapping:
+  signal_date: day_0
+  earliest_execution: next_complete_day_session_open
+  latest_exit: same_execution_day_session_close
+  repeat_exposure_without_new_transition: forbidden
+integrity:
+  future_information_allowed: false
+  base_labels_must_use_day_0_and_earlier_only: true
+  missing_or_nonconsecutive_completed_day: uncertain
+  transition_states_are_mutually_exclusive: true
+  specification_changes_require_new_version: true
+authority_effect:
+  market_final_decision: none
+  strategy_qualification: none
+  paper: none
+  risk: none
+  broker: none
+  live: none
