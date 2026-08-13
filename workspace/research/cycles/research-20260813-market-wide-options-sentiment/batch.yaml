@@ -1,0 +1,51 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-market-wide-options-sentiment
+created_at: 2026-08-13T09:36:43+08:00
+owner: Research Agent
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective_product: TMF
+discovery_product: TX
+research_family: market-wide-txo-put-call-open-interest-crowding
+selection_completed_before_performance_inspection: true
+performance_seen_before_selection: false
+idea_count: 1
+formal_candidate_count: 0
+ideas:
+  - ideas/txo-put-call-open-interest-crowding-reversal-0.1.0.yaml
+selected_for_capability_precheck:
+  - txo-put-call-open-interest-crowding-reversal-0.1.0
+data_contract:
+  required_source: official_taifex
+  required_dataset: market-wide TXO put/call volume and open-interest statistics
+  publication_lag_must_be_verified: true
+  current_availability: UNKNOWN
+execution_contract:
+  signal_cutoff: prior completed and published TAIFEX observation
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  missing_stale_ambiguous_or_unsafe_evidence: cash_or_integrity_failure
+cost_assumption: {points_per_side: 6, round_trip_points: 12}
+planned_sample_split:
+  discovery: {start: 2010-01-04, end: 2018-12-28}
+  validation: {start: 2019-01-02, end: 2022-12-30, status: sealed}
+  later_evidence: {start: 2023-01-03, end: 2026-08-12, status: sealed}
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_direction_change: forbidden
+  post_result_threshold_change: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+capability_precheck:
+  market_cli_dataset: unavailable
+  backtest_engine: unavailable
+  github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/27
+status: blocked_before_data_or_backtest
+effects:
+  strategy_registration: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none

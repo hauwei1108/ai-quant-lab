@@ -1,0 +1,25 @@
+research_result_schema_version: 1
+cycle_id: research-20260813-market-wide-options-sentiment
+completed_at: 2026-08-13T09:36:43+08:00
+outcome: blocked_before_data_or_backtest
+decision: preserve_frozen_idea_without_platform_scope_drift
+tested_hypothesis_count: 0
+rejected_hypothesis_count: 0
+qualified_hypothesis_count: 0
+facts:
+  - The idea and its contrarian direction, thresholds, cost, exposure, sample split, and failure conditions were fixed before performance inspection.
+  - Market CLI does not currently expose the required official market-wide TXO statistics.
+  - Backtest CLI does not currently expose an engine for this family.
+  - GitHub Issue 27 records the bounded Tool Gap; this research task did not implement it.
+unknowns:
+  - Historical official-source coverage and publication timestamps are UNKNOWN until the registered Market CLI can verify them.
+  - Discovery trade count, PnL, cost resilience, drawdown, stability, statistical credibility, and TMF transfer are UNKNOWN because no backtest was run.
+  - Whether this mechanism has any Edge is UNKNOWN.
+effects:
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none
+next_step: Resume this exact frozen Discovery test only after Issue 27 provides the bounded registered CLI capabilities; meanwhile choose another genuinely independent family only if an existing CLI can test it without revisiting rejected mechanisms.

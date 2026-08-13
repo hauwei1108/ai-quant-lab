@@ -1,0 +1,33 @@
+idea_brief_schema_version: 1
+hypothesis_id: txo-put-call-open-interest-crowding-reversal
+version: 0.1.0
+created_at: 2026-08-13T09:36:43+08:00
+owner: Research Agent
+family_id: market-wide-txo-put-call-open-interest-crowding
+status: blocked_at_capability_precheck
+hypothesis: Extreme prior-day market-wide TXO put/call open-interest ratios represent crowded protection or optimism that partially reverses during the next TX day session.
+economic_mechanism: Aggregate options open interest reflects positioning held across days. An extreme put-heavy market may embed crowded protection and dealer hedging already expressed, while an extreme call-heavy market may embed crowded optimism; the frozen test is contrarian rather than selected after seeing returns.
+falsifiable_rule:
+  source_observation: prior completed and verifiably published market-wide TXO put/call open-interest ratio
+  reference: prior 252 eligible observations excluding the signal day and all future observations
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  mapping:
+    ratio_at_or_above_upper: long
+    ratio_at_or_below_lower: short
+    otherwise: cash
+  entry: next complete TX day-session open
+  exit: same TX day-session close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+failure_conditions:
+  - Discovery total PnL is not positive after the frozen 12-point round-trip cost.
+  - Discovery has fewer than 80 complete round trips.
+  - Either direction is absent or too sparse to interpret without changing the frozen bidirectional rule.
+  - Publication time, duplicate handling, contract identity, expiry safety, no-future-data, or day-flat integrity cannot be verified.
+  - Any threshold or direction is changed after performance is observed.
+data_reuse_disclosure: TX target returns overlap earlier unrelated research; Discovery is family-specific and must not be called globally pristine OOS.
+qualification_effect: none
+paper_effect: none
+live_effect: none
