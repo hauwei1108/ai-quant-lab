@@ -3,9 +3,10 @@ context_id: tmf-regime-shock-flip-confirmation-research
 version: 1.0.0
 task_id: tmf-regime-shock-flip-confirmation-research-20260814
 mode: research
-status: active
+status: completed
 created_at: 2026-08-14T00:05:00+08:00
-updated_at: 2026-08-14T00:05:00+08:00
+updated_at: 2026-08-14T00:11:00+08:00
+completed_at: 2026-08-14T00:11:00+08:00
 owner: AI Quant Team
 objective: 研究既有慢速方向 Regime 被美股與台指夜盤共同強烈反向後，隔日日盤若再於前 30 分鐘突破完整夜盤區間，是否形成可驗證的 Bull-to-short 與 Bear-to-long Regime Specialist；不要求全年或不適用 Regime 獲利。
 scope:
@@ -54,4 +55,10 @@ completion:
     - one_specialist_warrants_unchanged_chronological_robustness
     - both_specialists_warrant_unchanged_chronological_robustness
   required_output: 分開報告 Bull-to-short 與 Bear-to-long 的樣本、成本後結果、移除最佳單後結果、時間集中、Regime 外零曝險與 UNKNOWN；不得要求逐年獲利。
-
+outcome:
+  decision: both_specialists_rejected_at_tx_discovery
+  bull_to_short: zero_trades
+  bear_to_long: one_trade_insufficient_and_best_trade_dependent
+  chronological_robustness_opened: false
+  tmf_transfer_opened: false
+  authority_effect: none

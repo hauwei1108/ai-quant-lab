@@ -1,0 +1,83 @@
+research_result_schema_version: 1
+cycle_id: research-20260814-regime-shock-flip-confirmation
+completed_at: 2026-08-14T00:11:00+08:00
+context: workspace/context/tmf-regime-shock-flip-confirmation-research-1.0.0.yaml
+decision: both_specialists_rejected_at_tx_discovery
+evidence_grade: sufficient_for_rejection_only
+reason: 兩個 Specialist 都未達事前固定的 30 筆最低樣本；Bull-to-short 完全沒有進場，Bear-to-long 只有一筆且移除最佳交易後不再為正。
+engine:
+  id: tx-global-risk-night-response-intraday
+  version: 1.42.0
+  freeze_commit: 471c309
+sample:
+  product: TX
+  requested_period: [2020-03-23, 2023-12-29]
+  evaluated_complete_day_observations: 925
+  cost: {points_per_side: 6, round_trip_points: 12}
+  regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, information_cutoff: prior_complete_day}
+results:
+  - hypothesis_id: tx-bull-regime-shock-flip-short
+    decision: rejected_at_discovery
+    run_id: bt-50df05698185d7798a03
+    run_sha256: 0ee02f29c1c1a64f8c81cfe08ea9b110169518750ff03603370d787dcd508d57
+    round_trips: 0
+    gross_pnl_points: 0
+    net_pnl_points: 0
+    best_trade_net_pnl_points: null
+    net_pnl_after_removing_best_trade: null
+    win_rate: null
+    cash_reason_counts:
+      us_shock_not_qualified: 780
+      missing_exact_context: 79
+      night_shock_not_qualified: 58
+      prior_regime_not_applicable: 7
+      opening_confirmation_failed: 1
+    gate_failures: [minimum_30_round_trips, positive_net_pnl, positive_without_best_trade]
+  - hypothesis_id: tx-bear-regime-shock-flip-long
+    decision: rejected_at_discovery
+    run_id: bt-749059f9af9607bfd4a2
+    run_sha256: 79f55256db1d1dd7cb0194dee6fc090b9459f8860e1521775957ce3f6df6d1ac
+    round_trips: 1
+    gross_pnl_points: 103
+    net_pnl_points: 91
+    best_trade_net_pnl_points: 91
+    net_pnl_after_removing_best_trade: 0
+    win_rate: 1.0
+    only_trade:
+      execution_date: 2022-05-30
+      direction: long
+      prior_regime: Bear-High
+      entry: {timestamp: 2022-05-30T09:16:00+08:00, price: 16457}
+      exit: {timestamp: 2022-05-30T13:45:00+08:00, price: 16560, reason: day_close}
+    cash_reason_counts:
+      us_shock_not_qualified: 782
+      missing_exact_context: 79
+      night_shock_not_qualified: 56
+      prior_regime_not_applicable: 5
+      opening_confirmation_failed: 2
+    gate_failures: [minimum_30_round_trips, positive_without_best_trade]
+integrity:
+  formal_hypotheses_frozen_before_performance: true
+  parameter_grid_search: false
+  current_or_future_regime_used: false
+  maximum_round_trips_per_day: 1
+  forbidden_regime_exposure_observations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  chronological_robustness_opened: false
+  tmf_transfer_opened: false
+interpretation:
+  finding: 美股、完整夜盤、相反慢速 Regime 與 30 分鐘夜盤區間突破四層條件的交集過度稀疏，無法提供可驗證 Edge；唯一正報酬交易不可視為證據。
+  yearly_profitability_requirement_used: false
+  threshold_relaxation_after_result: forbidden
+  later_tx_window_effect: remain_sealed
+  tmf_effect: none
+unknowns:
+  - 若放寬任一條件是否會增加樣本並保留 Edge 為 UNKNOWN；依本批反事後調參規則不得在相同歷史上救援。
+  - 三個美國官方收盤值能否在每個臺灣日盤開盤前穩定取得仍為 UNKNOWN。
+  - TXFR1 日盤分鐘價格與夜盤明確主力月份在換月附近的逐日完全同一性未被來源直接證明；由於本批已因樣本不足淘汰，未開啟下游契約同一性工作。
+  - Authentic TMF 表現為 UNKNOWN，因 TX Discovery 無 survivor。
+artifact_lifecycle:
+  raw_backtest_runs: summarized_then_removed
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: 不調整本家族門檻；回到研究 frontier，尋找不依賴四層極端事件交集的獨立 Regime Specialist 機制。

@@ -81,5 +81,8 @@ paper_effect: none
 risk_effect: none
 broker_effect: none
 live_effect: none
-status: frozen
+status: completed
+completed_at: 2026-08-14T00:11:00+08:00
+outcome: both_specialists_rejected_at_tx_discovery
+result: conclusion.yaml
 
