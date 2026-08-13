@@ -68,4 +68,7 @@ paper_effect: none
 risk_effect: none
 broker_effect: none
 live_effect: none
-status: frozen_before_performance
+status: completed
+completed_at: 2026-08-14T00:45:00+08:00
+outcome: rejected_at_tx_discovery
+result: conclusion.yaml

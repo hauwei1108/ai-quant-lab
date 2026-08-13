@@ -3,9 +3,10 @@ context_id: tmf-confirmed-regime-transition-research
 version: 1.0.0
 task_id: tmf-confirmed-regime-transition-research-20260814
 mode: research
-status: active
+status: completed
 created_at: 2026-08-14T00:40:00+08:00
-updated_at: 2026-08-14T00:40:00+08:00
+updated_at: 2026-08-14T00:45:00+08:00
+completed_at: 2026-08-14T00:45:00+08:00
 owner: AI Quant Team
 objective: 研究 TX 慢速方向 Regime 從非目標方向切換後，連續兩個完整日盤都確認為相同 Bull 或 Bear 時，下一個完整日盤順勢持有至收盤是否具有可驗證 Edge；策略只需在此轉換 Regime 有效，不要求全年獲利。
 scope:
@@ -53,3 +54,8 @@ completion:
     - warrants_unchanged_tx_chronological_robustness
   required_output: 分開報告多頭與空頭筆數、成本後損益、各自移除最佳單後損益、時間集中、Regime 外零曝險與 UNKNOWN；不得要求逐年獲利。
 authority_effect: none
+outcome:
+  decision: rejected_at_tx_discovery
+  reason: 124 筆樣本充足，但整體、多頭與空頭方向皆為成本後負損益，且毛損益已為負；不開啟後續 TX 或 TMF。
+  chronological_robustness_opened: false
+  tmf_transfer_opened: false

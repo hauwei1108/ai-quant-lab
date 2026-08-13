@@ -1,0 +1,84 @@
+research_result_schema_version: 1
+cycle_id: research-20260814-confirmed-regime-transition
+completed_at: 2026-08-14T00:45:00+08:00
+context: workspace/context/tmf-confirmed-regime-transition-research-1.0.0.yaml
+decision: rejected_at_tx_discovery
+evidence_grade: sufficient_for_rejection_only
+reason: 樣本數達標，但整體、多頭與空頭方向在成本後全部虧損，且整體毛損益已為負；連續兩日確認的 Regime 轉換沒有形成可驗證的隔日順勢 Edge。
+engine:
+  id: tx-regime-transition-intraday
+  version: 1.43.0
+  freeze_commit: cf88536
+sample:
+  product: TX
+  requested_evaluation_period: [2005-01-03, 2021-12-31]
+  evaluated_complete_day_observations: 4196
+  actual_sample_end: 2021-12-30
+  cost: {points_per_side: 6, round_trip_points: 12}
+  regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, information_cutoff: prior_complete_day}
+result:
+  run_id: bt-c9e1720eef8c1a3ffe38
+  run_sha256: a3bf2d453e161448bd786a45ae969824a4418e235293a0b6143e7175bedfd3f0
+  round_trips: 124
+  gross_pnl_points: -810
+  net_pnl_points: -2298
+  win_rate: 0.3467741935483871
+  sharpe_zero_rate: -0.8235233001594457
+  maximum_drawdown_price_normalized: -0.26995415631258657
+  best_trade_net_pnl_points: 271
+  net_pnl_after_removing_best_trade: -2569
+  long:
+    round_trips: 88
+    gross_pnl_points: -801
+    net_pnl_points: -1857
+    win_rate: 0.3522727272727273
+    best_trade_net_pnl_points: 74
+    net_pnl_after_removing_best_trade: -1931
+  short:
+    round_trips: 36
+    gross_pnl_points: -9
+    net_pnl_points: -441
+    win_rate: 0.3333333333333333
+    best_trade_net_pnl_points: 271
+    net_pnl_after_removing_best_trade: -712
+  positive_years_informational_only: [2009, 2014, 2021]
+  year_by_year_profitability_requirement_used: false
+  cash_reason_counts:
+    transition_not_confirmed: 4059
+    execution_contract_changed_cash: 10
+    expiry_safety_cash: 3
+gate_assessment:
+  minimum_total_round_trips_30: passed
+  minimum_long_round_trips_10: passed
+  minimum_short_round_trips_10: passed
+  positive_total_net_pnl: failed
+  positive_long_net_pnl: failed
+  positive_short_net_pnl: failed
+  positive_total_without_best_trade: failed
+  positive_long_without_best_trade: failed
+  positive_short_without_best_trade: failed
+  integrity_zero_exposure: passed
+integrity:
+  formal_hypothesis_frozen_before_performance: true
+  freeze_commit_pushed_before_run: true
+  parameter_grid_search: false
+  execution_day_regime_used: false
+  forbidden_regime_exposure_observations: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_position_observations: 0
+  chronological_robustness_opened: false
+  tmf_transfer_opened: false
+interpretation:
+  finding: 方向切換連續兩天被慢速 Regime 確認後，隔日開盤到收盤並沒有延續優勢；多頭轉換的虧損尤其明顯，空頭轉換即使毛損益接近零，也不足以支付現實成本。
+  regime_specialist_standard_applied: true
+  all_year_profitability_required: false
+  post_result_rescue_forbidden: true
+  later_tx_window_effect: remain_sealed
+  tmf_effect: none
+unknowns:
+  - 加入盤中確認、停損、改成一天或三天確認是否可能改變結果為 UNKNOWN；依本輪反事後調整規則，不得在相同歷史上救援。
+  - 真實 TMF 表現為 UNKNOWN，因 TX Discovery 沒有 survivor。
+artifact_lifecycle:
+  raw_backtest_run: summarized_then_removed
+  local_market_snapshots: retained_as_git_ignored_source_data
+next_step: 不調整本家族規則；回到 research frontier，尋找具有不同經濟機制、且不依賴已拒絕的慢速 Regime 轉換延續假設之 Specialist。
