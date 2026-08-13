@@ -49,5 +49,8 @@ failure_conditions:
   - Any future-bar signal use, more than two daily round trips, overnight exposure, or end-of-day open position.
   - Missing, incomplete, conflicting, or non-TMFR1 minute evidence.
 prior_result_access: unchanged_tx_rule_previously_failed
-effects: {signal: none, paper: none, risk: none, broker: none, automation: none, live: none}
-
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
