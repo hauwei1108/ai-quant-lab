@@ -1,0 +1,76 @@
+research_batch_schema_version: 1
+cycle_id: research-20260813-tmf-compression-overnight-replication
+created_at: 2026-08-13T15:48:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+  sha256: 36c728547295039997f1f55d77ef240e3086a588cf762573e556aa9d3f3e3395
+objective_product: TMF
+research_family: authentic-tmf-compression-and-cross-session-replication
+tmf_performance_seen_before_selection: false
+prior_tx_performance_seen_before_selection: true
+memory_cutoff:
+  as_of: 2026-08-13T15:46:22.251239+08:00
+  index:
+    path: workspace/memory/indexes/2026-08-13/memory-index-144790a7037fc18de684.json
+    sha256: 8e9fbb2ff56417e0dd78cfa99e8f374c49bd0146770416e5d36fd1eb010a6d63
+  focused_recall:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-54600a16675e30a8f133.json
+    sha256: 1d93f1ce4033e48be49609418bce42194a096e460cf1db4e27d72c88b96eb7cb
+    result_count: 0
+  broad_recall:
+    path: workspace/memory/recalls/2026-08-13/memory-recall-6f63000d95b429f98ed2.json
+    sha256: 932e3001b99779d0798c29b3d9508e68522bace1650af3fd734872b746fb024d
+    result_count: 1
+prior_result_disclosure:
+  source: workspace/research/cycles/research-20260811-tx-intraday-mechanisms/results.yaml
+  compression_breakout_tx: {round_trips: 356, gross_points: 407.933, net_points: -3864.067, decision: eliminated}
+  overnight_aligned_breakout_tx: {round_trips: 153, gross_points: 498.9, net_points: -1337.1, decision: eliminated}
+  interpretation: Both exact TX mechanisms had small positive gross performance below the frozen cost and were eliminated. This batch is an unchanged TMF product-transfer test selected for mechanism diversity, not a pristine discovery.
+  globally_pristine_claim: forbidden
+  independent_oos_claim: forbidden
+hypothesis_count: 2
+hypotheses:
+  - hypotheses/tmf-compression-breakout-continuation-replication-0.1.0.yaml
+  - hypotheses/tmf-overnight-aligned-day-breakout-replication-0.1.0.yaml
+selection_basis:
+  - Compression breakout tests endogenous day-session price and volume structure without using institutional or options information.
+  - Overnight-aligned breakout tests completed cross-session information and directly includes night data without carrying risk overnight.
+  - The pair separates an intraday-only mechanism from a night-informed mechanism and does not tune either rule against TMF history.
+data_contract:
+  day_minutes: {source: shioaji, dataset: FuturesKbars1m, product: TMF, contract: TMFR1, required_complete_bars: 300}
+  day_and_night_context: {source: finmind, dataset: TaiwanFuturesDaily, product: TMF}
+  missing_or_conflicting_days: exclude_without_imputation
+  account_queries: false
+  order_effect: none
+execution_contract:
+  signal: completed bars and completed prior night only
+  entry: next one-minute open after confirmation
+  maximum_open_contracts: 1
+  maximum_round_trips_per_day: 2
+  protective_stop: frozen ATR rule
+  mandatory_day_close_flat: true
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, round_trip_points: 12, point_value_twd: 10}
+planned_sample_split:
+  discovery: {start: 2024-07-29, end: 2025-06-30, status: opened_after_freeze}
+  validation: {evaluation_start: 2025-07-01, evaluation_end: 2026-03-31, status: sealed}
+  holdout: {evaluation_start: 2026-04-01, evaluation_end: 2026-08-10, status: sealed}
+discovery_survival:
+  positive_net_pnl_after_frozen_cost: required
+  minimum_round_trips: 30
+  complete_day_flat_integrity: required
+  unchanged_rule: required
+anti_overfit:
+  parameter_grid_search: forbidden
+  post_result_threshold_change: forbidden
+  post_result_direction_change: forbidden
+  post_result_exit_change: forbidden
+  post_result_regime_filtering: forbidden
+  open_validation_without_unchanged_discovery_survival: forbidden
+  if_both_survive_discovery: validate_both_unchanged
+known_tool_gap:
+  github_issue: 30
+  effect: TMF integrity summary currently mislabels signal_contract as TXFR1; Discovery may reject hypotheses, but no TMF Qualification may rely on that field until corrected.
+effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, automation: none, live: none}
+status: frozen_before_discovery
