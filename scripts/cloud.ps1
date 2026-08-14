@@ -135,9 +135,14 @@ switch ($Action) {
             throw '-AlertEmail must be supplied for SNS and budget notifications.'
         }
         $template = Join-Path $PSScriptRoot '..\deploy\aws\template.yaml'
+        $artifactBucket = (Get-StackOutputs).ArtifactBucketName
+        if ([string]::IsNullOrWhiteSpace($artifactBucket)) {
+            throw 'The existing Stack has no ArtifactBucketName output for large template upload.'
+        }
         Invoke-Aws cloudformation deploy `
             --template-file $template `
             --stack-name $StackName `
+            --s3-bucket $artifactBucket `
             --capabilities CAPABILITY_NAMED_IAM `
             --parameter-overrides "AlertEmail=$AlertEmail" `
             --no-fail-on-empty-changeset

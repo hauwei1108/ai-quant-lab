@@ -60,6 +60,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertFalse(any(value.startswith("AWS::RDS::") for value in resource_types))
         self.assertFalse(any(value.startswith("AWS::ElasticLoadBalancing") for value in resource_types))
 
+    def test_large_infrastructure_template_uses_existing_artifact_bucket(self) -> None:
+        self.assertIn("$artifactBucket = (Get-StackOutputs).ArtifactBucketName", self.local_control)
+        self.assertIn("--s3-bucket $artifactBucket", self.local_control)
+
     def test_dlm_description_uses_only_aws_supported_characters(self) -> None:
         description = self.resources["DailySnapshotPolicy"]["Properties"]["Description"]
         self.assertRegex(description, re.compile(r"^[0-9A-Za-z _-]+$"))
