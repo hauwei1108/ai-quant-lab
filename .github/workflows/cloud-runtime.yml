@@ -1,4 +1,4 @@
-name: Cloud Runtime Image
+name: Cloud Runtime Release
 
 on:
   push:
@@ -11,13 +11,13 @@ permissions:
   id-token: write
 
 concurrency:
-  group: cloud-runtime-development
+  group: cloud-runtime-release
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy-development:
+  build-verify-release:
     runs-on: ubuntu-latest
-    environment: development
+    environment: runtime-release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -44,14 +44,38 @@ jobs:
           sbom: true
           tags: ${{ vars.AWS_ECR_REPOSITORY_URI }}:sha-${{ github.sha }}-${{ github.run_attempt }}
 
-      - name: Deploy exact digest to development
+      - name: Block vulnerable ARM64 image
+        env:
+          INDEX_DIGEST: ${{ steps.build.outputs.digest }}
+          REPOSITORY_URI: ${{ vars.AWS_ECR_REPOSITORY_URI }}
+        run: |
+          set -euo pipefail
+          repository_name=${REPOSITORY_URI#*/}
+          manifest=$(aws ecr batch-get-image \
+            --repository-name "$repository_name" \
+            --image-ids imageDigest="$INDEX_DIGEST" \
+            --accepted-media-types application/vnd.oci.image.index.v1+json application/vnd.docker.distribution.manifest.list.v2+json \
+            --query 'images[0].imageManifest' --output text)
+          arm_digest=$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest' <<<"$manifest" | head -n 1)
+          aws ecr wait image-scan-complete --repository-name "$repository_name" --image-id imageDigest="$arm_digest"
+          findings=$(aws ecr describe-image-scan-findings --repository-name "$repository_name" --image-id imageDigest="$arm_digest")
+          critical=$(jq -r '.imageScanFindings.findingSeverityCounts.CRITICAL // 0' <<<"$findings")
+          high=$(jq -r '.imageScanFindings.findingSeverityCounts.HIGH // 0' <<<"$findings")
+          printf 'arm64_child_digest=%s critical=%s high=%s\n' "$arm_digest" "$critical" "$high"
+          test "$critical" -eq 0
+          test "$high" -eq 0
+
+      - name: Validate, release, and automatically roll back on failure
         env:
           IMAGE: ${{ vars.AWS_ECR_REPOSITORY_URI }}@${{ steps.build.outputs.digest }}
           INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
-          DOCUMENT_NAME: ${{ vars.AWS_DEVELOPMENT_DOCUMENT_NAME }}
+          DOCUMENT_NAME: ${{ vars.AWS_RELEASE_DOCUMENT_NAME }}
         run: |
           set -euo pipefail
           parameters=$(jq -nc --arg image "$IMAGE" '{ImageDigest:[$image]}')
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$DOCUMENT_NAME" --parameters "$parameters" --query Command.CommandId --output text)
-          aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"
+          if ! aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"; then
+            aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'
+            exit 1
+          fi
           aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'

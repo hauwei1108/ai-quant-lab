@@ -14,8 +14,7 @@
 3. 收盤後任何非零部位、交易日／Session／商品／契約／OHLC等決策關鍵欄位不一致、事件鏈
    損壞、Snapshot 過期或 Risk 拒絕都停止後續新風險並建立異常SQLite Alert。跨來源只有成交量不同
    時保存差值診斷警告，不單獨停止新風險或寄重大異常信；不得使用任意百分比容忍值掩蓋
-   差異。只將通過Go Report CLI驗證且尚無送達結果的SQLite Alert透過Gmail投遞，並以
-   `report alert-receipt --alert-id`查詢Runtime自動寫入的狀態；結果不明不得重送，明確失敗才可重試。確認零部位與Reconcile完成後立即建立交易安全Run，並以
+   差異。只將通過 Go Report CLI 驗證的去識別 SQLite Alert 交由 AWS CloudWatch／SNS 告警；結果不明時保留 Alert，不得重送交易。確認零部位與 Reconcile 完成後立即建立交易安全 Run，並以
    `transaction_state=flat_reconciled`、`governance_state=async_pending`封存
    `day-post-market`Terminal；Memory及Live Review不得延後此安全終態，AI Cost只在有可信Usage時通知；不執行每日全Repository Audit。
 4. 使用 `review-operations` 分離投資損益、策略問題、執行問題與流程違規。

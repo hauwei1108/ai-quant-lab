@@ -40,7 +40,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.host_gateway = (ROOT / "deploy/host-broker/gateway.py").read_text(encoding="utf-8")
         cls.host_requirements = (ROOT / "deploy/host-broker/requirements.txt").read_text(encoding="utf-8")
         cls.workflow = (ROOT / ".github/workflows/cloud-runtime.yml").read_text(encoding="utf-8")
-        cls.local_control = (ROOT / "scripts/cloud.ps1").read_text(encoding="utf-8")
+        cls.operations_workflow_path = ROOT / ".github/workflows/cloud-operations.yml"
         cls.agent_runtime_definition = yaml.safe_load(
             (ROOT / "workspace/automation/definitions/agent-paper-aws-runtime.yaml").read_bytes()
         )
@@ -60,9 +60,20 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertFalse(any(value.startswith("AWS::RDS::") for value in resource_types))
         self.assertFalse(any(value.startswith("AWS::ElasticLoadBalancing") for value in resource_types))
 
-    def test_large_infrastructure_template_uses_existing_artifact_bucket(self) -> None:
-        self.assertIn("$artifactBucket = (Get-StackOutputs).ArtifactBucketName", self.local_control)
-        self.assertIn("--s3-bucket $artifactBucket", self.local_control)
+    def test_runtime_control_has_no_local_entrypoint(self) -> None:
+        self.assertFalse((ROOT / "scripts/cloud.ps1").exists())
+        self.assertTrue(self.operations_workflow_path.exists())
+        for retired_path in (
+            "cmd/quant-runtime-service",
+            "cmd/quant-runtime-deploy",
+            "internal/windowsscm",
+            "internal/windowscredential",
+            "internal/serviceruntime",
+            "internal/runtimedeploy",
+        ):
+            path = ROOT / retired_path
+            self.assertFalse(path.exists() and any(item.is_file() for item in path.rglob("*")), retired_path)
+        self.assertNotIn("quant-runtime-service", self.dockerfile)
 
     def test_dlm_description_uses_only_aws_supported_characters(self) -> None:
         description = self.resources["DailySnapshotPolicy"]["Properties"]["Description"]
@@ -93,7 +104,6 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertFalse(any(resource["Type"] == "AWS::Budgets::Budget" for resource in self.resources.values()))
         budget_resources = self.budget_template["Resources"]
         self.assertEqual(budget_resources["MonthlyCostBudget"]["Type"], "AWS::Budgets::Budget")
-        self.assertIn("Invoke-AwsInRegion -TargetRegion 'us-east-1'", self.local_control)
 
     def test_host_control_requires_exact_digest_and_isolates_development(self) -> None:
         user_data = self.resources["RuntimeInstance"]["Properties"]["UserData"]["Fn::Base64"]
@@ -113,7 +123,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         )
         self.assertNotIn("docker exec aiql-development quant-cloud-tool", host_control)
         self.assertIn("{{else}}stopped{{end}}", host_control)
-        self.assertIn("operational rollback requires the approved exact digest", host_control)
+        self.assertIn("release IMAGE_DIGEST", host_control)
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", host_control)
         association = self.resources["HostControlAssociation"]
         self.assertEqual(association["Type"], "AWS::SSM::Association")
@@ -174,64 +184,55 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", self.template_text)
         self.assertNotIn("target=/run/secrets/SHIOAJI_SECRET_KEY", self.template_text)
 
-    def test_github_oidc_is_development_only_and_cannot_run_arbitrary_shell(self) -> None:
+    def test_github_oidc_automatically_releases_exact_digest_without_arbitrary_shell(self) -> None:
         self.assertIn("id-token: write", self.workflow)
         self.assertIn("platforms: linux/arm64", self.workflow)
         self.assertIn("steps.build.outputs.digest", self.workflow)
-        self.assertIn("AWS_DEVELOPMENT_DOCUMENT_NAME", self.workflow)
-        self.assertNotIn("deploy-operational", self.workflow)
+        self.assertIn("AWS_RELEASE_DOCUMENT_NAME", self.workflow)
+        self.assertIn("environment: runtime-release", self.workflow)
         self.assertNotIn("AWS-RunShellScript", self.workflow)
         self.assertNotIn("AWS_ACCESS_KEY_ID", self.workflow)
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", self.workflow)
         trust = self.resources["GitHubDeployRole"]["Properties"]["AssumeRolePolicyDocument"]
-        self.assertIn("environment:development", str(trust))
+        self.assertIn("environment:runtime-release", str(trust))
         self.assertIn("GitHubOwnerId", str(trust))
         self.assertIn("GitHubRepositoryId", str(trust))
         role_policy = str(self.resources["GitHubDeployRole"]["Properties"]["Policies"])
         self.assertNotIn("AWS-RunShellScript", role_policy)
         self.assertIn("ecr:BatchGetImage", role_policy)
-        document = self.resources["DevelopmentDeployDocument"]
-        self.assertIn("deploy development", str(document))
-        self.assertNotIn("deploy operational", str(document))
+        release_document = self.resources["RuntimeReleaseDocument"]
+        self.assertIn("release", str(release_document))
+        self.assertNotIn("AWS-RunShellScript", self.workflow)
 
-    def test_local_control_uses_sso_profile_and_ssm_not_ssh(self) -> None:
-        self.assertIn("[string]$Profile = 'ai-quant-lab'", self.local_control)
-        self.assertIn("$env:PYTHONUTF8 = '1'", self.local_control)
-        self.assertIn("$env:AWS_CLI_FILE_ENCODING = 'UTF-8'", self.local_control)
-        self.assertIn("ssm send-command", self.local_control)
-        self.assertIn('$parameters = "commands=$Command"', self.local_control)
-        self.assertNotIn("ssh ", self.local_control.lower())
-        self.assertNotIn("aws configure", self.local_control.lower())
-        self.assertNotIn("$($Arguments -join ' ')", self.local_control)
-        self.assertNotIn("@{ commands = @($Command) } | ConvertTo-Json", self.local_control)
-        self.assertIn("rollback operational $ImageDigest", self.local_control)
-        self.assertIn("validate-shioaji $ImageDigest", self.local_control)
-        self.assertIn("run-host-tool $encoded", self.local_control)
-        self.assertIn("$waitExitCode = $LASTEXITCODE", self.local_control)
-        self.assertIn("get-command-invocation", self.local_control)
-        self.assertIn("--network none --memory 128m", self.template_text)
+    def test_release_rolls_back_or_stops_and_alerts(self) -> None:
+        host_control = self.host_control_script
+        self.assertIn("release_candidate", host_control)
+        self.assertIn("validate-shioaji", host_control)
+        self.assertIn("transaction_authority=false live_effect=none", host_control)
+        self.assertIn("rollback succeeded", host_control)
+        self.assertIn("automatic rollback failed; operational stopped", host_control)
+        self.assertIn("aws sns publish", host_control)
+        self.assertIn("docker rm -f aiql-operational", host_control)
 
-    def test_snapshot_restore_unmounts_before_replacement_and_leaves_reconcile_gate(self) -> None:
-        self.assertIn("'restore-data'", self.local_control)
-        self.assertIn("-ApproveDataRestore is required", self.local_control)
-        unmount = self.local_control.index("umount /srv/aiql")
-        replacement = self.local_control.index('"DataSnapshotId=$SnapshotId"')
-        remount = self.local_control.index("mountpoint -q /srv/aiql || sudo mount /srv/aiql")
-        self.assertLess(unmount, replacement)
-        self.assertLess(replacement, remount)
-        self.assertIn("RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
-        self.assertIn("/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION", self.local_control)
-        gate = self.local_control.index("sudo install -m 0600 /dev/null /var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION")
-        stop_watchdog = self.local_control.index("sudo systemctl stop aiql-watchdog.timer")
-        lock = self.local_control.index("sudo flock -x /var/lib/aiql-host/control.lock")
-        inner_fail_closed = self.local_control.index("set -euo pipefail", lock)
-        self.assertLess(gate, stop_watchdog)
-        self.assertLess(stop_watchdog, lock)
-        self.assertLess(lock, inner_fail_closed)
-        self.assertLess(inner_fail_closed, unmount)
-        self.assertIn("--entrypoint quant-cloud-runtime", self.local_control)
-        self.assertIn("complete-recovery", self.local_control)
-        self.assertIn("-ApproveReconciliation confirms Broker Status/Reconcile", self.local_control)
+    def test_remote_operations_are_oidc_bounded_and_keep_data_in_aws(self) -> None:
+        source = self.operations_workflow_path.read_text(encoding="utf-8")
+        self.assertIn("id-token: write", source)
+        self.assertIn("AWS_OPERATIONS_DOCUMENT_NAME", source)
+        self.assertIn("environment: cloud-operations", source)
+        self.assertIn("sync-data", source)
+        self.assertIn("run-tool", source)
+        self.assertIn("run-host-tool", source)
+        self.assertIn("status", source)
+        self.assertNotIn("AWS-RunShellScript", source)
+        self.assertNotIn("aws sso", source.lower())
+        self.assertNotIn("AWS_ACCESS_KEY_ID", source)
+        operations_document = self.resources["CloudOperationsDocument"]
+        self.assertIn("allowedValues", str(operations_document))
+        self.assertIn("sync-data", str(operations_document))
+        self.assertIn("run-tool", str(operations_document))
+        self.assertIn("run-host-tool", str(operations_document))
+        self.assertIn("status", str(operations_document))
+        self.assertIn("s3://$ARTIFACT_BUCKET/development/data/", self.host_control_script)
 
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
         user_data = self.host_control_script

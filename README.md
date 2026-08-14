@@ -26,7 +26,7 @@ Operational QA 獨立驗證正式 Automation、Runtime、告警與 E2E，
 核心責任邊界：
 
 - **Agent 是決策與治理層**：處理需要推理、研究、判斷、Portfolio 決定、例外升級與人類批准的工作。
-- **Go Operational Runtime 是營運執行層**：承接長時間與狀態化工作，管理 Cycle、Policy Lease、Runtime Manifest、事件鏈、Paper Runtime、Reconciliation、Alert 與 Linux Container 執行；Windows Service 僅在雲端正式切換前保留為候選回復路徑。
+- **Go Operational Runtime 是營運執行層**：承接長時間與狀態化工作，管理 Cycle、Policy Lease、Runtime Manifest、事件鏈、Paper Runtime、Reconciliation、Alert 與 AWS Linux Container 執行；本機與 Windows Runtime 已移除。
 - **CLI Tools 是確定性能力層**：提供固定契約；Tool 不得自行取得 Agent 的投資判斷權。
 - **Risk Tool 與 Broker Tool 保持硬性邊界**：Risk 拒絕不可被 Agent 或 Runtime 覆寫；Broker Tool 是唯一券商出口。
 - **Operational QA 是獨立放行層**：離線驗證、Runtime QA、Canary、Paper 新風險與 Live 皆受 Release Gate 約束。
@@ -81,7 +81,7 @@ docs/         架構與其他說明文件
 - FinMind TX 歷史資料、Market Regime 證據、期貨到期日曆與期限結構已驗證。
 - 永豐正式環境維持受治理的安全邊界；模擬／Paper 能力依 Context、Risk、Broker 與 Release Gate 控制。
 - Strategy Library 已能執行研究、Backtest、Validation 與 Paper Readiness；未合格策略會被拒絕或維持現金。
-- Go Runtime 已進入 Operational Runtime 演進路徑，包含離線 Trading Runtime、Policy Lease／Cycle、策略 Runtime Caller、Manifest 編排、Paper Runtime Candidate 事件鏈、AWS Linux Container 目標、切換前的 Windows Service 候選與原生告警能力；各能力是否可用於正式新風險仍以目前 Release、Operational QA 與 Evidence 為準。
+- Go Runtime 已進入 AWS Operational Runtime 路徑，包含 Trading Runtime、Policy Lease／Cycle、策略 Runtime Caller、Manifest 編排、Paper Runtime Candidate 事件鏈、Linux ARM64 Container 與 CloudWatch／SNS 告警；各能力是否可用於正式新風險仍以目前 Release、Operational QA 與 Evidence 為準。
 
 Strategy Signal Runtime、Portfolio Proposal、Daily Agent Orchestration、Paper Broker 帳務能力、自主研究漏斗與時間安全的組織記憶能力均已建立。Operational QA Agent 負責在任何 Canary 前，以正式 Automation 同身分驗證 Runtime 寫入、Retry、Watchdog、獨立告警及日盤／夜盤／跨午夜 E2E；QA 未通過不得累積新的 Experimental Paper Canary 證據。Live Trading 預設關閉。
 

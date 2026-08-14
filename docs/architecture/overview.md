@@ -74,7 +74,7 @@ Go Operational Runtime 承接需要長時間、低歧義、狀態化、可恢復
 - Runtime Manifest 編排。
 - Paper Runtime Candidate 事件鏈。
 - Reconciliation 與 flat／cash outcome 等營運狀態處理。
-- AWS Linux Container 執行目標，以及切換前保留的 Windows Service 零交易候選。
+- AWS Linux ARM64 Container 與 Host Broker Gateway 是唯一正式 Runtime 目標。
 - 原生告警能力。
 
 這些能力的存在不等於已取得正式 Paper 新風險或 Live 權限。每一個正式 Runtime 路徑仍受 Context、Policy、Release Binding、Operational QA、Risk 與 Broker Gate 約束。

@@ -1,5 +1,4 @@
-// Package runtimehost 提供離線 Go Runtime 候選的程序內生命週期；
-// 它不包含 Windows Service 安裝器或 Registry 變更。
+// Package runtimehost 提供 Go Runtime 候選的程序內生命週期。
 package runtimehost
 
 import (

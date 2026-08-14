@@ -69,12 +69,18 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         for path in (
             ROOT / "deploy/aws/template.yaml",
             ROOT / "cmd/quant-cloud-runtime/main.go",
-            ROOT / "scripts/cloud.ps1",
             ROOT / "tools/REGISTRY.yaml",
         ):
             source = path.read_text(encoding="utf-8")
             self.assertNotIn("one-time-aws-diagnostic-paper", source)
             self.assertNotIn("aiql-diagnostic-paper", source)
+
+    def test_project_context_needed_by_cloud_is_versioned_in_repository(self):
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Project 必要 Context", agents)
+        self.assertIn("不得依賴本機 Codex Memory", agents)
+        self.assertTrue((ROOT / ".agents/skills/manage-ai-quant-lab-schedules/SKILL.md").exists())
+        self.assertTrue((ROOT / ".agents/skills/use-ai-quant-lab-github-connector/SKILL.md").exists())
 
 
 if __name__ == "__main__":
