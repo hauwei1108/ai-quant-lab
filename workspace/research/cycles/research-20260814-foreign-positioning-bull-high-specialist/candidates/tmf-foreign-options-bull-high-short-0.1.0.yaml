@@ -40,13 +40,17 @@ parameters:
   end_of_day_flat: true
   maximum_round_trips_per_day: 1
 parameter_constraints:
+  - mechanism == foreign_options_agreement_only
   - regime_gate_enabled == true
   - Regime uses only the prior completed TMF day
   - only Bull|High may be eligible
   - only a short signal may be eligible
   - all positioning, gap, and stop references precede the execution day
   - foreign futures position and change must agree
+  - foreign options must confirm the same direction
   - foreign options must confirm the same negative direction
+  - Go Runtime evaluates the opening gap using the completed 08:46 minute bar
+  - missing or stale evidence, contract mismatch, or unsafe expiry results in cash
   - missing, stale, mismatched, uncertain, long, or non-Bull|High evidence results in cash
   - maximum_round_trips_per_day == 1
   - end_of_day_flat == true
@@ -105,12 +109,19 @@ qualification_protocol:
 research_lineage:
   family_id: tmf-foreign-positioning-global
   cycle_id: research-20260814-foreign-positioning-bull-high-specialist
+  hypothesis_fingerprint: 01f554a83258ea94d0a405966d55d39845f8d39faeb77e8f5dfab3ad5e529903
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  trial_declared_before_backtest: true
   parent_strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0, unchanged: true}
   origin_evidence: workspace/research/cycles/research-20260812-foreign-positioning-global/regime-attribution-result-20260814.yaml
-  prior_result_access: full_library_and_regime_attribution_seen
-  evaluation_use: prospective_observation_only
-  trial_declared_before_candidate_backtest: true
 trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 2
+  selection_basis: The user selected the already observed Bull|High short-only subset for a frozen regime-specialist Candidate without changing the parent signal, execution, stop, exit or cost.
+  data_reuse_disclosure: The full parent family and Bull|High historical attribution were seen before this Candidate was created; historical replay is post-selection characterization only and formal forward evidence belongs in Experimental Paper.
   post_result_regime_specialist: true
   historical_replay_use: mechanical_characterization_only
   independent_historical_oos_claim: forbidden

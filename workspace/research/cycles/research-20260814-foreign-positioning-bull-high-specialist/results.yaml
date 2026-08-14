@@ -9,7 +9,7 @@ candidate:
   stage: idea
   strategy_role: regime_specialist
   path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/candidates/tmf-foreign-options-bull-high-short-0.1.0.yaml
-  sha256: 8060e074eb3d5691545ece1f201d8c090d2f63c413a414b8fc55f574871a602a
+  sha256: a6c6f21a551dd58df6820bb17560b97a27085c639e97c6a95646070054e34f4e
 hypothesis:
   path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/hypotheses/tmf-foreign-options-bull-high-short-0.1.0.yaml
   sha256: 01f554a83258ea94d0a405966d55d39845f8d39faeb77e8f5dfab3ad5e529903

@@ -1,0 +1,98 @@
+paper_readiness_assessment_schema_version: 1
+assessment_id: foreign-positioning-paper-readiness-20260814
+created_at: 2026-08-14T11:01:51+08:00
+owner: Validation Agent_and_Portfolio Agent
+context:
+  path: workspace/context/tmf-foreign-positioning-paper-readiness-1.0.0.yaml
+  mode: research
+  experimental_paper_activation: false
+decision:
+  requested: prepare_both_strategies_for_experimental_paper_without_activation
+  result: blocked_before_validated_candidate
+  standards_lowered: false
+  paper_activated: false
+  portfolio_eligible_strategies: 0
+active_policy:
+  id: strategy-validation-policy
+  version: 2.1.0
+  cli_support: false
+  tool_gap: tool-gaps/backtest-validation-policy-2.1.0.md
+strategies:
+  - strategy_id: tmf-foreign-options-agreement-only
+    version: 0.1.0
+    current_stage: backtested
+    registration: passed
+    aws_development_execution_parity:
+      status: passed
+      evidence: workspace/research/cycles/research-20260812-foreign-positioning-global/execution-parity-review-20260813.yaml
+      run_id: bt-19cde8b11ae233ef9958
+      net_pnl_points: 1482.5
+      round_trips: 12
+      net_without_best_trade_points: -130.5
+      stable_historical_edge: not_proven
+    gates:
+      successful_backtest: passed
+      evidence_integrity: passed_for_existing_aws_execution_parity_scope
+      realistic_cost_resilience: passed_for_existing_research_characterization
+      independent_validation: blocked_active_policy_not_supported_by_cli
+      actual_product_account_risk: not_run_due_upstream_validation_block
+      deterministic_signal_runtime: passed_for_ungated_parent
+      paper_broker_and_reconciliation_available: blocked_operational_release_pending
+    ready_for_paper_activation_decision: false
+  - strategy_id: tmf-foreign-options-bull-high-short
+    version: 0.1.0
+    current_stage: unregistered_idea
+    registration:
+      status: blocked
+      error: research_coverage_evidence_invalid
+      reason: Strategy CLI omits prior_completed_day from the canonical Coverage profile while Backtest CLI correctly includes it.
+      tool_gap: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/tool-gaps/strategy-registration-prior-regime-lag.md
+    gates:
+      successful_backtest: local_characterization_only_not_formal_qualification
+      aws_development_replay: missing
+      evidence_integrity: pending_registration_and_aws_replay
+      realistic_cost_resilience: pending_formal_replay
+      independent_validation: blocked_active_policy_not_supported_by_cli
+      actual_product_account_risk: not_run_due_upstream_blocks
+      deterministic_signal_runtime: blocked_research_only_regime_gate
+      paper_broker_and_reconciliation_available: blocked_operational_release_pending
+    ready_for_paper_activation_decision: false
+tool_health:
+  risk:
+    run_id: 6ec656252c0f477aadcb4b3a73a0fb0a
+    ready: true
+    risk_rejection_overridable: false
+  broker:
+    run_id: df9c9225a354471884263c175f754d26
+    ready_for_read_only_connection: true
+    ready_for_simulation_test: true
+    read_only_enforced: true
+    ca_activated: false
+    trade_subscription: false
+  ops:
+    run_id: 5b877758616849a0a4be44c6b012fd6a
+    healthy: true
+    risk_access: false
+    broker_access: false
+operational_release:
+  context: workspace/context/tmf-agent-paper-canary-1.0.0.yaml
+  status: pending_operational_release
+  effect: paper_broker_and_reconciliation_available_gate_not_yet_passed
+lifecycle_after_assessment:
+  backtested: [tmf-foreign-options-agreement-only@0.1.0]
+  validated_candidate: []
+  experimental_paper: []
+effects:
+  strategy_registration: none
+  strategy_lifecycle: none
+  signal: none
+  paper: none
+  portfolio: none
+  risk: none
+  broker: none
+  reconciliation: none
+  automation: none
+  live: none
+next_step:
+  qualification: Requires explicit platform-development authorization to close the two CLI contract gaps; Operational Release remains a separate gate.
+  research: Continue searching for independent TMF regime-specialist Edge without waiting for these Tool Gaps.
