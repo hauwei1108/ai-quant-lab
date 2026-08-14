@@ -7,7 +7,7 @@ owner: Research Agent
 engine_id: tx-foreign-positioning-global-intraday
 strategy_role: regime_specialist
 hypothesis: A prior-complete-day Bull and High-volatility state can isolate the short-side portion of the frozen foreign futures plus foreign options confirmation rule that is worth prospective observation.
-falsifiable_claim: On genuinely new complete TMF days from 2026-08-13 onward, only Bull|High negative-confirmation signals may trade; the accumulated result must remain positive after frozen cost and not depend on one winning trade before any lifecycle upgrade can be considered.
+falsifiable_claim: In Experimental Paper on genuinely new complete TMF days, only Bull|High negative-confirmation signals may trade; before any later lifecycle upgrade, the accumulated forward result must remain positive after frozen cost and not depend on one winning trade.
 market:
   product: TMF
   session: day
@@ -79,8 +79,29 @@ failure_conditions:
   - Any use of the execution day's unfinished Regime classification.
   - Missing, stale, incomplete, mismatched, or unsafe evidence creates a position instead of cash.
   - More than one round trip, any overnight exposure, or any end-of-day open position.
-  - Prospective net performance is non-positive or becomes non-positive after removing its largest winner.
-  - Edge remains inseparable from one short calendar interval after prospective evidence accumulates.
+  - Experimental Paper net performance is non-positive or becomes non-positive after removing its largest winner when Validation determines that forward evidence is sufficient for a later lifecycle decision.
+  - Edge remains inseparable from one short calendar interval after Experimental Paper evidence accumulates.
+qualification_protocol:
+  policy: {id: strategy-validation-policy, version: 2.1.0}
+  experimental_paper_entry:
+    fixed_forward_days_required: 0
+    fixed_round_trips_required: 0
+    pre_paper_forward_profitability_required: false
+    required_gates:
+      - successful_backtest
+      - evidence_integrity
+      - realistic_cost_resilience
+      - actual_product_account_risk
+      - deterministic_signal_runtime
+      - paper_broker_and_reconciliation_available
+  experimental_paper_evidence:
+    purpose: obtain prospective strategy and operational evidence without real capital
+    profitable_result_alone_grants_later_upgrade: false
+  correction:
+    approved_by: user
+    corrected_at: 2026-08-14T10:26:22+08:00
+    reason: Pre-Paper prospective profitability duplicated the purpose of Experimental Paper and could indefinitely block a low-frequency regime specialist.
+    strategy_signal_execution_holding_or_exit_changed: false
 research_lineage:
   family_id: tmf-foreign-positioning-global
   cycle_id: research-20260814-foreign-positioning-bull-high-specialist
@@ -96,6 +117,8 @@ trial_governance:
   historical_attribution_cutoff: 2026-08-10
   known_cash_dates_after_cutoff: [2026-08-11, 2026-08-12]
   prospective_evidence_start: 2026-08-13
+  research_forward_observations_retained_as_supplemental_evidence: true
+  experimental_paper_entry_not_blocked_by_pre_paper_forward_results: true
   parameter_grid_search: forbidden
   regime_or_direction_expansion_after_freeze: forbidden
 research_coverage:

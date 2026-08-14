@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260814-foreign-positioning-bull-high-specialist
 created_at: 2026-08-14T09:20:22+08:00
 owner: Research Agent
-status: initial_forward_observation_active
+status: pre_paper_validation_pending
 context:
   path: workspace/context/tmf-foreign-positioning-global-research-1.0.0.yaml
   mode: research
@@ -26,14 +26,33 @@ anti_overfit:
   post_freeze_regime_expansion: forbidden
   post_freeze_direction_flip: forbidden
   post_freeze_threshold_or_exit_change: forbidden
-prospective_protocol:
+qualification_route:
+  decision: A_use_experimental_paper_as_forward_evidence_stage
+  approved_by: user
+  corrected_at: 2026-08-14T10:26:22+08:00
+  reason: Requiring profitable forward trades before Experimental Paper can indefinitely block a low-frequency regime specialist and duplicates the purpose of Paper.
+  strategy_behavior_changed: false
+  active_policy: {id: strategy-validation-policy, version: 2.1.0}
+  pre_paper_fixed_forward_days_required: 0
+  pre_paper_fixed_round_trips_required: 0
+  pre_paper_forward_profitability_required: false
+  paper_entry_requires:
+    - successful_backtest
+    - evidence_integrity
+    - realistic_cost_resilience
+    - actual_product_account_risk
+    - deterministic_signal_runtime
+    - paper_broker_and_reconciliation_available
+forward_evidence_protocol:
   prior_historical_cutoff: 2026-08-10
   already_seen_incremental_dates: [2026-08-11, 2026-08-12]
   first_genuinely_new_complete_day: 2026-08-13
+  primary_collection_stage: experimental_paper
+  existing_research_forward_observations: supplemental
   forbidden_exposure_must_remain_zero: true
   yearly_profitability_required: false
   all_regime_profitability_required: false
-  success_requires:
+  later_lifecycle_success_requires:
     - positive accumulated net points after frozen 12-point round-trip cost
     - positive accumulated net points after removing the largest winner
     - no long, non-Bull|High, overnight, or end-of-day-open exposure

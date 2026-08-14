@@ -1,5 +1,6 @@
 research_result_schema_version: 1
 created_at: 2026-08-14T09:28:52+08:00
+updated_at: 2026-08-14T10:26:22+08:00
 owner: Review Agent
 mode: research
 candidate:
@@ -8,7 +9,7 @@ candidate:
   stage: idea
   strategy_role: regime_specialist
   path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/candidates/tmf-foreign-options-bull-high-short-0.1.0.yaml
-  sha256: cabeddce5bf5a9005a6de3c8e7647f626524756d88d54e4c6de3be7425c68611
+  sha256: 8060e074eb3d5691545ece1f201d8c090d2f63c413a414b8fc55f574871a602a
 hypothesis:
   path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/hypotheses/tmf-foreign-options-bull-high-short-0.1.0.yaml
   sha256: 01f554a83258ea94d0a405966d55d39845f8d39faeb77e8f5dfab3ad5e529903
@@ -89,7 +90,20 @@ review:
   long_exposure: 0
   overnight_exposure: 0
   end_of_day_open_position: 0
-  next_step: Continue the frozen rule on each newly completed day; do not tune after cash days, wins, or losses.
+  qualification_route: Experimental Paper is the primary forward-evidence stage; no profitable pre-Paper trade count or calendar wait is required.
+  pre_paper_status: pending independent historical Validation and the remaining active-policy Paper tool gates
+  next_step: Run independent historical Validation without tuning, then assess the remaining account-risk, deterministic Signal Runtime, and Paper Broker and reconciliation gates.
+qualification_protocol_correction:
+  decision: A_use_experimental_paper_as_forward_evidence_stage
+  approved_by: user
+  corrected_at: 2026-08-14T10:26:22+08:00
+  policy: {id: strategy-validation-policy, version: 2.1.0}
+  fixed_forward_days_required_before_paper: 0
+  fixed_round_trips_required_before_paper: 0
+  forward_profitability_required_before_paper: false
+  existing_2026_08_13_cash_observation_retained: true
+  strategy_rules_parameters_costs_and_exposure_changed: false
+  lifecycle_effect: none_until_independent_validation_and_all_paper_gates_pass
 effects:
   strategy_lifecycle: none
   signal: none
