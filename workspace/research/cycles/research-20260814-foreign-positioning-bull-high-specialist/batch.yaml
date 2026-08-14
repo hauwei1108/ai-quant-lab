@@ -1,0 +1,72 @@
+research_batch_schema_version: 1
+cycle_id: research-20260814-foreign-positioning-bull-high-specialist
+created_at: 2026-08-14T09:20:22+08:00
+owner: Research Agent
+status: initial_forward_observation_active
+context:
+  path: workspace/context/tmf-foreign-positioning-global-research-1.0.0.yaml
+  mode: research
+objective_product: TMF
+research_family: foreign-positioning-bull-high-specialist
+strategy_role: regime_specialist
+user_selection: A_create_bull_high_only_research_candidate
+selection:
+  fixed_regime: Bull|High
+  fixed_position: short
+  unchanged_parent_signal: foreign_options_agreement_only
+  unchanged_entry: completed_08_46_bar_close_after_opening_gap_guard
+  unchanged_exit: volatility_stop_or_day_session_close
+  all_other_regimes_or_directions: cash
+  result_seen_before_selection: true
+  source_evidence: workspace/research/cycles/research-20260812-foreign-positioning-global/regime-attribution-result-20260814.yaml
+anti_overfit:
+  historical_result_use: hypothesis_generation_and_mechanical_characterization_only
+  independent_historical_oos_claim: forbidden
+  parameter_grid_search: forbidden
+  post_freeze_regime_expansion: forbidden
+  post_freeze_direction_flip: forbidden
+  post_freeze_threshold_or_exit_change: forbidden
+prospective_protocol:
+  prior_historical_cutoff: 2026-08-10
+  already_seen_incremental_dates: [2026-08-11, 2026-08-12]
+  first_genuinely_new_complete_day: 2026-08-13
+  forbidden_exposure_must_remain_zero: true
+  yearly_profitability_required: false
+  all_regime_profitability_required: false
+  success_requires:
+    - positive accumulated net points after frozen 12-point round-trip cost
+    - positive accumulated net points after removing the largest winner
+    - no long, non-Bull|High, overnight, or end-of-day-open exposure
+    - no post-freeze rule or parameter change
+memory_before_selection:
+  cutoff: 2026-08-14T09:17:28+08:00
+  index:
+    path: workspace/memory/indexes/2026-08-14/memory-index-fa96ff76ff48407fd2a0.json
+    sha256: 6a32ab889c5d6a205c686072b444da6e25bc3e13cb48acf402221b34da6705ca
+  foreign_recall:
+    path: workspace/memory/recalls/2026-08-14/memory-recall-78e45717a972749b29ab.json
+    sha256: d4be4635edfe4117418ef81f6252f2157dc72119be907da0e2a3fb1c58b3a06e
+    result_count: 12
+  regime_recall:
+    path: workspace/memory/recalls/2026-08-14/memory-recall-badd7eb9fbacd4ffcd09.json
+    sha256: ad7dad3f7990ff4e0b749f34f7d31347527201b546de4177926e2b5c24912a08
+    result_count: 20
+  relevant_rejections:
+    - Regime-conditioned prior-return continuation and pullback were rejected at baseline; this Candidate does not reuse their price-return signal.
+    - Regime-gated opening impulse was rejected at TX discovery; this Candidate does not reuse its opening-momentum signal or exits.
+candidate: candidates/tmf-foreign-options-bull-high-short-0.1.0.yaml
+hypothesis: hypotheses/tmf-foreign-options-bull-high-short-0.1.0.yaml
+configs:
+  historical_characterization: configs/historical-characterization.yaml
+  first_prospective_observation: configs/prospective-20260813.yaml
+coverage:
+  path: coverage/tmf-foreign-options-bull-high-short.json
+  sha256: d72f57b9516a3ffd18d0a5ac84c023d3add13c95ff92ab1f018391e163a72343
+  decision: coverage_sufficient
+  eligible_prior_complete_bull_high_observations: 142
+runs:
+  historical_mechanical_characterization: {run_id: bt-204b2ae8e16c2007b1a9, artifact_sha256: 2054910cc43c9138c3be1e2400d211b94533ddbb7ab417658b2bc4fe2ac98517}
+  first_prospective_observation: {run_id: bt-bd05cbb9476635b98333, artifact_sha256: 42b231477c9926c0fae946d6b17c961d797ad750d54a9cac152bb8d8b2d46d83}
+  unchanged_parent_parity: {run_id: bt-57ec9a0409065a7b17f1, artifact_sha256: ef99c0bf1d9c8cea7fa6d6efbc7852773b72da205045cc77bf63685e90a37fbf}
+result: results.yaml
+effects: {strategy_registration: none, signal: none, paper: none, risk: none, broker: none, automation: none, live: none}

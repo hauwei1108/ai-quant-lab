@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.44.0"
+ENGINE_VERSION = "1.45.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -479,7 +479,14 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "research_coverage_minimum_invalid",
             "最低適用 Regime 觀察數必須是至少 12 的整數",
         )
-    return {
+    regime_attribution_lag = candidate.get("regime_attribution_lag")
+    if regime_attribution_lag not in (None, "prior_completed_day"):
+        raise CliError(
+            2,
+            "research_coverage_regime_lag_invalid",
+            "Regime 覆蓋率只接受當日或前一完成日標籤",
+        )
+    profile = {
         "research_coverage_schema_version": 1,
         "engine_id": engine_id,
         "product": market["product"].upper(),
@@ -491,6 +498,9 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if regime_attribution_lag is not None:
+        profile["regime_attribution_lag"] = regime_attribution_lag
+    return profile
 
 
 def coverage_artifact_path(path_value: str) -> Path:
@@ -8980,7 +8990,13 @@ def command_coverage(args: argparse.Namespace):
     evaluation_observations = 0
     classification_ready_observations = 0
     eligible_regime_observations = 0
-    for observation, tag in zip(series, tags):
+    coverage_tags = tags
+    if profile.get("regime_attribution_lag") == "prior_completed_day":
+        coverage_tags = [
+            {"direction": "uncertain", "volatility": "uncertain"},
+            *tags[:-1],
+        ]
+    for observation, tag in zip(series, coverage_tags):
         observation_date = parse_day(observation["date"], "資料日期")
         if not evaluation_start <= observation_date <= evaluation_end:
             continue

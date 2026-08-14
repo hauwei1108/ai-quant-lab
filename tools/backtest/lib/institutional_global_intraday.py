@@ -337,6 +337,10 @@ def _validate(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, A
             and parameters.get("require_futures_and_options_flow_agreement")
             is not True
         )
+        or (
+            "regime_gate_enabled" in parameters
+            and not isinstance(parameters.get("regime_gate_enabled"), bool)
+        )
         or parameters.get("end_of_day_flat") is not True
         or parameters.get("maximum_round_trips_per_day") != 1
     ):
@@ -523,6 +527,31 @@ def _mechanism_position(
     return direction if us_opposes and options_agree else 0
 
 
+def _regime_allowed_positions(
+    regime_tag: dict[str, Any] | None,
+    eligibility: dict[str, Any],
+) -> set[str]:
+    if (
+        regime_tag is None
+        or regime_tag.get("direction") == "uncertain"
+        or regime_tag.get("volatility") == "uncertain"
+    ):
+        return set()
+    for rule in eligibility.get("applicable", []):
+        allowed_positions = rule.get("allowed_positions")
+        if (
+            regime_tag.get("direction") == rule.get("direction")
+            and regime_tag.get("volatility") in rule.get("volatility", [])
+            and isinstance(allowed_positions, list)
+        ):
+            return {
+                str(item)
+                for item in allowed_positions
+                if str(item) in {"long", "short"}
+            }
+    return set()
+
+
 def evaluate_institutional_signal(
     day_rows: list[dict[str, Any]],
     night_rows: list[dict[str, Any]],
@@ -535,6 +564,11 @@ def evaluate_institutional_signal(
     """Build a pre-open direction and a runtime-owned opening-gap guard."""
 
     parameters = _validate(config, hypothesis)
+    if parameters.get("regime_gate_enabled") is True:
+        raise InstitutionalGlobalIntradayError(
+            "institutional_signal_regime_gate_unsupported",
+            "Regime-gated foreign positioning remains research-only",
+        )
     if parameters["mechanism"] in RESEARCH_ONLY_MECHANISMS:
         raise InstitutionalGlobalIntradayError(
             "institutional_signal_mechanism_unsupported",
@@ -680,6 +714,19 @@ def evaluate_institutional_global_intraday(
     """Evaluate one frozen foreign-positioning rule with bounded TX day exposure."""
 
     parameters = _validate(config, hypothesis)
+    regime_gate_enabled = parameters.get("regime_gate_enabled") is True
+    regime_eligibility = hypothesis.get("regime_eligibility")
+    if regime_gate_enabled and (
+        regime_tags is None
+        or not isinstance(regime_eligibility, dict)
+        or not isinstance(regime_eligibility.get("applicable"), list)
+        or not regime_eligibility["applicable"]
+        or regime_eligibility.get("no_matching_regime_result") != "cash"
+    ):
+        raise InstitutionalGlobalIntradayError(
+            "institutional_regime_gate_invalid",
+            "Regime-gated research requires prior-day tags and explicit cash eligibility",
+        )
     foreign_features = _position_features(institutional_rows, parameters)
     foreign_days = [item["day"] for item in foreign_features]
     us_features = build_us_risk_features(us_rows, parameters)
@@ -763,6 +810,8 @@ def evaluate_institutional_global_intraday(
     missing_entry_observations = 0
     entry_contract_mismatches = 0
     entry_contract_identity_unknown = 0
+    candidate_signals_before_regime = 0
+    blocked_candidate_signals = 0
     for day_text in evaluation_dates:
         execution_day = _day(day_text)
         regime_tag: dict[str, Any] | None = None
@@ -836,6 +885,29 @@ def evaluate_institutional_global_intraday(
             and (entry_observations is None or entry_contract_matches)
             else 0
         )
+        candidate_position_before_regime = position
+        candidate_signals_before_regime += int(bool(candidate_position_before_regime))
+        regime_allowed_positions = (
+            _regime_allowed_positions(regime_tag, regime_eligibility)
+            if regime_gate_enabled and isinstance(regime_eligibility, dict)
+            else set()
+        )
+        regime_eligible = bool(regime_allowed_positions) if regime_gate_enabled else None
+        candidate_direction = (
+            "long"
+            if candidate_position_before_regime > 0
+            else "short"
+            if candidate_position_before_regime < 0
+            else None
+        )
+        regime_gate_blocked = bool(
+            regime_gate_enabled
+            and candidate_direction is not None
+            and candidate_direction not in regime_allowed_positions
+        )
+        if regime_gate_blocked:
+            position = 0
+            blocked_candidate_signals += 1
 
         prior_gap_index = bisect_left(opening_gap_days, execution_day)
         prior_gaps = [
@@ -968,6 +1040,8 @@ def evaluate_institutional_global_intraday(
                     "regime_direction": regime_direction,
                     "regime_volatility": regime_volatility,
                     "regime_known_before_entry": regime_date is not None,
+                    "regime_gate_enabled": regime_gate_enabled,
+                    "regime_eligible": regime_eligible,
                 }
             )
         base_price = (
@@ -994,6 +1068,14 @@ def evaluate_institutional_global_intraday(
                 "regime_direction": regime_direction,
                 "regime_volatility": regime_volatility,
                 "regime_known_before_entry": regime_date is not None,
+                "candidate_position_before_regime": (
+                    candidate_position_before_regime
+                    if regime_gate_enabled
+                    else None
+                ),
+                "regime_gate_enabled": regime_gate_enabled,
+                "regime_eligible": regime_eligible,
+                "regime_gate_blocked": regime_gate_blocked,
             }
         )
         if regime_tag is not None:
@@ -1009,6 +1091,9 @@ def evaluate_institutional_global_intraday(
                     "short_net_pnl_points": 0.0,
                     "gross_pnl_points": 0.0,
                     "net_pnl_points": 0.0,
+                    "eligible_observations": 0,
+                    "candidate_signals_before_regime": 0,
+                    "blocked_candidate_signals": 0,
                     "winning_trades": 0,
                     "trade_net_pnl_points": [],
                 },
@@ -1021,6 +1106,12 @@ def evaluate_institutional_global_intraday(
             bucket["short_net_pnl_points"] += net if position < 0 else 0.0
             bucket["gross_pnl_points"] += gross
             bucket["net_pnl_points"] += net
+            if regime_gate_enabled:
+                bucket["eligible_observations"] += int(bool(regime_eligible))
+                bucket["candidate_signals_before_regime"] += int(
+                    bool(candidate_position_before_regime)
+                )
+                bucket["blocked_candidate_signals"] += int(regime_gate_blocked)
             if position:
                 bucket["winning_trades"] += int(net > 0)
                 bucket["trade_net_pnl_points"].append(net)
@@ -1062,8 +1153,11 @@ def evaluate_institutional_global_intraday(
             ),
             "attribution_lag": "prior_completed_day",
             "uses_execution_day_regime": False,
-            "attribution_only": True,
-            "changes_positions_or_exits": False,
+            "attribution_only": not regime_gate_enabled,
+            "changes_positions_or_exits": regime_gate_enabled,
+            "regime_gate_enabled": regime_gate_enabled,
+            "candidate_signals_before_regime": candidate_signals_before_regime,
+            "blocked_candidate_signals": blocked_candidate_signals,
             "missing_prior_regime_observations": missing_prior_regime_observations,
             "by_regime": by_regime,
         }

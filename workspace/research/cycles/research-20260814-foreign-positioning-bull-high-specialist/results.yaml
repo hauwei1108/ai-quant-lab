@@ -1,0 +1,101 @@
+research_result_schema_version: 1
+created_at: 2026-08-14T09:28:52+08:00
+owner: Review Agent
+mode: research
+candidate:
+  id: tmf-foreign-options-bull-high-short
+  version: 0.1.0
+  stage: idea
+  strategy_role: regime_specialist
+  path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/candidates/tmf-foreign-options-bull-high-short-0.1.0.yaml
+  sha256: cabeddce5bf5a9005a6de3c8e7647f626524756d88d54e4c6de3be7425c68611
+hypothesis:
+  path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/hypotheses/tmf-foreign-options-bull-high-short-0.1.0.yaml
+  sha256: 01f554a83258ea94d0a405966d55d39845f8d39faeb77e8f5dfab3ad5e529903
+frozen_rule:
+  prior_completed_regime: Bull|High
+  allowed_position: short
+  positive_or_conflicting_foreign_signal: cash
+  every_other_or_uncertain_regime: cash
+  entry: completed_08_46_bar_close_after_unchanged_gap_guard
+  exit: unchanged_volatility_stop_or_day_session_close
+  cost_points_per_side: 6
+  overnight: forbidden
+memory_and_contamination_control:
+  memory_index_sha256: 6a32ab889c5d6a205c686072b444da6e25bc3e13cb48acf402221b34da6705ca
+  related_rejected_price_and_opening_families_recalled: true
+  selected_after_historical_regime_result: true
+  historical_replay_use: mechanical_characterization_only
+  independent_historical_oos_claim: forbidden
+  first_genuinely_new_complete_day: 2026-08-13
+coverage:
+  path: workspace/research/cycles/research-20260814-foreign-positioning-bull-high-specialist/coverage/tmf-foreign-options-bull-high-short.json
+  sha256: d72f57b9516a3ffd18d0a5ac84c023d3add13c95ff92ab1f018391e163a72343
+  decision: coverage_sufficient
+  evaluation_observations: 387
+  classification_ready_observations_using_prior_completed_day: 221
+  eligible_bull_high_observations: 142
+historical_mechanical_characterization:
+  evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
+  run_id: bt-204b2ae8e16c2007b1a9
+  artifact_sha256: 2054910cc43c9138c3be1e2400d211b94533ddbb7ab417658b2bc4fe2ac98517
+  engine_version: 1.45.0
+  candidate_signals_before_regime: 17
+  blocked_candidate_signals: 4
+  bull_high_candidate_signals_before_execution_guards: 13
+  opening_gap_blocks: 4
+  round_trips: 9
+  long_round_trips: 0
+  short_round_trips: 9
+  gross_pnl_points: 2850.5
+  net_pnl_points: 2742.5
+  win_rate: 0.8888888888888888
+  sharpe_zero_rate: 1.1636078995660981
+  max_drawdown: -0.016319974840506735
+  best_trade_points: 1613.0
+  net_without_best_trade_points: 1129.5
+  interpretation: The engine mechanically reproduces the previously discovered Bull|High subset, so these numbers do not add independent Edge evidence.
+unchanged_parent_strategy_parity:
+  strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+  run_id: bt-57ec9a0409065a7b17f1
+  artifact_sha256: ef99c0bf1d9c8cea7fa6d6efbc7852773b72da205045cc77bf63685e90a37fbf
+  exact_prior_aggregate_match: true
+  round_trips: 12
+  net_pnl_points: 1482.5
+  conclusion: The explicit research Gate does not change the existing strategy because that strategy has not enabled it.
+first_prospective_observation:
+  date: 2026-08-13
+  run_id: bt-bd05cbb9476635b98333
+  artifact_sha256: 42b231477c9926c0fae946d6b17c961d797ad750d54a9cac152bb8d8b2d46d83
+  prior_regime_date: 2026-08-12
+  prior_regime: Bull|High
+  regime_eligible: true
+  candidate_signals_before_regime: 0
+  round_trips: 0
+  net_pnl_points: 0.0
+  result: valid_cash_no_qualifying_foreign_short_signal
+  edge_evidence_added: none
+  contradiction_added: none
+  market_data:
+    shioaji_tmf_signal_source: complete_300_bars
+    shioaji_manifest_sha256: b9b529ce40e5c013d308a7fe713aace944804606645c93ec004a79de62eae409
+review:
+  candidate_created: true
+  candidate_registered: false
+  candidate_qualified: false
+  historical_edge_status: promising_but_post_selected_and_not_independent
+  prospective_edge_status: UNKNOWN_no_trade_yet
+  forbidden_regime_exposure: 0
+  long_exposure: 0
+  overnight_exposure: 0
+  end_of_day_open_position: 0
+  next_step: Continue the frozen rule on each newly completed day; do not tune after cash days, wins, or losses.
+effects:
+  strategy_lifecycle: none
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  reconciliation: none
+  automation: none
+  live: none

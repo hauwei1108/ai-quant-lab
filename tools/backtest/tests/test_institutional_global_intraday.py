@@ -210,6 +210,113 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
         )
         self.assertNotIn("Bull|Low", result["regime_evidence"]["by_regime"])
 
+    def test_explicit_regime_gate_allows_only_bull_high_short_without_changing_ungated_rules(
+        self,
+    ) -> None:
+        institutional_rows = [
+            row
+            for day, futures_net in (
+                ("2026-07-27", -10),
+                ("2026-07-28", -20),
+                ("2026-07-29", -30),
+                ("2026-07-30", -60),
+            )
+            for row in institutional_day(day, futures_net, -20)
+        ]
+        gated_hypothesis = {
+            **self.hypothesis,
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["High"],
+                        "allowed_positions": ["short"],
+                    }
+                ],
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "mechanism": "foreign_options_agreement_only",
+                "regime_gate_enabled": True,
+            },
+        }
+        allowed_tags = [
+            {"date": "2026-07-30", "direction": "Bull", "volatility": "High"},
+            {"date": "2026-07-31", "direction": "Bear", "volatility": "Low"},
+        ]
+        blocked_tags = [
+            {"date": "2026-07-30", "direction": "Bull", "volatility": "Normal"},
+            {"date": "2026-07-31", "direction": "Bull", "volatility": "High"},
+        ]
+
+        allowed = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            gated_hypothesis,
+            minute_days=None,
+            regime_tags=allowed_tags,
+        )
+        blocked = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            gated_hypothesis,
+            minute_days=None,
+            regime_tags=blocked_tags,
+        )
+        long_signal_blocked = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            self.institutional_rows,
+            self.us_rows,
+            self.config,
+            gated_hypothesis,
+            minute_days=None,
+            regime_tags=allowed_tags,
+        )
+        unchanged_ungated = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            institutional_rows,
+            self.us_rows,
+            self.config,
+            {
+                **self.hypothesis,
+                "parameters": {
+                    **self.hypothesis["parameters"],
+                    "mechanism": "foreign_options_agreement_only",
+                },
+            },
+            minute_days=None,
+            regime_tags=blocked_tags,
+        )
+
+        self.assertEqual(allowed["metrics"]["round_trips"], 1)
+        self.assertEqual(allowed["trade_log"][0]["direction"], "short")
+        self.assertEqual(blocked["metrics"]["round_trips"], 0)
+        self.assertTrue(blocked["period_log"][0]["regime_gate_blocked"])
+        self.assertEqual(
+            blocked["regime_evidence"]["blocked_candidate_signals"],
+            1,
+        )
+        self.assertEqual(
+            blocked["regime_evidence"]["by_regime"]["Bull|Normal"][
+                "blocked_candidate_signals"
+            ],
+            1,
+        )
+        self.assertFalse(blocked["regime_evidence"]["attribution_only"])
+        self.assertEqual(long_signal_blocked["metrics"]["round_trips"], 0)
+        self.assertTrue(long_signal_blocked["period_log"][0]["regime_gate_blocked"])
+        self.assertEqual(unchanged_ungated["metrics"]["round_trips"], 1)
+        self.assertTrue(unchanged_ungated["regime_evidence"]["attribution_only"])
+
     def test_transaction_flow_agreement_uses_prior_completed_observation_and_flats_at_close(self) -> None:
         institutional_rows = [
             row
@@ -553,6 +660,41 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
 
         self.assertEqual(signal["raw_signal"], "short")
         self.assertEqual(signal["opening_gap_guard"]["contract"], "202608")
+
+    def test_signal_refuses_the_research_only_regime_gate(self) -> None:
+        hypothesis = {
+            **self.hypothesis,
+            "regime_eligibility": {
+                "applicable": [
+                    {
+                        "direction": "Bull",
+                        "volatility": ["High"],
+                        "allowed_positions": ["short"],
+                    }
+                ],
+                "no_matching_regime_result": "cash",
+            },
+            "parameters": {
+                **self.hypothesis["parameters"],
+                "regime_gate_enabled": True,
+            },
+        }
+
+        with self.assertRaises(InstitutionalGlobalIntradayError) as error:
+            evaluate_institutional_signal(
+                self.day_rows[:-1],
+                self.night_rows,
+                self.institutional_rows,
+                self.us_rows,
+                self.config,
+                hypothesis,
+                "2026-07-31",
+            )
+
+        self.assertEqual(
+            error.exception.code,
+            "institutional_signal_regime_gate_unsupported",
+        )
 
 
 if __name__ == "__main__":

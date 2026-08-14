@@ -33,7 +33,9 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 08:46 收到已完成的第一根日盤一分鐘 K 棒後，檢查契約、新鮮度與方向性跳空；失敗只能把方向降為
 空手，不能建立或反轉部位。這項支援本身不授予 Paper、Risk、Broker 或 Live 權限。
 
-歷史 `run` 會另外輸出 Regime 歸因，但不以歸因結果篩選、增加、取消或改變交易。每個執行日只使用前一個已完成日盤的版本化 Regime 標籤；執行日尚未完成的收盤資料不得參與分類。`period_log` 與 `round_trip_log` 保存 Regime 日期、方向、波動狀態與進場前已知旗標，`regime_evidence.by_regime` 分列觀察數、往返交易數、方向別交易與淨損益、勝率、最佳交易及移除最佳交易後損益；歷史不足時標為 `uncertain`，不得人工補猜。這些欄位只供研究歸因，不會改變正式 Strategy 或產生 Signal、Paper、Risk、Broker、Automation 或 Live 效果。
+歷史 `run` 預設只輸出 Regime 歸因，不以歸因結果篩選、增加、取消或改變交易。每個執行日只使用前一個已完成日盤的版本化 Regime 標籤；執行日尚未完成的收盤資料不得參與分類。`period_log` 與 `round_trip_log` 保存 Regime 日期、方向、波動狀態與進場前已知旗標，`regime_evidence.by_regime` 分列觀察數、往返交易數、方向別交易與淨損益、勝率、最佳交易及移除最佳交易後損益；歷史不足時標為 `uncertain`，不得人工補猜。
+
+凍結 Research Hypothesis 可另外明確設定 `parameters.regime_gate_enabled: true`、`regime_attribution_lag: prior_completed_day` 與 `regime_eligibility`，使同一歷史 `run` 只允許事前聲明的 Regime 與方向；不符合、方向衝突、缺漏或 `uncertain` 一律保持現金。輸出會保存 Gate 前候選訊號與被阻擋數，Coverage 也使用相同的前一完成日邊界。未設定 Gate 的既有 Strategy 行為不變；此 Gate 仍是研究專用，`signal` 會明確拒絕，且不產生 Strategy、Paper、Risk、Broker、Automation 或 Live 權限。
 
 `tx-large-trader-open-interest-intraday` 只接受凍結 Research Hypothesis。它使用期交所前一個已完成報告日的 TX 期貨與 TXO 選擇權大額交易人未沖銷部位，依凍結假說測試水位、日變化、期貨與選擇權一致性，以及完整夜盤反應是否確認或否決訊號。夜盤只可作為下一日盤的資訊；進場固定為次一完整 TX 日盤 open，最晚同日日盤 close 歸零，每日最多一個 round trip。資料缺漏、日期跳空、契約到期不安全或所需歷史不足時保持空手。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。
 

@@ -665,6 +665,31 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 1)
         self.assertIn("不得登錄 Candidate", payload["warnings"][0])
 
+    def test_coverage_can_use_only_the_prior_completed_day_regime(self):
+        self.candidate["regime_attribution_lag"] = "prior_completed_day"
+        self.tags = [
+            {"direction": "Bull", "volatility": "High"},
+            *[
+                {"direction": "Sideway", "volatility": "Low"}
+                for _ in range(14)
+            ],
+        ]
+
+        payload, code = BACKTEST.command_coverage(self.args("prior-day.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            payload["data"]["coverage"]["eligible_regime_observations"],
+            13,
+        )
+        artifact = json.loads(
+            Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            artifact["candidate_coverage_profile"]["regime_attribution_lag"],
+            "prior_completed_day",
+        )
+
     def test_coverage_requires_minimum_of_twelve_observations(self):
         self.candidate["research_coverage"]["minimum_eligible_regime_observations"] = 11
         with self.assertRaises(BACKTEST.CliError) as error:
