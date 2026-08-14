@@ -188,6 +188,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("id-token: write", self.workflow)
         self.assertIn("platforms: linux/arm64", self.workflow)
         self.assertIn("steps.build.outputs.digest", self.workflow)
+        self.assertIn("start-image-scan", self.workflow)
+        self.assertIn("image-scan-complete", self.workflow)
         self.assertIn("AWS_RELEASE_DOCUMENT_NAME", self.workflow)
         self.assertIn("environment: runtime-release", self.workflow)
         self.assertNotIn("AWS-RunShellScript", self.workflow)
