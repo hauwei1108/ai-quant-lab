@@ -1329,7 +1329,7 @@ Resources:
             type: String
             default: _
             interpolationType: ENV_VAR
-            allowedPattern: "^[_A-Za-z0-9=-]{1,8192}$"
+            allowedPattern: "^[_A-Za-z0-9=-]+$"
           Environment:
             type: String
             default: development
