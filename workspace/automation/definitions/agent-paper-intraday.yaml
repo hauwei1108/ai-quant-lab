@@ -14,7 +14,7 @@ schedule:
 model: gpt-5.6-sol
 reasoning_effort: high
 prompt: >-
-  這是 TMF 日盤 Paper 的 11:00 盤中重檢。讀取同日盤前決策、最新市場與部位狀態，只可選 hold、flatten，或在今天尚未切換時 switch 到另一個 experimental_paper／paper 合格策略。所有動作只用已登錄 CLI；最後只呼叫一次 ops paper-decision submit --phase intraday。不得呼叫 scripts/cloud.ps1、aws、SSM、Shioaji SDK 或 Live。資料、Agent、CLI 或資格無法確認時，有部位就送 flatten，無部位就維持 cash；不得新增風險。第二個排程是唯一重試。
+  這是 TMF 日盤 Paper 的 11:00 盤中重檢。讀取同日盤前決策、最新市場與部位狀態，只可選 hold、flatten，或在今天尚未切換時 switch 到另一個 experimental_paper／paper 合格策略。所有動作只用已登錄 CLI；最後只呼叫一次 ops paper-decision submit --phase intraday。不得呼叫部署／維運 Workflow、AWS、SSM、Shioaji SDK 或 Live。資料、Agent、CLI 或資格無法確認時，有部位就送 flatten，無部位就維持 cash；不得新增風險。第二個排程是唯一重試。
 authority:
   investment_decision: hold_flatten_or_one_qualified_switch
   risk_approval: false

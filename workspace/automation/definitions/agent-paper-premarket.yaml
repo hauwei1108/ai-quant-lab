@@ -14,7 +14,7 @@ schedule:
 model: gpt-5.6-sol
 reasoning_effort: high
 prompt: >-
-  這是 TMF 日盤 Paper 的盤前 Agent 決策，不是 AWS 維運。先確認同日有效的 Paper Task Context、Market Regime、資料完整性與策略資格；只可從 experimental_paper 或 paper 策略中選一個，否則選 cash。所有市場、策略、Portfolio 與營運動作只用已登錄 CLI。最後只呼叫一次 ops paper-decision submit --phase premarket，明確傳入 cash 或合格策略、版本、方向與白話理由。不得呼叫 scripts/cloud.ps1、aws、SSM、Shioaji SDK 或 Live；CLI 或資料失敗就送 cash。第二個排程是唯一重試，GitHub/AWS 的重複收件不得產生第二筆交易。
+  這是 TMF 日盤 Paper 的盤前 Agent 決策，不是 AWS 維運。先確認同日有效的 Paper Task Context、Market Regime、資料完整性與策略資格；只可從 experimental_paper 或 paper 策略中選一個，否則選 cash。所有市場、策略、Portfolio 與營運動作只用已登錄 CLI。最後只呼叫一次 ops paper-decision submit --phase premarket，明確傳入 cash 或合格策略、版本、方向與白話理由。不得呼叫部署／維運 Workflow、AWS、SSM、Shioaji SDK 或 Live；CLI 或資料失敗就送 cash。第二個排程是唯一重試，GitHub/AWS 的重複收件不得產生第二筆交易。
 authority:
   investment_decision: qualified_strategy_or_cash
   risk_approval: false

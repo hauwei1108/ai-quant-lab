@@ -44,7 +44,7 @@
    - Run摘要的`portfolio_alignment.selected_strategy`只能使用Risk Proposal內完全相同的正式Strategy ID；禁止暱稱、舊名稱或自行改寫版本格式。
 13. 使用 `report daily` 產生盤前摘要與待批准事項；當次交易安全或必要證據失敗依既有Gate處理，
     AI Cost通知與全Repository維護狀態不得阻止新風險或Release，也不得阻止取消、停損、降低曝險或覆寫步驟12。
-14. 正常盤前結果不寄Email。只有步驟失敗或需要人類注意的異常，才可先用`report alert`將去識別告警寫入Runtime SQLite，再由活動Context批准的Go Gmail Delivery Adapter依Runtime投遞；`report alert-receipt --alert-id`只讀查詢SQLite狀態，不能人工建立回執。結果為`unknown`時不得自動重送；只有明確`failed`才可重試，未完成投遞時保留SQLite紀錄。
+14. 正常盤前結果不外送通知。只有步驟失敗或需要人類注意的異常，才以 `report alert` 將去識別告警寫入 Runtime SQLite，再由活動 Release 核准的 AWS CloudWatch／SNS 告警。結果不明時保留 SQLite 紀錄，不得因通知狀態重送交易。
 
 ## 當前限制
 

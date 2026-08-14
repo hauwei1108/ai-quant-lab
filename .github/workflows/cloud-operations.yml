@@ -1,0 +1,89 @@
+name: Cloud Runtime Operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Bounded AWS runtime operation
+        required: true
+        type: choice
+        options:
+          - status
+          - logs
+          - sync-data
+          - run-tool
+          - run-host-tool
+          - upload-artifact
+      request:
+        description: Base64url Tool request; use _ when unused
+        required: false
+        default: _
+        type: string
+      environment:
+        description: Runtime environment for logs
+        required: false
+        default: development
+        type: choice
+        options:
+          - development
+          - operational
+      lines:
+        description: Log line count
+        required: false
+        default: "200"
+        type: string
+      relative_path:
+        description: Development export path
+        required: false
+        default: result.json
+        type: string
+      object_key:
+        description: AWS transfer object key
+        required: false
+        default: result.json
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloud-runtime-operations
+  cancel-in-progress: false
+
+jobs:
+  run-bounded-operation:
+    runs-on: ubuntu-latest
+    environment: cloud-operations
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_OPERATIONS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run fixed SSM operation
+        env:
+          ACTION: ${{ inputs.action }}
+          REQUEST: ${{ inputs.request }}
+          RUNTIME_ENVIRONMENT: ${{ inputs.environment }}
+          LINES: ${{ inputs.lines }}
+          RELATIVE_PATH: ${{ inputs.relative_path }}
+          OBJECT_KEY: ${{ inputs.object_key }}
+          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
+          DOCUMENT_NAME: ${{ vars.AWS_OPERATIONS_DOCUMENT_NAME }}
+        run: |
+          set -euo pipefail
+          parameters=$(jq -nc \
+            --arg action "$ACTION" \
+            --arg request "$REQUEST" \
+            --arg environment "$RUNTIME_ENVIRONMENT" \
+            --arg lines "$LINES" \
+            --arg relative_path "$RELATIVE_PATH" \
+            --arg object_key "$OBJECT_KEY" \
+            '{Action:[$action],Request:[$request],Environment:[$environment],Lines:[$lines],RelativePath:[$relative_path],ObjectKey:[$object_key]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$DOCUMENT_NAME" --parameters "$parameters" --query Command.CommandId --output text)
+          if ! aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"; then
+            aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'
+            exit 1
+          fi
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query '{status:Status,stdout:StandardOutputContent,stderr:StandardErrorContent}'

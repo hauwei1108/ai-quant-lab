@@ -385,6 +385,7 @@ Resources:
               REGION="${AWS::Region}"
               LOG_GROUP="/${ProjectName}/runtime"
               ARTIFACT_BUCKET="${ArtifactBucket}"
+              ALERT_TOPIC="${AlertTopic}"
               SECRET_PREFIX="/${ProjectName}"
               RECOVERY_GATE="/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION"
               CONTROL_LOCK="/var/lib/aiql-host/control.lock"
@@ -480,6 +481,8 @@ Resources:
                   --env "AIQL_ENVIRONMENT=$environment" \
                   --env "AIQL_INITIALIZE_DB=$initialize" \
                   --env "AIQL_IMAGE_DIGEST=$image" \
+                  --env "AIQL_TRANSACTION_AUTHORITY=false" \
+                  --env "AIQL_LIVE_EFFECT=none" \
                   --mount "type=bind,source=$base/runtime,target=/var/lib/aiql" \
                   --mount "type=bind,source=$base/workspace/data,target=/opt/aiql/workspace/data" \
                   --mount "type=bind,source=$base/workspace/risk,target=/opt/aiql/workspace/risk" \
@@ -503,6 +506,77 @@ Resources:
                 test -s "$current" || { echo "no current exact digest for $environment" >&2; exit 1; }
                 deploy_container "$environment" "$(cat "$current")"
                 if test "$environment" = development; then docker start "$name" >/dev/null; fi
+              }
+
+              wait_healthy() {
+                local environment="$1" name state
+                name=$(container_name "$environment")
+                for attempt in $(seq 1 24); do
+                  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null || true)
+                  if test "$state" = "running healthy"; then
+                    if test "$environment" != operational || { systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; }; then
+                      return 0
+                    fi
+                  fi
+                  sleep 5
+                done
+                return 1
+              }
+
+              release_alert() {
+                local message="$1"
+                aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1 || true
+              }
+
+              validate_shioaji_candidate() {
+                local image="$1"
+                require_image_digest "$image"
+                test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; return 1; }
+                fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; return 1; }
+                fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; return 1; }
+                /usr/local/bin/aiql-validate-shioaji "$image"
+              }
+
+              release_candidate() {
+                local image="$1" previous=""
+                require_image_digest "$image"
+                test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires approved Broker reconciliation" >&2; return 1; }
+                test ! -s /srv/aiql/deployments/operational.current || previous=$(cat /srv/aiql/deployments/operational.current)
+
+                if ! validate_shioaji_candidate "$image"; then
+                  release_alert "AI Quant Lab candidate validation failed; current operational release was not changed."
+                  return 1
+                fi
+                if ! deploy_container development "$image" || ! start_container development; then
+                  release_alert "AI Quant Lab development deployment failed; current operational release was not changed."
+                  return 1
+                fi
+                if ! wait_healthy development; then
+                  docker rm -f aiql-development >/dev/null 2>&1 || true
+                  release_alert "AI Quant Lab development health check failed; current operational release was not changed."
+                  return 1
+                fi
+                docker stop -t 20 aiql-development >/dev/null 2>&1 || true
+
+                if deploy_container operational "$image" && wait_healthy operational; then
+                  echo "release succeeded image=$image transaction_authority=false live_effect=none"
+                  return 0
+                fi
+
+                if test -n "$previous" && deploy_container operational "$previous" && wait_healthy operational; then
+                  release_alert "AI Quant Lab release failed; automatic rollback succeeded."
+                  echo "rollback succeeded image=$previous transaction_authority=false live_effect=none" >&2
+                  return 1
+                fi
+
+                docker rm -f aiql-operational >/dev/null 2>&1 || true
+                systemctl stop aiql-host-broker.service >/dev/null 2>&1 || true
+                touch "$RECOVERY_GATE"
+                aws cloudwatch put-metric-data --region "$REGION" --namespace AIQuantLab \
+                  --metric-data "MetricName=OperationalContainerHealthy,Dimensions=[{Name=Project,Value=${ProjectName}}],Value=0,Unit=Count" >/dev/null 2>&1 || true
+                release_alert "AI Quant Lab automatic rollback failed; operational stopped and reconciliation is required."
+                echo "automatic rollback failed; operational stopped transaction_authority=false live_effect=none" >&2
+                return 1
               }
 
               action="$1"
@@ -531,25 +605,13 @@ Resources:
                   test "$#" -eq 2 || { echo "usage: aiql-host deploy ENV IMAGE_DIGEST" >&2; exit 2; }
                   deploy_container "$1" "$2"
                   ;;
+                release)
+                  test "$#" -eq 1 || { echo "usage: aiql-host release IMAGE_DIGEST" >&2; exit 2; }
+                  release_candidate "$1"
+                  ;;
                 validate-shioaji)
                   test "$#" -eq 1 || { echo "usage: aiql-host validate-shioaji IMAGE_DIGEST" >&2; exit 2; }
-                  test -x /usr/local/bin/aiql-validate-shioaji || { echo "Shioaji validator is unavailable" >&2; exit 1; }
-                  fetch_secret SHIOAJI_API_KEY /run/aiql-secrets/SHIOAJI_API_KEY aiql-broker:aiql-broker || { echo "Shioaji API key unavailable" >&2; exit 1; }
-                  fetch_secret SHIOAJI_SECRET_KEY /run/aiql-secrets/SHIOAJI_SECRET_KEY aiql-broker:aiql-broker || { echo "Shioaji secret key unavailable" >&2; exit 1; }
-                  /usr/local/bin/aiql-validate-shioaji "$1"
-                  ;;
-                rollback)
-                  test "$#" -ge 1 || { echo "usage: aiql-host rollback ENV [APPROVED_DIGEST]" >&2; exit 2; }
-                  require_environment "$1"
-                  test -s "/srv/aiql/deployments/$1.previous" || { echo "no previous digest" >&2; exit 1; }
-                  rollback_digest=$(cat "/srv/aiql/deployments/$1.previous")
-                  if test "$1" = operational; then
-                    test "$#" -eq 2 || { echo "operational rollback requires the approved exact digest" >&2; exit 2; }
-                    test "$2" = "$rollback_digest" || { echo "approved digest does not match rollback candidate" >&2; exit 2; }
-                  else
-                    test "$#" -eq 1 || { echo "development rollback does not accept an approval argument" >&2; exit 2; }
-                  fi
-                  deploy_container "$1" "$rollback_digest"
+                  validate_shioaji_candidate "$1"
                   ;;
                 status)
                   if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
@@ -618,7 +680,7 @@ Resources:
                   aws s3 cp "$source_path" "s3://$ARTIFACT_BUCKET/transfers/$2" --only-show-errors
                   ;;
                 *)
-                  echo "action must be deploy, validate-shioaji, rollback, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
+                  echo "action must be deploy, release, validate-shioaji, status, start, stop, logs, run-tool, run-host-tool, sync-data, upload-artifact, or complete-recovery" >&2
                   exit 2
                   ;;
               esac
@@ -1222,15 +1284,15 @@ Resources:
         - 6938fd4d98bab03faadb97b34396831e3780aea1
       Url: https://token.actions.githubusercontent.com
 
-  DevelopmentDeployDocument:
+  RuntimeReleaseDocument:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
-      Name: !Sub ${ProjectName}-deploy-development
+      Name: !Sub ${ProjectName}-release-runtime
       TargetType: /AWS::EC2::Instance
       Content:
         schemaVersion: "2.2"
-        description: Deploy one exact immutable image to the development container only.
+        description: Validate and release one exact immutable image with automatic fail-closed rollback.
         parameters:
           ImageDigest:
             type: String
@@ -1238,10 +1300,73 @@ Resources:
             allowedPattern: !Sub "^${AWS::AccountId}\\.dkr\\.ecr\\.${AWS::Region}\\.amazonaws\\.com/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$"
         mainSteps:
           - action: aws:runShellScript
-            name: deployDevelopment
+            name: releaseRuntime
             inputs:
               runCommand:
-                - sudo /usr/local/bin/aiql-host deploy development "$SSM_ImageDigest"
+                - sudo /usr/local/bin/aiql-host release "$SSM_ImageDigest"
+
+  CloudOperationsDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      Name: !Sub ${ProjectName}-cloud-operations
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "2.2"
+        description: Run one bounded cloud runtime operation without local AWS access.
+        parameters:
+          Action:
+            type: String
+            interpolationType: ENV_VAR
+            allowedValues:
+              - status
+              - logs
+              - sync-data
+              - run-tool
+              - run-host-tool
+              - upload-artifact
+          Request:
+            type: String
+            default: _
+            interpolationType: ENV_VAR
+            allowedPattern: "^[_A-Za-z0-9=-]{1,8192}$"
+          Environment:
+            type: String
+            default: development
+            interpolationType: ENV_VAR
+            allowedValues:
+              - development
+              - operational
+          Lines:
+            type: String
+            default: "200"
+            interpolationType: ENV_VAR
+            allowedPattern: "^[1-9][0-9]{0,3}$"
+          RelativePath:
+            type: String
+            default: result.json
+            interpolationType: ENV_VAR
+            allowedPattern: "^[A-Za-z0-9._/-]{1,512}$"
+          ObjectKey:
+            type: String
+            default: result.json
+            interpolationType: ENV_VAR
+            allowedPattern: "^[A-Za-z0-9._/-]{1,512}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: runBoundedOperation
+            inputs:
+              runCommand:
+                - |
+                    case "$SSM_Action" in
+                      status) sudo /usr/local/bin/aiql-host status ;;
+                      logs) sudo /usr/local/bin/aiql-host logs "$SSM_Environment" "$SSM_Lines" ;;
+                      sync-data) sudo /usr/local/bin/aiql-host sync-data ;;
+                      run-tool) sudo /usr/local/bin/aiql-host run-tool "$SSM_Request" ;;
+                      run-host-tool) sudo /usr/local/bin/aiql-host run-host-tool "$SSM_Request" ;;
+                      upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
+                      *) exit 2 ;;
+                    esac
 
   GitHubDeployRole:
     Type: AWS::IAM::Role
@@ -1256,7 +1381,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:development
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:runtime-release
       Policies:
         - PolicyName: BuildPushAndDeploy
           PolicyDocument:
@@ -1272,6 +1397,7 @@ Resources:
                   - ecr:BatchGetImage
                   - ecr:CompleteLayerUpload
                   - ecr:DescribeImages
+                  - ecr:DescribeImageScanFindings
                   - ecr:GetDownloadUrlForLayer
                   - ecr:InitiateLayerUpload
                   - ecr:PutImage
@@ -1281,7 +1407,37 @@ Resources:
                 Action:
                   - ssm:SendCommand
                 Resource:
-                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DevelopmentDeployDocument}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${RuntimeReleaseDocument}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${RuntimeInstance}
+              - Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+
+  GitHubOperationsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:cloud-operations
+      Policies:
+        - PolicyName: RunBoundedCloudOperations
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${CloudOperationsDocument}
                   - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${RuntimeInstance}
               - Effect: Allow
                 Action:
@@ -1324,10 +1480,14 @@ Outputs:
     Value: !GetAtt RuntimeRepository.RepositoryUri
   GitHubDeployRoleArn:
     Value: !GetAtt GitHubDeployRole.Arn
+  GitHubOperationsRoleArn:
+    Value: !GetAtt GitHubOperationsRole.Arn
   GitHubPaperDecisionRoleArn:
     Value: !GetAtt GitHubPaperDecisionRole.Arn
-  DevelopmentDeployDocumentName:
-    Value: !Ref DevelopmentDeployDocument
+  RuntimeReleaseDocumentName:
+    Value: !Ref RuntimeReleaseDocument
+  CloudOperationsDocumentName:
+    Value: !Ref CloudOperationsDocument
   DataVolumeId:
     Value: !Ref RuntimeDataVolume
   InstanceId:

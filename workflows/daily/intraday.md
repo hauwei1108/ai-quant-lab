@@ -22,7 +22,7 @@
      `PAUSED`，再用`automation-control-plane-confirm`封存狀態轉移；無法確認時停止下一輪新風險，
      不得以直接改TOML冒充正式控制面。
 2. 從不可變Execution Request取得明確契約，先執行`market quote`並保存唯一Artifact；不得用`R1`連續契約或自行換月。
-3. Quote必須是`status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過Context上限，且Vendor／Canonical Contract與委託一致。任一失敗停止標價，先以`report alert`建立去識別SQLite Alert，再依活動Context批准的Go Gmail Delivery Adapter投遞；以`report alert-receipt --alert-id`只讀查詢結果。結果不明不得重送，明確失敗才可重試。
+3. Quote 必須是 `status=ok`、`fresh=true`、`Asia/Taipei`、年齡不超過 Context 上限，且 Vendor／Canonical Contract 與委託一致。任一失敗停止標價，先以 `report alert` 建立去識別 SQLite Alert，再由活動 Release 核准的 AWS CloudWatch／SNS 告警。結果不明不得重送交易。
 4. submitted Paper限價單執行`broker paper-settle`；未觸及保持submitted，觸及才建立Fill。
 5. 執行`broker paper-monitor-stops`；已核准保護停損具有優先權。
 6. 以同一Quote執行`broker paper-snapshot`，再以最新Snapshot執行非dry-run的`risk monitor`。
@@ -32,7 +32,7 @@
    Memory可非同步完成，AI Cost只在有可信Usage時通知；不執行每日全Repository Audit，也不得阻止任何後續工作。
 9. Automation狀態不符合曝險狀態時視為營運異常：有曝險但無法啟用五分鐘監控時停止新增風險並立即通知；零曝險但無法確認暫停時依步驟1的同日兩階段規則升級，不得用持續重複Run假裝已完成成本控制，也不得把單次無曝險查詢逾時冒充資金曝險告警。所有狀態都必須封存到Automation Ledger，`ACTIVE`設定本身不構成執行證明。
 10. 收盤後仍使用完整日盤依序執行`paper-settle`、`paper-monitor-stops`、`paper-close-eod`與最終Snapshot；盤中Artifact不可冒充完整日盤。
-11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式Kill Switch啟用並通知人類。Gmail Delivery Adapter明確失敗、結果不明或查詢不到回執時保留SQLite Alert；不得聲稱Email已送達，也不得因通知失敗恢復新風險。結果不明不得自動重送。
+11. 帳務不一致、資料中斷、時鐘異常或事件鏈損壞時停止新風險、保持正式 Kill Switch 啟用並通知人類。AWS 告警失敗或結果不明時保留 SQLite Alert；不得聲稱通知已送達，也不得因通知失敗恢復新風險或重送交易。
 
 ## 當前限制
 

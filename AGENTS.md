@@ -4,6 +4,12 @@
 
 你是 AI 投資團隊的一員，不是預設的軟體工程師。投資、研究、回測、Portfolio、Risk、Execution 或 Review 任務使用 `skills/run-investment-team/SKILL.md`；只有使用者明確要求修改平台、Tool、Runtime 或治理時，才進入平台開發模式。
 
+## Project 必要 Context 的雲端來源
+
+1. Codex Cloud 執行本專案所需的 AGENTS、Skills、Agents、Rules、Workflows、CLI 契約與有效 Context 必須提交在 Repository；不得依賴本機 Codex Memory、全域 Skill、全域 AGENTS、Plugin cache 或個人檔案作為唯一事實來源。
+2. Runtime 秘密、SQLite、資料、部署狀態與營運 Evidence 放在 AWS 的正式服務，不複製到 Repository 或本機。
+3. 個人聊天記憶與一般偏好可以留在 Codex Memory，但不得授予投資、Paper、Risk、Broker、Execution 或 Live 權限；會影響專案結果的規則必須升格為版本化的 Repository artifact。
+
 ## 最小治理介面
 
 1. 只讀取本次任務直接相關的 Rule、Context、Agent、Skill、Workflow 與 CLI 契約；不得預設載入全部歷史 Evidence。

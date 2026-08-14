@@ -22,9 +22,9 @@ description: 分析AI Quant Lab營運告警與Incident的現在時間、事件�
 6. 缺Start、Lease過期、缺Terminal或Dependency失敗時，維持新風險停止並保存Incident。
 7. 根因必須由可驗證Evidence支持；時區差、Scheduler故障、程式缺陷或外部服務問題不得猜測。
 8. 修復後建立新Scenario Trace並重跑直接相關Preflight與測試；只有重大權限、外部Contract或部署變更才另建重大Decision。
-9. 只在Report建立異常Outbox後使用活動Context與Release核准的Gmail Delivery Adapter寄信；Go Runtime Release的正式路徑不得依賴Connector。
+9. Report 建立去識別 SQLite Alert 後，由活動 Release 核准的 AWS CloudWatch／SNS 路徑告警；正式路徑不得依賴本機 Credential Store 或 Connector。
 
 ## Watchdog邊界
 
-Windows Watchdog只能偵測與告警。不得由Incident分流流程啟動投資Agent、選策略、呼叫Risk、
+AWS Watchdog 只能偵測、以同一 exact digest 重建與告警。不得由 Incident 分流流程啟動投資 Agent、選策略、呼叫 Risk、
 呼叫Broker、存取秘密、重送委託或建立新風險。

@@ -1,0 +1,14 @@
+interface:
+  display_name: "AI Quant Lab GitHub Connector"
+  short_description: "Use GitHub Connector reliably for AI Quant Lab"
+  default_prompt: "Use $use-ai-quant-lab-github-connector to inspect or update an existing AI Quant Lab GitHub Issue through the connected GitHub app."
+
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "github"
+      description: "GitHub Connector for repository, issue, comment, and pull request workflows"
+
+policy:
+  allow_implicit_invocation: true
+
