@@ -158,6 +158,58 @@ class InstitutionalGlobalIntradayTests(unittest.TestCase):
         self.assertEqual(result["trade_log"][0]["exit_reason"], "day_close")
         self.assertEqual(result["period_log"][0]["end_of_day_position"], 0)
 
+    def test_regime_attribution_uses_only_the_prior_completed_day(self) -> None:
+        regime_tags = [
+            {
+                "date": "2026-07-30",
+                "direction": "Bear",
+                "volatility": "High",
+                "evidence": {},
+            },
+            {
+                "date": "2026-07-31",
+                "direction": "Bull",
+                "volatility": "Low",
+                "evidence": {},
+            },
+        ]
+
+        result = evaluate_institutional_global_intraday(
+            self.day_rows,
+            self.night_rows,
+            self.institutional_rows,
+            self.us_rows,
+            self.config,
+            self.hypothesis,
+            minute_days=None,
+            regime_tags=regime_tags,
+        )
+
+        self.assertEqual(result["period_log"][0]["regime_date"], "2026-07-30")
+        self.assertEqual(result["period_log"][0]["regime_direction"], "Bear")
+        self.assertEqual(result["period_log"][0]["regime_volatility"], "High")
+        self.assertEqual(result["trade_log"][0]["regime_date"], "2026-07-30")
+        self.assertEqual(result["regime_evidence"]["attribution_lag"], "prior_completed_day")
+        self.assertFalse(result["regime_evidence"]["uses_execution_day_regime"])
+        self.assertTrue(result["regime_evidence"]["attribution_only"])
+        self.assertEqual(
+            result["regime_evidence"]["by_regime"]["Bear|High"]["round_trips"],
+            1,
+        )
+        self.assertEqual(
+            result["regime_evidence"]["by_regime"]["Bear|High"]["net_pnl_points"],
+            8.0,
+        )
+        self.assertEqual(
+            result["regime_evidence"]["by_regime"]["Bear|High"]["long_net_pnl_points"],
+            8.0,
+        )
+        self.assertEqual(
+            result["regime_evidence"]["by_regime"]["Bear|High"]["short_net_pnl_points"],
+            0.0,
+        )
+        self.assertNotIn("Bull|Low", result["regime_evidence"]["by_regime"])
+
     def test_transaction_flow_agreement_uses_prior_completed_observation_and_flats_at_close(self) -> None:
         institutional_rows = [
             row

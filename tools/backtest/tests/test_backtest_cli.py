@@ -340,6 +340,142 @@ class InstitutionalSignalCommandTests(unittest.TestCase):
         )
 
 
+class InstitutionalRegimeAttributionCommandTests(unittest.TestCase):
+    def test_run_passes_versioned_historical_regimes_to_the_foreign_engine(self):
+        names = (
+            "RUN_ROOT",
+            "load_run_subject",
+            "strategy_engine_id",
+            "load_yaml",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "load_market",
+            "front_series",
+            "contract_series",
+            "load_shioaji_minute_market",
+            "load_official_us_risk_market",
+            "load_institutional_derivatives_market",
+            "tag_regimes",
+            "evaluate_institutional_global_intraday",
+        )
+        originals = {name: getattr(BACKTEST, name) for name in names}
+        captured = {}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_path = root / "input.yaml"
+            BACKTEST.RUN_ROOT = root / "runs"
+            BACKTEST.load_run_subject = lambda _args: (
+                {
+                    "stage": "idea",
+                    "parameters": {},
+                    "regime_spec": {
+                        "id": "test-daily-two-dimensional",
+                        "version": "1.0.0",
+                        "path": "rules/test.yaml",
+                    },
+                },
+                fake_path,
+                "strategy-hash",
+                "tmf-foreign-options-agreement-only",
+                "0.1.0",
+                "strategy",
+            )
+            BACKTEST.strategy_engine_id = (
+                lambda *_args: "tx-foreign-positioning-global-intraday"
+            )
+            BACKTEST.load_yaml = lambda *_args: (
+                {
+                    "start_date": "2026-07-01",
+                    "end_date": "2026-07-31",
+                    "session": "day",
+                },
+                fake_path,
+                "config-hash",
+            )
+            BACKTEST.load_regime_spec = lambda _strategy: (
+                {
+                    "regime_spec_id": "test-daily-two-dimensional",
+                    "version": "1.0.0",
+                },
+                fake_path,
+                "regime-hash",
+            )
+            BACKTEST.load_product_spec = lambda _strategy: (None, None, None)
+            BACKTEST.validate_product_alignment = lambda *_args: None
+            BACKTEST.load_market = lambda *_args: (
+                [{"date": "2026-07-30"}],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            series = [
+                {"date": "2026-07-30", "close": 100.0},
+                {"date": "2026-07-31", "close": 90.0},
+            ]
+            BACKTEST.front_series = lambda _rows, _session: series
+            BACKTEST.contract_series = lambda _rows, _session: []
+            BACKTEST.load_shioaji_minute_market = lambda *_args: (
+                [],
+                [{"type": "minute_manifest", "sha256": "minute-hash"}],
+            )
+            BACKTEST.load_official_us_risk_market = lambda *_args: (
+                [],
+                [{"type": "us_manifest", "sha256": "us-hash"}],
+            )
+            BACKTEST.load_institutional_derivatives_market = lambda *_args: (
+                [],
+                [{"type": "institutional_manifest", "sha256": "institutional-hash"}],
+            )
+            expected_tags = [
+                {
+                    "date": "2026-07-30",
+                    "direction": "Bear",
+                    "volatility": "High",
+                    "evidence": {},
+                }
+            ]
+            BACKTEST.tag_regimes = lambda _series, _spec: expected_tags
+
+            def evaluate(*_args, minute_days, regime_tags):
+                captured["regime_tags"] = regime_tags
+                return {
+                    "metrics": {"round_trips": 0},
+                    "regime_evidence": {
+                        "attribution_lag": "prior_completed_day",
+                        "uses_execution_day_regime": False,
+                        "by_regime": {},
+                    },
+                    "period_log": [],
+                    "trade_log": [],
+                    "round_trip_log": [],
+                    "warnings": [],
+                }
+
+            BACKTEST.evaluate_institutional_global_intraday = evaluate
+            try:
+                payload, exit_code = BACKTEST.command_run(
+                    Namespace(
+                        strategy="tmf-foreign-options-agreement-only",
+                        version="0.1.0",
+                        hypothesis_file=None,
+                        data="TMF",
+                        config=str(fake_path),
+                    )
+                )
+                artifact = json.loads(
+                    Path(payload["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(captured["regime_tags"], expected_tags)
+        self.assertEqual(
+            artifact["result"]["regime_evidence"]["attribution_lag"],
+            "prior_completed_day",
+        )
+
+
 class EngineFingerprintTests(unittest.TestCase):
     def test_registered_engine_fingerprint_is_deterministic(self):
         first, first_evidence = BACKTEST.build_engine_fingerprint(

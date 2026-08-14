@@ -675,6 +675,7 @@ def evaluate_institutional_global_intraday(
     hypothesis: dict[str, Any],
     *,
     minute_days: list[dict[str, Any]] | None,
+    regime_tags: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate one frozen foreign-positioning rule with bounded TX day exposure."""
 
@@ -736,6 +737,14 @@ def evaluate_institutional_global_intraday(
             "No complete TX day observations are available in the evaluation period",
         )
 
+    ordered_regime_tags = sorted(
+        regime_tags or [],
+        key=lambda item: str(item.get("date", "")),
+    )
+    regime_days = [_day(item.get("date")) for item in ordered_regime_tags]
+    regime_buckets: dict[str, dict[str, Any]] = {}
+    missing_prior_regime_observations = 0
+
     contract_history: dict[str, list[dict[str, Any]]] = {}
     for row in sorted(day_rows, key=lambda item: str(item.get("date", ""))):
         contract_history.setdefault(str(row.get("contract", "")), []).append(row)
@@ -756,6 +765,21 @@ def evaluate_institutional_global_intraday(
     entry_contract_identity_unknown = 0
     for day_text in evaluation_dates:
         execution_day = _day(day_text)
+        regime_tag: dict[str, Any] | None = None
+        if regime_tags is not None:
+            regime_index = bisect_left(regime_days, execution_day) - 1
+            if regime_index >= 0:
+                regime_tag = ordered_regime_tags[regime_index]
+            else:
+                missing_prior_regime_observations += 1
+                regime_tag = {
+                    "date": None,
+                    "direction": "uncertain",
+                    "volatility": "uncertain",
+                }
+        regime_date = str(regime_tag.get("date")) if regime_tag and regime_tag.get("date") else None
+        regime_direction = str(regime_tag.get("direction")) if regime_tag else None
+        regime_volatility = str(regime_tag.get("volatility")) if regime_tag else None
         foreign_index = bisect_left(foreign_days, execution_day) - 1
         us_index = bisect_left(us_days, execution_day) - 1
         night_index = bisect_left(night_days, execution_day) - 1
@@ -940,6 +964,10 @@ def evaluate_institutional_global_intraday(
                     "opening_gap_return": opening_gap,
                     "opening_gap_threshold": gap_threshold,
                     "stop_distance_points": stop_distance,
+                    "regime_date": regime_date,
+                    "regime_direction": regime_direction,
+                    "regime_volatility": regime_volatility,
+                    "regime_known_before_entry": regime_date is not None,
                 }
             )
         base_price = (
@@ -962,13 +990,83 @@ def evaluate_institutional_global_intraday(
                 "net_pnl_points": net,
                 "price_normalized_return": normalized,
                 "round_trips": 1 if position else 0,
+                "regime_date": regime_date,
+                "regime_direction": regime_direction,
+                "regime_volatility": regime_volatility,
+                "regime_known_before_entry": regime_date is not None,
             }
         )
+        if regime_tag is not None:
+            regime_key = f"{regime_direction}|{regime_volatility}"
+            bucket = regime_buckets.setdefault(
+                regime_key,
+                {
+                    "observations": 0,
+                    "round_trips": 0,
+                    "long_round_trips": 0,
+                    "short_round_trips": 0,
+                    "long_net_pnl_points": 0.0,
+                    "short_net_pnl_points": 0.0,
+                    "gross_pnl_points": 0.0,
+                    "net_pnl_points": 0.0,
+                    "winning_trades": 0,
+                    "trade_net_pnl_points": [],
+                },
+            )
+            bucket["observations"] += 1
+            bucket["round_trips"] += int(bool(position))
+            bucket["long_round_trips"] += int(position > 0)
+            bucket["short_round_trips"] += int(position < 0)
+            bucket["long_net_pnl_points"] += net if position > 0 else 0.0
+            bucket["short_net_pnl_points"] += net if position < 0 else 0.0
+            bucket["gross_pnl_points"] += gross
+            bucket["net_pnl_points"] += net
+            if position:
+                bucket["winning_trades"] += int(net > 0)
+                bucket["trade_net_pnl_points"].append(net)
 
     mean_return = statistics.mean(returns)
     deviation = statistics.stdev(returns) if len(returns) > 1 else 0.0
     total_return = math.prod(1 + value for value in returns) - 1
     annualization = parameters["annualization_periods"]
+    regime_evidence = None
+    if regime_tags is not None:
+        by_regime = {}
+        for key, bucket in sorted(regime_buckets.items()):
+            trade_points = bucket.pop("trade_net_pnl_points")
+            winning_trades = bucket.pop("winning_trades")
+            round_trips = bucket["round_trips"]
+            best_trade = max(trade_points) if trade_points else None
+            by_regime[key] = {
+                **bucket,
+                "market_exposure_ratio": round_trips / bucket["observations"],
+                "win_rate": winning_trades / round_trips if round_trips else None,
+                "best_trade_points": best_trade,
+                "net_without_best_trade_points": (
+                    bucket["net_pnl_points"] - best_trade
+                    if best_trade is not None
+                    else None
+                ),
+            }
+        regime_reference = hypothesis.get("regime_spec")
+        regime_evidence = {
+            "regime_spec_id": (
+                regime_reference.get("id")
+                if isinstance(regime_reference, dict)
+                else None
+            ),
+            "regime_spec_version": (
+                str(regime_reference.get("version"))
+                if isinstance(regime_reference, dict)
+                else None
+            ),
+            "attribution_lag": "prior_completed_day",
+            "uses_execution_day_regime": False,
+            "attribution_only": True,
+            "changes_positions_or_exits": False,
+            "missing_prior_regime_observations": missing_prior_regime_observations,
+            "by_regime": by_regime,
+        }
     return {
         "sample": {
             "start": period_log[0]["signal_date"],
@@ -1010,6 +1108,7 @@ def evaluate_institutional_global_intraday(
             "overnight_exposure_observations": 0,
             "end_of_day_open_position_observations": 0,
         },
+        "regime_evidence": regime_evidence,
         "period_log": period_log,
         "trade_log": trade_log,
         "round_trip_log": trade_log,

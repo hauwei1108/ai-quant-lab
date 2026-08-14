@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.43.0"
+ENGINE_VERSION = "1.44.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -9524,6 +9524,11 @@ def command_run(args: argparse.Namespace):
                     config,
                     strategy,
                     minute_days=minute_days or [],
+                    regime_tags=(
+                        tag_regimes(series, regime_spec)
+                        if regime_spec is not None
+                        else None
+                    ),
                 )
             except InstitutionalGlobalIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc

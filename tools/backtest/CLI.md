@@ -33,6 +33,8 @@ backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <
 08:46 收到已完成的第一根日盤一分鐘 K 棒後，檢查契約、新鮮度與方向性跳空；失敗只能把方向降為
 空手，不能建立或反轉部位。這項支援本身不授予 Paper、Risk、Broker 或 Live 權限。
 
+歷史 `run` 會另外輸出 Regime 歸因，但不以歸因結果篩選、增加、取消或改變交易。每個執行日只使用前一個已完成日盤的版本化 Regime 標籤；執行日尚未完成的收盤資料不得參與分類。`period_log` 與 `round_trip_log` 保存 Regime 日期、方向、波動狀態與進場前已知旗標，`regime_evidence.by_regime` 分列觀察數、往返交易數、方向別交易與淨損益、勝率、最佳交易及移除最佳交易後損益；歷史不足時標為 `uncertain`，不得人工補猜。這些欄位只供研究歸因，不會改變正式 Strategy 或產生 Signal、Paper、Risk、Broker、Automation 或 Live 效果。
+
 `tx-large-trader-open-interest-intraday` 只接受凍結 Research Hypothesis。它使用期交所前一個已完成報告日的 TX 期貨與 TXO 選擇權大額交易人未沖銷部位，依凍結假說測試水位、日變化、期貨與選擇權一致性，以及完整夜盤反應是否確認或否決訊號。夜盤只可作為下一日盤的資訊；進場固定為次一完整 TX 日盤 open，最晚同日日盤 close 歸零，每日最多一個 round trip。資料缺漏、日期跳空、契約到期不安全或所需歷史不足時保持空手。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。
 
 `tx-market-open-interest-intraday` 只接受凍結 Research Hypothesis。它比較前一完整 TX 日盤最大成交量明確契約的價格變化，以及同一契約相對前一完成日的全市場未平倉量變化，測試新部位建立後延續、部位退場後反轉，及完整夜盤是否確認或否決日盤方向。缺少未平倉量、換約、日期跳空或到期不安全時保持空手，不替換契約或補值。夜盤只作為次日日盤資訊；每次部位固定在次一日盤內歸零。此 Engine 只供研究，不支援 Agent Signal、Go Runtime、Paper、Risk、Broker 或 Live。

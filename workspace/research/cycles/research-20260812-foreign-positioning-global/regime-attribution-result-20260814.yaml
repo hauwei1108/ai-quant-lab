@@ -1,0 +1,101 @@
+research_result_schema_version: 1
+created_at: 2026-08-14T08:41:40+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0}
+purpose: Attribute the unchanged formal strategy's historical returns to the versioned daily TMF Regime without changing any entry, exit, position, or lifecycle behavior.
+supersedes_gap_evidence: workspace/research/cycles/research-20260812-foreign-positioning-global/regime-attribution-precheck-20260814.yaml
+context:
+  path: workspace/context/tmf-foreign-positioning-global-research-1.0.0.yaml
+  sha256: b5929d95ed330b3b0b07e94a41dc0338cd4a0d083ced27882056fe590b19493a
+  authority: research_only
+human_decisions:
+  - approved adding read-only historical Regime attribution and rerunning the unchanged strategy
+  - paused the independent TWSE breadth direction rather than using incomplete or paid data merely to produce a candidate
+reproduction:
+  engine_id: tx-foreign-positioning-global-intraday
+  engine_version: 1.44.0
+  run_id: bt-6710bff45b7ab77f1efd
+  artifact_sha256: fdd6ee3d57724c2906ca593f95be1631427ca2cc14cc2892fab71f1cb41c7d36
+  artifact_lifecycle: summarized_then_removed
+  strategy_sha256: e3e474aaa0e376a9f8a90383d17e9b68b405f8552c366bd425197a4914004064
+  config_sha256: e69cb395f7e944083db498a5a9a3e054ac27202386b19053b810d2f6387bfe9e
+  regime_spec: {id: tmf-daily-two-dimensional, version: 1.0.0}
+  regime_spec_sha256: 0a9efb283f200fb15007bd26eca83151dca802194a470f784605531244ae755c
+  evaluation_period: {start: 2025-01-02, end: 2026-08-10, observations: 387}
+  execution_contract: completed_08_46_bar_close_entry_with_runtime_parity_guards
+lookahead_control:
+  attribution_lag: prior_completed_day
+  uses_execution_day_regime: false
+  missing_prior_regime_observations: 0
+  attribution_only: true
+  changes_positions_or_exits: false
+aggregate_parity_to_engine_1_43_0:
+  exact_match: true
+  round_trips: 12
+  long_round_trips: 0
+  short_round_trips: 12
+  gross_pnl_points: 1626.5
+  net_pnl_points: 1482.5
+  pnl_twd_per_contract: 14825.0
+  win_rate: 0.6666666666666666
+  sharpe_zero_rate: 0.5124802226934664
+  max_drawdown: -0.023696959767828263
+  market_exposure_ratio: 0.031007751937984496
+regime_attribution:
+  promising_subset:
+    regime: Bull|High
+    regime_observation_period: {start: 2025-10-20, end: 2026-08-10, observations: 142}
+    trade_period: {start: 2026-03-03, end: 2026-07-29}
+    round_trips: 9
+    long_round_trips: 0
+    short_round_trips: 9
+    gross_pnl_points: 2850.5
+    net_pnl_points: 2742.5
+    win_rate: 0.8888888888888888
+    best_trade_points: 1613.0
+    net_without_best_trade_points: 1129.5
+  outside_promising_subset:
+    observations: 245
+    round_trips: 3
+    net_pnl_points: -1260.0
+    winning_round_trips: 0
+    components:
+      Bear|uncertain: {observations: 48, round_trips: 1, net_pnl_points: -240.5}
+      Sideway|uncertain: {observations: 56, round_trips: 1, net_pnl_points: -7.0}
+      Sideway|High: {observations: 4, round_trips: 1, net_pnl_points: -1012.5}
+      Bull|Low: {observations: 50, round_trips: 0, net_pnl_points: 0.0}
+      Bull|Normal: {observations: 25, round_trips: 0, net_pnl_points: 0.0}
+      Bull|uncertain: {observations: 49, round_trips: 0, net_pnl_points: 0.0}
+      uncertain|uncertain: {observations: 13, round_trips: 0, net_pnl_points: 0.0}
+interpretation:
+  plain_language: The unchanged strategy made money only when the prior completed day was classified as Bull with High volatility. The same signals outside that setting lost money in this sample.
+  strongest_support:
+    - All nine Bull|High trades occurred after the Regime was already knowable before entry.
+    - Bull|High remained positive after removing its single best trade.
+    - Adding attribution did not change aggregate trades or returns.
+  limits:
+    - Nine Bull|High trades are too few to establish a statistically confirmed Edge.
+    - All nine Bull|High trades occurred from March through July 2026, so Regime and calendar-period effects cannot yet be separated.
+    - The result is short-only and does not support a long-side claim.
+    - Early observations have uncertain volatility because the frozen data history is not long enough; changing the data start now would alter the frozen experiment.
+review:
+  aggregate_strategy_edge: reasonable_for_experimental_paper_evidence_collection_not_statistically_confirmed
+  regime_specific_edge: promising_bull_high_short_only_not_confirmed
+  strategy_or_parameter_change_made: false
+  new_strategy_qualified: false
+  next_key_decision: whether to pre-register a Bull|High-only candidate for strict forward validation while leaving the existing strategy unchanged
+research_frontier:
+  independent_twse_breadth_family: paused_by_user_pending_complete_non_paid_data
+  highest_value_direction: pre_registered_forward_validation_of_the_Bull_High_short_only_regime_hypothesis
+effects:
+  strategy_lifecycle: none
+  agent_decision: none
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  reconciliation: none
+  automation: none
+  live: none
