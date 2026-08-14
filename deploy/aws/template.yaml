@@ -1398,6 +1398,7 @@ Resources:
                   - ecr:CompleteLayerUpload
                   - ecr:DescribeImages
                   - ecr:DescribeImageScanFindings
+                  - ecr:StartImageScan
                   - ecr:GetDownloadUrlForLayer
                   - ecr:InitiateLayerUpload
                   - ecr:PutImage
