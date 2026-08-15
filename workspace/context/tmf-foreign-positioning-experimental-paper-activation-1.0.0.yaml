@@ -1,0 +1,58 @@
+context_schema_version: 3
+context_id: tmf-foreign-positioning-experimental-paper-activation
+version: 1.0.0
+task_id: tmf-foreign-positioning-experimental-paper-activation-20260815
+mode: experimental_paper_planning
+status: active
+created_at: 2026-08-15T17:17:51+08:00
+owner: AI Quant Team
+objective: 以目前main完成tmf-foreign-options-agreement-only 0.1.0的六項Experimental Paper資格檢查；全部通過才升級，否則保留backtested。
+strategy:
+  id: tmf-foreign-options-agreement-only
+  version: 0.1.0
+  starting_stage: backtested
+  target_stage: experimental_paper
+scope:
+  product: TMF
+  signal_session: prior_completed_day
+  execution_session: next_day
+  maximum_open_contracts: 1
+  maximum_planned_loss_twd: 4000
+  earliest_entry_time: "08:46"
+  mandatory_flat_time: "13:45"
+  overnight_exposure: forbidden
+  weekend_exposure: forbidden
+permissions:
+  current_main_aws_qualification: true
+  account_risk_stress: true
+  deterministic_signal_runtime_qualification: true
+  paper_broker_and_reconciliation_qualification: true
+  experimental_paper_activation_if_all_gates_pass: true
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_activation: false
+  live_trading: false
+experimental_paper_activation_approved: true
+evidence_rules:
+  formal_qualification_backtest_source: aws_development_current_main
+  exact_runtime_parity_required: true
+  historical_concentration_must_remain_disclosed: true
+  bidirectional_rule_must_remain_frozen: true
+  post_result_parameter_direction_regime_or_exit_change: forbidden
+safety:
+  lifecycle_activation_only: true
+  paper_orders_enabled: false
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_invalid_or_unsupported_evidence: true
+  schedules: unchanged
+decision:
+  path: workspace/decisions/2026-08-15-foreign-positioning-experimental-paper-activation.md
+  user_selection: A_create_day_paper_safety_profile_and_qualify
+completion:
+  accepted_outcomes:
+    - experimental_paper_activated_without_order_or_schedule
+    - evidence_backed_backtested_block

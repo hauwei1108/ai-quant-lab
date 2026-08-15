@@ -622,8 +622,9 @@ tools:
         - tx-prior-day-carry-intraday
         - tx-prior-day-price-shock-intraday-reversal
         - tx-day-price-shock-night-reversal
+        - tx-foreign-positioning-global-intraday
       mandate_2_0_1_layered_limits: enforced
-      platform_tests: 26_passed_2026-07-27
+      platform_tests: 36_passed_2026-08-15
   broker:
     contract: tools/broker/CLI.md
     status: implemented_read_only_and_simulation_test

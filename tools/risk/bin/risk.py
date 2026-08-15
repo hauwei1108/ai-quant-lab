@@ -11,7 +11,7 @@ import re
 import sys
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -1711,6 +1711,28 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
         or overlay.get("paper_stop_enforced_by_broker_tool") is not True
     ):
         raise CliError(4, "stress_overlay_unavailable", "Execution Profile 未聲明可強制的 Paper 停損")
+    if run.get("engine_id") == "tx-foreign-positioning-global-intraday" and (
+        profile.get("signal_session") != "day"
+        or profile.get("execution_session") != "day"
+        or overlay.get("end_of_session_flat_required") is not True
+        or overlay.get("mandatory_flat_time") != "13:45"
+        or overlay.get("post_session_position_allowed") is not False
+        or overlay.get("overnight_position_allowed") is not False
+        or overlay.get("weekend_position_allowed") is not False
+        or run.get("result", {})
+        .get("metrics", {})
+        .get("overnight_exposure_observations")
+        != 0
+        or run.get("result", {})
+        .get("metrics", {})
+        .get("end_of_day_open_position_observations")
+        != 0
+    ):
+        raise CliError(
+            4,
+            "stress_day_flat_profile_invalid",
+            "外資定位日盤壓力測試必須強制13:45歸零且禁止隔夜與週末曝險",
+        )
     accounting = profile.get("accounting")
     capital = mandate.get("capital")
     risk_limits = mandate.get("risk_limits")
@@ -1728,6 +1750,15 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
             0,
         )
     )
+    if run.get("engine_id") == "tx-foreign-positioning-global-intraday" and (
+        overlay.get("maximum_contracts") != 1
+        or overlay.get("maximum_planned_loss_twd") != max_planned_loss
+    ):
+        raise CliError(
+            4,
+            "stress_day_profile_limits_invalid",
+            "外資定位日盤壓力測試必須固定最多一口且Profile單筆損失上限須與Mandate一致",
+        )
     max_daily_loss = float(
         risk_limits.get("maximum_daily_loss", {}).get("reference_amount_twd", 0)
     )
@@ -1792,6 +1823,7 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
         else "position"
     )
     rows_by_contract_date: dict[tuple[str, str], dict[str, Any]] = {}
+    minute_rows_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
     market_evidence: list[dict[str, Any]] = []
     for item in run.get("evidence", []):
         if not isinstance(item, dict):
@@ -1803,18 +1835,42 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
         path = Path(source).resolve()
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise CliError(4, "stress_evidence_integrity_failed", "Backtest Evidence SHA-256 無法驗證")
-        if item.get("type") != "market_manifest":
-            continue
-        market_evidence.append({"type": "market_data", "path": str(path), "sha256": expected})
-        for line in path.read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            if row.get("trading_session") != stress_market_session:
-                continue
-            contract = str(row.get("contract_date", ""))
-            trading_day = str(row.get("date", ""))
-            if not contract or not trading_day:
-                continue
-            rows_by_contract_date[(contract, trading_day)] = row
+        if item.get("type") == "market_manifest":
+            market_evidence.append(
+                {"type": "market_data", "path": str(path), "sha256": expected}
+            )
+            for line in path.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                if row.get("trading_session") != stress_market_session:
+                    continue
+                contract = str(row.get("contract_date", ""))
+                trading_day = str(row.get("date", ""))
+                if not contract or not trading_day:
+                    continue
+                rows_by_contract_date[(contract, trading_day)] = row
+        elif item.get("type") == "shioaji_futures_kbars_1m_manifest":
+            market_evidence.append(
+                {
+                    "type": "minute_market_data",
+                    "path": str(path),
+                    "sha256": expected,
+                }
+            )
+            for line in path.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                if (
+                    row.get("source") != "shioaji"
+                    or row.get("dataset") != "FuturesKbars1m"
+                    or str(row.get("product", "")).upper() != "TMF"
+                    or row.get("session") != "day"
+                    or row.get("research_role") != "signal_source"
+                    or row.get("signal_eligible") is not True
+                    or row.get("contract") != "TMFR1"
+                ):
+                    continue
+                trading_day = str(row.get("trading_date", ""))
+                if trading_day:
+                    minute_rows_by_date[trading_day].append(row)
 
     daily_pnl: dict[str, float] = defaultdict(float)
     trade_results: list[dict[str, Any]] = []
@@ -1846,37 +1902,127 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
             == 0
         )
         if same_day_intraday:
-            row = rows_by_contract_date.get((contract, entry_date))
-            if not isinstance(row, dict):
-                raise CliError(4, "stress_market_ohlc_missing", "日內停損壓力測試缺少執行日明確契約行情")
-            open_price = row.get("open")
-            high_price = row.get("max", row.get("high"))
-            low_price = row.get("min", row.get("low"))
-            close_price = row.get("close")
-            if not all(
-                isinstance(value, (int, float)) and not isinstance(value, bool)
-                for value in (open_price, high_price, low_price, close_price)
-            ):
-                raise CliError(4, "stress_market_ohlc_missing", "日內停損壓力測試缺少明確契約OHLC")
-            if float(open_price) != entry_price or float(close_price) != original_exit:
-                raise CliError(4, "stress_intraday_price_mismatch", "日內Run進出價與Market Evidence不一致")
-            touched = (
-                float(low_price) <= stop_price
-                if direction == 1
-                else float(high_price) >= stop_price
-            )
-            if touched:
-                exit_price = (
-                    min(stop_price, float(open_price))
-                    if direction == 1
-                    else max(stop_price, float(open_price))
+            if run.get("engine_id") == "tx-foreign-positioning-global-intraday":
+                bars = sorted(
+                    minute_rows_by_date.get(entry_date, []),
+                    key=lambda item: str(item.get("timestamp", "")),
                 )
-                stopped = True
-                stop_count += 1
-            daily_pnl[exit_date] += (
-                (exit_price - entry_price) * direction * point_value
-                - fee_per_side
-            )
+                try:
+                    trading_day = date.fromisoformat(entry_date)
+                except ValueError as exc:
+                    raise CliError(
+                        4,
+                        "stress_minute_market_invalid",
+                        "外資定位壓力測試交易日無效",
+                    ) from exc
+                expected_start = datetime.combine(
+                    trading_day,
+                    datetime.min.time(),
+                    tzinfo=TAIPEI,
+                ).replace(hour=8, minute=46)
+                if (
+                    len(bars) != 300
+                    or trade.get("entry_market_contract") != "TMFR1"
+                    or str(trade.get("entry_market_delivery_month")) != contract
+                    or trade.get("entry_observation_at")
+                    != expected_start.isoformat()
+                    or trade.get("entry_price_source")
+                    != "completed_08_46_close"
+                ):
+                    raise CliError(
+                        4,
+                        "stress_minute_market_invalid",
+                        "外資定位壓力測試缺少完整08:46至13:45執行證據",
+                    )
+                for index, bar in enumerate(bars):
+                    expected_timestamp = (
+                        expected_start + timedelta(minutes=index)
+                    ).isoformat()
+                    values = [
+                        bar.get(field) for field in ("open", "high", "low", "close")
+                    ]
+                    if (
+                        bar.get("timestamp") != expected_timestamp
+                        or not all(
+                            isinstance(value, (int, float))
+                            and not isinstance(value, bool)
+                            for value in values
+                        )
+                        or float(values[1]) < max(float(values[0]), float(values[3]))
+                        or float(values[2]) > min(float(values[0]), float(values[3]))
+                        or float(values[1]) < float(values[2])
+                    ):
+                        raise CliError(
+                            4,
+                            "stress_minute_market_invalid",
+                            "外資定位壓力測試分鐘行情不完整或價格無效",
+                        )
+                if (
+                    float(bars[0]["close"]) != entry_price
+                    or float(bars[-1]["close"]) != original_exit
+                ):
+                    raise CliError(
+                        4,
+                        "stress_intraday_price_mismatch",
+                        "外資定位Run進出價與08:46／13:45證據不一致",
+                    )
+                for bar in bars[1:]:
+                    touched = (
+                        float(bar["low"]) <= stop_price
+                        if direction == 1
+                        else float(bar["high"]) >= stop_price
+                    )
+                    if not touched:
+                        continue
+                    exit_price = (
+                        min(stop_price, float(bar["open"]))
+                        if direction == 1
+                        else max(stop_price, float(bar["open"]))
+                    )
+                    stopped = True
+                    stop_count += 1
+                    break
+                daily_pnl[exit_date] += (
+                    (exit_price - entry_price) * direction * point_value
+                    - fee_per_side
+                )
+                row = None
+            else:
+                row = rows_by_contract_date.get((contract, entry_date))
+            if (
+                run.get("engine_id") != "tx-foreign-positioning-global-intraday"
+                and not isinstance(row, dict)
+            ):
+                raise CliError(4, "stress_market_ohlc_missing", "日內停損壓力測試缺少執行日明確契約行情")
+            if isinstance(row, dict):
+                open_price = row.get("open")
+                high_price = row.get("max", row.get("high"))
+                low_price = row.get("min", row.get("low"))
+                close_price = row.get("close")
+                if not all(
+                    isinstance(value, (int, float)) and not isinstance(value, bool)
+                    for value in (open_price, high_price, low_price, close_price)
+                ):
+                    raise CliError(4, "stress_market_ohlc_missing", "日內停損壓力測試缺少明確契約OHLC")
+                if float(open_price) != entry_price or float(close_price) != original_exit:
+                    raise CliError(4, "stress_intraday_price_mismatch", "日內Run進出價與Market Evidence不一致")
+                touched = (
+                    float(low_price) <= stop_price
+                    if direction == 1
+                    else float(high_price) >= stop_price
+                )
+                if touched:
+                    exit_price = (
+                        min(stop_price, float(open_price))
+                        if direction == 1
+                        else max(stop_price, float(open_price))
+                    )
+                    stopped = True
+                    stop_count += 1
+                daily_pnl[exit_date] += (
+                    (exit_price - entry_price) * direction * point_value
+                    - fee_per_side
+                )
         for (row_contract, trading_day), row in sorted(rows_by_contract_date.items(), key=lambda item: item[0][1]):
             if same_day_intraday:
                 break

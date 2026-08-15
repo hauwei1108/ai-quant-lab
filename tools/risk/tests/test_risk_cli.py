@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -572,6 +572,422 @@ class RiskCliTest(unittest.TestCase):
                 "not_applicable_zero_overnight"
             ]
         )
+
+    def test_foreign_positioning_intraday_stress_uses_completed_0846_close_and_ignores_pre_entry_excursion(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            market_path = root / "minute-market.jsonl"
+            bars = []
+            start = datetime(2026, 7, 24, 8, 46, tzinfo=TAIPEI)
+            for index in range(300):
+                timestamp = (start + timedelta(minutes=index)).isoformat()
+                if index == 0:
+                    open_price, high_price, low_price, close_price = (
+                        9000,
+                        11000,
+                        5000,
+                        10000,
+                    )
+                elif index == 299:
+                    open_price = high_price = low_price = close_price = 10500
+                else:
+                    open_price = high_price = low_price = close_price = 10000
+                bars.append(
+                    {
+                        "source": "shioaji",
+                        "dataset": "FuturesKbars1m",
+                        "product": "TMF",
+                        "session": "day",
+                        "research_role": "signal_source",
+                        "signal_eligible": True,
+                        "trading_date": "2026-07-24",
+                        "contract": "TMFR1",
+                        "timestamp": timestamp,
+                        "open": open_price,
+                        "high": high_price,
+                        "low": low_price,
+                        "close": close_price,
+                        "volume": 1,
+                    }
+                )
+            market_path.write_text(
+                "\n".join(json.dumps(item) for item in bars) + "\n",
+                encoding="utf-8",
+            )
+            run_path = root / "run.json"
+            run_path.write_text(
+                json.dumps(
+                    {
+                        "execution_status": "completed",
+                        "engine_id": "tx-foreign-positioning-global-intraday",
+                        "strategy_id": "foreign-positioning-test",
+                        "strategy_version": "0.1.0",
+                        "data_product": "TMF",
+                        "result": {
+                            "metrics": {
+                                "overnight_exposure_observations": 0,
+                                "end_of_day_open_position_observations": 0,
+                            },
+                            "sample": {
+                                "start": "2026-07-24",
+                                "end": "2026-07-24",
+                            },
+                            "round_trip_log": [
+                                {
+                                    "direction": "long",
+                                    "near_contract": "202608",
+                                    "entry_market_contract": "TMFR1",
+                                    "entry_market_delivery_month": "202608",
+                                    "entry_date": "2026-07-24",
+                                    "exit_date": "2026-07-24",
+                                    "entry_observation_at": "2026-07-24T08:46:00+08:00",
+                                    "entry_price_source": "completed_08_46_close",
+                                    "entry_price": 10000,
+                                    "exit_price": 10500,
+                                }
+                            ],
+                        },
+                        "evidence": [
+                            {
+                                "type": "shioaji_futures_kbars_1m_manifest",
+                                "data_path": str(market_path),
+                                "sha256": hashlib.sha256(
+                                    market_path.read_bytes()
+                                ).hexdigest(),
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            profile_path = write_yaml(
+                root / "profile.yaml",
+                {
+                    "status": "validated_for_paper_planning",
+                    "signal_product": "TMF",
+                    "execution_product": "TMF",
+                    "signal_session": "day",
+                    "execution_session": "day",
+                    "eligible_strategies": [
+                        {
+                            "strategy_id": "foreign-positioning-test",
+                            "version": "0.1.0",
+                        }
+                    ],
+                    "accounting": {
+                        "point_value_twd": 10,
+                        "paper_fee_twd_per_contract_side": 40,
+                        "exchange_initial_margin_reference_twd": 31800,
+                    },
+                    "risk_overlay": {
+                        "maximum_contracts": 1,
+                        "maximum_planned_loss_twd": 4000,
+                        "protective_stop_required_for_open": True,
+                        "paper_stop_enforced_by_broker_tool": True,
+                        "end_of_session_flat_required": True,
+                        "mandatory_flat_time": "13:45",
+                        "post_session_position_allowed": False,
+                        "overnight_position_allowed": False,
+                        "weekend_position_allowed": False,
+                    },
+                },
+            )
+            mandate_path = write_yaml(
+                root / "mandate.yaml",
+                {
+                    "version": "2.0.1",
+                    "status": "approved",
+                    "capital": {"amount": 200000},
+                    "risk_limits": {
+                        "maximum_planned_loss_per_trade": {
+                            "reference_amount_twd": 4000
+                        },
+                        "maximum_daily_loss": {
+                            "reference_amount_twd": 15000,
+                            "new_risk_stop_amount_twd": 10000,
+                            "major_anomaly_amount_twd": 20000,
+                        },
+                        "maximum_peak_to_trough_drawdown": {
+                            "reference_amount_twd": 40000,
+                            "de_risk_amount_twd": 30000,
+                        },
+                        "maximum_margin_utilization": {
+                            "reference_amount_twd": 80000
+                        },
+                    },
+                    "stress_qualification": {
+                        "historical_worst_loss_buffer_multiplier": 1.25,
+                        "buffered_loss_must_not_exceed_daily_forced_pause": True,
+                    },
+                },
+            )
+            original_stress_root = risk_cli.STRESS_ROOT
+            risk_cli.STRESS_ROOT = root / "stress"
+            try:
+                payload, exit_code = risk_cli.command_stress_backtest(
+                    SimpleNamespace(
+                        run=str(run_path),
+                        execution_profile=str(profile_path),
+                        mandate=str(mandate_path),
+                        output=str(root / "stress" / "result.json"),
+                        dry_run=True,
+                    )
+                )
+                bars[1]["low"] = 9500
+                market_path.write_text(
+                    "\n".join(json.dumps(item) for item in bars) + "\n",
+                    encoding="utf-8",
+                )
+                run_value = json.loads(run_path.read_text(encoding="utf-8"))
+                run_value["evidence"][0]["sha256"] = hashlib.sha256(
+                    market_path.read_bytes()
+                ).hexdigest()
+                run_path.write_text(json.dumps(run_value), encoding="utf-8")
+                stopped_payload, stopped_exit_code = risk_cli.command_stress_backtest(
+                    SimpleNamespace(
+                        run=str(run_path),
+                        execution_profile=str(profile_path),
+                        mandate=str(mandate_path),
+                        output=str(root / "stress" / "stopped-result.json"),
+                        dry_run=True,
+                    )
+                )
+            finally:
+                risk_cli.STRESS_ROOT = original_stress_root
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["data"]["decision"], "account_limits_passed")
+        self.assertEqual(payload["data"]["account_summary"]["ending_equity_twd"], 204920)
+        self.assertEqual(
+            payload["data"]["protective_stop_summary"]["stop_triggered_trades"],
+            0,
+        )
+        self.assertEqual(
+            payload["data"]["protective_stop_summary"]["market_session"],
+            "day",
+        )
+        self.assertEqual(stopped_exit_code, 0)
+        self.assertEqual(
+            stopped_payload["data"]["account_summary"]["ending_equity_twd"],
+            196000,
+        )
+        self.assertEqual(
+            stopped_payload["data"]["protective_stop_summary"][
+                "stop_triggered_trades"
+            ],
+            1,
+        )
+
+    def test_foreign_positioning_intraday_stress_rejects_unsafe_day_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            run_path = root / "run.json"
+            run_path.write_text(
+                json.dumps(
+                    {
+                        "execution_status": "completed",
+                        "engine_id": "tx-foreign-positioning-global-intraday",
+                        "strategy_id": "foreign-positioning-test",
+                        "strategy_version": "0.1.0",
+                        "data_product": "TMF",
+                        "result": {
+                            "metrics": {
+                                "overnight_exposure_observations": 0,
+                                "end_of_day_open_position_observations": 0,
+                            },
+                            "round_trip_log": [],
+                        },
+                        "evidence": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            profile_path = write_yaml(
+                root / "profile.yaml",
+                {
+                    "status": "validated_for_paper_planning",
+                    "signal_product": "TMF",
+                    "execution_product": "TMF",
+                    "signal_session": "day",
+                    "execution_session": "day",
+                    "eligible_strategies": [
+                        {
+                            "strategy_id": "foreign-positioning-test",
+                            "version": "0.1.0",
+                        }
+                    ],
+                    "accounting": {
+                        "point_value_twd": 10,
+                        "paper_fee_twd_per_contract_side": 40,
+                        "exchange_initial_margin_reference_twd": 31800,
+                    },
+                    "risk_overlay": {
+                        "maximum_contracts": 1,
+                        "maximum_planned_loss_twd": 4000,
+                        "protective_stop_required_for_open": True,
+                        "paper_stop_enforced_by_broker_tool": True,
+                        "end_of_session_flat_required": True,
+                        "mandatory_flat_time": "13:45",
+                        "post_session_position_allowed": False,
+                        "overnight_position_allowed": True,
+                        "weekend_position_allowed": False,
+                    },
+                },
+            )
+            mandate_path = write_yaml(
+                root / "mandate.yaml",
+                {
+                    "version": "2.0.1",
+                    "status": "approved",
+                    "capital": {"amount": 200000},
+                    "risk_limits": {
+                        "maximum_planned_loss_per_trade": {
+                            "reference_amount_twd": 4000
+                        },
+                        "maximum_daily_loss": {
+                            "reference_amount_twd": 15000,
+                            "new_risk_stop_amount_twd": 10000,
+                            "major_anomaly_amount_twd": 20000,
+                        },
+                        "maximum_peak_to_trough_drawdown": {
+                            "reference_amount_twd": 40000,
+                            "de_risk_amount_twd": 30000,
+                        },
+                        "maximum_margin_utilization": {
+                            "reference_amount_twd": 80000
+                        },
+                    },
+                    "stress_qualification": {
+                        "historical_worst_loss_buffer_multiplier": 1.25,
+                        "buffered_loss_must_not_exceed_daily_forced_pause": True,
+                    },
+                },
+            )
+            original_stress_root = risk_cli.STRESS_ROOT
+            risk_cli.STRESS_ROOT = root / "stress"
+            try:
+                with self.assertRaises(risk_cli.CliError) as raised:
+                    risk_cli.command_stress_backtest(
+                        SimpleNamespace(
+                            run=str(run_path),
+                            execution_profile=str(profile_path),
+                            mandate=str(mandate_path),
+                            output=str(root / "stress" / "result.json"),
+                            dry_run=True,
+                        )
+                    )
+            finally:
+                risk_cli.STRESS_ROOT = original_stress_root
+        self.assertEqual(raised.exception.error_code, "stress_day_flat_profile_invalid")
+
+    def test_foreign_positioning_intraday_stress_rejects_relaxed_contract_or_loss_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            run_path = root / "run.json"
+            run_path.write_text(
+                json.dumps(
+                    {
+                        "execution_status": "completed",
+                        "engine_id": "tx-foreign-positioning-global-intraday",
+                        "strategy_id": "foreign-positioning-test",
+                        "strategy_version": "0.1.0",
+                        "data_product": "TMF",
+                        "result": {
+                            "metrics": {
+                                "overnight_exposure_observations": 0,
+                                "end_of_day_open_position_observations": 0,
+                            },
+                            "round_trip_log": [],
+                        },
+                        "evidence": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            mandate_path = write_yaml(
+                root / "mandate.yaml",
+                {
+                    "version": "2.0.1",
+                    "status": "approved",
+                    "capital": {"amount": 200000},
+                    "risk_limits": {
+                        "maximum_planned_loss_per_trade": {
+                            "reference_amount_twd": 4000
+                        },
+                        "maximum_daily_loss": {
+                            "reference_amount_twd": 15000,
+                            "new_risk_stop_amount_twd": 10000,
+                            "major_anomaly_amount_twd": 20000,
+                        },
+                        "maximum_peak_to_trough_drawdown": {
+                            "reference_amount_twd": 40000,
+                            "de_risk_amount_twd": 30000,
+                        },
+                        "maximum_margin_utilization": {
+                            "reference_amount_twd": 80000
+                        },
+                    },
+                    "stress_qualification": {
+                        "historical_worst_loss_buffer_multiplier": 1.25,
+                        "buffered_loss_must_not_exceed_daily_forced_pause": True,
+                    },
+                },
+            )
+            base_profile = {
+                "status": "validated_for_paper_planning",
+                "signal_product": "TMF",
+                "execution_product": "TMF",
+                "signal_session": "day",
+                "execution_session": "day",
+                "eligible_strategies": [
+                    {
+                        "strategy_id": "foreign-positioning-test",
+                        "version": "0.1.0",
+                    }
+                ],
+                "accounting": {
+                    "point_value_twd": 10,
+                    "paper_fee_twd_per_contract_side": 40,
+                    "exchange_initial_margin_reference_twd": 31800,
+                },
+                "risk_overlay": {
+                    "maximum_contracts": 1,
+                    "maximum_planned_loss_twd": 4000,
+                    "protective_stop_required_for_open": True,
+                    "paper_stop_enforced_by_broker_tool": True,
+                    "end_of_session_flat_required": True,
+                    "mandatory_flat_time": "13:45",
+                    "post_session_position_allowed": False,
+                    "overnight_position_allowed": False,
+                    "weekend_position_allowed": False,
+                },
+            }
+            original_stress_root = risk_cli.STRESS_ROOT
+            risk_cli.STRESS_ROOT = root / "stress"
+            try:
+                for field, value in (
+                    ("maximum_contracts", 2),
+                    ("maximum_planned_loss_twd", 5000),
+                ):
+                    with self.subTest(field=field):
+                        profile = json.loads(json.dumps(base_profile))
+                        profile["risk_overlay"][field] = value
+                        profile_path = write_yaml(root / "profile.yaml", profile)
+                        with self.assertRaises(risk_cli.CliError) as raised:
+                            risk_cli.command_stress_backtest(
+                                SimpleNamespace(
+                                    run=str(run_path),
+                                    execution_profile=str(profile_path),
+                                    mandate=str(mandate_path),
+                                    output=str(root / "stress" / "result.json"),
+                                    dry_run=True,
+                                )
+                            )
+                        self.assertEqual(
+                            raised.exception.error_code,
+                            "stress_day_profile_limits_invalid",
+                        )
+            finally:
+                risk_cli.STRESS_ROOT = original_stress_root
 
     def test_parse_timestamp_accepts_aware_yaml_datetime_and_iso_string(self) -> None:
         aware = datetime.now(TAIPEI)

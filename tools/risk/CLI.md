@@ -101,7 +101,7 @@ Snapshot 不得包含帳號、身分證、姓名或秘密。
 輸出使用與 Backtest `export` 相同的 deterministic `gzip+base64` 分段及三層 SHA-256 驗證。
 命令不接受來源路徑、不讀取秘密、不寫檔，也不批准 Paper、Risk、Broker 或 Live。
 
-對回測明確標示零隔夜曝險且同日開平倉的Engine（目前包含`tx-prior-day-carry-intraday`與`tx-prior-day-price-shock-intraday-reversal`），壓力測試使用同一執行日明確TMF契約的open／high／low／close模擬日內保護停損；收盤後零曝險時，隔夜1.25倍緩衝標記為不適用，但單日、單筆、回撤與保證金上限仍完整執行。
+對回測明確標示零隔夜曝險且同日開平倉的Engine（目前包含`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`與`tx-foreign-positioning-global-intraday`），壓力測試使用實際執行Session證據模擬日內保護停損；收盤後零曝險時，隔夜1.25倍緩衝標記為不適用，但單日、單筆、回撤與保證金上限仍完整執行。外資定位Engine固定驗證完整TMFR1 08:46至13:45分鐘資料、同一交割月份、08:46 close進場、08:47起停損及13:45 close歸零；08:46棒內的進場前波動不得誤算為停損。
 
 `tx-day-price-shock-night-reversal`使用同交易日夜盤`after_market`明確契約OHLC執行相同的停損壓力。Session內跨越曆日午夜不等於跨Session持倉；只要05:00後曝險為零，隔夜緩衝標記不適用，但日夜盤共用20萬元帳戶時，Risk必須使用Broker彙總Snapshot計算合併當日損益、口數與回撤。
 
