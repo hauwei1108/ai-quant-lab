@@ -1,0 +1,52 @@
+context_schema_version: 3
+context_id: tmf-night-price-shock-experimental-paper-activation
+version: 1.0.0
+task_id: tmf-night-price-shock-experimental-paper-activation-20260815
+mode: experimental_paper_planning
+status: active
+created_at: 2026-08-15T16:31:53+08:00
+owner: AI Quant Team
+objective: 將已通過全部現行技術閘門的 tmf-day-price-shock-night-reversal 0.2.0 正式列入 Experimental Paper 候選；本 Context 不啟動排程或送出委託。
+strategy:
+  id: tmf-day-price-shock-night-reversal
+  version: 0.2.0
+  starting_stage: backtested
+  target_stage: experimental_paper
+scope:
+  product: TMF
+  signal_session: day
+  execution_session: night
+  applicable_regime: Bull × Normal/High
+  maximum_open_contracts: 1
+  maximum_planned_loss_twd: 4000
+  mandatory_flat_time: "05:00"
+  weekend_exposure: forbidden
+permissions:
+  experimental_paper_activation: true
+  portfolio_eligibility_registration: true
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_activation: false
+  live_trading: false
+experimental_paper_activation_approved: true
+evidence_rules:
+  formal_qualification_backtest_source: aws_development_current_main
+  reconstructed_aws_artifact_requires_exact_sha256_match: true
+  historical_result_reuse_must_remain_non_independent: true
+  post_result_parameter_regime_direction_or_exit_change: forbidden
+  active_validation_policy: {id: strategy-validation-policy, version: 2.1.0}
+safety:
+  lifecycle_activation_only: true
+  paper_orders_enabled: false
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_invalid_or_unsupported_evidence: true
+  schedules: unchanged
+decision:
+  path: workspace/decisions/2026-08-15-night-price-shock-experimental-paper-activation.md
+  user_instruction: A，其他候選策略也要正式進入 Experimental Paper
+completion:
+  required_result: strategy stage is experimental_paper, portfolio_eligible is true, live_eligible is false, and no schedule or order is activated

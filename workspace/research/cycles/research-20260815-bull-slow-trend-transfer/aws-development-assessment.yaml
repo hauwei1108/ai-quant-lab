@@ -78,7 +78,7 @@ aws_development_run:
     full_result_workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31871172826
     run_id_and_sha256_available: true
     primary_metrics_available: true
-    complete_artifact_export: blocked_by_tool_gap
+    complete_artifact_export: available_via_registered_bounded_export
 local_comparison:
   run_id: bt-13f12e8c520e56d7247a
   artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
@@ -101,7 +101,7 @@ limitations:
   - The strategy loses 2861 points in 2012-2018 and is a Regime specialist rather than an all-period standalone strategy.
   - The current Strategy Signal Runtime does not support tx-trend-following; this is a Paper implementation gap, not a reason to lower research standards.
   - TMF transfer remains inconclusive at 11 complete trades and continues accumulating evidence independently.
-  - The full AWS run JSON could not be exported through a registered Tool; GitHub truncated the result log, so complete Paper qualification evidence remains unavailable even though the AWS run ID, artifact hash and primary metrics are verified.
+  - A registered bounded export is now available. This candidate is still not imported for Paper qualification because its Signal Runtime is unsupported and the TMF transfer remains inconclusive; exporting the artifact would not clear those gates.
 next_frontier:
   - Preserve 20/120/20, expiry safety and cost assumptions while accumulating unseen TX and TMF observations.
   - Continue independent regime-specialist discovery without reusing the Bull-only slow-trend family as a new idea.
@@ -112,5 +112,7 @@ effects:
   risk: none
   broker: none
   live: none
-tool_gap:
-  path: tool-gaps/aws-backtest-artifact-export.md
+resolved_capability:
+  decision: workspace/decisions/2026-08-15-bounded-qualification-artifact-export.md
+  backtest_command: backtest export --run <bt-id> --chunk <0-based>
+  risk_command: risk export-stress --stress <stress-id> --chunk <0-based>

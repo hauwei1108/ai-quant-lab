@@ -1,0 +1,82 @@
+qualification_schema_version: 1
+qualification_id: tmf-day-price-shock-night-reversal-0.2.0-experimental-paper-20260815
+created_at: 2026-08-15T16:31:53+08:00
+task_id: tmf-night-price-shock-experimental-paper-activation-20260815
+decision: eligible_for_experimental_paper
+decision_owner: Validation Agent_and_Portfolio Agent
+strategy_id: tmf-day-price-shock-night-reversal
+strategy_version: 0.2.0
+rationale: 目前 main 的 AWS Development 基準回測、較高成本回測與 20 萬元帳戶壓力測試均可完整取回且 SHA-256 相符；確定性 Signal Runtime、夜盤 Paper Broker 與 Reconciliation 能力亦已通過。策略只在 Bull × Normal/High 使用，歷史結果不冒充獨立樣本外證據，標準未降低。
+standards_lowered: false
+gates:
+  successful_backtest: true
+  evidence_integrity: true
+  realistic_cost_resilience: true
+  actual_product_account_risk: true
+  deterministic_signal_runtime: true
+  paper_broker_and_reconciliation_available: true
+context:
+  artifact: workspace/context/tmf-night-price-shock-experimental-paper-activation-1.0.0.yaml
+  sha256: d2f1ae5c33b6e02a893fc91849b9488bcacc011587abf241e29206f036a2f9c4
+mandate:
+  artifact: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+baseline_run:
+  artifact: workspace/backtests/runs/bt-ceb6d9e3e5cc8146294e.json
+  sha256: 13999b3860bcfe062339740ba82cd72bb3da69eb5f40ca00705b62bffa47f88c
+realistic_cost_run:
+  artifact: workspace/backtests/runs/bt-cf9e89babe04fe52c2e4.json
+  sha256: e45245eddf66756677603291d32b2bab20697a7a0bea3161ba8c82eb98d4243b
+account_risk_stress:
+  artifact: workspace/risk/stress/tmf-day-price-shock-night-reversal-0.2.0-80296e7.json
+  sha256: 0a88635c2619c0afdb5524db011cb9be8097c29e0e5b0c1d3fd0b9e10a304319
+formal_evidence:
+  source_commit: 80296e7c8ab0a6590a8745412c9735a142ef046d
+  cloud_release:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31873638816
+    result: passed
+  baseline:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31873958135
+    run_id: bt-ceb6d9e3e5cc8146294e
+    total_return_price_normalized: 0.05468471820427534
+    sharpe_zero_rate: 0.40380498183216496
+    max_drawdown: -0.07005828923435131
+    round_trips: 32
+    forbidden_regime_exposure_ratio: 0
+    uncertain_regime_exposure_ratio: 0
+  realistic_cost_8_points_per_side:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31874006336
+    run_id: bt-cf9e89babe04fe52c2e4
+    total_return_price_normalized: 0.04720569289707699
+    max_drawdown: -0.07220388512000997
+    round_trips: 32
+  account_risk:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31874071685
+    stress_id: stress-78b6901e2ac74abd43a0
+    decision: account_limits_passed
+    checks_passed: 8
+    checks_total: 8
+    maximum_drawdown_twd: 12200
+    maximum_planned_loss_twd: 4000
+    estimated_margin_twd: 31800
+runtime_qualification:
+  deterministic_signal:
+    status: passed
+    cash_outside_applicable_regime: true
+    future_reference: false
+  paper_broker_and_reconciliation:
+    status: passed_capability_only
+    night_session_supported: true
+    mandatory_flat_time: "05:00"
+    order_sent_by_this_activation: false
+    schedule_activated_by_this_activation: false
+limitations:
+  - 截至 2026-08-13 的歷史資料已被研究過；這次重跑不是新的獨立樣本外驗證。
+  - 歷史空單合計虧損 1429 點，0.2.0 不得事後刪除空單美化結果。
+  - 真實波幅門檻 1.25 的事前變體為負；只能宣稱四種事前結構中三種為正。
+  - Experimental Paper 只累積前瞻模擬證據，不產生 Live 資格。
+safety_effects:
+  paper_lifecycle_eligibility: true
+  paper_order_submission: false
+  automation_activation: false
+  live_effect: none
