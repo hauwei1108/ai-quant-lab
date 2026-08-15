@@ -1,0 +1,72 @@
+context_schema_version: 3
+context_id: slow-trend-round-trip-evidence-development
+version: 1.0.0
+task_id: slow-trend-round-trip-evidence-development-20260815
+mode: development
+status: completed
+created_at: 2026-08-15T13:35:00+08:00
+owner: AI Quant Team
+verification_stage: milestone_verification
+objective: 補齊既有 tx-trend-following 的明確契約持有、完整往返、持有期間與退出原因，讓慢速趨勢 Regime Specialist 可以接受正式歷史研究
+approved_scope:
+  modules:
+    - tools/backtest/bin/backtest.py
+    - tools/backtest/tests/test_backtest_cli.py
+    - tools/backtest/CLI.md
+    - tools/REGISTRY.yaml
+    - workspace/research/cycles/research-20260815-sideway-directional-carry/tool-gaps/tx-trend-following-round-trip-evidence.md
+  behavior:
+    signal_rule: existing_fast_slow_moving_average
+    execution_position: one_explicit_front_contract
+    holding: multi_day_with_frozen_maximum
+    exits:
+      - trend_reversal_or_flat
+      - regime_no_longer_applicable
+      - maximum_holding_days
+      - selected_contract_change
+      - end_of_sample
+  test_seams:
+    - deterministic tx-trend-following run result contract
+    - backtest run CLI dispatch to the upgraded engine
+  invariants:
+    maximum_positions: 1
+    held_contract_substitution: forbidden
+    selected_contract_change_requires_cash_period: true
+    same_period_reversal: forbidden
+    future_price_use: forbidden
+    complete_round_trips: required
+    missing_held_contract_price: fail_closed
+permissions:
+  source_edit: true
+  targeted_tests: true
+  related_test_suite: true
+  repository_contract_update: true
+  research_backtest_after_milestone: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_schedules: false
+  deployment: false
+  live_trading: false
+completion:
+  required:
+    - new round-trip and held-contract tests pass
+    - existing Backtest and Strategy CLI tests pass
+    - Backtest CLI contract and Tool Registry match behavior
+    - YAML and Python compile checks pass
+    - git diff check and secret scan pass
+  operational_ready_claim: forbidden
+result:
+  status: offline_milestone_verified
+  engine_version: 1.47.0
+  targeted_trend_tests: 2_passed
+  related_backtest_tests: 174_passed
+  related_strategy_tests: 29_passed
+  review:
+    standards_findings: 0
+    specification_findings: 0
+  operational_effect: none
+user_decision:
+  selected_option: A
+  meaning: 批准補齊慢速趨勢研究回測明細，不改下單、Paper 或 Live
+  paper_or_live_authority_granted: false

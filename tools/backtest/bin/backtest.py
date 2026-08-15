@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.46.0"
+ENGINE_VERSION = "1.47.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -1986,6 +1986,29 @@ def front_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any
     return series
 
 
+def trend_front_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any]]:
+    """Build the front signal series while preserving every explicit close for held-contract P&L."""
+
+    series = front_series(rows, session)
+    session_name = "position" if session == "day" else "after_market"
+    closes_by_day: dict[str, dict[str, float]] = defaultdict(dict)
+    for row in rows:
+        contract = str(row.get("contract_date", ""))
+        if (
+            row.get("trading_session") != session_name
+            or "/" in contract
+            or row.get("close") in (None, "")
+        ):
+            continue
+        closes_by_day[str(row["date"])][contract] = float(row["close"])
+    for observation in series:
+        observation["close_by_contract"] = closes_by_day.get(
+            str(observation["date"]),
+            {},
+        )
+    return series
+
+
 def contract_series(rows: list[dict[str, Any]], session: str) -> list[dict[str, Any]]:
     """Return every explicit outright contract without selecting on future session volume."""
 
@@ -3375,9 +3398,30 @@ def run_trend(
     fast = int(config.get("fast_window", 0))
     slow = int(config.get("slow_window", 0))
     comparison_warmup = int(config.get("comparison_warmup", slow))
+    max_holding_days = int(config.get("max_holding_days", 0))
     cost = float(config.get("cost_points_per_side", 0))
     annualization = int(config.get("annualization_periods", 252))
     point_value = float(config.get("point_value_twd", 200))
+    if (
+        fast <= 1
+        or slow <= fast
+        or comparison_warmup < slow
+        or max_holding_days <= 0
+        or cost < 0
+        or annualization <= 0
+        or point_value <= 0
+    ):
+        raise CliError(2, "config_invalid", "回測參數無效")
+    if len(series) <= comparison_warmup:
+        raise CliError(4, "insufficient_history", "回測資料不足")
+    validate_parameter_space(
+        strategy,
+        {
+            "fast_window": fast,
+            "slow_window": slow,
+            "max_holding_days": max_holding_days,
+        },
+    )
     evaluation_start = parse_day(
         config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
         "評估開始日期",
@@ -3386,24 +3430,17 @@ def run_trend(
         config.get("evaluation_end_date", series[-1]["date"]),
         "評估結束日期",
     )
-    if (
-        fast <= 1
-        or slow <= fast
-        or comparison_warmup < slow
-        or cost < 0
-        or annualization <= 0
-        or point_value <= 0
-    ):
-        raise CliError(2, "config_invalid", "回測參數無效")
-    if len(series) <= comparison_warmup:
-        raise CliError(4, "insufficient_history", "回測資料不足")
     closes = [row["close"] for row in series]
-    returns = []
-    pnl_points = []
-    positions = []
+    returns: list[float] = []
+    pnl_points: list[float] = []
+    positions: list[int] = []
     turnover = 0
     previous_position = 0
-    trade_log = []
+    held_contract: str | None = None
+    holding_periods = 0
+    open_trade: dict[str, Any] | None = None
+    round_trip_log: list[dict[str, Any]] = []
+    period_log: list[dict[str, Any]] = []
     regime_tags = tag_regimes(series, regime_spec) if regime_spec is not None else None
     eligibility = strategy.get("regime_eligibility")
     if regime_tags is not None and not isinstance(eligibility, dict):
@@ -3415,6 +3452,10 @@ def run_trend(
             "active_observations": 0,
             "pnl_points": 0.0,
             "returns": [],
+            "round_trips": 0,
+            "long_round_trips": 0,
+            "short_round_trips": 0,
+            "trade_pnl_points": [],
         }
     )
     applicable_observations = 0
@@ -3429,6 +3470,51 @@ def run_trend(
     ]
     if not eligible_indices:
         raise CliError(4, "evaluation_period_empty", "指定評估期間沒有資料")
+
+    def prices_for(index: int) -> dict[str, float]:
+        observation = series[index]
+        values = observation.get("close_by_contract")
+        if isinstance(values, dict):
+            return {
+                str(contract): float(value)
+                for contract, value in values.items()
+                if value not in (None, "")
+            }
+        return {str(observation["contract"]): float(observation["close"])}
+
+    def complete_trade(
+        *,
+        exit_date: str,
+        exit_price: float,
+        exit_reason: str,
+    ) -> None:
+        nonlocal open_trade
+        if open_trade is None:
+            raise CliError(7, "trade_state_invalid", "Trend 持倉缺少進場紀錄")
+        open_trade.update(
+            {
+                "exit_date": exit_date,
+                "exit_price": exit_price,
+                "holding_periods": holding_periods,
+                "exit_reason": exit_reason,
+                "exit_cost_points": cost,
+                "total_cost_points": float(open_trade["entry_cost_points"]) + cost,
+            }
+        )
+        open_trade["net_pnl_points"] = (
+            float(open_trade["gross_pnl_points"])
+            - float(open_trade["total_cost_points"])
+        )
+        open_trade["winning"] = open_trade["net_pnl_points"] > 0
+        round_trip_log.append(open_trade)
+        regime_key = open_trade.get("entry_regime_key")
+        if regime_key is not None:
+            bucket = regime_buckets[regime_key]
+            bucket["round_trips"] += 1
+            bucket[f"{open_trade['direction']}_round_trips"] += 1
+            bucket["trade_pnl_points"].append(open_trade["net_pnl_points"])
+        open_trade = None
+
     for index in eligible_indices:
         fast_ma = moving_average(closes, index, fast)
         slow_ma = moving_average(closes, index, slow)
@@ -3441,17 +3527,136 @@ def run_trend(
                 eligibility,
             )
         else:
-            position = raw_position
+            desired_position = raw_position
             is_applicable = True
             position_reason = "legacy_always_on"
-        change = abs(position - previous_position)
-        turnover += change
-        gross_points = position * (closes[index + 1] - closes[index])
-        net_points = gross_points - cost * change
-        normalized = net_points / closes[index] if closes[index] else 0
+        if tag is not None:
+            desired_position = position
+
+        selected_contract = str(series[index]["contract"])
+        current_prices = prices_for(index)
+        next_prices = prices_for(index + 1)
+        from_position = previous_position
+        from_contract = held_contract
+        decision_reason = "cash"
+        event_cost = 0.0
+        exited_this_period = False
+
+        if previous_position != 0:
+            if held_contract is None or open_trade is None:
+                raise CliError(7, "trade_state_invalid", "Trend 持倉狀態不完整")
+            current_held_price = current_prices.get(held_contract)
+            if current_held_price is None:
+                raise CliError(
+                    4,
+                    "held_contract_price_missing",
+                    "Trend 持有的明確契約缺少當日收盤價",
+                    {
+                        "valuation_date": series[index]["date"],
+                        "held_contract": held_contract,
+                        "available_close_contracts": sorted(current_prices),
+                    },
+                )
+            exit_reason = None
+            if selected_contract != held_contract:
+                exit_reason = "contract_change_exit"
+            elif not is_applicable:
+                exit_reason = "regime_exit"
+            elif desired_position != previous_position:
+                exit_reason = (
+                    "trend_reversal_exit"
+                    if raw_position != previous_position
+                    else "regime_exit"
+                )
+            elif holding_periods >= max_holding_days:
+                exit_reason = "max_holding_exit"
+            if exit_reason is not None:
+                complete_trade(
+                    exit_date=str(series[index]["date"]),
+                    exit_price=current_held_price,
+                    exit_reason=exit_reason,
+                )
+                previous_position = 0
+                held_contract = None
+                holding_periods = 0
+                event_cost = cost
+                turnover += 1
+                exited_this_period = True
+                decision_reason = exit_reason
+            else:
+                decision_reason = "hold_long" if previous_position == 1 else "hold_short"
+
+        if previous_position == 0 and not exited_this_period and desired_position != 0:
+            entry_price = current_prices.get(selected_contract)
+            if entry_price is None:
+                raise CliError(4, "entry_contract_price_missing", "Trend 進場契約缺少收盤價")
+            previous_position = desired_position
+            held_contract = selected_contract
+            holding_periods = 0
+            event_cost = cost
+            turnover += 1
+            entry_regime_key = (
+                f"{tag['direction']}|{tag['volatility']}" if tag is not None else None
+            )
+            open_trade = {
+                "entry_date": str(series[index]["date"]),
+                "direction": "long" if desired_position == 1 else "short",
+                "position": desired_position,
+                "contract": selected_contract,
+                "entry_price": entry_price,
+                "entry_cost_points": cost,
+                "gross_pnl_points": 0.0,
+                "entry_regime_key": entry_regime_key,
+                "entry_regime_direction": tag["direction"] if tag is not None else None,
+                "entry_regime_volatility": tag["volatility"] if tag is not None else None,
+            }
+            decision_reason = "long_entry" if desired_position == 1 else "short_entry"
+
+        position = previous_position
+        gross_points = 0.0
+        current_held_price = None
+        next_held_price = None
+        if position != 0:
+            assert held_contract is not None and open_trade is not None
+            current_held_price = current_prices.get(held_contract)
+            next_held_price = next_prices.get(held_contract)
+            if current_held_price is None or next_held_price is None:
+                raise CliError(
+                    4,
+                    "held_contract_price_missing",
+                    "Trend 持有的明確契約缺少下一期收盤價",
+                    {
+                        "valuation_date": series[index + 1]["date"],
+                        "held_contract": held_contract,
+                        "available_close_contracts": sorted(next_prices),
+                    },
+                )
+            gross_points = position * (next_held_price - current_held_price)
+            holding_periods += 1
+            open_trade["gross_pnl_points"] += gross_points
+        net_points = gross_points - event_cost
+        normalization_price = current_held_price or float(series[index]["close"])
+        normalized = net_points / normalization_price if normalization_price else 0
         returns.append(normalized)
         pnl_points.append(net_points)
         positions.append(position)
+        period_record = {
+            "signal_date": series[index]["date"],
+            "effective_to": series[index + 1]["date"],
+            "from_position": from_position,
+            "position": position,
+            "selected_contract": selected_contract,
+            "held_contract_before_signal": from_contract,
+            "held_contract_after_signal": held_contract,
+            "held_contract_close": current_held_price,
+            "next_held_contract_close": next_held_price,
+            "gross_pnl_points": gross_points,
+            "cost_points": event_cost,
+            "net_pnl_points": net_points,
+            "raw_signal_position": raw_position,
+            "decision_reason": decision_reason,
+            "same_period_reversal": from_position * position == -1,
+        }
         if tag is not None:
             regime_key = f"{tag['direction']}|{tag['volatility']}"
             bucket = regime_buckets[regime_key]
@@ -3467,31 +3672,45 @@ def run_trend(
             )
             uncertain_observations += int(is_uncertain)
             uncertain_exposure_observations += int(is_uncertain and position != 0)
-        if change:
-            trade = {
-                "signal_date": series[index]["date"],
-                "effective_to": series[index + 1]["date"],
-                "from_position": previous_position,
-                "to_position": position,
-                "turnover_sides": change,
-                "contract": series[index]["contract"],
-                "cost_points": cost * change,
-            }
-            if tag is not None:
-                trade.update(
-                    {
-                        "raw_signal_position": raw_position,
-                        "regime_direction": tag["direction"],
-                        "regime_volatility": tag["volatility"],
-                        "position_reason": position_reason,
-                    }
-                )
-            trade_log.append(trade)
-        previous_position = position
+            period_record.update(
+                {
+                    "regime_direction": tag["direction"],
+                    "regime_volatility": tag["volatility"],
+                    "regime_applicable": is_applicable,
+                    "position_reason": position_reason,
+                }
+            )
+        period_log.append(period_record)
     if previous_position:
-        turnover += abs(previous_position)
-        pnl_points[-1] -= cost * abs(previous_position)
-        returns[-1] -= cost * abs(previous_position) / closes[-2]
+        assert held_contract is not None
+        final_index = eligible_indices[-1] + 1
+        final_prices = prices_for(final_index)
+        final_price = final_prices.get(held_contract)
+        if final_price is None:
+            raise CliError(
+                4,
+                "held_contract_price_missing",
+                "Trend 樣本結束時持有契約缺少收盤價",
+                {
+                    "valuation_date": series[final_index]["date"],
+                    "held_contract": held_contract,
+                    "available_close_contracts": sorted(final_prices),
+                },
+            )
+        complete_trade(
+            exit_date=str(series[final_index]["date"]),
+            exit_price=final_price,
+            exit_reason="end_of_sample_exit",
+        )
+        turnover += 1
+        pnl_points[-1] -= cost
+        returns[-1] -= cost / final_price
+        period_log[-1]["cost_points"] += cost
+        period_log[-1]["net_pnl_points"] -= cost
+        period_log[-1]["end_of_sample_exit"] = True
+        previous_position = 0
+        held_contract = None
+        holding_periods = 0
     total_return = math.prod(1 + value for value in returns) - 1
     mean_return = statistics.mean(returns)
     volatility = statistics.stdev(returns) * math.sqrt(annualization) if len(returns) > 1 else 0
@@ -3525,10 +3744,42 @@ def run_trend(
                     "total_return_price_normalized": (
                         math.prod(1 + item for item in value["returns"]) - 1
                     ),
+                    "round_trips": value["round_trips"],
+                    "long_round_trips": value["long_round_trips"],
+                    "short_round_trips": value["short_round_trips"],
+                    "win_rate": (
+                        sum(item > 0 for item in value["trade_pnl_points"])
+                        / value["round_trips"]
+                        if value["round_trips"]
+                        else None
+                    ),
+                    "best_trade_pnl_points": (
+                        max(value["trade_pnl_points"])
+                        if value["trade_pnl_points"]
+                        else None
+                    ),
+                    "pnl_without_best_trade_points": (
+                        sum(value["trade_pnl_points"])
+                        - max(value["trade_pnl_points"])
+                        if value["trade_pnl_points"]
+                        else None
+                    ),
                 }
                 for key, value in sorted(regime_buckets.items())
             },
         }
+    long_trades = [item for item in round_trip_log if item["direction"] == "long"]
+    short_trades = [item for item in round_trip_log if item["direction"] == "short"]
+    exit_reason_counts = {
+        reason: sum(item["exit_reason"] == reason for item in round_trip_log)
+        for reason in (
+            "trend_reversal_exit",
+            "regime_exit",
+            "max_holding_exit",
+            "contract_change_exit",
+            "end_of_sample_exit",
+        )
+    }
     return {
         "sample": {
             "start": series[first_index]["date"],
@@ -3539,6 +3790,7 @@ def run_trend(
             "fast_window": fast,
             "slow_window": slow,
             "comparison_warmup": comparison_warmup,
+            "max_holding_days": max_holding_days,
             "cost_points_per_side": cost,
             "point_value_twd": point_value,
         },
@@ -3551,7 +3803,22 @@ def run_trend(
             "total_pnl_points": sum(pnl_points),
             "total_pnl_twd_per_contract": sum(pnl_points) * point_value,
             "turnover_sides": turnover,
-            "signal_changes": len(trade_log),
+            "signal_changes": sum(
+                item["from_position"] != item["position"] for item in period_log
+            ),
+            "round_trips": len(round_trip_log),
+            "long_round_trips": len(long_trades),
+            "short_round_trips": len(short_trades),
+            "win_rate": (
+                sum(item["winning"] for item in round_trip_log) / len(round_trip_log)
+                if round_trip_log
+                else None
+            ),
+            "average_holding_days": (
+                statistics.mean(item["holding_periods"] for item in round_trip_log)
+                if round_trip_log
+                else None
+            ),
             "positive_period_ratio": sum(value > 0 for value in pnl_points) / len(pnl_points),
             "market_exposure_ratio": sum(value != 0 for value in positions) / len(positions),
             "cash_ratio": sum(value == 0 for value in positions) / len(positions),
@@ -3575,10 +3842,25 @@ def run_trend(
             ),
         },
         "regime_evidence": regime_evidence,
-        "trade_log": trade_log,
+        "exit_reason_counts": exit_reason_counts,
+        "contract_integrity_evidence": {
+            "explicit_contract_holding": True,
+            "held_contract_substitutions": 0,
+            "selected_contract_change_cash_periods": sum(
+                item["decision_reason"] == "contract_change_exit" for item in period_log
+            ),
+            "same_period_reversals": sum(
+                item["same_period_reversal"] for item in period_log
+            ),
+            "missing_held_contract_price_observations": 0,
+            "end_of_sample_open_positions": 0,
+        },
+        "period_log": period_log,
+        "trade_log": round_trip_log,
+        "round_trip_log": round_trip_log,
         "warnings": [
             "價格正規化報酬不是以保證金或完整帳戶權益計算的資金報酬",
-            "每日最大成交量契約換月可能造成非可交易跳動",
+            "換月時先退出原明確契約並保持一個計算區間現金，不把不同月份價格直接相減",
             "尚未執行樣本外、Walk Forward、參數穩定性或成本敏感度驗證",
             *(
                 ["歷史 Regime 標記是規則化證據，不是 Market Agent 的每日最終判斷"]
@@ -9396,7 +9678,11 @@ def command_run(args: argparse.Namespace):
         }
         else load_market(args.data, start, end)
     )
-    series = front_series(rows, config.get("session", "day"))
+    series = (
+        trend_front_series(rows, config.get("session", "day"))
+        if engine_id == "tx-trend-following"
+        else front_series(rows, config.get("session", "day"))
+    )
     minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None

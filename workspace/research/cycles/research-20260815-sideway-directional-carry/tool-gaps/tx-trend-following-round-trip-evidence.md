@@ -1,9 +1,9 @@
 # TX Trend-Following research evidence gap
 
-Status: recorded, not fixed in this research task.
+Status: resolved by Backtest Engine 1.47.0.
 
-The registered `tx-trend-following` engine calculates aggregate daily performance and regime attribution, but it does not preserve complete round trips, holding duration, or exit reasons for a multi-day stateful strategy. The current Backtest Agent contract requires those fields before the engine can support a new formal multi-day Candidate.
+The registered `tx-trend-following` engine now preserves complete round trips, holding duration, exit reasons, period-level evidence, Regime trade attribution, and explicit held-contract prices. Contract changes force an exit and a cash period; missing held-contract prices fail closed; same-period reversal and contract substitution are forbidden.
 
-Research effect: the slow moving-average regime-specialist idea is not selected or backtested in this cycle. This is not evidence that the investment hypothesis fails; its status remains blocked by insufficient backtest evidence.
+Research effect: the evidence blocker is removed. A separately frozen slow moving-average Regime Specialist may now proceed through coverage, registration, historical backtest, and independent validation without treating this Tool Gap as investment evidence.
 
 Paper, Risk, Broker, Automation, and Live effect: none.

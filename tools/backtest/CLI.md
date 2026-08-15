@@ -132,6 +132,17 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 績效為期貨點數與價格正規化報酬，不代表以特定保證金投入後的資金報酬。
 - 結果保存於 `workspace/backtests/runs/<run_id>.json`。
 
+`tx-trend-following` 額外契約（Engine 1.47.0 起）：
+
+- Config 只能使用 Candidate 已凍結 `parameter_space` 內的 `fast_window`、`slow_window` 與 `max_holding_days`，且必須符合 `slow_window > fast_window > 1`。
+- 快慢均線仍使用每日最大成交量契約的收盤序列形成訊號；實際持倉則綁定進場日的明確契約，損益只用該契約自己的收盤價，不得以新的主力月份替代。
+- 持倉退出優先序固定為：主力契約改變、Regime 不再適用、趨勢轉向或轉為空手、最長持有期間。
+- 任何退出期間不得反手或換約；最早下一個完整訊號期間才能重新進場。
+- 持有契約缺少當期或下一期收盤價時以 `held_contract_price_missing` 建立完整性失敗 Run，不得補值、改用主力連續價或其他月份。
+- 樣本結束仍有持倉時，以原明確契約最後收盤價退出並扣除單邊成本。
+- 結果必須保存逐期 `period_log`、多空完整 `round_trip_log`、持有期間、方向別交易數、勝率、各退出原因、各 Regime 曝險與交易績效，以及無契約替換、無同期間反手及樣本結束零持倉證據。
+- 這仍是歷史研究能力，不提供 Signal、Paper、Risk、Broker、Automation 或 Live 權限。
+
 `tx-sideway-mean-reversion` 額外契約：
 
 - 只接受 Candidate 已凍結 `parameter_space` 內的 `lookback`、`entry_z`、`exit_z`、`stop_z` 與 `max_holding_days`。

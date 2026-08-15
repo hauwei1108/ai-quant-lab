@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-13
+updated_at: 2026-08-15
 tools:
   market:
     contract: tools/market/CLI.md
@@ -212,7 +212,20 @@ tools:
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
       - tx-regime-transition-intraday
-    engine_version: 1.46.0
+    engine_version: 1.47.0
+    multi_day_stateful_engines:
+      tx-trend-following:
+        signal: fast_slow_moving_average_on_daily_front_series
+        execution_position: one_explicit_entry_contract
+        held_contract_substitution: forbidden
+        contract_change_effect: exit_then_one_period_cash
+        same_period_reversal: forbidden
+        maximum_holding_days: frozen_required
+        complete_round_trips: required
+        missing_held_contract_price_effect: integrity_failure
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        operational_effect: none
     research_only_engines:
       tx-same-day-opening-intraday:
         signal_runtime: unsupported

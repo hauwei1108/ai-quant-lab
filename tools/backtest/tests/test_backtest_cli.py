@@ -896,6 +896,115 @@ class RegimeTests(unittest.TestCase):
         )
 
 
+class TrendFollowingEvidenceTests(unittest.TestCase):
+    def test_run_preserves_complete_multi_day_round_trips(self):
+        closes = [100.0, 101.0, 102.0, 103.0, 104.0, 90.0, 89.0, 88.0]
+        contracts = ["202601"] * 5 + ["202602"] * 3
+        series = [
+            {
+                "date": f"2026-01-{index + 1:02d}",
+                "contract": contract,
+                "close": close,
+                "close_by_contract": {contract: close},
+            }
+            for index, (close, contract) in enumerate(zip(closes, contracts))
+        ]
+        result = BACKTEST.run_trend(
+            series,
+            {
+                "fast_window": 2,
+                "slow_window": 3,
+                "comparison_warmup": 3,
+                "cost_points_per_side": 1,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "max_holding_days": 2,
+            },
+            {
+                "parameter_space": {
+                    "fast_window": [2],
+                    "slow_window": [3],
+                    "max_holding_days": [2],
+                }
+            },
+            None,
+        )
+
+        self.assertEqual(result["metrics"]["round_trips"], 2)
+        self.assertEqual(result["metrics"]["long_round_trips"], 1)
+        self.assertEqual(result["metrics"]["short_round_trips"], 1)
+        self.assertEqual(result["metrics"]["average_holding_days"], 2)
+        self.assertEqual(
+            [trade["exit_reason"] for trade in result["round_trip_log"]],
+            ["max_holding_exit", "end_of_sample_exit"],
+        )
+        self.assertTrue(
+            all(trade["holding_periods"] == 2 for trade in result["round_trip_log"])
+        )
+        self.assertEqual(
+            result["contract_integrity_evidence"]["same_period_reversals"],
+            0,
+        )
+
+    def test_roll_exit_marks_the_original_contract_without_substitution(self):
+        rows = []
+        for index in range(6):
+            trading_day = f"2026-02-{index + 1:02d}"
+            rows.extend(
+                [
+                    {
+                        "date": trading_day,
+                        "contract_date": "202603",
+                        "trading_session": "position",
+                        "close": 100.0 + index,
+                        "volume": 100 if index < 3 else 50,
+                    },
+                    {
+                        "date": trading_day,
+                        "contract_date": "202604",
+                        "trading_session": "position",
+                        "close": 200.0 + index,
+                        "volume": 50 if index < 3 else 200,
+                    },
+                ]
+            )
+        series = BACKTEST.trend_front_series(rows, "day")
+
+        result = BACKTEST.run_trend(
+            series,
+            {
+                "fast_window": 2,
+                "slow_window": 3,
+                "comparison_warmup": 3,
+                "cost_points_per_side": 0,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "max_holding_days": 10,
+            },
+            {
+                "parameter_space": {
+                    "fast_window": [2],
+                    "slow_window": [3],
+                    "max_holding_days": [10],
+                }
+            },
+            None,
+        )
+
+        first_trade = result["round_trip_log"][0]
+        self.assertEqual(first_trade["contract"], "202603")
+        self.assertEqual(first_trade["exit_reason"], "contract_change_exit")
+        self.assertEqual(first_trade["exit_price"], 103.0)
+        self.assertEqual(first_trade["gross_pnl_points"], 1.0)
+        roll_period = next(
+            item
+            for item in result["period_log"]
+            if item["decision_reason"] == "contract_change_exit"
+        )
+        self.assertEqual(roll_period["position"], 0)
+        self.assertFalse(roll_period["same_period_reversal"])
+
+
 class MeanReversionTests(unittest.TestCase):
     def setUp(self):
         self.decision_args = {
