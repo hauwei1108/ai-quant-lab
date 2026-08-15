@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tx-slow-dual-moving-average-regime-specialist",
+  "version": "0.2.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T14:18:39.420827+08:00",
+      "evidence": "02149121531ce6dd18ccb8e532c15e63d2b37f2e696e1ae66dc7898178b00b5a"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T14:20:04.821202+08:00",
+      "evidence": "bt-03835e8028101b2f6d08"
+    }
+  ]
+}

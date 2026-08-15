@@ -1,0 +1,154 @@
+research_batch_schema_version: 1
+cycle_id: research-20260815-slow-trend-regime-specialist
+created_at: 2026-08-15T13:44:10+08:00
+owner: Research Agent
+status: completed_rejected_at_frozen_baseline
+context:
+  path: workspace/context/tmf-multi-day-regime-specialists-research-1.0.0.yaml
+  sha256: 494e7cb799fa1dae442b33ce788e8ab3746dea74d5a9f32b60e68f7ab16374ff
+objective: 檢驗只在 Bull 做多、Bear 做空的慢速雙均線多日趨勢是否具有扣成本後 Edge
+objective_product: TMF
+discovery_product: TX
+exposure_scope:
+  signal: 每日最大成交量契約收盤的 20 日與 120 日均線，加上截至當日完成的 Regime
+  execution: 訊號日收盤建立一口明確契約研究部位，下一期開始計算損益
+  holding: 最多一口明確契約，可跨日，最長 20 個交易日
+  exit: 換月、Regime 失效、趨勢轉向、最長持有期或樣本結束
+  paper_or_live: forbidden
+memory_index_before_selection:
+  cutoff: 2026-08-15T13:42:30+08:00
+  path: workspace/memory/indexes/2026-08-15/memory-index-f39025f46b2d13779391.json
+  sha256: 798f338f93a9a35854d68b847ef3ee086aab344d511239ff25765cb30b888d51
+memory_recalls_before_selection:
+  - query: trend
+    path: workspace/memory/recalls/2026-08-15/memory-recall-ad505a1b6777fbb61f1a.json
+    sha256: ae281b890697ecd2321ab1dabf5afcb39b2abe146a3ab95fbc16dad48f5a1e43
+  - query: breakout
+    path: workspace/memory/recalls/2026-08-15/memory-recall-762e00ec80334baaa8e8.json
+    sha256: 5f7e549e7a77da15fbce24232ea81d3d49f0cf0124ae255281c34f864955bed3
+  - query: carry
+    path: workspace/memory/recalls/2026-08-15/memory-recall-e36f9457fea2818891d1.json
+    sha256: 7c532efe0b02b5fc3acc59e1f22da3c784c28842c23b9794bd79e0974ad73103
+  - query: calendar
+    path: workspace/memory/recalls/2026-08-15/memory-recall-35400973affd467cc323.json
+    sha256: 1a3eb2edba49bb6fc83514be4b42735a6915505b430b5f9a402add8f631cda4c
+strategy_library_before_selection:
+  list_run_id: 5cb54400d0504c1e998d597af85d16a7
+  observed_strategy_count: 16
+frontier_before_selection:
+  rejected_or_exhausted:
+    - high-volatility multi-day breakout
+    - sideway confirmed reversion
+    - sideway directional carry robustness
+    - sideway calendar-spread convergence
+    - multiple prior-day continuation and reversal families
+  blocked:
+    - market breadth pending official historical data capability
+  selected_distinct_mechanism: slow directional persistence during Bull and Bear Regimes
+maximum_ideas: 2
+ideas_considered: 2
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-slow-dual-moving-average-regime-specialist
+    hypothesis_fingerprint: 6c16c1da0b25d1620e28a8e85accfae6ca8c985553fa8a8100f18cc645c0484b
+    plain_mechanism: 大方向已是多頭或空頭時，再要求 20 日線與 120 日線同向，持有數日而不是每天猜漲跌
+    selected_for_formal_candidate: true
+  - idea_id: idea-02
+    family_id: tx-very-slow-dual-moving-average-regime-specialist
+    hypothesis_fingerprint: cb527999f4b85d447d28787c54478c396e9f47a660a2215e639b1e7e61e498b3
+    plain_mechanism: 改用 60 日線與 120 日線，讓訊號更慢並持有更久
+    selected_for_formal_candidate: false
+    rejection_reason: 與第一條使用相同機制，現在同時測試會變成同一家族的參數搜尋
+formal_selection:
+  idea_id: idea-01
+  rank: 1
+  selection_basis: 使用既有日線與 Regime，機制和已失敗的突破、均值回歸、期限結構不同，而且可以用剛補齊的明確契約證據驗證
+  result_seen_before_selection: false
+frozen_baseline:
+  candidate: candidates/tx-slow-dual-moving-average-regime-specialist-0.1.0.yaml
+  config: configs/slow-trend-baseline.yaml
+  fast_window: 20
+  slow_window: 120
+  max_holding_days: 20
+  cost_points_per_side: 6
+data_reuse:
+  prior_tx_results_seen: true
+  this_engine_result_seen_before_selection: false
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 固定基準扣成本後總 Edge 不為正即淘汰，不用改均線、持有天數或事後 Regime 切片救援
+retention_gates:
+  - total net pnl points must be positive
+  - at least 30 complete round trips with at least 10 long and 10 short
+  - long and short aggregate net pnl must both be positive
+  - net pnl remains positive after removing the largest winning trade
+  - at least two of three broad calendar periods have positive net pnl
+  - no forbidden or uncertain Regime exposure, contract substitution, same-period reversal, or open end position
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+outputs:
+  diagnostic_precheck:
+    path: coverage/slow-trend.json
+    decision: coverage_insufficient_due_to_regime_field_contract_mismatch
+    strategy_effect: none
+    resolved_by_engine_version: 1.48.0
+  coverage:
+    path: coverage/slow-trend-canonical.json
+    precheck_id: coverage-4b2a3f787c2af943ae23
+    eligible_regime_observations: 2833
+    decision: coverage_sufficient
+  backtest_run: completed
+  failed_backtest_run:
+    run_id: bt-dcf0f8a5659597b9344d
+    artifact_sha256: 9a75a2a34b019a4ac280c635cea0ae8a8c4234fe43b71046e11bd3444202c905
+    integrity_code: held_contract_price_missing
+    valuation_date: 2008-07-17
+    held_contract: "200807"
+    performance_calculated: false
+    strategy_stage_unchanged: true
+    artifact_status: removed_after_research_summary
+decision_required:
+  question: 是否新增以版本化商品規格計算的到期安全退出，並用新策略版本重測
+  recommended_option: A
+  option_a: 到期前至少 3 個完整交易日退出；補齊工具後建立 0.2.0，其他 20/120、20 日上限與成本不變
+  option_b: 不再修改工具，本慢速趨勢方向停在不可驗證，不產生績效結論
+  forbidden_shortcut: 不得縮短持有天數或忽略缺價來救援 0.1.0
+decision_result:
+  selected_option: A
+  selected_at: 2026-08-15T14:14:27+08:00
+  new_candidate_version: 0.2.0
+  only_investment_rule_change: 到期前至少 3 個完整交易日退出
+  unchanged_rules: [fast_window_20, slow_window_120, max_holding_days_20, cost_6_points_per_side, Bull_long, Bear_short]
+  prior_version_performance_seen: false
+recovery_candidate:
+  candidate: candidates/tx-slow-dual-moving-average-regime-specialist-0.2.0.yaml
+  config: configs/slow-trend-expiry-safe-baseline.yaml
+  hypothesis_fingerprint: 11419de1cec91b6d331d3af1fd16c3b82bae46f4955f5ec972bb085e937d01f7
+  performance_trial_number: 1
+  coverage:
+    path: coverage/slow-trend-expiry-safe.json
+    precheck_id: coverage-92e5f1a46ab3f89345e1
+    sha256: 539ee7eb82d03662d841171df24442cb0c8ab8b7c735bde1a2692d4139eea2c7
+    eligible_regime_observations: 2833
+    decision: coverage_sufficient
+  backtest:
+    run_id: bt-03835e8028101b2f6d08
+    artifact_sha256: 480e4b750ad703a6c7e0567f7ae3013a519d315dee02755a79feb524462e49ad
+    artifact_status: removed_after_research_summary
+    total_pnl_points: 20958.0
+    long_pnl_points: 23412.0
+    short_pnl_points: -2454.0
+    round_trips: 290
+    largest_winner_points: 4613.0
+    pnl_without_largest_winner_points: 16345.0
+    broad_period_pnl_points:
+      2005_2011: 974.0
+      2012_2018: -4016.0
+      2019_2026: 24000.0
+    integrity_clean: true
+  conclusion: rejected_because_bear_short_aggregate_is_negative

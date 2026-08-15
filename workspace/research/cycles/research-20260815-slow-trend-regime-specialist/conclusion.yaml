@@ -1,0 +1,117 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-slow-trend-regime-specialist
+completed_at: 2026-08-15T14:20:04+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: rejected_at_predeclared_baseline_gate
+plain_conclusion: 整體雖然賺錢，但獲利全部來自 Bull 做多；Bear 做空虧損，違反事前要求的雙向都要有 Edge，因此多空合併策略不合格，不調參救援
+strategy:
+  strategy_id: tx-slow-dual-moving-average-regime-specialist
+  version: 0.2.0
+  engine_id: tx-trend-following
+  lifecycle_stage: backtested
+evaluation_period:
+  start: 2005-01-03
+  end: 2026-08-13
+  cost_points_per_side: 6
+  maximum_contracts: 1
+  minimum_trading_days_to_expiry: 3
+result:
+  run_id: bt-03835e8028101b2f6d08
+  run_artifact_sha256: 480e4b750ad703a6c7e0567f7ae3013a519d315dee02755a79feb524462e49ad
+  run_artifact_status: removed_after_research_summary
+  observations: 5312
+  applicable_regime_observations: 2832
+  total_pnl_points: 20958.0
+  total_pnl_twd_per_contract: 4191600.0
+  total_cost_points: 3480.0
+  round_trips: 290
+  long_round_trips: 208
+  short_round_trips: 82
+  long_pnl_points: 23412.0
+  short_pnl_points: -2454.0
+  win_rate: 0.4275862069
+  average_holding_days: 7.7620689655
+  sharpe_zero_rate: 0.1469776290
+  max_drawdown_price_normalized: -0.6001333394
+  largest_winner_points: 4613.0
+  largest_winner_direction: long
+  largest_winner_exit_date: 2026-05-14
+  pnl_without_largest_winner_points: 16345.0
+  exit_reason_counts:
+    expiry_safety_exit: 120
+    regime_exit: 154
+    max_holding_exit: 16
+    contract_change_exit: 0
+    trend_reversal_exit: 0
+    end_of_sample_exit: 0
+broad_periods:
+  - period: 2005-2011
+    round_trips: 106
+    net_pnl_points: 974.0
+    positive: true
+  - period: 2012-2018
+    round_trips: 86
+    net_pnl_points: -4016.0
+    positive: false
+  - period: 2019-2026
+    round_trips: 98
+    net_pnl_points: 24000.0
+    positive: true
+predeclared_gate:
+  positive_total_net_pnl:
+    passed: true
+  minimum_30_round_trips_10_each_direction:
+    passed: true
+  positive_long_and_short_aggregate_pnl:
+    passed: false
+    failure: Bear short aggregate net pnl was -2454 points
+  positive_without_largest_winner:
+    passed: true
+  at_least_two_of_three_broad_periods_positive:
+    passed: true
+  clean_integrity:
+    passed: true
+  overall_passed: false
+integrity:
+  forbidden_regime_exposure_ratio: 0.0
+  uncertain_regime_exposure_ratio: 0.0
+  expiry_unsafe_exposure_observations: 0
+  held_contract_substitutions: 0
+  missing_held_contract_price_observations: 0
+  same_period_reversals: 0
+  end_of_sample_open_positions: 0
+  round_trip_sum_matches_total_pnl: true
+interpretation:
+  - 到期安全規則有效；120 趟交易因接近到期退出，沒有持有到不安全區間或再發生持有契約缺價
+  - Bull 做多提供 23412 點，Bear 做空虧損 2454 點，因此原本的雙向趨勢假設被否證
+  - 拿掉最大贏家後仍為正，且三個大時期有兩段為正；主要失敗不是單筆集中，而是 Bear 做空沒有 Edge
+  - Bull-only 現象是在看過結果後才發現，只能成為下一個新的探索假設，不能拿來回頭宣稱本版合格
+limitations:
+  - 價格正規化報酬不是保證金或完整帳戶權益報酬，4191600 元只是一口 TX 點值換算，不代表可投入資金的實際報酬率
+  - 同一 TX 歷史已被專案多次使用，本結果不能宣稱獨立樣本外驗證
+  - 歷史 Regime 是規則化研究證據，不取代 Market Agent 每日最終判斷
+qualification:
+  status: rejected_for_further_qualification_as_combined_long_short_strategy
+  validation_opened: false
+  paper_ready: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+frontier_after_rejection:
+  result_derived_but_testable:
+    direction: Bull Regime 的慢速趨勢做多專家
+    constraint: 必須建立新假設與新版本，揭露已看過本次 Bull 結果；相同歷史只能作探索，不能當獨立驗證
+  blocked:
+    direction: 台灣市場廣度 Regime 策略
+    blocker: 正式歷史批次資料能力仍不可用
+  rejected_or_exhausted:
+    - Bull 與 Bear 合併的慢速雙均線趨勢
+    - high-volatility multi-day breakout
+    - sideway confirmed reversion
+    - sideway directional carry robustness
+    - sideway calendar-spread convergence
+next_step: 先把 Bull-only 視為新的受污染探索線索，不改本版；下一研究批次仍須用事前規則與單次基準測試判斷是否值得進一步驗證
+outcome: exploratory_rejection
