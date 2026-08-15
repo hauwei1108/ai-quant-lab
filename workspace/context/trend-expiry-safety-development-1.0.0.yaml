@@ -1,0 +1,63 @@
+context_schema_version: 3
+context_id: trend-expiry-safety-development
+version: 1.0.0
+task_id: trend-expiry-safety-development-20260815
+mode: development
+status: completed
+created_at: 2026-08-15T14:05:00+08:00
+owner: AI Quant Team
+verification_stage: milestone_verification
+objective: 為 tx-trend-following 加入版本化商品到期日與固定三交易日安全退出，避免持有契約到期後缺價
+approved_scope:
+  modules:
+    - tools/backtest/bin/backtest.py
+    - tools/backtest/tests/test_backtest_cli.py
+    - tools/backtest/CLI.md
+    - tools/REGISTRY.yaml
+  behavior:
+    minimum_trading_days_to_expiry: 3
+    held_position_at_or_below_threshold: exit
+    flat_position_at_or_below_threshold: cash
+    exit_period_reentry: forbidden
+  test_seams:
+    - deterministic tx-trend-following run result contract
+    - backtest run wiring from versioned product specification
+  invariants:
+    fast_window: 20
+    slow_window: 120
+    max_holding_days: 20
+    cost_points_per_side: 6
+    investment_signal_unchanged: true
+    held_contract_substitution: forbidden
+permissions:
+  source_edit: true
+  targeted_tests: true
+  related_test_suite: true
+  repository_contract_update: true
+  research_backtest_after_milestone: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  deployment: false
+  live_trading: false
+completion:
+  required:
+    - expiry exit and expiry cash tests pass
+    - product calendar wiring test passes
+    - related Backtest and Strategy tests pass
+    - docs, registry, YAML, diff and secret checks pass
+  operational_ready_claim: forbidden
+result:
+  status: offline_milestone_verified
+  engine_version: 1.49.0
+  targeted_trend_tests: 4_passed
+  related_backtest_tests: 177_passed
+  related_strategy_tests: 29_passed
+  review:
+    standards_findings: 0
+    specification_findings: 0
+  operational_effect: none
+user_decision:
+  selected_option: A
+  meaning: 到期前至少三個完整交易日退出，以新策略版本重測，其他投資規則不變
+  paper_or_live_authority_granted: false

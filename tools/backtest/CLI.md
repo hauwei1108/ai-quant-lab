@@ -132,16 +132,17 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 績效為期貨點數與價格正規化報酬，不代表以特定保證金投入後的資金報酬。
 - 結果保存於 `workspace/backtests/runs/<run_id>.json`。
 
-`tx-trend-following` 額外契約（Engine 1.47.0 起，Regime 欄位相容性於 1.48.0 補齊）：
+`tx-trend-following` 額外契約（Engine 1.47.0 起，Regime 欄位相容性於 1.48.0 補齊，到期安全於 1.49.0 補齊）：
 
-- Config 只能使用 Candidate 已凍結 `parameter_space` 內的 `fast_window`、`slow_window` 與 `max_holding_days`，且必須符合 `slow_window > fast_window > 1`。
+- Config 只能使用 Candidate 已凍結 `parameter_space` 內的 `fast_window`、`slow_window`、`max_holding_days` 與 `minimum_trading_days_to_expiry`，且必須符合 `slow_window > fast_window > 1` 與到期安全日數至少為 1。
 - Schema v5 Candidate 與 Coverage 共用 canonical `allowed_positions`，而且每個適用 Regime 只能有一個方向；既有研究假說的單數 `allowed_position` 仍可讀取。若兩者同時存在但方向不同，必須停止，不得猜測。
 - 快慢均線仍使用每日最大成交量契約的收盤序列形成訊號；實際持倉則綁定進場日的明確契約，損益只用該契約自己的收盤價，不得以新的主力月份替代。
-- 持倉退出優先序固定為：主力契約改變、Regime 不再適用、趨勢轉向或轉為空手、最長持有期間。
+- 持倉退出優先序固定為：主力契約改變、到期安全、Regime 不再適用、趨勢轉向或轉為空手、最長持有期間。
+- 正式 Candidate 必須綁定版本化 Product Spec。Backtest CLI 依商品最後交易日與本次已驗證日盤交易日計算剩餘交易日；小於或等於 Candidate 固定門檻時，持倉以原明確契約當日收盤價退出，空手則繼續持有現金。到期安全退出優先於 Regime、趨勢與最長持有期，但仍晚於主力契約已改變的退出。
 - 任何退出期間不得反手或換約；最早下一個完整訊號期間才能重新進場。
 - 持有契約缺少當期或下一期收盤價時以 `held_contract_price_missing` 建立完整性失敗 Run，不得補值、改用主力連續價或其他月份。
 - 樣本結束仍有持倉時，以原明確契約最後收盤價退出並扣除單邊成本。
-- 結果必須保存逐期 `period_log`、多空完整 `round_trip_log`、持有期間、方向別交易數、勝率、各退出原因、各 Regime 曝險與交易績效，以及無契約替換、無同期間反手及樣本結束零持倉證據。
+- 結果必須保存逐期 `period_log`、多空完整 `round_trip_log`、持有期間、方向別交易數、勝率、各退出原因、各 Regime 曝險與交易績效，以及無契約替換、無同期間反手、到期不安全零曝險及樣本結束零持倉證據。
 - 這仍是歷史研究能力，不提供 Signal、Paper、Risk、Broker、Automation 或 Live 權限。
 
 `tx-sideway-mean-reversion` 額外契約：

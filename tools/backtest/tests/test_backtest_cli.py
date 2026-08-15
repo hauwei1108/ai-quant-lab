@@ -1023,6 +1023,164 @@ class TrendFollowingEvidenceTests(unittest.TestCase):
         self.assertEqual(roll_period["position"], 0)
         self.assertFalse(roll_period["same_period_reversal"])
 
+    def test_expiry_threshold_exits_the_held_contract_and_keeps_cash(self):
+        closes = [100.0, 101.0, 102.0, 103.0, 104.0, 105.0]
+        expiry_days = [7, 6, 5, 4, 3, 2]
+        series = [
+            {
+                "date": f"2026-03-{index + 2:02d}",
+                "contract": "202603",
+                "close": close,
+                "close_by_contract": {"202603": close},
+                "verified_last_trading_day": "2026-03-18",
+                "trading_days_to_last_trading_day": days,
+            }
+            for index, (close, days) in enumerate(zip(closes, expiry_days))
+        ]
+        result = BACKTEST.run_trend(
+            series,
+            {
+                "fast_window": 2,
+                "slow_window": 3,
+                "comparison_warmup": 3,
+                "cost_points_per_side": 0,
+                "annualization_periods": 252,
+                "point_value_twd": 200,
+                "max_holding_days": 10,
+                "minimum_trading_days_to_expiry": 3,
+            },
+            {
+                "product_spec": {"id": "test"},
+                "parameter_space": {
+                    "fast_window": [2],
+                    "slow_window": [3],
+                    "max_holding_days": [10],
+                    "minimum_trading_days_to_expiry": [3],
+                },
+            },
+            None,
+        )
+
+        self.assertEqual(len(result["round_trip_log"]), 1)
+        self.assertEqual(
+            result["round_trip_log"][0]["exit_reason"],
+            "expiry_safety_exit",
+        )
+        expiry_period = next(
+            item
+            for item in result["period_log"]
+            if item["decision_reason"] == "expiry_safety_exit"
+        )
+        self.assertEqual(expiry_period["position"], 0)
+        self.assertEqual(
+            result["contract_integrity_evidence"]["expiry_unsafe_exposure_observations"],
+            0,
+        )
+
+    def test_run_command_applies_versioned_expiry_calendar_before_trend_engine(self):
+        names = (
+            "RUN_ROOT",
+            "load_run_subject",
+            "strategy_engine_id",
+            "load_yaml",
+            "load_regime_spec",
+            "load_product_spec",
+            "validate_product_alignment",
+            "load_market",
+            "trend_front_series",
+            "apply_contract_expiry_calendar",
+            "run_trend",
+        )
+        originals = {name: getattr(BACKTEST, name) for name in names}
+        captured = {}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_path = root / "input.yaml"
+            BACKTEST.RUN_ROOT = root / "runs"
+            BACKTEST.load_run_subject = lambda _args: (
+                {
+                    "stage": "idea",
+                    "market": {"product": "TX"},
+                    "product_spec": {"id": "test"},
+                },
+                fake_path,
+                "strategy-hash",
+                "tx-slow-trend",
+                "0.2.0",
+                "strategy",
+            )
+            BACKTEST.strategy_engine_id = lambda *_args: "tx-trend-following"
+            BACKTEST.load_yaml = lambda *_args: (
+                {
+                    "start_date": "2026-03-01",
+                    "end_date": "2026-03-18",
+                    "session": "day",
+                },
+                fake_path,
+                "config-hash",
+            )
+            BACKTEST.load_regime_spec = lambda _strategy: (None, None, None)
+            product_spec = {
+                "product_spec_id": "test",
+                "version": "1",
+                "product": "TX",
+            }
+            BACKTEST.load_product_spec = lambda _strategy: (
+                product_spec,
+                fake_path,
+                "product-hash",
+            )
+            BACKTEST.validate_product_alignment = lambda *_args: None
+            BACKTEST.load_market = lambda *_args: (
+                [],
+                [{"type": "market_manifest", "sha256": "market-hash"}],
+            )
+            series = [
+                {"date": "2026-03-17", "contract": "202603", "close": 100.0},
+                {"date": "2026-03-18", "contract": "202603", "close": 101.0},
+            ]
+            BACKTEST.trend_front_series = lambda *_args: series
+
+            def apply_calendar(observations, spec):
+                captured["calendar_spec"] = spec
+                observations[0]["verified_last_trading_day"] = "2026-03-18"
+                observations[0]["trading_days_to_last_trading_day"] = 1
+
+            BACKTEST.apply_contract_expiry_calendar = apply_calendar
+
+            def run_trend(observations, *_args):
+                captured["series"] = observations
+                return {
+                    "metrics": {"round_trips": 0},
+                    "period_log": [],
+                    "trade_log": [],
+                    "round_trip_log": [],
+                    "warnings": [],
+                }
+
+            BACKTEST.run_trend = run_trend
+            try:
+                payload, exit_code = BACKTEST.command_run(
+                    Namespace(
+                        strategy="tx-slow-trend",
+                        version="0.2.0",
+                        hypothesis_file=None,
+                        data="TX",
+                        config=str(fake_path),
+                    )
+                )
+            finally:
+                for name, value in originals.items():
+                    setattr(BACKTEST, name, value)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(captured["calendar_spec"], product_spec)
+        self.assertEqual(
+            captured["series"][0]["trading_days_to_last_trading_day"],
+            1,
+        )
+
 
 class MeanReversionTests(unittest.TestCase):
     def setUp(self):

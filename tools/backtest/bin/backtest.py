@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.48.0"
+ENGINE_VERSION = "1.49.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -3427,6 +3427,12 @@ def run_trend(
     slow = int(config.get("slow_window", 0))
     comparison_warmup = int(config.get("comparison_warmup", slow))
     max_holding_days = int(config.get("max_holding_days", 0))
+    expiry_safety_enabled = strategy.get("product_spec") is not None
+    minimum_expiry_days = (
+        int(config.get("minimum_trading_days_to_expiry", 0))
+        if expiry_safety_enabled
+        else None
+    )
     cost = float(config.get("cost_points_per_side", 0))
     annualization = int(config.get("annualization_periods", 252))
     point_value = float(config.get("point_value_twd", 200))
@@ -3435,6 +3441,10 @@ def run_trend(
         or slow <= fast
         or comparison_warmup < slow
         or max_holding_days <= 0
+        or (
+            expiry_safety_enabled
+            and (minimum_expiry_days is None or minimum_expiry_days < 1)
+        )
         or cost < 0
         or annualization <= 0
         or point_value <= 0
@@ -3442,14 +3452,14 @@ def run_trend(
         raise CliError(2, "config_invalid", "回測參數無效")
     if len(series) <= comparison_warmup:
         raise CliError(4, "insufficient_history", "回測資料不足")
-    validate_parameter_space(
-        strategy,
-        {
-            "fast_window": fast,
-            "slow_window": slow,
-            "max_holding_days": max_holding_days,
-        },
-    )
+    parameters = {
+        "fast_window": fast,
+        "slow_window": slow,
+        "max_holding_days": max_holding_days,
+    }
+    if expiry_safety_enabled:
+        parameters["minimum_trading_days_to_expiry"] = int(minimum_expiry_days)
+    validate_parameter_space(strategy, parameters)
     evaluation_start = parse_day(
         config.get("evaluation_start_date", series[comparison_warmup - 1]["date"]),
         "評估開始日期",
@@ -3564,6 +3574,15 @@ def run_trend(
         selected_contract = str(series[index]["contract"])
         current_prices = prices_for(index)
         next_prices = prices_for(index + 1)
+        expiry_safe = bool(
+            not expiry_safety_enabled
+            or (
+                series[index].get("verified_last_trading_day") is not None
+                and series[index].get("trading_days_to_last_trading_day") is not None
+                and int(series[index]["trading_days_to_last_trading_day"])
+                > int(minimum_expiry_days)
+            )
+        )
         from_position = previous_position
         from_contract = held_contract
         decision_reason = "cash"
@@ -3588,6 +3607,8 @@ def run_trend(
             exit_reason = None
             if selected_contract != held_contract:
                 exit_reason = "contract_change_exit"
+            elif not expiry_safe:
+                exit_reason = "expiry_safety_exit"
             elif not is_applicable:
                 exit_reason = "regime_exit"
             elif desired_position != previous_position:
@@ -3614,7 +3635,12 @@ def run_trend(
             else:
                 decision_reason = "hold_long" if previous_position == 1 else "hold_short"
 
-        if previous_position == 0 and not exited_this_period and desired_position != 0:
+        if (
+            previous_position == 0
+            and not exited_this_period
+            and desired_position != 0
+            and expiry_safe
+        ):
             entry_price = current_prices.get(selected_contract)
             if entry_price is None:
                 raise CliError(4, "entry_contract_price_missing", "Trend 進場契約缺少收盤價")
@@ -3639,6 +3665,13 @@ def run_trend(
                 "entry_regime_volatility": tag["volatility"] if tag is not None else None,
             }
             decision_reason = "long_entry" if desired_position == 1 else "short_entry"
+        elif (
+            previous_position == 0
+            and not exited_this_period
+            and desired_position != 0
+            and not expiry_safe
+        ):
+            decision_reason = "expiry_safety_cash"
 
         position = previous_position
         gross_points = 0.0
@@ -3684,6 +3717,13 @@ def run_trend(
             "raw_signal_position": raw_position,
             "decision_reason": decision_reason,
             "same_period_reversal": from_position * position == -1,
+            "expiry_safe": expiry_safe,
+            "verified_last_trading_day": series[index].get(
+                "verified_last_trading_day"
+            ),
+            "trading_days_to_last_trading_day": series[index].get(
+                "trading_days_to_last_trading_day"
+            ),
         }
         if tag is not None:
             regime_key = f"{tag['direction']}|{tag['volatility']}"
@@ -3806,6 +3846,7 @@ def run_trend(
             "max_holding_exit",
             "contract_change_exit",
             "end_of_sample_exit",
+            "expiry_safety_exit",
         )
     }
     return {
@@ -3819,6 +3860,7 @@ def run_trend(
             "slow_window": slow,
             "comparison_warmup": comparison_warmup,
             "max_holding_days": max_holding_days,
+            "minimum_trading_days_to_expiry": minimum_expiry_days,
             "cost_points_per_side": cost,
             "point_value_twd": point_value,
         },
@@ -3882,6 +3924,15 @@ def run_trend(
             ),
             "missing_held_contract_price_observations": 0,
             "end_of_sample_open_positions": 0,
+            "expiry_safety_enabled": expiry_safety_enabled,
+            "expiry_safety_cash_observations": sum(
+                item["decision_reason"] == "expiry_safety_cash"
+                for item in period_log
+            ),
+            "expiry_unsafe_exposure_observations": sum(
+                not item["expiry_safe"] and item["position"] != 0
+                for item in period_log
+            ),
         },
         "period_log": period_log,
         "trade_log": round_trip_log,
@@ -9711,6 +9762,16 @@ def command_run(args: argparse.Namespace):
         if engine_id == "tx-trend-following"
         else front_series(rows, config.get("session", "day"))
     )
+    if engine_id == "tx-trend-following":
+        if product_spec is None:
+            raise CliError(
+                4,
+                "product_spec_required",
+                "Trend 回測必須使用版本化 Product Spec 計算到期安全",
+            )
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
     minute_days: list[dict[str, Any]] | None = None
     official_us_rows: list[dict[str, Any]] | None = None
     institutional_rows: list[dict[str, Any]] | None = None
