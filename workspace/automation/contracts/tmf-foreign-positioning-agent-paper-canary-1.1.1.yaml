@@ -1,13 +1,13 @@
 automation_validation_contract_schema_version: 2
 contract_id: tmf-foreign-positioning-agent-paper-canary
-version: 1.1.0
-created_at: 2026-08-16T05:55:36+08:00
+version: 1.1.1
+created_at: 2026-08-16T06:19:34+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
 purpose: 只讓外資同向策略執行三個正式交易日的 TMF 日盤 Experimental Paper；不授予其他策略、夜盤或 Live 權限。
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc6
+  release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc7
   status: draft
   candidate_automations:
     - ai-quant-lab-paper-premarket

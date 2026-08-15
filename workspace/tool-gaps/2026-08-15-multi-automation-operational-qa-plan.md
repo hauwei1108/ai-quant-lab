@@ -90,3 +90,5 @@ RC4 已修正 RC3 的 alias、unsupported source 與 shallow semantic loader 缺
 使用者選擇只依策略實際 Exposure 驗收。Report 1.32.0 將 Preflight 情境拆成共通安全、日盤、夜盤與跨午夜四組；Architecture Scope schema 2 以 `required_sessions` 及 Signal／Execution／Holding／Exit 明確描述實際 Exposure。日盤限定策略只要求共通安全與日盤情境，額外加入夜盤交易 fixture 會被視為不屬於本策略的多餘證據而拒絕；平台夜盤與跨午夜相容性仍由 Operational QA 負責，不因本修正移除。
 
 RC6 草稿已在隔離 SQLite 及正式本機 Ops DB 分別通過 `release create` 與 `release verify`：54 個 Binding、完整 Candidate Graph、Composite identity／authority 與 SHA-256 全部一致，`drift=[]`。Report 108 tests、Common 12 tests、Ops 84 tests 通過。這解決 RC4 的 Preflight reader／Scope 契約不相容，但仍未產生 Frozen QA Plan、正式控制面 Runtime Evidence 或 Canary 授權；後續必須由獨立 QA 對 RC6 重新凍結與驗收。
+
+RC6 Frozen Plan 後，獨立 QA 在乾淨 commit `bcafa333...` 發現 `tests/cloud/test_agent_paper_handoff.py` 仍斷言已被取代的 Contract 1.0.0；直接相關 Cloud/Paper 回歸 41 tests 有 1 failure，因此 RC6 結論固定為 FAILED，不得因後續工作樹修正而回溯改寫。RC7 將 Contract／QA Definition 升為 1.1.1、修正該 assertion，並把 `cloud_agent_paper_handoff_tests` 新增為第 55 個 Release Binding。RC7 在隔離與正式本機 Ops DB 的 draft verify 均通過，另有 Common 12、Ops 84、Report 108、Cloud 36 tests 全數通過；仍需全新的 Frozen Plan 與獨立 QA。
