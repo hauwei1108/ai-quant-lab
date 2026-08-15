@@ -1,0 +1,146 @@
+paper_readiness_schema_version: 1
+readiness_id: tmf-day-price-shock-night-reversal-0.2.0-20260815
+created_at: 2026-08-15T11:52:00+08:00
+decision_owner: Validation Agent_and_Portfolio Agent
+task_id: tmf-night-price-shock-paper-readiness-20260815
+strategy_id: tmf-day-price-shock-night-reversal
+strategy_version: 0.2.0
+current_stage: backtested
+decision: ready_for_separate_experimental_paper_activation_decision
+rationale: 所有現行 Experimental Paper 技術閘門均已通過；目前 Context 明確禁止啟用，因此本文件只證明可另行決定是否啟用，不授予 Paper、Portfolio、Broker 或 Live 權限。
+standards_lowered: false
+gates:
+  successful_backtest: true
+  evidence_integrity: true
+  realistic_cost_resilience: true
+  actual_product_account_risk: true
+  deterministic_signal_runtime: true
+  paper_broker_and_reconciliation_available: true
+formal_backtests:
+  environment: aws_development
+  baseline:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860232662
+    run_id: bt-16d4a3a81851236b7494
+    artifact: workspace/backtests/runs/bt-16d4a3a81851236b7494.json
+    sha256: ae2cfc58871402c6f72eabbfae510190df2a55db49b5a6825aac38949c794cde
+    total_return_price_normalized: 0.05468471820427534
+    sharpe_zero_rate: 0.40380498183216496
+    maximum_drawdown: -0.07005828923435131
+    round_trips: 32
+    forbidden_regime_exposure_ratio: 0
+    uncertain_regime_exposure_ratio: 0
+  realistic_cost_8_points_per_side:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860275274
+    run_id: bt-4117df8f8d30cc94f959
+    artifact: workspace/backtests/runs/bt-4117df8f8d30cc94f959.json
+    sha256: fdd5424ba38ef683f44b9ff99b5bc156d39a7e5349eed3c348e858d7a6d7291e
+    total_return_price_normalized: 0.04720569289707699
+    sharpe_zero_rate: 0.3567120056166387
+    maximum_drawdown: -0.07220388512000997
+    round_trips: 32
+  predeclared_structure_stability: passed_exactly_3_of_4
+formal_account_risk:
+  environment: aws_development
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31862804314
+  workflow_run_id: 31862804314
+  workflow_job_id: 94958970713
+  tool_run_id: 4719f6a4cb99417f9d0d13dcc0667940
+  stress_id: stress-a74e598763fcbb76b8b0
+  timestamp: 2026-08-15T11:49:14.863694+08:00
+  decision: account_limits_passed
+  artifact_runtime_path: /opt/aiql/workspace/risk/stress/tmf-day-price-shock-night-reversal-0.2.0-200k-mandate-2.0.1-aws-development.json
+  artifact_sha256: d2646e7fe5f63ddfdaf6eb2d6d2f96c735852b841e71f12b62f2d45a02adb39e
+  checks_passed: 8
+  checks_total: 8
+  account_summary:
+    initial_equity_twd: 200000
+    ending_equity_twd: 243790
+    minimum_equity_twd: 194030
+    maximum_drawdown_twd: 12200
+    maximum_drawdown_limit_twd: 40000
+    worst_daily_pnl_twd: -4000
+    worst_trade_pnl_twd: -4000
+    maximum_planned_loss_limit_twd: 4000
+    estimated_margin_twd: 31800
+    maximum_margin_limit_twd: 80000
+    maximum_margin_utilization: 0.16389218162139876
+  protective_stop:
+    stop_distance_points: 392
+    stop_triggered_trades: 14
+    gap_overrun_trades: 0
+    mandatory_flat_time: "05:00"
+  paper_approved: false
+  live_approved: false
+  lifecycle_effect: none
+runtime_qualification:
+  source_commit: 5710ff46ada4c19b1d4c08ed2250c6fd51288c5a
+  cloud_release:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31862401657
+    release_number: 91
+    image_index_digest: sha256:f3c414f1baad353cfacf5c0b30a1e501f73ab167de6a6ff7e9c53a890de3899f
+    arm64_child_digest: sha256:bdffb33fa1283d21251bc6c2f841d5928420b44df5faa1e620abc64f4c1215a1
+    vulnerability_scan: {critical: 0, high: 0}
+    shioaji_read_only_validation: passed
+    transaction_authority: false
+    live_effect: none
+  deterministic_signal:
+    status: passed
+    properties:
+      - complete_day_session_only
+      - no_current_or_future_reference
+      - positive_shock_maps_to_short_and_negative_shock_maps_to_long
+      - forbidden_or_uncertain_regime_maps_to_cash
+      - same_explicit_contract_required
+  paper_broker_and_reconciliation:
+    status: passed_capability_only
+    properties:
+      - night_session_1500_to_0500
+      - mandatory_flat_at_0500
+      - paper_gate_required
+      - lost_submit_response_recovers_by_status_and_reconcile
+      - reconciliation_is_idempotent_and_redacted
+    schedule_activated: false
+    broker_order_sent: false
+verification:
+  targeted_contract_tests:
+    status: passed
+    count: 11
+    verified_at: 2026-08-15T11:53:00+08:00
+    scope:
+      - night_coverage_and_same_contract_integrity
+      - deterministic_price_shock_signal_and_no_future_reference
+      - forbidden_and_uncertain_regime_zero_exposure
+      - account_risk_stress
+      - paper_gate_and_0500_force_flat
+      - lost_response_recovery_and_idempotent_reconciliation
+      - redacted_reconciliation_persistence
+  repository_hygiene: passed
+authority_proof:
+  context:
+    artifact: workspace/context/tmf-night-price-shock-paper-readiness-1.0.0.yaml
+    sha256: 061e7ec950e5ce9e69fcafc73a6c5810241f5aaa8de4a85b7a6bce7db1926788
+    experimental_paper_activation_approved: false
+    signal_generation: false
+    paper_trading: false
+    broker_orders: false
+  mandate:
+    artifact: workspace/context/investment-mandate-2.0.1.yaml
+    sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+  execution_profile:
+    artifact: rules/execution-profiles/tmf-night-direct-1.1.0.yaml
+    sha256: e89a2f843a83e2ecc934efaab8a07b56225b94bcb7f30d46f0b41694b685dff2
+  registry_experimental_paper_authority: false
+  portfolio_eligible: false
+  signal_generated: false
+  paper_activated: false
+  live_activated: false
+limitations:
+  - 既有歷史已被研究過；本次 AWS 重跑證明可重現、成本韌性與 Runtime 一致性，但不構成獨立 OOS。
+  - 基準樣本的空單合計虧損 1429 點；不得在看到結果後刪除空單來美化 0.2.0。
+  - 嚴格 1.25 真實波幅版本為負；策略只通過事前聲明的四種結構中三種，不得宣稱對參數不敏感。
+  - 帳戶壓力測試的 21.895% 帳戶報酬是以一口與 20 萬帳戶換算，只用來檢查承受能力，不可拿來取代策略回測報酬。
+next_required_decision:
+  action: create_a_separate_activation_context_and_decide_whether_to_enter_experimental_paper
+  may_reuse_frozen_strategy_rules: true
+  may_change_parameters_direction_regime_or_exit_without_new_research: false
+  current_context_can_activate: false

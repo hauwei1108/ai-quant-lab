@@ -17,6 +17,7 @@ decision:
   historical_characterization_standard: passed
   independent_out_of_sample_edge: not_proven
   ready_for_experimental_paper_activation: false
+  ready_for_separate_experimental_paper_activation_decision: true
   standards_lowered: false
   paper_activated: false
   live_effect: none
@@ -116,10 +117,19 @@ qualification_progress:
     aws_artifact_sha256: fdd5424ba38ef683f44b9ff99b5bc156d39a7e5349eed3c348e858d7a6d7291e
   exact_aws_artifact_reconstruction: passed_for_baseline_and_cost8
   account_risk_local_dry_run: passed
-  account_risk_aws_development: pending
+  account_risk_aws_development:
+    status: passed
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31862804314
+    stress_id: stress-a74e598763fcbb76b8b0
+    artifact_sha256: d2646e7fe5f63ddfdaf6eb2d6d2f96c735852b841e71f12b62f2d45a02adb39e
+    checks: 8_of_8_passed
+  deterministic_signal_runtime: passed
+  paper_broker_and_reconciliation_capability: passed
+  readiness_artifact: workspace/validation/paper-readiness/tmf-day-price-shock-night-reversal-0.2.0-20260815.yaml
+  readiness_result: ready_for_separate_experimental_paper_activation_decision
   paper_activation: forbidden_by_current_context
 effects:
-  strategy_lifecycle: unchanged
+  strategy_lifecycle: idea_to_backtested
   signal: none
   paper: none
   portfolio: none
