@@ -1883,8 +1883,12 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
             or trade.get("contract")
             or ""
         )
-        entry_date = str(trade.get("entry_date", ""))
-        exit_date = str(trade.get("exit_date", ""))
+        if run.get("engine_id") == "tx-foreign-positioning-global-intraday":
+            entry_date = str(trade.get("signal_date", ""))
+            exit_date = entry_date
+        else:
+            entry_date = str(trade.get("entry_date", ""))
+            exit_date = str(trade.get("exit_date", ""))
         entry_price = float(trade.get("entry_price"))
         original_exit = float(trade.get("exit_price"))
         direction = 1 if trade.get("direction") == "long" else -1
