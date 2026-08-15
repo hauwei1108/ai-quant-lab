@@ -1,0 +1,178 @@
+research_batch_schema_version: 1
+cycle_id: research-20260815-bull-slow-trend-transfer
+created_at: 2026-08-15T14:36:09+08:00
+owner: Research Agent
+status: completed_tx_retained_tmf_transfer_inconclusive
+context:
+  path: workspace/context/tmf-bull-slow-trend-transfer-research-1.0.0.yaml
+objective: 檢驗 Bull-only 慢速趨勢是否具長期穩定性，並確認同規則轉移至 TMF 時沒有明顯失真
+objective_product: TMF
+long_history_signal_product: TX
+memory_index_before_selection:
+  cutoff: 2026-08-15T14:36:09+08:00
+  path: workspace/memory/indexes/2026-08-15/memory-index-4d4e3edb6abd9f2bd0b3.json
+  sha256: 07da40da637c285d1d141d5daeba50d90df83dd550a275682d0bb2e5d88664d0
+memory_recall_before_selection:
+  query: Bull only slow trend moving average TMF transfer
+  path: workspace/memory/recalls/2026-08-15/memory-recall-447a3e0bb216544359a9.json
+  sha256: b6cc90ece5b07729644eae44e2cd3814a47600902a15f2e2d0e2601148ce9b83
+strategy_library_before_selection:
+  list_run_id: 565238b0ffd246b29ba9ff2a349f22e3
+  observed_strategy_count: 18
+known_parent_result:
+  strategy_id: tx-slow-dual-moving-average-regime-specialist
+  version: 0.2.0
+  cycle: research-20260815-slow-trend-regime-specialist
+  combined_strategy_decision: rejected
+  result_seen_before_this_selection: true
+  observed_bull_long_pnl_points: 23412.0
+  observed_bear_short_pnl_points: -2454.0
+  contamination_effect: new Bull-only hypothesis is exploratory and cannot use the same TX history as independent validation
+market_evidence_before_selection:
+  health_run_id: ed8a1594153941d8b2942ace1d0e62f0
+  tmf_status_run_id: d9a02827ca9542c28b09a9033e0e62c6
+  tmf_summary_run_id: b52d8021a0a9475992103ec1be97f59f
+  tmf_indicators_run_id: fb43eb865bb547feb520c99979d985d2
+  tmf_data_start: 2024-07-29
+  tmf_data_end: 2026-08-13
+  tmf_daily_observations: 497
+  tmf_long_history_validation_sufficient: false
+maximum_ideas: 1
+ideas_considered: 1
+maximum_formal_candidates: 2
+formal_candidates_selected: 2
+selection_completed_before_new_backtests: true
+idea:
+  family_id: index-bull-slow-dual-moving-average-regime-specialist
+  plain_mechanism: 只有市場大方向已是 Bull，且 20 日均線仍高於 120 日均線時才持有多單；Bear 與盤整完全不交易
+  result_derived: true
+  selected_for_formal_candidates: true
+formal_candidates:
+  - rank: 1
+    strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+    version: 0.1.0
+    product: TX
+    role: long_history_robustness
+    hypothesis_fingerprint: a4fd952d21551069d9ab5b110ea9476621806a34a57b43c3058e1993fe6b643d
+  - rank: 2
+    strategy_id: tmf-bull-slow-dual-moving-average-regime-specialist
+    version: 0.1.0
+    product: TMF
+    role: short_history_product_transfer
+    hypothesis_fingerprint: 113c58d1d48c613a985245fb38d186552b22ce0c95ca70a9c94fae1caea4b3d3
+frozen_core_rules:
+  applicable_regime: Bull
+  allowed_position: long
+  prohibited_regimes: [Bear, Sideway, uncertain]
+  fast_window: 20
+  slow_window: 120
+  max_holding_days: 20
+  minimum_trading_days_to_expiry: 3
+  baseline_cost_points_per_side: 6
+  maximum_contracts: 1
+  same_period_reversal: forbidden
+tx_predeclared_runs:
+  - name: baseline
+    config: configs/tx-baseline.yaml
+  - name: cost_stress
+    config: configs/tx-cost-stress.yaml
+  - name: slower_fast
+    config: configs/tx-slower-fast.yaml
+  - name: shorter_holding
+    config: configs/tx-shorter-holding.yaml
+  - name: longer_holding
+    config: configs/tx-longer-holding.yaml
+tx_retention_gates:
+  - baseline total net pnl must be positive
+  - baseline must have at least 100 complete round trips
+  - baseline remains positive after removing its largest winning trade
+  - baseline has positive net pnl in at least two of 2005-2011, 2012-2018 and 2019-2026
+  - at least four of five predeclared runs have positive total net pnl
+  - at least three of five predeclared runs remain positive after removing their largest winner
+  - no run has forbidden or uncertain Regime exposure, expiry-unsafe exposure, contract substitution, same-period reversal, missing held-contract price, or open end position
+tmf_predeclared_runs:
+  - name: baseline
+    config: configs/tmf-baseline.yaml
+  - name: cost_stress
+    config: configs/tmf-cost-stress.yaml
+tmf_transfer_gates:
+  - at least 12 complete round trips in the TMF baseline; otherwise transfer is inconclusive rather than long-history rejection
+  - baseline and cost stress total net pnl are both positive
+  - both TMF runs remain positive after removing their largest winner
+  - overlapping raw trend direction agrees with TX on at least 90 percent of comparable dates
+  - overlapping Regime direction agrees with TX on at least 85 percent of comparable dates
+  - no forbidden or uncertain Regime exposure, expiry-unsafe exposure, contract substitution, same-period reversal, missing held-contract price, or open end position
+interpretation_rules:
+  - robustness variants are pass-fail checks; the canonical parameters remain 20/120/20 and no best variant will be selected
+  - TMF short history cannot grant historical validation or Paper qualification
+  - local runs cannot grant Strategy qualification
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+outputs:
+  tx_coverage:
+    path: coverage/tx-bull-slow-trend.json
+    precheck_id: coverage-f1ec2ca8b956c79f573d
+    sha256: c7588e521a46e8f0d2cb0c4ba376ae72c6132033983a72b429e63bf9fcdcb64c
+    eligible_regime_observations: 1967
+    decision: coverage_sufficient
+  tmf_coverage:
+    path: coverage/tmf-bull-slow-trend.json
+    precheck_id: coverage-ef64a9431fe7ceef5ad4
+    sha256: 27d6118e9439ec6807d918c4e32d459b73f2fc465d54ef0937984e78161720ee
+    eligible_regime_observations: 221
+    decision: coverage_sufficient_for_short_history_transfer_only
+  tx_compare_run_id: e3d95c20720b416382c0e1b6c876e09c
+  tmf_compare_run_id: 2b933f0925c84f30a828951053baf31c
+  tx_runs:
+    baseline:
+      run_id: bt-13f12e8c520e56d7247a
+      artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
+      total_pnl_points: 23412.0
+      round_trips: 208
+      largest_winner_points: 4613.0
+      pnl_without_largest_winner_points: 18799.0
+      broad_period_pnl_points: {2005_2011: 1097.0, 2012_2018: -2861.0, 2019_2026: 25176.0}
+      artifact_status: removed_after_research_summary
+    cost_stress:
+      run_id: bt-203cc3b4fdaa02c93183
+      artifact_sha256: bc9784f946560fc58c7b7059740bef72ef1b5f4007ae392bdc1e9a1ac0d15ead
+      total_pnl_points: 22580.0
+      pnl_without_largest_winner_points: 17971.0
+      artifact_status: removed_after_research_summary
+    slower_fast:
+      run_id: bt-4306dc5e4f92311da18e
+      artifact_sha256: 251221b24c1157bfe702e4d87a7da8ba48dec0ee75d94a2e290f615c45a5a503
+      total_pnl_points: 23850.0
+      pnl_without_largest_winner_points: 19237.0
+      artifact_status: removed_after_research_summary
+    shorter_holding:
+      run_id: bt-45b03ec3f2c2490214dc
+      artifact_sha256: 97cc4a384996aac66dac56a69816140573984ec096a5c5afa334dfb95871ca62
+      total_pnl_points: 23270.0
+      pnl_without_largest_winner_points: 17919.0
+      artifact_status: removed_after_research_summary
+    longer_holding:
+      run_id: bt-bc55c49cba69ef287637
+      artifact_sha256: 9e8bcf1462a928fef45ad5ba42ed014f04bb4b8cc663201d5bcc6486b80b7d4e
+      total_pnl_points: 22412.0
+      pnl_without_largest_winner_points: 18370.0
+      artifact_status: removed_after_research_summary
+  tmf_runs:
+    baseline:
+      run_id: bt-914f404b196caf64a2b4
+      artifact_sha256: 7804c28216392fdcff11323a5a5d66ed5e85b2101d472c15613a5744932b8d21
+      total_pnl_points: 18466.0
+      round_trips: 11
+      pnl_without_largest_winner_points: 13813.0
+      artifact_status: removed_after_research_summary
+    cost_stress:
+      run_id: bt-89d5a58342dac25a40c7
+      artifact_sha256: 5d8438bdc469f113f306d4906d4e33ad00a825e8811fac807c61a53db4467976
+      total_pnl_points: 18422.0
+      round_trips: 11
+      pnl_without_largest_winner_points: 13773.0
+      artifact_status: removed_after_research_summary
+  transfer_agreement: transfer/tx-tmf-overlap.yaml
+  conclusion: conclusion.yaml

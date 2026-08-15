@@ -1,0 +1,120 @@
+registration:
+  registered_at: '2026-08-15T14:43:45.446186+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260815-bull-slow-trend-transfer\candidates\tmf-bull-slow-dual-moving-average-regime-specialist-0.1.0.yaml
+  source_sha256: 56f539595d771d097a168b376974678e00182946372a61fdfd8b0a00855e1297
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tmf-bull-slow-dual-moving-average-regime-specialist
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-15 14:36:09+08:00
+  owner: Research Agent
+  engine_id: tx-trend-following
+  strategy_role: regime_specialist
+  hypothesis: 與 TX 追蹤同一指數的 TMF，在 Bull Regime 與 20/120 多頭排列下應呈現相近方向；短歷史只用來檢查商品轉移，不作長期
+    Edge 驗證
+  falsifiable_claim: 固定 20/120 日均線、最長持有 20 日、到期前至少 3 個交易日退出及每邊 6 點成本後，TMF 可形成足夠完整交易，且與
+    TX 重疊日期的方向大致一致、沒有合約完整性錯誤
+  market:
+    product: TMF
+    session: day
+    frequency: daily
+  rules:
+    signal: 20 日均線高於 120 日均線時才有多方候選
+    direction: Bull 只允許多單；Bear、Sideway 或 uncertain 保持現金
+    entry: 訊號日收盤建立最多一口當日最大成交量明確契約，損益自下一個完整日線區間開始
+    exit: 依序在主力契約改變、距最後交易日小於等於 3 個交易日、Regime 不再是 Bull、均線不再多頭排列或持有期滿時退出
+    holding: 最多一口明確契約，可跨日；退出當期不得反手或換約
+  parameters:
+    baseline_fast_window: 20
+    baseline_slow_window: 120
+    baseline_max_holding_days: 20
+    baseline_minimum_trading_days_to_expiry: 3
+  parameter_space:
+    fast_window:
+    - 20
+    slow_window:
+    - 120
+    max_holding_days:
+    - 20
+    minimum_trading_days_to_expiry:
+    - 3
+  parameter_constraints:
+  - slow_window > fast_window > 1
+  - minimum_trading_days_to_expiry >= 1
+  - moving averages use signal-day and prior completed closes only
+  - Bull permits long only and Bear is prohibited
+  - maximum position is one explicit contract
+  - held-contract substitution and same-period reversal are forbidden
+  - selected-contract change or expiry-safety exit requires one cash period
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - Low
+      - Normal
+      - High
+      allowed_positions:
+      - long
+    prohibited:
+      direction:
+      - Bear
+      - Sideway
+      - uncertain
+      volatility:
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: signal_day_close_then_next_period_cash
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tmf-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tmf-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    stress_points_per_side: 8
+    status: conservative_research_assumption
+  failure_conditions:
+  - fewer than 12 complete baseline round trips makes transfer evidence inconclusive
+  - baseline or cost-stress total edge is not positive
+  - either run becomes non-positive after removing its largest winning trade
+  - overlapping raw trend direction agrees with TX on less than 90 percent of comparable
+    dates
+  - overlapping Regime direction agrees with TX on less than 85 percent of comparable
+    dates
+  - any future-data, forbidden-regime, expiry-unsafe exposure, held-contract substitution,
+    same-period reversal, missing held-contract price, or open end-position failure
+  data_reuse_policy:
+    same_underlying_tx_history_previously_seen: true
+    tmf_history_starts: 2024-07-29
+    tmf_long_history_validation_sufficient: false
+    historical_validation_allowed: false
+    independent_oos_claim: false
+    required_next_evidence_if_retained: frozen_AWS_development_rerun_and_prospective_TMF_observation
+  research_lineage:
+    family_id: index-bull-slow-dual-moving-average-regime-specialist
+    cycle_id: research-20260815-bull-slow-trend-transfer
+    hypothesis_fingerprint: 113c58d1d48c613a985245fb38d186552b22ce0c95ca70a9c94fae1caea4b3d3
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+    transfer_from_strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+    transfer_from_version: 0.1.0
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 2
+    formal_candidate_rank: 2
+    family_trial_number: 4
+    performance_trial_number: 3
+    selection_basis: 使用者選擇把 TX 長歷史與 TMF 短歷史分開使用；本候選只檢查同規則放到 TMF 後的方向與合約完整性
+    data_reuse_disclosure: 已看過相同指數的 TX Bull 做多結果，且 TMF 只有 2024 年後資料；本輪不把 TMF 短樣本宣稱為長期或獨立驗證
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260815-bull-slow-trend-transfer/coverage/tmf-bull-slow-trend.json
+      sha256: 27d6118e9439ec6807d918c4e32d459b73f2fc465d54ef0937984e78161720ee

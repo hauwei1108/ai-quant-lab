@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tmf-bull-slow-dual-moving-average-regime-specialist",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T14:43:45.451924+08:00",
+      "evidence": "56f539595d771d097a168b376974678e00182946372a61fdfd8b0a00855e1297"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T14:45:35.450188+08:00",
+      "evidence": "bt-914f404b196caf64a2b4"
+    }
+  ]
+}

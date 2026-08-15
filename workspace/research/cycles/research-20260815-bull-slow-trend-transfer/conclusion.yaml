@@ -1,0 +1,111 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-bull-slow-trend-transfer
+created_at: 2026-08-15T14:47:00+08:00
+completed_at: 2026-08-15T14:47:00+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: retain_tx_exploratory_signal_tmf_transfer_inconclusive
+plain_conclusion: Bull-only 慢趨勢通過全部事前 TX 穩健性門檻，值得保留；TMF 方向與 TX 高度一致且短樣本獲利，但只有 11 趟、低於事前要求的 12 趟，因此 TMF 商品轉移尚不能算通過
+canonical_strategy:
+  strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+  version: 0.1.0
+  engine_id: tx-trend-following
+  lifecycle_stage: backtested
+  applicable_regime: Bull
+  allowed_position: long
+  prohibited_regimes: [Bear, Sideway, uncertain]
+  parameters: {fast_window: 20, slow_window: 120, max_holding_days: 20, minimum_trading_days_to_expiry: 3}
+  cost_points_per_side: 6
+tx_baseline:
+  evaluation_period: {start: 2005-01-03, end: 2026-08-13}
+  run_id: bt-13f12e8c520e56d7247a
+  run_artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
+  run_artifact_status: removed_after_research_summary
+  observations: 5312
+  applicable_regime_observations: 1966
+  round_trips: 208
+  total_pnl_points: 23412.0
+  total_cost_points: 2496.0
+  largest_winner_points: 4613.0
+  pnl_without_largest_winner_points: 18799.0
+  win_rate: 0.4519230769
+  average_holding_days: 7.5576923077
+  annualized_return_price_normalized: 0.0396291139
+  sharpe_zero_rate: 0.4290785309
+  max_drawdown_price_normalized: -0.3873590591
+  cash_ratio: 0.7040662651
+  broad_periods:
+    - {period: 2005-2011, round_trips: 70, net_pnl_points: 1097.0, positive: true}
+    - {period: 2012-2018, round_trips: 65, net_pnl_points: -2861.0, positive: false}
+    - {period: 2019-2026, round_trips: 73, net_pnl_points: 25176.0, positive: true}
+tx_predeclared_gate:
+  baseline_positive: {observed: 23412.0, passed: true}
+  baseline_minimum_100_round_trips: {observed: 208, passed: true}
+  baseline_positive_without_largest_winner: {observed: 18799.0, passed: true}
+  baseline_two_of_three_broad_periods_positive: {observed: 2, passed: true}
+  positive_total_runs: {required: 4, observed: 5, passed: true}
+  positive_without_largest_winner_runs: {required: 3, observed: 5, passed: true}
+  integrity_clean_all_runs: {observed: true, passed: true}
+  overall_passed: true
+tx_robustness_runs:
+  - {name: baseline, run_id: bt-13f12e8c520e56d7247a, net_pnl_points: 23412.0, pnl_without_largest_winner_points: 18799.0}
+  - {name: cost_stress, run_id: bt-203cc3b4fdaa02c93183, net_pnl_points: 22580.0, pnl_without_largest_winner_points: 17971.0}
+  - {name: slower_fast, run_id: bt-4306dc5e4f92311da18e, net_pnl_points: 23850.0, pnl_without_largest_winner_points: 19237.0}
+  - {name: shorter_holding, run_id: bt-45b03ec3f2c2490214dc, net_pnl_points: 23270.0, pnl_without_largest_winner_points: 17919.0}
+  - {name: longer_holding, run_id: bt-bc55c49cba69ef287637, net_pnl_points: 22412.0, pnl_without_largest_winner_points: 18370.0}
+tmf_transfer:
+  strategy_id: tmf-bull-slow-dual-moving-average-regime-specialist
+  version: 0.1.0
+  lifecycle_stage: backtested
+  data_period: {start: 2024-07-29, end: 2026-08-13}
+  evaluation_period: {start: 2025-01-20, end: 2026-08-13}
+  baseline_run_id: bt-914f404b196caf64a2b4
+  baseline_artifact_sha256: 7804c28216392fdcff11323a5a5d66ed5e85b2101d472c15613a5744932b8d21
+  baseline_artifact_status: removed_after_research_summary
+  baseline_round_trips: 11
+  baseline_total_pnl_points: 18466.0
+  baseline_total_pnl_twd_per_contract: 184660.0
+  baseline_pnl_without_largest_winner_points: 13813.0
+  cost_stress_run_id: bt-89d5a58342dac25a40c7
+  cost_stress_artifact_sha256: 5d8438bdc469f113f306d4906d4e33ad00a825e8811fac807c61a53db4467976
+  cost_stress_artifact_status: removed_after_research_summary
+  cost_stress_total_pnl_points: 18422.0
+  cost_stress_pnl_without_largest_winner_points: 13773.0
+tmf_predeclared_gate:
+  minimum_12_round_trips: {required: 12, observed: 11, passed: false}
+  baseline_and_cost_stress_positive: {observed: true, passed: true}
+  both_positive_without_largest_winner: {observed: true, passed: true}
+  raw_trend_direction_agreement: {required_minimum: 0.9, observed: 1.0, passed: true}
+  regime_direction_agreement: {required_minimum: 0.85, observed: 1.0, passed: true}
+  integrity_clean_both_runs: {observed: true, passed: true}
+  overall_passed: false
+  decision: inconclusive_due_to_short_history_and_one_missing_round_trip
+integrity:
+  forbidden_regime_exposure_ratio_all_runs: 0.0
+  uncertain_regime_exposure_ratio_all_runs: 0.0
+  expiry_unsafe_exposure_observations_all_runs: 0
+  held_contract_substitutions_all_runs: 0
+  missing_held_contract_price_observations_all_runs: 0
+  same_period_reversals_all_runs: 0
+  end_of_sample_open_positions_all_runs: 0
+interpretation:
+  - TX 五個事前版本全部為正，且全部拿掉最大贏家後仍為正，顯示結果不是單一參數或一筆交易撐起
+  - 2012 至 2018 年在五個 TX 版本都為負；這條策略不是任何時期都有效，且 2019 年後貢獻很大
+  - canonical TX 的年化價格正規化報酬約 3.96%、Sharpe 約 0.43、最大回撤約 38.7%，因此它是值得繼續驗證的 Regime 專家，不是已證明優秀的獨立策略
+  - TMF 在波動狀態暖機完成後與 TX 有 99.55% 持倉日期一致，但只有 11 趟，短樣本的高勝率與高 Sharpe 不可信賴
+  - Bull-only 是看過父策略結果後衍生的假設，相同 TX 歷史只能證明穩健性，不能當獨立樣本外驗證
+qualification:
+  tx_research_status: retained_for_frozen_AWS_development_rerun
+  tmf_transfer_status: inconclusive
+  historical_validation_opened: false
+  paper_ready: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+required_next_evidence:
+  - 以完全凍結的 20/120/20、到期前 3 日、每邊 6 點成本及資料契約在 AWS Development 重跑 TX
+  - 延續累積 TMF 完整交易，至少補足事前 12 趟門檻並保留前瞻觀察
+  - 若 AWS 與前瞻證據都通過，再由 Validation 與 Portfolio 判斷 Experimental Paper Qualification
+outcome: exploratory_retention_without_paper_authority

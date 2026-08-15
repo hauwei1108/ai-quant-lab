@@ -1,0 +1,45 @@
+transfer_evidence_schema_version: 1
+created_at: 2026-08-15T14:47:00+08:00
+source_runs:
+  tx:
+    run_id: bt-13f12e8c520e56d7247a
+    artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
+  tmf:
+    run_id: bt-914f404b196caf64a2b4
+    artifact_sha256: 7804c28216392fdcff11323a5a5d66ed5e85b2101d472c15613a5744932b8d21
+comparison_period:
+  start: 2025-01-20
+  end: 2026-08-12
+  common_dates: 377
+predeclared_agreement:
+  raw_trend_direction:
+    comparable_dates: 377
+    matches: 377
+    agreement_ratio: 1.0
+    required_minimum: 0.9
+    passed: true
+  regime_direction:
+    comparable_dates: 377
+    matches: 377
+    agreement_ratio: 1.0
+    required_minimum: 0.85
+    passed: true
+diagnostic_agreement:
+  tmf_volatility_ready_dates: 224
+  tmf_volatility_uncertain_dates: 153
+  full_regime_key_agreement_all_dates: 0.5702917772
+  full_regime_key_agreement_when_tmf_volatility_ready: 0.9598214286
+  position_agreement_all_dates: 0.8885941645
+  position_agreement_when_tmf_volatility_ready: 0.9955357143
+  position_mismatch_dates: 42
+  position_mismatch_when_tmf_volatility_ready: 1
+  mismatch_direction: TX_long_TMF_cash
+  mismatch_reason_counts:
+    tmf_cash_during_short_history_volatility_warmup: 41
+    tmf_expiry_safety_cash: 1
+interpretation:
+  - 均線方向與 Bull/Bear/Sideway 方向在全部重疊日期一致
+  - 主要持倉差異來自 TMF 歷史不足 252 日時波動狀態為 uncertain，因此依規則保守空手
+  - TMF 波動狀態可判斷後，兩商品持倉有 99.55% 日期一致，唯一差異是商品各自到期安全現金日
+  - 以上只支持商品轉移機制沒有明顯方向失真，不補足 TMF 僅 11 趟完整交易的樣本不足
+authority_effect: none

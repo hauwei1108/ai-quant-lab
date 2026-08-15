@@ -1,0 +1,78 @@
+context_schema_version: 3
+context_id: tmf-bull-slow-trend-transfer-research
+version: 1.0.0
+task_id: tmf-bull-slow-trend-transfer-research-20260815
+mode: research
+status: completed
+created_at: 2026-08-15T14:36:09+08:00
+completed_at: 2026-08-15T14:47:00+08:00
+owner: AI Quant Team
+objective: 研究只在 Bull Regime 做多的慢速趨勢策略，分開驗證長期指數邏輯與 TMF 商品轉移，不要求全年獲利
+scope:
+  objective_product: TMF
+  long_history_signal_product: TX
+  transfer_product: TMF
+  signal_information_cutoff: completed_daily_observation
+  execution_model: next_daily_close_to_close
+  maximum_total_contracts: 1
+  multi_day_holding_research: allowed
+  overnight_exposure_research: allowed
+  allowed_direction: long_only
+  applicable_regime: Bull
+  prohibited_regimes: [Bear, Sideway, uncertain]
+  historical_data_source: finmind
+  historical_dataset: TaiwanFuturesDaily
+evidence_model:
+  tx_history_use: exploratory_long_history_robustness
+  tmf_history_use: short_history_product_transfer_only
+  tx_result_must_not_be_claimed_as_tmf_qualification: true
+  tmf_short_history_must_not_be_claimed_as_long_history_validation: true
+  local_result_must_not_be_claimed_as_formal_qualification: true
+  result_derived_hypothesis_disclosed: true
+research_controls:
+  maximum_ideas: 1
+  maximum_formal_candidates: 2
+  formal_selection_before_new_backtest_results: true
+  baseline_parameters_frozen_before_performance: true
+  robustness_variants_frozen_before_performance: true
+  no_best_variant_selection: true
+  no_post_result_parameter_search: true
+  regime_specialist_evaluation: true
+  all_year_profitability_required: false
+permissions:
+  market_data_read_and_sync: true
+  strategy_research: true
+  research_coverage_precheck: true
+  strategy_idea_registration: true
+  deterministic_local_backtest: true
+  independent_historical_validation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_schedules: false
+  live_trading: false
+safety:
+  live_enabled: false
+  maximum_research_position_contracts: 1
+  risk_override: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - rejected_at_tx_robustness
+    - retained_as_exploratory_tx_signal_only
+    - retained_with_tmf_transfer_support
+    - tmf_transfer_inconclusive_due_to_short_history
+  required_output: evidence-backed exploratory conclusion with data reuse, short TMF history and UNKNOWN explicitly marked
+  observed_outcome: retained_as_exploratory_tx_signal_only_with_tmf_transfer_inconclusive
+user_decisions:
+  bull_only_direction:
+    selected_option: A
+    selected_at: 2026-08-15T14:35:00+08:00
+    meaning: 研究只在 Bull Regime 做多的慢趨勢策略
+  evidence_split:
+    selected_option: A
+    selected_at: 2026-08-15T14:36:00+08:00
+    meaning: TX 長歷史檢查策略邏輯，TMF 短歷史只檢查商品轉移
+  paper_or_live_authority_granted: false

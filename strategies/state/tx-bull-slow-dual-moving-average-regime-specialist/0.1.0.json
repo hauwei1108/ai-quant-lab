@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tx-bull-slow-dual-moving-average-regime-specialist",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T14:43:45.096654+08:00",
+      "evidence": "b63141eebe03bb5ae80c1683b5687e0478574b10d553f66acb537b114e35eda3"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T14:45:35.141525+08:00",
+      "evidence": "bt-13f12e8c520e56d7247a"
+    }
+  ]
+}
