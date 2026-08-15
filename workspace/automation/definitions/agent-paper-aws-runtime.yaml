@@ -1,7 +1,7 @@
 schema_version: 2
 automation_key: agent-paper-aws-runtime
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
-operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
 status: PENDING_OPERATIONAL_RELEASE
 decision: workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md
 scheduler:

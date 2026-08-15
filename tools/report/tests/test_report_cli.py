@@ -6371,10 +6371,16 @@ class OperationalPreflightReportTests(unittest.TestCase):
         omit_scenario=None,
         dedicated_runtime_traces=False,
         share_first_trace=False,
+        scenario_ids=None,
     ):
         scenarios = []
         first_trace = None
-        for scenario_id in sorted(REPORT.REQUIRED_OFFLINE_SCENARIOS):
+        required_scenarios = (
+            REPORT.REQUIRED_OFFLINE_SCENARIOS
+            if scenario_ids is None
+            else set(scenario_ids)
+        )
+        for scenario_id in sorted(required_scenarios):
             if scenario_id == omit_scenario:
                 continue
             evidence_path = self.scenario_evidence
@@ -6459,6 +6465,96 @@ class OperationalPreflightReportTests(unittest.TestCase):
             encoding="utf-8",
         )
         return manifest
+
+    def write_exposure_scoped_day_scope(self):
+        self.scope.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "architecture_scope_schema_version": 2,
+                    "scope_id": "test-day-only-scope",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "confirmation_status": "human_confirmed",
+                    "required_sessions": ["day"],
+                    "exposure_scope": {
+                        "signal": "prior-day foreign positioning",
+                        "execution": "day-session entry",
+                        "holding": "day-session only",
+                        "exit": "day-session forced flat",
+                    },
+                    "strategy": {
+                        "id": "test-day-only-strategy",
+                        "version": "0.1.0",
+                    },
+                    "authority": {
+                        "capital_changed": False,
+                        "risk_limits_changed": False,
+                        "broker_authority_changed": False,
+                        "live_authority_changed": False,
+                    },
+                    "pending_human_decisions": [],
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+    def test_day_only_scope_requires_common_and_day_scenarios_only(self):
+        self.write_exposure_scoped_day_scope()
+        scope_document = REPORT.yaml.safe_load(
+            self.scope.read_text(encoding="utf-8")
+        )
+        required_scenarios = REPORT.required_offline_scenarios(scope_document)
+        self.assertIn("day_cash", required_scenarios)
+        self.assertIn("day_trade_round_trip", required_scenarios)
+        self.assertIn("forced_flat", required_scenarios)
+        self.assertIn("execution_reconcile_before_retry", required_scenarios)
+        self.assertNotIn("night_cash", required_scenarios)
+        self.assertNotIn("night_trade_round_trip", required_scenarios)
+        self.assertNotIn("cross_midnight_session_mapping", required_scenarios)
+
+        manifest = self.write_manifest(scenario_ids=required_scenarios)
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["data"]["decision"], "offline_release_ready")
+        scenario_check = next(
+            item
+            for item in result["data"]["checks"]
+            if item["rule"] == "required_offline_scenarios_exact_and_passed"
+        )
+        self.assertEqual(scenario_check["actual"]["required_sessions"], ["day"])
+        self.assertEqual(
+            scenario_check["actual"]["required_scenarios"],
+            sorted(required_scenarios),
+        )
+
+    def test_day_only_scope_rejects_unrequested_night_scenario(self):
+        self.write_exposure_scoped_day_scope()
+        scope_document = REPORT.yaml.safe_load(
+            self.scope.read_text(encoding="utf-8")
+        )
+        required_scenarios = REPORT.required_offline_scenarios(scope_document)
+        manifest = self.write_manifest(
+            scenario_ids=required_scenarios | {"night_trade_round_trip"}
+        )
+
+        result, code = REPORT.command_operational_preflight(
+            Namespace(manifest=str(manifest), target="offline_release")
+        )
+
+        self.assertEqual(code, 5)
+        scenario_check = next(
+            item
+            for item in result["data"]["checks"]
+            if item["rule"] == "required_offline_scenarios_exact_and_passed"
+        )
+        self.assertEqual(
+            scenario_check["actual"]["extra"], ["night_trade_round_trip"]
+        )
 
     def readiness_references(self):
         references = []

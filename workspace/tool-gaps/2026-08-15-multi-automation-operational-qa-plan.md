@@ -69,8 +69,24 @@ candidate_definition_alias_invalid: 候選Definition Alias不得為空
 
 RC3 的 Release Manifest 與 SQLite integrity 雖然通過，但完整 Candidate Bundle 無法被原生 Replay 載入；`rc3-release-composite-binding` 應判定為 `failed`，而不是 `unknown`。RC3 必須維持 frozen、paused、fail closed，不得授予 Canary。
 
+## RC4 Offline Preflight 契約不相容
+
+RC4 已以 schema 2 Candidate Graph 修正 RC3 的完整 loader 缺陷；Frozen Plan 後的原生 Replay 可載入三筆候選並通過完整 semantic graph。然而 `report operational-preflight --target offline_release` 的現行 reader 與本 Release 的活動 Operating Scope 不相容：
+
+- reader 要求 `confirmation_status: confirmed`，活動 Scope 使用 `human_confirmed`；
+- reader 要求舊式 `sessions.day/night: required`，活動 Scope 使用 `required_sessions: [day]` 並明確排除夜盤 Exposure；
+- reader 固定要求 18 個平台情境，其中包含 `night_trade_round_trip`，但本 Release 的實際 Exposure 是日盤歸零，夜盤只允許零交易 fail-closed 相容性檢查。
+
+因此不能藉由手工建立 Preflight Manifest 或加入無權限的夜盤交易 fixture 讓此 Gate 表面通過。`report operational-preflight` 在 RC4 應維持 `unknown / blocked_by_tool_contract`；這不否定已通過的 Candidate Graph 與 native offline Replay，但在 Tool 契約修正且以同一 Frozen Plan 重新產生原生 Preflight Evidence 前，不得把 Offline Preflight 宣稱為 passed，也不得進 Canary。
+
 ## RC4 候選圖修正
 
 RC4 新增共用 `tools/common/candidate_graph.py`，並由 `ops release verify`、Replay prompt binding 與 Report native trace boundary 共用完整 Candidate Graph 驗證。Candidate Bundle schema 2 明確區分 `zero_transaction_qa` 與 `bounded_paper_decision`，整包重算 Contract、Definition、Prompt、Alias、Authority、Identity 與 digest；任一 entry 失敗時不得回傳部分結果。Release Semantic Gate 另要求 Composite 恰好包含一個 QA、盤前與盤中兩個 Paper candidate，且新 validator 與 tests 本身皆為必要 Release binding。
 
 RC4 已修正 RC3 的 alias、unsupported source 與 shallow semantic loader 缺口；候選內容可在 `control_plane_state: not_created` 下合法驗證，而不冒充正式設定或 Runtime 已存在。正式 Automation handler 仍不可用，因此「候選設定可驗證」已解決，但「正式控制面建立與 Runtime 證據」仍維持 open／unknown，不能據此授予 Canary、Paper 新風險或 Live。
+
+## RC6 Exposure-scoped Preflight 修正
+
+使用者選擇只依策略實際 Exposure 驗收。Report 1.32.0 將 Preflight 情境拆成共通安全、日盤、夜盤與跨午夜四組；Architecture Scope schema 2 以 `required_sessions` 及 Signal／Execution／Holding／Exit 明確描述實際 Exposure。日盤限定策略只要求共通安全與日盤情境，額外加入夜盤交易 fixture 會被視為不屬於本策略的多餘證據而拒絕；平台夜盤與跨午夜相容性仍由 Operational QA 負責，不因本修正移除。
+
+RC6 草稿已在隔離 SQLite 及正式本機 Ops DB 分別通過 `release create` 與 `release verify`：54 個 Binding、完整 Candidate Graph、Composite identity／authority 與 SHA-256 全部一致，`drift=[]`。Report 108 tests、Common 12 tests、Ops 84 tests 通過。這解決 RC4 的 Preflight reader／Scope 契約不相容，但仍未產生 Frozen QA Plan、正式控制面 Runtime Evidence 或 Canary 授權；後續必須由獨立 QA 對 RC6 重新凍結與驗收。

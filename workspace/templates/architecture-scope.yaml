@@ -1,60 +1,25 @@
-architecture_scope_schema_version: 1
+architecture_scope_schema_version: 2
 scope_id: 唯一ID
 version: 版本
 created_at: 含時區時間
 owner: AI Hedge Fund Manager
-status: draft|active|superseded
-confirmation_status: pending_human_decision|confirmed
-markets: []
-products: []
-brokers: []
-sessions:
-  day: required|excluded|pending_human_decision
-  night: required|excluded|pending_human_decision
-  cross_midnight: required|excluded|pending_human_decision
-  closed_interval_position: allowed|forbidden|pending_human_decision
-modes:
-  research: true|false
-  backtest: true|false
-  paper: true|false
-  live: true|false
-capital_and_risk:
-  capital_twd:
-  max_contracts:
-  drawdown_boundary:
-  pending_items: []
-agent_authority:
-  autonomous_after_risk: true|false
-  human_approval_events: []
-strategy_lifecycle:
-  unvalidated_live_forbidden: true
-  selection_owner: Portfolio Agent
-implementation_choices:
-  - choice_id:
-    concern: language|runtime|database|framework|deployment|module_interface_seam_adapter|migration|other
-    current_state:
-    proposed_options: []
-    recommended_option:
-    selected_option:
-    decision_status: human_confirmed|existing_contract_only|implementation_detail|pending_human_decision
-    decision_source:
-    decided_at:
-    affected_scope: []
-    out_of_scope: []
-    authority_or_operational_impact:
-data_and_costs:
-  market_data_sources: []
-  fee_evidence_status: unknown|assumption_only|verified
-execution_and_recovery:
-  broker_tool_only: true
-  stop_and_force_flat_required: true
-  crash_recovery_required: true
-automation_and_notifications:
-  schedules: []
-  retry_policy:
-  anomaly_channel:
-acceptance:
-  offline_scenarios_required: true
-  complete_runtime_cycles_required:
-  live_requires_separate_human_approval: true
+status: draft|active|approved_pending_operational_release|superseded
+confirmation_status: pending_human_decision|human_confirmed
+required_sessions: [day|night|cross_midnight]
+exposure_scope:
+  signal: 實際使用的訊號時段
+  execution: 實際可進場的時段
+  holding: 實際可持有部位的時段
+  exit: 實際退場與強制歸零的時段
+strategy:
+  id: 策略ID
+  version: 策略版本
+  required_stage: experimental_paper|paper|live
+authority:
+  mode: paper|live
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false
+out_of_scope: []
 pending_human_decisions: []

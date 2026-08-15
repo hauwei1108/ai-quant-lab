@@ -1092,6 +1092,10 @@ tools:
     operational_preflight:
       command: operational-preflight
       supersession_command: operational-preflight-supersede
+      architecture_scope_schema_versions: [1, 2]
+      current_scope_scenario_selection: actual_signal_execution_holding_exit_exposure
+      day_only_strategy_requires_night_trade_scenarios: false
+      platform_night_cross_midnight_compatibility_owner: operational_qa
       governed_input_snapshot: single_read_bytes_hash_and_parse
       manifest_hash_reused_through_result_and_receipt: true
       architecture_scope_reference_single_snapshot: required
@@ -1218,11 +1222,11 @@ automations:
     id: ai-quant-lab-paper-premarket
     status: paused_pending_operational_release
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: aeec8fb686ca95e6601c94f675d674b8cfdb0123aaff5f212ef7956dad8977f9
+    definition_sha256: 1e48f0dce1195767d9166d669ebcd16eb129e607f004ad33207db6286a638e19
     prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
     prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
     control_plane_status: formal_handler_unavailable_not_created
     kind: project_cron
@@ -1243,11 +1247,11 @@ automations:
     id: ai-quant-lab-paper-intraday
     status: paused_pending_operational_release
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 8488f7cc1a550260b32843d49bb57c9306b0f2e0c261c00fb4706acc66274ec4
+    definition_sha256: 778ed43510f8c9a0ddb20f256c7fa35975bc82a88635374fad28b482b00e6141
     prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
     prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
     control_plane_status: formal_handler_unavailable_not_created
     kind: project_cron
@@ -1268,9 +1272,9 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 72b7bbd20945805275093111af02d73d69820ea7638ea5d3822b7b8b7cf330ec
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
-    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    definition_sha256: 2ad43e9066ed4b639922dca24fc2420d8cf492ba6ec240cb88af2d51c7a7e875
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: disabled

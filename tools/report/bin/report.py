@@ -30,7 +30,7 @@ except ImportError:
 
 
 TOOL_NAME = "report"
-TOOL_VERSION = "1.31.0"
+TOOL_VERSION = "1.32.0"
 AI_COST_MUTABLE_FIX_EVIDENCE_TYPES = {
     "report_cli_contract",
     "report_implementation",
@@ -117,11 +117,7 @@ AUDIT_LIFECYCLE_POLICY_RELATIVE = (
 AUDIT_ENFORCED_AT = "2026-07-24T17:41:00+08:00"
 STRATEGY_IDENTITY_ENFORCED_AT = "2026-07-29T15:10:29+08:00"
 OPERATIONAL_QA_GATE_ENFORCED_AT = "2026-07-31T09:24:16+08:00"
-REQUIRED_OFFLINE_SCENARIOS = {
-    "day_cash",
-    "day_trade_round_trip",
-    "night_cash",
-    "night_trade_round_trip",
+COMMON_OFFLINE_SCENARIOS = {
     "automation_missing_start_retry_once",
     "automation_late_fail_closed",
     "automation_dependency_missing",
@@ -132,19 +128,32 @@ REQUIRED_OFFLINE_SCENARIOS = {
     "execution_reconcile_before_retry",
     "crash_recovery_after_submit",
     "duplicate_trigger_short_circuit",
-    "forced_flat",
-    "night_force_flat_precheck",
-    "night_force_flat_primary_retry_once",
-    "night_force_flat_independent_safety",
-    "night_zero_exposure_at_0500",
     "readiness_rejects_semantic_failure",
     "paper_control_plane_confirmation",
     "transaction_terminal_async_governance",
-    "cross_midnight_session_mapping",
     "holiday_and_roll_fail_closed",
     "context_and_strategy_identity",
     "secret_scan",
 }
+SESSION_OFFLINE_SCENARIOS = {
+    "day": {
+        "day_cash",
+        "day_trade_round_trip",
+        "forced_flat",
+    },
+    "night": {
+        "night_cash",
+        "night_trade_round_trip",
+        "night_force_flat_precheck",
+        "night_force_flat_primary_retry_once",
+        "night_force_flat_independent_safety",
+        "night_zero_exposure_at_0500",
+    },
+    "cross_midnight": {"cross_midnight_session_mapping"},
+}
+REQUIRED_OFFLINE_SCENARIOS = COMMON_OFFLINE_SCENARIOS | set().union(
+    *SESSION_OFFLINE_SCENARIOS.values()
+)
 AUTOMATION_TRANSACTION_STATES = {
     "safe_cash",
     "flat_reconciled",
@@ -3674,6 +3683,75 @@ def load_preflight_reference_snapshot(
     return snapshot
 
 
+def operational_preflight_sessions(scope: dict[str, Any]) -> list[str]:
+    """Return the strategy's declared exposure sessions in stable order."""
+    if scope.get("architecture_scope_schema_version") == 1:
+        sessions = scope.get("sessions")
+        if not isinstance(sessions, dict):
+            return []
+        return [
+            session
+            for session in ("day", "night", "cross_midnight")
+            if sessions.get(session) == "required"
+        ]
+    if scope.get("architecture_scope_schema_version") != 2:
+        return []
+    sessions = scope.get("required_sessions")
+    if not isinstance(sessions, list):
+        return []
+    return [session for session in sessions if isinstance(session, str)]
+
+
+def required_offline_scenarios(scope: dict[str, Any]) -> set[str]:
+    """Select safety scenarios from the strategy's actual exposure scope."""
+    if scope.get("architecture_scope_schema_version") == 1:
+        # Historical schema 1 releases used one fixed day/night matrix.
+        return set(REQUIRED_OFFLINE_SCENARIOS)
+    required = set(COMMON_OFFLINE_SCENARIOS)
+    for session in operational_preflight_sessions(scope):
+        required.update(SESSION_OFFLINE_SCENARIOS.get(session, set()))
+    return required
+
+
+def exposure_scoped_architecture_scope_valid(scope: dict[str, Any]) -> bool:
+    """Validate the current strategy-exposure architecture scope contract."""
+    sessions = operational_preflight_sessions(scope)
+    exposure = (
+        scope.get("exposure_scope")
+        if isinstance(scope.get("exposure_scope"), dict)
+        else {}
+    )
+    strategy = scope.get("strategy") if isinstance(scope.get("strategy"), dict) else {}
+    authority = (
+        scope.get("authority") if isinstance(scope.get("authority"), dict) else {}
+    )
+    return (
+        scope.get("architecture_scope_schema_version") == 2
+        and scope.get("confirmation_status") == "human_confirmed"
+        and scope.get("pending_human_decisions") == []
+        and bool(sessions)
+        and len(sessions) == len(set(sessions))
+        and set(sessions).issubset(SESSION_OFFLINE_SCENARIOS)
+        and all(
+            isinstance(exposure.get(field), str) and bool(exposure[field].strip())
+            for field in ("signal", "execution", "holding", "exit")
+        )
+        and isinstance(strategy.get("id"), str)
+        and bool(strategy["id"].strip())
+        and isinstance(strategy.get("version"), str)
+        and bool(strategy["version"].strip())
+        and all(
+            authority.get(field) is False
+            for field in (
+                "capital_changed",
+                "risk_limits_changed",
+                "broker_authority_changed",
+                "live_authority_changed",
+            )
+        )
+    )
+
+
 def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
     """Validate architecture scope, offline scenarios and runtime evidence."""
     executed_at = now()
@@ -3730,9 +3808,8 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         args.target == "offline_release"
         and scope.get("status") == "approved_pending_operational_release"
     )
-    scope_valid = (
+    legacy_scope_valid = (
         scope.get("architecture_scope_schema_version") == 1
-        and scope_status_valid
         and scope.get("confirmation_status") == "confirmed"
         and scope.get("pending_human_decisions") == []
         and isinstance(scope.get("markets"), list)
@@ -3742,6 +3819,11 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
         and scope_sessions.get("day") == "required"
         and scope_sessions.get("night") == "required"
     )
+    scope_valid = scope_status_valid and (
+        legacy_scope_valid or exposure_scoped_architecture_scope_valid(scope)
+    )
+    required_scenarios = required_offline_scenarios(scope)
+    required_sessions = operational_preflight_sessions(scope)
     scenarios = manifest.get("offline_scenarios")
     scenario_evidence_mode = manifest.get(
         "scenario_evidence_mode",
@@ -3761,10 +3843,10 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             if scenario_id in scenario_map:
                 duplicate_scenarios.add(scenario_id)
             scenario_map[scenario_id] = item
-    missing_scenarios = sorted(REQUIRED_OFFLINE_SCENARIOS - set(scenario_map))
-    extra_scenarios = sorted(set(scenario_map) - REQUIRED_OFFLINE_SCENARIOS)
+    missing_scenarios = sorted(required_scenarios - set(scenario_map))
+    extra_scenarios = sorted(set(scenario_map) - required_scenarios)
     scenario_failures: list[str] = []
-    for scenario_id in sorted(REQUIRED_OFFLINE_SCENARIOS & set(scenario_map)):
+    for scenario_id in sorted(required_scenarios & set(scenario_map)):
         item = scenario_map[scenario_id]
         try:
             if dedicated_runtime_trace:
@@ -3954,6 +4036,8 @@ def command_operational_preflight(args: argparse.Namespace) -> tuple[dict, int]:
             "rule": "required_offline_scenarios_exact_and_passed",
             "passed": scenarios_complete,
             "actual": {
+                "required_sessions": required_sessions,
+                "required_scenarios": sorted(required_scenarios),
                 "missing": missing_scenarios,
                 "extra": extra_scenarios,
                 "duplicates": sorted(duplicate_scenarios),
