@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tx-sideway-calendar-spread-convergence-specialist",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T13:23:06.531851+08:00",
+      "evidence": "9208fb9223d477bb9d298a070c8e049720eafa6257d81dcc287486216e2d38db"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T13:23:47.149561+08:00",
+      "evidence": "bt-6fbe92d7d6dd87f960bb"
+    }
+  ]
+}

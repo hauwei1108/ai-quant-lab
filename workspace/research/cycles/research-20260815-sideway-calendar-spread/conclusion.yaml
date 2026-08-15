@@ -1,0 +1,92 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-sideway-calendar-spread
+completed_at: 2026-08-15T13:23:47+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: rejected_at_frozen_baseline
+plain_conclusion: 一比一跨月價差在盤整 Low 或 Normal 沒有可驗證 Edge；94 筆交易的成本前總和已為負，四個腿邊成本再把結果降至負 2,295 點，兩種價差方向與三個長時期全部虧損，因此不調參救援
+strategy:
+  strategy_id: tx-sideway-calendar-spread-convergence-specialist
+  version: 0.1.0
+  engine_id: tx-term-structure-carry
+  engine_version: 1.46.0
+  lifecycle_stage: backtested
+evidence:
+  run_id: bt-6fbe92d7d6dd87f960bb
+  run_artifact_sha256: 8b2b918ac5f9b497f1d5e5393333155b1223d12bfc1b1ef0a04423a0237503b3
+  artifact_status: removed_after_research_summary
+sample:
+  evaluation_start: 2005-01-03
+  evaluation_end: 2026-08-13
+  applicable_regime_observations: 1749
+  round_trips: 94
+  long_calendar_spread_round_trips: 34
+  short_calendar_spread_round_trips: 60
+performance:
+  gross_pnl_points_before_cost: -39.0
+  frozen_cost_points: 2256.0
+  cost_points_per_leg_side: 6.0
+  turnover_leg_sides: 376
+  net_pnl_points: -2295.0
+  long_calendar_spread_net_points: -862.0
+  short_calendar_spread_net_points: -1433.0
+  win_rate: 0.0
+  best_trade_points: -4.0
+  worst_trade_points: -54.0
+  median_trade_points: -24.0
+  average_holding_days: 4.0106382979
+  sharpe_zero_rate: -2.6581911983
+  max_drawdown_price_normalized: -0.1987999006
+  market_exposure_ratio: 0.0709713855
+time_stability:
+  positive_broad_periods: 0
+  required_positive_broad_periods: 2
+  periods:
+    2005_2011:
+      round_trips: 18
+      net_points: -392.0
+    2012_2018:
+      round_trips: 44
+      net_points: -1041.0
+    2019_2025:
+      round_trips: 32
+      net_points: -862.0
+integrity:
+  forbidden_regime_exposure_ratio: 0.0
+  uncertain_regime_exposure_ratio: 0.0
+  expiry_unsafe_exposure_observations: 0
+  single_leg_exposure_observations: 0
+  missing_held_leg_price_observations: 0
+  held_contract_substitution_allowed: false
+  fixed_leg_ratio: one_near_to_one_next
+  reference_includes_current: false
+  reference_uses_future_observations: false
+  pnl_method: explicit_near_next_calendar_spread_settlement_to_settlement
+gate_results:
+  total_edge_positive: false
+  minimum_30_round_trips: true
+  positive_without_largest_winner: false_no_winning_trade_exists
+  both_directions_minimum_10_round_trips: true
+  both_directions_positive: false
+  two_of_three_broad_periods_positive: false
+  integrity_clean: true
+  overall_passed: false
+interpretation:
+  - 失敗不是只因成本；成本前總和已為負 39 點
+  - 每筆成本後結果都為負，最佳一筆仍虧 4 點
+  - 多、空兩種 Calendar Spread 都沒有 Edge，不能用事後翻轉單一方向救援
+  - 三個長時期全部為負，不是要求每年獲利造成的淘汰
+limitations:
+  - 日盤結算價不是保證可以成交的 Calendar Spread 價格
+  - 價格正規化報酬不代表 SPAN 保證金或完整帳戶資金報酬
+  - 相同 TX 歷史與期限結構資訊已被專案其他研究使用，不能宣稱獨立樣本外驗證
+qualification:
+  status: rejected_for_further_qualification
+  validation_opened: false
+  paper_ready: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+next_frontier: 不調整本 Calendar Spread 家族；下一個高價值方向仍是被資料阻塞的市場廣度，或需另行批准補齊證據的慢速趨勢 Engine

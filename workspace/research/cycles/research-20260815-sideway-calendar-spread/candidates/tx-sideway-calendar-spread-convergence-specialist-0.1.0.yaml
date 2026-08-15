@@ -1,0 +1,97 @@
+candidate_schema_version: 5
+strategy_id: tx-sideway-calendar-spread-convergence-specialist
+version: 0.1.0
+stage: idea
+created_at: 2026-08-15T13:22:00+08:00
+owner: Research Agent
+engine_id: tx-term-structure-carry
+strategy_role: regime_specialist
+hypothesis: Sideway Low 或 Normal 時，近月與次近月的極端期限結構較可能向中間收斂，直接持有一比一跨月價差可降低對大盤漲跌方向的依賴
+falsifiable_claim: 固定規則扣除每個單腿單邊 6 點成本後，在 Sideway Low 或 Normal 的長期 TX 樣本仍有正向、跨時期且不過度集中於單筆或單一價差方向的 Edge
+market:
+  product: TX
+  session: day
+  frequency: daily
+rules:
+  signal: near-next 月斜率低於過去 120 筆合格資料的 10% 分位時做 long Calendar Spread，高於 90% 分位時做 short Calendar Spread
+  direction_mapping: long Calendar Spread 為空近月多次近月；short Calendar Spread 為多近月空次近月
+  entry: 訊號日以明確 near 與 next 結算價建立一組一比一研究價差
+  exit: 斜率回到 40% 至 60% 收斂區、Regime 或流動性失效、月份組合改變、到期安全不足、資料缺漏或持有滿 10 日時退出
+  holding: 最多一組一比一 near-next 價差，可跨日；不得替換持有月份或形成單腿裸露
+parameters:
+  minimum_reference_observations: 60
+  maximum_next_to_near_volume_ratio: 1.0
+parameter_space:
+  reference_observations: [120]
+  lower_entry_percentile: [0.1]
+  upper_entry_percentile: [0.9]
+  lower_exit_percentile: [0.4]
+  upper_exit_percentile: [0.6]
+  minimum_next_to_near_volume_ratio: [0.01]
+  minimum_trading_days_to_expiry: [3]
+  max_holding_days: [10]
+parameter_constraints:
+  - lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - lower_exit_percentile + upper_exit_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每個 Calendar Spread 固定一比一兩腿，不建立單邊裸露部位
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility: [Low, Normal]
+      allowed_positions: [long_calendar_spread, short_calendar_spread]
+  prohibited:
+    direction: [Bull, Bear, uncertain]
+    volatility: [High, uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: same_day_settlement
+  minimum_live_market_agent_confidence: 0.7
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+cost_assumption:
+  points_per_leg_side: 6
+  round_trip_leg_sides: 4
+  status: tmf_equivalent_conservative_research_assumption
+failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - fewer than 30 complete round trips are available
+  - edge disappears after removing the largest winner
+  - either Calendar Spread direction has fewer than 10 complete round trips or all positive edge comes from only one direction
+  - fewer than two of the three broad periods 2005-2011, 2012-2018, and 2019-2025 are positive
+  - any future-data, forbidden-regime, expiry, held-leg substitution, single-leg, held-leg price, or position-size integrity failure
+data_reuse_policy:
+  same_tx_history_previously_used_by_project: true
+  same_curve_information_used_by_directional_parent: true
+  parent_directional_carry_result_seen: true
+  historical_validation_allowed: false
+  independent_oos_claim: false
+  required_next_evidence_if_retained: bounded_robustness_then_frozen_AWS_development_rerun_and_TMF_two_leg_transfer
+research_lineage:
+  family_id: tx-sideway-calendar-spread-convergence-specialist
+  cycle_id: research-20260815-sideway-calendar-spread
+  hypothesis_fingerprint: 71eeb4eb6d31693c430af48631c7a8ba3352b682334ff05804c6e0f128fe11bf
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 直接交易 near-next 相對價差的收斂，與先前用曲線預測近月方向的損益機制不同；使用者已批准一組固定兩腿研究
+  data_reuse_disclosure: 已看過相同 TX 歷史與期限結構方向策略結果；本輪只作探索，不宣稱獨立樣本外驗證
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260815-sideway-calendar-spread/coverage/sideway-calendar-spread.json
+    sha256: 54f25a4f54e06a60544b4eb07b8e0b93c775ae492c67b9fb824a36d784188d54
