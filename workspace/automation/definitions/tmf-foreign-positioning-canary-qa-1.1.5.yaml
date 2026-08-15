@@ -1,13 +1,13 @@
 automation_definition_record_schema_version: 1
-record_id: tmf-foreign-positioning-canary-qa-1.1.1
-created_at: 2026-08-16T06:19:34+08:00
-release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc7
+record_id: tmf-foreign-positioning-canary-qa-1.1.5
+created_at: 2026-08-16T07:37:05+08:00
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc11
 contract:
-  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
-  sha256: f5df4a0efcc9bcb9543818340d9542139b45e7811d77b80411695c64c60eec0c
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
+  sha256: e9e2bcbd10bd3a4637e128e8142efb724acceaf815dcb94e104653b23c4bcb03
 prompt:
-  path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.1.md
-  sha256: 44d2e6061aef95ac792a7f4847d564012b18684bf1fdc6f8b5b69778b8af6498
+  path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.5.md
+  sha256: f8710fd165d6817167f45ca17e85e23fd3b85ec7efe9a069c6a5e15da2f25f65
 automation:
   id: ai-quant-lab-foreign-positioning-canary-qa
   name: AI Quant Lab 外資同向策略 Canary 零交易 QA
@@ -28,9 +28,10 @@ automation:
   approval_policy: never
   desired_status: PAUSED
   prompt_binding:
-    release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc7
-    contract_sha256: f5df4a0efcc9bcb9543818340d9542139b45e7811d77b80411695c64c60eec0c
-    prompt_sha256: 44d2e6061aef95ac792a7f4847d564012b18684bf1fdc6f8b5b69778b8af6498
+    release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc11
+    contract_sha256: e9e2bcbd10bd3a4637e128e8142efb724acceaf815dcb94e104653b23c4bcb03
+    prompt_sha256: f8710fd165d6817167f45ca17e85e23fd3b85ec7efe9a069c6a5e15da2f25f65
+    storage_mode: inline_content
 authority:
   operational_qa_independent_only: true
   investment_decision: false
@@ -49,8 +50,8 @@ required_sessions:
   - night
   - cross_midnight
 formal_control_plane:
-  project_resolved: false
-  creation_status: handler_unavailable_failed_closed
+  project_resolved: true
+  creation_status: formal_state_bound_by_release_registry
   creation_verified: false
   configured_status_verified: false
   formal_view_structured_identity_verified: false
@@ -59,7 +60,7 @@ formal_control_plane:
   allowed_dynamic_config_fields:
     - status
     - updated_at
-  normalized_automation_definition_sha256: a60ba6d62d9ce06ca3bd317bfbcbe889060452fbd89c2a9cfd1f2591d89d50e3
+  normalized_automation_definition_sha256: 673fd99b584bbc1d908003895d2d70670539f8104b9a2829ca256f338d1cab6f
   post_runtime_paused_observation_required: true
   maximum_active_window_seconds: 300
   repeated_activation: forbidden

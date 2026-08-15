@@ -151,6 +151,33 @@ class AutomationControlPlaneTests(unittest.TestCase):
             self.assertFalse(checks_by_rule["prompt_path_matches_registry"]["passed"])
             self.assertFalse(checks_by_rule["prompt_sha256_matches_registry"]["passed"])
 
+    def test_registry_checks_reject_inline_prompt_content_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expected_prompt = root / "workspace" / "automation" / "prompts" / "rc8.md"
+            expected_prompt.parent.mkdir(parents=True, exist_ok=True)
+            expected_prompt.write_text("approved prompt\n", encoding="utf-8")
+            expected_sha256 = hashlib.sha256(expected_prompt.read_bytes()).hexdigest()
+            checks = registry_configuration_checks(
+                registry_key="paper",
+                registry_entry={
+                    "id": "paper",
+                    "status": "paused_pending_canary",
+                    "prompt": "workspace/automation/prompts/rc8.md",
+                    "prompt_sha256": expected_sha256,
+                    "prompt_binding_mode": "inline_content",
+                },
+                definition_hash="a" * 64,
+                config_hash="b" * 64,
+                config={"prompt": "different prompt"},
+                repository_root=root,
+            )
+            checks_by_rule = {item["rule"]: item for item in checks}
+            self.assertFalse(
+                checks_by_rule["prompt_content_matches_registry_source"]["passed"]
+            )
+            self.assertFalse(checks_by_rule["prompt_sha256_matches_registry"]["passed"])
+
     def test_hash_variants_keep_runtime_transition_semantics_distinct(self):
         value = {
             "id": "paper",

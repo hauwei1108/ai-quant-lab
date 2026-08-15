@@ -5406,6 +5406,113 @@ class AutomationValidationReportTests(unittest.TestCase):
         self.assertFalse(accepted_no_op["data"]["runtime_verified"])
         self.assertFalse(accepted_no_op["data"]["state_transition_required"])
 
+    def test_config_inspection_accepts_handler_inline_prompt_bound_to_repository_source(self):
+        config_path = REPORT.AUTOMATION_CONFIG_ROOT / "paper-pre" / "automation.toml"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_text = "# RC8 approved prompt\n\nOnly the approved bounded Paper action."
+        config_path.write_text(
+            "\n".join(
+                [
+                    'version = 1',
+                    'id = "paper-pre"',
+                    'kind = "cron"',
+                    'name = "Paper Pre"',
+                    f'prompt = """{prompt_text}"""',
+                    'status = "PAUSED"',
+                    'rrule = "FREQ=WEEKLY;BYHOUR=8;BYMINUTE=15"',
+                    'model = "gpt-5.6-sol"',
+                    'reasoning_effort = "high"',
+                    'updated_at = "2026-08-16T07:00:00+08:00"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        prompt_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "prompts"
+            / "paper-pre.md"
+        )
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_path.write_text(prompt_text + "\n", encoding="utf-8")
+        definition_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "definitions"
+            / "paper-pre.yaml"
+        )
+        definition_path.parent.mkdir(parents=True, exist_ok=True)
+        definition_path.write_text(
+            REPORT.yaml.safe_dump(
+                {"automation": {"id": "paper-pre"}},
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        config = REPORT.tomllib.loads(config_path.read_text(encoding="utf-8"))
+        registry = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "registries"
+            / "release.yaml"
+        )
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        registry.write_text(
+            REPORT.yaml.safe_dump(
+                {
+                    "registry_snapshot_schema_version": 1,
+                    "registry_snapshot_id": "release-1",
+                    "automations": {
+                        "paper_pre": {
+                            "id": "paper-pre",
+                            "status": "paused_pending_canary",
+                            "automation_definition_sha256": (
+                                REPORT.digest(definition_path)
+                            ),
+                            "automation_config_sha256": REPORT.digest(config_path),
+                            "versioned_definition": definition_path.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "versioned_definition_sha256": REPORT.digest(
+                                definition_path
+                            ),
+                            "prompt": prompt_path.relative_to(self.root).as_posix(),
+                            "prompt_sha256": REPORT.digest(prompt_path),
+                            "prompt_binding_mode": "inline_content",
+                        }
+                    },
+                },
+                allow_unicode=True,
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+        self.set_now("2026-08-16T07:01:00+08:00")
+        inspected, inspect_code = REPORT.command_automation_config_inspect(
+            Namespace(
+                automation_id="paper-pre",
+                runtime_status="configuration_verified_state_transition_not_required",
+                registry_snapshot=str(registry.relative_to(self.root)),
+                release_id="release-1",
+            )
+        )
+
+        self.assertEqual(inspect_code, 0)
+        self.assertTrue(inspected["data"]["configuration_verified"])
+        artifact = json.loads(
+            Path(inspected["data"]["artifact"]).read_text(encoding="utf-8")
+        )
+        checks = {item["rule"]: item for item in artifact["checks"]}
+        self.assertTrue(checks["prompt_content_matches_registry_source"]["passed"])
+        self.assertTrue(checks["prompt_sha256_matches_registry"]["passed"])
+        self.assertFalse(artifact["runtime_verified"])
+
     def test_config_inspection_uses_explicit_release_snapshot_without_main_fallback(self):
         config_path = REPORT.AUTOMATION_CONFIG_ROOT / "paper-pre" / "automation.toml"
         config_path.parent.mkdir(parents=True, exist_ok=True)

@@ -94,7 +94,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],

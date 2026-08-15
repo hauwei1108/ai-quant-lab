@@ -92,3 +92,25 @@ RC4 已修正 RC3 的 alias、unsupported source 與 shallow semantic loader 缺
 RC6 草稿已在隔離 SQLite 及正式本機 Ops DB 分別通過 `release create` 與 `release verify`：54 個 Binding、完整 Candidate Graph、Composite identity／authority 與 SHA-256 全部一致，`drift=[]`。Report 108 tests、Common 12 tests、Ops 84 tests 通過。這解決 RC4 的 Preflight reader／Scope 契約不相容，但仍未產生 Frozen QA Plan、正式控制面 Runtime Evidence 或 Canary 授權；後續必須由獨立 QA 對 RC6 重新凍結與驗收。
 
 RC6 Frozen Plan 後，獨立 QA 在乾淨 commit `bcafa333...` 發現 `tests/cloud/test_agent_paper_handoff.py` 仍斷言已被取代的 Contract 1.0.0；直接相關 Cloud/Paper 回歸 41 tests 有 1 failure，因此 RC6 結論固定為 FAILED，不得因後續工作樹修正而回溯改寫。RC7 將 Contract／QA Definition 升為 1.1.1、修正該 assertion，並把 `cloud_agent_paper_handoff_tests` 新增為第 55 個 Release Binding。RC7 在隔離與正式本機 Ops DB 的 draft verify 均通過，另有 Common 12、Ops 84、Report 108、Cloud 36 tests 全數通過；仍需全新的 Frozen Plan 與獨立 QA。
+
+## RC7 正式控制面建立後的設定檢查缺口
+
+2026-08-16 由正式 `codex_app.automation_update` Handler 建立盤前、盤中與獨立 QA 三個 Automation，並以同一 Handler 全部設為 `PAUSED`。`ops release verify` 同時確認 RC7 在正式 Ops DB 為 `frozen`、55 個 Binding 相符且 `drift=[]`；本輪沒有觸發 Automation，也沒有呼叫 Market、Portfolio、Risk、Broker、simulation 或 Live。
+
+建立後以 RC7 versioned Registry snapshot 執行三次 `report automation-config-inspect`，三次均原生產生去敏 Observation，但固定回傳 `configuration_verified=false`：
+
+- 正式 Handler 把實際 Prompt 內容寫入 TOML；現行 Inspector 與 RC7 Registry 則要求 TOML 的 `prompt` 是 Repository 相對路徑，並再由該路徑重算 `prompt_sha256`。
+- RC7 Registry 是建立前 Candidate snapshot，三筆 entry 都沒有 Inspector 必要的 `automation_definition_sha256` 或 `automation_config_sha256`；盤前與盤中也沒有 `versioned_definition`／`versioned_definition_sha256` 別名。
+- Registry entry 的建立前狀態欄位無法讓 Inspector 取得精確 `PAUSED` 期望值；獨立 QA entry 只有 `desired_control_plane_status`，沒有 Inspector 目前只讀取的 `status`。
+
+因此「正式控制面已建立且目前 PAUSED」可由正式 Handler 結果與只讀落盤欄位確認，但現行 CLI 仍不能合法產生 `configuration_verified=true` 的 Release Observation。不得直接修改 TOML、不得把失敗 Observation 改寫成通過，也不得原地修改 Frozen RC7 Registry／Definition／Manifest 來消除 Drift。後續修正必須先定義官方 Handler 的 inline Prompt 與 Registry path binding 如何同時驗證，並以新的 draft Release、完整 Binding 與全新 Frozen QA Plan 重跑；修正前 RC7 維持 `frozen / PAUSED / failed_closed`，不得進 Canary。
+
+## RC11 正式設定檢查修正
+
+RC11 已修正上述 inline Prompt 缺口。共用 Inspector 現在只在 Registry 明確指定 `prompt_binding_mode: inline_content` 時，先以原始 bytes 重算 Repository Prompt SHA-256，再把正式 Handler 儲存的 inline Prompt 與核准來源逐行比對；只容許換行格式與檔尾換行差異。既有 `path` 模式維持原行為，未知模式與任何內文漂移仍 fail closed。
+
+同一輪另修正 Candidate Graph 對安全暫停狀態的過窄判斷：business candidate 只接受 `PAUSED_PENDING_OPERATIONAL_RELEASE` 或 `PAUSED_PENDING_CANARY_ENTRY_QA`，`ACTIVE` 與其他狀態仍拒絕。RC8、RC9、RC10 在正式 Ops DB 的既有失敗紀錄均未回寫或改判；RC11 先以隔離 SQLite 完整驗證，再於正式 Ops DB 建立全新 draft。
+
+RC11 三個 `report automation-config-inspect` 皆原生回傳 `configuration_verified=true`、`configured_status=PAUSED`、`runtime_verified=false`，去敏 Observation SHA-256 分別為：盤前 `3716277aa4c682b9ed522c3eedc25ad949fd949931a19419a24076d62e3b230e`、盤中 `f54f5186d99aee445d9fbce2ae2731fc09f91fa68c4a6f91246909ac82871fed`、獨立 QA `2fa0f4c4539d857f621767685b104345abf901944884a1a70b8fd80b0aba32c1`。正式 `ops release verify` 對 RC11 的 57 個 Binding、完整 Candidate Graph、Composite identity／authority 與 SHA-256 全部通過，`drift=[]`。
+
+這只解決「正式排程設定可以被合法驗證」；不代表 Runtime Smoke、Operational QA、Canary 或 Experimental Paper 已通過。三個 Automation 仍維持 `PAUSED`，RC11 下一步仍必須在新 Frozen QA Plan 下由未參與建置的獨立 QA 驗收。

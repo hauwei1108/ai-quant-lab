@@ -222,6 +222,25 @@ class CandidateGraphTests(unittest.TestCase):
             self.assertEqual(paper.allowed_actions, ("cash", "enter"))
             self.assertEqual(paper.candidate_sha256, canonical_hash(dict(paper.identity)))
 
+    def test_accepts_formally_created_paper_candidate_that_remains_paused_for_qa(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle, payload = self.write_graph(root)
+            definition_path = root / payload["entries"][1]["definition"]["path"]
+            definition = yaml.safe_load(definition_path.read_text(encoding="utf-8"))
+            definition["status"] = "PAUSED_PENDING_CANARY_ENTRY_QA"
+            definition_path.write_text(yaml.safe_dump(definition, sort_keys=False), encoding="utf-8")
+            payload["entries"][1]["definition"]["sha256"] = digest(definition_path)
+            bundle.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+
+            graph = load_candidate_graph(
+                ArtifactReference(bundle.relative_to(root).as_posix(), digest(bundle)),
+                expected_release_id=self.release_id,
+                repository_root=root,
+            )
+
+            self.assertEqual(graph.resolve("paper-premarket").kind, "bounded_paper_decision")
+
     def test_rejects_missing_alias_before_any_partial_graph_is_returned(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

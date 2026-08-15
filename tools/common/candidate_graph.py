@@ -32,6 +32,12 @@ ZERO_TRANSACTION_AUTHORITY_FIELDS = (
     "canary_permitted",
     "watchdog_permitted",
 )
+PAPER_CANDIDATE_PAUSED_STATUSES = frozenset(
+    {
+        "PAUSED_PENDING_OPERATIONAL_RELEASE",
+        "PAUSED_PENDING_CANARY_ENTRY_QA",
+    }
+)
 
 
 class CandidateGraphError(ValueError):
@@ -276,7 +282,7 @@ def _validate_paper_candidate(
     automation_id = _identifier(definition.get("control_plane_id"), "Automation ID")
     if definition.get("contract") != _relative(root, contract_path).as_posix():
         raise CandidateGraphError("candidate_definition_contract_mismatch", "Paper candidate contract does not match")
-    if definition.get("status") != "PAUSED_PENDING_OPERATIONAL_RELEASE":
+    if definition.get("status") not in PAPER_CANDIDATE_PAUSED_STATUSES:
         raise CandidateGraphError("candidate_definition_not_paused", "Paper candidate must remain pending and PAUSED")
     schedule = definition.get("schedule")
     schedule_times = schedule.get("weekdays_at") if isinstance(schedule, dict) else None

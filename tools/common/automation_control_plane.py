@@ -289,6 +289,23 @@ def registry_configuration_checks(
         field in registry_entry for field in (*prompt_fields, *prompt_hash_fields)
     )
     if prompt_binding_declared and config is not None:
+        prompt_binding_mode = (
+            registry_entry.get("prompt_binding_mode", "path")
+            if registry_entry is not None
+            else "path"
+        )
+        prompt_binding_mode_supported = prompt_binding_mode in {
+            "path",
+            "inline_content",
+        }
+        checks.append(
+            {
+                "rule": "prompt_binding_mode_supported",
+                "passed": prompt_binding_mode_supported,
+                "actual": prompt_binding_mode,
+                "limit": ["path", "inline_content"],
+            }
+        )
         configured_prompt = config.get("prompt")
         registry_prompts = [
             registry_entry.get(field)
@@ -315,15 +332,16 @@ def registry_configuration_checks(
             if isinstance(configured_prompt, str)
             else None
         )
-        checks.append(
-            {
-                "rule": "prompt_path_matches_registry",
-                "passed": prompt_path_consistent
-                and configured_prompt_normalized == expected_prompt,
-                "actual": configured_prompt_normalized,
-                "limit": expected_prompt,
-            }
-        )
+        if prompt_binding_mode == "path":
+            checks.append(
+                {
+                    "rule": "prompt_path_matches_registry",
+                    "passed": prompt_path_consistent
+                    and configured_prompt_normalized == expected_prompt,
+                    "actual": configured_prompt_normalized,
+                    "limit": expected_prompt,
+                }
+            )
 
         registry_prompt_hashes = [
             registry_entry.get(field)
@@ -340,21 +358,45 @@ def registry_configuration_checks(
         ) == 1
         actual_prompt_hash = None
         prompt_source_valid = False
-        if configured_prompt_normalized and repository_root is not None:
+        expected_prompt_text = None
+        if expected_prompt and repository_root is not None:
             try:
-                prompt_path = (repository_root / configured_prompt_normalized).resolve()
+                prompt_path = (repository_root / expected_prompt).resolve()
                 prompt_path.relative_to(repository_root.resolve())
                 prompt_bytes = prompt_path.read_bytes()
-                prompt_bytes.decode("utf-8")
+                expected_prompt_text = prompt_bytes.decode("utf-8")
                 actual_prompt_hash = hashlib.sha256(prompt_bytes).hexdigest()
                 prompt_source_valid = True
             except (OSError, UnicodeDecodeError, ValueError):
                 actual_prompt_hash = None
+        prompt_content_matches = (
+            prompt_binding_mode == "inline_content"
+            and isinstance(configured_prompt, str)
+            and isinstance(expected_prompt_text, str)
+            and configured_prompt.splitlines() == expected_prompt_text.splitlines()
+        )
+        if prompt_binding_mode == "inline_content":
+            checks.append(
+                {
+                    "rule": "prompt_content_matches_registry_source",
+                    "passed": prompt_content_matches,
+                    "actual": hashlib.sha256(configured_prompt.encode("utf-8")).hexdigest()
+                    if isinstance(configured_prompt, str)
+                    else None,
+                    "limit": valid_prompt_hashes[0] if valid_prompt_hashes else None,
+                }
+            )
+        prompt_binding_matches = (
+            configured_prompt_normalized == expected_prompt
+            if prompt_binding_mode == "path"
+            else prompt_content_matches
+        )
         checks.append(
             {
                 "rule": "prompt_sha256_matches_registry",
-                "passed": prompt_path_consistent
-                and configured_prompt_normalized == expected_prompt
+                "passed": prompt_binding_mode_supported
+                and prompt_path_consistent
+                and prompt_binding_matches
                 and prompt_hash_consistent
                 and prompt_source_valid
                 and actual_prompt_hash == valid_prompt_hashes[0],

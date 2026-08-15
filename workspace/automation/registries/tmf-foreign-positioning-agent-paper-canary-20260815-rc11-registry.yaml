@@ -1,0 +1,95 @@
+automation_registry_schema_version: 1
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc11
+status: draft_failed_closed
+automations:
+  independent-qa-runtime:
+    id: ai-quant-lab-foreign-positioning-canary-qa
+    status: paused_pending_canary_entry_qa
+    name: AI Quant Lab 外資同向策略 Canary 零交易 QA
+    kind: cron
+    rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+    timezone: Asia/Taipei
+    model: gpt-5.6-sol
+    reasoning_effort: xhigh
+    notification_policy: failed_runs_only
+    project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+    host_id: local
+    execution_environment: local
+    target_type: project
+    cwd: C:\repos\AI Quant Lab
+    handler: ops qa runtime-smoke
+    sandbox: danger-full-access
+    windows_sandbox: elevated
+    approval_policy: never
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
+    contract_sha256: e9e2bcbd10bd3a4637e128e8142efb724acceaf815dcb94e104653b23c4bcb03
+    prompt: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.5.md
+    prompt_sha256: f8710fd165d6817167f45ca17e85e23fd3b85ec7efe9a069c6a5e15da2f25f65
+    prompt_binding_mode: inline_content
+    versioned_definition: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.5.yaml
+    versioned_definition_sha256: fd54895f500048036e5236631aef9731fc629cfb936ca6a372ba20bed7fc2645
+    automation_definition_sha256: fd54895f500048036e5236631aef9731fc629cfb936ca6a372ba20bed7fc2645
+    automation_config_sha256: 7ad62aa192aa4f1d37573e3ab1e1a9c6156cfccd16ad2f6f52e4592440c7bc4a
+    candidate_definition_bundle: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc11-candidates.yaml
+    candidate_definition_bundle_sha256: 616525d52a6984099e6f278cdd32838e01b4a378a40abe3cf02c7a86330b720f
+    control_plane_status: formal_handler_created_paused
+    configuration_verified: true
+    release_lifecycle_intent: freeze_then_independent_operational_qa
+    desired_control_plane_status: PAUSED
+    zero_transaction_only: true
+    new_risk_permitted: false
+    runtime_verified: false
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields:
+      - status
+      - updated_at
+    normalized_automation_definition_sha256: 673fd99b584bbc1d908003895d2d70670539f8104b9a2829ca256f338d1cab6f
+    live_effect: none
+  paper-premarket-candidate:
+    id: ai-quant-lab-paper-premarket
+    status: paused_pending_canary_entry_qa
+    role: business_candidate_premarket
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
+    desired_control_plane_status: PAUSED
+    control_plane_status: formal_handler_created_paused
+    definition: workspace/automation/definitions/agent-paper-premarket.yaml
+    definition_sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
+    versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
+    versioned_definition_sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
+    automation_definition_sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
+    automation_config_sha256: 783d82871a635c40c56db7edb7fb1c5f0389fbb09840e492a24175c75e24a0a4
+    prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
+    prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    prompt_binding_mode: inline_content
+    configuration_verified: true
+    runtime_verified: false
+    live_effect: none
+  paper-intraday-candidate:
+    id: ai-quant-lab-paper-intraday
+    status: paused_pending_canary_entry_qa
+    role: business_candidate_intraday
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
+    desired_control_plane_status: PAUSED
+    control_plane_status: formal_handler_created_paused
+    definition: workspace/automation/definitions/agent-paper-intraday.yaml
+    definition_sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
+    versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
+    versioned_definition_sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
+    automation_definition_sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
+    automation_config_sha256: 201b294912b334f7d44b19cb3aa27f6baf49e20ff327db6bac9d6f73d1276a8f
+    prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
+    prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    prompt_binding_mode: inline_content
+    configuration_verified: true
+    runtime_verified: false
+    live_effect: none
+composite_candidate_gate:
+  required_automation_ids:
+    - ai-quant-lab-paper-premarket
+    - ai-quant-lab-paper-intraday
+  partial_qa_may_pass_release: false
+  missing_or_unknown_effect: paused_failed_closed
+  runtime_verified: false
+  live_effect: none

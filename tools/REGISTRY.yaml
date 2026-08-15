@@ -1066,6 +1066,8 @@ tools:
       heartbeat_configuration_observation: sanitized_definition_registry_and_target_presence_only
       heartbeat_config_contract_receipt_loading: single_bytes_snapshot_parse_and_sha256
       automation_config_observation_versioned_definition: top_level_path_and_byte_sha256_required
+      automation_prompt_binding_modes: [path, inline_content]
+      automation_inline_prompt_verification: repository_source_byte_sha256_plus_exact_lines_with_optional_terminal_newline
       active_or_risk_increasing_state_transition: official_tool_confirmation_required
       late_start_effect: operational_not_ready_fail_closed
       missing_pre_session_effect: new_risk_blocked
@@ -1220,15 +1222,21 @@ tools:
 automations:
   agent-paper-premarket:
     id: ai-quant-lab-paper-premarket
-    status: paused_pending_operational_release
+    status: paused_pending_canary_entry_qa
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: d052fd15c49cb5caf358ef4f083da3eb0d94de63d319753b081796454550e913
+    definition_sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
     prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
     prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
+    prompt_binding_mode: inline_content
+    automation_definition_sha256: 6f35ca2d5ad5a75010765eb5cca8de4ba3f8ef29802c491c100035fb7286f33a
+    automation_config_sha256: 783d82871a635c40c56db7edb7fb1c5f0389fbb09840e492a24175c75e24a0a4
+    versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
+    versioned_definition_sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
-    control_plane_status: formal_handler_unavailable_not_created
+    control_plane_status: formal_handler_created_paused
+    configuration_verified: true
     kind: project_cron
     project: C:\repos\AI Quant Lab
     timezone: Asia/Taipei
@@ -1245,15 +1253,21 @@ automations:
     maximum_switches_per_day: 0
   agent-paper-intraday:
     id: ai-quant-lab-paper-intraday
-    status: paused_pending_operational_release
+    status: paused_pending_canary_entry_qa
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 41b8f07301dc65ef8caa83a87c137559cf9d8befe680183f2f86ad1c773d34e3
+    definition_sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
     prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
     prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
+    prompt_binding_mode: inline_content
+    automation_definition_sha256: d698e628ef1178d35b3098ea8086e0e3f543cb108b691ac6c54c8942c2ae38e4
+    automation_config_sha256: 201b294912b334f7d44b19cb3aa27f6baf49e20ff327db6bac9d6f73d1276a8f
+    versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
+    versioned_definition_sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
-    control_plane_status: formal_handler_unavailable_not_created
+    control_plane_status: formal_handler_created_paused
+    configuration_verified: true
     kind: project_cron
     project: C:\repos\AI Quant Lab
     timezone: Asia/Taipei
@@ -1272,8 +1286,8 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 9e185364391916eff50dfc3947d93e380f2301a91c19eb5bfc63caf7fc35bee0
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
+    definition_sha256: 3f4839fdbac64c9f09d96e9d1a9433ddfde1d72e36dd90a9f9fd609f62fd3f74
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei

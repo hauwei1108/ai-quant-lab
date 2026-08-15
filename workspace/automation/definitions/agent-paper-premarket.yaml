@@ -1,9 +1,9 @@
 schema_version: 2
 automation_key: agent-paper-premarket
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
 control_plane_id: ai-quant-lab-paper-premarket
-status: PAUSED_PENDING_OPERATIONAL_RELEASE
+status: PAUSED_PENDING_CANARY_ENTRY_QA
 project: C:\repos\AI Quant Lab
 cwd: C:\repos\AI Quant Lab
 timezone: Asia/Taipei

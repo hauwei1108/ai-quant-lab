@@ -1,9 +1,9 @@
 automation_candidate_definition_bundle_schema_version: 2
-source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc6
-target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc7
+source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc10
+target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc11
 contract:
-  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.1.yaml
-  sha256: f5df4a0efcc9bcb9543818340d9542139b45e7811d77b80411695c64c60eec0c
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml
+  sha256: e9e2bcbd10bd3a4637e128e8142efb724acceaf815dcb94e104653b23c4bcb03
 entries:
   - automation_id: ai-quant-lab-foreign-positioning-canary-qa
     binding_aliases:
@@ -12,8 +12,8 @@ entries:
     authority_profile: zero_transaction_qa@1
     source_type: versioned_definition
     definition:
-      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.1.yaml
-      sha256: 30bdef5e7430be3a5f1952e6d49f2a700d4f9c9ef5066a1461d1312a3ef81e15
+      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.5.yaml
+      sha256: fd54895f500048036e5236631aef9731fc629cfb936ca6a372ba20bed7fc2645
   - automation_id: ai-quant-lab-paper-premarket
     binding_aliases:
       - ai-quant-lab-paper-premarket
@@ -23,7 +23,7 @@ entries:
     source_type: versioned_definition
     definition:
       path: workspace/automation/definitions/agent-paper-premarket.yaml
-      sha256: d052fd15c49cb5caf358ef4f083da3eb0d94de63d319753b081796454550e913
+      sha256: 389c923785bbfb78661a83e42203d2d1002122e47d32497e9e7a118b11e475ed
   - automation_id: ai-quant-lab-paper-intraday
     binding_aliases:
       - ai-quant-lab-paper-intraday
@@ -33,7 +33,7 @@ entries:
     source_type: versioned_definition
     definition:
       path: workspace/automation/definitions/agent-paper-intraday.yaml
-      sha256: 41b8f07301dc65ef8caa83a87c137559cf9d8befe680183f2f86ad1c773d34e3
+      sha256: c3d06c9be49eefc784cd0c2a8bc685e8a9f2a460267b9075e55315fbf9b2c4f8
 control_plane_state: not_created
 configuration_verified: false
 runtime_identity_verified: false
