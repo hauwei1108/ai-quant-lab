@@ -363,7 +363,73 @@ class CandidateSchemaTests(unittest.TestCase):
             finally:
                 STRATEGY.ROOT = original_root
 
-    def test_schema_v5_rejects_night_engine_without_session_intersection_coverage(self):
+    def test_schema_v5_accepts_hash_bound_night_session_intersection_coverage(self):
+        original_root = STRATEGY.ROOT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            STRATEGY.ROOT = root
+            value = autonomous_candidate()
+            value.update(
+                {
+                    "candidate_schema_version": 5,
+                    "engine_id": "tx-day-price-shock-night-reversal",
+                    "market": {"product": "TMF"},
+                    "research_coverage": {
+                        "minimum_eligible_regime_observations": 12,
+                        "session_intersection": {
+                            "signal_session": "day",
+                            "execution_session": "night",
+                            "contract_identity": "same_explicit_near_contract",
+                            "required_execution_prices": ["open", "close"],
+                            "position_after_session_close": 0,
+                        },
+                    },
+                }
+            )
+            profile = STRATEGY.research_coverage_profile(value)
+            artifact = {
+                "research_coverage_precheck_schema_version": 1,
+                "decision": "coverage_sufficient",
+                "candidate_coverage_profile": profile,
+                "candidate_coverage_profile_sha256": STRATEGY.canonical_sha256(profile),
+                "coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "eligible_regime_observations": 12,
+                    "session_intersection_observations": 12,
+                },
+                "backtest_executed": False,
+                "performance_metrics_calculated": False,
+                "signal_generated": False,
+                "strategy_registered": False,
+                "portfolio_decision": False,
+                "risk_approved": False,
+                "execution_authorized": False,
+                "lifecycle_effect": "none",
+            }
+            path = root / "workspace" / "research" / "cycles" / "test" / "coverage.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+            value["research_coverage"]["evidence"] = {
+                "path": "workspace/research/cycles/test/coverage.json",
+                "sha256": STRATEGY.hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+            try:
+                STRATEGY.verify_research_coverage(value)
+                artifact["coverage"]["session_intersection_observations"] = 11
+                path.write_text(json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+                value["research_coverage"]["evidence"]["sha256"] = (
+                    STRATEGY.hashlib.sha256(path.read_bytes()).hexdigest()
+                )
+                with self.assertRaises(STRATEGY.CliError) as invalid:
+                    STRATEGY.verify_research_coverage(value)
+                self.assertEqual(
+                    invalid.exception.error_code,
+                    "research_coverage_evidence_invalid",
+                )
+            finally:
+                STRATEGY.ROOT = original_root
+
+    def test_schema_v5_rejects_missing_night_session_intersection_declaration(self):
         value = autonomous_candidate()
         value.update(
             {
@@ -375,11 +441,13 @@ class CandidateSchemaTests(unittest.TestCase):
                 },
             }
         )
+
         with self.assertRaises(STRATEGY.CliError) as error:
-            STRATEGY.verify_research_coverage(value)
+            STRATEGY.research_coverage_profile(value)
+
         self.assertEqual(
             error.exception.error_code,
-            "research_coverage_session_intersection_unsupported",
+            "research_coverage_session_intersection_invalid",
         )
 
     def test_schema_v4_rejects_reused_history_as_independent_validation(self):

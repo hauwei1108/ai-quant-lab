@@ -1,0 +1,50 @@
+context_schema_version: 3
+context_id: tmf-night-price-shock-recovery-development
+version: 1.0.0
+task_id: tmf-night-price-shock-recovery-development-20260815
+mode: platform_development_and_research_requalification
+status: active
+created_at: 2026-08-15T10:20:00+08:00
+owner: AI Quant Team
+objective: Restore a truthful Schema v5 qualification path for the existing TMF same-night price-shock family without restoring stale Paper authority.
+scope:
+  product: TMF
+  engine: tx-day-price-shock-night-reversal
+  signal_session: completed_day
+  execution_session: same_trading_date_night
+  required_contract_identity: same_explicit_near_contract
+  required_execution_prices: [open, close]
+  expiry_safety: fail_closed
+  post_session_position: 0
+permissions:
+  platform_development: true
+  backtest_and_strategy_cli_contract_change: true
+  local_research_coverage_and_backtest: true
+  schema_v5_strategy_registration: true
+  aws_development_qualification_replay: true
+  experimental_paper_activation: false
+  paper_trading: false
+  signal_generation: false
+  risk_authorization: false
+  broker_orders: false
+  deployment: false
+  automation_change: false
+  live_trading: false
+verification:
+  current_stage: operational_release
+  tdd_required: true
+  milestone_verification_required: true
+  milestone_verification_result: 150_tests_passed
+  operational_release_required: true
+research_integrity:
+  historical_family_result_access: full
+  repeated_history_independent_oos_claim: forbidden
+  evaluation_use: prospective_required
+  standards_may_not_be_lowered: true
+safety:
+  stale_registry_grants_authority: false
+  current_paper_authority: false
+  fail_closed_on_missing_or_mismatched_session_data: true
+decision:
+  path: workspace/decisions/2026-08-15-night-price-shock-session-coverage-recovery.md
+  human_answer: approved_including_cloud_runtime_deployment

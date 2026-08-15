@@ -1,0 +1,140 @@
+candidate_schema_version: 5
+strategy_role: regime_specialist
+strategy_id: tmf-day-price-shock-night-reversal
+engine_id: tx-day-price-shock-night-reversal
+version: 0.2.0
+stage: idea
+created_at: 2026-08-15T10:25:00+08:00
+owner: Research Agent
+name: TMF 日盤價格衝擊同交易日夜盤反轉（Schema v5 recovery）
+hypothesis: 在 Bull × Normal/High 行情中，TMF 完整日盤明確 near 契約若出現相對過去合格觀察的極端絕對日內報酬與真實波幅，該衝擊可能混合強迫平倉、停損與短期流動性需求；同一交易日夜盤採反向 open-to-close 並於次日 05:00 歸零。
+falsifiable_claim: 在 126 個衝擊參考觀察、85% 衝擊分位、訊號日前 20 日 ATR、真實波幅／ATR 至少 1.0、僅 Bull × Normal/High、到期安全距離 2 日、每單邊 4 點成本及明確 near 契約同交易日夜盤 open-to-close 下，探索總報酬與 Sharpe 必須大於 0、最大回撤不低於 -20%、至少 8 筆完整往返且 long 與 short 各至少 2 筆；每單邊 8 點後仍為正，四個事前結構版本至少三個為正，禁止、uncertain、跨 Session、到期不安全與缺價替代曝險均須為零。
+research_lineage:
+  family_id: index-day-price-shock-night-reversal
+  cycle_id: research-20260815-tmf-night-price-shock-recovery
+  hypothesis_fingerprint: 7dc55864c6f066443c8b1b81f2f703a97ea2c635642b0e212af59abfe3177078
+  prior_result_access: full_library_seen
+  evaluation_use: prospective_required
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 這不是新假設，而是把已存在且曾通過探索標準的同夜盤家族重新放回目前 Schema v5 的可驗證路徑；規則與標準不得因重建而放寬。
+  data_reuse_disclosure: 完整舊結果已知；重跑相同歷史只可檢查重現性、成本與 Runtime，不是獨立樣本外驗證，正式 Edge 仍需未來資料。
+market:
+  product: TMF
+  session: day_to_night
+  signal_session: day
+  execution_session: night
+  frequency: daily_signal_same_trading_date_night_execution
+  traded_instrument: explicit day-session near outright contract
+  signal_instrument: same explicit TMF near contract day-session OHLC
+product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+regime_spec:
+  id: tmf-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tmf-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Bull
+      volatility: [Normal, High]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [Bear, Sideway, uncertain]
+    volatility: [Low, uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: no_entry_if_complete_day_regime_not_Bull_Normal_or_High
+  minimum_live_market_agent_confidence: 0.70
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  session_intersection:
+    signal_session: day
+    execution_session: night
+    contract_identity: same_explicit_near_contract
+    required_execution_prices: [open, close]
+    position_after_session_close: 0
+  evidence:
+    path: workspace/research/cycles/research-20260815-tmf-night-price-shock-recovery/coverage.json
+    sha256: 3fbfcc5ee924d796b6608f85c57e39123e29eb62e6dfd032c344e4814958e583
+rules:
+  signal_information_cutoff: 訊號交易日完整日盤 13:45 後；衝擊分位、ATR 與 Regime 只使用訊號日及以前資料，參考分布排除訊號日
+  intraday_return: signal_day_explicit_near_day_close / signal_day_explicit_near_day_open - 1
+  true_range: max(day_high-day_low, abs(day_high-previous_same_contract_day_close), abs(day_low-previous_same_contract_day_close))
+  shock_boundary: 訊號日前最近 126 個合格絕對日盤報酬的 85% 分位
+  prior_atr: 訊號日前最近 20 個合格日盤真實波幅的算術平均
+  enter_long_when: Bull × Normal/High 且日盤報酬為負、絕對報酬達衝擊門檻、真實波幅／前期 ATR 至少 1.0
+  enter_short_when: Bull × Normal/High 且日盤報酬為正、絕對報酬達衝擊門檻、真實波幅／前期 ATR 至少 1.0
+  execution: 同一交易日 15:00 夜盤以訊號日明確 near 契約 open 進場，次日 05:00 夜盤 close 強制平倉
+  cash_when:
+    - Regime 不是 Bull × Normal/High、Regime uncertain 或信心低於 0.70
+    - 衝擊或 ATR 參考樣本未完成、訊號日盤 OHLC 或前一同契約 close 不完整
+    - 日盤與夜盤 near 契約不同、夜盤 open／close 缺價或到期距離不安全
+  position_policy: 每筆部位只存在於單一連續夜盤；次日 05:00 後部位必須為零，不持有至下一 Session 或週末
+parameters:
+  reference_observations: 126
+  minimum_reference_observations: 63
+  shock_percentile: 0.85
+  atr_lookback: 20
+  minimum_true_range_atr_ratio: 1.0
+  minimum_trading_days_to_expiry: 2
+parameter_space:
+  reference_observations: [63, 126]
+  shock_percentile: [0.85, 0.90]
+  atr_lookback: [14, 20]
+  minimum_true_range_atr_ratio: [1.0, 1.25]
+  minimum_trading_days_to_expiry: [1, 2, 3]
+parameter_constraints:
+  - 0 < shock_percentile < 1
+  - minimum_reference_observations <= reference_observations
+  - atr_lookback >= 2
+  - minimum_true_range_atr_ratio > 0
+  - minimum_trading_days_to_expiry >= 1
+  - 衝擊分位與ATR只使用訊號日前合格觀察
+  - 正報酬衝擊映射同一交易日夜盤空單，負報酬衝擊映射同一交易日夜盤多單
+  - 日盤與夜盤明確near契約不同或到期不安全時維持現金
+  - 每筆部位只存在於同一交易日夜盤，次日05:00夜盤收盤後部位必須為零
+  - 夜盤損益只使用訊號日明確 near 契約在同一交易日夜盤的 open 與 close
+predeclared_parameter_stability_design:
+  method: 基準通過後只執行三個單因子變體，不跑完整笛卡兒積或挑最佳組合
+  variants:
+    - {name: shock90, changed_parameter: shock_percentile, value: 0.90}
+    - {name: reference63, changed_parameter: reference_observations, value: 63}
+    - {name: range125, changed_parameter: minimum_true_range_atr_ratio, value: 1.25}
+cost_assumptions:
+  baseline_points_per_side: 4
+  realistic_stress_points_per_side: 8
+  extreme_informational_points_per_side: 12
+  point_value_twd: 10
+data_reuse_policy:
+  historical_data_through: 2026-08-13
+  role: reproducibility_and_runtime_qualification_only
+  prospective_unseen_start: 2026-08-14
+  historical_validation_allowed: false
+  warning: 截至 2026-08-13 的可用資料已納入此次重跑，不能宣稱獨立 OOS；後續只能以前瞻資料累積新 Edge 證據。
+prospective_design:
+  fixed_forward_days: 0
+  fixed_round_trips: 0
+  evidence_sufficiency_owner: Validation Agent_and_Portfolio Agent
+  live_effect: none
+failure_conditions:
+  - 任一夜盤 05:00 後部位不為零或 post_session_exposure_observations 不為零
+  - 任一非 Bull × Normal/High、uncertain 或到期不安全 Regime 有曝險
+  - 使用其他契約、settlement、補值、訊號當日值進入參考分布或未完成夜盤資料
+  - 基準探索總報酬不為正、Sharpe 不大於 0 或最大回撤低於 -20%
+  - 完整往返少於 8 筆，或 long 與 short 任一方向少於 2 筆
+  - 每單邊 8 點成本後總報酬不為正
+  - 基準加三個事前單因子版本少於三個為正
+  - 使用截至 2026-08-13 的結果宣稱獨立 OOS 或 validated_candidate
+evidence:
+  - type: recovery_decision
+    path: workspace/decisions/2026-08-15-night-price-shock-session-coverage-recovery.md
+  - type: task_context
+    path: workspace/context/tmf-night-price-shock-recovery-development-1.0.0.yaml
+  - type: product_spec
+    path: rules/product-specs/tmf-1.0.0.json

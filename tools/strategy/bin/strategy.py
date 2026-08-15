@@ -200,7 +200,14 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "research_coverage_minimum_invalid",
             "最低適用 Regime 觀察數必須是至少 12 的整數",
         )
-    return {
+    regime_attribution_lag = candidate.get("regime_attribution_lag")
+    if regime_attribution_lag not in (None, "prior_completed_day"):
+        raise CliError(
+            2,
+            "research_coverage_regime_lag_invalid",
+            "Regime 覆蓋率只接受當日或前一完成日標籤",
+        )
+    profile = {
         "research_coverage_schema_version": 1,
         "engine_id": candidate.get("engine_id"),
         "product": market["product"].upper(),
@@ -212,17 +219,33 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if candidate.get("engine_id") == "tx-day-price-shock-night-reversal":
+        session_intersection = coverage.get("session_intersection")
+        expected_intersection = {
+            "signal_session": "day",
+            "execution_session": "night",
+            "contract_identity": "same_explicit_near_contract",
+            "required_execution_prices": ["open", "close"],
+            "position_after_session_close": 0,
+        }
+        if session_intersection != expected_intersection:
+            raise CliError(
+                2,
+                "research_coverage_session_intersection_invalid",
+                "夜盤 Coverage 必須聲明同一明確 near 契約、完整夜盤 open/close 與 05:00 後歸零",
+            )
+        profile["session_intersection"] = expected_intersection
+    if regime_attribution_lag is not None:
+        profile["regime_attribution_lag"] = regime_attribution_lag
+    return profile
 
 
 def verify_research_coverage(candidate: dict[str, Any]) -> None:
-    if candidate.get("engine_id") in {
-        "tx-day-price-shock-night-reversal",
-        "tx-day-price-shock-cross-session-reversal",
-    }:
+    if candidate.get("engine_id") == "tx-day-price-shock-cross-session-reversal":
         raise CliError(
             2,
             "research_coverage_session_intersection_unsupported",
-            "現行 Regime 覆蓋率 Evidence 只支援日盤訊號至日盤執行；夜盤或跨 Session 策略必須先驗證同一明確契約的訊號與執行資料交集",
+            "現行 Regime 覆蓋率 Evidence 尚未支援跨 Session 持倉的訊號與執行資料交集",
         )
     coverage = candidate.get("research_coverage")
     if not isinstance(coverage, dict) or not isinstance(coverage.get("evidence"), dict):
@@ -278,6 +301,16 @@ def verify_research_coverage(candidate: dict[str, Any]) -> None:
         or not isinstance(artifact_coverage.get("eligible_regime_observations"), int)
         or artifact_coverage["eligible_regime_observations"]
         < profile["minimum_eligible_regime_observations"]
+        or (
+            profile.get("engine_id") == "tx-day-price-shock-night-reversal"
+            and (
+                not isinstance(
+                    artifact_coverage.get("session_intersection_observations"), int
+                )
+                or artifact_coverage["session_intersection_observations"]
+                < artifact_coverage["eligible_regime_observations"]
+            )
+        )
         or any(
             artifact.get(field) is not False
             for field in (

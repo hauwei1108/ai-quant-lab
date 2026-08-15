@@ -563,6 +563,8 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "validate_product_alignment": BACKTEST.validate_product_alignment,
             "load_market": BACKTEST.load_market,
             "front_series": BACKTEST.front_series,
+            "term_structure_series": BACKTEST.term_structure_series,
+            "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
             "tag_regimes": BACKTEST.tag_regimes,
         }
         BACKTEST.ROOT = self.root
@@ -594,6 +596,7 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "evaluation_end_date": "2026-01-15",
             "session": "day",
             "point_value_twd": 10,
+            "minimum_trading_days_to_expiry": 3,
         }
         self.candidate_path = self.root / "candidate.yaml"
         self.config_path = self.root / "config.yaml"
@@ -619,6 +622,17 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             for day in range(1, 16)
         ]
         BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.apply_contract_expiry_calendar = lambda curves, _spec: [
+            curve.update(
+                {
+                    "verified_last_trading_day": "2026-01-30",
+                    "trading_days_to_last_trading_day": (
+                        3 if curve["date"] == "2026-01-02" else 5
+                    ),
+                }
+            )
+            for curve in curves
+        ]
         self.tags = [
             {"direction": "Sideway", "volatility": "Low"}
             if day <= 12
@@ -696,13 +710,66 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             BACKTEST.command_coverage(self.args("invalid.json"))
         self.assertEqual(error.exception.error_code, "research_coverage_minimum_invalid")
 
-    def test_coverage_rejects_night_or_cross_session_engine_until_intersection_exists(self):
+    def test_night_coverage_rejects_missing_session_intersection_declaration(self):
         self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"
+
         with self.assertRaises(BACKTEST.CliError) as error:
-            BACKTEST.command_coverage(self.args("night.json"))
+            BACKTEST.command_coverage(self.args("night-invalid.json"))
+
         self.assertEqual(
             error.exception.error_code,
-            "research_coverage_session_intersection_unsupported",
+            "research_coverage_session_intersection_invalid",
+        )
+
+    def test_night_coverage_counts_only_complete_expiry_safe_same_contract_intersections(self):
+        self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"
+        self.candidate["research_coverage"]["session_intersection"] = {
+            "signal_session": "day",
+            "execution_session": "night",
+            "contract_identity": "same_explicit_near_contract",
+            "required_execution_prices": ["open", "close"],
+            "position_after_session_close": 0,
+        }
+        day_curve = [
+            {
+                "date": item["date"],
+                "near_contract": "202601",
+                "open_by_contract": {"202601": 100.0},
+                "high_by_contract": {"202601": 102.0},
+                "low_by_contract": {"202601": 99.0},
+                "close_by_contract": {"202601": 101.0},
+            }
+            for item in self.series
+        ]
+        night_curve = [
+            {
+                "date": item["date"],
+                "near_contract": "202602" if item["date"] == "2026-01-01" else "202601",
+                "open_by_contract": {"202601": 101.0},
+                "close_by_contract": (
+                    {} if item["date"] == "2026-01-03" else {"202601": 100.5}
+                ),
+            }
+            for item in self.series
+        ]
+        BACKTEST.term_structure_series = lambda _rows, session: (
+            day_curve if session == "day" else night_curve
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("night.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            payload["data"]["decision"],
+            "coverage_insufficient",
+        )
+        self.assertEqual(
+            payload["data"]["coverage"]["eligible_regime_observations"],
+            9,
+        )
+        self.assertEqual(
+            payload["data"]["coverage"]["session_intersection_observations"],
+            12,
         )
 
     def test_parser_routes_coverage_command(self):

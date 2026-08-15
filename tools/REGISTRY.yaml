@@ -212,7 +212,7 @@ tools:
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
       - tx-regime-transition-intraday
-    engine_version: 1.43.0
+    engine_version: 1.45.0
     research_only_engines:
       tx-same-day-opening-intraday:
         signal_runtime: unsupported
@@ -296,14 +296,23 @@ tools:
       command: coverage
       candidate_schema_version: 5
       minimum_eligible_regime_observations: 12
-      current_session_scope: day_signal_to_day_execution_only
-      night_or_cross_session_effect: reject_until_session_intersection_coverage_supported
+      current_session_scope:
+        - day_signal_to_day_execution
+        - day_signal_to_same_trading_date_night_execution
+      night_session_intersection:
+        engine: tx-day-price-shock-night-reversal
+        contract_identity: same_explicit_near_contract
+        required_prices: [day_open, day_high, day_low, day_close, night_open, night_close]
+        expiry_safe: required
+        post_night_session_position: zero
+      cross_session_effect: reject_until_session_intersection_coverage_supported
       output_root: workspace/research/cycles/
       historical_regime_only: true
       performance_metrics_calculated: false
       signal_generated: false
       strategy_registered: false
       lifecycle_effect: none
+      milestone_tests: backtest_123_and_strategy_29_passed_2026-08-15
     strategy_engine_routing:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true
@@ -314,7 +323,7 @@ tools:
       supported_engines:
         tx-directional-carry: eaa917c9e48a76c288dccd0504671c4ee863d418b7a0c4a2c696bffd7af9466d
         tx-sideway-confirmed-reversion: aa10950c5d727c8004189724ec168778579364620322f08badb91ce238b7c15d
-        tx-day-price-shock-night-reversal: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
+        tx-day-price-shock-night-reversal: 7e84cde20b39b164e1625f5f8665c6d29a54400bf35134f300bc6e7ac032c778
         tx-day-price-shock-cross-session-reversal: 11e327d7f71708eb236492d1dc4475f5befe0ec67edd4de3e902f5d6d75e79c8
       implementation_component_hashes: included
       golden_test_method_hashes: included
@@ -322,13 +331,6 @@ tools:
       missing_registered_component_effect: fail_closed
       lifecycle_effect: none
       platform_tests: 79_passed_2026-07-28
-      revalidated_engines:
-        tx-day-price-shock-night-reversal:
-          compatibility_evidence: workspace/validation/compatibility/tmf-night-price-shock-engine-1.21.0-reproduction-2026-07-30.yaml
-          classification: behavior_compatible_operational_evidence_extension
-          historical_reproduction_scenarios: 5
-          forward_paper_origin_reset: false
-          automation_propagation_resolution: workspace/tool-gaps/2026-07-28-night-automation-requalification-propagation-blocked.md
     calendar_spread:
       pair_selection: nearest_adjacent_outright_months
       signal_price: day_settlement
@@ -389,16 +391,16 @@ tools:
       weekend_exposure: forbidden
       missing_execution_open_or_close_effect: integrity_failure
       contract_substitution_allowed: false
-      exploratory_baseline_run: bt-597fb6a3741cacc14484
-      realistic_cost_run: bt-193a349aedefa9d2b4dd
-      engine_fingerprint: acc2073d2cf70ff959aa6b735f845e406c6d7347d30f924b7ab95fb644f7f2f0
-      qualification: workspace/validation/experimental-paper/tmf-day-price-shock-night-reversal-0.1.0-engine-1.21.0.yaml
+      engine_fingerprint: 7e84cde20b39b164e1625f5f8665c6d29a54400bf35134f300bc6e7ac032c778
       operational_session_evidence: shioaji_read_only_complete_day_near_next_300_bars
       historical_and_reconciliation_source: finmind_immutable_snapshots
-      experimental_paper_qualified: true
-      operational_new_risk: enabled_subject_to_context_portfolio_risk_and_broker_gates
+      current_strategy_registered: tmf-day-price-shock-night-reversal@0.2.0
+      current_strategy_stage: idea
+      current_experimental_paper_authority: false
+      stale_authority_reconciliation: github_issue_36
+      operational_new_risk: disabled
       live_eligible: false
-      platform_tests: 86_passed_2026-07-30
+      platform_tests: 152_passed_2026-08-15
     day_price_shock_cross_session_reversal:
       signal_cutoff: same_trading_date_complete_day_session
       execution_window: same_day_night_1500_through_next_complete_day_1345

@@ -1,0 +1,13 @@
+{
+  "strategy_id": "tmf-day-price-shock-night-reversal",
+  "version": "0.2.0",
+  "stage": "idea",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T10:22:20.453847+08:00",
+      "evidence": "ce394c19aabcb1ccbfce88ee4eab3affda1fcde7ce30dc501cc8c07f11be4a9b"
+    }
+  ]
+}

@@ -498,6 +498,22 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if engine_id == "tx-day-price-shock-night-reversal":
+        session_intersection = coverage.get("session_intersection")
+        expected_intersection = {
+            "signal_session": "day",
+            "execution_session": "night",
+            "contract_identity": "same_explicit_near_contract",
+            "required_execution_prices": ["open", "close"],
+            "position_after_session_close": 0,
+        }
+        if session_intersection != expected_intersection:
+            raise CliError(
+                2,
+                "research_coverage_session_intersection_invalid",
+                "夜盤 Coverage 必須聲明同一明確 near 契約、完整夜盤 open/close 與 05:00 後歸零",
+            )
+        profile["session_intersection"] = expected_intersection
     if regime_attribution_lag is not None:
         profile["regime_attribution_lag"] = regime_attribution_lag
     return profile
@@ -8926,6 +8942,8 @@ def command_health(_: argparse.Namespace):
                 "implemented": True,
                 "candidate_schema_version": 5,
                 "minimum_eligible_regime_observations": 12,
+                "same_contract_day_to_night_intersection": True,
+                "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
                 "lifecycle_effect": "none",
@@ -8954,14 +8972,11 @@ def command_coverage(args: argparse.Namespace):
         "Research Candidate",
     )
     profile = research_coverage_profile(candidate)
-    if profile.get("engine_id") in {
-        "tx-day-price-shock-night-reversal",
-        "tx-day-price-shock-cross-session-reversal",
-    }:
+    if profile.get("engine_id") == "tx-day-price-shock-cross-session-reversal":
         raise CliError(
             2,
             "research_coverage_session_intersection_unsupported",
-            "現行 Regime 覆蓋率預檢只支援日盤訊號至日盤執行；夜盤或跨 Session 策略必須先驗證同一明確契約的訊號與執行資料交集",
+            "現行 Regime 覆蓋率預檢尚未支援跨 Session 持倉的訊號與執行資料交集",
         )
     config, config_path, config_hash = load_yaml(args.config, "Backtest Config")
     regime_spec, regime_path, regime_hash = load_regime_spec(candidate)
@@ -8985,11 +9000,64 @@ def command_coverage(args: argparse.Namespace):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
     rows, market_evidence = load_market(args.data, start, end)
     series = front_series(rows, "day")
+    night_session_intersection_dates: set[str] | None = None
+    if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
+        if product_spec is None:
+            raise CliError(
+                4,
+                "product_spec_required",
+                "夜盤 Coverage 必須使用版本化 Product Spec 驗證到期安全",
+            )
+        minimum_expiry_days = int(
+            config.get("minimum_trading_days_to_expiry", 0)
+        )
+        if minimum_expiry_days < 1:
+            raise CliError(
+                2,
+                "config_invalid",
+                "夜盤 Coverage 必須凍結至少一個交易日的到期安全距離",
+            )
+        day_curve = term_structure_series(rows, "day")
+        apply_contract_expiry_calendar(day_curve, product_spec)
+        day_curve_by_date = {str(item["date"]): item for item in day_curve}
+        night_curve_by_date = {
+            str(item["date"]): item for item in term_structure_series(rows, "night")
+        }
+        night_session_intersection_dates = set()
+        for trading_date, day_observation in day_curve_by_date.items():
+            night_observation = night_curve_by_date.get(trading_date)
+            contract = str(day_observation.get("near_contract") or "")
+            if not contract or not isinstance(night_observation, dict):
+                continue
+            if str(night_observation.get("near_contract") or "") != contract:
+                continue
+            if not price_shock_expiry_safe(
+                day_observation,
+                minimum_expiry_days,
+            ):
+                continue
+            day_prices = (
+                day_observation.get("open_by_contract"),
+                day_observation.get("high_by_contract"),
+                day_observation.get("low_by_contract"),
+                day_observation.get("close_by_contract"),
+            )
+            night_prices = (
+                night_observation.get("open_by_contract"),
+                night_observation.get("close_by_contract"),
+            )
+            if not all(
+                isinstance(prices, dict) and prices.get(contract) is not None
+                for prices in (*day_prices, *night_prices)
+            ):
+                continue
+            night_session_intersection_dates.add(trading_date)
     tags = tag_regimes(series, regime_spec)
     applicable_by_regime: dict[str, int] = defaultdict(int)
     evaluation_observations = 0
     classification_ready_observations = 0
     eligible_regime_observations = 0
+    session_intersection_observations = 0
     coverage_tags = tags
     if profile.get("regime_attribution_lag") == "prior_completed_day":
         coverage_tags = [
@@ -9001,9 +9069,17 @@ def command_coverage(args: argparse.Namespace):
         if not evaluation_start <= observation_date <= evaluation_end:
             continue
         evaluation_observations += 1
+        session_intersection_ready = (
+            night_session_intersection_dates is None
+            or observation["date"] in night_session_intersection_dates
+        )
+        session_intersection_observations += int(session_intersection_ready)
         if tag["direction"] != "uncertain" and tag["volatility"] != "uncertain":
             classification_ready_observations += 1
-        if coverage_regime_applicable(tag, profile["regime_eligibility"]):
+        if (
+            session_intersection_ready
+            and coverage_regime_applicable(tag, profile["regime_eligibility"])
+        ):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
     minimum = profile["minimum_eligible_regime_observations"]
@@ -9040,6 +9116,7 @@ def command_coverage(args: argparse.Namespace):
             "evaluation_observations": evaluation_observations,
             "classification_ready_observations": classification_ready_observations,
             "eligible_regime_observations": eligible_regime_observations,
+            "session_intersection_observations": session_intersection_observations,
             "minimum_eligible_regime_observations": minimum,
             "eligible_regime_ratio": (
                 eligible_regime_observations / evaluation_observations
