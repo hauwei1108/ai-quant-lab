@@ -23,6 +23,7 @@ func TestSessionSwitchesOnceAndEndsFlat(t *testing.T) {
 
 	result, err := session.Run(context.Background(), SessionRequest{
 		Premarket: premarket,
+		OpenAt:    at.Add(17 * time.Minute),
 		ReviewAt:  at.Add(150 * time.Minute),
 		CloseAt:   at.Add(4*time.Hour + 55*time.Minute),
 	})
@@ -45,7 +46,7 @@ func TestSessionFlattensWhenIntradayDecisionIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestSessionCashNeverCreatesExposureButStillRechecksAndReconciles(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
+	result, err := session.Run(context.Background(), SessionRequest{Premarket: sessionDecision(at, PhasePremarket, ActionEnter, "first"), OpenAt: at.Add(17 * time.Minute), ReviewAt: at.Add(150 * time.Minute), CloseAt: at.Add(4*time.Hour + 55*time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,8 @@ func (e *recordingExecutor) Close(_ context.Context, reason string) (int, error)
 	e.operations = append(e.operations, "close:"+reason)
 	return 1, nil
 }
-func (e *recordingExecutor) HasPosition(context.Context) (bool, error) { return e.position != nil, nil }
+func (e *recordingExecutor) HasPosition(context.Context) (bool, error)   { return e.position != nil, nil }
+func (e *recordingExecutor) CancelPending(context.Context, string) error { return nil }
 func (e *recordingExecutor) LossExceeded(context.Context, float64) (bool, error) {
 	return e.lossExceeded, nil
 }
@@ -125,6 +127,7 @@ func (e *recordingExecutor) Reconcile(context.Context) (bool, error) {
 	e.operations = append(e.operations, "reconcile")
 	return e.position == nil, nil
 }
+func (e *recordingExecutor) ObservedFillCount() int { return 0 }
 
 type fixedReview struct {
 	decision Decision
@@ -143,9 +146,10 @@ func sessionDecision(at time.Time, phase Phase, action Action, strategy string) 
 	if phase == PhaseIntraday {
 		automation = IntradayAutomationID
 	}
-	decision := Decision{SchemaVersion: 1, CycleID: "agent-paper-" + at.Format("20060102"), TradingDate: at.Format(time.DateOnly), Phase: phase, IssuedAt: at, ExpiresAt: at.Add(10 * time.Minute), AutomationID: automation, Action: action, Rationale: "session test", Limits: Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	decision := Decision{SchemaVersion: 2, CycleID: "agent-paper-" + at.Format("20060102"), TradingDate: at.Format(time.DateOnly), Phase: phase, IssuedAt: at, ExpiresAt: at.Add(10 * time.Minute), AutomationID: automation, Action: action, Rationale: "session test", Limits: Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
 	if strategy != "" {
 		decision.Strategy = StrategyBinding{ID: strategy, Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: testSHA, StateSHA256: testSHA}
+		decision.Signal = SignalBinding{SignalID: "sig-test", ArtifactSHA256: testSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: OpeningGapGuard{ExecutionDate: at.Format(time.DateOnly), Contract: "202608", PriorClose: 100, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 100, ProtectiveStopDistancePoints: 100}
 		decision.Side = SideBuy
 	}
 	return decision

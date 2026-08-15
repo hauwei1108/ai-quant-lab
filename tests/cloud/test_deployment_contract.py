@@ -304,10 +304,10 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("AGENT_PAPER_CONTEXT", self.host_gateway)
         self.assertIn("AGENT_PAPER_ORDER_ID", self.host_gateway)
         self.assertIn('"--confirm-simulation"', self.host_gateway)
-        self.assertNotIn('"execution-cancel"', self.host_gateway)
+        self.assertIn('"execution-cancel"', self.host_gateway)
         self.assertIn('"--confirm-taiwan-ip" in options', self.host_gateway)
         self.assertIn('"broker": {', self.host_gateway)
-        self.assertIn('"market": {"quote", "contracts", "session-evidence"}', self.host_gateway)
+        self.assertIn('"market": {"quote", "contracts", "opening-observation", "session-evidence"}', self.host_gateway)
 
     def test_agent_paper_host_path_is_operational_bounded_and_shared_non_root(self) -> None:
         association = self.resources["AgentPaperHostAssociation"]
@@ -330,7 +330,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("aiql-agent-paper-eod.timer", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 13:25:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
         self.assertIn("Persistent=true", script)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper run-session", script)
@@ -357,7 +357,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertEqual(definition["scheduler"]["installed_state"], "disabled")
         self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:30")
         self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:05")
-        self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:25")
+        self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:46")
         self.assertEqual(definition["transport"]["source"], "github_actions_oidc")
         self.assertEqual(definition["transport"]["local_aws_sso_dependency"], "forbidden")
 

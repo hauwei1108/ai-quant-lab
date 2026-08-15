@@ -26,6 +26,9 @@ type RuntimeContext struct {
 	ExecutionSession          string    `json:"execution_session"`
 	MaximumTotalContracts     int       `json:"maximum_total_contracts"`
 	MaximumPlannedLossTWD     float64   `json:"maximum_planned_loss_twd"`
+	EligibleStrategyID        string    `json:"eligible_strategy_id"`
+	EligibleStrategyVersion   string    `json:"eligible_strategy_version"`
+	MaximumSwitchesPerDay     int       `json:"maximum_switches_per_day"`
 	NotBefore                 time.Time `json:"not_before"`
 	ExpiresAt                 time.Time `json:"expires_at"`
 	OperationalReleaseID      string    `json:"operational_release_id"`
@@ -52,11 +55,11 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	now = now.In(taipeiLocation())
-	if contextValue.SchemaVersion != 2 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.0.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
+	if contextValue.SchemaVersion != 2 || contextValue.ContextID != "tmf-agent-paper-canary" || contextValue.Version != "1.0.0" || contextValue.TaskID != "tmf-agent-paper-canary-operational-release" || contextValue.Mode != "paper" || contextValue.Status != "active" || contextValue.Product != "TMF" || contextValue.ExecutionSession != "day" || contextValue.MaximumTotalContracts != 1 || contextValue.MaximumPlannedLossTWD != 4000 || contextValue.EligibleStrategyID != "tmf-foreign-options-agreement-only" || contextValue.EligibleStrategyVersion != "0.1.0" || contextValue.MaximumSwitchesPerDay != 0 || contextValue.NotBefore.IsZero() || contextValue.ExpiresAt.IsZero() || now.Before(contextValue.NotBefore) || !now.Before(contextValue.ExpiresAt) || !contextValue.NotBefore.Before(contextValue.ExpiresAt) || !identifierPattern.MatchString(contextValue.OperationalReleaseID) || !imageDigestPattern.MatchString(contextValue.ExactImageDigest) || contextValue.ExactImageDigest != runningImageDigest {
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{
-		{"workspace/decisions/2026-08-14-agent-directed-daily-paper.md", contextValue.DecisionSHA256},
+		{"workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md", contextValue.DecisionSHA256},
 		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-aws-runtime.yaml", contextValue.RuntimeDefinitionSHA256},
@@ -72,4 +75,16 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 	}
 	value := sha256.Sum256(raw)
 	return contextValue, hex.EncodeToString(value[:]), nil
+}
+
+// ValidateContextDecision narrows generic Paper-eligible decisions to the one
+// strategy version and zero-switch scope approved for this canary.
+func ValidateContextDecision(contextValue RuntimeContext, decision Decision) error {
+	if decision.Action == ActionSwitch || contextValue.MaximumSwitchesPerDay != 0 {
+		return ErrSessionInvalid
+	}
+	if requiresStrategy(decision.Action) && (decision.Strategy.ID != contextValue.EligibleStrategyID || decision.Strategy.Version != contextValue.EligibleStrategyVersion) {
+		return ErrSessionInvalid
+	}
+	return nil
 }

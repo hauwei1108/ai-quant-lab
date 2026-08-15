@@ -32,7 +32,7 @@ jobs:
           printf '%s' "$ENVELOPE_B64" | base64 --decode >"$decision"
           test "$(wc -c <"$decision")" -le 32768
           jq -e '
-            .agent_paper_decision_schema_version == 1 and
+            .agent_paper_decision_schema_version == 2 and
             .simulation == true and
             .live_effect == "none" and
             (.phase == "premarket" or .phase == "intraday") and

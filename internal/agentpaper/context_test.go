@@ -11,7 +11,7 @@ import (
 func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	root := t.TempDir()
 	paths := []string{
-		"workspace/decisions/2026-08-14-agent-directed-daily-paper.md",
+		"workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md",
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
 		"workspace/automation/definitions/agent-paper-aws-runtime.yaml",
@@ -32,6 +32,7 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	contextValue := RuntimeContext{
 		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
+		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(7 * 24 * time.Hour), OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: image,
 		DecisionSHA256: hashes[0], PremarketDefinitionSHA256: hashes[1], IntradayDefinitionSHA256: hashes[2], RuntimeDefinitionSHA256: hashes[3],
 	}
@@ -53,5 +54,23 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	}
 	if _, _, err = LoadRuntimeContext(contextPath, root, image, now); err == nil {
 		t.Fatal("definition drift must fail closed")
+	}
+}
+
+func TestRuntimeContextRestrictsCanaryToOneStrategyAndNoSwitch(t *testing.T) {
+	contextValue := RuntimeContext{EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0}
+	allowed := Decision{Action: ActionEnter, Strategy: StrategyBinding{ID: contextValue.EligibleStrategyID, Version: contextValue.EligibleStrategyVersion}}
+	if err := ValidateContextDecision(contextValue, allowed); err != nil {
+		t.Fatalf("approved strategy should be allowed: %v", err)
+	}
+	other := allowed
+	other.Strategy.ID = "another-qualified-strategy"
+	if err := ValidateContextDecision(contextValue, other); err == nil {
+		t.Fatal("another strategy must remain outside this canary")
+	}
+	switchDecision := allowed
+	switchDecision.Action = ActionSwitch
+	if err := ValidateContextDecision(contextValue, switchDecision); err == nil {
+		t.Fatal("this canary must reject intraday switching")
 	}
 }

@@ -1,6 +1,7 @@
 package agentpaper
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,7 @@ import (
 func TestValidateDecisionAcceptsCashWithoutStrategy(t *testing.T) {
 	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
 	decision := Decision{
-		SchemaVersion: 1,
+		SchemaVersion: 2,
 		CycleID:       "agent-paper-20260814",
 		TradingDate:   "2026-08-14",
 		Phase:         PhasePremarket,
@@ -26,6 +27,26 @@ func TestValidateDecisionAcceptsCashWithoutStrategy(t *testing.T) {
 
 	if err := ValidateDecision("", decision, now); err != nil {
 		t.Fatalf("cash decision should validate: %v", err)
+	}
+}
+
+func TestValidateDecisionRejectsNonFiniteFrozenRiskValues(t *testing.T) {
+	root := t.TempDir()
+	writeStrategy(t, root, "qualified", "1.0.0", "experimental_paper")
+	now := taipeiTime(t, "2026-08-14T08:15:00+08:00")
+	for name, mutate := range map[string]func(*Decision){
+		"prior close NaN": func(value *Decision) { value.Signal.OpeningGapGuard.PriorClose = math.NaN() },
+		"gap infinity":    func(value *Decision) { value.Signal.OpeningGapGuard.MaximumDirectionalGapReturn = math.Inf(1) },
+		"stop NaN":        func(value *Decision) { value.Signal.ProtectiveStopDistancePoints = math.NaN() },
+		"raw stop NaN":    func(value *Decision) { value.Signal.StrategyStopDistancePoints = math.NaN() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			decision := validStrategyDecision(t, root, now, PhasePremarket, ActionEnter, "qualified", "1.0.0")
+			mutate(&decision)
+			if err := ValidateDecision(root, decision, now); err == nil {
+				t.Fatal("non-finite risk value must fail closed")
+			}
+		})
 	}
 }
 
@@ -108,11 +129,12 @@ func validStrategyDecision(t *testing.T, root string, now time.Time, phase Phase
 		automation = IntradayAutomationID
 	}
 	return Decision{
-		SchemaVersion: 1, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: phase,
+		SchemaVersion: 2, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: phase,
 		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(10 * time.Minute), AutomationID: automation,
 		Action: action, Side: SideBuy, Rationale: "Qualified strategy remains valid for this phase.",
 		Limits:     Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000},
 		Strategy:   StrategyBinding{ID: id, Version: version, Stage: "experimental_paper", DefinitionSHA256: fileDigest(t, definition), StateSHA256: fileDigest(t, state)},
+		Signal:     SignalBinding{SignalID: "sig-test", ArtifactSHA256: testSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 100, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 100, ProtectiveStopDistancePoints: 100},
 		Simulation: true, LiveEffect: "none",
 	}
 }

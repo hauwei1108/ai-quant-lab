@@ -139,6 +139,57 @@ class HostBrokerGatewayTest(unittest.TestCase):
 
         self.assertEqual(len(self.calls), 1)
 
+    def test_allows_agent_paper_cancel_only_with_simulation_confirmation(self) -> None:
+        client_order_id = "agent-paper-20260814-entry"
+        base = [
+            "execution-cancel",
+            "--context",
+            "/opt/aiql/workspace/automation/agent-paper-broker-context.json",
+            "--client-order-id",
+            client_order_id,
+            "--format",
+            "json",
+        ]
+        denied = self.gateway.execute(
+            {"schema_version": 1, "tool": "broker", "arguments": base}
+        )
+        self.assertEqual(denied["exit_code"], 2)
+        accepted = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "broker",
+                "arguments": base[:-2] + ["--confirm-simulation", "--format", "json"],
+            }
+        )
+        self.assertEqual(accepted["exit_code"], 0)
+        self.assertEqual(self.calls[0][1][0], "execution-cancel")
+
+    def test_allows_read_only_completed_opening_observation(self) -> None:
+        response = self.gateway.execute(
+            {
+                "schema_version": 1,
+                "tool": "market",
+                "arguments": [
+                    "opening-observation",
+                    "--context",
+                    "/opt/aiql/workspace/contexts/read-only.yaml",
+                    "--product",
+                    "TMF",
+                    "--contract",
+                    "TMFR1",
+                    "--date",
+                    "2026-08-14",
+                    "--output",
+                    "/opt/aiql/workspace/data/market/realtime/opening.json",
+                    "--format",
+                    "json",
+                ],
+            }
+        )
+        self.assertEqual(response["exit_code"], 0)
+        self.assertEqual(self.calls[0][0], "market")
+        self.assertEqual(self.calls[0][1][0], "opening-observation")
+
     def test_maps_persistent_outputs_to_operational_ebs(self) -> None:
         response = self.gateway.execute(
             {

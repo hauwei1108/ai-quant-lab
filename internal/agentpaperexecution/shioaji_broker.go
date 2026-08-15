@@ -27,13 +27,14 @@ type ShioajiBrokerConfig struct {
 }
 
 type ShioajiBroker struct {
-	repositoryRoot string
-	workspaceRoot  string
-	hostTool       HostToolRunner
-	contextPath    string
-	cycleID        string
-	taskID         string
-	now            func() time.Time
+	repositoryRoot    string
+	workspaceRoot     string
+	hostTool          HostToolRunner
+	contextPath       string
+	marketContextPath string
+	cycleID           string
+	taskID            string
+	now               func() time.Time
 }
 
 func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
@@ -55,11 +56,40 @@ func NewShioajiBroker(config ShioajiBrokerConfig) (*ShioajiBroker, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
+	adapter := &ShioajiBroker{repositoryRoot: root, workspaceRoot: workspace, hostTool: hostTool, contextPath: filepath.Join(workspace, "automation", "agent-paper-broker-context.json"), marketContextPath: filepath.Join(workspace, "automation", "agent-paper-market-context.json"), cycleID: config.CycleID, taskID: config.TaskID, now: config.Now}
 	if err = adapter.ensureContext(); err != nil {
 		return nil, err
 	}
+	if err = adapter.ensureMarketContext(); err != nil {
+		return nil, err
+	}
 	return adapter, nil
+}
+
+func (b *ShioajiBroker) OpeningObservation(ctx context.Context, contract, tradingDate string) (OpeningObservation, error) {
+	if contract != "TMFR1" || tradingDate != b.now().In(agentTaipei()).Format(time.DateOnly) {
+		return OpeningObservation{}, ErrInvalidRequest
+	}
+	output := filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json")
+	result, err := b.runTool(ctx, "market", "opening-observation", "--product", "TMF", "--contract", contract, "--date", tradingDate, "--context", b.marketContextPath, "--output", output, "--format", "json")
+	if err != nil {
+		return OpeningObservation{}, err
+	}
+	readOnly, _ := boolValue(result.Data, "read_only")
+	accountQueries, _ := boolValue(result.Data, "account_queries")
+	completed, _ := boolValue(result.Data, "completed")
+	orderEffect, _ := stringValue(result.Data, "order_effect")
+	observedRaw, observedOK := stringValue(result.Data, "observed_at")
+	evaluatedRaw, evaluatedOK := stringValue(result.Data, "evaluated_at")
+	deliveryMonth, monthOK := stringValue(result.Data, "delivery_month")
+	open, openOK := numberValue(result.Data, "open")
+	closeValue, closeOK := numberValue(result.Data, "close")
+	observedAt, observedErr := time.Parse(time.RFC3339Nano, observedRaw)
+	evaluatedAt, evaluatedErr := time.Parse(time.RFC3339Nano, evaluatedRaw)
+	if !readOnly || accountQueries || orderEffect != "none" || !completed || !observedOK || !evaluatedOK || !monthOK || len(deliveryMonth) != 6 || !openOK || !closeOK || open <= 0 || closeValue <= 0 || observedErr != nil || evaluatedErr != nil {
+		return OpeningObservation{}, ErrBrokerStateUnknown
+	}
+	return OpeningObservation{Contract: contract, DeliveryMonth: deliveryMonth, ObservedAt: observedAt, EvaluatedAt: evaluatedAt, Open: open, Close: closeValue, Completed: true}, nil
 }
 
 func (b *ShioajiBroker) ReferencePrice(ctx context.Context, contract string) (float64, error) {
@@ -166,10 +196,31 @@ func (b *ShioajiBroker) Reconcile(ctx context.Context, clientOrderID string) (Or
 	return status, nil
 }
 
+func (b *ShioajiBroker) Cancel(ctx context.Context, clientOrderID string) (OrderStatus, error) {
+	if !validClientOrderID(clientOrderID, b.cycleID) {
+		return OrderStatus{}, ErrInvalidRequest
+	}
+	result, err := b.run(ctx, "execution-cancel", "--context", b.contextPath, "--client-order-id", clientOrderID, "--confirm-simulation", "--format", "json")
+	if err != nil {
+		return OrderStatus{ClientOrderID: clientOrderID}, err
+	}
+	return orderStatus(result.Data, clientOrderID, true)
+}
+
+func (b *ShioajiBroker) KnownOrder(clientOrderID string) bool {
+	if !validClientOrderID(clientOrderID, b.cycleID) {
+		return false
+	}
+	path := filepath.Join(b.workspaceRoot, "broker", "executions", clientOrderID, "request.json")
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func (b *ShioajiBroker) Cleanup() error {
 	targets := []string{
 		b.contextPath,
 		filepath.Join(b.workspaceRoot, "automation", "agent-paper-market-context.json"),
+		filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-opening-observation.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-entry.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-exit.json"),
 		filepath.Join(b.workspaceRoot, "execution", "authorizations", b.cycleID+"-switch-entry.json"),
@@ -203,7 +254,9 @@ func (b *ShioajiBroker) Cleanup() error {
 }
 
 func (b *ShioajiBroker) validateOrder(order AuthorizedOrder) error {
-	if order.CycleID != b.cycleID || !validClientOrderID(order.ClientOrderID, b.cycleID) || order.Contract != "TMFR1" || (order.Side != Buy && order.Side != Sell) || (order.PositionEffect != Open && order.PositionEffect != Close) || order.Quantity != 1 || order.PriceType != "MKT" || order.TimeInForce != "IOC" || !order.RiskDecision.Allowed() || !order.RiskDecision.Evidence().Present() {
+	validOpen := order.PositionEffect == Open && order.PriceType == "LMT" && order.TimeInForce == "ROD" && order.LimitPrice > 0
+	validClose := order.PositionEffect == Close && order.PriceType == "MKT" && order.TimeInForce == "IOC" && order.LimitPrice == 0
+	if order.CycleID != b.cycleID || !validClientOrderID(order.ClientOrderID, b.cycleID) || order.Contract != "TMFR1" || (order.Side != Buy && order.Side != Sell) || order.Quantity != 1 || (!validOpen && !validClose) || !order.RiskDecision.Allowed() || !order.RiskDecision.Evidence().Present() {
 		return ErrInvalidRequest
 	}
 	return nil
@@ -214,12 +267,17 @@ func (b *ShioajiBroker) ensureContext() error {
 	return writeImmutableOrEqual(b.contextPath, payload)
 }
 
+func (b *ShioajiBroker) ensureMarketContext() error {
+	payload := map[string]any{"status": "active", "realtime_market_data": map[string]any{"source": "sinopac_shioaji", "environment": "production_market_data", "read_only_login_approved": true, "account_queries": false, "trading": false, "subscribe_trade": false}}
+	return writeImmutableOrEqual(b.marketContextPath, payload)
+}
+
 func (b *ShioajiBroker) ensureAuthorization(path string, order AuthorizedOrder) error {
 	now := b.now().In(time.FixedZone("Asia/Taipei", 8*60*60))
 	payload := map[string]any{
 		"schema_version": 1, "authorization_id": "go-risk-" + digestText(order.ClientOrderID)[:20], "source_tool": "risk", "authorized": true, "overridable": false,
 		"issued_at": now.Format(time.RFC3339Nano), "expires_at": now.Add(15 * time.Minute).Format(time.RFC3339Nano), "task_id": b.taskID, "mode": "simulation",
-		"order": map[string]any{"product": "TMF", "contract": order.Contract, "action": string(order.Side), "position_effect": string(order.PositionEffect), "quantity": 1, "price_type": "MKT", "price": 0, "time_in_force": "IOC", "estimated_margin": 31_800},
+		"order": map[string]any{"product": "TMF", "contract": order.Contract, "action": string(order.Side), "position_effect": string(order.PositionEffect), "quantity": 1, "price_type": order.PriceType, "price": order.LimitPrice, "time_in_force": order.TimeInForce, "estimated_margin": 31_800},
 		"risk":  map[string]any{"reason_code": order.RiskDecision.ReasonCode(), "state": string(order.RiskDecision.RiskState()), "evidence": map[string]any{"kind": order.RiskDecision.Evidence().Kind(), "path": order.RiskDecision.Evidence().Path(), "sha256": order.RiskDecision.Evidence().SHA256()}},
 	}
 	requestPath := filepath.Join(b.workspaceRoot, "broker", "executions", order.ClientOrderID, "request.json")
@@ -231,28 +289,35 @@ type brokerResult struct {
 }
 
 func (b *ShioajiBroker) run(ctx context.Context, command string, arguments ...string) (brokerResult, error) {
-	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true}
+	allowed := map[string]bool{"simulation-instrument": true, "simulation-snapshot": true, "execution-submit": true, "execution-status": true, "execution-reconcile": true, "execution-cancel": true}
 	if !allowed[command] {
 		return brokerResult{}, ErrInvalidRequest
 	}
-	result, err := b.hostTool.Run(ctx, "broker", append([]string{command}, arguments...)...)
+	return b.runTool(ctx, "broker", command, arguments...)
+}
+
+func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, arguments ...string) (brokerResult, error) {
+	result, err := b.hostTool.Run(ctx, tool, append([]string{command}, arguments...)...)
 	if err != nil {
 		return brokerResult{}, fmt.Errorf("host Broker Tool unavailable: %w", err)
 	}
 	var envelope brokerEnvelope
 	decoder := json.NewDecoder(bytes.NewReader(result.Stdout))
 	decoder.UseNumber()
-	if decodeErr := decoder.Decode(&envelope); decodeErr != nil || envelope.SchemaVersion != "1" || envelope.Tool != "broker" || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
-		return brokerResult{}, fmt.Errorf("broker contract invalid")
+	if decodeErr := decoder.Decode(&envelope); decodeErr != nil || envelope.SchemaVersion != "1" || envelope.Tool != tool || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
+		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
 	}
 	if result.ExitCode != 0 || envelope.Status != "ok" {
-		return brokerResult{}, fmt.Errorf("broker %s failed", command)
+		return brokerResult{}, fmt.Errorf("%s %s failed", tool, command)
+	}
+	if tool == "market" {
+		return brokerResult{Data: envelope.Data}, nil
 	}
 	productionAccessed, exists := boolValue(envelope.Data, "production_accessed")
 	if !exists || productionAccessed {
 		return brokerResult{}, fmt.Errorf("broker %s did not prove simulation isolation", command)
 	}
-	if command == "execution-submit" || command == "execution-status" || command == "execution-reconcile" {
+	if command == "execution-submit" || command == "execution-status" || command == "execution-reconcile" || command == "execution-cancel" {
 		if mode, ok := stringValue(envelope.Data, "mode"); !ok || mode != "simulation" {
 			return brokerResult{}, fmt.Errorf("broker %s mode mismatch", command)
 		}

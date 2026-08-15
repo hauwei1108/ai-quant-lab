@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	traderuntime "github.com/hauwei1108/ai-quant-lab/internal/runtime"
 )
 
 type AgentExecutorConfig struct {
@@ -22,11 +23,14 @@ type AgentExecutorConfig struct {
 // AgentExecutor adapts the strategy-neutral Session controller to the existing
 // Risk and simulation-only Broker Tool boundary.
 type AgentExecutor struct {
-	config      AgentExecutorConfig
-	current     *agentpaper.Decision
-	openCount   int
-	reference   float64
-	lastOrderID string
+	config                  AgentExecutorConfig
+	current                 *agentpaper.Decision
+	openCount               int
+	reference               float64
+	lastOrderID             string
+	pendingOrderID          string
+	fillsObserved           int
+	protectiveMarketLossTWD float64
 }
 
 func NewAgentExecutor(config AgentExecutorConfig) (*AgentExecutor, error) {
@@ -43,11 +47,32 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	if e == nil || decision.Action != agentpaper.ActionEnter && decision.Action != agentpaper.ActionSwitch || decision.Strategy.ID == "" || decision.Strategy.Version == "" || decision.Strategy.Stage != "experimental_paper" && decision.Strategy.Stage != "paper" || decision.Limits.MaximumContracts != 1 || decision.Limits.MaximumPlannedLossTWD != 4000 || !decision.Simulation || decision.LiveEffect != "none" {
 		return 0, ErrInvalidRequest
 	}
-	reference, err := e.config.Broker.ReferencePrice(ctx, "TMFR1")
-	if err != nil || reference <= 0 {
-		return 0, fmt.Errorf("%w: instrument reference", ErrBrokerStateUnknown)
+	observation, err := e.config.Broker.OpeningObservation(ctx, "TMFR1", decision.TradingDate)
+	if err != nil {
+		return 0, fmt.Errorf("%w: completed 08:46 observation", ErrBrokerStateUnknown)
 	}
-	e.reference = reference
+	expectedObservation, parseErr := time.ParseInLocation("2006-01-02 15:04", decision.TradingDate+" 08:46", agentTaipei())
+	if parseErr != nil || observation.Contract != "TMFR1" || !observation.Completed || !observation.ObservedAt.Equal(expectedObservation) || observation.EvaluatedAt.Before(expectedObservation.Add(time.Minute)) || !observation.EvaluatedAt.Before(expectedObservation.Add(2*time.Minute)) || observation.EvaluatedAt.After(e.now().Add(5*time.Second)) || observation.Open <= 0 || observation.Close <= 0 {
+		return 0, fmt.Errorf("%w: completed 08:46 observation identity", ErrBrokerStateUnknown)
+	}
+	direction := 1
+	if decision.Side == agentpaper.SideSell {
+		direction = -1
+	}
+	guard := decision.Signal.OpeningGapGuard
+	guarded := traderuntime.ApplyOpeningGapGuards([]traderuntime.StrategySignal{{StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, Direction: direction, RawSignal: decision.Signal.RawSignal, EffectiveSignal: decision.Signal.EffectiveSignal, OpeningGapGuard: &traderuntime.OpeningGapGuard{ExecutionDate: guard.ExecutionDate, Contract: guard.Contract, PriorClose: guard.PriorClose, MaximumDirectionalGapReturn: guard.MaximumDirectionalGapReturn}}}, traderuntime.OpeningObservation{Contract: observation.DeliveryMonth, ObservedAt: observation.ObservedAt, Open: observation.Open, Completed: observation.Completed, EvaluatedAt: observation.EvaluatedAt})
+	if len(guarded) != 1 || guarded[0].Direction == 0 {
+		reason := "opening_gap_guard_failed"
+		if len(guarded) == 1 && guarded[0].EntryGuardResult != nil {
+			reason = guarded[0].EntryGuardResult.ReasonCode
+		}
+		if recordErr := e.config.Journal.Record(ctx, "agent_entry_reduced_to_cash", map[string]any{"reason_code": reason, "strategy_id": decision.Strategy.ID, "strategy_version": decision.Strategy.Version}, e.now()); recordErr != nil {
+			return 0, recordErr
+		}
+		return 0, nil
+	}
+	e.reference = observation.Close
+	e.protectiveMarketLossTWD = decision.Signal.ProtectiveStopDistancePoints * 10
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
 	if err != nil || !validSnapshot(snapshot, e.now()) || snapshot.Position != 0 {
 		return 0, fmt.Errorf("%w: initial snapshot", ErrBrokerStateUnknown)
@@ -60,7 +85,7 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 	if decision.Side == agentpaper.SideSell {
 		side = Sell
 	}
-	riskDecision, err := evaluateRisk(ctx, request, snapshot, Open, side, reference, e.now())
+	riskDecision, err := evaluateRisk(ctx, request, snapshot, Open, side, observation.Close, e.now())
 	if err != nil {
 		return 0, err
 	}
@@ -72,31 +97,45 @@ func (e *AgentExecutor) Open(ctx context.Context, decision agentpaper.Decision) 
 		suffix = "switch-entry"
 	}
 	clientOrderID := e.config.CycleID + "-" + suffix
-	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: side, PositionEffect: Open, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", RiskDecision: riskDecision}
+	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: side, PositionEffect: Open, Quantity: 1, PriceType: "LMT", TimeInForce: "ROD", LimitPrice: observation.Close, RiskDecision: riskDecision}
 	if err = e.config.Journal.Record(ctx, "agent_entry_submitted", map[string]any{"client_order_id": clientOrderID, "submission_result": "pending_reconciliation"}, e.now()); err != nil {
 		return 0, err
 	}
 	status, submitErr := e.config.Broker.Submit(ctx, order)
 	if submitErr != nil || !validOrderIdentity(status, clientOrderID) {
-		if _, err = verifiedOrder(ctx, e.config.Broker, clientOrderID); err != nil {
+		if _, err = verifiedOrderState(ctx, e.config.Broker, clientOrderID); err != nil {
 			return 0, fmt.Errorf("%w: entry submit result", ErrBrokerStateUnknown)
 		}
 	}
-	verified, err := verifiedOrder(ctx, e.config.Broker, clientOrderID)
+	verified, err := verifiedOrderState(ctx, e.config.Broker, clientOrderID)
 	if err != nil {
 		return 0, err
 	}
 	if err = e.config.Journal.Record(ctx, "agent_entry_reconciled", orderEvidence(verified), e.now()); err != nil {
 		return 0, err
 	}
-	post, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(post, e.now()) || post.Position != signedPosition(side) {
-		return 0, fmt.Errorf("%w: entry position mismatch", ErrBrokerStateUnknown)
-	}
 	copy := decision
 	e.current = &copy
 	e.openCount++
 	e.lastOrderID = clientOrderID
+	if verified.State == "submitted" {
+		e.pendingOrderID = clientOrderID
+		return 0, nil
+	}
+	post, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
+	if err != nil || !validSnapshot(post, e.now()) {
+		return 0, fmt.Errorf("%w: entry snapshot", ErrBrokerStateUnknown)
+	}
+	if verified.State == "cancelled" {
+		if post.Position != 0 {
+			return 0, fmt.Errorf("%w: cancelled entry position mismatch", ErrBrokerStateUnknown)
+		}
+		return 0, nil
+	}
+	if verified.State != "filled" || post.Position != signedPosition(side) {
+		return 0, fmt.Errorf("%w: entry position mismatch", ErrBrokerStateUnknown)
+	}
+	e.fillsObserved++
 	return 1, nil
 }
 
@@ -125,7 +164,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		suffix = "switch-exit"
 	}
 	clientOrderID := e.config.CycleID + "-" + suffix
-	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: closeSide, PositionEffect: Close, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", RiskDecision: riskDecision}
+	order := AuthorizedOrder{ClientOrderID: clientOrderID, CycleID: e.config.CycleID, Contract: "TMFR1", Side: closeSide, PositionEffect: Close, Quantity: 1, PriceType: "MKT", TimeInForce: "IOC", LimitPrice: 0, RiskDecision: riskDecision}
 	if err = e.config.Journal.Record(ctx, "agent_exit_submitted", map[string]any{"client_order_id": clientOrderID, "reason": reason, "submission_result": "pending_reconciliation"}, e.now()); err != nil {
 		return 0, err
 	}
@@ -148,6 +187,7 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 	}
 	e.current = nil
 	e.lastOrderID = clientOrderID
+	e.fillsObserved++
 	return 1, nil
 }
 
@@ -155,11 +195,97 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 	if e == nil {
 		return false, ErrInvalidRequest
 	}
+	if err := e.refreshPending(ctx); err != nil {
+		return false, err
+	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
 	if err != nil || !validSnapshot(snapshot, e.now()) {
 		return false, ErrBrokerStateUnknown
 	}
 	return snapshot.Position != 0, nil
+}
+
+func (e *AgentExecutor) CancelPending(ctx context.Context, reason string) error {
+	if e == nil || reason == "" {
+		return ErrInvalidRequest
+	}
+	if err := e.refreshPending(ctx); err != nil {
+		return err
+	}
+	if e.pendingOrderID == "" {
+		return nil
+	}
+	status, err := e.config.Broker.Cancel(ctx, e.pendingOrderID)
+	if err != nil || status.ClientOrderID != e.pendingOrderID {
+		return ErrBrokerStateUnknown
+	}
+	verified, err := verifiedOrderState(ctx, e.config.Broker, e.pendingOrderID)
+	if err != nil || verified.State != "cancelled" {
+		return ErrBrokerStateUnknown
+	}
+	if err = e.config.Journal.Record(ctx, "agent_pending_entry_cancelled", map[string]any{"client_order_id": e.pendingOrderID, "reason": reason}, e.now()); err != nil {
+		return err
+	}
+	e.pendingOrderID = ""
+	return nil
+}
+
+func (e *AgentExecutor) ObservedFillCount() int {
+	if e == nil {
+		return 0
+	}
+	return e.fillsObserved
+}
+
+// RecoverPendingForRiskReduction is used only by the independent EOD safety
+// process after a primary process crash. It adopts deterministic existing
+// entry IDs and may cancel them; it can never create a new order.
+func (e *AgentExecutor) RecoverPendingForRiskReduction(ctx context.Context) error {
+	if e == nil {
+		return ErrInvalidRequest
+	}
+	for _, suffix := range []string{"entry", "switch-entry"} {
+		clientOrderID := e.config.CycleID + "-" + suffix
+		if !e.config.Broker.KnownOrder(clientOrderID) {
+			continue
+		}
+		verified, err := verifiedOrderState(ctx, e.config.Broker, clientOrderID)
+		if err != nil {
+			return err
+		}
+		if verified.State == "submitted" {
+			e.pendingOrderID = clientOrderID
+			if err = e.CancelPending(ctx, "end_of_day_safety"); err != nil {
+				return err
+			}
+		} else if verified.State == "filled" {
+			e.fillsObserved++
+		}
+	}
+	return nil
+}
+
+func (e *AgentExecutor) refreshPending(ctx context.Context) error {
+	if e.pendingOrderID == "" {
+		return nil
+	}
+	verified, err := verifiedOrderState(ctx, e.config.Broker, e.pendingOrderID)
+	if err != nil {
+		return err
+	}
+	switch verified.State {
+	case "submitted":
+		return nil
+	case "cancelled":
+		e.pendingOrderID = ""
+		return nil
+	case "filled":
+		e.pendingOrderID = ""
+		e.fillsObserved++
+		return e.config.Journal.Record(ctx, "agent_entry_fill_observed", orderEvidence(verified), e.now())
+	default:
+		return ErrBrokerStateUnknown
+	}
 }
 
 func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64) (bool, error) {
@@ -170,7 +296,11 @@ func (e *AgentExecutor) LossExceeded(ctx context.Context, maximumLossTWD float64
 	if err != nil || !validSnapshot(snapshot, e.now()) {
 		return false, ErrBrokerStateUnknown
 	}
-	return snapshot.Position != 0 && snapshot.DailyUnrealizedPNLTWD <= -maximumLossTWD, nil
+	threshold := e.protectiveMarketLossTWD
+	if threshold <= 0 || threshold > maximumLossTWD-80 {
+		threshold = maximumLossTWD - 80
+	}
+	return snapshot.Position != 0 && snapshot.DailyUnrealizedPNLTWD <= -threshold, nil
 }
 
 // AdoptForRiskReducingClose restores only enough validated state to close an
@@ -212,7 +342,8 @@ func (e *AgentExecutor) riskRequest(decision agentpaper.Decision) (Request, erro
 		return Request{}, err
 	}
 	digest := sha256.Sum256(raw)
-	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: 4000, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
+	plannedLoss := decision.Signal.ProtectiveStopDistancePoints*10 + 80
+	return Request{CycleID: e.config.CycleID, TaskID: e.config.TaskID, At: e.now(), CloseAt: e.now().Add(time.Hour), StrategyID: decision.Strategy.ID, StrategyVersion: decision.Strategy.Version, StrategyStatus: decision.Strategy.Stage, Contract: "TMFR1", Side: Side(decision.Side), Quantity: 1, ProtectiveStopLossTWD: plannedLoss, AssessmentSHA256: hex.EncodeToString(digest[:])}, nil
 }
 
 func (e *AgentExecutor) now() time.Time { return e.config.Now().In(agentTaipei()) }

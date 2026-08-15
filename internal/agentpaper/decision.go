@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,6 +62,26 @@ type StrategyBinding struct {
 	StateSHA256      string `json:"state_sha256"`
 }
 
+type OpeningGapGuard struct {
+	ExecutionDate               string  `json:"execution_date"`
+	Contract                    string  `json:"contract"`
+	PriorClose                  float64 `json:"prior_close"`
+	MaximumDirectionalGapReturn float64 `json:"maximum_directional_gap_return"`
+}
+
+// SignalBinding carries the exact, already-produced Strategy Signal selected
+// by the Agent. Runtime still revalidates the frozen strategy identity and can
+// only reduce this signal to cash after the completed 08:46 observation.
+type SignalBinding struct {
+	SignalID                     string          `json:"signal_id"`
+	ArtifactSHA256               string          `json:"artifact_sha256"`
+	RawSignal                    string          `json:"raw_signal"`
+	EffectiveSignal              string          `json:"effective_signal"`
+	OpeningGapGuard              OpeningGapGuard `json:"opening_gap_guard"`
+	StrategyStopDistancePoints   float64         `json:"strategy_stop_distance_points"`
+	ProtectiveStopDistancePoints float64         `json:"protective_stop_distance_points"`
+}
+
 type Decision struct {
 	SchemaVersion int             `json:"agent_paper_decision_schema_version"`
 	CycleID       string          `json:"cycle_id"`
@@ -72,6 +93,7 @@ type Decision struct {
 	Action        Action          `json:"action"`
 	Side          Side            `json:"side,omitempty"`
 	Strategy      StrategyBinding `json:"strategy,omitempty"`
+	Signal        SignalBinding   `json:"signal,omitempty"`
 	Rationale     string          `json:"rationale"`
 	Limits        Limits          `json:"limits"`
 	Simulation    bool            `json:"simulation"`
@@ -85,7 +107,7 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 	now = now.In(taipeiLocation())
 	issued := decision.IssuedAt.In(taipeiLocation())
 	expires := decision.ExpiresAt.In(taipeiLocation())
-	if decision.SchemaVersion != 1 || now.IsZero() || decision.CycleID != "agent-paper-"+strings.ReplaceAll(decision.TradingDate, "-", "") || !validDate(decision.TradingDate) || strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
+	if decision.SchemaVersion != 2 || now.IsZero() || decision.CycleID != "agent-paper-"+strings.ReplaceAll(decision.TradingDate, "-", "") || !validDate(decision.TradingDate) || strings.TrimSpace(decision.Rationale) == "" || strings.TrimSpace(decision.Rationale) != decision.Rationale {
 		return ErrInvalidDecision
 	}
 	if issued.After(now) || now.Before(issued) || !now.Before(expires) || !issued.Before(expires) || expires.Sub(issued) > 30*time.Minute || now.Format(time.DateOnly) != decision.TradingDate {
@@ -101,7 +123,7 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 		return err
 	}
 	if !requiresStrategy(decision.Action) {
-		if decision.Strategy != (StrategyBinding{}) || decision.Side != "" {
+		if decision.Strategy != (StrategyBinding{}) || decision.Signal != (SignalBinding{}) || decision.Side != "" {
 			return fmt.Errorf("%w: no-exposure action carries strategy", ErrInvalidDecision)
 		}
 		return nil
@@ -109,7 +131,38 @@ func ValidateDecision(repositoryRoot string, decision Decision, now time.Time) e
 	if decision.Side != SideBuy && decision.Side != SideSell {
 		return fmt.Errorf("%w: side", ErrInvalidDecision)
 	}
-	return validateStrategyBinding(repositoryRoot, decision.Strategy)
+	if err := validateStrategyBinding(repositoryRoot, decision.Strategy); err != nil {
+		return err
+	}
+	return validateSignalBinding(decision)
+}
+
+func validateSignalBinding(decision Decision) error {
+	signal := decision.Signal
+	guard := signal.OpeningGapGuard
+	expected := "long"
+	if decision.Side == SideSell {
+		expected = "short"
+	}
+	if !identifierPattern.MatchString(signal.SignalID) || !hashPattern.MatchString(signal.ArtifactSHA256) || signal.RawSignal != expected || signal.EffectiveSignal != expected || guard.ExecutionDate != decision.TradingDate || !validDate(guard.ExecutionDate) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(guard.Contract) || !finitePositive(guard.PriorClose) || !finite(guard.MaximumDirectionalGapReturn) || guard.MaximumDirectionalGapReturn < 0 || guard.MaximumDirectionalGapReturn >= 1 || !finitePositive(signal.StrategyStopDistancePoints) || !finitePositive(signal.ProtectiveStopDistancePoints) {
+		return fmt.Errorf("%w: frozen signal binding", ErrInvalidDecision)
+	}
+	if signal.ProtectiveStopDistancePoints != math.Min(signal.StrategyStopDistancePoints, 392) {
+		return fmt.Errorf("%w: account stop overlay mismatch", ErrInvalidDecision)
+	}
+	plannedLoss := signal.ProtectiveStopDistancePoints*10 + 80
+	if plannedLoss > decision.Limits.MaximumPlannedLossTWD {
+		return fmt.Errorf("%w: protective stop exceeds hard loss limit", ErrInvalidDecision)
+	}
+	return nil
+}
+
+func finite(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func finitePositive(value float64) bool {
+	return finite(value) && value > 0
 }
 
 func LoadDecision(path string) (Decision, error) {

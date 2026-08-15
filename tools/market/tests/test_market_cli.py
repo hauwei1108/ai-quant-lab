@@ -2519,6 +2519,71 @@ class MarketCliTest(unittest.TestCase):
         self.assertTrue(envelope["data"]["read_only"])
         self.assertEqual(envelope["data"]["order_effect"], "none")
 
+    def test_opening_observation_uses_only_completed_0846_bar(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            data_root = root / "workspace" / "data" / "market"
+            context = root / "workspace" / "context.yaml"
+            context.parent.mkdir(parents=True)
+            context.write_text(
+                "status: active\nrealtime_market_data:\n  source: sinopac_shioaji\n  environment: production_market_data\n  read_only_login_approved: true\n  account_queries: false\n  trading: false\n  subscribe_trade: false\n",
+                encoding="utf-8",
+            )
+            contract = SimpleNamespace(code="TMFR1", delivery_month="202608", delivery_date="2026/08/19")
+            api = SimpleNamespace(
+                Contracts=SimpleNamespace(Futures=SimpleNamespace(TMF=SimpleNamespace(TMFR1=contract))),
+                kbars=lambda *_args, **_kwargs: complete_day_kbars(date(2026, 7, 30), close_offset=3),
+            )
+
+            @contextlib.contextmanager
+            def session():
+                yield api, "1.2.8"
+
+            originals = (
+                market_cli.REPOSITORY_ROOT,
+                market_cli.DATA_ROOT,
+                market_cli.REALTIME_ROOT,
+            )
+            market_cli.REPOSITORY_ROOT = root
+            market_cli.DATA_ROOT = data_root
+            market_cli.REALTIME_ROOT = data_root / "realtime"
+            try:
+                with patch.object(market_cli, "realtime_market_session", side_effect=session), patch.object(
+                    market_cli,
+                    "current_time",
+                    return_value=datetime(2026, 7, 30, 8, 47, tzinfo=market_cli.TAIPEI),
+                ):
+                    envelope, exit_code = market_cli.command_opening_observation(
+                        SimpleNamespace(
+                            context=str(context), product="TMF", contract="TMFR1", date="2026-07-30",
+                            output=str(data_root / "realtime" / "agent-paper-opening.json"),
+                        )
+                    )
+            finally:
+                (
+                    market_cli.REPOSITORY_ROOT,
+                    market_cli.DATA_ROOT,
+                    market_cli.REALTIME_ROOT,
+                ) = originals
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["observed_at"], "2026-07-30T08:46:00+08:00")
+        self.assertEqual(envelope["data"]["delivery_month"], "202608")
+        self.assertEqual(envelope["data"]["close"], 22004.0)
+        self.assertTrue(envelope["data"]["completed"])
+        self.assertTrue(envelope["data"]["read_only"])
+        self.assertEqual(envelope["data"]["order_effect"], "none")
+
+    def test_opening_observation_rejects_bar_before_0847(self) -> None:
+        values = complete_day_kbars(date(2026, 7, 30))
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.completed_opening_observation(
+                values,
+                trading_date=date(2026, 7, 30),
+                evaluated_at=datetime(2026, 7, 30, 8, 46, 59, tzinfo=market_cli.TAIPEI),
+            )
+        self.assertEqual(raised.exception.error_code, "opening_observation_incomplete")
+
     def test_reconciliation_critical_price_mismatch_stops_future_new_risk(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

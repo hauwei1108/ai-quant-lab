@@ -31,10 +31,11 @@ ALLOWED_COMMANDS = {
         "simulation-instrument",
         "simulation-snapshot",
         "execution-submit",
+        "execution-cancel",
         "execution-status",
         "execution-reconcile",
     },
-    "market": {"quote", "contracts", "session-evidence"},
+    "market": {"quote", "contracts", "opening-observation", "session-evidence"},
 }
 
 PATH_OPTIONS = {
@@ -48,6 +49,7 @@ AGENT_PAPER_COMMANDS = {
     "simulation-instrument",
     "simulation-snapshot",
     "execution-submit",
+    "execution-cancel",
     "execution-status",
     "execution-reconcile",
 }
@@ -172,6 +174,9 @@ class Gateway:
             )
             if options.get("--authorization") != expected:
                 raise ProtocolError("Agent Paper authorization path is invalid")
+            if "--confirm-simulation" not in options:
+                raise ProtocolError("simulation confirmation is required")
+        elif command == "execution-cancel":
             if "--confirm-simulation" not in options:
                 raise ProtocolError("simulation confirmation is required")
         elif "--refresh" not in options:

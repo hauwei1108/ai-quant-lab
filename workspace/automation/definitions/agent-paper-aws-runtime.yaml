@@ -1,13 +1,18 @@
-schema_version: 1
+schema_version: 2
 automation_key: agent-paper-aws-runtime
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
 status: PENDING_OPERATIONAL_RELEASE
-decision: workspace/decisions/2026-08-14-agent-directed-daily-paper.md
+decision: workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md
 scheduler:
   owner: aws_systemd
   timezone: Asia/Taipei
   premarket_consume_at: "08:30"
   intraday_consume_at: "11:05"
-  end_of_day_flatten_at: "13:25"
+  opening_observation_at: "08:46"
+  earliest_entry_at: "08:47"
+  primary_flatten_at: "13:45"
+  end_of_day_flatten_at: "13:46"
   watchdog_interval_minutes: 5
   installed_state: disabled
 runtime:
@@ -17,13 +22,22 @@ runtime:
   live_effect: none
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
-  eligible_strategy_stages:
-    - experimental_paper
-    - paper
+  eligible_strategy:
+    id: tmf-foreign-options-agreement-only
+    version: 0.1.0
+    stage: experimental_paper
+  entry_order:
+    price_source: completed_08_46_close
+    price_type: LMT
+    time_in_force: ROD
+  exit_order:
+    price_type: MKT
+    time_in_force: IOC
   premarket_missing_effect: cash
   intraday_missing_with_position_effect: flatten
   intraday_missing_without_position_effect: cash
-  maximum_switches_per_day: 1
+  maximum_switches_per_day: 0
+  pending_entry_at_end_of_day: cancel_then_reconcile
   end_of_day_position: 0
   external_reconciliation: required
 completion:

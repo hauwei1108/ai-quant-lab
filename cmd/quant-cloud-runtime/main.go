@@ -90,7 +90,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		now := runtimeNow().In(time.FixedZone("Asia/Taipei", 8*60*60))
-		if now.Hour() != 13 || now.Minute() < 25 || now.Minute() > 44 {
+		if now.Hour() != 13 || now.Minute() < 46 || now.Minute() > 59 {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety window is unavailable")
 			return 1
 		}

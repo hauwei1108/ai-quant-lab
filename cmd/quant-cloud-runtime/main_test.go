@@ -41,7 +41,7 @@ func TestValidateAgentPaperDecisionAcceptsSimulationCashWithoutAWSLogin(t *testi
 	originalNow := runtimeNow
 	runtimeNow = func() time.Time { return now }
 	t.Cleanup(func() { runtimeNow = originalNow })
-	decision := agentpaper.Decision{SchemaVersion: 1, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: agentpaper.PhasePremarket, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(19 * time.Minute), AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: "No eligible strategy; remain cash.", Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	decision := agentpaper.Decision{SchemaVersion: 2, CycleID: "agent-paper-20260814", TradingDate: "2026-08-14", Phase: agentpaper.PhasePremarket, IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(19 * time.Minute), AutomationID: agentpaper.PremarketAutomationID, Action: agentpaper.ActionCash, Rationale: "No eligible strategy; remain cash.", Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
 	raw, err := json.Marshal(decision)
 	if err != nil {
 		t.Fatal(err)

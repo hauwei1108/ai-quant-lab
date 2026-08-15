@@ -8,6 +8,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -7916,7 +7917,7 @@ def command_paper_decision_publish(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(2, "paper_decision_invalid", "Paper Decision 無法解析") from exc
     if (
         not isinstance(payload, dict)
-        or payload.get("agent_paper_decision_schema_version") != 1
+        or payload.get("agent_paper_decision_schema_version") != 2
         or payload.get("simulation") is not True
         or payload.get("live_effect") != "none"
         or payload.get("phase") not in ("premarket", "intraday")
@@ -8006,7 +8007,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(2, "paper_decision_phase_invalid", "Paper Decision 的階段與動作不相容")
     requires_strategy = args.action in {"enter", "hold", "switch"}
     if requires_strategy:
-        if not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"}:
+        if not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"} or not args.signal_artifact:
             raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
         validate_identifier(args.strategy_id, "策略 ID")
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
@@ -8030,17 +8031,88 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             "definition_sha256": digest(definition),
             "state_sha256": digest(state_path),
         }
+
+        signal_path = Path(args.signal_artifact).resolve()
+        try:
+            signal_path.relative_to((ROOT / "workspace" / "signals").resolve())
+        except ValueError as exc:
+            raise CliError(2, "paper_signal_path_invalid", "Paper Signal 必須位於正式 Signal 目錄") from exc
+        signal = load_document(signal_path, "Paper Signal")
+        detail = signal.get("signal_detail") if isinstance(signal, dict) else None
+        guard = detail.get("opening_gap_guard") if isinstance(detail, dict) else None
+        stop_distance = detail.get("protective_stop_distance_points") if isinstance(detail, dict) else None
+        expected_signal = "long" if args.side == "Buy" else "short"
+        valid_signal = (
+            isinstance(signal, dict)
+            and signal.get("schema_version") == "1"
+            and signal.get("strategy_id") == args.strategy_id
+            and signal.get("strategy_version") == args.strategy_version
+            and signal.get("strategy_stage") == state["stage"]
+            and signal.get("purpose") == "paper"
+            and signal.get("as_of") == trading_date
+            and signal.get("data_product") == "TMF"
+            and signal.get("raw_signal") == expected_signal
+            and signal.get("effective_signal") == expected_signal
+            and signal.get("portfolio_eligible") is True
+            and signal.get("portfolio_decision") is False
+            and signal.get("risk_approved") is False
+            and signal.get("execution_authorized") is False
+            and isinstance(guard, dict)
+            and guard.get("execution_date") == trading_date
+            and isinstance(guard.get("contract"), str)
+            and re.fullmatch(r"[0-9]{6}", guard["contract"])
+        )
+        try:
+            prior_close = float(guard.get("prior_close")) if isinstance(guard, dict) else 0.0
+            maximum_gap = float(guard.get("maximum_directional_gap_return")) if isinstance(guard, dict) else -1.0
+            stop_distance = float(stop_distance)
+        except (TypeError, ValueError):
+            valid_signal = False
+            prior_close = 0.0
+            maximum_gap = -1.0
+            stop_distance = 0.0
+        if (
+            not valid_signal
+            or not math.isfinite(prior_close)
+            or prior_close <= 0
+            or not math.isfinite(maximum_gap)
+            or maximum_gap < 0
+            or maximum_gap >= 1
+            or not math.isfinite(stop_distance)
+            or stop_distance <= 0
+        ):
+            raise CliError(5, "paper_signal_not_eligible", "Paper Signal 與凍結策略、方向、日期或風險上限不一致")
+        # Preserve the Strategy distance while applying the qualified account
+        # overlay: 392 points * TWD 10 + TWD 80 round-trip cost = TWD 4,000.
+        effective_stop_distance = min(stop_distance, 392.0)
+        signal_binding = {
+            "signal_id": signal.get("signal_id"),
+            "artifact_sha256": digest(signal_path),
+            "raw_signal": expected_signal,
+            "effective_signal": expected_signal,
+            "opening_gap_guard": {
+                "execution_date": trading_date,
+                "contract": guard["contract"],
+                "prior_close": prior_close,
+                "maximum_directional_gap_return": maximum_gap,
+            },
+            "strategy_stop_distance_points": stop_distance,
+            "protective_stop_distance_points": effective_stop_distance,
+        }
+        if not isinstance(signal_binding["signal_id"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", signal_binding["signal_id"]):
+            raise CliError(5, "paper_signal_not_eligible", "Paper Signal 身分無效")
     else:
-        if args.strategy_id or args.strategy_version or args.side:
+        if args.strategy_id or args.strategy_version or args.side or args.signal_artifact:
             raise CliError(2, "paper_no_exposure_binding_invalid", "現金或歸零動作不得夾帶策略與方向")
         strategy = None
+        signal_binding = None
     automation_id = (
         "ai-quant-lab-paper-premarket"
         if args.phase == "premarket"
         else "ai-quant-lab-paper-intraday"
     )
     payload: dict[str, Any] = {
-        "agent_paper_decision_schema_version": 1,
+        "agent_paper_decision_schema_version": 2,
         "cycle_id": "agent-paper-" + at.strftime("%Y%m%d"),
         "trading_date": trading_date,
         "phase": args.phase,
@@ -8057,6 +8129,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         raise CliError(2, "paper_rationale_required", "Agent 必須提供決策理由")
     if strategy is not None:
         payload["strategy"] = strategy
+        payload["signal"] = signal_binding
         payload["side"] = args.side
     encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
@@ -8091,6 +8164,7 @@ def build_parser() -> Parser:
     submit_paper_decision.add_argument("--strategy-id")
     submit_paper_decision.add_argument("--strategy-version")
     submit_paper_decision.add_argument("--side", choices=("Buy", "Sell"))
+    submit_paper_decision.add_argument("--signal-artifact")
     submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
     submit_paper_decision.add_argument("--workflow", default="paper-decision.yml")
     submit_paper_decision.add_argument("--ref", default="main")

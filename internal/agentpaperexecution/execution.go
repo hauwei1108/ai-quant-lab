@@ -68,7 +68,18 @@ type AuthorizedOrder struct {
 	Quantity       int
 	PriceType      string
 	TimeInForce    string
+	LimitPrice     float64
 	RiskDecision   paperrisk.Decision
+}
+
+type OpeningObservation struct {
+	Contract      string
+	DeliveryMonth string
+	ObservedAt    time.Time
+	EvaluatedAt   time.Time
+	Open          float64
+	Close         float64
+	Completed     bool
 }
 
 type OrderStatus struct {
@@ -82,10 +93,13 @@ type OrderStatus struct {
 
 type Broker interface {
 	ReferencePrice(context.Context, string) (float64, error)
+	OpeningObservation(context.Context, string, string) (OpeningObservation, error)
 	Snapshot(context.Context, string) (AccountSnapshot, error)
 	Submit(context.Context, AuthorizedOrder) (OrderStatus, error)
 	Status(context.Context, string) (OrderStatus, error)
 	Reconcile(context.Context, string) (OrderStatus, error)
+	Cancel(context.Context, string) (OrderStatus, error)
+	KnownOrder(string) bool
 }
 
 type Journal interface {
@@ -127,6 +141,21 @@ func verifiedOrder(ctx context.Context, broker Broker, clientOrderID string) (Or
 	reconciled, err := broker.Reconcile(ctx, clientOrderID)
 	if err != nil || !validFilled(reconciled, clientOrderID) {
 		return reconciled, fmt.Errorf("%w: reconciliation", ErrBrokerStateUnknown)
+	}
+	return reconciled, nil
+}
+
+func verifiedOrderState(ctx context.Context, broker Broker, clientOrderID string) (OrderStatus, error) {
+	status, err := broker.Status(ctx, clientOrderID)
+	if err != nil || !validOrderIdentity(status, clientOrderID) {
+		return status, fmt.Errorf("%w: status", ErrBrokerStateUnknown)
+	}
+	reconciled, err := broker.Reconcile(ctx, clientOrderID)
+	if err != nil || !validOrderIdentity(reconciled, clientOrderID) || !reconciled.ExternalVerified {
+		return reconciled, fmt.Errorf("%w: reconciliation", ErrBrokerStateUnknown)
+	}
+	if reconciled.State != "submitted" && reconciled.State != "filled" && reconciled.State != "cancelled" {
+		return reconciled, fmt.Errorf("%w: unsafe order state", ErrBrokerStateUnknown)
 	}
 	return reconciled, nil
 }

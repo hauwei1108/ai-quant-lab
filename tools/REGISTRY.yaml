@@ -44,6 +44,7 @@ tools:
       commands:
         - contracts
         - quote
+        - opening-observation
         - session-evidence
       source: sinopac_shioaji
       environment: production_market_data
@@ -53,6 +54,12 @@ tools:
       explicit_expiry_contract_required: true
       immutable_artifact: true
       freshness_and_clock_gate: enforced
+      opening_observation:
+        completed_bar: "08:46"
+        permitted_evaluation_minute: "08:47"
+        later_bar_access: ignored
+        account_queries: false
+        order_effect: none
       external_contract_list: verified_2026-07-25
       external_fresh_quote: pending_next_open_session
       complete_day_session:
@@ -137,6 +144,7 @@ tools:
         - tx-prior-day-price-shock-intraday-reversal
         - tx-day-price-shock-night-reversal
         - tx-day-price-shock-cross-session-reversal
+        - tmf-foreign-options-agreement-only
       research_requires_portfolio_eligibility: false
       paper_requires_portfolio_eligibility: true
       live_requires_live_stage: true
@@ -1210,7 +1218,11 @@ automations:
     id: ai-quant-lab-paper-premarket
     status: paused_pending_operational_release
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: 68bd14e6f1b5c048f4ff058c2f82134c9668cf282c9e287c7777f3a9309097d2
+    definition_sha256: aeec8fb686ca95e6601c94f675d674b8cfdb0123aaff5f212ef7956dad8977f9
+    prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
+    prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
     control_plane_status: formal_handler_unavailable_not_created
     kind: project_cron
@@ -1225,11 +1237,17 @@ automations:
     transport: github_actions_oidc
     aws_sso_required: false
     live_effect: none
+    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+    maximum_switches_per_day: 0
   agent-paper-intraday:
     id: ai-quant-lab-paper-intraday
     status: paused_pending_operational_release
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 792ddbd1c17e2e3c010991563e57b77fd8296ec0e92692bac9bfaad4e39865c3
+    definition_sha256: 8488f7cc1a550260b32843d49bb57c9306b0f2e0c261c00fb4706acc66274ec4
+    prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
+    prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
     control_plane_status: formal_handler_unavailable_not_created
     kind: project_cron
@@ -1244,17 +1262,26 @@ automations:
     transport: github_actions_oidc
     aws_sso_required: false
     live_effect: none
+    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+    maximum_switches_per_day: 0
   agent-paper-aws-runtime:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 12ccfe5f90bfd65849cf2965b353e65647bf80f4dc050089ad5a6ed98c85821c
+    definition_sha256: 72b7bbd20945805275093111af02d73d69820ea7638ea5d3822b7b8b7cf330ec
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+    operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: disabled
     premarket_consume_at: "08:30"
     intraday_consume_at: "11:05"
-    end_of_day_flatten_at: "13:25"
+    opening_observation_at: "08:46"
+    earliest_entry_at: "08:47"
+    primary_flatten_at: "13:45"
+    end_of_day_flatten_at: "13:46"
+    eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+    maximum_switches_per_day: 0
     local_aws_sso_dependency: forbidden
     live_effect: none
 verification:

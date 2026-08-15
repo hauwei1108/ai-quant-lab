@@ -1,5 +1,7 @@
-schema_version: 1
+schema_version: 2
 automation_key: agent-paper-intraday
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
 status: PAUSED_PENDING_OPERATIONAL_RELEASE
 project: C:\repos\AI Quant Lab
@@ -13,14 +15,19 @@ schedule:
   retry_contract: second_run_is_the_only_retry_and_duplicate_handoff_is_safe
 model: gpt-5.6-sol
 reasoning_effort: high
+notification_policy: failed_runs_only
+prompt_file: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
+prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
 prompt: >-
-  這是 TMF 日盤 Paper 的 11:00 盤中重檢。讀取同日盤前決策、最新市場與部位狀態，只可選 hold、flatten，或在今天尚未切換時 switch 到另一個 experimental_paper／paper 合格策略。所有動作只用已登錄 CLI；最後只呼叫一次 ops paper-decision submit --phase intraday。不得呼叫部署／維運 Workflow、AWS、SSM、Shioaji SDK 或 Live。資料、Agent、CLI 或資格無法確認時，有部位就送 flatten，無部位就維持 cash；不得新增風險。第二個排程是唯一重試。
+  這是 tmf-foreign-options-agreement-only@0.1.0 日盤 Experimental Paper 的 11:00 盤中確認。讀取同日盤前決策與原始 Signal Artifact，並只用已登錄的唯讀 Market、Strategy、Portfolio 與 Ops CLI 確認當日資料、策略資格及盤中走勢仍可驗證。本階段只可 hold 或 flatten，禁止 switch、禁止改方向、禁止換策略，也不得建立新進場；有部位且所有必要證據仍有效時，最後只呼叫一次 ops paper-decision submit --phase intraday --action hold，傳入相同策略、版本、方向與 --signal-artifact。任何資料、Context、Agent、CLI、策略資格、訊號身分或盤中確認無法驗證時送 flatten；沒有部位時 Runtime 會維持現金。不得呼叫部署／維運 Workflow、AWS、SSM、Shioaji SDK、Broker 或 Live。11:03 是唯一重試。
 authority:
-  investment_decision: hold_flatten_or_one_qualified_switch
+  investment_decision: hold_or_flatten_same_strategy_only
   risk_approval: false
   broker: false
   live: false
-  maximum_switches_per_day: 1
+  maximum_switches_per_day: 0
+  eligible_strategy_id: tmf-foreign-options-agreement-only
+  eligible_strategy_version: 0.1.0
 transport:
   cli: ops paper-decision submit
   path: github_actions_oidc_to_s3

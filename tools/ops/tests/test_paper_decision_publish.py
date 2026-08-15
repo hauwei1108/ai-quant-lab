@@ -20,6 +20,7 @@ class PaperDecisionPublishTests(unittest.TestCase):
         args = argparse.Namespace(
             phase="premarket", action="cash", rationale="No eligible Paper strategy; remain cash.",
             strategy_id=None, strategy_version=None, side=None,
+            signal_artifact=None,
             at="2026-08-14T08:15:00+08:00", workflow="paper-decision.yml", ref="main",
         )
         with mock.patch.object(OPS, "_dispatch_github_workflow") as dispatcher:
@@ -32,11 +33,90 @@ class PaperDecisionPublishTests(unittest.TestCase):
         self.assertNotIn("strategy", payload)
         self.assertEqual(result["transport"], "github_actions_oidc")
 
+    def test_submit_binds_formal_paper_signal_and_frozen_risk_fields(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            strategy_id = "tmf-foreign-options-agreement-only"
+            version = "0.1.0"
+            definition = root / "strategies/library" / strategy_id / f"{version}.yaml"
+            state = root / "strategies/state" / strategy_id / f"{version}.json"
+            signal = root / "workspace/signals/2026-08-14/sig-paper-test.json"
+            definition.parent.mkdir(parents=True)
+            state.parent.mkdir(parents=True)
+            signal.parent.mkdir(parents=True)
+            definition.write_text(
+                f"strategy_id: {strategy_id}\nversion: {version}\n", encoding="utf-8"
+            )
+            state.write_text(
+                json.dumps(
+                    {
+                        "strategy_id": strategy_id,
+                        "version": version,
+                        "stage": "experimental_paper",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            signal.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "signal_id": "sig-paper-test",
+                        "strategy_id": strategy_id,
+                        "strategy_version": version,
+                        "strategy_stage": "experimental_paper",
+                        "purpose": "paper",
+                        "as_of": "2026-08-14",
+                        "data_product": "TMF",
+                        "raw_signal": "short",
+                        "effective_signal": "short",
+                        "portfolio_eligible": True,
+                        "portfolio_decision": False,
+                        "risk_approved": False,
+                        "execution_authorized": False,
+                        "signal_detail": {
+                            "opening_gap_guard": {
+                                "execution_date": "2026-08-14",
+                                "contract": "202608",
+                                "prior_close": 45000,
+                                "maximum_directional_gap_return": 0.02,
+                            },
+                            "protective_stop_distance_points": 500.0,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            args = argparse.Namespace(
+                phase="premarket",
+                action="enter",
+                rationale="Frozen foreign positioning signal remains eligible.",
+                strategy_id=strategy_id,
+                strategy_version=version,
+                side="Sell",
+                signal_artifact=str(signal),
+                at="2026-08-14T08:15:00+08:00",
+                workflow="paper-decision.yml",
+                ref="main",
+            )
+            with mock.patch.object(OPS, "ROOT", root), mock.patch.object(
+                OPS, "_dispatch_github_workflow"
+            ) as dispatcher:
+                OPS.command_paper_decision_submit(args)
+
+            payload = json.loads(base64.b64decode(dispatcher.call_args.args[0]))
+            self.assertEqual(payload["strategy"]["strategy_id"], strategy_id)
+            self.assertEqual(payload["signal"]["artifact_sha256"], OPS.digest(signal))
+            self.assertEqual(payload["signal"]["opening_gap_guard"]["contract"], "202608")
+            self.assertEqual(payload["signal"]["strategy_stop_distance_points"], 500.0)
+            self.assertEqual(payload["signal"]["protective_stop_distance_points"], 392.0)
+            self.assertEqual(payload["side"], "Sell")
+
     def test_publish_uses_fixed_github_workflow_and_never_aws_cli(self):
         with tempfile.TemporaryDirectory() as temporary:
             decision = pathlib.Path(temporary) / "decision.json"
             payload = {
-                "agent_paper_decision_schema_version": 1,
+                "agent_paper_decision_schema_version": 2,
                 "cycle_id": "agent-paper-20260814",
                 "trading_date": "2026-08-14",
                 "phase": "premarket",
@@ -63,7 +143,7 @@ class PaperDecisionPublishTests(unittest.TestCase):
     def test_publish_rejects_live_or_non_simulation_envelope_before_dispatch(self):
         with tempfile.TemporaryDirectory() as temporary:
             decision = pathlib.Path(temporary) / "decision.json"
-            decision.write_text(json.dumps({"agent_paper_decision_schema_version": 1, "simulation": False, "live_effect": "live"}), encoding="utf-8")
+            decision.write_text(json.dumps({"agent_paper_decision_schema_version": 2, "simulation": False, "live_effect": "live"}), encoding="utf-8")
             args = argparse.Namespace(decision=str(decision), workflow="paper-decision.yml", ref="main")
             with mock.patch.object(OPS.subprocess, "run") as runner:
                 with self.assertRaises(OPS.CliError):

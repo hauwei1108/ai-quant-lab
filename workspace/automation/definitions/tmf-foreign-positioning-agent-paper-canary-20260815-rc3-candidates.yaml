@@ -1,0 +1,109 @@
+automation_candidate_definition_bundle_schema_version: 1
+source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc2
+target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc3
+contract:
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+  sha256: 953bfcb8674b4bcfa236eaa7be1d8b2afb1030f0848cab1b351e1b2fae2fa4d8
+entries:
+  - automation_id: ai-quant-lab-foreign-positioning-canary-qa
+    source_type: versioned_definition
+    definition:
+      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.0.0.yaml
+      sha256: 964ecf76f2bf22f2a35f5e6e1b425f16e1ef926f9c2ca6750b0037fd287b32aa
+    prompt:
+      path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.0.0.md
+      sha256: 227e64cd54b1dcefd3f6a76e90d643c24c45a84689aaeb42e40dcbe881df0c7e
+    candidate_prompt_sha256: 227e64cd54b1dcefd3f6a76e90d643c24c45a84689aaeb42e40dcbe881df0c7e
+    candidate_identity:
+      automation_id: ai-quant-lab-foreign-positioning-canary-qa
+      name: AI Quant Lab 外資同向策略 Canary 零交易 QA
+      kind: cron
+      rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+      timezone: Asia/Taipei
+      model: gpt-5.6-sol
+      reasoning_effort: xhigh
+      notification_policy: failed_runs_only
+      execution_environment: local
+      target_type: project
+      project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+      host_id: local
+      cwd: C:\repos\AI Quant Lab
+      handler: ops qa runtime-smoke
+      sandbox: danger-full-access
+      windows_sandbox: elevated
+      approval_policy: never
+      desired_status: PAUSED
+      prompt_sha256: 227e64cd54b1dcefd3f6a76e90d643c24c45a84689aaeb42e40dcbe881df0c7e
+    candidate_definition_sha256: 18c67dc4a84767c6ea5047032518b18dbeff21416ffb73f13417938d26fe2e42
+    exact_config_binding_mode: runtime_transition_lineage
+    allowed_dynamic_config_fields:
+      - status
+      - updated_at
+    normalized_automation_definition_sha256: 2082fa9d4291a6661f56eecaf0009474ee4f1e78182e7d140f1b868e6088b319
+    configuration_verified: false
+    runtime_identity_verified: false
+  - automation_id: ai-quant-lab-paper-premarket
+    role: business_candidate_premarket
+    source_type: versioned_business_definition
+    definition:
+      path: workspace/automation/definitions/agent-paper-premarket.yaml
+      sha256: aeec8fb686ca95e6601c94f675d674b8cfdb0123aaff5f212ef7956dad8977f9
+    prompt:
+      path: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
+      sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    candidate_prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    candidate_identity:
+      automation_id: ai-quant-lab-paper-premarket
+      schedule_times:
+        - "08:15"
+        - "08:20"
+      timezone: Asia/Taipei
+      project_path: C:\repos\AI Quant Lab
+      model: gpt-5.6-sol
+      reasoning_effort: high
+      notification_policy: failed_runs_only
+      desired_status: PAUSED
+      eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+      maximum_switches_per_day: 0
+      prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    candidate_definition_sha256: 5b4fd5e7a8c660fa03e6a3ba56026fcb644c6ce8c23aa8e9cc7c817de5e25300
+    configuration_verified: false
+    runtime_identity_verified: false
+  - automation_id: ai-quant-lab-paper-intraday
+    role: business_candidate_intraday
+    source_type: versioned_business_definition
+    definition:
+      path: workspace/automation/definitions/agent-paper-intraday.yaml
+      sha256: 8488f7cc1a550260b32843d49bb57c9306b0f2e0c261c00fb4706acc66274ec4
+    prompt:
+      path: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
+      sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    candidate_prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    candidate_identity:
+      automation_id: ai-quant-lab-paper-intraday
+      schedule_times:
+        - "11:00"
+        - "11:03"
+      timezone: Asia/Taipei
+      project_path: C:\repos\AI Quant Lab
+      model: gpt-5.6-sol
+      reasoning_effort: high
+      notification_policy: failed_runs_only
+      desired_status: PAUSED
+      eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+      allowed_actions:
+        - hold
+        - flatten
+      maximum_switches_per_day: 0
+      prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    candidate_definition_sha256: 95657da86f7d396e7e90613d42d5b87154eda98d4b7761b1003707ea73d86696
+    configuration_verified: false
+    runtime_identity_verified: false
+candidate_definition_verified: true
+configuration_verified: false
+runtime_identity_verified: false
+formal_control_plane_modified: false
+automation_executed: false
+risk_access: false
+broker_access: false
+live_effect: none

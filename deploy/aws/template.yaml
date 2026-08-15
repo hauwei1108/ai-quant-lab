@@ -1152,7 +1152,7 @@ Resources:
               [Unit]
               Description=Enforce Agent Paper end-of-day flat position on weekdays
               [Timer]
-              OnCalendar=Mon..Fri *-*-* 13:25:00 Asia/Taipei
+              OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei
               Persistent=true
               Unit=aiql-agent-paper-eod.service
               [Install]

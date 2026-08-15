@@ -2900,6 +2900,98 @@ def aggregate_complete_day_kbars(
     }
 
 
+def completed_opening_observation(value: Any, *, trading_date: date, evaluated_at: datetime) -> dict[str, Any]:
+    """Return only the completed 08:46 bar; later session data is irrelevant."""
+    raw = kbars_dict(value)
+    expected = datetime.combine(trading_date, time(8, 46), tzinfo=TAIPEI)
+    candidates: list[dict[str, Any]] = []
+    for index, source_timestamp in enumerate(raw["ts"]):
+        for normalization, observed_at in historical_bar_time_candidates(source_timestamp).items():
+            if observed_at != expected:
+                continue
+            values = {
+                field.lower(): numeric(raw[field][index])
+                for field in ("Open", "High", "Low", "Close", "Volume", "Amount")
+            }
+            if any(values[field] is None or values[field] <= 0 for field in ("open", "high", "low", "close")) or values["volume"] is None or values["volume"] < 0:
+                raise CliError(4, "opening_observation_value_invalid", "08:46 開盤觀察含有無效 OHLCV")
+            if not (values["high"] >= max(values["open"], values["close"]) and values["low"] <= min(values["open"], values["close"]) and values["high"] >= values["low"]):
+                raise CliError(4, "opening_observation_ohlc_invalid", "08:46 開盤觀察 OHLC 關係無效")
+            candidates.append(
+                {
+                    "observed_at": observed_at.isoformat(),
+                    "completed_at": (observed_at + timedelta(minutes=1)).isoformat(),
+                    "open": values["open"],
+                    "high": values["high"],
+                    "low": values["low"],
+                    "close": values["close"],
+                    "volume": values["volume"],
+                    "amount": values["amount"],
+                    "source_timestamp_raw": str(source_timestamp),
+                    "timestamp_normalization": normalization,
+                }
+            )
+    unique = {
+        json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":")): item
+        for item in candidates
+    }
+    if len(unique) != 1:
+        raise CliError(4, "opening_observation_not_unique", "無法唯一驗證已完成的 08:46 開盤觀察")
+    observation = next(iter(unique.values()))
+    if evaluated_at.astimezone(TAIPEI) < expected + timedelta(minutes=1):
+        raise CliError(4, "opening_observation_incomplete", "08:46 一分鐘 K 棒尚未完成")
+    return observation
+
+
+def command_opening_observation(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not args.context:
+        raise CliError(2, "context_required", "開盤觀察必須提供活動任務 Context")
+    _, context_path, context_hash = require_read_only_shioaji_context(args.context)
+    output_path = realtime_output_path(args.output)
+    product = args.product.upper()
+    contract_code = args.contract.upper()
+    trading_date = parse_date(args.date, "交易日期")
+    evaluated_at = current_time()
+    if trading_date != evaluated_at.date():
+        raise CliError(2, "opening_observation_date_not_current", "開盤觀察只接受當前台北交易日")
+    with realtime_market_session() as (api, sdk_version):
+        contract = resolve_futures_contract(api, product, contract_code)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
+    observation = completed_opening_observation(kbars, trading_date=trading_date, evaluated_at=evaluated_at)
+    delivery_month = str(object_value(contract, "delivery_month") or "")
+    if not re.fullmatch(r"\d{6}", delivery_month):
+        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    return (
+        make_envelope(
+            "opening-observation",
+            data={
+                "source": "sinopac_shioaji",
+                "source_environment": "production_market_data",
+                "sdk_version": sdk_version,
+                "product": product,
+                "contract": contract_code,
+                "delivery_month": delivery_month,
+                "canonical_contract": f"TMF{delivery_month}" if product == "TMF" else f"TXF{delivery_month}",
+                "date": trading_date.isoformat(),
+                "session": "day",
+                "timezone": "Asia/Taipei",
+                "completed": True,
+                "evaluated_at": evaluated_at.isoformat(),
+                "artifact": str(output_path),
+                "read_only": True,
+                "account_queries": False,
+                "subscribe_trade": False,
+                "order_effect": "none",
+                **observation,
+            },
+            evidence=[{"type": "task_context", "path": str(context_path), "sha256": context_hash}],
+        ),
+        0,
+    )
+
+
 def aggregate_historical_day_kbars(
     value: Any,
     *,
@@ -3929,6 +4021,18 @@ def build_parser() -> argparse.ArgumentParser:
     quote.add_argument("--output", required=True, help="不可變即時行情Artifact路徑")
     quote.set_defaults(handler=command_quote, command_label="quote")
 
+    opening_observation = commands.add_parser(
+        "opening-observation",
+        help="取得當前交易日已完成的 08:46 一分鐘開盤觀察",
+    )
+    opening_observation.add_argument("--product", choices=("TX", "TMF"), required=True)
+    opening_observation.add_argument("--contract", required=True)
+    opening_observation.add_argument("--date", required=True)
+    opening_observation.add_argument("--context", required=True, help="活動任務Context路徑")
+    opening_observation.add_argument("--format", choices=("json", "text"), default="json")
+    opening_observation.add_argument("--output", required=True, help="不可變開盤觀察 Artifact 路徑")
+    opening_observation.set_defaults(handler=command_opening_observation, command_label="opening-observation")
+
     contracts = commands.add_parser("contracts", help="列出商品的明確到期期貨契約")
     contracts.add_argument("--product", choices=("TX", "TMF"), required=True)
     contracts.add_argument("--context", required=True, help="活動任務Context路徑")
@@ -3978,6 +4082,7 @@ def build_parser() -> argparse.ArgumentParser:
         curve_history,
         contract_calendar,
         quote,
+        opening_observation,
         contracts,
         session_evidence,
         margin,

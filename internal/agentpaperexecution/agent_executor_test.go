@@ -10,7 +10,7 @@ import (
 )
 
 func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *testing.T) {
-	at := time.Date(2026, 8, 14, 8, 30, 0, 0, taipei())
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
 	broker := &recordingBroker{snapshots: []AccountSnapshot{
 		snapshotFixture(at, 0, 0),
 		snapshotFixture(at, 1, 0),
@@ -23,7 +23,7 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision := agentpaper.Decision{Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
 
 	if fills, openErr := executor.Open(context.Background(), decision); openErr != nil || fills != 1 {
 		t.Fatalf("open fills=%d err=%v", fills, openErr)
@@ -38,9 +38,73 @@ func TestAgentExecutorUsesRiskBrokerStatusAndReconciliationForOpenAndClose(t *te
 	if len(broker.orders) != 2 || broker.orders[0].PositionEffect != Open || broker.orders[1].PositionEffect != Close {
 		t.Fatalf("orders=%+v", broker.orders)
 	}
+	if entry := broker.orders[0]; entry.PriceType != "LMT" || entry.TimeInForce != "ROD" || entry.LimitPrice != 45_000 {
+		t.Fatalf("entry order must use completed 08:46 close as LMT ROD: %+v", entry)
+	}
+	if exit := broker.orders[1]; exit.PriceType != "MKT" || exit.TimeInForce != "IOC" || exit.LimitPrice != 0 {
+		t.Fatalf("exit order must be MKT IOC: %+v", exit)
+	}
 	wantStates := []string{"agent_risk_approved", "agent_entry_submitted", "agent_entry_reconciled", "agent_exit_submitted", "agent_exit_reconciled"}
 	if !equalStatePrefix(journal.states, wantStates) {
 		t.Fatalf("journal states=%v", journal.states)
+	}
+}
+
+func TestAgentExecutorOpeningGapFailureStaysCashWithoutRiskOrOrder(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-time.Minute), EvaluatedAt: at, Open: 46_000, Close: 46_010, Completed: true}}
+	journal := &recordingJournal{}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: journal, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+
+	if fills, openErr := executor.Open(context.Background(), decision); openErr != nil || fills != 0 {
+		t.Fatalf("open fills=%d err=%v", fills, openErr)
+	}
+	if len(broker.orders) != 0 {
+		t.Fatalf("gap failure must not submit an order: %+v", broker.orders)
+	}
+	if len(journal.states) != 1 || journal.states[0] != "agent_entry_reduced_to_cash" {
+		t.Fatalf("journal states=%v", journal.states)
+	}
+}
+
+func TestAgentExecutorRejectsLateOpeningObservationInsteadOfBackfillingEntry(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 48, 0, 0, taipei())
+	broker := &recordingBroker{opening: OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: at.Add(-2 * time.Minute), EvaluatedAt: at, Open: 45_000, Close: 45_010, Completed: true}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	if _, err = executor.Open(context.Background(), decision); err == nil {
+		t.Fatal("late opening observation must not backfill the 08:47 entry")
+	}
+	if len(broker.orders) != 0 {
+		t.Fatalf("late observation submitted orders: %+v", broker.orders)
+	}
+}
+
+func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
+	at := time.Date(2026, 8, 14, 8, 47, 0, 0, taipei())
+	broker := &recordingBroker{snapshots: []AccountSnapshot{
+		snapshotFixture(at, 0, 0),
+		snapshotFixture(at, 1, 0),
+		{Verified: true, AsOf: at, EquityTWD: 197_715, AccountHighWaterTWD: 200_000, AvailableMarginTWD: 165_915, Position: 1, DailyUnrealizedPNLTWD: -2_285},
+	}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260814", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := agentpaper.Decision{SchemaVersion: 2, TradingDate: "2026-08-14", Action: agentpaper.ActionEnter, Side: agentpaper.SideBuy, Strategy: agentpaper.StrategyBinding{ID: "qualified", Version: "1.0.0", Stage: "experimental_paper", DefinitionSHA256: agentTestSHA, StateSHA256: agentTestSHA}, Signal: agentpaper.SignalBinding{SignalID: "sig-test", ArtifactSHA256: agentTestSHA, RawSignal: "long", EffectiveSignal: "long", OpeningGapGuard: agentpaper.OpeningGapGuard{ExecutionDate: "2026-08-14", Contract: "202608", PriorClose: 44_900, MaximumDirectionalGapReturn: 0.02}, StrategyStopDistancePoints: 228.5, ProtectiveStopDistancePoints: 228.5}, Limits: agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none"}
+	if _, err = executor.Open(context.Background(), decision); err != nil {
+		t.Fatal(err)
+	}
+	exceeded, err := executor.LossExceeded(context.Background(), 4000)
+	if err != nil || !exceeded {
+		t.Fatalf("exceeded=%v err=%v", exceeded, err)
 	}
 }
 
@@ -50,11 +114,19 @@ type recordingBroker struct {
 	snapshots  []AccountSnapshot
 	orders     []AuthorizedOrder
 	operations []string
+	opening    OpeningObservation
 }
 
 func (b *recordingBroker) ReferencePrice(context.Context, string) (float64, error) {
 	b.operations = append(b.operations, "instrument")
 	return 45_000, nil
+}
+func (b *recordingBroker) OpeningObservation(context.Context, string, string) (OpeningObservation, error) {
+	b.operations = append(b.operations, "opening-observation")
+	if !b.opening.ObservedAt.IsZero() {
+		return b.opening, nil
+	}
+	return OpeningObservation{Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: time.Date(2026, 8, 14, 8, 46, 0, 0, taipei()), EvaluatedAt: time.Date(2026, 8, 14, 8, 47, 0, 0, taipei()), Open: 45_000, Close: 45_000, Completed: true}, nil
 }
 func (b *recordingBroker) Snapshot(context.Context, string) (AccountSnapshot, error) {
 	b.operations = append(b.operations, "snapshot")
@@ -78,6 +150,11 @@ func (b *recordingBroker) Reconcile(_ context.Context, id string) (OrderStatus, 
 	b.operations = append(b.operations, "reconcile:"+id)
 	return verifiedStatus(id), nil
 }
+func (b *recordingBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
+	b.operations = append(b.operations, "cancel:"+id)
+	return OrderStatus{ClientOrderID: id, State: "cancelled", ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}, nil
+}
+func (b *recordingBroker) KnownOrder(string) bool { return false }
 
 func verifiedStatus(id string) OrderStatus {
 	return OrderStatus{ClientOrderID: id, State: "filled", Filled: true, ExternalVerified: true, RequestSHA256: agentTestSHA, LastEventSHA256: agentTestSHA}

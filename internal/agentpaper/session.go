@@ -15,9 +15,11 @@ var ErrSessionInvalid = errors.New("agent Paper session invalid")
 type Executor interface {
 	Open(context.Context, Decision) (fillCount int, err error)
 	Close(context.Context, string) (fillCount int, err error)
+	CancelPending(context.Context, string) error
 	HasPosition(context.Context) (bool, error)
 	LossExceeded(context.Context, float64) (bool, error)
 	Reconcile(context.Context) (flat bool, err error)
+	ObservedFillCount() int
 }
 
 type ReviewSource interface {
@@ -37,6 +39,7 @@ type SessionDependencies struct {
 
 type SessionRequest struct {
 	Premarket Decision
+	OpenAt    time.Time
 	ReviewAt  time.Time
 	CloseAt   time.Time
 }
@@ -61,13 +64,16 @@ func NewSession(dependencies SessionDependencies) (*Session, error) {
 }
 
 func (s *Session) Run(ctx context.Context, request SessionRequest) (result SessionResult, runErr error) {
-	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
+	if ctx == nil || s == nil || s.dependencies.Executor == nil || s.dependencies.Review == nil || s.dependencies.Clock == nil || request.Premarket.Phase != PhasePremarket || request.Premarket.Action != ActionCash && request.Premarket.Action != ActionEnter || request.OpenAt.IsZero() || request.ReviewAt.IsZero() || request.CloseAt.IsZero() || !request.OpenAt.Before(request.ReviewAt) || !request.ReviewAt.Before(request.CloseAt) || request.Premarket.TradingDate != request.OpenAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.ReviewAt.In(taipeiLocation()).Format(time.DateOnly) || request.Premarket.TradingDate != request.CloseAt.In(taipeiLocation()).Format(time.DateOnly) {
 		return result, ErrSessionInvalid
 	}
 	result.TradingDate = request.Premarket.TradingDate
 	exitReason := "end_of_day"
 	current := request.Premarket.Strategy
 	if request.Premarket.Action == ActionEnter {
+		if err := s.dependencies.Clock.Wait(ctx, request.OpenAt); err != nil {
+			return s.reconcile(ctx, result, "opening_observation_unavailable", err)
+		}
 		fills, err := s.dependencies.Executor.Open(ctx, request.Premarket)
 		if err != nil {
 			return s.reconcile(ctx, result, "premarket_open_failed", err)
@@ -88,6 +94,13 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 		return s.flattenAndReconcile(ctx, result, "position_unknown", positionErr)
 	}
 	if reviewErr != nil || !validIntradayReview(review, request.Premarket) {
+		if cancelErr := s.dependencies.Executor.CancelPending(context.WithoutCancel(ctx), "intraday_recheck_unavailable"); cancelErr != nil {
+			return s.flattenAndReconcile(ctx, result, "intraday_recheck_unavailable", cancelErr)
+		}
+		hasPosition, positionErr = s.dependencies.Executor.HasPosition(ctx)
+		if positionErr != nil {
+			return s.flattenAndReconcile(ctx, result, "position_unknown", positionErr)
+		}
 		if hasPosition {
 			fills, closeErr := s.dependencies.Executor.Close(context.WithoutCancel(ctx), "intraday_recheck_unavailable")
 			result.FillCount += fills
@@ -100,10 +113,16 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 		result.IntradayRechecked = true
 		switch review.Action {
 		case ActionHold:
-			if (!hasPosition && !stopped) || review.Strategy.ID != current.ID || review.Strategy.Version != current.Version {
+			if review.Strategy.ID != current.ID || review.Strategy.Version != current.Version {
 				return s.flattenAndReconcile(ctx, result, "intraday_hold_identity_mismatch", ErrSessionInvalid)
 			}
+			if !hasPosition && !stopped {
+				exitReason = "entry_unfilled"
+			}
 		case ActionFlatten:
+			if err := s.dependencies.Executor.CancelPending(ctx, "intraday_flatten"); err != nil {
+				return s.flattenAndReconcile(ctx, result, "intraday_flatten_failed", err)
+			}
 			if hasPosition {
 				fills, err := s.dependencies.Executor.Close(ctx, "intraday_flatten")
 				result.FillCount += fills
@@ -114,6 +133,9 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 			exitReason = "intraday_flatten"
 		case ActionSwitch:
 			if !hasPosition {
+				if err := s.dependencies.Executor.CancelPending(ctx, "intraday_switch_without_position"); err != nil {
+					return s.flattenAndReconcile(ctx, result, "intraday_switch_failed", err)
+				}
 				exitReason = "switch_without_position"
 				break
 			}
@@ -142,6 +164,9 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 	if stoppedAfterReview {
 		exitReason = "protective_stop"
 	}
+	if err = s.dependencies.Executor.CancelPending(ctx, "end_of_day"); err != nil {
+		return s.flattenAndReconcile(ctx, result, "end_of_day_cancel_failed", err)
+	}
 	hasPosition, err = s.dependencies.Executor.HasPosition(ctx)
 	if err != nil {
 		return s.flattenAndReconcile(ctx, result, "end_of_day_position_unknown", err)
@@ -152,6 +177,9 @@ func (s *Session) Run(ctx context.Context, request SessionRequest) (result Sessi
 		if closeErr != nil {
 			return s.reconcile(ctx, result, "end_of_day_close_failed", closeErr)
 		}
+	}
+	if observed := s.dependencies.Executor.ObservedFillCount(); observed > result.FillCount {
+		result.FillCount = observed
 	}
 	return s.reconcile(ctx, result, exitReason, nil)
 }
@@ -198,6 +226,9 @@ func validIntradayReview(review, premarket Decision) bool {
 }
 
 func (s *Session) flattenAndReconcile(ctx context.Context, result SessionResult, reason string, cause error) (SessionResult, error) {
+	if cancelErr := s.dependencies.Executor.CancelPending(context.WithoutCancel(ctx), reason); cancelErr != nil && cause == nil {
+		cause = cancelErr
+	}
 	hasPosition, err := s.dependencies.Executor.HasPosition(ctx)
 	if err == nil && hasPosition {
 		fills, closeErr := s.dependencies.Executor.Close(context.WithoutCancel(ctx), reason)
@@ -212,6 +243,9 @@ func (s *Session) flattenAndReconcile(ctx context.Context, result SessionResult,
 }
 
 func (s *Session) reconcile(ctx context.Context, result SessionResult, reason string, cause error) (SessionResult, error) {
+	if observed := s.dependencies.Executor.ObservedFillCount(); observed > result.FillCount {
+		result.FillCount = observed
+	}
 	flat, err := s.dependencies.Executor.Reconcile(ctx)
 	result.EndOfDayFlat = flat
 	result.Reconciled = err == nil

@@ -52,7 +52,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 		return AgentSessionResult{}, fmt.Errorf("active Agent Paper context required")
 	}
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
-	if err != nil || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, now) != nil || premarket.Phase != agentpaper.PhasePremarket {
+	if err != nil || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, now) != nil || agentpaper.ValidateContextDecision(contextValue, premarket) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
 	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
@@ -80,7 +80,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	review := fileReview{path: config.IntradayDecision, repositoryRoot: config.RepositoryRoot, now: config.Now}
+	review := fileReview{path: config.IntradayDecision, repositoryRoot: config.RepositoryRoot, runtimeContext: contextValue, now: config.Now}
 	clock := &leaseClock{store: store, cycleID: operationalCycle.CycleID, scheduleID: "agent-paper-aws-runtime", token: claim.Token, attempt: 1, now: config.Now}
 	session, err := agentpaper.NewSession(agentpaper.SessionDependencies{Executor: executor, Review: review, Clock: clock})
 	if err != nil {
@@ -88,9 +88,10 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	}
 	// The host stages the 11:00 Agent decision at 11:05. Apply it one minute
 	// later so simultaneous systemd timers cannot create a false missing file.
+	openAt := time.Date(now.Year(), now.Month(), now.Day(), 8, 47, 0, 0, agentTaipei())
 	reviewAt := time.Date(now.Year(), now.Month(), now.Day(), 11, 6, 0, 0, agentTaipei())
-	closeAt := time.Date(now.Year(), now.Month(), now.Day(), 13, 25, 0, 0, agentTaipei())
-	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, ReviewAt: reviewAt, CloseAt: closeAt})
+	closeAt := time.Date(now.Year(), now.Month(), now.Day(), 13, 45, 0, 0, agentTaipei())
+	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
 	if sessionResult.EndOfDayFlat && sessionResult.Reconciled {
 		if recordErr := store.RecordAgentPaperDayResult(ctx, opsruntime.AgentPaperDayResultInput{ReleaseID: contextValue.OperationalReleaseID, CycleID: premarket.CycleID, Result: day, At: config.Now()}); recordErr != nil && runErr == nil {
@@ -135,7 +136,7 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 		return AgentEODSafetyResult{}, fmt.Errorf("active Agent Paper context required")
 	}
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
-	if err != nil || premarket.TradingDate != now.Format(time.DateOnly) || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, premarket.IssuedAt) != nil || premarket.Phase != agentpaper.PhasePremarket {
+	if err != nil || premarket.TradingDate != now.Format(time.DateOnly) || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, premarket.IssuedAt) != nil || agentpaper.ValidateContextDecision(contextValue, premarket) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentEODSafetyResult{}, fmt.Errorf("valid premarket Agent decision required")
 	}
 	result := AgentEODSafetyResult{TradingDate: premarket.TradingDate, Simulation: true, LiveEffect: "none"}
@@ -157,6 +158,9 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if err != nil {
 		return result, err
 	}
+	if err = executor.RecoverPendingForRiskReduction(ctx); err != nil {
+		return result, err
+	}
 	hasPosition, err := executor.HasPosition(ctx)
 	if err != nil {
 		return result, err
@@ -164,7 +168,7 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	result.WasOpen = hasPosition
 	if hasPosition {
 		current := premarket
-		if intraday, loadErr := agentpaper.LoadDecision(config.IntradayDecision); loadErr == nil && intraday.TradingDate == now.Format(time.DateOnly) && agentpaper.ValidateDecision(config.RepositoryRoot, intraday, intraday.IssuedAt) == nil && intraday.Phase == agentpaper.PhaseIntraday && intraday.CycleID == premarket.CycleID && intraday.Action == agentpaper.ActionSwitch {
+		if intraday, loadErr := agentpaper.LoadDecision(config.IntradayDecision); loadErr == nil && intraday.TradingDate == now.Format(time.DateOnly) && agentpaper.ValidateDecision(config.RepositoryRoot, intraday, intraday.IssuedAt) == nil && agentpaper.ValidateContextDecision(contextValue, intraday) == nil && intraday.Phase == agentpaper.PhaseIntraday && intraday.CycleID == premarket.CycleID && intraday.Action == agentpaper.ActionSwitch {
 			current = intraday
 		}
 		if err = executor.AdoptForRiskReducingClose(ctx, current); err != nil {
@@ -203,6 +207,7 @@ func (j *agentRuntimeJournal) Record(ctx context.Context, state string, details 
 type fileReview struct {
 	path           string
 	repositoryRoot string
+	runtimeContext agentpaper.RuntimeContext
 	now            func() time.Time
 }
 
@@ -212,6 +217,9 @@ func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decisio
 		return agentpaper.Decision{}, err
 	}
 	if err = agentpaper.ValidateDecision(r.repositoryRoot, decision, r.now()); err != nil {
+		return agentpaper.Decision{}, err
+	}
+	if err = agentpaper.ValidateContextDecision(r.runtimeContext, decision); err != nil {
 		return agentpaper.Decision{}, err
 	}
 	return decision, nil

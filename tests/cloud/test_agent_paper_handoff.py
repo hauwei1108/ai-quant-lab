@@ -1,4 +1,5 @@
 import pathlib
+import hashlib
 import unittest
 
 import yaml
@@ -81,6 +82,33 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("不得依賴本機 Codex Memory", agents)
         self.assertTrue((ROOT / ".agents/skills/manage-ai-quant-lab-schedules/SKILL.md").exists())
         self.assertTrue((ROOT / ".agents/skills/use-ai-quant-lab-github-connector/SKILL.md").exists())
+
+    def test_agent_paper_registry_hashes_match_single_strategy_definitions(self):
+        registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
+        for key in ("agent-paper-premarket", "agent-paper-intraday", "agent-paper-aws-runtime"):
+            entry = registry["automations"][key]
+            definition = ROOT / entry["definition"]
+            self.assertEqual(
+                hashlib.sha256(definition.read_bytes()).hexdigest(),
+                entry["definition_sha256"],
+            )
+            self.assertEqual(
+                entry["contract"],
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml",
+            )
+            self.assertEqual(
+                entry["eligible_strategy"],
+                "tmf-foreign-options-agreement-only@0.1.0",
+            )
+            self.assertEqual(entry["maximum_switches_per_day"], 0)
+
+    def test_replaced_generic_paper_decision_is_not_a_second_current_truth(self):
+        self.assertFalse(
+            (ROOT / "workspace/decisions/2026-08-14-agent-directed-daily-paper.md").exists()
+        )
+        self.assertTrue(
+            (ROOT / "workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md").exists()
+        )
 
 
 if __name__ == "__main__":
