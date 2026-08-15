@@ -643,6 +643,7 @@ class RiskCliTest(unittest.TestCase):
                                     "entry_price_source": "completed_08_46_close",
                                     "entry_price": 10000,
                                     "exit_price": 10500,
+                                    "exit_reason": "day_close",
                                 }
                             ],
                         },
@@ -751,6 +752,39 @@ class RiskCliTest(unittest.TestCase):
                         dry_run=True,
                     )
                 )
+                run_value["result"]["round_trip_log"][0].update(
+                    {
+                        "exit_reason": "volatility_stop",
+                        "exit_price": 9700,
+                        "stop_distance_points": 300,
+                    }
+                )
+                run_path.write_text(json.dumps(run_value), encoding="utf-8")
+                historical_stop_payload, historical_stop_exit_code = (
+                    risk_cli.command_stress_backtest(
+                        SimpleNamespace(
+                            run=str(run_path),
+                            execution_profile=str(profile_path),
+                            mandate=str(mandate_path),
+                            output=str(
+                                root / "stress" / "historical-stop-result.json"
+                            ),
+                            dry_run=True,
+                        )
+                    )
+                )
+                run_value["result"]["round_trip_log"][0]["exit_price"] = 9701
+                run_path.write_text(json.dumps(run_value), encoding="utf-8")
+                with self.assertRaises(risk_cli.CliError) as mismatch:
+                    risk_cli.command_stress_backtest(
+                        SimpleNamespace(
+                            run=str(run_path),
+                            execution_profile=str(profile_path),
+                            mandate=str(mandate_path),
+                            output=str(root / "stress" / "mismatch-result.json"),
+                            dry_run=True,
+                        )
+                    )
             finally:
                 risk_cli.STRESS_ROOT = original_stress_root
         self.assertEqual(exit_code, 0)
@@ -774,6 +808,17 @@ class RiskCliTest(unittest.TestCase):
                 "stop_triggered_trades"
             ],
             1,
+        )
+        self.assertEqual(historical_stop_exit_code, 0)
+        self.assertEqual(
+            historical_stop_payload["data"]["account_summary"][
+                "ending_equity_twd"
+            ],
+            196000,
+        )
+        self.assertEqual(
+            mismatch.exception.error_code,
+            "stress_intraday_price_mismatch",
         )
 
     def test_foreign_positioning_intraday_stress_rejects_unsafe_day_profile(self) -> None:

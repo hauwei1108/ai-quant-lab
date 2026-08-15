@@ -1961,14 +1961,55 @@ def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], i
                             "stress_minute_market_invalid",
                             "外資定位壓力測試分鐘行情不完整或價格無效",
                         )
-                if (
-                    float(bars[0]["close"]) != entry_price
-                    or float(bars[-1]["close"]) != original_exit
-                ):
+                if float(bars[0]["close"]) != entry_price:
                     raise CliError(
                         4,
                         "stress_intraday_price_mismatch",
-                        "外資定位Run進出價與08:46／13:45證據不一致",
+                        "外資定位Run進場價與08:46證據不一致",
+                    )
+                historical_exit_reason = trade.get("exit_reason")
+                if historical_exit_reason == "day_close":
+                    historical_exit_matches = (
+                        float(bars[-1]["close"]) == original_exit
+                    )
+                elif historical_exit_reason == "volatility_stop":
+                    historical_stop_distance = trade.get("stop_distance_points")
+                    historical_exit_matches = (
+                        isinstance(historical_stop_distance, (int, float))
+                        and not isinstance(historical_stop_distance, bool)
+                        and float(historical_stop_distance) > 0
+                    )
+                    if historical_exit_matches:
+                        historical_stop_price = (
+                            entry_price - float(historical_stop_distance)
+                            if direction == 1
+                            else entry_price + float(historical_stop_distance)
+                        )
+                        historical_exit_matches = False
+                        for bar in bars[1:]:
+                            historical_stop_touched = (
+                                float(bar["low"]) <= historical_stop_price
+                                if direction == 1
+                                else float(bar["high"]) >= historical_stop_price
+                            )
+                            if not historical_stop_touched:
+                                continue
+                            historical_expected_exit = (
+                                min(historical_stop_price, float(bar["open"]))
+                                if direction == 1
+                                else max(historical_stop_price, float(bar["open"]))
+                            )
+                            historical_exit_matches = (
+                                historical_expected_exit == original_exit
+                            )
+                            break
+                else:
+                    historical_exit_matches = False
+                if not historical_exit_matches:
+                    raise CliError(
+                        4,
+                        "stress_intraday_price_mismatch",
+                        "外資定位Run出場價與盤中停損／13:45證據不一致",
                     )
                 for bar in bars[1:]:
                     touched = (
