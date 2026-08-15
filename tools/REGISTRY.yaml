@@ -212,10 +212,13 @@ tools:
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
       - tx-regime-transition-intraday
-    engine_version: 1.47.0
+    engine_version: 1.48.0
     multi_day_stateful_engines:
       tx-trend-following:
         signal: fast_slow_moving_average_on_daily_front_series
+        canonical_regime_direction_field: allowed_positions
+        legacy_regime_direction_field: allowed_position
+        conflicting_regime_direction_fields: fail_closed
         execution_position: one_explicit_entry_contract
         held_contract_substitution: forbidden
         contract_change_effect: exit_then_one_period_cash

@@ -814,12 +814,12 @@ class RegimeTests(unittest.TestCase):
                 {
                     "direction": "Bull",
                     "volatility": ["Normal", "High"],
-                    "allowed_position": "long",
+                    "allowed_positions": ["long"],
                 },
                 {
                     "direction": "Bear",
                     "volatility": ["Normal", "High"],
-                    "allowed_position": "short",
+                    "allowed_positions": ["short"],
                 },
             ]
         }
@@ -859,6 +859,25 @@ class RegimeTests(unittest.TestCase):
         self.assertEqual(long_position, (1, True, "regime_and_signal_match"))
         self.assertEqual(conflict, (0, True, "signal_conflicts_with_regime"))
         self.assertEqual(prohibited, (0, False, "regime_not_applicable"))
+
+    def test_regime_gate_rejects_conflicting_canonical_and_legacy_directions(self):
+        eligibility = {
+            "applicable": [
+                {
+                    "direction": "Bull",
+                    "volatility": ["High"],
+                    "allowed_positions": ["long"],
+                    "allowed_position": "short",
+                }
+            ]
+        }
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.regime_position(
+                1,
+                {"direction": "Bull", "volatility": "High"},
+                eligibility,
+            )
+        self.assertEqual(error.exception.error_code, "regime_eligibility_invalid")
 
     def test_validation_run_lookup_isolated_by_strategy_version(self):
         original_root = BACKTEST.RUN_ROOT

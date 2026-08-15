@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.47.0"
+ENGINE_VERSION = "1.48.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -2555,7 +2555,35 @@ def regime_position(
             tag["direction"] == rule.get("direction")
             and tag["volatility"] in volatility_values
         ):
-            expected = 1 if rule.get("allowed_position") == "long" else -1
+            canonical = rule.get("allowed_positions")
+            legacy = rule.get("allowed_position")
+            if canonical is not None:
+                if (
+                    not isinstance(canonical, list)
+                    or len(canonical) != 1
+                    or canonical[0] not in {"long", "short"}
+                ):
+                    raise CliError(
+                        4,
+                        "regime_eligibility_invalid",
+                        "Directional Regime Gate 必須只允許單一方向",
+                    )
+                allowed_position = canonical[0]
+            else:
+                allowed_position = legacy
+            if legacy is not None and legacy != allowed_position:
+                raise CliError(
+                    4,
+                    "regime_eligibility_invalid",
+                    "Regime 方向欄位互相衝突",
+                )
+            if allowed_position not in {"long", "short"}:
+                raise CliError(
+                    4,
+                    "regime_eligibility_invalid",
+                    "Directional Regime Gate 缺少允許方向",
+                )
+            expected = 1 if allowed_position == "long" else -1
             if raw_position == expected:
                 return expected, True, "regime_and_signal_match"
             return 0, True, "signal_conflicts_with_regime"

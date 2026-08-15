@@ -1,0 +1,55 @@
+context_schema_version: 3
+context_id: trend-regime-eligibility-compatibility-development
+version: 1.0.0
+task_id: trend-regime-eligibility-compatibility-development-20260815
+mode: development
+status: completed
+created_at: 2026-08-15T13:46:00+08:00
+owner: AI Quant Team
+verification_stage: milestone_verification
+objective: 讓 tx-trend-following 使用 Schema v5 與 Coverage 共用的 canonical allowed_positions 欄位，同時保留既有單數欄位相容性
+approved_scope:
+  modules:
+    - tools/backtest/bin/backtest.py
+    - tools/backtest/tests/test_backtest_cli.py
+    - tools/backtest/CLI.md
+    - tools/REGISTRY.yaml
+  behavior:
+    canonical_regime_direction_field: allowed_positions
+    legacy_regime_direction_field: allowed_position
+    conflicting_dual_declaration: fail_closed
+  invariants:
+    investment_parameters_unchanged: true
+    regime_direction_unchanged: true
+    coverage_and_run_use_same_candidate_field: true
+permissions:
+  source_edit: true
+  targeted_tests: true
+  related_test_suite: true
+  repository_contract_update: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  deployment: false
+  live_trading: false
+completion:
+  required:
+    - canonical and legacy direction tests pass
+    - conflicting declarations fail closed
+    - related Backtest and Strategy tests pass
+    - docs, registry, YAML, diff and secret checks pass
+  operational_ready_claim: forbidden
+result:
+  status: offline_milestone_verified
+  engine_version: 1.48.0
+  targeted_regime_tests: 5_passed
+  related_backtest_tests: 175_passed
+  related_strategy_tests: 29_passed
+  review:
+    standards_findings: 0
+    specification_findings: 0
+  operational_effect: none
+user_decision:
+  selected_option: A
+  meaning: 先前批准補齊慢速趨勢研究回測工具；本修正只補正式 Candidate 接線，不改投資規則
+  paper_or_live_authority_granted: false
