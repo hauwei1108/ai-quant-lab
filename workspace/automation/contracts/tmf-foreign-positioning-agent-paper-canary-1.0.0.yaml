@@ -7,7 +7,7 @@ status: active
 timezone: Asia/Taipei
 purpose: 只讓外資同向策略執行三個正式交易日的 TMF 日盤 Experimental Paper；不授予其他策略、夜盤或 Live 權限。
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc3
+  release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc4
   status: draft
   candidate_automations:
     - ai-quant-lab-paper-premarket

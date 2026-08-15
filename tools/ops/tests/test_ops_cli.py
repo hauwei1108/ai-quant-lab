@@ -1014,6 +1014,8 @@ class OpsCliTests(unittest.TestCase):
                     "automation": automation,
                     "authority": authority,
                     "formal_control_plane": {
+                        "creation_verified": False,
+                        "configured_status_verified": False,
                         "runtime_verified": False,
                         "exact_config_binding_mode": "runtime_transition_lineage",
                         "allowed_dynamic_config_fields": ["status", "updated_at"],
@@ -4506,6 +4508,60 @@ class OpsCliTests(unittest.TestCase):
         verified = OPS.validate_prompt_bindings(derived["automation_prompt_bindings"])
         self.assertEqual(verified[0]["automation_id"], "new-qa-runtime")
         self.assertFalse(verified[0]["runtime_identity_verified"])
+
+    def test_schema_2_candidate_bundle_uses_shared_full_graph_loader(self):
+        bundle_path = (
+            self.root
+            / "workspace"
+            / "automation"
+            / "definitions"
+            / "candidate-v2.yaml"
+        )
+        bundle_path.parent.mkdir(parents=True)
+        bundle_path.write_text(
+            yaml.safe_dump(
+                {
+                    "automation_candidate_definition_bundle_schema_version": 2,
+                    "target_release_fragment": "release-rc4",
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+
+        class Candidate:
+            automation_id = "paper-premarket"
+            aliases = ("paper-premarket",)
+
+            @staticmethod
+            def replay_entry():
+                return {
+                    "automation_id": "paper-premarket",
+                    "binding_aliases": ["paper-premarket"],
+                    "candidate_kind": "bounded_paper_decision",
+                    "candidate_prompt_sha256": "1" * 64,
+                    "candidate_definition_sha256": "2" * 64,
+                    "configuration_verified": False,
+                    "runtime_identity_verified": False,
+                }
+
+        graph = type("Graph", (), {"candidates": (Candidate(),)})()
+        with patch.object(OPS, "common_load_candidate_graph", return_value=graph) as loader:
+            bundle, lookup, returned_path, returned_hash = (
+                OPS.load_candidate_definition_bundle(
+                    OPS.relative_repo_path(bundle_path),
+                    OPS.digest(bundle_path),
+                    "release-rc4",
+                )
+            )
+        loader.assert_called_once()
+        self.assertEqual(returned_path, bundle_path)
+        self.assertEqual(returned_hash, OPS.digest(bundle_path))
+        self.assertTrue(bundle["candidate_definition_verified"])
+        self.assertEqual(
+            lookup["paper-premarket"]["candidate_kind"],
+            "bounded_paper_decision",
+        )
 
     def test_preflight_build_uses_native_replays_and_rejects_duplicate_scenarios(self):
         scenario_root = self.root / "workspace" / "release-preflight" / "scenarios-rc9"

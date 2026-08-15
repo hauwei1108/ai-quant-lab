@@ -48,3 +48,29 @@ Manifest 也未包含現行 QA Plan schema 強制要求且必須屬於同一 Rel
 RC3 以單一零交易 QA Runtime Definition 加上不可分割的 Candidate Bundle、Registry composite gate 與 Release Manifest 雜湊，已可合法凍結事前 QA Plan。Frozen Plan 另把盤前、盤中與 AWS Runtime 各自列為 required scenario，並明定 QA Runtime Smoke 單獨通過不得放行。
 
 本缺口仍維持 open：現行 `ops release verify` 的 schema 1 Semantic Gate 只會硬驗 Candidate Bundle 中的 QA Runtime entry，不會逐筆硬驗兩個 business candidate entry 或 composite gate。Canary 前仍必須由獨立 QA 逐一取得兩個正式 Automation 與 AWS Runtime 的原生證據；任一缺少或不明都必須維持 `unknown / paused_failed_closed`。
+
+## RC3 Frozen Plan 後的原生 Replay 發現
+
+獨立 QA 在 Frozen Plan 之後，以 `ops replay cycle` 直接載入 RC3 的完整 Candidate Bundle；Replay 在執行任何 scenario step 前即穩定拒絕，錯誤為：
+
+```text
+candidate_definition_alias_invalid: 候選Definition Alias不得為空
+```
+
+這不是只補一個 alias 就能完成的修正。依現行 `load_candidate_definition_bundle()` 的完整驗證順序：
+
+1. 三個 entry 都必須提供非空的 `binding_aliases`；RC3 三個 entry 均缺少此欄位。
+2. loader 只接受 `control_plane_transform` 或 `versioned_definition`；RC3 的盤前與盤中 entry 使用未受支援的 `versioned_business_definition`，因此補完 alias 後仍會得到 `candidate_definition_source_invalid`。
+3. 若只把兩個 business entry 改標成 `versioned_definition`，其目前引用的 `agent-paper-premarket.yaml` 與 `agent-paper-intraday.yaml` 是 business schedule schema 2，不是 `versioned_candidate_identity()` 要求的 `automation_definition_record_schema_version: 1` 零交易 QA Definition，仍會得到 `candidate_definition_invalid`。
+
+因此下一個 RC 必須讓兩個 business automation 使用 CLI loader 真正支援、且能重算完整 identity／prompt／definition digest 的候選表示方式，並新增一項會呼叫完整 `load_candidate_definition_bundle()` 的 semantic gate 或 regression test。只讓 `ops release verify` 的淺層 cross-binding 通過不足以證明 composite bundle 可執行。
+
+同一輪獨立 QA 也以 RC3 Registry snapshot 分別呼叫 `report automation-config-inspect` 檢查盤前與盤中候選；兩者均回覆 `automation_config_not_found`。目前這個 read-only inspector 即使收到 versioned Registry snapshot，仍要求正式 Automation TOML 已存在，因此無法在正式 handler 不可用、Automation 尚未建立的階段產生候選設定 observation。這項限制不得以 Registry 文字內容冒充正式控制面證據。
+
+RC3 的 Release Manifest 與 SQLite integrity 雖然通過，但完整 Candidate Bundle 無法被原生 Replay 載入；`rc3-release-composite-binding` 應判定為 `failed`，而不是 `unknown`。RC3 必須維持 frozen、paused、fail closed，不得授予 Canary。
+
+## RC4 候選圖修正
+
+RC4 新增共用 `tools/common/candidate_graph.py`，並由 `ops release verify`、Replay prompt binding 與 Report native trace boundary 共用完整 Candidate Graph 驗證。Candidate Bundle schema 2 明確區分 `zero_transaction_qa` 與 `bounded_paper_decision`，整包重算 Contract、Definition、Prompt、Alias、Authority、Identity 與 digest；任一 entry 失敗時不得回傳部分結果。Release Semantic Gate 另要求 Composite 恰好包含一個 QA、盤前與盤中兩個 Paper candidate，且新 validator 與 tests 本身皆為必要 Release binding。
+
+RC4 已修正 RC3 的 alias、unsupported source 與 shallow semantic loader 缺口；候選內容可在 `control_plane_state: not_created` 下合法驗證，而不冒充正式設定或 Runtime 已存在。正式 Automation handler 仍不可用，因此「候選設定可驗證」已解決，但「正式控制面建立與 Runtime 證據」仍維持 open／unknown，不能據此授予 Canary、Paper 新風險或 Live。

@@ -64,6 +64,11 @@ from tools.common.automation_control_plane import (
     registry_definition_observation_hash as common_registry_definition_observation_hash,
     versioned_definition_binding_check as common_versioned_definition_binding_check,
 )
+from tools.common.candidate_graph import (
+    ArtifactReference as CommonCandidateArtifactReference,
+    CandidateGraphError as CommonCandidateGraphError,
+    load_candidate_graph as common_load_candidate_graph,
+)
 from tools.common.document import (
     DocumentError as CommonDocumentError,
     parse_document_bytes,
@@ -9607,9 +9612,36 @@ def release_scoped_audit_native_trace_boundary(
         )
 
     bundle = load_yaml(bundle_path, "合格原生 Trace Candidate Definition Bundle")
+    if bundle.get("automation_candidate_definition_bundle_schema_version") == 2:
+        try:
+            graph = common_load_candidate_graph(
+                CommonCandidateArtifactReference(
+                    relative_repository_path(bundle_path), bundle_hash
+                ),
+                expected_release_id=release_id,
+                repository_root=ROOT,
+            )
+        except CommonCandidateGraphError as exc:
+            raise CliError(
+                4,
+                "release_scoped_audit_native_trace_boundary_invalid",
+                f"Candidate graph validation failed: {exc.kind}: {exc.message}",
+            ) from exc
+        bundle = {
+            **bundle,
+            "entries": [candidate.replay_entry() for candidate in graph.candidates],
+            "candidate_definition_verified": True,
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+            "formal_control_plane_modified": False,
+            "automation_executed": False,
+            "risk_access": False,
+            "broker_access": False,
+            "live_effect": "none",
+        }
     entries = bundle.get("entries")
     if (
-        bundle.get("automation_candidate_definition_bundle_schema_version") != 1
+        bundle.get("automation_candidate_definition_bundle_schema_version") not in {1, 2}
         or bundle.get("target_release_fragment") != release_id
         or bundle.get("candidate_definition_verified") is not True
         or bundle.get("configuration_verified") is not False

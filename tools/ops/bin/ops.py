@@ -44,6 +44,11 @@ from tools.common.automation_control_plane import (
     load_document_snapshot as common_control_plane_document_snapshot,
     normalized_runtime_definition_hash as common_normalized_runtime_definition_hash,
 )
+from tools.common.candidate_graph import (
+    ArtifactReference as CommonCandidateArtifactReference,
+    CandidateGraphError as CommonCandidateGraphError,
+    load_candidate_graph as common_load_candidate_graph,
+)
 from tools.common.document import (
     DocumentError as CommonDocumentError,
     parse_document_bytes,
@@ -74,7 +79,11 @@ RUNTIME_RECEIPT_MAX_SOURCE_AGE_SECONDS = 900
 FORMAL_RUNTIME_SCENARIO_ID = "formal-control-plane-same-identity-runtime-smoke"
 FORMAL_RUNTIME_SOURCE_PREFIX = "formal-runtime-source-"
 FORMAL_RUNTIME_RECEIPT_PREFIX = "formal-runtime-identity-"
-RUNTIME_TOOL_BINDING_PATHS = dict(TOOL_BINDING_PATHS)
+RUNTIME_TOOL_BINDING_PATHS = {
+    **TOOL_BINDING_PATHS,
+    "candidate_graph_validator": "tools/common/candidate_graph.py",
+    "candidate_graph_tests": "tools/common/tests/test_candidate_graph.py",
+}
 REPORT_RUNTIME_INSPECTOR_PATH = RUNTIME_TOOL_BINDING_PATHS["tool.report"]
 ZERO_TRANSACTION_AUTHORITY_FIELDS = (
     "investment_decision",
@@ -3015,6 +3024,20 @@ def validate_release_semantic_cross_bindings(
     assert isinstance(registry, dict)
     assert isinstance(candidate_bundle, dict)
 
+    try:
+        candidate_bundle, candidate_lookup, _, _ = load_candidate_definition_bundle(
+            rows["automation_candidate_definition_bundle"]["path"],
+            rows["automation_candidate_definition_bundle"]["sha256"],
+            release_id,
+        )
+    except CliError as exc:
+        raise CliError(
+            4,
+            "release_semantic_cross_binding_invalid",
+            f"Candidate graph validation failed: {exc.error_code}: {exc.message}",
+        ) from exc
+    checks.append({"rule": "candidate_graph_full_loader", "passed": True})
+
     require(
         "definition_schema_and_release",
         definition.get("automation_definition_record_schema_version") == 1
@@ -3189,7 +3212,7 @@ def validate_release_semantic_cross_bindings(
     require(
         "candidate_bundle_contract",
         candidate_bundle.get("automation_candidate_definition_bundle_schema_version")
-        == 1
+        in {1, 2}
         and candidate_bundle.get("target_release_fragment") == release_id
         and isinstance(bundle_contract, dict)
         and bundle_contract.get("path") == rows["automation_contract"]["path"]
@@ -3252,6 +3275,39 @@ def validate_release_semantic_cross_bindings(
         == normalized_definition_sha256,
         "Candidate Bundle Runtime身分或Digest與Definition不一致",
     )
+    control_plane = manifest.get("control_plane")
+    if isinstance(control_plane, dict) and control_plane.get("kind") == "codex_automation_composite":
+        business_ids = control_plane.get("candidate_automation_ids")
+        require(
+            "candidate_graph_composite_identity",
+            control_plane.get("qa_runtime_automation_id") == automation_id
+            and isinstance(business_ids, list)
+            and len(business_ids) == 2
+            and len(set(business_ids)) == 2
+            and set(candidate_lookup) >= {automation_id, *business_ids}
+            and {
+                item.get("automation_id")
+                for item in candidate_bundle.get("entries", [])
+                if isinstance(item, dict)
+            }
+            == {automation_id, *business_ids},
+            "Composite Release must bind exactly one QA and both Paper candidates",
+        )
+        qa_entry = candidate_lookup.get(automation_id)
+        business_entries = [candidate_lookup.get(item) for item in business_ids]
+        require(
+            "candidate_graph_composite_authority_profiles",
+            isinstance(qa_entry, dict)
+            and qa_entry.get("candidate_kind") == "zero_transaction_qa"
+            and all(
+                isinstance(item, dict)
+                and item.get("candidate_kind") == "bounded_paper_decision"
+                for item in business_entries
+            )
+            and {item.get("role") for item in business_entries if isinstance(item, dict)}
+            == {"business_candidate_premarket", "business_candidate_intraday"},
+            "Composite Release candidate kinds or Paper roles are invalid",
+        )
     return {
         "required": True,
         "schema_version": 1,
@@ -6033,6 +6089,47 @@ def load_candidate_definition_bundle(
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], Path, str]:
     bundle_path = repository_path(path_value, "候選Automation Definition Bundle")
     actual_hash = digest(bundle_path)
+    candidate_schema = load_document(bundle_path, "Candidate Definition Bundle")
+    if (
+        isinstance(candidate_schema, dict)
+        and candidate_schema.get(
+            "automation_candidate_definition_bundle_schema_version"
+        )
+        == 2
+    ):
+        try:
+            graph = common_load_candidate_graph(
+                CommonCandidateArtifactReference(
+                    relative_repo_path(bundle_path), expected_hash
+                ),
+                expected_release_id=required_fragment,
+                repository_root=ROOT,
+            )
+        except CommonCandidateGraphError as exc:
+            raise CliError(4, exc.kind, exc.message) from exc
+        normalized_entries = [candidate.replay_entry() for candidate in graph.candidates]
+        lookup: dict[str, dict[str, Any]] = {}
+        by_id = {
+            entry["automation_id"]: entry for entry in normalized_entries
+        }
+        for candidate in graph.candidates:
+            entry = by_id[candidate.automation_id]
+            for alias in candidate.aliases:
+                lookup[alias] = entry
+        normalized_bundle = {
+            **candidate_schema,
+            "entries": normalized_entries,
+            "candidate_definition_verified": True,
+            "configuration_verified": False,
+            "runtime_identity_verified": False,
+            "formal_control_plane_modified": False,
+            "automation_executed": False,
+            "risk_access": False,
+            "broker_access": False,
+            "simulation_access": False,
+            "live_effect": "none",
+        }
+        return normalized_bundle, lookup, bundle_path, actual_hash
     if not SHA256_RE.fullmatch(expected_hash) or actual_hash != expected_hash:
         raise CliError(4, "candidate_definition_bundle_drift", "候選Definition Bundle漂移")
     bundle = load_document(bundle_path, "候選Automation Definition Bundle")

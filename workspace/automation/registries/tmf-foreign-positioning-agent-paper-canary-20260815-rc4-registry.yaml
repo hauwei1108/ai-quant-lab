@@ -1,5 +1,5 @@
 automation_registry_schema_version: 1
-release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc3
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc4
 status: draft_failed_closed
 automations:
   independent-qa-runtime:
@@ -21,13 +21,13 @@ automations:
     windows_sandbox: elevated
     approval_policy: never
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
-    contract_sha256: 953bfcb8674b4bcfa236eaa7be1d8b2afb1030f0848cab1b351e1b2fae2fa4d8
+    contract_sha256: d5feedae4fe50d0dd0a9ffd59453db78804ca3e7ac0c4c2c4d4967a4834db023
     prompt: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.0.0.md
-    prompt_sha256: 227e64cd54b1dcefd3f6a76e90d643c24c45a84689aaeb42e40dcbe881df0c7e
+    prompt_sha256: 253512af82fb0d4b5751f354f1c319c3eba437abb4503c81d0fc9187ceb2d347
     versioned_definition: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.0.0.yaml
-    versioned_definition_sha256: 964ecf76f2bf22f2a35f5e6e1b425f16e1ef926f9c2ca6750b0037fd287b32aa
-    candidate_definition_bundle: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc3-candidates.yaml
-    candidate_definition_bundle_sha256: 4658610c2a26b8c8e46d2f6c7714a6d6b44645bcba0ee1573a06088ceb7fcddf
+    versioned_definition_sha256: c84d74ddd628a9e9a996c11e2b52c94d2175e075fd3d009fd802ac855e6e971c
+    candidate_definition_bundle: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc4-candidates.yaml
+    candidate_definition_bundle_sha256: 5d1cafa876eef87437d993d2a8484584d5d037b7e45e8ad24a941b7f84c73531
     release_lifecycle_intent: freeze_then_independent_operational_qa
     desired_control_plane_status: PAUSED
     zero_transaction_only: true
@@ -37,11 +37,13 @@ automations:
     allowed_dynamic_config_fields:
       - status
       - updated_at
-    normalized_automation_definition_sha256: 2082fa9d4291a6661f56eecaf0009474ee4f1e78182e7d140f1b868e6088b319
+    normalized_automation_definition_sha256: 3fe030554b4049a96b347dba9ce2fab6d6405b015e7141b9588602a604ba3308
     live_effect: none
   paper-premarket-candidate:
     id: ai-quant-lab-paper-premarket
     role: business_candidate_premarket
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
     desired_control_plane_status: PAUSED
     control_plane_status: formal_handler_unavailable_not_created
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
@@ -53,6 +55,8 @@ automations:
   paper-intraday-candidate:
     id: ai-quant-lab-paper-intraday
     role: business_candidate_intraday
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
     desired_control_plane_status: PAUSED
     control_plane_status: formal_handler_unavailable_not_created
     definition: workspace/automation/definitions/agent-paper-intraday.yaml

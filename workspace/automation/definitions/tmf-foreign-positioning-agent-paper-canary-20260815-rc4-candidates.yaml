@@ -1,0 +1,45 @@
+automation_candidate_definition_bundle_schema_version: 2
+source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc3
+target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc4
+contract:
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.0.0.yaml
+  sha256: d5feedae4fe50d0dd0a9ffd59453db78804ca3e7ac0c4c2c4d4967a4834db023
+entries:
+  - automation_id: ai-quant-lab-foreign-positioning-canary-qa
+    binding_aliases:
+      - ai-quant-lab-foreign-positioning-canary-qa
+    candidate_kind: zero_transaction_qa
+    authority_profile: zero_transaction_qa@1
+    source_type: versioned_definition
+    definition:
+      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.0.0.yaml
+      sha256: c84d74ddd628a9e9a996c11e2b52c94d2175e075fd3d009fd802ac855e6e971c
+  - automation_id: ai-quant-lab-paper-premarket
+    binding_aliases:
+      - ai-quant-lab-paper-premarket
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
+    role: business_candidate_premarket
+    source_type: versioned_definition
+    definition:
+      path: workspace/automation/definitions/agent-paper-premarket.yaml
+      sha256: aeec8fb686ca95e6601c94f675d674b8cfdb0123aaff5f212ef7956dad8977f9
+  - automation_id: ai-quant-lab-paper-intraday
+    binding_aliases:
+      - ai-quant-lab-paper-intraday
+    candidate_kind: bounded_paper_decision
+    authority_profile: paper_decision_artifact_only@1
+    role: business_candidate_intraday
+    source_type: versioned_definition
+    definition:
+      path: workspace/automation/definitions/agent-paper-intraday.yaml
+      sha256: 8488f7cc1a550260b32843d49bb57c9306b0f2e0c261c00fb4706acc66274ec4
+control_plane_state: not_created
+configuration_verified: false
+runtime_identity_verified: false
+formal_control_plane_modified: false
+automation_executed: false
+risk_access: false
+broker_access: false
+simulation_access: false
+live_effect: none
