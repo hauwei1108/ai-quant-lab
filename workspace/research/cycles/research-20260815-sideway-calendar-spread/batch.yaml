@@ -23,16 +23,21 @@ frontier_basis:
 ideas_considered: 1
 formal_candidates_selected: 0
 performance_backtest_executed: false
-status: blocked_before_candidate
+status: capability_resolved_candidate_pending
 blocker:
   type: registered_tool_capability
   engine_id: tx-term-structure-carry
   current_contract: Calendar Spread Carry 只接受 return_seeking，且必須涵蓋 Bull、Bear、Sideway 的所有確定波動 Regime
   required_contract: 接受 regime_specialist，只允許事前聲明的 Sideway Low 或 Normal，其他 Regime 與 uncertain 固定現金
   reason_for_stop: 以現有引擎執行會變成全年型策略，違反使用者要求與本次 Research Context
+  resolution:
+    status: resolved
+    engine_version: 1.46.0
+    behavior: Calendar Spread Carry 現在接受事前聲明的 Regime Specialist 子集合，未匹配或 uncertain 固定現金
+    safety_contract_changed: false
 tool_gap: tool-gaps/term-structure-regime-specialist-role.md
 paper_effect: none
 risk_effect: none
 broker_effect: none
 live_effect: none
-next_decision_required: 是否批准有界平台修改，讓現有兩腿完整性不變但允許 Regime Specialist Gate
+next_decision_required: none_platform_scope_approved_research_may_resume

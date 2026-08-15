@@ -2150,6 +2150,101 @@ class TermStructureCarryTests(unittest.TestCase):
             )
         )
 
+    def test_calendar_spread_regime_specialist_accepts_subset_and_filters_other_regimes(self):
+        strategy = json.loads(json.dumps(self.strategy))
+        strategy["strategy_role"] = "regime_specialist"
+        strategy["regime_eligibility"] = {
+            "applicable": [
+                {
+                    "direction": "Sideway",
+                    "volatility": ["Low", "Normal"],
+                    "allowed_positions": [
+                        "long_calendar_spread",
+                        "short_calendar_spread",
+                    ],
+                }
+            ],
+            "prohibited": {
+                "direction": ["Bull", "Bear", "uncertain"],
+                "volatility": ["High", "uncertain"],
+            },
+            "signal_conflict_result": "cash",
+            "no_matching_regime_result": "cash",
+        }
+
+        BACKTEST.validate_term_structure_declaration(strategy)
+
+        self.assertTrue(
+            BACKTEST.term_structure_regime_applicable(
+                {"direction": "Sideway", "volatility": "Normal"},
+                strategy["regime_eligibility"],
+            )
+        )
+        self.assertFalse(
+            BACKTEST.term_structure_regime_applicable(
+                {"direction": "Bull", "volatility": "Normal"},
+                strategy["regime_eligibility"],
+            )
+        )
+
+    def test_calendar_spread_regime_specialist_run_has_zero_forbidden_exposure(self):
+        curves = self.make_curve_series()
+        regimes = self.make_regime_series(curves)
+        strategy = json.loads(json.dumps(self.strategy))
+        strategy["strategy_role"] = "regime_specialist"
+        strategy["regime_eligibility"] = {
+            "applicable": [
+                {
+                    "direction": "Sideway",
+                    "volatility": ["Low", "Normal"],
+                    "allowed_positions": [
+                        "long_calendar_spread",
+                        "short_calendar_spread",
+                    ],
+                }
+            ],
+            "prohibited": {
+                "direction": ["Bull", "Bear", "uncertain"],
+                "volatility": ["High", "uncertain"],
+            },
+            "signal_conflict_result": "cash",
+            "no_matching_regime_result": "cash",
+        }
+
+        def specialist_tags(rows, _spec):
+            return [
+                {
+                    "date": row["date"],
+                    "direction": "Sideway" if index in (5, 6) else "Bull",
+                    "volatility": "Normal",
+                    "evidence": {},
+                }
+                for index, row in enumerate(rows)
+            ]
+
+        original = BACKTEST.tag_regimes
+        BACKTEST.tag_regimes = specialist_tags
+        try:
+            result = BACKTEST.run_term_structure_carry(
+                curves,
+                regimes,
+                self.config,
+                strategy,
+                {"regime_spec_id": "test", "version": "1"},
+            )
+        finally:
+            BACKTEST.tag_regimes = original
+
+        self.assertGreater(result["metrics"]["round_trips"], 0)
+        self.assertEqual(result["metrics"]["forbidden_regime_exposure_ratio"], 0)
+        self.assertTrue(
+            all(
+                item["regime_direction"] == "Sideway"
+                for item in result["state_log"]
+                if item["to_position"] != 0
+            )
+        )
+
     def test_directional_regime_specialist_rejects_hedge_role(self):
         strategy = self.make_directional_strategy()
         strategy["strategy_role"] = "hedge"

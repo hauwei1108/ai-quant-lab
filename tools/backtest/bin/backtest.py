@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.45.0"
+ENGINE_VERSION = "1.46.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -2820,16 +2820,12 @@ def validate_term_structure_declaration(strategy: dict[str, Any]) -> None:
         strategy.get("engine_id") or strategy.get("strategy_id")
     ) == "tx-directional-carry"
     role = strategy.get("strategy_role")
-    allowed_roles = (
-        {"return_seeking", "regime_specialist"}
-        if directional
-        else {"return_seeking"}
-    )
+    allowed_roles = {"return_seeking", "regime_specialist"}
     if role not in allowed_roles:
         raise CliError(
             4,
             "strategy_role_invalid",
-            "Directional Carry 只允許 return_seeking／regime_specialist；Calendar Spread Carry 只允許 return_seeking",
+            "Directional Carry 與 Calendar Spread Carry 只允許 return_seeking／regime_specialist",
         )
     constraints = strategy.get("parameter_constraints")
     required_constraints = {

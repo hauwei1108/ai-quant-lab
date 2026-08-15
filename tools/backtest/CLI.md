@@ -171,6 +171,7 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 
 `tx-term-structure-carry` 額外契約：
 
+- Engine 1.46.0 起允許 `return_seeking` 與 `regime_specialist`。前者仍須涵蓋全部確定 Regime；後者可使用事前聲明的非空子集合，但必須保留 uncertain 禁令、未匹配現金退路及 long／short Calendar Spread 雙向能力。`hedge` 仍不允許。
 - 使用與 Market CLI 一致的非價差、未過期、正成交量相鄰月份選約；訊號與兩腿標記使用日盤正值 `settlement_price`。
 - 每個訊號日的滾動曲線分位只使用該日以前最近的合格觀察；當日與未來資料不得進入參考分布。
 - `position = 1` 代表空近月／多次近月的 long Calendar Spread；`position = -1` 代表多近月／空次近月的 short Calendar Spread。

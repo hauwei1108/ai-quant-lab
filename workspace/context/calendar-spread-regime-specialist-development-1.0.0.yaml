@@ -1,0 +1,60 @@
+context_schema_version: 3
+context_id: calendar-spread-regime-specialist-development
+version: 1.0.0
+task_id: calendar-spread-regime-specialist-development-20260815
+mode: development
+status: completed
+created_at: 2026-08-15T13:12:00+08:00
+owner: AI Quant Team
+verification_stage: milestone_verification
+objective: 讓既有 tx-term-structure-carry 接受事前聲明的 Regime Specialist 子集合，同時保持所有 Calendar Spread 兩腿安全契約
+approved_scope:
+  modules:
+    - tools/backtest/bin/backtest.py
+    - tools/backtest/tests/test_backtest_cli.py
+    - tools/backtest/CLI.md
+    - tools/REGISTRY.yaml
+  behavior:
+    allow_strategy_role: regime_specialist
+    applicable_regimes: frozen_non_empty_subset
+    unmatched_or_uncertain_result: cash
+    return_seeking_existing_behavior: unchanged
+  invariants:
+    maximum_spread_positions: 1
+    fixed_leg_ratio: one_to_one
+    naked_leg_exposure: forbidden
+    held_leg_substitution: forbidden
+    prior_only_reference: required
+    pair_change_cash_period: required
+    expiry_safety: required
+    same_period_reversal: forbidden
+permissions:
+  source_edit: true
+  targeted_tests: true
+  related_test_suite: true
+  repository_contract_update: true
+  research_backtest_after_milestone: true
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_schedules: false
+  deployment: false
+  live_trading: false
+completion:
+  required:
+    - new specialist contract test passes
+    - existing Calendar Spread and Directional Carry tests pass
+    - Backtest CLI contract and Tool Registry match behavior
+    - YAML and Python compile checks pass
+    - git diff check and secret scan pass
+  operational_ready_claim: forbidden
+result:
+  status: offline_milestone_verified
+  engine_version: 1.46.0
+  targeted_calendar_spread_tests: 41_passed
+  related_backtest_and_strategy_tests: 154_passed
+  operational_effect: none
+user_decision:
+  selected_option: A
+  meaning: 批准有界平台修改，讓跨月價差引擎支援 Regime Specialist Gate
+  paper_or_live_authority_granted: false
