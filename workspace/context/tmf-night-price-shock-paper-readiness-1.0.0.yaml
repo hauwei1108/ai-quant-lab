@@ -1,0 +1,55 @@
+context_schema_version: 3
+context_id: tmf-night-price-shock-paper-readiness
+version: 1.0.0
+task_id: tmf-night-price-shock-paper-readiness-20260815
+mode: experimental_paper_planning
+status: active
+created_at: 2026-08-15T11:33:00+08:00
+owner: AI Quant Team
+objective: Prepare verifiable Experimental Paper qualification evidence for tmf-day-price-shock-night-reversal 0.2.0 without activating Paper.
+strategy: {id: tmf-day-price-shock-night-reversal, version: 0.2.0, starting_stage: idea, current_stage: backtested}
+scope:
+  product: TMF
+  signal_session: day
+  execution_session: night
+  maximum_open_contracts: 1
+  maximum_planned_loss_twd: 4000
+  mandatory_flat_time: "05:00"
+  weekend_exposure: forbidden
+permissions:
+  deterministic_backtest_reconstruction_and_verification: true
+  strategy_transition_to_backtested: true
+  account_risk_stress: true
+  deterministic_signal_runtime_qualification: true
+  paper_broker_and_reconciliation_qualification: true
+  qualification_artifact_preparation: true
+  experimental_paper_activation: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_activation: false
+  live_trading: false
+experimental_paper_activation_approved: false
+evidence_rules:
+  formal_qualification_backtest_source: aws_development
+  reconstructed_aws_artifact_requires_exact_sha256_match: true
+  historical_result_reuse_must_remain_non_independent: true
+  post_result_parameter_regime_direction_or_exit_change: forbidden
+  active_validation_policy: {id: strategy-validation-policy, version: 2.1.0}
+safety:
+  paper_enabled: false
+  live_enabled: false
+  risk_override: forbidden
+  broker_bypass: forbidden
+  fail_closed_on_missing_invalid_or_unsupported_evidence: true
+  activate_experimental_command: forbidden
+  schedules: unchanged
+decision:
+  path: workspace/decisions/2026-08-15-night-price-shock-paper-readiness.md
+  user_selection: A_prepare_qualification_without_activation
+completion:
+  accepted_outcomes:
+    - ready_for_separate_experimental_paper_activation_decision
+    - evidence_backed_blocked_result
+  required_output: Per-gate result with every uncertainty and Tool Gap explicit; no Paper or Live side effect.

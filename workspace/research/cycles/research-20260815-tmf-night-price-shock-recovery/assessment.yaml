@@ -1,0 +1,128 @@
+research_assessment_schema_version: 1
+assessment_id: tmf-night-price-shock-recovery-aws-development-20260815
+created_at: 2026-08-15T11:00:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-night-price-shock-recovery-development-1.0.0.yaml
+  mode: platform_development_and_research
+strategy:
+  id: tmf-day-price-shock-night-reversal
+  version: 0.2.0
+  role: regime_specialist
+  applicable_regime: Bull|Normal_or_High
+  current_stage: backtested
+  evaluation_use: prospective_required
+decision:
+  aws_development_reproducibility: passed
+  historical_characterization_standard: passed
+  independent_out_of_sample_edge: not_proven
+  ready_for_experimental_paper_activation: false
+  standards_lowered: false
+  paper_activated: false
+  live_effect: none
+release_evidence:
+  commit: 98e55fb9f80cc5432b9d49630c493ebb5585f73e
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31859780050
+  image_index_digest: sha256:dfe74ebd34c9cf5f65147e4e1a0bf5dd04dcb59d39a9ee6302f141325e1b833c
+  arm64_child_digest: sha256:4e44d257a2726a6e884bed6fc40e3e12d10bd6acc21d361fbc15b1e7ae70eeb2
+  vulnerability_scan: {critical: 0, high: 0}
+  shioaji_read_only_validation: passed
+  transaction_authority: false
+  live_effect: none
+  post_replay_status:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860505656
+    operational: running_healthy
+    development: exited_stopped
+    host_broker: active_local_socket
+aws_development_runs:
+  baseline:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860232662
+    run_id: bt-16d4a3a81851236b7494
+    artifact_sha256: ae2cfc58871402c6f72eabbfae510190df2a55db49b5a6825aac38949c794cde
+    total_return_price_normalized: 0.05468471820427534
+    sharpe_zero_rate: 0.40380498183216496
+    max_drawdown: -0.07005828923435131
+    total_pnl_points: 2645.0
+    round_trips: 32
+    long_round_trips: 14
+    short_round_trips: 18
+    long_total_pnl_points: 4074.0
+    short_total_pnl_points: -1429.0
+  realistic_cost_8_points_per_side:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860275274
+    run_id: bt-4117df8f8d30cc94f959
+    artifact_sha256: fdd5424ba38ef683f44b9ff99b5bc156d39a7e5349eed3c348e858d7a6d7291e
+    total_return_price_normalized: 0.04720569289707699
+    sharpe_zero_rate: 0.3567120056166387
+    max_drawdown: -0.07220388512000997
+    total_pnl_points: 2389.0
+    round_trips: 32
+  shock_percentile_90:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860352036
+    run_id: bt-73330b4d9900dacb3335
+    artifact_sha256: 096fcbbe647a776f2e4d5b95a0a75ef156d4b50afd5ccc7023d510c02cfb5325
+    total_return_price_normalized: 0.11453337948402842
+    sharpe_zero_rate: 0.8374916369456354
+    max_drawdown: -0.04914616926221127
+    total_pnl_points: 4504.0
+    round_trips: 26
+  reference_observations_63:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860436580
+    run_id: bt-43347120d4281fdcf36b
+    artifact_sha256: 0b0b84131bd2910f40929df63cfeabbf2af4391a77677e9677c479a2fad740ec
+    total_return_price_normalized: 0.12039168146125556
+    sharpe_zero_rate: 0.9061096767561143
+    max_drawdown: -0.04914616926221127
+    total_pnl_points: 4822.0
+    round_trips: 24
+  minimum_true_range_atr_ratio_1_25:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31860287333
+    run_id: bt-33fa6e75d089d4326c7b
+    artifact_sha256: 345b1fb6bb20b275342aacd310ab41fc9e2eb25f2278d574f2f65533d1e76a88
+    total_return_price_normalized: -0.0383241632249246
+    sharpe_zero_rate: -0.2403379584922865
+    max_drawdown: -0.07882089642230816
+    total_pnl_points: -682.0
+    round_trips: 26
+predeclared_gates:
+  baseline_positive_return_and_sharpe: passed
+  maximum_drawdown_not_below_minus_20_percent: passed
+  minimum_8_round_trips_and_2_per_side: passed
+  realistic_cost_8_points_per_side_positive: passed
+  at_least_3_of_4_predeclared_structures_positive: passed_exactly_3_of_4
+  forbidden_regime_exposure_zero: passed
+  uncertain_regime_exposure_zero: passed
+  expiry_unsafe_exposure_zero: passed
+  missing_held_contract_price_zero: passed
+  post_night_session_exposure_zero: passed
+limitations:
+  - The family and its historical results were already known before this replay. Identical history may prove reproducibility, cost resilience and Runtime parity, but is not independent OOS evidence.
+  - Baseline short trades lose 1429 points in aggregate. Removing the short side after seeing this result is forbidden; a future version would require a new predeclared hypothesis and new evidence.
+  - The stricter 1.25 true-range filter is negative. The family passes only the predeclared 3-of-4 stability standard and must not be described as parameter-insensitive.
+  - Daily night open and close are research prices; Paper qualification still requires account-risk stress, current Signal/Paper Broker capability, and a separate qualification context.
+next_frontier:
+  - Accumulate unseen observations beginning 2026-08-14 without changing the frozen 0.2.0 rules.
+  - If separately authorized, prepare account-risk and Experimental Paper qualification evidence without treating this replay as independent validation.
+  - Continue independent TMF regime-specialist discovery; do not duplicate this family or its rejected cross-session extension.
+qualification_progress:
+  user_selection: A_prepare_qualification_without_activation
+  context: workspace/context/tmf-night-price-shock-paper-readiness-1.0.0.yaml
+  strategy_transition:
+    stage: backtested
+    aws_evidence_run_id: bt-16d4a3a81851236b7494
+    aws_artifact_sha256: ae2cfc58871402c6f72eabbfae510190df2a55db49b5a6825aac38949c794cde
+  realistic_cost_artifact:
+    aws_run_id: bt-4117df8f8d30cc94f959
+    aws_artifact_sha256: fdd5424ba38ef683f44b9ff99b5bc156d39a7e5349eed3c348e858d7a6d7291e
+  exact_aws_artifact_reconstruction: passed_for_baseline_and_cost8
+  account_risk_local_dry_run: passed
+  account_risk_aws_development: pending
+  paper_activation: forbidden_by_current_context
+effects:
+  strategy_lifecycle: unchanged
+  signal: none
+  paper: none
+  portfolio: none
+  risk: none
+  broker: none
+  live: none

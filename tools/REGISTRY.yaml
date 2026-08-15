@@ -395,7 +395,7 @@ tools:
       operational_session_evidence: shioaji_read_only_complete_day_near_next_300_bars
       historical_and_reconciliation_source: finmind_immutable_snapshots
       current_strategy_registered: tmf-day-price-shock-night-reversal@0.2.0
-      current_strategy_stage: idea
+      current_strategy_stage: backtested
       current_experimental_paper_authority: false
       stale_authority_reconciliation: github_issue_36
       operational_new_risk: disabled

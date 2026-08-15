@@ -1,0 +1,57 @@
+execution_profile_id: tmf-night-direct
+version: 1.1.0
+created_at: 2026-08-15T11:33:00+08:00
+owner: Portfolio Agent
+status: validated_for_paper_planning
+signal_product: TMF
+regime_product: TMF
+execution_product: TMF
+signal_session: day
+execution_session: night
+eligible_strategies:
+  - strategy_id: tmf-day-price-shock-night-reversal
+    version: 0.2.0
+signal_product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+  sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+execution_product_spec:
+  id: taifex-tmf-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tmf-1.0.0.json
+  sha256: 54d346393cbb9fcc6a1f0820346f3ffaf815acdcef41202c117608b842e14e03
+contract_mapping:
+  method: exact_signal_contract
+  requirement: Signal、Portfolio、Risk與Broker必須使用日盤訊號選定的相同明確TMF契約；夜盤不得替換為主力或其他月份
+accounting:
+  point_value_twd: 10
+  minimum_tick_points: 1
+  paper_fee_twd_per_contract_side: 40
+  paper_round_trip_cost_twd: 80
+  paper_cost_points_per_side: 4
+  exchange_initial_margin_reference_twd: 31800
+  margin_reference_effective_from: 2026-06-18
+risk_overlay:
+  protective_stop_required_for_open: true
+  planned_loss_recomputed_by_risk_tool: true
+  paper_stop_enforced_by_broker_tool: true
+  conservative_gap_fill: true
+  stop_cannot_be_moved_farther_after_entry: true
+  end_of_session_flat_required: true
+  mandatory_flat_time: "05:00"
+  post_session_position_allowed: false
+  weekend_position_allowed: false
+governance:
+  alpha_revalidation_required: false
+  rationale: 訊號與執行商品皆為TMF；Profile只封裝點值、成本、保證金、明確契約、保護停損與夜盤05:00歸零，不授予投資判斷。
+  execution_validation_required: true
+  paper_use_requires_human_approval: true
+  experimental_paper_use_requires_human_per_strategy_approval: false
+  live_use_requires_human_approval: true
+  live_eligible: false
+limitations:
+  - 歷史夜盤open與close不等於實際成交價，Experimental Paper必須量測滑價與未成交
+  - 日線夜盤OHLC無法判定同一Session內先觸及停損或收盤路徑，Risk Stress採保守停損成交
+  - 保證金參考值不是永久值，Paper與Live使用Broker Tool當時較高值
+  - 本Profile不升級策略、不批准Paper或Live、不建立委託
