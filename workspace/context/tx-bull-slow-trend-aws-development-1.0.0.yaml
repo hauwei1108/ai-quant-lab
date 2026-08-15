@@ -1,0 +1,166 @@
+context_schema_version: 3
+context_id: tx-bull-slow-trend-aws-development
+version: 1.0.0
+task_id: tx-bull-slow-trend-aws-development-20260815
+mode: research_aws_development_replay
+status: completed
+created_at: 2026-08-15T14:56:00+08:00
+completed_at: 2026-08-15T15:04:32+08:00
+owner: AI Quant Team
+objective: Re-run the frozen TX Bull-only slow-trend baseline in AWS Development and compare it with the retained local exploratory result.
+scope:
+  product: TX
+  strategy_id: tx-bull-slow-dual-moving-average-regime-specialist
+  strategy_version: 0.1.0
+  engine_id: tx-trend-following
+  applicable_regime: Bull
+  allowed_position: long
+  prohibited_regimes: [Bear, Sideway, uncertain]
+  execution_model: next_daily_close_to_close
+  maximum_total_contracts: 1
+  environment: development
+frozen_input:
+  repository_commit: 5cbdca3e2bf144879129930cd85e27d946516414
+  config:
+    path: workspace/research/cycles/research-20260815-bull-slow-trend-transfer/configs/tx-baseline.yaml
+    sha256: b905c504f6ec3be999aee80be1a790ec60a3b6c4e6de39027cea39de5a2026d3
+  candidate:
+    path: workspace/research/cycles/research-20260815-bull-slow-trend-transfer/candidates/tx-bull-slow-dual-moving-average-regime-specialist-0.1.0.yaml
+    sha256: b63141eebe03bb5ae80c1683b5687e0478574b10d553f66acb537b114e35eda3
+  formal_strategy:
+    path: strategies/library/tx-bull-slow-dual-moving-average-regime-specialist/0.1.0.yaml
+    windows_worktree_sha256: fbd9a38fd77169dfad3ef5ce8e84373a995b7c0b03203527f9026c5a3114c0bb
+    linux_lf_normalized_sha256: 00ce132c0a9ea520f58fd87c70f30602dc78f2f63f8cd6c7d3297c8ec53baa85
+  backtest_engine:
+    path: tools/backtest/bin/backtest.py
+    windows_worktree_sha256: 864c2adb56b3d3a0c88f22de1dc3cb9958d032681c33952997d347e3305f42e2
+    linux_lf_normalized_sha256: 515bc2595f28341ccdc9227d6129ded8ad5a2c35a552654377363a2b903394e9
+  regime_spec:
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+    sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+  product_spec:
+    path: rules/product-specs/tx-1.0.0.json
+    sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+  parameters:
+    start_date: 1998-07-21
+    end_date: 2026-08-13
+    evaluation_start_date: 2005-01-03
+    evaluation_end_date: 2026-08-13
+    session: day
+    fast_window: 20
+    slow_window: 120
+    max_holding_days: 20
+    minimum_trading_days_to_expiry: 3
+    cost_points_per_side: 6
+    maximum_contracts: 1
+cloud_request:
+  schema_version: 1
+  tool: backtest
+  arguments:
+    - run
+    - --strategy
+    - tx-bull-slow-dual-moving-average-regime-specialist
+    - --version
+    - 0.1.0
+    - --data
+    - TX
+    - --config
+    - workspace/research/cycles/research-20260815-bull-slow-trend-transfer/configs/tx-baseline.yaml
+  canonical_json_sha256: 929b874d242d4bd3619a75b5f884411305ea96e198b8b57f7e5915e440f3d0fe
+local_reference:
+  evaluation_use: exploratory_only
+  run_id: bt-13f12e8c520e56d7247a
+  artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
+  expected_round_trips: 208
+  expected_total_pnl_points: 23412.0
+  expected_total_cost_points: 2496.0
+  expected_pnl_without_largest_winner_points: 18799.0
+research_integrity:
+  parameters_may_change_after_aws_result: false
+  select_best_variant_after_aws_result: false
+  repeated_history_independent_oos_claim: forbidden
+  aws_result_may_be_formal_replay_evidence: true
+  automatic_paper_qualification: false
+permissions:
+  aws_development_backtest_replay: true
+  aws_development_artifact_export: true
+  market_data_read: true
+  market_data_sync: true
+  strategy_research: true
+  source_edit: false
+  cloud_runtime_deployment: false
+  operational_runtime_change: false
+  experimental_paper_activation: false
+  paper_trading: false
+  signal_generation: false
+  risk_authorization: false
+  broker_orders: false
+  automation_change: false
+  live_trading: false
+safety:
+  transaction_authority: false
+  live_effect: none
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_hash_or_data_mismatch: true
+completion:
+  required:
+    - AWS Development runs the exact frozen baseline on the released repository commit
+    - AWS output identifies its run and immutable evidence
+    - local and AWS metrics are compared without parameter changes
+    - result does not grant Paper, Risk, Broker, or Live authority
+user_decision:
+  selected_option: A
+  selected_at: 2026-08-15T14:56:00+08:00
+  meaning: Run the frozen TX baseline in AWS Development now while TMF continues accumulating complete trades independently.
+  paper_or_live_authority_granted: false
+result:
+  decision: aws_development_reproducibility_passed
+  release:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870439466
+    image_index_digest: sha256:ee9afd9938ceef2dd26092a4c2ad82a9f2368690309f119f0a4bc2017b7ab543
+    arm64_child_digest: sha256:8807cb9aec1d5eaa105b151a3ed5e852e2197e8bc979f2fba3f22b1050278b23
+    vulnerability_scan: {critical: 0, high: 0}
+    shioaji_read_only_validation: passed
+    transaction_authority: false
+    live_effect: none
+  first_replay:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870815773
+    status: nonqualifying_data_cutoff_mismatch
+    observed_data_end: 2026-08-12
+    reason: AWS Development did not yet contain the frozen 2026-08-13 snapshot.
+  frozen_data_sync:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870928345
+    dataset_sha256: 4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9
+    local_dataset_sha256_match: true
+  qualifying_replay:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870978432
+    tool_run_id: 4fb672d66e894a24946a04f8f874d751
+    backtest_run_id: bt-5e3993fd3a5daa9d6ba2
+    artifact_sha256: 65eb09050037cd87740fc6d8660d6a41e7df1e7c548487484e7f23f61dbffa8f
+    round_trips: 208
+    total_pnl_points: 23412.0
+    total_cost_points: 2496.0
+    win_rate: 0.4519230769230769
+    average_holding_days: 7.5576923076923075
+    annualized_return_price_normalized: 0.0396291139247229
+    sharpe_zero_rate: 0.42907853094717363
+    max_drawdown_price_normalized: -0.3873590590794369
+    applicable_regime_observations: 1966
+    forbidden_regime_exposure_ratio: 0.0
+    uncertain_regime_exposure_ratio: 0.0
+    local_metric_match: passed
+  qualification_effect:
+    reproducibility: passed
+    independent_out_of_sample_edge: not_proven
+    experimental_paper_ready: false
+    paper_effect: none
+    risk_effect: none
+    broker_effect: none
+    live_effect: none
+  full_artifact_access:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31871172826
+    status: tool_gap
+    available: {run_id: true, artifact_sha256: true, primary_metrics: true}
+    unavailable: complete_untruncated_artifact_export
+    effect: blocks_complete_paper_qualification_evidence_but_not_reproducibility_comparison

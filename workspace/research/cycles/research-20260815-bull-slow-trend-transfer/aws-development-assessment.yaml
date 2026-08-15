@@ -1,0 +1,116 @@
+research_assessment_schema_version: 1
+assessment_id: tx-bull-slow-trend-aws-development-20260815
+created_at: 2026-08-15T15:04:32+08:00
+status: completed
+owner: Research Agent
+context:
+  path: workspace/context/tx-bull-slow-trend-aws-development-1.0.0.yaml
+  mode: research_aws_development_replay
+strategy:
+  id: tx-bull-slow-dual-moving-average-regime-specialist
+  version: 0.1.0
+  engine_id: tx-trend-following
+  role: Bull_regime_specialist
+  current_stage: backtested
+decision:
+  aws_development_reproducibility: passed
+  frozen_data_contract: passed_after_explicit_2026_08_13_sync
+  local_metric_match: passed
+  independent_out_of_sample_edge: not_proven
+  ready_for_experimental_paper: false
+  standards_lowered: false
+  paper_effect: none
+  live_effect: none
+release_evidence:
+  commit: 5cbdca3e2bf144879129930cd85e27d946516414
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870439466
+  image_index_digest: sha256:ee9afd9938ceef2dd26092a4c2ad82a9f2368690309f119f0a4bc2017b7ab543
+  arm64_child_digest: sha256:8807cb9aec1d5eaa105b151a3ed5e852e2197e8bc979f2fba3f22b1050278b23
+  vulnerability_scan: {critical: 0, high: 0}
+  shioaji_read_only_validation: passed
+  transaction_authority: false
+  live_effect: none
+input_identity:
+  formal_strategy:
+    linux_sha256: 00ce132c0a9ea520f58fd87c70f30602dc78f2f63f8cd6c7d3297c8ec53baa85
+    windows_crlf_sha256: fbd9a38fd77169dfad3ef5ce8e84373a995b7c0b03203527f9026c5a3114c0bb
+    semantic_difference: none_line_endings_only
+  config_sha256: b905c504f6ec3be999aee80be1a790ec60a3b6c4e6de39027cea39de5a2026d3
+  engine_source:
+    linux_sha256: 515bc2595f28341ccdc9227d6129ded8ad5a2c35a552654377363a2b903394e9
+    windows_crlf_sha256: 864c2adb56b3d3a0c88f22de1dc3cb9958d032681c33952997d347e3305f42e2
+    semantic_difference: none_line_endings_only
+  regime_spec_sha256: 784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b
+  product_spec_sha256: 2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563
+data_alignment:
+  first_replay:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870815773
+    status: excluded
+    reason: AWS data stopped at 2026-08-12 while the frozen evaluation ended at 2026-08-13.
+  sync:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870928345
+    date: 2026-08-13
+    dataset_sha256: 4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9
+    local_dataset_sha256_match: true
+  final_data_end: 2026-08-13
+aws_development_run:
+  workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31870978432
+  tool_run_id: 4fb672d66e894a24946a04f8f874d751
+  run_id: bt-5e3993fd3a5daa9d6ba2
+  artifact_sha256: 65eb09050037cd87740fc6d8660d6a41e7df1e7c548487484e7f23f61dbffa8f
+  metrics:
+    total_pnl_points: 23412.0
+    total_pnl_twd_per_contract: 4682400.0
+    total_cost_points: 2496.0
+    round_trips: 208
+    long_round_trips: 208
+    short_round_trips: 0
+    win_rate: 0.4519230769230769
+    average_holding_days: 7.5576923076923075
+    annualized_return_price_normalized: 0.0396291139247229
+    sharpe_zero_rate: 0.42907853094717363
+    max_drawdown_price_normalized: -0.3873590590794369
+    cash_ratio: 0.704066265060241
+    applicable_regime_observations: 1966
+    forbidden_regime_exposure_ratio: 0.0
+    uncertain_regime_exposure_ratio: 0.0
+  artifact_access:
+    full_result_workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31871172826
+    run_id_and_sha256_available: true
+    primary_metrics_available: true
+    complete_artifact_export: blocked_by_tool_gap
+local_comparison:
+  run_id: bt-13f12e8c520e56d7247a
+  artifact_sha256: 3cddbc8198c2f79038a553a74cffb52a5505f94cc02b6fc3bb04d4f5cdb9596a
+  exact_matches:
+    - total_pnl_points
+    - total_cost_points
+    - round_trips
+    - win_rate
+    - average_holding_days
+    - annualized_return_price_normalized
+    - sharpe_zero_rate
+    - max_drawdown_price_normalized
+    - cash_ratio
+    - applicable_regime_observations
+    - forbidden_regime_exposure_ratio
+    - uncertain_regime_exposure_ratio
+  overall: passed
+limitations:
+  - The Bull-only hypothesis was derived after observing the parent TX history; replaying the same history in AWS proves reproducibility, not independent out-of-sample edge.
+  - The strategy loses 2861 points in 2012-2018 and is a Regime specialist rather than an all-period standalone strategy.
+  - The current Strategy Signal Runtime does not support tx-trend-following; this is a Paper implementation gap, not a reason to lower research standards.
+  - TMF transfer remains inconclusive at 11 complete trades and continues accumulating evidence independently.
+  - The full AWS run JSON could not be exported through a registered Tool; GitHub truncated the result log, so complete Paper qualification evidence remains unavailable even though the AWS run ID, artifact hash and primary metrics are verified.
+next_frontier:
+  - Preserve 20/120/20, expiry safety and cost assumptions while accumulating unseen TX and TMF observations.
+  - Continue independent regime-specialist discovery without reusing the Bull-only slow-trend family as a new idea.
+  - Consider the tx-trend-following Signal Runtime gap only after the strategy has sufficient forward evidence for Paper preparation.
+effects:
+  strategy_stage: unchanged_backtested
+  paper: none
+  risk: none
+  broker: none
+  live: none
+tool_gap:
+  path: tool-gaps/aws-backtest-artifact-export.md

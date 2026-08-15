@@ -96,7 +96,11 @@ interpretation:
   - TMF 在波動狀態暖機完成後與 TX 有 99.55% 持倉日期一致，但只有 11 趟，短樣本的高勝率與高 Sharpe 不可信賴
   - Bull-only 是看過父策略結果後衍生的假設，相同 TX 歷史只能證明穩健性，不能當獨立樣本外驗證
 qualification:
-  tx_research_status: retained_for_frozen_AWS_development_rerun
+  tx_research_status: aws_development_reproducibility_passed
+  tx_aws_assessment: aws-development-assessment.yaml
+  tx_aws_run_id: bt-5e3993fd3a5daa9d6ba2
+  tx_aws_artifact_sha256: 65eb09050037cd87740fc6d8660d6a41e7df1e7c548487484e7f23f61dbffa8f
+  tx_independent_out_of_sample_edge: not_proven
   tmf_transfer_status: inconclusive
   historical_validation_opened: false
   paper_ready: false
@@ -105,7 +109,7 @@ qualification:
   broker_effect: none
   live_effect: none
 required_next_evidence:
-  - 以完全凍結的 20/120/20、到期前 3 日、每邊 6 點成本及資料契約在 AWS Development 重跑 TX
+  - 累積未看過的 TX 新資料，期間不改動 20/120/20、到期安全與成本假設
   - 延續累積 TMF 完整交易，至少補足事前 12 趟門檻並保留前瞻觀察
-  - 若 AWS 與前瞻證據都通過，再由 Validation 與 Portfolio 判斷 Experimental Paper Qualification
+  - 若前瞻證據通過，再由 Validation 檢查並處理 tx-trend-following 尚未支援 Signal Runtime 的 Paper 缺口
 outcome: exploratory_retention_without_paper_authority

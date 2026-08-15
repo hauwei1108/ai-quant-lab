@@ -176,3 +176,4 @@ outputs:
       artifact_status: removed_after_research_summary
   transfer_agreement: transfer/tx-tmf-overlap.yaml
   conclusion: conclusion.yaml
+  aws_development_assessment: aws-development-assessment.yaml
