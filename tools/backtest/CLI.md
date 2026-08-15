@@ -14,9 +14,17 @@ backtest signal --strategy <id> --version <version> --data <product> --config <f
 backtest compare --runs <run_id,run_id,...>
 backtest portfolio-compare --runs <run_id,run_id,...> --plan <multi_strategy_assessment.yaml>
 backtest result --run <run_id>
+backtest export --run <run_id> --chunk <0-based_chunk_index>
 backtest validate --run <run_id> --plan <validation_plan.yaml>
 backtest readiness --run <enriched_run_id> --validation <validation_id> --plan <paper_readiness_plan.yaml>
 ```
+
+`export` 是 AWS Development Qualification Artifact 的唯讀取回介面。它只接受正式的
+`bt-` 加 20 位十六進位 Run ID，只能讀取 `workspace/backtests/runs/` 內身分相符且
+`execution_status: completed` 的 JSON。輸出是固定 12,000 字元分段的 deterministic
+`gzip+base64`，每段包含原始檔 SHA-256、完整編碼 SHA-256、分段 SHA-256、分段序號與總段數；
+重組後必須核對原始檔 SHA-256。命令不接受來源路徑、不讀取秘密、不寫檔，也不改變 Strategy、
+Paper、Risk、Broker 或 Live 狀態。
 
 `tx-intraday-mechanism-research` 只接受凍結 Research Hypothesis；訊號只使用已完成的一分鐘 K 棒，下一分鐘開盤才進場，並固定使用初始停損、只收緊的追蹤停損、每日最多兩次往返、訊號重置、震盪過濾與日盤收盤歸零。已完成夜盤資料只可作為盤前背景，策略不得持有夜盤部位。此 Engine 不支援 Signal、Paper、Risk、Broker 或 Live。
 

@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 import uuid
 from collections import defaultdict
@@ -28,6 +29,10 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
+from tools.common.qualification_export import (
+    QualificationExportError,
+    export_json_chunk,
+)
 
 POLICY_PATH = REPOSITORY_ROOT / "rules" / "risk-policy.yaml"
 DECISION_ROOT = REPOSITORY_ROOT / "workspace" / "risk" / "decisions"
@@ -1627,6 +1632,53 @@ def command_explain(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     )
 
 
+def command_export_stress(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not re.fullmatch(r"stress-[a-f0-9]{20}", args.stress):
+        raise CliError(2, "artifact_id_invalid", "Risk Stress ID 格式無效")
+    matches: list[Path] = []
+    root = STRESS_ROOT.resolve()
+    if STRESS_ROOT.is_dir():
+        for candidate in STRESS_ROOT.glob("*.json"):
+            try:
+                resolved = candidate.resolve(strict=True)
+                if resolved.parent != root or not resolved.is_file():
+                    continue
+                document = json.loads(resolved.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(document, dict) and document.get("stress_id") == args.stress:
+                matches.append(candidate)
+    if not matches:
+        raise CliError(2, "stress_not_found", "找不到 Risk Stress Qualification Artifact")
+    if len(matches) != 1:
+        raise CliError(4, "stress_ambiguous", "Risk Stress ID 對應到多份 Artifact")
+    try:
+        data, _ = export_json_chunk(
+            source=matches[0],
+            allowed_root=STRESS_ROOT,
+            artifact_id=args.stress,
+            identity_field="stress_id",
+            chunk_index=args.chunk,
+        )
+    except QualificationExportError as exc:
+        raise CliError(2, exc.code, exc.message) from exc
+    return (
+        envelope(
+            "export-stress",
+            data=data,
+            evidence=[
+                {
+                    "type": "risk_stress",
+                    "artifact_id": args.stress,
+                    "sha256": data["sha256"],
+                }
+            ],
+            warnings=["匯出內容只供 Qualification 驗證，不批准 Paper 或 Live"],
+        ),
+        0,
+    )
+
+
 def command_stress_backtest(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     run, run_path, run_hash = load_json(args.run, "Backtest Run")
     profile, profile_path, profile_hash = load_yaml(
@@ -2570,6 +2622,14 @@ def build_parser() -> argparse.ArgumentParser:
     stress.set_defaults(
         handler=command_stress_backtest,
         command_label="stress-backtest",
+    )
+    export_stress = commands.add_parser("export-stress")
+    export_stress.add_argument("--stress", required=True)
+    export_stress.add_argument("--chunk", required=True, type=int)
+    common(export_stress)
+    export_stress.set_defaults(
+        handler=command_export_stress,
+        command_label="export-stress",
     )
     authorize = commands.add_parser("authorize-execution")
     authorize.add_argument("--proposal", required=True)

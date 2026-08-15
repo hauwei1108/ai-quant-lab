@@ -75,6 +75,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.common.cli_contract import make_envelope as common_make_envelope
 from tools.common.evidence import resolve_relocated_artifact_path
+from tools.common.qualification_export import (
+    QualificationExportError,
+    export_json_chunk,
+)
 from tools.backtest.lib.day_flat_features import (
     SIGNAL_DIRECTIONS,
     SIGNAL_FAMILIES,
@@ -10363,6 +10367,38 @@ def command_result(args: argparse.Namespace):
     ), 0
 
 
+def command_export(args: argparse.Namespace):
+    if not re.fullmatch(r"bt-[a-f0-9]{20}", args.run):
+        raise CliError(2, "artifact_id_invalid", "Backtest Run ID 格式無效")
+    source = RUN_ROOT / f"{args.run}.json"
+    if not source.is_file():
+        raise CliError(2, "run_not_found", "找不到 Backtest Run")
+    try:
+        data, document = export_json_chunk(
+            source=source,
+            allowed_root=RUN_ROOT,
+            artifact_id=args.run,
+            identity_field="run_id",
+            chunk_index=args.chunk,
+        )
+    except QualificationExportError as exc:
+        raise CliError(2, exc.code, exc.message) from exc
+    if document.get("execution_status") != "completed":
+        raise CliError(4, "run_not_qualifiable", "只能匯出已完成的 Qualification Backtest Run")
+    return output(
+        "export",
+        data=data,
+        evidence=[
+            {
+                "type": "backtest_run",
+                "artifact_id": args.run,
+                "sha256": data["sha256"],
+            }
+        ],
+        warnings=["匯出內容只供 Qualification 驗證，不改變策略、Paper 或 Live 狀態"],
+    ), 0
+
+
 def command_compare(args: argparse.Namespace):
     ids = [value.strip() for value in args.runs.split(",") if value.strip()]
     if len(ids) < 2:
@@ -12360,6 +12396,10 @@ def parser():
     result = commands.add_parser("result")
     result.add_argument("--run", required=True)
     result.set_defaults(handler=command_result, label="result")
+    export = commands.add_parser("export")
+    export.add_argument("--run", required=True)
+    export.add_argument("--chunk", required=True, type=int)
+    export.set_defaults(handler=command_export, label="export")
     compare = commands.add_parser("compare")
     compare.add_argument("--runs", required=True)
     compare.set_defaults(handler=command_compare, label="compare")

@@ -1,4 +1,6 @@
 import importlib.util
+import base64
+import gzip
 import hashlib
 import json
 import math
@@ -232,6 +234,93 @@ class ProspectiveSignalWindowTests(unittest.TestCase):
                 self.args(as_of="2025-12-31", allow=True)
             )
         self.assertEqual(error.exception.error_code, "signal_date_outside_config")
+
+
+class QualificationArtifactExportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.original_run_root = BACKTEST.RUN_ROOT
+        BACKTEST.RUN_ROOT = Path(self.temporary.name) / "runs"
+        BACKTEST.RUN_ROOT.mkdir(parents=True)
+
+    def tearDown(self):
+        BACKTEST.RUN_ROOT = self.original_run_root
+        self.temporary.cleanup()
+
+    def test_export_reconstructs_only_the_exact_run_bytes(self):
+        run_id = "bt-0123456789abcdefabcd"
+        source = BACKTEST.RUN_ROOT / f"{run_id}.json"
+        raw = json.dumps(
+            {
+                "run_id": run_id,
+                "execution_status": "completed",
+                "padding": "x" * 30000,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+        source.write_bytes(raw)
+
+        first, code = BACKTEST.command_export(Namespace(run=run_id, chunk=0))
+
+        self.assertEqual(code, 0)
+        metadata = first["data"]
+        chunks = [metadata["chunk"]]
+        for index in range(1, metadata["chunk_count"]):
+            payload, chunk_code = BACKTEST.command_export(
+                Namespace(run=run_id, chunk=index)
+            )
+            self.assertEqual(chunk_code, 0)
+            chunks.append(payload["data"]["chunk"])
+        reconstructed = gzip.decompress(base64.b64decode("".join(chunks)))
+        self.assertEqual(reconstructed, raw)
+        self.assertEqual(metadata["artifact_id"], run_id)
+        self.assertEqual(metadata["sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(metadata["encoding"], "gzip+base64")
+        self.assertTrue(metadata["read_only"])
+        self.assertEqual(metadata["live_effect"], "none")
+
+    def test_export_rejects_noncanonical_or_missing_run_ids(self):
+        for run_id, code in (
+            ("../../secret", "artifact_id_invalid"),
+            ("bt-aaaaaaaaaaaaaaaaaaaa", "run_not_found"),
+        ):
+            with self.subTest(run_id=run_id):
+                with self.assertRaises(BACKTEST.CliError) as error:
+                    BACKTEST.command_export(Namespace(run=run_id, chunk=0))
+                self.assertEqual(error.exception.error_code, code)
+
+    def test_export_is_a_registered_public_cli_command(self):
+        args = BACKTEST.parser().parse_args(
+            ["export", "--run", "bt-0123456789abcdefabcd", "--chunk", "0"]
+        )
+        self.assertIs(args.handler, BACKTEST.command_export)
+
+    def test_export_rejects_chunk_outside_the_artifact(self):
+        run_id = "bt-0123456789abcdefabcd"
+        (BACKTEST.RUN_ROOT / f"{run_id}.json").write_text(
+            json.dumps({"run_id": run_id, "execution_status": "completed"}),
+            encoding="utf-8",
+        )
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_export(Namespace(run=run_id, chunk=99))
+        self.assertEqual(error.exception.error_code, "chunk_not_found")
+
+    def test_export_rejects_a_valid_named_symlink_leaving_the_run_root(self):
+        run_id = "bt-0123456789abcdefabcd"
+        outside = Path(self.temporary.name) / "outside.json"
+        outside.write_text(
+            json.dumps({"run_id": run_id, "execution_status": "completed"}),
+            encoding="utf-8",
+        )
+        link = BACKTEST.RUN_ROOT / f"{run_id}.json"
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            self.skipTest(f"symlink unavailable: {exc}")
+        with self.assertRaises(BACKTEST.CliError) as error:
+            BACKTEST.command_export(Namespace(run=run_id, chunk=0))
+        self.assertEqual(error.exception.error_code, "artifact_source_not_allowed")
 
 
 class InstitutionalSignalCommandTests(unittest.TestCase):

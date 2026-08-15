@@ -10,6 +10,7 @@ risk simulation-capital --context <task_context.yaml> --snapshot <simulation-sna
 risk monitor --positions <snapshot.yaml> --context <task_context.yaml> [--dry-run]
 risk explain --decision <decision_id_or_path>
 risk stress-backtest --run <backtest-run.json> --execution-profile <profile.yaml> --mandate <mandate.yaml> --output <workspace/risk/stress/*.json> [--dry-run]
+risk export-stress --stress <stress_id> --chunk <0-based_chunk_index>
 ```
 
 在 Repository 根目錄以 `.\risk.cmd` 呼叫。
@@ -94,6 +95,11 @@ Snapshot 不得包含帳號、身分證、姓名或秘密。
 - 任一檢查失敗即回傳不可覆寫的 rejected Decision；不能只靠盤前 Risk Approval 繼續持有。
 
 `stress-backtest` 不批准策略或 Paper。它驗證既有 Backtest、Execution Profile、Investment Mandate 與 Market Artifact 雜湊，依實際明確契約 OHLC 模擬固定預定損失停損、保守跳空成交、TMF 點值、費用、保證金、高水位回撤與每日損失。Mandate 1.2 另強制歷史最差單日損失乘以1.25後仍不得超過15,000元，且回撤不得超過30,000元降風險線。停損後固定持有現金至原策略退出日，避免在同一原始部位中反覆重新進場；結果只能作為帳戶風險準備證據。
+
+`export-stress` 是 AWS Development Risk Qualification Artifact 的唯讀取回介面。它只接受正式的
+`stress-` 加 20 位十六進位 ID，只會在 `workspace/risk/stress/` 內尋找唯一且身分相符的 JSON。
+輸出使用與 Backtest `export` 相同的 deterministic `gzip+base64` 分段及三層 SHA-256 驗證。
+命令不接受來源路徑、不讀取秘密、不寫檔，也不批准 Paper、Risk、Broker 或 Live。
 
 對回測明確標示零隔夜曝險且同日開平倉的Engine（目前包含`tx-prior-day-carry-intraday`與`tx-prior-day-price-shock-intraday-reversal`），壓力測試使用同一執行日明確TMF契約的open／high／low／close模擬日內保護停損；收盤後零曝險時，隔夜1.25倍緩衝標記為不適用，但單日、單筆、回撤與保證金上限仍完整執行。
 

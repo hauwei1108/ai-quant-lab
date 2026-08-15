@@ -213,6 +213,15 @@ tools:
       - tx-market-wide-options-sentiment-intraday
       - tx-regime-transition-intraday
     engine_version: 1.49.0
+    qualification_export:
+      command: export
+      source_scope: workspace/backtests/runs/completed_canonical_run_only
+      transport: deterministic_gzip_base64_fixed_chunks
+      source_path_argument: forbidden
+      sha256_reconstruction_required: true
+      read_only: true
+      paper_effect: none
+      live_effect: none
     multi_day_stateful_engines:
       tx-trend-following:
         signal: fast_slow_moving_average_on_daily_front_series
@@ -547,6 +556,15 @@ tools:
     status: implemented
     implementation: broker_snapshot_simulation_capital_automation_gate_hard_binding_and_execution_authorization_verified
     launcher: risk.cmd
+    qualification_export:
+      command: export-stress
+      source_scope: workspace/risk/stress/unique_canonical_stress_id_only
+      transport: deterministic_gzip_base64_fixed_chunks
+      source_path_argument: forbidden
+      sha256_reconstruction_required: true
+      read_only: true
+      paper_approval: false
+      live_effect: none
     policies:
       runtime: rules/risk-policy.yaml
       compatibility_test_fixtures:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import base64
+import gzip
 import hashlib
 import json
 import subprocess
@@ -23,6 +25,88 @@ assert SPEC and SPEC.loader
 risk_cli = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(risk_cli)
 TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+class QualificationArtifactExportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.original_stress_root = risk_cli.STRESS_ROOT
+        risk_cli.STRESS_ROOT = Path(self.temporary.name) / "stress"
+        risk_cli.STRESS_ROOT.mkdir(parents=True)
+
+    def tearDown(self):
+        risk_cli.STRESS_ROOT = self.original_stress_root
+        self.temporary.cleanup()
+
+    def test_export_reconstructs_only_the_exact_stress_bytes(self):
+        stress_id = "stress-0123456789abcdefabcd"
+        source = risk_cli.STRESS_ROOT / "qualification.json"
+        raw = json.dumps(
+            {
+                "stress_id": stress_id,
+                "decision": "account_limits_passed",
+                "padding": "x" * 30000,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+        source.write_bytes(raw)
+
+        first, code = risk_cli.command_export_stress(
+            SimpleNamespace(stress=stress_id, chunk=0)
+        )
+
+        self.assertEqual(code, 0)
+        metadata = first["data"]
+        chunks = [metadata["chunk"]]
+        for index in range(1, metadata["chunk_count"]):
+            payload, chunk_code = risk_cli.command_export_stress(
+                SimpleNamespace(stress=stress_id, chunk=index)
+            )
+            self.assertEqual(chunk_code, 0)
+            chunks.append(payload["data"]["chunk"])
+        reconstructed = gzip.decompress(base64.b64decode("".join(chunks)))
+        self.assertEqual(reconstructed, raw)
+        self.assertEqual(metadata["artifact_id"], stress_id)
+        self.assertEqual(metadata["sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(metadata["encoding"], "gzip+base64")
+        self.assertTrue(metadata["read_only"])
+        self.assertEqual(metadata["live_effect"], "none")
+
+    def test_export_rejects_noncanonical_or_missing_stress_ids(self):
+        for stress_id, code in (
+            ("../../secret", "artifact_id_invalid"),
+            ("stress-aaaaaaaaaaaaaaaaaaaa", "stress_not_found"),
+        ):
+            with self.subTest(stress_id=stress_id):
+                with self.assertRaises(risk_cli.CliError) as error:
+                    risk_cli.command_export_stress(
+                        SimpleNamespace(stress=stress_id, chunk=0)
+                    )
+                self.assertEqual(error.exception.error_code, code)
+
+    def test_export_stress_is_a_registered_public_cli_command(self):
+        args = risk_cli.build_parser().parse_args(
+            [
+                "export-stress",
+                "--stress",
+                "stress-0123456789abcdefabcd",
+                "--chunk",
+                "0",
+            ]
+        )
+        self.assertIs(args.handler, risk_cli.command_export_stress)
+
+    def test_export_stress_rejects_duplicate_identities(self):
+        stress_id = "stress-0123456789abcdefabcd"
+        raw = json.dumps({"stress_id": stress_id, "decision": "account_limits_passed"})
+        (risk_cli.STRESS_ROOT / "one.json").write_text(raw, encoding="utf-8")
+        (risk_cli.STRESS_ROOT / "two.json").write_text(raw, encoding="utf-8")
+        with self.assertRaises(risk_cli.CliError) as error:
+            risk_cli.command_export_stress(
+                SimpleNamespace(stress=stress_id, chunk=0)
+            )
+        self.assertEqual(error.exception.error_code, "stress_ambiguous")
 
 
 def write_yaml(path: Path, value: dict) -> Path:
