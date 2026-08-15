@@ -1,0 +1,38 @@
+research_batch_schema_version: 1
+cycle_id: research-20260815-sideway-calendar-spread
+created_at: 2026-08-15T13:09:34+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-calendar-spread-regime-specialist-research-1.0.0.yaml
+  sha256: cae46f77f37d4b70a6474ec557e825fba7ff00706550309b2f87ee487b7d992a
+objective: 測試 Sideway Low 或 Normal 時，近月與次近月極端期限結構是否會以一比一跨月價差方式收斂
+memory_recall_before_selection:
+  cutoff: 2026-08-15T13:07:26.192203+08:00
+  index_path: workspace/memory/indexes/2026-08-15/memory-index-1438357c6657601b60ea.json
+  index_sha256: 853a897f794e8bbb62afaf4b8d3ce07a053a7de20ea5c0d62ed59a6e7f70b4bb
+  specific_recall_path: workspace/memory/recalls/2026-08-15/memory-recall-eaeb1a027c1c129b5824.json
+  specific_recall_sha256: 3e41b343ee84b9b0262092cc67bcbc72b24ddfcad48d94054a97aa8a64326f42
+  specific_result_count: 0
+  broad_recall_path: workspace/memory/recalls/2026-08-15/memory-recall-28a678fe5fb699d72c89.json
+  broad_recall_sha256: 0c959356a7724ead84e46bc29679f56f232932a9a62df61198bfeed16f054699
+  broad_result_count: 50
+frontier_basis:
+  rejected_parent_information_family: tx-sideway-directional-carry-specialist
+  distinction: 前一策略用曲線猜近月方向；本構想直接交易近月與次近月價差的收斂，損益機制不同
+  hypothesis_fingerprint: 71eeb4eb6d31693c430af48631c7a8ba3352b682334ff05804c6e0f128fe11bf
+ideas_considered: 1
+formal_candidates_selected: 0
+performance_backtest_executed: false
+status: blocked_before_candidate
+blocker:
+  type: registered_tool_capability
+  engine_id: tx-term-structure-carry
+  current_contract: Calendar Spread Carry 只接受 return_seeking，且必須涵蓋 Bull、Bear、Sideway 的所有確定波動 Regime
+  required_contract: 接受 regime_specialist，只允許事前聲明的 Sideway Low 或 Normal，其他 Regime 與 uncertain 固定現金
+  reason_for_stop: 以現有引擎執行會變成全年型策略，違反使用者要求與本次 Research Context
+tool_gap: tool-gaps/term-structure-regime-specialist-role.md
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+next_decision_required: 是否批准有界平台修改，讓現有兩腿完整性不變但允許 Regime Specialist Gate
