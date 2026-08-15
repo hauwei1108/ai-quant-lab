@@ -1,0 +1,129 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-sideway-directional-carry-robustness
+completed_at: 2026-08-15T12:46:10+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: rejected_at_predeclared_robustness_gate
+plain_conclusion: 四個鄰近版本都能承受較高成本，但只有兩個版本在前後兩個大時期都為正，未達事前要求的三個；短參考期也在拿掉最大贏家後轉負，因此不再調參救援
+strategy:
+  strategy_id: tx-sideway-directional-carry-specialist
+  version: 0.2.0
+  engine_id: tx-directional-carry
+  lifecycle_stage: backtested
+parent_baseline:
+  version: 0.1.0
+  run_id: bt-2b7b4f9c1890fe1c1a65
+  status_after_robustness: not_robust_enough_for_qualification
+predeclared_gate:
+  integrity_clean_all_runs:
+    required: true
+    observed: true
+    passed: true
+  minimum_30_round_trips_all_runs:
+    required: true
+    observed: true
+    passed: true
+  positive_at_8_points_per_side:
+    required_variants: 3
+    observed_variants: 4
+    passed: true
+  positive_without_largest_winner_at_6_points_per_side:
+    required_variants: 3
+    observed_variants: 3
+    passed: true
+  positive_in_both_2005_2015_and_2016_2025:
+    required_variants: 3
+    observed_variants: 2
+    passed: false
+  overall_passed: false
+variants:
+  shorter_reference:
+    config: configs/shorter-reference.yaml
+    run_id: bt-bd3c37787b31cfd48692
+    run_artifact_sha256: 274c3505b803b32e227c9ac633cb7d21f445d86b565167a1c4b996913fb2af73
+    artifact_status: removed_after_research_summary
+    round_trips: 128
+    net_points_at_6_per_side: 708.0
+    recomputed_net_points_at_8_per_side: 196.0
+    largest_winner_points: 1314.0
+    net_points_without_largest_winner_at_6_per_side: -606.0
+    net_points_2005_2015: 738.0
+    net_points_2016_2025: -30.0
+    long_net_points: 554.0
+    short_net_points: 154.0
+    integrity_errors: 0
+  longer_reference:
+    config: configs/longer-reference.yaml
+    run_id: bt-47d0c5ebb99e0b2e8180
+    run_artifact_sha256: 915a3b35224815d0dfce26a60b607188727de3fbd66ef3b8f3ad5761ce2da4e1
+    artifact_status: removed_after_research_summary
+    round_trips: 87
+    net_points_at_6_per_side: 2250.0
+    recomputed_net_points_at_8_per_side: 1902.0
+    largest_winner_points: 1314.0
+    net_points_without_largest_winner_at_6_per_side: 936.0
+    net_points_2005_2015: 1027.0
+    net_points_2016_2025: 1223.0
+    long_net_points: 1793.0
+    short_net_points: 457.0
+    integrity_errors: 0
+  shorter_holding:
+    config: configs/shorter-holding.yaml
+    run_id: bt-433699635a46946463c8
+    run_artifact_sha256: 8038fb4a2373c91632eb70925d42814d61a0f6961b2d4ef97c8ab1f507902039
+    artifact_status: removed_after_research_summary
+    round_trips: 114
+    net_points_at_6_per_side: 1895.0
+    recomputed_net_points_at_8_per_side: 1439.0
+    largest_winner_points: 844.0
+    net_points_without_largest_winner_at_6_per_side: 1051.0
+    net_points_2005_2015: -178.0
+    net_points_2016_2025: 2073.0
+    long_net_points: 1861.0
+    short_net_points: 34.0
+    integrity_errors: 0
+  longer_holding:
+    config: configs/longer-holding.yaml
+    run_id: bt-7bc6bf86fda65390ead5
+    run_artifact_sha256: 9b45a4f0da51c60509aad507d74a1d13bb3f3c59de88bba447b79712a6df5302
+    artifact_status: removed_after_research_summary
+    round_trips: 91
+    net_points_at_6_per_side: 1946.0
+    recomputed_net_points_at_8_per_side: 1582.0
+    largest_winner_points: 1314.0
+    net_points_without_largest_winner_at_6_per_side: 632.0
+    net_points_2005_2015: 68.0
+    net_points_2016_2025: 1878.0
+    long_net_points: 1475.0
+    short_net_points: 471.0
+    integrity_errors: 0
+interpretation:
+  - 成本不是主要問題；四個版本提高到每邊 8 點後仍為正
+  - 核心問題是時間穩定性，只有長參考期與長持有期在兩個大時期都為正
+  - 短參考期依賴 2018 年最大贏家，拿掉後轉負
+  - 短持有期的空單貢獻只有 34 點，方向平衡很薄
+  - 不要求每年都賺錢，但至少需要跨越兩個長時期仍看得到同一個 Edge
+limitations:
+  - 日盤結算價不是保證可以成交的單一期貨價格
+  - 相同 TX 歷史已被專案其他研究使用，不能宣稱獨立樣本外驗證
+  - 本輪是事後於父版本通過基準後啟動的探索性穩健性檢查
+qualification:
+  status: rejected_for_further_qualification
+  validation_opened: false
+  paper_ready: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+frontier_after_rejection:
+  highest_value_but_blocked:
+    direction: 台灣市場廣度 Regime 專用策略
+    blocker: 正式歷史批次資料與已登錄能力仍不可用
+  testable_but_scope_change_required:
+    direction: 盤整 Regime 的跨月價差收斂
+    reason: 現有 Engine 有完整兩腿、換月、到期與往返證據，但每個部位需要近月與次近月兩個契約
+  blocked_by_evidence_gap:
+    direction: Bull 或 Bear 的慢速趨勢持有
+    blocker: 現有 Engine 尚未保存完整往返、持有天數與退出原因
+next_frontier: 若維持最多單一契約，現有可驗證工具範圍暫無新的高品質多日方向；若允許一組兩腿價差，可研究不同損益機制的盤整收斂策略

@@ -1,0 +1,79 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-multi-day-regime-specialists
+completed_at: 2026-08-15T12:31:50+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+plain_conclusion: 兩條固定基準都沒有 Edge，依事前停損規則淘汰，不調參救援
+evaluation_period:
+  start: 2005-01-03
+  end: 2026-08-13
+  cost_points_per_side: 6
+  maximum_contracts: 1
+results:
+  - strategy_id: tx-high-volatility-breakout-specialist
+    version: 0.1.0
+    engine_id: tx-high-volatility-breakout
+    run_id: bt-aeea38480b051e42191c
+    run_artifact_sha256: dfc3d3b7b5680de68e4d143804fb8b0b77179435d6b640e101e101007d633b8f
+    run_artifact_status: removed_after_research_summary
+    applicable_regime_observations: 1046
+    round_trips: 49
+    long_round_trips: 22
+    short_round_trips: 27
+    total_pnl_points: -2191.0
+    long_pnl_points: -1521.0
+    short_pnl_points: -670.0
+    win_rate: 0.3877551020
+    average_holding_days: 8.2040816327
+    largest_winner_points: 5076.0
+    pnl_without_largest_winner_points: -7267.0
+    max_drawdown_price_normalized: -0.2821808117
+    forbidden_regime_exposure_ratio: 0.0
+    decision: rejected_at_baseline
+    plain_reason: 多單和空單都虧，甚至有一筆 5,076 點大贏家仍無法讓總結果轉正，不是交易成本的小問題
+  - strategy_id: tx-sideway-confirmed-reversion-specialist
+    version: 0.1.0
+    engine_id: tx-sideway-confirmed-reversion
+    run_id: bt-1ede26ca30c5e0aad678
+    run_artifact_sha256: 53d93066d629110f1f9c8abaabe01c44ffdf963f6fa42840dac8cc9ac4dd09f8
+    run_artifact_status: removed_after_research_summary
+    applicable_regime_observations: 1749
+    arm_events: 47
+    confirmed_entries: 8
+    confirmation_rate: 0.1702127660
+    round_trips: 8
+    long_round_trips: 6
+    short_round_trips: 2
+    total_pnl_points: -487.0
+    win_rate: 0.75
+    largest_winner_points: 414.0
+    pnl_without_largest_winner_points: -901.0
+    largest_losses_points: [-725.0, -721.0]
+    average_holding_days: 6.5
+    max_drawdown_price_normalized: -0.1763947255
+    forbidden_regime_exposure_ratio: 0.0
+    decision: rejected_at_baseline
+    plain_reason: 看似勝率高，但只有 8 筆，而且兩筆大虧就吃掉其餘六筆獲利；這不是可依賴的 Edge
+integrity:
+  fixed_rule_changed_after_result: false
+  post_result_parameter_search_executed: false
+  forbidden_regime_exposure_detected: false
+  uncertain_regime_exposure_detected: false
+  breakout_missing_ohlc_observations: 0
+  breakout_entry_channel_includes_signal_day: false
+  breakout_atr_uses_future_observations: false
+limitations:
+  - 使用每日最大成交量契約形成的研究序列，跨日持有可能受到換月跳動影響
+  - 同一 TX 歷史曾被專案其他研究使用，因此不能宣稱獨立樣本外驗證
+  - 因兩條基準已明確失敗，沒有浪費時間做 TMF 轉移、AWS 正式重跑或參數穩定性檢查
+lifecycle:
+  strategy_stage: backtested
+  validation_opened: false
+  qualification: rejected_for_further_research_at_frozen_baseline
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+outcome: exploratory_rejection
+next_step: 回到 Strategy Library 與研究歷史，尋找尚未測過且經濟機制不同的 Regime 專用方向

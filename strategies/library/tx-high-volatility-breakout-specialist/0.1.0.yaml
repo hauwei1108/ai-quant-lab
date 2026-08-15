@@ -1,0 +1,114 @@
+registration:
+  registered_at: '2026-08-15T12:30:29.098545+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260815-multi-day-regime-specialists\candidates\tx-high-volatility-breakout-specialist-0.1.0.yaml
+  source_sha256: 1cabef1928a1b907e32cd0feb71c839296501d7fac5d3f1de3feaa29554e26f3
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-high-volatility-breakout-specialist
+  version: 0.1.0
+  stage: idea
+  created_at: 2026-08-15 12:26:35+08:00
+  owner: Research Agent
+  engine_id: tx-high-volatility-breakout
+  strategy_role: regime_specialist
+  hypothesis: Bull High 或 Bear High 時，價格突破過去 40 日區間後，較可能順著該 Regime 方向延續
+  falsifiable_claim: 固定規則扣除每邊 6 點成本後，在適用 Regime 的長期 TX 樣本仍有正向 Edge，且不只靠單一方向或少數極端交易
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: 當日收盤突破前 40 個完整交易日的 Donchian 通道
+    direction: Bull High 只做多，Bear High 只做空
+    entry: 訊號日收盤建立研究部位，損益自下一個完整交易日開始計算
+    exit: 先依反向 10 日通道、2.5 ATR 追蹤停損、最長 20 日、Regime 失效或資料失效退出
+    holding: 最多一口，可跨日持有，不在退出當日反手
+  parameters:
+    baseline_entry_lookback: 40
+    baseline_exit_lookback: 10
+    baseline_atr_lookback: 14
+    baseline_atr_stop_multiple: 2.5
+    baseline_max_holding_days: 20
+  parameter_space:
+    entry_lookback:
+    - 40
+    exit_lookback:
+    - 10
+    atr_lookback:
+    - 14
+    atr_stop_multiple:
+    - 2.5
+    max_holding_days:
+    - 20
+  parameter_constraints:
+  - exit_lookback < entry_lookback
+  - Donchian channels exclude the signal day and all future observations
+  - ATR uses only signal-day and prior completed OHLC observations
+  - Bull High permits long only and Bear High permits short only
+  - maximum position is one contract and exit periods cannot reverse
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Bull
+      volatility:
+      - High
+      allowed_positions:
+      - long
+    - direction: Bear
+      volatility:
+      - High
+      allowed_positions:
+      - short
+    prohibited:
+      direction:
+      - Sideway
+      - uncertain
+      volatility:
+      - Low
+      - Normal
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: next_daily_close
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    status: tmf_equivalent_conservative_research_assumption
+  failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - edge disappears after removing the largest winner
+  - all positive edge comes from only one direction or a very small number of trades
+  - any future-data, forbidden-regime exposure, OHLC integrity, or position-size failure
+  - apparent edge is materially dependent on synthetic front-contract roll jumps
+  data_reuse_policy:
+    same_tx_history_previously_used_by_project: true
+    this_engine_result_previously_seen: false
+    historical_validation_allowed: false
+    independent_oos_claim: false
+    required_next_evidence_if_retained: prospective_or_frozen_AWS_development_rerun_and_contract_continuity_check
+  research_lineage:
+    family_id: tx-high-volatility-breakout-specialist
+    cycle_id: research-20260815-multi-day-regime-specialists
+    hypothesis_fingerprint: 64e20ebc24104f3cec07133355994e754d8c98892c237ec3da5066d951fd890e
+    prior_result_access: full_library_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 2
+    formal_candidates_selected: 2
+    formal_candidate_rank: 1
+    family_trial_number: 1
+    selection_basis: 直接檢驗高波動趨勢延續，與已失敗的單日訊號不同，規則少且經濟機制清楚
+    data_reuse_disclosure: 專案已看過相同 TX 歷史的其他策略結果；本輪只作探索，不宣稱獨立樣本外驗證
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260815-multi-day-regime-specialists/coverage/high-volatility-breakout.json
+      sha256: 392f1b57147514c1653f39d244ef01f68d52c22bd0c91822cc36f19ed2f89d9c

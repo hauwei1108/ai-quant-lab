@@ -1,0 +1,122 @@
+registration:
+  registered_at: '2026-08-15T12:44:53.320557+08:00'
+  source_path: C:\repos\AI Quant Lab\workspace\research\cycles\research-20260815-sideway-directional-carry-robustness\candidates\tx-sideway-directional-carry-specialist-0.2.0.yaml
+  source_sha256: 27a2d985189dac291ffac0b380b01b665f275a24a0bd9bb6f0ab7a5e41c0ef7d
+candidate:
+  candidate_schema_version: 5
+  strategy_id: tx-sideway-directional-carry-specialist
+  version: 0.2.0
+  stage: idea
+  created_at: 2026-08-15 12:42:51+08:00
+  owner: Research Agent
+  engine_id: tx-directional-carry
+  strategy_role: regime_specialist
+  hypothesis: Sideway Low 或 Normal 時，近月與次近月的極端期限結構可預測近月未來數日方向，而且這個效果不應只存在於單一參考期或單一最長持有天數
+  falsifiable_claim: 四個事前鎖定的鄰近規則中，至少三個在提高成本、移除最大贏家及前後期分段後仍保留正向 Edge
+  market:
+    product: TX
+    session: day
+    frequency: daily
+  rules:
+    signal: near-next 月斜率低於事前指定參考期的 10% 分位做多，高於 90% 分位做空
+    entry: 訊號日結算價建立單一明確 near 契約研究部位
+    exit: 斜率回到 40% 至 60% 收斂區、Regime 或流動性失效、換月、到期安全不足、資料缺漏或持有滿事前指定天數時退出
+    holding: 最多一口明確 near 契約，可跨日，不以每日新主力契約替換原持有契約
+  parameters:
+    minimum_reference_observations: 60
+    maximum_next_to_near_volume_ratio: 1.0
+  parameter_space:
+    reference_observations:
+    - 60
+    - 120
+    - 252
+    lower_entry_percentile:
+    - 0.1
+    upper_entry_percentile:
+    - 0.9
+    lower_exit_percentile:
+    - 0.4
+    upper_exit_percentile:
+    - 0.6
+    minimum_next_to_near_volume_ratio:
+    - 0.01
+    minimum_trading_days_to_expiry:
+    - 3
+    max_holding_days:
+    - 5
+    - 10
+    - 20
+  parameter_constraints:
+  - lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - lower_exit_percentile + upper_exit_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 只允許 batch.yaml 明列的四個組合，不執行完整參數排列
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每日只能持有單一明確 near 契約，不以主力契約替換持有契約
+  regime_spec:
+    id: tx-daily-two-dimensional
+    version: 1.0.0
+    path: rules/market-regime/tx-daily-1.0.0.yaml
+  regime_eligibility:
+    applicable:
+    - direction: Sideway
+      volatility:
+      - Low
+      - Normal
+      allowed_positions:
+      - long
+      - short
+    prohibited:
+      direction:
+      - Bull
+      - Bear
+      - uncertain
+      volatility:
+      - High
+      - uncertain
+    signal_conflict_result: cash
+    no_matching_regime_result: cash
+    exit_on_regime_change: same_day_settlement
+    minimum_live_market_agent_confidence: 0.7
+  product_spec:
+    id: taifex-tx-monthly-contract
+    version: 1.0.0
+    path: rules/product-specs/tx-1.0.0.json
+  cost_assumption:
+    points_per_side: 6
+    status: tmf_equivalent_conservative_research_assumption
+  failure_conditions:
+  - any future-data, forbidden-regime, expiry, held-contract substitution, held-contract
+    price, or position-size integrity failure
+  - any variant has fewer than 30 complete round trips
+  - fewer than three variants remain positive at 8 points per side
+  - fewer than three variants remain positive after removing the largest winner
+  - fewer than three variants remain positive in both broad time halves
+  data_reuse_policy:
+    same_tx_history_previously_used_by_project: true
+    prior_baseline_result_seen: true
+    historical_validation_allowed: false
+    independent_oos_claim: false
+    required_next_evidence_if_retained: frozen_AWS_development_rerun_then_TMF_contract_level_transfer
+  research_lineage:
+    family_id: tx-sideway-directional-carry-specialist
+    cycle_id: research-20260815-sideway-directional-carry-robustness
+    parent_version: 0.1.0
+    hypothesis_fingerprint: f7ba5e9130b7ce4dab800ac65e3144bd224e11a4211d79f5a5295b8ced01c706
+    prior_result_access: family_results_seen
+    evaluation_use: exploratory_only
+    trial_declared_before_backtest: true
+  trial_governance:
+    ideas_considered: 1
+    formal_candidates_selected: 1
+    formal_candidate_rank: 1
+    family_trial_number: 4
+    selection_basis: 固定基準通過最低門檻，但 Edge 薄且主要集中在後半期，因此只允許四個鄰近版本做壓力測試
+    data_reuse_disclosure: 已看過同一 TX 歷史與父版本結果；本輪只判斷規則是否脆弱，不宣稱獨立樣本外驗證
+  research_coverage:
+    minimum_eligible_regime_observations: 12
+    evidence:
+      path: workspace/research/cycles/research-20260815-sideway-directional-carry-robustness/coverage/sideway-directional-carry.json
+      sha256: ec2f458fa45c088cec54a604d648de74a7313e02b431be41c5decc26286180ed

@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tx-sideway-directional-carry-specialist",
+  "version": "0.2.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T12:44:53.332918+08:00",
+      "evidence": "27a2d985189dac291ffac0b380b01b665f275a24a0bd9bb6f0ab7a5e41c0ef7d"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T12:47:51.766725+08:00",
+      "evidence": "bt-47d0c5ebb99e0b2e8180"
+    }
+  ]
+}

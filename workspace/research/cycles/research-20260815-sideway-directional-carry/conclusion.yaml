@@ -1,0 +1,90 @@
+research_result_schema_version: 1
+cycle_id: research-20260815-sideway-directional-carry
+completed_at: 2026-08-15T12:37:27+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: retained_as_unqualified_baseline_survivor
+plain_conclusion: 固定基準有正 Edge 且通過基本完整性，但優勢薄、年份不穩，必須先決定是否投入一輪有界穩健性測試
+strategy:
+  strategy_id: tx-sideway-directional-carry-specialist
+  version: 0.1.0
+  engine_id: tx-directional-carry
+  lifecycle_stage: backtested
+evidence:
+  run_id: bt-2b7b4f9c1890fe1c1a65
+  run_artifact_sha256: 2623adca5353bd25da5bced44e68e6fc8cc8104c8db01d78457abf3f2941aa2b
+  artifact_status: removed_after_research_summary
+sample:
+  evaluation_start: 2005-01-03
+  evaluation_end: 2026-08-13
+  applicable_regime_observations: 1749
+  round_trips: 94
+  long_round_trips: 34
+  short_round_trips: 60
+performance:
+  gross_pnl_points_before_cost: 2870.0
+  frozen_cost_points: 1128.0
+  net_pnl_points: 1742.0
+  long_net_pnl_points: 1431.0
+  short_net_pnl_points: 311.0
+  win_rate: 0.5106382979
+  average_holding_days: 4.0106382979
+  sharpe_zero_rate: 0.2005660698
+  max_drawdown_price_normalized: -0.1495352353
+  market_exposure_ratio: 0.0709713855
+concentration:
+  largest_winner_points: 1314.0
+  largest_winner_entry_date: 2018-09-27
+  net_points_without_largest_winner: 428.0
+  median_trade_points: 5.0
+  interpretation: 不是完全只靠最大贏家，但移除後只剩很薄的正值
+time_stability:
+  years_with_trades: 18
+  positive_years: 8
+  negative_years: 10
+  net_points_2005_2015: 52.0
+  net_points_2016_2025: 1690.0
+  yearly_net_points:
+    2005: -12.0
+    2007: 368.0
+    2008: -468.0
+    2010: -471.0
+    2011: 399.0
+    2013: -154.0
+    2014: 502.0
+    2015: -112.0
+    2016: 601.0
+    2017: -192.0
+    2018: 1089.0
+    2019: -114.0
+    2020: 501.0
+    2021: -440.0
+    2022: 301.0
+    2023: -509.0
+    2024: -153.0
+    2025: 606.0
+integrity:
+  forbidden_regime_exposure_ratio: 0.0
+  uncertain_regime_exposure_ratio: 0.0
+  expiry_unsafe_exposure_observations: 0
+  missing_held_contract_price_observations: 0
+  held_contract_substitution_allowed: false
+  reference_includes_current: false
+  reference_uses_future_observations: false
+  pnl_method: explicit_near_contract_settlement_to_settlement
+  fixed_rule_changed_after_result: false
+  post_result_parameter_search_executed: false
+limitations:
+  - 日盤結算價不是保證可以成交的單一期貨價格
+  - 相同 TX 歷史已被專案其他研究使用，不能宣稱獨立樣本外驗證
+  - 尚未檢查鄰近參數、較高成本、分段穩定性或 TMF 轉移
+qualification:
+  status: not_qualified
+  validation_opened: false
+  paper_ready: false
+  paper_effect: none
+  risk_effect: none
+  broker_effect: none
+  live_effect: none
+next_decision_required: 是否用一輪事前鎖定的有限穩健性測試判斷此薄 Edge 值不值得保留

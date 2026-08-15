@@ -1,0 +1,64 @@
+context_schema_version: 3
+context_id: tmf-multi-day-regime-specialists-research
+version: 1.0.0
+task_id: tmf-multi-day-regime-specialists-research-20260815
+mode: research
+status: active
+created_at: 2026-08-15T12:26:35+08:00
+owner: AI Quant Team
+objective: 研究只在合適 Regime 出手、可持有數日的台指期策略，不要求全年持續獲利
+scope:
+  objective_product: TMF
+  discovery_product: TX
+  signal_information_cutoff: completed_daily_observation
+  execution_model: next_daily_close_to_close
+  maximum_total_contracts: 1
+  multi_day_holding_research: allowed
+  overnight_exposure_research: allowed
+  directions: [long, short]
+  historical_data_source: finmind
+  historical_dataset: TaiwanFuturesDaily
+historical_research:
+  tx_use: mechanism_discovery_only
+  tmf_use: later_transfer_only_if_tx_mechanism_survives
+  tx_result_must_not_be_claimed_as_tmf_qualification: true
+  local_result_must_not_be_claimed_as_formal_qualification: true
+  contract_roll_artifact_must_be_checked_before_any_transfer: true
+research_controls:
+  maximum_ideas: 2
+  maximum_formal_candidates: 2
+  formal_selection_before_new_backtest_results: true
+  baseline_parameters_frozen_before_performance: true
+  no_post_result_parameter_search: true
+  regime_specialist_evaluation: true
+  all_year_profitability_required: false
+permissions:
+  market_data_read_and_sync: true
+  strategy_research: true
+  research_coverage_precheck: true
+  strategy_idea_registration: true
+  deterministic_local_backtest: true
+  independent_historical_validation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_schedules: false
+  live_trading: false
+safety:
+  live_enabled: false
+  maximum_research_position_contracts: 1
+  risk_override: forbidden
+  broker_bypass: forbidden
+  secret_output: forbidden
+  fail_closed_on_missing_or_invalid_evidence: true
+completion:
+  accepted_outcomes:
+    - both_candidates_rejected
+    - one_candidate_retained_for_later_transfer
+    - two_candidates_retained_for_later_transfer
+  required_output: evidence-backed exploratory conclusion with limitations and UNKNOWN explicitly marked
+user_decision:
+  selected_option: A
+  meaning: 允許研究可隔夜持有數天的 Regime 專用策略，但只限歷史研究
+  selected_at: 2026-08-15T12:25:00+08:00
+  paper_or_live_authority_granted: false

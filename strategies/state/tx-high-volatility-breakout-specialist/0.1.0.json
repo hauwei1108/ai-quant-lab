@@ -1,0 +1,19 @@
+{
+  "strategy_id": "tx-high-volatility-breakout-specialist",
+  "version": "0.1.0",
+  "stage": "backtested",
+  "history": [
+    {
+      "from": null,
+      "to": "idea",
+      "at": "2026-08-15T12:30:29.104723+08:00",
+      "evidence": "1cabef1928a1b907e32cd0feb71c839296501d7fac5d3f1de3feaa29554e26f3"
+    },
+    {
+      "from": "idea",
+      "to": "backtested",
+      "at": "2026-08-15T12:31:49.998196+08:00",
+      "evidence": "bt-aeea38480b051e42191c"
+    }
+  ]
+}

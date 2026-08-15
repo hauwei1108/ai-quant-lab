@@ -1,0 +1,17 @@
+start_date: 1998-07-21
+end_date: 2026-08-13
+evaluation_start_date: 2005-01-03
+evaluation_end_date: 2026-08-13
+session: day
+reference_observations: 252
+lower_entry_percentile: 0.1
+upper_entry_percentile: 0.9
+lower_exit_percentile: 0.4
+upper_exit_percentile: 0.6
+minimum_next_to_near_volume_ratio: 0.01
+minimum_trading_days_to_expiry: 3
+max_holding_days: 10
+comparison_warmup: 252
+cost_points_per_side: 6
+annualization_periods: 252
+point_value_twd: 200

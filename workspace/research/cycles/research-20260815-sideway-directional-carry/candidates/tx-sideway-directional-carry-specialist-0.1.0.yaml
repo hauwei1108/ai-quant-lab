@@ -1,0 +1,93 @@
+candidate_schema_version: 5
+strategy_id: tx-sideway-directional-carry-specialist
+version: 0.1.0
+stage: idea
+created_at: 2026-08-15T12:34:00+08:00
+owner: Research Agent
+engine_id: tx-directional-carry
+strategy_role: regime_specialist
+hypothesis: Sideway Low 或 Normal 時，近月與次近月的極端期限結構可預測近月未來數日方向，持有多日可降低隔日策略被成本吃掉的問題
+falsifiable_claim: 固定規則扣除每邊 6 點成本後，在 Sideway Low 或 Normal 的長期 TX 樣本仍有正向且不過度集中的 Edge
+market:
+  product: TX
+  session: day
+  frequency: daily
+rules:
+  signal: near-next 月斜率低於過去 120 筆合格資料的 10% 分位做多，高於 90% 分位做空
+  entry: 訊號日結算價建立單一明確 near 契約研究部位
+  exit: 斜率回到 40% 至 60% 收斂區、Regime 或流動性失效、換月、到期安全不足、資料缺漏或持有滿 10 日時退出
+  holding: 最多一口明確 near 契約，可跨日，不以每日新主力契約替換原持有契約
+parameters:
+  minimum_reference_observations: 60
+  maximum_next_to_near_volume_ratio: 1.0
+parameter_space:
+  reference_observations: [120]
+  lower_entry_percentile: [0.1]
+  upper_entry_percentile: [0.9]
+  lower_exit_percentile: [0.4]
+  upper_exit_percentile: [0.6]
+  minimum_next_to_near_volume_ratio: [0.01]
+  minimum_trading_days_to_expiry: [3]
+  max_holding_days: [10]
+parameter_constraints:
+  - lower_entry_percentile < lower_exit_percentile < upper_exit_percentile < upper_entry_percentile
+  - lower_entry_percentile + upper_entry_percentile = 1
+  - lower_exit_percentile + upper_exit_percentile = 1
+  - minimum_reference_observations <= reference_observations
+  - minimum_trading_days_to_expiry >= 1
+  - 所有滾動分位只使用訊號日前合格觀察
+  - 每日只能持有單一明確 near 契約，不以主力契約替換持有契約
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Sideway
+      volatility: [Low, Normal]
+      allowed_positions: [long, short]
+  prohibited:
+    direction: [Bull, Bear, uncertain]
+    volatility: [High, uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: same_day_settlement
+  minimum_live_market_agent_confidence: 0.7
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+cost_assumption:
+  points_per_side: 6
+  status: tmf_equivalent_conservative_research_assumption
+failure_conditions:
+  - baseline cost-adjusted total edge is not positive
+  - fewer than 30 complete round trips are available
+  - edge disappears after removing the largest winner
+  - edge comes only from one direction or a very small number of trades
+  - any future-data, forbidden-regime, expiry, held-contract substitution, held-contract price, or position-size integrity failure
+data_reuse_policy:
+  same_tx_history_previously_used_by_project: true
+  prior_intraday_term_structure_result_seen: true
+  historical_validation_allowed: false
+  independent_oos_claim: false
+  required_next_evidence_if_retained: frozen_AWS_development_rerun_then_TMF_contract_level_transfer
+research_lineage:
+  family_id: tx-sideway-directional-carry-specialist
+  cycle_id: research-20260815-sideway-directional-carry
+  hypothesis_fingerprint: f7ba5e9130b7ce4dab800ac65e3144bd224e11a4211d79f5a5295b8ced01c706
+  prior_result_access: full_library_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 2
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 3
+  selection_basis: 先前隔日版本成本前有微弱正值但交易太頻繁；多日持有是不同且事前可解釋的成本與期限結構機制，並具完整契約連續性證據
+  data_reuse_disclosure: 已看過同一 TX 歷史上的隔日期限結構結果與其他策略結果；本輪只作探索，不宣稱獨立樣本外驗證
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260815-sideway-directional-carry/coverage/sideway-directional-carry.json
+    sha256: 3a3e89bd3aa5bf8686909623f2b5d2c8d23f0703a3e829ae9622e5ecbdf597f8

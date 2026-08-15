@@ -1,0 +1,64 @@
+research_batch_schema_version: 1
+cycle_id: research-20260815-sideway-directional-carry
+created_at: 2026-08-15T12:34:00+08:00
+owner: Research Agent
+context:
+  path: workspace/context/tmf-multi-day-regime-specialists-research-1.0.0.yaml
+  sha256: 494e7cb799fa1dae442b33ce788e8ab3746dea74d5a9f32b60e68f7ab16374ff
+objective: 在不降低證據標準下，研究下一條不同機制的多日 Regime 專用策略
+memory_recall_before_selection:
+  cutoff: 2026-08-15T12:33:34.820260+08:00
+  index_path: workspace/memory/indexes/2026-08-15/memory-index-6cc0b00daf6271b75b66.json
+  index_sha256: 254077195ddf63c80e5e189897dc0736f0bb4d04c88bae6fccfb13b2c3ea9f84
+  recall_path: workspace/memory/recalls/2026-08-15/memory-recall-18819b8a23b71b316aa0.json
+  recall_sha256: e30a60a7e0fc6c0a84c640e1bd1a94781caf4c980d05fe5e724d9c2735123014
+frontier_after_previous_cycle:
+  newly_rejected:
+    - tx-high-volatility-breakout-specialist@0.1.0
+    - tx-sideway-confirmed-reversion-specialist@0.1.0
+  blocked:
+    - slow trend following because the current engine lacks complete multi-day round-trip evidence
+    - market breadth because official historical batch access remains blocked
+  selected_direction: sideway multi-day directional carry from near-next term structure
+maximum_ideas: 2
+ideas_considered: 2
+maximum_formal_candidates: 2
+formal_candidates_selected: 1
+selection_completed_before_new_backtests: true
+ideas:
+  - idea_id: idea-01
+    family_id: tx-slow-trend-regime-specialist
+    economic_mechanism: Bull 或 Bear 時用較慢均線確認並持有
+    selected_for_formal_candidate: false
+    reason: 現有引擎缺少完整往返、持有天數與退出原因，證據標準不足
+  - idea_id: idea-02
+    family_id: tx-sideway-directional-carry-specialist
+    hypothesis_fingerprint: f7ba5e9130b7ce4dab800ac65e3144bd224e11a4211d79f5a5295b8ced01c706
+    economic_mechanism: 盤整時以極端近次月期限結構決定近月方向，持有到結構收斂以降低交易頻率
+    selected_for_formal_candidate: true
+formal_selection:
+  - idea_id: idea-02
+    rank: 1
+    selection_basis: 經濟機制和價格突破／z-score 不同，且引擎能保存明確持有契約、換月、到期、完整往返與退出原因
+    result_seen_before_selection: false
+data_reuse:
+  prior_intraday_term_structure_result_seen: true
+  prior_result: 成本前總計正 1611 點但 861 筆交易被成本吃掉
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+baseline_stop_rule: 固定基準扣成本後不為正、完整交易少於 30 筆或發生契約完整性錯誤即淘汰，不調參救援
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
+outputs:
+  coverage:
+    path: coverage/sideway-directional-carry.json
+    precheck_id: coverage-44acfe4c43c604a57a0e
+    eligible_regime_observations: 1749
+    decision: coverage_sufficient
+  backtest_runs:
+    - run_id: bt-2b7b4f9c1890fe1c1a65
+      strategy_id: tx-sideway-directional-carry-specialist
+      decision: retained_as_unqualified_baseline_survivor
+  conclusion: conclusion.yaml
