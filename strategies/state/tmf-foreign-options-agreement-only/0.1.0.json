@@ -1,7 +1,7 @@
 {
   "strategy_id": "tmf-foreign-options-agreement-only",
   "version": "0.1.0",
-  "stage": "backtested",
+  "stage": "experimental_paper",
   "history": [
     {
       "from": null,
@@ -14,6 +14,23 @@
       "to": "backtested",
       "at": "2026-08-12T09:52:51.000458+08:00",
       "evidence": "bt-9f2b7cf6bced91e2f08f"
+    },
+    {
+      "from": "backtested",
+      "to": "experimental_paper",
+      "at": "2026-08-15T18:08:15.919223+08:00",
+      "event": "experimental_paper_activated",
+      "evidence": "a12a320aa6d9731b68efeff64bd8f0a55e71a3543fb444d57422b6bd9a5b2430"
     }
-  ]
+  ],
+  "portfolio_evaluation_eligible": true,
+  "portfolio_eligible": true,
+  "experimental_paper_qualification": {
+    "qualification_id": "tmf-foreign-options-agreement-only-0.1.0-experimental-paper-20260815",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\validation\\experimental-paper\\tmf-foreign-options-agreement-only-0.1.0-20260815.yaml",
+    "sha256": "a12a320aa6d9731b68efeff64bd8f0a55e71a3543fb444d57422b6bd9a5b2430",
+    "mandate_sha256": "2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7",
+    "context_sha256": "35d86a7666c71eeff6a8ba1cb2661f303513df024b4f0ead6c5925f7be9d97e1"
+  },
+  "live_eligible": false
 }

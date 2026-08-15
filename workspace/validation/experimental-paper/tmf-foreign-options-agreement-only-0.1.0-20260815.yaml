@@ -1,0 +1,111 @@
+qualification_schema_version: 1
+qualification_id: tmf-foreign-options-agreement-only-0.1.0-experimental-paper-20260815
+created_at: 2026-08-15T18:07:25+08:00
+task_id: tmf-foreign-positioning-experimental-paper-activation-20260815
+decision: eligible_for_experimental_paper
+decision_owner: Validation Agent_and_Portfolio Agent
+strategy_id: tmf-foreign-options-agreement-only
+strategy_version: 0.1.0
+rationale: 目前 main 的 AWS Development 基準回測、較高成本回測與 20 萬元帳戶壓力測試均為正向且證據可完整取回，雜湊亦相符；確定性 Signal Runtime、日盤 Paper Broker 與 Reconciliation 能力已通過。這只足以讓策略在適合的外資同向事件出現時累積前瞻模擬證據，不代表全年都應交易，也不代表已證明穩定 Edge。
+standards_lowered: false
+gates:
+  successful_backtest: true
+  evidence_integrity: true
+  realistic_cost_resilience: true
+  actual_product_account_risk: true
+  deterministic_signal_runtime: true
+  paper_broker_and_reconciliation_available: true
+context:
+  artifact: workspace/context/tmf-foreign-positioning-experimental-paper-activation-1.0.0.yaml
+  sha256: 35d86a7666c71eeff6a8ba1cb2661f303513df024b4f0ead6c5925f7be9d97e1
+mandate:
+  artifact: workspace/context/investment-mandate-2.0.1.yaml
+  sha256: 2b80f42cd9e8b9fcc930d606ca788c0771c7799dce9531e4f499db7e79d7baa7
+baseline_run:
+  artifact: workspace/backtests/runs/bt-7296e78256e8b2feef27.json
+  sha256: 232415872e970b8aa4250c72a0eb3a31b38974ac997df9e8ca02b73d45fb0908
+realistic_cost_run:
+  artifact: workspace/backtests/runs/bt-404768435f0f46c0f89f.json
+  sha256: 9ad78c4fd7b167f0d7eea5c10fb21700cbf1bcb854c3adeb050a3495dd1978e6
+account_risk_stress:
+  artifact: workspace/risk/stress/tmf-foreign-options-agreement-only-0.1.0-3fc88ac.json
+  sha256: d57059595064ef6d785e696d8220000619c172ba3a23feacef5cffc770ed3a40
+formal_evidence:
+  source_commit: 3fc88ac9405254ea771fc8c4600ce6636f8f0774
+  cloud_release:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31878250410
+    result: passed
+  baseline:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31877262326
+    source_commit: 5768ff8d4659a6798fda43c934c6bde110239d84
+    run_id: bt-7296e78256e8b2feef27
+    total_return_price_normalized: 0.03410887366534632
+    sharpe_zero_rate: 0.5124802226934664
+    max_drawdown: -0.023696959767828263
+    total_pnl_points: 1482.5
+    total_pnl_twd_per_contract: 14825
+    round_trips: 12
+    long_round_trips: 0
+    short_round_trips: 12
+    win_rate: 0.6666666666666666
+    opening_gap_blocks: 4
+    round_trip_limit_violations: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+  realistic_cost_10_points_per_side:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31877317085
+    source_commit: 5768ff8d4659a6798fda43c934c6bde110239d84
+    run_id: bt-404768435f0f46c0f89f
+    total_return_price_normalized: 0.0313965693687388
+    sharpe_zero_rate: 0.47484232642434815
+    max_drawdown: -0.023884195005499986
+    total_pnl_points: 1386.5
+    total_pnl_twd_per_contract: 13865
+    round_trips: 12
+    long_round_trips: 0
+    short_round_trips: 12
+    win_rate: 0.5833333333333334
+    round_trip_limit_violations: 0
+    overnight_exposure_observations: 0
+    end_of_day_open_position_observations: 0
+  account_risk:
+    workflow_run: https://github.com/hauwei1108/ai-quant-lab/actions/runs/31878560946
+    stress_id: stress-8a963a67fca3b535180c
+    decision: account_limits_passed
+    checks_passed: 8
+    checks_total: 8
+    initial_equity_twd: 200000
+    ending_equity_twd: 224615
+    maximum_drawdown_twd: 4000
+    worst_daily_pnl_twd: -4000
+    worst_trade_pnl_twd: -4000
+    maximum_planned_loss_twd: 4000
+    estimated_margin_twd: 31800
+    stop_distance_points: 392
+    stop_triggered_trades: 2
+    gap_overrun_trades: 0
+runtime_qualification:
+  deterministic_signal:
+    status: passed
+    uses_completed_0846_bar: true
+    protective_stop_checks_start_at_0847: true
+    future_reference: false
+  paper_broker_and_reconciliation:
+    status: passed_capability_only
+    day_session_supported: true
+    maximum_contracts: 1
+    mandatory_flat_time: "13:45"
+    overnight_position_allowed: false
+    order_sent_by_this_activation: false
+    schedule_activated_by_this_activation: false
+limitations:
+  - 正式樣本只有 12 筆，而且歷史上全部是空單；凍結規則仍是雙向，不能因結果事後改成只做空。
+  - 基準成本下最佳一筆獲利 1613 點，大於全部淨利 1482.5 點；拿掉這一筆後為虧損 130.5 點。
+  - 每邊 10 點成本下，拿掉最佳一筆後為虧損 218.5 點。
+  - 目前沒有證明穩定或具統計把握的 Edge；Experimental Paper 的目的，是在稀少的外資同向事件 regime 出現時累積前瞻模擬證據。
+  - Experimental Paper 不代表每天交易、不產生 Live 資格，也不授權排程、委託、Risk Authorization 或 Broker 呼叫。
+safety_effects:
+  paper_lifecycle_eligibility: true
+  paper_order_submission: false
+  automation_activation: false
+  live_effect: none
