@@ -1,0 +1,53 @@
+context_schema_version: 3
+context_id: tmf-night-price-shock-research-recheck
+version: 1.0.0
+task_id: tmf-night-price-shock-research-recheck-20260815
+mode: research
+status: completed
+created_at: 2026-08-15T09:58:00+08:00
+completed_at: 2026-08-15T10:01:42+08:00
+owner: AI Quant Team
+objective: Determine whether a day-price-shock signal traded only within the same TMF night session is a genuinely new, testable regime-specialist direction without recreating a previously studied family.
+scope:
+  product: TMF
+  signal_session: completed_day
+  execution_session: same_trading_date_night
+  entry: 15:00 night open
+  exit: next_calendar_day_05:00_night_close
+  maximum_open_contracts: 1
+  cross_into_next_day_session: forbidden
+  weekend_exposure: forbidden
+permissions:
+  repository_and_git_history_read: true
+  memory_recall: true
+  market_and_strategy_health_checks: true
+  duplicate_research_short_circuit: true
+  deterministic_backtest: true
+  strategy_registration: true
+  experimental_paper_activation: false
+  signal_generation: false
+  paper_trading: false
+  risk_authorization: false
+  broker_orders: false
+  automation_activation: false
+  deployment: false
+  live_trading: false
+evidence_rules:
+  historical_git_evidence_use: duplicate_detection_and_frontier_reconstruction_only
+  historical_lifecycle_authority: none
+  repeated_history_independent_oos_claim: forbidden
+  new_performance_run_after_exact_family_match: forbidden
+  schema_v5_night_candidate_requires_session_intersection_coverage: true
+safety:
+  paper_enabled: false
+  live_enabled: false
+  fail_closed_on_missing_current_strategy_or_qualification: true
+  stale_registry_entry_grants_authority: false
+  deployment_and_schedules: unchanged
+decision:
+  path: workspace/decisions/2026-08-15-night-price-shock-research-scope.md
+  human_answer: allowed_research_only_night_session
+completion:
+  result: duplicate_family_short_circuited_before_candidate_and_backtest
+  assessment: workspace/research/cycles/research-20260815-night-price-shock-recheck/assessment.yaml
+  paper_or_trading_effect: none

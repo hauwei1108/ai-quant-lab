@@ -1,0 +1,103 @@
+research_assessment_schema_version: 1
+assessment_id: night-price-shock-recheck-20260815
+created_at: 2026-08-15T10:01:42+08:00
+owner: Research Agent
+context: workspace/context/tmf-night-price-shock-research-recheck-1.0.0.yaml
+status: completed_duplicate_short_circuit
+objective: Test whether completed-day price shock followed by same-night reversal is a new TMF regime-specialist direction.
+selection:
+  requested_exposure: completed_day_signal_to_same_night_1500_0500
+  cross_into_next_day_session: false
+  us_market_signal: false
+  performance_seen_before_current_selection: historical_family_results_available_in_git_history
+memory:
+  index: workspace/memory/indexes/2026-08-15/memory-index-33a0777805fa152182b3.json
+  index_sha256: a8c6acb6afae9f5b85dccd4f5e35e7a14f02340e2f39a4abe21600704a230892
+  exact_family_recall_results: 0
+  git_history_reconstruction_required: true
+duplicate_family:
+  strategy_id: tmf-day-price-shock-night-reversal
+  version: 0.1.0
+  engine_id: tx-day-price-shock-night-reversal
+  historical_candidate_schema_version: 4
+  historical_source_commit: 9ba1f7556fb690345a05d3dea2ce783ec51587e9
+  removed_in_commit: f0a8e3ad85781f11a2b86d6d4014f436b87ae10c
+  current_strategy_list_present: false
+  current_lifecycle_authority: none
+historical_characterization:
+  role: duplicate_detection_not_current_qualification
+  evaluation_period: 2025-01-02_to_2026-07-24
+  baseline:
+    run_id: bt-597fb6a3741cacc14484
+    total_return_price_normalized: 0.05468471820427534
+    maximum_drawdown: -0.07005828923435131
+    round_trips: 32
+    long_round_trips: 14
+    short_round_trips: 18
+    post_session_exposure_observations: 0
+  realistic_cost_8_points_per_side:
+    run_id: bt-193a349aedefa9d2b4dd
+    total_return_price_normalized: 0.04720569289707699
+    maximum_drawdown: -0.07220388512000997
+    round_trips: 32
+  structural_stability:
+    positive_scenarios: 3
+    total_scenarios: 4
+  known_limitation: historical_short_side_subsample_was_negative
+related_regime_and_holding_results:
+  sideway_high_specialist:
+    result: not_testable
+    applicable_regime_observations: 1
+    round_trips: 0
+    historical_source_commit: 923fc4d2bb1b467149a896621bde4c098712f4ce
+  cross_session_extension:
+    result: rejected_no_incremental_edge
+    same_night_benchmark_total_pnl_points: 5248
+    cross_session_total_pnl_points: 1611
+    incremental_total_pnl_points: -3637
+    maximum_closed_gap_adverse_points: 1855
+    maximum_gap_stop_slippage_points: 1160
+    historical_source_commit: 3358f02
+current_tool_contract:
+  schema_v5_night_session_coverage: unsupported
+  error: research_coverage_session_intersection_unsupported
+  current_backtest_engine_available: true
+  current_strategy_registration_allowed: false
+  current_registry_consistent_with_strategy_library: false
+  github_issue:
+    repository: hauwei1108/ai-quant-lab
+    issue_number: 36
+    url: https://github.com/hauwei1108/ai-quant-lab/issues/36
+    action: created_after_connector_deduplication_and_verified_by_reread
+    created_at: 2026-08-15T02:01:42Z
+    discovery_commit: fa7def31973b1bda8987964637e4861118a1b82c
+    issue_closed: false
+    release_effect: none
+    authority_effect: none
+decision:
+  result: no_new_candidate
+  reason: The exact economic mechanism, regime-qualified baseline and same-night exposure were already researched; a new ID or rerun would duplicate observed history.
+  standards_lowered: false
+  backtest_run_created: false
+  strategy_registered: false
+  experimental_paper_activated: false
+research_frontier:
+  still_valuable: Same-night price-shock reversal has prior positive exploratory evidence but is not a current Strategy and requires an explicit recovery decision plus verified Schema v5 session-intersection coverage before reconsideration.
+  rejected: Extending the same signal across the closed interval into the next day session.
+  insufficient: Sideway|High specialist due one eligible observation and zero trades.
+  next_independent_direction: Requires a different information source rather than another price-shock regime slice; current highest-value known lead remains market breadth, blocked by official historical access and missing registered capability.
+  market_breadth_blocker:
+    github_issue: https://github.com/hauwei1108/ai-quant-lab/issues/29
+    connector_reread_at: 2026-08-15T10:02:00+08:00
+    state: open
+    edge_status: UNKNOWN
+effects:
+  strategy: none
+  paper: none
+  portfolio: none
+  risk: none
+  broker: none
+  reconciliation: none
+  automation: none
+  deployment: none
+  live: none
