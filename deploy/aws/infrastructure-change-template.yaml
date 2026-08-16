@@ -12,11 +12,17 @@ Parameters:
     AllowedPattern: "^[A-Za-z][A-Za-z0-9-]+$"
   ArtifactBucketName:
     Type: String
+  BrokerDeploymentPhase:
+    Type: String
+    Default: bootstrap
+    AllowedValues: [bootstrap, active]
   BrokerCodeKey:
     Type: String
+    Default: cloudformation/infrastructure-broker/0000000000000000000000000000000000000000/broker.zip
     AllowedPattern: "^cloudformation/infrastructure-broker/[0-9a-f]{40}/broker.zip$"
   BrokerCodeObjectVersion:
     Type: String
+    Default: BOOTSTRAP
     MinLength: 1
   GitHubOwner:
     Type: String
@@ -29,7 +35,55 @@ Parameters:
     Type: String
     AllowedPattern: "^[0-9]+$"
 
+Conditions:
+  BrokerActive: !Equals [!Ref BrokerDeploymentPhase, active]
+
 Resources:
+  InfrastructureBrokerCodeBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: immutable-infrastructure-broker-code
+
+  InfrastructureBrokerCodeBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref InfrastructureBrokerCodeBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt InfrastructureBrokerCodeBucket.Arn
+              - !Sub ${InfrastructureBrokerCodeBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
   GitHubInfrastructurePlanRole:
     Type: AWS::IAM::Role
     Properties:
@@ -57,10 +111,13 @@ Resources:
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256
-              - Sid: InvokeExactPreviewBroker
-                Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt InfrastructurePreviewBrokerFunction.Arn
+              - !If
+                - BrokerActive
+                - Sid: InvokeExactPreviewBroker
+                  Effect: Allow
+                  Action: lambda:InvokeFunction
+                  Resource: !GetAtt InfrastructurePreviewBrokerFunction.Arn
+                - !Ref AWS::NoValue
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -94,10 +151,15 @@ Resources:
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256
-              - Sid: InvokeExactApplyBroker
-                Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt InfrastructureApplyBrokerFunction.Arn
+              - !If
+                - BrokerActive
+                - Sid: InvokeExactApplyAndStatusBrokers
+                  Effect: Allow
+                  Action: lambda:InvokeFunction
+                  Resource:
+                    - !GetAtt InfrastructureApplyBrokerFunction.Arn
+                    - !GetAtt InfrastructureStatusBrokerFunction.Arn
+                - !Ref AWS::NoValue
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -106,6 +168,7 @@ Resources:
 
   InfrastructurePreviewBrokerRole:
     Type: AWS::IAM::Role
+    Condition: BrokerActive
     Properties:
       RoleName: !Sub ${ProjectName}-infrastructure-preview-broker
       AssumeRolePolicyDocument:
@@ -120,21 +183,17 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: WriteExactFunctionLogs
+              - Sid: CreateExactFunctionLogGroup
                 Effect: Allow
                 Action: logs:CreateLogGroup
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-preview
               - Sid: WriteExactFunctionLogStream
                 Effect: Allow
-                Action:
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-preview:*
               - Sid: ReadAndDeleteExactVersionedTemplate
                 Effect: Allow
-                Action:
-                  - s3:GetObjectVersion
-                  - s3:DeleteObjectVersion
+                Action: [s3:GetObjectVersion, s3:DeleteObjectVersion]
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
               - Sid: CreateAndInspectPreviewOnly
                 Effect: Allow
@@ -143,30 +202,9 @@ Resources:
                   - cloudformation:DeleteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DescribeStacks
-                  - cloudformation:DetectStackDrift
                 Resource:
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
-              - Sid: ReadPreviewAndDriftState
-                Effect: Allow
-                Action: cloudformation:DescribeStackDriftDetectionStatus
-                Resource: "*"
-              - Sid: ReadSupportedResourceDrift
-                Effect: Allow
-                Action:
-                  - cloudwatch:DescribeAlarms
-                  - cloudwatch:ListTagsForResource
-                  - ec2:Describe*
-                  - ecr:DescribeRepositories
-                  - ecr:ListTagsForResource
-                  - logs:DescribeLogGroups
-                  - logs:ListTagsForResource
-                  - s3:GetBucketLocation
-                  - s3:GetBucketTagging
-                  - sns:GetSubscriptionAttributes
-                  - sns:GetTopicAttributes
-                  - sns:ListTagsForResource
-                Resource: "*"
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -175,6 +213,7 @@ Resources:
 
   InfrastructureApplyBrokerRole:
     Type: AWS::IAM::Role
+    Condition: BrokerActive
     Properties:
       RoleName: !Sub ${ProjectName}-infrastructure-apply-broker
       AssumeRolePolicyDocument:
@@ -189,22 +228,27 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: WriteExactFunctionLogs
+              - Sid: CreateExactFunctionLogGroup
                 Effect: Allow
                 Action: logs:CreateLogGroup
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-apply
               - Sid: WriteExactFunctionLogStream
                 Effect: Allow
-                Action:
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-apply:*
               - Sid: ReadAndDeleteExactVersionedTemplate
                 Effect: Allow
-                Action:
-                  - s3:GetObjectVersion
-                  - s3:DeleteObjectVersion
+                Action: [s3:GetObjectVersion, s3:DeleteObjectVersion]
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: WriteDurableOperationState
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
               - Sid: CreateInspectAndExecuteExactChangeSet
                 Effect: Allow
                 Action:
@@ -212,15 +256,17 @@ Resources:
                   - cloudformation:DeleteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DescribeStacks
-                  - cloudformation:DescribeStackEvents
                   - cloudformation:DetectStackDrift
+                  - cloudformation:DetectStackResourceDrift
                   - cloudformation:ExecuteChangeSet
                 Resource:
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
                   - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
               - Sid: ReadApplyAndDriftState
                 Effect: Allow
-                Action: cloudformation:DescribeStackDriftDetectionStatus
+                Action:
+                  - cloudformation:BatchDescribeTypeConfigurations
+                  - cloudformation:DescribeStackDriftDetectionStatus
                 Resource: "*"
               - Sid: ReadSupportedResourceDrift
                 Effect: Allow
@@ -295,8 +341,52 @@ Resources:
         - Key: Authority
           Value: protected-safe-apply-broker
 
+  InfrastructureStatusBrokerRole:
+    Type: AWS::IAM::Role
+    Condition: BrokerActive
+    Properties:
+      RoleName: !Sub ${ProjectName}-infrastructure-status-broker
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadExactInfrastructureOperationOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreateExactFunctionLogGroup
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-status
+              - Sid: WriteExactFunctionLogStream
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-status:*
+              - Sid: ReadDurableOperationState
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
+              - Sid: ReadExactStackAndChangeSet
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-read-only-status-broker
+
   InfrastructurePreviewBrokerFunction:
     Type: AWS::Lambda::Function
+    Condition: BrokerActive
     Properties:
       FunctionName: !Sub ${ProjectName}-infrastructure-preview
       Description: Independently classify an exact versioned infrastructure template without applying it.
@@ -304,11 +394,11 @@ Resources:
       Architectures: [arm64]
       Handler: infrastructure_change_broker.lambda_handler
       Role: !GetAtt InfrastructurePreviewBrokerRole.Arn
-      Timeout: 840
+      Timeout: 360
       MemorySize: 256
       ReservedConcurrentExecutions: 1
       Code:
-        S3Bucket: !Ref ArtifactBucketName
+        S3Bucket: !Ref InfrastructureBrokerCodeBucket
         S3Key: !Ref BrokerCodeKey
         S3ObjectVersion: !Ref BrokerCodeObjectVersion
       Environment:
@@ -325,9 +415,10 @@ Resources:
 
   InfrastructureApplyBrokerFunction:
     Type: AWS::Lambda::Function
+    Condition: BrokerActive
     Properties:
       FunctionName: !Sub ${ProjectName}-infrastructure-apply
-      Description: Independently revalidate and execute only an exact safe infrastructure change set.
+      Description: Asynchronously revalidate and execute only an exact safe infrastructure change set.
       Runtime: python3.12
       Architectures: [arm64]
       Handler: infrastructure_change_broker.lambda_handler
@@ -336,7 +427,7 @@ Resources:
       MemorySize: 256
       ReservedConcurrentExecutions: 1
       Code:
-        S3Bucket: !Ref ArtifactBucketName
+        S3Bucket: !Ref InfrastructureBrokerCodeBucket
         S3Key: !Ref BrokerCodeKey
         S3ObjectVersion: !Ref BrokerCodeObjectVersion
       Environment:
@@ -351,12 +442,48 @@ Resources:
         - Key: Authority
           Value: protected-safe-apply-only
 
+  InfrastructureStatusBrokerFunction:
+    Type: AWS::Lambda::Function
+    Condition: BrokerActive
+    Properties:
+      FunctionName: !Sub ${ProjectName}-infrastructure-status
+      Description: Read only the durable state of one exact automatic infrastructure operation.
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: infrastructure_change_broker.lambda_handler
+      Role: !GetAtt InfrastructureStatusBrokerRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      ReservedConcurrentExecutions: 2
+      Code:
+        S3Bucket: !Ref InfrastructureBrokerCodeBucket
+        S3Key: !Ref BrokerCodeKey
+        S3ObjectVersion: !Ref BrokerCodeObjectVersion
+      Environment:
+        Variables:
+          BROKER_MODE: status
+          MAIN_STACK_NAME: !Ref MainStackName
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          ARTIFACT_PREFIX: cloudformation/infrastructure-change/
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-read-only-status
+
 Outputs:
+  InfrastructureBrokerCodeBucketName:
+    Value: !Ref InfrastructureBrokerCodeBucket
   InfrastructurePlanRoleArn:
     Value: !GetAtt GitHubInfrastructurePlanRole.Arn
   InfrastructureApplyRoleArn:
     Value: !GetAtt GitHubInfrastructureApplyRole.Arn
   InfrastructurePreviewFunctionName:
+    Condition: BrokerActive
     Value: !Ref InfrastructurePreviewBrokerFunction
   InfrastructureApplyFunctionName:
+    Condition: BrokerActive
     Value: !Ref InfrastructureApplyBrokerFunction
+  InfrastructureStatusFunctionName:
+    Condition: BrokerActive
+    Value: !Ref InfrastructureStatusBrokerFunction

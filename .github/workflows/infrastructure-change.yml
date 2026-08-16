@@ -22,6 +22,7 @@ jobs:
     environment: infrastructure-plan
     outputs:
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
+      previewed_at_epoch: ${{ steps.plan.outputs.previewed_at_epoch }}
       has_changes: ${{ steps.plan.outputs.has_changes }}
       auto_apply: ${{ steps.plan.outputs.auto_apply }}
     steps:
@@ -72,6 +73,8 @@ jobs:
             --function-name "$PREVIEW_FUNCTION" \
             --payload fileb://broker-request.json \
             --cli-binary-format raw-in-base64-out \
+            --cli-connect-timeout 30 \
+            --cli-read-timeout 390 \
             broker-response.json \
             > broker-invoke.json
           if test -n "$(jq -r '.FunctionError // empty' broker-invoke.json)"; then
@@ -83,6 +86,8 @@ jobs:
           has_changes=$(jq -r '.has_changes' broker-response.json)
           auto_apply=$(jq -r '.auto_apply' broker-response.json)
           plan_digest=$(jq -r '.plan_digest' broker-response.json)
+          previewed_at_epoch=$(jq -r '.previewed_at_epoch' broker-response.json)
+          test "$previewed_at_epoch" -gt 0
           {
             echo "## AWS-protected infrastructure preview"
             echo
@@ -98,6 +103,7 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           cp broker-response.json bounded-change-preview.json
           echo "plan_digest=$plan_digest" >>"$GITHUB_OUTPUT"
+          echo "previewed_at_epoch=$previewed_at_epoch" >>"$GITHUB_OUTPUT"
           echo "has_changes=$has_changes" >>"$GITHUB_OUTPUT"
           echo "auto_apply=$auto_apply" >>"$GITHUB_OUTPUT"
 
@@ -134,12 +140,17 @@ jobs:
         env:
           ARTIFACT_BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
           APPLY_FUNCTION: ${{ vars.AWS_INFRASTRUCTURE_APPLY_FUNCTION }}
+          STATUS_FUNCTION: ${{ vars.AWS_INFRASTRUCTURE_STATUS_FUNCTION }}
           EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.plan_digest }}
+          PREVIEWED_AT_EPOCH: ${{ needs.plan.outputs.previewed_at_epoch }}
         run: |
           set -euo pipefail
           test -n "$ARTIFACT_BUCKET"
           test -n "$APPLY_FUNCTION"
+          test -n "$STATUS_FUNCTION"
           test -n "$EXPECTED_PLAN_DIGEST"
+          test "$PREVIEWED_AT_EPOCH" -gt 0
+          operation_id="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           template_key="cloudformation/infrastructure-change/$GITHUB_SHA/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/apply-template.yaml"
           template_sha256=$(sha256sum deploy/aws/template.yaml | cut -d' ' -f1)
           upload=$(aws s3api put-object \
@@ -159,30 +170,30 @@ jobs:
             --arg commit "$GITHUB_SHA" \
             --arg run_id "$GITHUB_RUN_ID" \
             --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg operation_id "$operation_id" \
             --arg expected_plan_digest "$EXPECTED_PLAN_DIGEST" \
-            '{action:"apply",bucket:$bucket,key:$key,version_id:$version_id,template_sha256:$template_sha256,commit:$commit,run_id:$run_id,run_attempt:$run_attempt,expected_plan_digest:$expected_plan_digest}' \
+            --argjson previewed_at_epoch "$PREVIEWED_AT_EPOCH" \
+            '{action:"apply",bucket:$bucket,key:$key,version_id:$version_id,template_sha256:$template_sha256,commit:$commit,run_id:$run_id,run_attempt:$run_attempt,operation_id:$operation_id,expected_plan_digest:$expected_plan_digest,previewed_at_epoch:$previewed_at_epoch}' \
             > broker-request.json
           aws lambda invoke \
             --function-name "$APPLY_FUNCTION" \
+            --invocation-type Event \
             --payload fileb://broker-request.json \
             --cli-binary-format raw-in-base64-out \
-            broker-response.json \
+            --cli-connect-timeout 30 \
+            --cli-read-timeout 60 \
+            broker-async-response.json \
             > broker-invoke.json
-          if test -n "$(jq -r '.FunctionError // empty' broker-invoke.json)"; then
-            jq -r '.errorMessage // .' broker-response.json >&2
-            exit 1
-          fi
-          test "$(jq -r '.state' broker-response.json)" = execution_started
-          test "$(jq -r '.plan_digest' broker-response.json)" = "$EXPECTED_PLAN_DIGEST"
-          operation_id=$(jq -r '.change_set_id' broker-response.json)
-          test -n "$operation_id"
+          test "$(jq -r '.StatusCode' broker-invoke.json)" = 202
 
           for _attempt in $(seq 1 120); do
             jq -nc --arg operation_id "$operation_id" '{action:"status",operation_id:$operation_id}' > status-request.json
             aws lambda invoke \
-              --function-name "$APPLY_FUNCTION" \
+              --function-name "$STATUS_FUNCTION" \
               --payload fileb://status-request.json \
               --cli-binary-format raw-in-base64-out \
+              --cli-connect-timeout 30 \
+              --cli-read-timeout 45 \
               status-response.json \
               > status-invoke.json
             if test -n "$(jq -r '.FunctionError // empty' status-invoke.json)"; then

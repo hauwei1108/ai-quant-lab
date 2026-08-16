@@ -40,9 +40,10 @@ Repeated AWS browser login and a second approval click make ordinary infrastruct
 1. A push to `main` that changes `deploy/aws/template.yaml` uploads an encrypted, versioned copy from that exact commit and asks an AWS-owned preview Broker to create the property-level CloudFormation preview.
 2. The classifier permits only supported ordinary AWS resource types, `Add` actions, and in-place `Modify` actions with complete property details. Unknown types fail closed.
 3. `Remove`, replacement, IAM, KMS, Secrets Manager, SSM host-command resources, resource policies, security groups, EC2 runtime image／user-data／instance-role changes, and similar access properties require a separate human-approved privileged path. They are never sent to the automatic apply job.
-4. Modified resources must be `IN_SYNC`. Immediately before execution, a separately deployed AWS-owned apply Broker loads the exact S3 object version, verifies its SHA-256, recreates and reclassifies the change set, and requires the canonical change digest to match the preview.
+4. Modified resources must be `IN_SYNC`. Immediately before execution, a separately deployed AWS-owned apply Broker loads the exact S3 object version, verifies its SHA-256, collects every paginated change, recreates and reclassifies the change set, and requires the canonical change digest to match a preview made no more than two hours earlier.
 5. GitHub roles have only encrypted template upload plus invocation of their exact preview or apply Lambda. They have no CloudFormation execution, ordinary AWS service, `iam:PassRole`, Broker mutation, or control-stack update permission. Only the protected apply Broker role has the positive ordinary-service allowlist and rollback permissions, and those ordinary calls must come through CloudFormation.
-6. A manual workflow dispatch is preview-only. Sensitive or destructive changes publish their preview and make the run fail visibly with `manual_approval_required`; approval and execution use the separately governed AWS management path.
+6. Apply runs asynchronously under a deterministic operation identity. The Apply Broker writes encrypted durable state before creating a change set; a separate read-only Status Broker follows the same operation, so a GitHub connection timeout cannot turn an executing update into an unidentified result.
+7. A manual workflow dispatch is preview-only. Sensitive or destructive changes publish their preview and make the run fail visibly with `manual_approval_required`; approval and execution use the separately governed AWS management path.
 7. GitHub uses OIDC temporary credentials. Long-lived AWS Access Keys remain forbidden.
 
 ## Failure and rollback
@@ -50,5 +51,6 @@ Repeated AWS browser login and a second approval click make ordinary infrastruct
 - No changes is a successful no-op.
 - Unknown details, unsupported resources, drift, changed classification, stale preview, digest mismatch, delete, replacement, or sensitive access means no execution.
 - CloudFormation stack update failure uses its normal automatic rollback; status is read back only through the exact apply Broker operation.
-- Both Brokers delete the exact temporary S3 object version after consuming it. Preview change sets are also deleted; executed change sets remain CloudFormation history.
+- Both execution Brokers delete the exact temporary template object version after consuming it. Preview change sets are also deleted; executed change sets and short-lived durable operation state remain in AWS history until the main Artifact Bucket lifecycle expires them.
+- Immutable Broker code is built only by the deterministic repository builder and stored in a separate versioned, retained bucket with no lifecycle expiration. Bootstrap creates that bucket before active functions reference the exact package version.
 - This channel grants no Strategy, Paper, Risk, Broker, Execution, or Live authority.

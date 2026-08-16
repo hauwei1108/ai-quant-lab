@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""AWS-owned broker for bounded automatic CloudFormation changes.
-
-GitHub may upload a versioned template and invoke one exact broker function. It
-never receives CloudFormation execution or ordinary service permissions. The
-broker independently verifies, recreates, classifies, and (in apply mode only)
-executes the exact safe change set.
-"""
+"""AWS-owned broker for bounded automatic CloudFormation changes."""
 
 from __future__ import annotations
 
@@ -22,8 +16,9 @@ from classify_infrastructure_change import classify_changes
 HEX_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 HEX_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 POSITIVE_INTEGER = re.compile(r"^[1-9][0-9]*$")
+OPERATION_ID = re.compile(r"^[0-9a-f]{40}-[1-9][0-9]*-[1-9][0-9]*$")
 SUCCESS_STACK_STATUSES = {"UPDATE_COMPLETE"}
-TERMINAL_FAILURE_SUFFIXES = ("_FAILED", "ROLLBACK_COMPLETE", "ROLLBACK_FAILED")
+FAILED_OPERATION_STATES = {"rejected", "failed"}
 
 
 class BrokerRejected(RuntimeError):
@@ -37,13 +32,37 @@ def _required_environment(name: str) -> str:
     return value
 
 
+def _canonical_changes(changes: list[dict]) -> list[dict]:
+    return sorted(
+        changes,
+        key=lambda change: json.dumps(change.get("ResourceChange") or {}, sort_keys=True, separators=(",", ":")),
+    )
+
+
 def _plan_digest(changes: list[dict]) -> str:
     canonical = json.dumps(
-        [change.get("ResourceChange") or {} for change in changes],
+        [change.get("ResourceChange") or {} for change in _canonical_changes(changes)],
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+
+
+def _operation_id(commit: str, run_id: str, run_attempt: str) -> str:
+    return f"{commit}-{run_id}-{run_attempt}"
+
+
+def _operation_key(operation_id: str) -> str:
+    if not OPERATION_ID.fullmatch(operation_id):
+        raise BrokerRejected("operation identity is invalid")
+    return f"cloudformation/infrastructure-operation/{operation_id}.json"
+
+
+def _change_set_name(request: dict[str, str]) -> str:
+    return (
+        f"aiql-infrastructure-{request['commit'][:12]}-"
+        f"{request['run_id']}-{request['run_attempt']}-{os.environ['BROKER_MODE']}"
+    )
 
 
 def _validate_template_request(event: dict[str, Any], mode: str) -> dict[str, str]:
@@ -69,7 +88,7 @@ def _validate_template_request(event: dict[str, Any], mode: str) -> dict[str, st
         raise BrokerRejected("an exact S3 object version is required")
     if not HEX_SHA256.fullmatch(template_sha256):
         raise BrokerRejected("template SHA-256 is invalid")
-    return {
+    request = {
         "bucket": bucket,
         "key": expected_key,
         "version_id": version_id,
@@ -78,6 +97,57 @@ def _validate_template_request(event: dict[str, Any], mode: str) -> dict[str, st
         "run_id": run_id,
         "run_attempt": run_attempt,
     }
+    if mode == "apply":
+        operation_id = _operation_id(commit, run_id, run_attempt)
+        if event.get("operation_id") != operation_id:
+            raise BrokerRejected("apply operation identity does not match the exact run")
+        previewed_at_epoch = event.get("previewed_at_epoch")
+        if not isinstance(previewed_at_epoch, int):
+            raise BrokerRejected("AWS preview time is missing")
+        now = int(time.time())
+        if previewed_at_epoch > now or now - previewed_at_epoch > 7200:
+            raise BrokerRejected("AWS preview is stale or from the future")
+        request["operation_id"] = operation_id
+        request["previewed_at_epoch"] = str(previewed_at_epoch)
+    return request
+
+
+def _write_operation(s3, operation_id: str, document: dict[str, Any], *, claim: bool = False) -> bool:
+    body = json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    request = {
+        "Bucket": _required_environment("ARTIFACT_BUCKET"),
+        "Key": _operation_key(operation_id),
+        "Body": body,
+        "ContentType": "application/json",
+        "ServerSideEncryption": "AES256",
+    }
+    if claim:
+        request["IfNoneMatch"] = "*"
+    try:
+        s3.put_object(**request)
+    except Exception as error:
+        code = str(getattr(error, "response", {}).get("Error", {}).get("Code", ""))
+        if claim and code in {"PreconditionFailed", "ConditionalRequestConflict", "412", "409"}:
+            return False
+        raise
+    return True
+
+
+def _read_operation(s3, operation_id: str) -> dict[str, Any] | None:
+    try:
+        response = s3.get_object(
+            Bucket=_required_environment("ARTIFACT_BUCKET"),
+            Key=_operation_key(operation_id),
+        )
+    except Exception as error:
+        code = str(getattr(error, "response", {}).get("Error", {}).get("Code", ""))
+        if code in {"NoSuchKey", "NoSuchObject", "404"}:
+            return None
+        raise
+    document = json.loads(response["Body"].read())
+    if not isinstance(document, dict) or document.get("operation_id") != operation_id:
+        raise BrokerRejected("operation state is invalid")
+    return document
 
 
 def _load_exact_template(s3, request: dict[str, str]) -> str:
@@ -91,18 +161,13 @@ def _load_exact_template(s3, request: dict[str, str]) -> str:
         raise BrokerRejected("uploaded template SHA-256 does not match the request")
     return s3.generate_presigned_url(
         "get_object",
-        Params={
-            "Bucket": request["bucket"],
-            "Key": request["key"],
-            "VersionId": request["version_id"],
-        },
+        Params={"Bucket": request["bucket"], "Key": request["key"], "VersionId": request["version_id"]},
         ExpiresIn=900,
     )
 
 
 def _stack_snapshot(cloudformation) -> dict:
-    stack_name = _required_environment("MAIN_STACK_NAME")
-    response = cloudformation.describe_stacks(StackName=stack_name)
+    response = cloudformation.describe_stacks(StackName=_required_environment("MAIN_STACK_NAME"))
     stacks = response.get("Stacks") or []
     if len(stacks) != 1:
         raise BrokerRejected("main stack identity is ambiguous")
@@ -112,6 +177,37 @@ def _stack_snapshot(cloudformation) -> dict:
     return stack
 
 
+def _describe_all_change_set(cloudformation, change_set_id: str) -> dict:
+    stack_name = _required_environment("MAIN_STACK_NAME")
+    changes: list[dict] = []
+    token: str | None = None
+    seen_tokens: set[str] = set()
+    first_page: dict | None = None
+    for _page_number in range(100):
+        request: dict[str, Any] = {
+            "StackName": stack_name,
+            "ChangeSetName": change_set_id,
+            "IncludePropertyValues": True,
+        }
+        if token:
+            request["NextToken"] = token
+        page = cloudformation.describe_change_set(**request)
+        if first_page is None:
+            first_page = dict(page)
+        changes.extend(page.get("Changes") or [])
+        next_token = page.get("NextToken")
+        if not next_token:
+            result = first_page or {}
+            result.pop("NextToken", None)
+            result["Changes"] = _canonical_changes(changes)
+            return result
+        token = str(next_token)
+        if token in seen_tokens:
+            raise BrokerRejected("change set pagination token repeated")
+        seen_tokens.add(token)
+    raise BrokerRejected("change set has too many pages")
+
+
 def _create_change_set(cloudformation, request: dict[str, str], template_url: str) -> tuple[str, dict]:
     stack_name = _required_environment("MAIN_STACK_NAME")
     stack = _stack_snapshot(cloudformation)
@@ -119,10 +215,7 @@ def _create_change_set(cloudformation, request: dict[str, str], template_url: st
         {"ParameterKey": parameter["ParameterKey"], "UsePreviousValue": True}
         for parameter in stack.get("Parameters") or []
     ]
-    name = (
-        f"aiql-infrastructure-{request['commit'][:12]}-"
-        f"{request['run_id']}-{request['run_attempt']}-{os.environ['BROKER_MODE']}"
-    )
+    name = _change_set_name(request)
     description = (
         f"broker commit={request['commit']} run={request['run_id']} "
         f"attempt={request['run_attempt']} mode={os.environ['BROKER_MODE']}"
@@ -152,12 +245,7 @@ def _create_change_set(cloudformation, request: dict[str, str], template_url: st
         ):
             return change_set_id, {"Changes": [], "Status": "NO_CHANGES"}
         raise BrokerRejected(f"change set creation failed: {reason or type(error).__name__}") from error
-    plan = cloudformation.describe_change_set(
-        StackName=stack_name,
-        ChangeSetName=change_set_id,
-        IncludePropertyValues=True,
-    )
-    return change_set_id, plan
+    return change_set_id, _describe_all_change_set(cloudformation, change_set_id)
 
 
 def _require_in_sync(cloudformation, logical_ids: list[str]) -> None:
@@ -181,65 +269,73 @@ def _require_in_sync(cloudformation, logical_ids: list[str]) -> None:
     raise BrokerRejected("drift detection timed out")
 
 
-def _status(cloudformation, event: dict[str, Any]) -> dict:
-    stack = _stack_snapshot(cloudformation)
+def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
     operation_id = str(event.get("operation_id") or "")
-    if not operation_id:
-        raise BrokerRejected("status requires the exact broker operation identity")
-    change_set = cloudformation.describe_change_set(
-        StackName=_required_environment("MAIN_STACK_NAME"),
-        ChangeSetName=operation_id,
-    )
-    if change_set.get("StackId") != stack.get("StackId"):
-        raise BrokerRejected("operation does not belong to the main stack")
-    status = str(stack.get("StackStatus") or "UNKNOWN")
-    execution_status = str(change_set.get("ExecutionStatus") or "UNKNOWN")
-    terminal = (
-        execution_status in {"EXECUTE_COMPLETE", "OBSOLETE"}
-        and not status.endswith("_IN_PROGRESS")
-        and status not in {"REVIEW_IN_PROGRESS"}
-    )
-    success = terminal and status in SUCCESS_STACK_STATUSES
-    if terminal and not success and not status.endswith(TERMINAL_FAILURE_SUFFIXES):
-        success = False
-    return {
+    _operation_key(operation_id)
+    operation = _read_operation(s3, operation_id)
+    base = {
         "schema_version": "1",
-        "state": "stack_status",
-        "stack_status": status,
-        "execution_status": execution_status,
-        "terminal": terminal,
-        "success": success,
+        "operation_id": operation_id,
         "transaction_authority": False,
         "live_effect": "none",
     }
+    if operation is None:
+        return {**base, "state": "not_created", "terminal": False, "success": False}
+    if operation.get("state") in FAILED_OPERATION_STATES:
+        return {
+            **base,
+            "state": operation["state"],
+            "terminal": True,
+            "success": False,
+            "reason": operation.get("reason", "broker failed closed"),
+        }
+
+    stack = _stack_snapshot(cloudformation)
+    try:
+        change_set = cloudformation.describe_change_set(
+            StackName=_required_environment("MAIN_STACK_NAME"),
+            ChangeSetName=str(operation["change_set_name"]),
+        )
+    except Exception as error:
+        response = getattr(error, "response", {})
+        code = str(response.get("Error", {}).get("Code", ""))
+        message = str(response.get("Error", {}).get("Message", error))
+        if code == "ValidationError" and "does not exist" in message:
+            return {**base, "state": str(operation.get("state") or "accepted"), "terminal": False, "success": False}
+        raise
+    if change_set.get("StackId") != stack.get("StackId"):
+        raise BrokerRejected("operation does not belong to the main stack")
+    stack_status = str(stack.get("StackStatus") or "UNKNOWN")
+    execution_status = str(change_set.get("ExecutionStatus") or "UNKNOWN")
+    if execution_status == "OBSOLETE":
+        return {
+            **base,
+            "state": "obsolete",
+            "stack_status": stack_status,
+            "execution_status": execution_status,
+            "terminal": True,
+            "success": False,
+        }
+    terminal = execution_status == "EXECUTE_COMPLETE" and not stack_status.endswith("_IN_PROGRESS")
+    success = terminal and stack_status in SUCCESS_STACK_STATUSES
+    return {
+        **base,
+        "state": "complete" if terminal else "execution_pending",
+        "stack_status": stack_status,
+        "execution_status": execution_status,
+        "terminal": terminal,
+        "success": success,
+    }
 
 
-def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
-    if not isinstance(event, dict):
-        raise BrokerRejected("event must be an object")
-    mode = _required_environment("BROKER_MODE")
-    if mode not in {"preview", "apply"}:
-        raise BrokerRejected("broker mode is invalid")
-    if s3 is None or cloudformation is None:
-        import boto3
-
-        s3 = s3 or boto3.client("s3")
-        cloudformation = cloudformation or boto3.client("cloudformation")
-    if event.get("action") == "status":
-        if mode != "apply":
-            raise BrokerRejected("status is available only through the apply broker")
-        return _status(cloudformation, event)
-
-    request = _validate_template_request(event, mode)
+def _preview(request: dict[str, str], s3, cloudformation) -> dict:
     change_set_id: str | None = None
-    executed = False
     try:
         template_url = _load_exact_template(s3, request)
         change_set_id, plan = _create_change_set(cloudformation, request, template_url)
         changes = plan.get("Changes") or []
         classification = classify_changes(changes)
-        digest = _plan_digest(changes)
-        result = {
+        return {
             "schema_version": "1",
             "state": "preview_complete",
             "classification": classification["classification"],
@@ -247,36 +343,17 @@ def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
             "auto_apply": classification["auto_apply"],
             "modified_logical_ids": classification["modified_logical_ids"],
             "reasons": classification["reasons"],
-            "plan_digest": digest,
-            "changes": changes,
+            "plan_digest": _plan_digest(changes),
+            "changes": _canonical_changes(changes),
+            "previewed_at_epoch": int(time.time()),
             "transaction_authority": False,
             "live_effect": "none",
         }
-        if mode == "preview":
-            return result
-        if not classification["auto_apply"]:
-            raise BrokerRejected("AWS broker rejected a non-automatic change set")
-        expected_digest = str(event.get("expected_plan_digest") or "")
-        if not HEX_SHA256.fullmatch(expected_digest) or digest != expected_digest:
-            raise BrokerRejected("apply change set does not match the AWS preview")
-        _require_in_sync(cloudformation, classification["modified_logical_ids"])
-        cloudformation.execute_change_set(
-            StackName=_required_environment("MAIN_STACK_NAME"),
-            ChangeSetName=change_set_id,
-            ClientRequestToken=f"infra-{request['run_id']}-{request['run_attempt']}",
-        )
-        executed = True
-        result.update({"state": "execution_started", "change_set_id": change_set_id})
-        return result
     finally:
         try:
-            s3.delete_object(
-                Bucket=request["bucket"],
-                Key=request["key"],
-                VersionId=request["version_id"],
-            )
+            s3.delete_object(Bucket=request["bucket"], Key=request["key"], VersionId=request["version_id"])
         finally:
-            if change_set_id and not executed:
+            if change_set_id:
                 try:
                     cloudformation.delete_change_set(
                         StackName=_required_environment("MAIN_STACK_NAME"),
@@ -284,6 +361,93 @@ def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
                     )
                 except Exception:
                     pass
+
+
+def _apply(event: dict[str, Any], request: dict[str, str], s3, cloudformation) -> dict:
+    operation_id = request["operation_id"]
+    expected_digest = str(event.get("expected_plan_digest") or "")
+    accepted = {
+        "schema_version": "1",
+        "operation_id": operation_id,
+        "state": "accepted",
+        "change_set_name": _change_set_name(request),
+        "expected_plan_digest": expected_digest,
+        "commit": request["commit"],
+        "created_at_epoch": int(time.time()),
+    }
+    if not _write_operation(s3, operation_id, accepted, claim=True):
+        existing = _read_operation(s3, operation_id)
+        if not existing or existing.get("commit") != request["commit"] or existing.get("expected_plan_digest") != expected_digest:
+            raise BrokerRejected("operation identity was already claimed by a different request")
+        return {**existing, "transaction_authority": False, "live_effect": "none"}
+    change_set_id: str | None = None
+    executed = False
+    execution_requested = False
+    try:
+        template_url = _load_exact_template(s3, request)
+        change_set_id, plan = _create_change_set(cloudformation, request, template_url)
+        changes = plan.get("Changes") or []
+        classification = classify_changes(changes)
+        digest = _plan_digest(changes)
+        if not classification["auto_apply"]:
+            raise BrokerRejected("AWS broker rejected a non-automatic change set")
+        if not HEX_SHA256.fullmatch(expected_digest) or digest != expected_digest:
+            raise BrokerRejected("apply change set does not match the AWS preview")
+        _require_in_sync(cloudformation, classification["modified_logical_ids"])
+        requested = {**accepted, "state": "execution_requested", "change_set_id": change_set_id, "plan_digest": digest}
+        _write_operation(s3, operation_id, requested)
+        execution_requested = True
+        cloudformation.execute_change_set(
+            StackName=_required_environment("MAIN_STACK_NAME"),
+            ChangeSetName=change_set_id,
+            ClientRequestToken=f"infra-{request['run_id']}-{request['run_attempt']}",
+        )
+        executed = True
+        started = {**accepted, "state": "execution_started", "change_set_id": change_set_id, "plan_digest": digest}
+        try:
+            _write_operation(s3, operation_id, started)
+        except Exception:
+            pass
+        return {**started, "transaction_authority": False, "live_effect": "none"}
+    except Exception as error:
+        state = "execution_unknown" if execution_requested else ("rejected" if isinstance(error, BrokerRejected) else "failed")
+        failed = {**accepted, "state": state, "reason": str(error) or type(error).__name__}
+        _write_operation(s3, operation_id, failed)
+        return {**failed, "terminal": True, "success": False, "transaction_authority": False, "live_effect": "none"}
+    finally:
+        try:
+            s3.delete_object(Bucket=request["bucket"], Key=request["key"], VersionId=request["version_id"])
+        except Exception:
+            pass
+        if change_set_id and not executed and not execution_requested:
+            try:
+                cloudformation.delete_change_set(
+                    StackName=_required_environment("MAIN_STACK_NAME"),
+                    ChangeSetName=change_set_id,
+                )
+            except Exception:
+                pass
+
+
+def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
+    if not isinstance(event, dict):
+        raise BrokerRejected("event must be an object")
+    mode = _required_environment("BROKER_MODE")
+    if mode not in {"preview", "apply", "status"}:
+        raise BrokerRejected("broker mode is invalid")
+    if s3 is None or cloudformation is None:
+        import boto3
+
+        s3 = s3 or boto3.client("s3")
+        cloudformation = cloudformation or boto3.client("cloudformation")
+    if mode == "status":
+        if event.get("action") != "status":
+            raise BrokerRejected("status broker is read only")
+        return _status(s3, cloudformation, event)
+    request = _validate_template_request(event, mode)
+    if mode == "preview":
+        return _preview(request, s3, cloudformation)
+    return _apply(event, request, s3, cloudformation)
 
 
 def lambda_handler(event, _context):
