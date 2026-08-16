@@ -237,6 +237,28 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("status", str(operations_document))
         self.assertIn("s3://$ARTIFACT_BUCKET/development/data/", self.host_control_script)
 
+    def test_status_reports_all_agent_paper_timers_without_mutating_them(self) -> None:
+        status_match = re.search(r"(?m)^\s+status\)$", self.host_control_script)
+        self.assertIsNotNone(status_match)
+        status_start = status_match.start()
+        status_end = self.host_control_script.index("\n    ;;", status_start)
+        status_block = self.host_control_script[status_start:status_end]
+
+        self.assertIn("report_agent_paper_timer", self.host_control_script)
+        for unit in (
+            "aiql-agent-paper-session.timer",
+            "aiql-agent-paper-intraday.timer",
+            "aiql-agent-paper-eod.timer",
+        ):
+            self.assertIn(f'report_agent_paper_timer "{unit}"', status_block)
+        self.assertIn("LoadState --value", self.host_control_script)
+        self.assertIn("UnitFileState --value", self.host_control_script)
+        self.assertIn("ActiveState --value", self.host_control_script)
+        self.assertIn("safe_paused=unknown", self.host_control_script)
+        self.assertIn("safe_paused=true", self.host_control_script)
+        for mutating_action in ("enable", "disable", "start", "stop"):
+            self.assertNotIn(f"systemctl {mutating_action}", status_block)
+
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
         user_data = self.host_control_script
         for state_dir in ("risk", "execution", "broker", "automation"):

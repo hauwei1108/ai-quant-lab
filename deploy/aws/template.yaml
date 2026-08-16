@@ -406,6 +406,28 @@ Resources:
 
               container_name() { printf 'aiql-%s' "$1"; }
 
+              report_agent_paper_timer() {
+                local unit="$1" load_state unit_file_state active_state safe_paused
+                load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null || true)
+                if test "$load_state" != loaded; then
+                  printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=unknown active_state=unknown safe_paused=unknown\n' \
+                    "$unit" "${load_state:-unknown}"
+                  return 0
+                fi
+                unit_file_state=$(systemctl show "$unit" --property=UnitFileState --value 2>/dev/null || true)
+                active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null || true)
+                safe_paused=false
+                if test -z "$unit_file_state" || test -z "$active_state"; then
+                  unit_file_state=${unit_file_state:-unknown}
+                  active_state=${active_state:-unknown}
+                  safe_paused=unknown
+                elif test "$unit_file_state" = disabled && test "$active_state" = inactive; then
+                  safe_paused=true
+                fi
+                printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=%s active_state=%s safe_paused=%s\n' \
+                  "$unit" "$load_state" "$unit_file_state" "$active_state" "$safe_paused"
+              }
+
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
@@ -624,6 +646,9 @@ Resources:
                     name=$(container_name "$environment")
                     docker inspect --format "$environment {{.State.Status}} health={{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{else}}stopped{{end}}" "$name" 2>/dev/null || echo "$environment absent"
                   done
+                  report_agent_paper_timer "aiql-agent-paper-session.timer"
+                  report_agent_paper_timer "aiql-agent-paper-intraday.timer"
+                  report_agent_paper_timer "aiql-agent-paper-eod.timer"
                   ;;
                 start|stop)
                   test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
