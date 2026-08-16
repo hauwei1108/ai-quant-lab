@@ -127,10 +127,14 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
    stale quote 且零部位，以及 stale quote 且有部位。
 4. Automation Run Ledger／Readiness 測試、全量 Tool 測試、YAML／JSON 驗證、
    機密掃描、直接相關Audit與Release Binding檢查。
-5. 以`tools/report/tests/test_operational_cycle_e2e.py`直接載入目前正式
-   `tmf-experimental-paper`契約與Tools Registry，驗證Release實際Exposure的固定排程與
-   條件式曝險監控，並覆蓋QA Plan指定的Canary週期、缺少固定排程、準時但語意失敗Outcome、
-   Risk拒絕的零委託對帳條件及控制面unknown阻擋新風險；簡化的測試契約不得取代此項。
+5. 直接執行目前 Registry 宣告且可匯入的
+   `tools.report.tests.test_report_cli.AutomationValidationReportTests`、
+   `tools.report.tests.test_report_cli.OperationalPreflightReportTests`與
+   `tools.common.tests.test_candidate_graph.CandidateGraphTests`，再執行 Registry 綁定的 Go Paper
+   Runtime packages。這組測試必須驗證 Release 實際 Exposure、候選身分與權限、PAUSED 控制面、
+   完整 native preflight trace 邊界、QA Plan 指定的Canary週期、缺少必要情境、準時但語意失敗、
+   Risk拒絕的零委託對帳條件及控制面unknown阻擋新風險。被 Artifact 生命週期規則移除的舊模組
+   不得繼續留在 Workflow 或 Registry，也不得以退役日夜盤 Contract 的測試替代活動日盤 Exposure。
 
 ### 真實交易日 Canary
 

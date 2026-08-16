@@ -1,5 +1,6 @@
 import pathlib
 import hashlib
+import importlib
 import unittest
 
 import yaml
@@ -94,13 +95,30 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.5.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.6.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],
                 "tmf-foreign-options-agreement-only@0.1.0",
             )
             self.assertEqual(entry["maximum_switches_per_day"], 0)
+
+    def test_automation_validation_declares_only_importable_current_e2e_targets(self):
+        registry = yaml.safe_load((ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8"))
+        validation = registry["tools"]["report"]["automation_validation"]
+        e2e = validation["exact_active_contract_e2e"]
+        targets = e2e["test_targets"]
+        workflow = (
+            ROOT / "workflows/governance/automation-validation.md"
+        ).read_text(encoding="utf-8")
+
+        self.assertGreaterEqual(len(targets), 3)
+        for target in targets:
+            module_name, attribute_name = target.rsplit(".", 1)
+            module = importlib.import_module(module_name)
+            self.assertTrue(hasattr(module, attribute_name), target)
+            self.assertIn(target, workflow)
+        self.assertNotIn("test_operational_cycle_e2e", workflow)
 
     def test_replaced_generic_paper_decision_is_not_a_second_current_truth(self):
         self.assertFalse(

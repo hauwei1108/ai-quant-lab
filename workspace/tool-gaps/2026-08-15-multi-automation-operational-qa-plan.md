@@ -114,3 +114,11 @@ RC11 已修正上述 inline Prompt 缺口。共用 Inspector 現在只在 Regist
 RC11 三個 `report automation-config-inspect` 皆原生回傳 `configuration_verified=true`、`configured_status=PAUSED`、`runtime_verified=false`，去敏 Observation SHA-256 分別為：盤前 `3716277aa4c682b9ed522c3eedc25ad949fd949931a19419a24076d62e3b230e`、盤中 `f54f5186d99aee445d9fbce2ae2731fc09f91fa68c4a6f91246909ac82871fed`、獨立 QA `2fa0f4c4539d857f621767685b104345abf901944884a1a70b8fd80b0aba32c1`。正式 `ops release verify` 對 RC11 的 57 個 Binding、完整 Candidate Graph、Composite identity／authority 與 SHA-256 全部通過，`drift=[]`。
 
 這只解決「正式排程設定可以被合法驗證」；不代表 Runtime Smoke、Operational QA、Canary 或 Experimental Paper 已通過。三個 Automation 仍維持 `PAUSED`，RC11 下一步仍必須在新 Frozen QA Plan 下由未參與建置的獨立 QA 驗收。
+
+## RC11 獨立 QA 失敗與 RC12 E2E 引用修正
+
+RC11 的全新 Frozen Plan 後，獨立 QA 固定判定 FAILED：QA Prompt 第一段仍殘留「未參與 RC9 建置」，不能精確證明對 RC11 的獨立性；另外 `workflows/governance/automation-validation.md` 與 `tools/REGISTRY.yaml` 仍強制引用不存在的 `tools.report.tests.test_operational_cycle_e2e`。該測試於 cleanup commit `f0a8e3a` 與退役的 `tmf-experimental-paper-1.7.0`、舊日夜盤排程及逐次 Evidence 一併刪除，直接復原會重新建立兩套現行真相並違反零殘留規則。RC11 其餘 57 Bindings、PAUSED 設定、native replay、241 個 Python tests、47 個 Go tests 與兩個 fault probes通過，不得用來覆蓋這兩個 FAILED source blockers；RC11 保持 frozen／PAUSED／fail closed，沒有 QA passed Decision。
+
+RC12 將 Prompt 的建置獨立性與驗收 Release 統一為 RC12，並把活動 E2E 契約改綁目前可匯入的 `AutomationValidationReportTests`、`OperationalPreflightReportTests`、`CandidateGraphTests` 與四個 Go Paper Runtime packages。新 Cloud handoff regression 會逐一匯入 Registry 宣告的 test targets，並要求 Workflow 明列相同 targets；任何被刪除、改名或不存在的模組會直接失敗。這只修正來源引用，完整 native preflight scenario／trace manifest、正式 Runtime smoke、AWS current-state 與 Canary 仍須由 RC12 的全新 Frozen QA Plan 驗證。
+
+RC12 三個正式設定觀測均為 `configuration_verified=true`、`configured_status=PAUSED`、`runtime_verified=false`：盤前 Observation SHA-256 `ed3f98fe09a09817602ccfb8107c7bb772d05bf932f7f072b29710c1f8be4f36`、盤中 `7bae3abacb404afeef98a5384f61514514ece05b8bf09a05a5056859c7d6d8d1`、獨立 QA `d02828ff3d86a482753209fa017ebefeb317a71dc8a5411377aa05837ddc70b1`。RC12 先在隔離 SQLite、再在正式 Ops DB 通過 58 個 Bindings 與完整 semantic graph，`drift=[]`；新增的第 58 個 Binding 固定活動 `automation-validation.md`，避免 Workflow 與 Release 測試宣告再次分離。逐次 Observation 與隔離 DB 完成用途後不提交 Repository。
