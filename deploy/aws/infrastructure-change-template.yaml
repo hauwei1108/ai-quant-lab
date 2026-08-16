@@ -1,0 +1,248 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Bounded GitHub OIDC change-set control plane for AI Quant Lab SSM associations.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "^[a-z0-9-]+$"
+  MainStackName:
+    Type: String
+    Default: ai-quant-lab
+    AllowedPattern: "^[A-Za-z][A-Za-z0-9-]+$"
+  ArtifactBucketName:
+    Type: String
+  GitHubOwner:
+    Type: String
+  GitHubOwnerId:
+    Type: String
+    AllowedPattern: "^[0-9]+$"
+  GitHubRepository:
+    Type: String
+  GitHubRepositoryId:
+    Type: String
+    AllowedPattern: "^[0-9]+$"
+  HostControlAssociationId:
+    Type: String
+    AllowedPattern: "^[0-9a-fA-F-]{36}$"
+  ShioajiValidationAssociationId:
+    Type: String
+    AllowedPattern: "^[0-9a-fA-F-]{36}$"
+  AgentPaperHostAssociationId:
+    Type: String
+    AllowedPattern: "^[0-9a-fA-F-]{36}$"
+
+Resources:
+  AssociationChangeServiceRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub ${ProjectName}-cloudformation-association-service
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: UpdateExistingAssociationsOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListAssociationsForCloudFormation
+                Effect: Allow
+                Action: ssm:ListAssociations
+                Resource: "*"
+              - Sid: ReadAndUpdateExactAssociations
+                Effect: Allow
+                Action:
+                  - ssm:DescribeAssociation
+                  - ssm:UpdateAssociation
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${HostControlAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${ShioajiValidationAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${AgentPaperHostAssociationId}
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: association-update-only
+
+  GitHubInfrastructurePlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectName}-github-infrastructure-plan
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:infrastructure-plan
+      Policies:
+        - PolicyName: CreateAssociationOnlyChangeSet
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreatePreviewWithoutAttachingServiceRole
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                Condition:
+                  StringLike:
+                    cloudformation:ChangeSetName: aiql-association-*
+                    cloudformation:TemplateUrl: !Sub https://${ArtifactBucketName}.s3.${AWS::Region}.amazonaws.com/cloudformation/infrastructure-change/*
+                  "Null":
+                    cloudformation:RoleArn: "true"
+              - Sid: ReadMainStackAndManageCreatedChangeSets
+                Effect: Allow
+                Action:
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-association-*/*
+                Condition:
+                  StringLikeIfExists:
+                    cloudformation:ChangeSetName: aiql-association-*
+              - Sid: DetectScopedAssociationDrift
+                Effect: Allow
+                Action:
+                  - cloudformation:DetectStackDrift
+                  - cloudformation:DetectStackResourceDrift
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+              - Sid: ReadDriftDetectionStatusAndTypeConfiguration
+                Effect: Allow
+                Action:
+                  - cloudformation:BatchDescribeTypeConfigurations
+                  - cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+              - Sid: ReadExactAssociationsForDrift
+                Effect: Allow
+                Action: ssm:DescribeAssociation
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${HostControlAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${ShioajiValidationAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${AgentPaperHostAssociationId}
+              - Sid: UploadEncryptedRepositoryTemplate
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
+              - Sid: ReadAndDeleteTemporaryRepositoryTemplate
+                Effect: Allow
+                Action:
+                  - s3:DeleteObject
+                  - s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: change-set-plan-only
+
+  GitHubInfrastructureApplyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectName}-github-infrastructure-apply
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:infrastructure-release
+      Policies:
+        - PolicyName: ExecuteApprovedAssociationOnlyChangeSet
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreateExactServiceRoleChangeSetAfterApproval
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                Condition:
+                  StringLike:
+                    cloudformation:ChangeSetName: aiql-association-*
+                    cloudformation:TemplateUrl: !Sub https://${ArtifactBucketName}.s3.${AWS::Region}.amazonaws.com/cloudformation/infrastructure-change/*
+                  ArnEquals:
+                    cloudformation:RoleArn: !GetAtt AssociationChangeServiceRole.Arn
+              - Sid: ExecuteBoundedChangeSetOnMainStack
+                Effect: Allow
+                Action:
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:ExecuteChangeSet
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-association-*/*
+                Condition:
+                  StringLikeIfExists:
+                    cloudformation:ChangeSetName: aiql-association-*
+              - Sid: DetectScopedAssociationDrift
+                Effect: Allow
+                Action:
+                  - cloudformation:DetectStackDrift
+                  - cloudformation:DetectStackResourceDrift
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+              - Sid: ReadDriftDetectionStatusAndTypeConfiguration
+                Effect: Allow
+                Action:
+                  - cloudformation:BatchDescribeTypeConfigurations
+                  - cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+              - Sid: ReadExactAssociationsForDrift
+                Effect: Allow
+                Action: ssm:DescribeAssociation
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${HostControlAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${ShioajiValidationAssociationId}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:association/${AgentPaperHostAssociationId}
+              - Sid: UploadEncryptedApprovedRepositoryTemplate
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
+              - Sid: ReadAndDeleteApprovedRepositoryTemplate
+                Effect: Allow
+                Action:
+                  - s3:DeleteObject
+                  - s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: PassExactAssociationServiceRoleAfterApproval
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt AssociationChangeServiceRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: approved-change-set-execute-only
+
+Outputs:
+  InfrastructurePlanRoleArn:
+    Value: !GetAtt GitHubInfrastructurePlanRole.Arn
+  InfrastructureApplyRoleArn:
+    Value: !GetAtt GitHubInfrastructureApplyRole.Arn
+  InfrastructureServiceRoleArn:
+    Value: !GetAtt AssociationChangeServiceRole.Arn

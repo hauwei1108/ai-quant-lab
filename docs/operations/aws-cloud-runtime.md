@@ -43,12 +43,26 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
 - `paper`: 保留既有 Paper Decision OIDC variables
+- `infrastructure-plan`: `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
+- `infrastructure-release`: `AWS_INFRASTRUCTURE_APPLY_ROLE_ARN`、`AWS_INFRASTRUCTURE_SERVICE_ROLE_ARN`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
 
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 
+## 受限基礎設施變更
+
+`.github/workflows/infrastructure-change.yml` 只接受人工觸發：
+
+1. `preview` 先確認三個允許更新的 Association drift 全部為 `IN_SYNC`，再以 OIDC 建立不帶 service role 的變更集、計算完整 property-level 差異雜湊後刪除，不部署也不把角色綁到主堆疊。
+2. Property-level Before／After 內容會以保留七天的 GitHub artifact 提供人工審閱；Workflow summary 同時列出資源、動作、是否替換及 artifact SHA-256。
+3. `apply` 等待 `infrastructure-release` 的人工批准；批准後再次確認同三個 Association drift 為 `IN_SYNC`，以同一 commit、run、參數重新建立帶 service role 的變更集。新的完整差異雜湊必須與已批准預覽完全相同才可執行。
+4. 只允許原地更新 `HostControlAssociation`、`ShioajiValidationAssociation`、`AgentPaperHostAssociation`。新增、刪除、替換或觸及其他資源一律拒絕。
+5. CloudFormation service role 也只具有三個既有 Association ID 的 Describe／List／Update 權限，因此 Workflow 檢查不是唯一安全邊界。
+
+`infrastructure-plan` 與 `infrastructure-release` GitHub Environment 都必須限制只能從 `main` 部署；`infrastructure-release` 必須設定 required reviewer。這個通道不允許任意 CloudFormation、SSM Shell、EC2、IAM、Secret、交易或 Live 操作。
+
 ## 一次性切換
 
-現有 GitHub Role 無權擴張自己的 IAM。第一次必須由既有 AWS 管理身分更新 `deploy/aws/template.yaml`，再設定上述 GitHub Environment variables。完成後，日常發布與操作不再使用本機 AWS CLI 或本機 SSO。
+現有 GitHub Role 無權擴張自己的 IAM。第一次必須由既有 AWS 管理身分建立 `deploy/aws/infrastructure-change-template.yaml` 的獨立控制堆疊，再設定上述 GitHub Environment variables。完成後，日常受限 Association 變更、發布與操作不再使用本機 AWS CLI 或本機 SSO；超出該範圍的基礎設施變更仍需另行批准與管理身分。
 
 Secrets Manager 的三個值與 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。
 
