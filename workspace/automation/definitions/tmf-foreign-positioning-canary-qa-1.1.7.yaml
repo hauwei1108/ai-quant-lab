@@ -1,13 +1,13 @@
 automation_definition_record_schema_version: 1
-record_id: tmf-foreign-positioning-canary-qa-1.1.6
-created_at: 2026-08-16T08:02:42+08:00
-release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc12
+record_id: tmf-foreign-positioning-canary-qa-1.1.7
+created_at: 2026-08-16T08:34:00+08:00
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc13
 contract:
-  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.6.yaml
-  sha256: b4bacf2032206c9219554d399679e7d1361d22bcc973ff1e081d10dd95032433
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+  sha256: 62015ff885e301d4b95cf1cb9fd64b0b8b8230953da43f0c4e486c7a763370ed
 prompt:
-  path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.6.md
-  sha256: c9fc2aa9248d80a3a60d09a273b17a8147a2460321dffadd1aea729f052a4d65
+  path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md
+  sha256: 5e456fc195bdf1a579bb97be81c99adf2c1b2eecbc54b515ced90c0d4f3a3c82
 automation:
   id: ai-quant-lab-foreign-positioning-canary-qa
   name: AI Quant Lab 外資同向策略 Canary 零交易 QA
@@ -28,9 +28,9 @@ automation:
   approval_policy: never
   desired_status: PAUSED
   prompt_binding:
-    release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc12
-    contract_sha256: b4bacf2032206c9219554d399679e7d1361d22bcc973ff1e081d10dd95032433
-    prompt_sha256: c9fc2aa9248d80a3a60d09a273b17a8147a2460321dffadd1aea729f052a4d65
+    release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc13
+    contract_sha256: 62015ff885e301d4b95cf1cb9fd64b0b8b8230953da43f0c4e486c7a763370ed
+    prompt_sha256: 5e456fc195bdf1a579bb97be81c99adf2c1b2eecbc54b515ced90c0d4f3a3c82
     storage_mode: inline_content
 authority:
   operational_qa_independent_only: true
@@ -60,7 +60,7 @@ formal_control_plane:
   allowed_dynamic_config_fields:
     - status
     - updated_at
-  normalized_automation_definition_sha256: 9ead3ef9dbbc98de3efb9a7bc078852c20d64d120233f36844120da2c491931c
+  normalized_automation_definition_sha256: 17164dde6531676fcdac33fa648b6ea8b4e0aa35160b5c349c269de9a5a46713
   post_runtime_paused_observation_required: true
   maximum_active_window_seconds: 300
   repeated_activation: forbidden

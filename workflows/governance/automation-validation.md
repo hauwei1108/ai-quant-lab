@@ -135,6 +135,11 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
    完整 native preflight trace 邊界、QA Plan 指定的Canary週期、缺少必要情境、準時但語意失敗、
    Risk拒絕的零委託對帳條件及控制面unknown阻擋新風險。被 Artifact 生命週期規則移除的舊模組
    不得繼續留在 Workflow 或 Registry，也不得以退役日夜盤 Contract 的測試替代活動日盤 Exposure。
+   Frozen QA Plan 必須直接從 `tools/REGISTRY.yaml` 的 `exact_active_contract_e2e.go_packages`
+   固定 Registry-required Go 清單，並在 freeze 前驗證集合完全相同；額外 Cloud Runtime package
+   可以獨立列為補充測試，但不得取代、混入或漏掉 Registry-required 清單。
+   目前清單固定為 `./internal/agentpaper`、`./internal/agentpaperexecution`、
+   `./internal/opsruntime`、`./internal/paperrisk`。
 
 ### 真實交易日 Canary
 

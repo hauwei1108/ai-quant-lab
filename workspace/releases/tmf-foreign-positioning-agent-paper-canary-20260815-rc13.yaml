@@ -1,7 +1,7 @@
 operational_release_manifest_schema_version: 2
-release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc12
-version: 1.1.6-rc12
-created_at: 2026-08-16T08:02:42+08:00
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc13
+version: 1.1.7-rc13
+created_at: 2026-08-16T08:34:00+08:00
 owner: Release Manager
 status: draft
 control_plane:
@@ -15,26 +15,26 @@ semantic_cross_binding_validation:
   schema_version: 1
   required: true
 bindings:
-  - {name: automation_contract, path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.6.yaml, sha256: b4bacf2032206c9219554d399679e7d1361d22bcc973ff1e081d10dd95032433}
-  - {name: automation_prompt, path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.6.md, sha256: c9fc2aa9248d80a3a60d09a273b17a8147a2460321dffadd1aea729f052a4d65}
-  - {name: automation_definition, path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.6.yaml, sha256: 3d0a3e5b961582064805a0daaff770768e6d81de0724976ce10266e4b7253c55}
-  - {name: automation_candidate_definition_bundle, path: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc12-candidates.yaml, sha256: 8d037bc4707626d8c85552d9260565680092699f3651e73a4a2a1d14da103f36}
-  - {name: tool_registry, path: workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc12-registry.yaml, sha256: 47b2eb3f6bb80efe8987170bb03b2de9a8892effe8adfed26af9d3808b30b34a}
+  - {name: automation_contract, path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml, sha256: 62015ff885e301d4b95cf1cb9fd64b0b8b8230953da43f0c4e486c7a763370ed}
+  - {name: automation_prompt, path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md, sha256: 5e456fc195bdf1a579bb97be81c99adf2c1b2eecbc54b515ced90c0d4f3a3c82}
+  - {name: automation_definition, path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.7.yaml, sha256: 0bc6efdac1f1675fa1ddece679c47220293595aa4df858a91bd6a3d6d5d89582}
+  - {name: automation_candidate_definition_bundle, path: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-candidates.yaml, sha256: afedafa08fe2e957fa3100883399d737cf82655e2c92a3d32a8bdfd7935c521c}
+  - {name: tool_registry, path: workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-registry.yaml, sha256: e1b89c45871ad28aab5f252d12188efba724a21496c45ae79c26b2dbc0d8fcbd}
   - {name: candidate_graph_validator, path: tools/common/candidate_graph.py, sha256: 9bdcd3e72d49ff30e4287df6d4af3e4ff06a6c2ffdd0eedb1ab94824651ae4b5}
   - {name: candidate_graph_tests, path: tools/common/tests/test_candidate_graph.py, sha256: 4a3a3ffcb1e1d874a7de852b63ee0ea7ee1c1f9cb98809deedc0919e4d7d7be3}
   - {name: automation_control_plane_validator, path: tools/common/automation_control_plane.py, sha256: 5365243aca13cfa6833713f6ae47b8203c6b95dfd06064bfe79337c73eea45f9}
   - {name: automation_control_plane_tests, path: tools/common/tests/test_automation_control_plane.py, sha256: 728c10dec9c9466434f7d2bab6b7df27626589c9c5c7104fc15a1d1d77139e2c}
   - {name: business_prompt_premarket, path: workspace/automation/prompts/agent-paper-premarket-1.0.0.md, sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf}
   - {name: business_prompt_intraday, path: workspace/automation/prompts/agent-paper-intraday-1.0.0.md, sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420}
-  - {name: business_definition_premarket, path: workspace/automation/definitions/agent-paper-premarket.yaml, sha256: a5dc280bb9783d250d25eba84c59181542096caa37cf8e30f2bd712cd6a7df0f}
-  - {name: business_definition_intraday, path: workspace/automation/definitions/agent-paper-intraday.yaml, sha256: 63f6a2aa71e8e07256098aac1b055bf96d60f91f14f94fed32968e34bed12d7d}
-  - {name: aws_runtime_definition, path: workspace/automation/definitions/agent-paper-aws-runtime.yaml, sha256: 8f20adadc6420bda174b17193914be844adfdd493a40b258769bfb4f7685d491}
+  - {name: business_definition_premarket, path: workspace/automation/definitions/agent-paper-premarket.yaml, sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7}
+  - {name: business_definition_intraday, path: workspace/automation/definitions/agent-paper-intraday.yaml, sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565}
+  - {name: aws_runtime_definition, path: workspace/automation/definitions/agent-paper-aws-runtime.yaml, sha256: 781c8cc5cc6b1eef56f130ebe01d64e4d45968e292acdfdf7470664443e72845}
   - {name: context, path: workspace/context/tmf-agent-paper-canary-1.0.0.yaml, sha256: bd036a9599f44218a0630fde3bf8ad8d8366acae46cfdcfadc516ab1034b42a4}
   - {name: operating_scope, path: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml, sha256: 477ce62df8a9f50fbcd0a0074fb7de0d87a451d9e360b5aafecbe8eb349b6fa1}
   - {name: rollout_decision, path: workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md, sha256: 9fca3e299fe5b50dd0b4d1350cc419c164acc48981ea1d90949dca34495c1d0a}
   - {name: model_policy, path: rules/model-routing-policy-1.7.0.yaml, sha256: 4cbdc9912945e8073954f7d11b6e224bec38b0e69ecfb8ccc34e91a5db80e07a}
   - {name: cost_policy, path: rules/ai-cost-policy-1.5.0.yaml, sha256: f370c7f4a090dd9b6f4fb035a442efb966c18dc539e46173cfe5ede772218618}
-  - {name: platform_tool_registry, path: tools/REGISTRY.yaml, sha256: 1dafe2035c8cce2c641e7c24ab8de4f2ab623746af65b4fe7955abb2e69b0e2d}
+  - {name: platform_tool_registry, path: tools/REGISTRY.yaml, sha256: 3bc26d8980a7ef36fb06a094b5dbbc3362027b1067dfbb20641b861e722ff85a}
   - {name: tool.ops, path: tools/ops/bin/ops.py, sha256: ea75304c9ef0420941f8d55900a64fd8e5d780f2acc7331edf494c9e6a6cdd5d}
   - {name: tool.ops_cli_contract, path: tools/ops/CLI.md, sha256: e3f713bd382e30b63ab83a48c9a3abbfd8599960f20879ae40ea715fccd33025}
   - {name: tool.ops_tests, path: tools/ops/tests/test_ops_cli.py, sha256: 6a2f118fe034c89f4439a8f5ce3145504447ba32cfe65d5f622933a25be6c0e1}
@@ -44,8 +44,8 @@ bindings:
   - {name: tool.report_alert, path: cmd/report/main.go, sha256: 60303ae21fdf4cee35055d0ee763c9c01220b1ab93f12fc65ee7ad5e9c5ced48}
   - {name: tool.report_alert_tests, path: cmd/report/main_test.go, sha256: 1489d401456de5335887bf5ad7cab24c5ca1f87d0e8dbf9a4618fba241108bfb}
   - {name: github_workflow_paper_decision, path: .github/workflows/paper-decision.yml, sha256: d08ce44f03c460f6d5c4b58a9abc6271d5e05146e620d22cc9fcb460cbc3c136}
-  - {name: cloud_agent_paper_handoff_tests, path: tests/cloud/test_agent_paper_handoff.py, sha256: 710dd493303e503dc15cd8f6a857599a5592c66df22fbc6264e5c5fa35fec15b}
-  - {name: automation_validation_workflow, path: workflows/governance/automation-validation.md, sha256: cb323365512d83e6eeb11f31e63ba3b0ce687ca03857c4d771842efee2d52539}
+  - {name: cloud_agent_paper_handoff_tests, path: tests/cloud/test_agent_paper_handoff.py, sha256: f26428999749390b65e33b001e9dc45a5b6d9e32e4750f4b86005a191e505c82}
+  - {name: automation_validation_workflow, path: workflows/governance/automation-validation.md, sha256: 284b6d8bd0ea312ed73519d583ea3dd64fb0a52860501e9858d8ff9cd3219fcb}
   - {name: cloud_runtime_main, path: cmd/quant-cloud-runtime/main.go, sha256: 8bd562ceb199880ad607f5b4af6a0720252ff7c596125ae131a6bc5efff4479b}
   - {name: cloud_runtime_dockerfile, path: deploy/container/Dockerfile, sha256: df098180cf707892db3dff359a3fe4b7312b2c057ab112e64bf6d49b08c8cf51}
   - {name: cloud_runtime_template, path: deploy/aws/template.yaml, sha256: 889717fa53d5273224d10ebfd4dd3288447abeca828164fd2092c0ed488469c4}

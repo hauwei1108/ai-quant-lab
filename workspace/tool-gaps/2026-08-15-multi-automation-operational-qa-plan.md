@@ -122,3 +122,11 @@ RC11 的全新 Frozen Plan 後，獨立 QA 固定判定 FAILED：QA Prompt 第�
 RC12 將 Prompt 的建置獨立性與驗收 Release 統一為 RC12，並把活動 E2E 契約改綁目前可匯入的 `AutomationValidationReportTests`、`OperationalPreflightReportTests`、`CandidateGraphTests` 與四個 Go Paper Runtime packages。新 Cloud handoff regression 會逐一匯入 Registry 宣告的 test targets，並要求 Workflow 明列相同 targets；任何被刪除、改名或不存在的模組會直接失敗。這只修正來源引用，完整 native preflight scenario／trace manifest、正式 Runtime smoke、AWS current-state 與 Canary 仍須由 RC12 的全新 Frozen QA Plan 驗證。
 
 RC12 三個正式設定觀測均為 `configuration_verified=true`、`configured_status=PAUSED`、`runtime_verified=false`：盤前 Observation SHA-256 `ed3f98fe09a09817602ccfb8107c7bb772d05bf932f7f072b29710c1f8be4f36`、盤中 `7bae3abacb404afeef98a5384f61514514ece05b8bf09a05a5056859c7d6d8d1`、獨立 QA `d02828ff3d86a482753209fa017ebefeb317a71dc8a5411377aa05837ddc70b1`。RC12 先在隔離 SQLite、再在正式 Ops DB 通過 58 個 Bindings 與完整 semantic graph，`drift=[]`；新增的第 58 個 Binding 固定活動 `automation-validation.md`，避免 Workflow 與 Release 測試宣告再次分離。逐次 Observation 與隔離 DB 完成用途後不提交 Repository。
+
+## RC12 Frozen QA Plan 測試清單錯誤
+
+RC12 的獨立 QA 已完成 19/19 native offline preflight、171 個 Python regression、Registry 所要求的四個 Go package 及兩個 fault probes，所有實際執行項目均通過；但 Frozen QA Plan 的 `regression_targets.go` 明細漏列 Registry 明確要求的 `./internal/opsruntime`，並誤列額外的 `./cmd/quant-cloud-runtime`。Plan 已凍結，不得以事後補跑成功回寫為通過，因此 RC12 固定判定 FAILED，沒有 QA passed Decision 或 Canary authorization。
+
+RC13 必須從活動 `tools/REGISTRY.yaml` 的 `exact_active_contract_e2e.go_packages` 取得完整四項清單，在 Plan 凍結前逐項固定並比對：`./internal/agentpaper`、`./internal/agentpaperexecution`、`./internal/opsruntime`、`./internal/paperrisk`。額外 Cloud Runtime tests 可獨立執行，但不得取代或混入 Registry-required 四項清單。三個正式 Automation 在 RC13 建置與重新驗收期間仍必須維持 `PAUSED`。
+
+RC13 已把上述集合相等規則同時加入 QA Prompt、`automation-validation.md` 與 Cloud handoff regression；活動測試會要求 Registry 四項順序與內容精確相同，並要求 Workflow 明列每一項。正式 QA Prompt 已由 `automation_update` 再同步且保持 `PAUSED`。RC13 三個 `automation-config-inspect` 均為 `configuration_verified=true`、`configured_status=PAUSED`、`runtime_verified=false`：盤前 Observation SHA-256 `cec91caf7b81235e5d1f896b71047437831ad8cf5b1ccf18a2e992d168389e32`、盤中 `9af2e449a93027d312a3169752046bc58e7e5d5d5f0696319d802bbb4fba07e4`、獨立 QA `24e2725fe6bd08fa920c980fd7dc53f8428b76e8dc485e962c57ce01d2ba0f32`。這仍只證明設定層，不能取代全新 Frozen Plan、Runtime smoke、AWS current-state 或三日 Canary。

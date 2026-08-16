@@ -95,7 +95,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.6.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],
@@ -108,6 +108,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         validation = registry["tools"]["report"]["automation_validation"]
         e2e = validation["exact_active_contract_e2e"]
         targets = e2e["test_targets"]
+        go_packages = e2e["go_packages"]
         workflow = (
             ROOT / "workflows/governance/automation-validation.md"
         ).read_text(encoding="utf-8")
@@ -118,6 +119,18 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             module = importlib.import_module(module_name)
             self.assertTrue(hasattr(module, attribute_name), target)
             self.assertIn(target, workflow)
+        self.assertEqual(
+            go_packages,
+            [
+                "./internal/agentpaper",
+                "./internal/agentpaperexecution",
+                "./internal/opsruntime",
+                "./internal/paperrisk",
+            ],
+        )
+        for package in go_packages:
+            self.assertIn(package, workflow)
+        self.assertIn("exact_active_contract_e2e.go_packages", workflow)
         self.assertNotIn("test_operational_cycle_e2e", workflow)
 
     def test_replaced_generic_paper_decision_is_not_a_second_current_truth(self):

@@ -1,5 +1,5 @@
 automation_registry_schema_version: 1
-release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc12
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc13
 status: draft_failed_closed
 automations:
   independent-qa-runtime:
@@ -21,17 +21,17 @@ automations:
     sandbox: danger-full-access
     windows_sandbox: elevated
     approval_policy: never
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.6.yaml
-    contract_sha256: b4bacf2032206c9219554d399679e7d1361d22bcc973ff1e081d10dd95032433
-    prompt: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.6.md
-    prompt_sha256: c9fc2aa9248d80a3a60d09a273b17a8147a2460321dffadd1aea729f052a4d65
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+    contract_sha256: 62015ff885e301d4b95cf1cb9fd64b0b8b8230953da43f0c4e486c7a763370ed
+    prompt: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md
+    prompt_sha256: 5e456fc195bdf1a579bb97be81c99adf2c1b2eecbc54b515ced90c0d4f3a3c82
     prompt_binding_mode: inline_content
-    versioned_definition: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.6.yaml
-    versioned_definition_sha256: 3d0a3e5b961582064805a0daaff770768e6d81de0724976ce10266e4b7253c55
-    automation_definition_sha256: 3d0a3e5b961582064805a0daaff770768e6d81de0724976ce10266e4b7253c55
-    automation_config_sha256: 5446f78fdd4c8d3b6956535389346a6b1d12c928817b9ad80c15852aefc9830b
-    candidate_definition_bundle: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc12-candidates.yaml
-    candidate_definition_bundle_sha256: 8d037bc4707626d8c85552d9260565680092699f3651e73a4a2a1d14da103f36
+    versioned_definition: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.7.yaml
+    versioned_definition_sha256: 0bc6efdac1f1675fa1ddece679c47220293595aa4df858a91bd6a3d6d5d89582
+    automation_definition_sha256: 0bc6efdac1f1675fa1ddece679c47220293595aa4df858a91bd6a3d6d5d89582
+    automation_config_sha256: 49a13a4ad2c27a8f5d4ce3b8b71f1dac8746e36e053d7d1aebb6e803071fbbd0
+    candidate_definition_bundle: workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-candidates.yaml
+    candidate_definition_bundle_sha256: afedafa08fe2e957fa3100883399d737cf82655e2c92a3d32a8bdfd7935c521c
     control_plane_status: formal_handler_created_paused
     configuration_verified: true
     release_lifecycle_intent: freeze_then_independent_operational_qa
@@ -43,7 +43,7 @@ automations:
     allowed_dynamic_config_fields:
       - status
       - updated_at
-    normalized_automation_definition_sha256: 9ead3ef9dbbc98de3efb9a7bc078852c20d64d120233f36844120da2c491931c
+    normalized_automation_definition_sha256: 17164dde6531676fcdac33fa648b6ea8b4e0aa35160b5c349c269de9a5a46713
     live_effect: none
   paper-premarket-candidate:
     id: ai-quant-lab-paper-premarket
@@ -54,10 +54,10 @@ automations:
     desired_control_plane_status: PAUSED
     control_plane_status: formal_handler_created_paused
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: a5dc280bb9783d250d25eba84c59181542096caa37cf8e30f2bd712cd6a7df0f
+    definition_sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: a5dc280bb9783d250d25eba84c59181542096caa37cf8e30f2bd712cd6a7df0f
-    automation_definition_sha256: a5dc280bb9783d250d25eba84c59181542096caa37cf8e30f2bd712cd6a7df0f
+    versioned_definition_sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
+    automation_definition_sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
     automation_config_sha256: 783d82871a635c40c56db7edb7fb1c5f0389fbb09840e492a24175c75e24a0a4
     prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
     prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
@@ -74,10 +74,10 @@ automations:
     desired_control_plane_status: PAUSED
     control_plane_status: formal_handler_created_paused
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 63f6a2aa71e8e07256098aac1b055bf96d60f91f14f94fed32968e34bed12d7d
+    definition_sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: 63f6a2aa71e8e07256098aac1b055bf96d60f91f14f94fed32968e34bed12d7d
-    automation_definition_sha256: 63f6a2aa71e8e07256098aac1b055bf96d60f91f14f94fed32968e34bed12d7d
+    versioned_definition_sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
+    automation_definition_sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
     automation_config_sha256: 201b294912b334f7d44b19cb3aa27f6baf49e20ff327db6bac9d6f73d1276a8f
     prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
     prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
