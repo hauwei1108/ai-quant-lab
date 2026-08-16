@@ -64,7 +64,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         cls.decision_path = ROOT / "workspace/decisions/2026-08-16-automatic-safe-infrastructure-change.md"
         cls.operations_doc = (ROOT / "docs/operations/aws-cloud-runtime.md").read_text(encoding="utf-8")
 
-    def test_control_stack_has_two_github_callers_and_three_protected_brokers(self) -> None:
+    def test_control_stack_has_two_github_callers_and_four_protected_brokers(self) -> None:
         self.assertSetEqual(
             set(self.resources),
             {
@@ -75,10 +75,14 @@ class InfrastructureChangeContractTest(unittest.TestCase):
                 "InfrastructurePreviewBrokerRole",
                 "InfrastructureApplyBrokerRole",
                 "InfrastructureStatusBrokerRole",
+                "InfrastructureFailureBrokerRole",
                 "InfrastructureApplyFailureQueue",
+                "InfrastructureApplyFailureAlarm",
                 "InfrastructurePreviewBrokerFunction",
                 "InfrastructureApplyBrokerFunction",
                 "InfrastructureStatusBrokerFunction",
+                "InfrastructureFailureBrokerFunction",
+                "InfrastructureFailureEventSource",
             },
         )
         self.assertSetEqual(
@@ -90,6 +94,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
                 "InfrastructurePreviewFunctionName",
                 "InfrastructureApplyFunctionName",
                 "InfrastructureStatusFunctionName",
+                "InfrastructureFailureFunctionName",
             },
         )
 
@@ -120,7 +125,12 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertIn("InfrastructureStatusBrokerFunction.Arn", str(apply["Properties"]["Policies"]))
 
     def test_only_lambda_can_assume_protected_roles_and_status_is_read_only(self) -> None:
-        for name in ("InfrastructurePreviewBrokerRole", "InfrastructureApplyBrokerRole", "InfrastructureStatusBrokerRole"):
+        for name in (
+            "InfrastructurePreviewBrokerRole",
+            "InfrastructureApplyBrokerRole",
+            "InfrastructureStatusBrokerRole",
+            "InfrastructureFailureBrokerRole",
+        ):
             trust = str(self.resources[name]["Properties"]["AssumeRolePolicyDocument"])
             self.assertIn("lambda.amazonaws.com", trust)
             self.assertNotIn("token.actions.githubusercontent.com", trust)
@@ -140,6 +150,19 @@ class InfrastructureChangeContractTest(unittest.TestCase):
                 "s3:GetObject",
                 "cloudformation:DescribeChangeSet",
                 "cloudformation:DescribeStacks",
+            },
+        )
+        self.assertSetEqual(
+            actions(self.resources["InfrastructureFailureBrokerRole"]),
+            {
+                "logs:CreateLogGroup",
+                "logs:CreateLogStream",
+                "logs:PutLogEvents",
+                "s3:GetObject",
+                "s3:PutObject",
+                "sqs:ReceiveMessage",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes",
             },
         )
 
@@ -204,6 +227,14 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         ):
             self.assertNotIn(action, preview_actions)
             self.assertIn(action, apply_actions)
+        for action in (
+            "s3:GetEncryptionConfiguration",
+            "s3:GetLifecycleConfiguration",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketVersioning",
+            "s3:GetBucketOwnershipControls",
+        ):
+            self.assertIn(action, apply_actions)
 
     def test_broker_package_bucket_is_versioned_retained_and_has_no_expiration(self) -> None:
         bucket = self.resources["InfrastructureBrokerCodeBucket"]
@@ -221,6 +252,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
             ("InfrastructurePreviewBrokerFunction", "preview", 1),
             ("InfrastructureApplyBrokerFunction", "apply", 1),
             ("InfrastructureStatusBrokerFunction", "status", 2),
+            ("InfrastructureFailureBrokerFunction", "failure", 1),
         ):
             function = self.resources[name]["Properties"]
             self.assertEqual(function["Code"]["S3Bucket"], "InfrastructureBrokerCodeBucket")
@@ -232,6 +264,17 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         apply_function = self.resources["InfrastructureApplyBrokerFunction"]["Properties"]
         self.assertEqual(apply_function["DeadLetterConfig"]["TargetArn"], "InfrastructureApplyFailureQueue.Arn")
         self.assertEqual(self.resources["InfrastructureApplyFailureQueue"]["Properties"]["SqsManagedSseEnabled"], True)
+        mapping = self.resources["InfrastructureFailureEventSource"]["Properties"]
+        self.assertEqual(mapping["EventSourceArn"], "InfrastructureApplyFailureQueue.Arn")
+        self.assertEqual(mapping["FunctionName"], "InfrastructureFailureBrokerFunction.Arn")
+
+    def test_failure_queue_has_visible_alarm_to_exact_alert_topic(self) -> None:
+        self.assertIn("AlertTopicArn", self.template["Parameters"])
+        alarm = self.resources["InfrastructureApplyFailureAlarm"]["Properties"]
+        self.assertEqual(alarm["Namespace"], "AWS/SQS")
+        self.assertEqual(alarm["MetricName"], "ApproximateNumberOfMessagesVisible")
+        self.assertEqual(alarm["Threshold"], 1)
+        self.assertEqual(alarm["AlarmActions"], ["AlertTopicArn"])
 
     def test_workflow_auto_applies_only_safe_main_pushes_through_lambda(self) -> None:
         self.assertIn("\n  push:\n", self.workflow_text)

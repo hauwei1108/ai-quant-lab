@@ -12,6 +12,9 @@ Parameters:
     AllowedPattern: "^[A-Za-z][A-Za-z0-9-]+$"
   ArtifactBucketName:
     Type: String
+  AlertTopicArn:
+    Type: String
+    AllowedPattern: "^arn:[a-z0-9-]+:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+$"
   BrokerDeploymentPhase:
     Type: String
     Default: bootstrap
@@ -299,6 +302,11 @@ Resources:
                   - logs:ListTagsForResource
                   - s3:GetBucketLocation
                   - s3:GetBucketTagging
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetLifecycleConfiguration
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:GetBucketVersioning
+                  - s3:GetBucketOwnershipControls
                   - sns:GetSubscriptionAttributes
                   - sns:GetTopicAttributes
                   - sns:ListTagsForResource
@@ -407,6 +415,52 @@ Resources:
         - Key: Authority
           Value: protected-read-only-status-broker
 
+  InfrastructureFailureBrokerRole:
+    Type: AWS::IAM::Role
+    Condition: BrokerActive
+    Properties:
+      RoleName: !Sub ${ProjectName}-infrastructure-failure-broker
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RecordExactInfrastructureAsyncFailure
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreateExactFunctionLogGroup
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-failure
+              - Sid: WriteExactFunctionLogStream
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-failure:*
+              - Sid: ConsumeExactFailureQueue
+                Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt InfrastructureApplyFailureQueue.Arn
+              - Sid: ReadDurableOperationState
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
+              - Sid: RecordDurableOperationFailure
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-failure-recording-only
+
   InfrastructureApplyFailureQueue:
     Type: AWS::SQS::Queue
     Condition: BrokerActive
@@ -418,6 +472,26 @@ Resources:
           Value: !Ref ProjectName
         - Key: Authority
           Value: infrastructure-apply-failure-only
+
+  InfrastructureApplyFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: BrokerActive
+    Properties:
+      AlarmName: !Sub ${ProjectName}-infrastructure-apply-failure
+      AlarmDescription: Automatic infrastructure apply exhausted all asynchronous retries.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt InfrastructureApplyFailureQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
 
   InfrastructurePreviewBrokerFunction:
     Type: AWS::Lambda::Function
@@ -508,6 +582,44 @@ Resources:
         - Key: Authority
           Value: protected-read-only-status
 
+  InfrastructureFailureBrokerFunction:
+    Type: AWS::Lambda::Function
+    Condition: BrokerActive
+    Properties:
+      FunctionName: !Sub ${ProjectName}-infrastructure-failure
+      Description: Convert exhausted asynchronous apply retries into durable fail-closed state.
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: infrastructure_change_broker.lambda_handler
+      Role: !GetAtt InfrastructureFailureBrokerRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      ReservedConcurrentExecutions: 1
+      Code:
+        S3Bucket: !Ref InfrastructureBrokerCodeBucket
+        S3Key: !Ref BrokerCodeKey
+        S3ObjectVersion: !Ref BrokerCodeObjectVersion
+      Environment:
+        Variables:
+          BROKER_MODE: failure
+          MAIN_STACK_NAME: !Ref MainStackName
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          ARTIFACT_PREFIX: cloudformation/infrastructure-change/
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-failure-recording-only
+
+  InfrastructureFailureEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: BrokerActive
+    Properties:
+      BatchSize: 1
+      Enabled: true
+      EventSourceArn: !GetAtt InfrastructureApplyFailureQueue.Arn
+      FunctionName: !GetAtt InfrastructureFailureBrokerFunction.Arn
+
 Outputs:
   InfrastructureBrokerCodeBucketName:
     Value: !Ref InfrastructureBrokerCodeBucket
@@ -524,3 +636,6 @@ Outputs:
   InfrastructureStatusFunctionName:
     Condition: BrokerActive
     Value: !Ref InfrastructureStatusBrokerFunction
+  InfrastructureFailureFunctionName:
+    Condition: BrokerActive
+    Value: !Ref InfrastructureFailureBrokerFunction

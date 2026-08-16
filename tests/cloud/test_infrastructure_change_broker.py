@@ -38,9 +38,10 @@ class FakePreconditionFailed(RuntimeError):
 
 
 class FakeS3:
-    def __init__(self, template: bytes, *, cleanup_fails: bool = False) -> None:
+    def __init__(self, template: bytes, *, cleanup_fails: bool = False, cleanup_crashes: bool = False) -> None:
         self.template = template
         self.cleanup_fails = cleanup_fails
+        self.cleanup_crashes = cleanup_crashes
         self.objects: dict[str, bytes] = {}
         self.deleted: list[dict] = []
 
@@ -63,6 +64,8 @@ class FakeS3:
         return "https://example.invalid/exact-template"
 
     def delete_object(self, **kwargs):
+        if self.cleanup_crashes:
+            raise SystemExit("simulated Lambda termination before cleanup")
         if self.cleanup_fails:
             raise RuntimeError("temporary cleanup failed")
         self.deleted.append(kwargs)
@@ -343,6 +346,55 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
             resumed = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
         self.assertNotIn("cleanup_pending", s3.operation_state(self.operation_id))
         self.assertEqual(resumed["state"], "execution_started")
+
+    def test_crash_before_cleanup_is_retried_before_any_execution(self) -> None:
+        changes = [safe_change()]
+        s3 = self.ready_s3(changes, cleanup_crashes=True)
+        cloudformation = FakeCloudFormation([changes])
+        event = self.apply_event(changes)
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            with self.assertRaises(SystemExit):
+                self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        crashed = s3.operation_state(self.operation_id)
+        self.assertEqual(crashed["state"], "ready_to_execute")
+        self.assertTrue(crashed["cleanup_pending"])
+        self.assertEqual(cloudformation.executed, [])
+
+        s3.cleanup_crashes = False
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            resumed = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        self.assertEqual(resumed["state"], "execution_started")
+        self.assertEqual(len(cloudformation.executed), 1)
+        self.assertNotIn("cleanup_pending", s3.operation_state(self.operation_id))
+
+    def test_dead_letter_marks_operation_and_status_never_reports_success(self) -> None:
+        changes = [safe_change()]
+        s3 = self.ready_s3(changes)
+        cloudformation = FakeCloudFormation([changes])
+        event = self.apply_event(changes)
+        accepted = {
+            "schema_version": "1",
+            "operation_id": self.operation_id,
+            "state": "accepted",
+            "change_set_name": "aiql-infrastructure-test",
+            "commit": self.commit,
+        }
+        self.broker._write_operation(s3, self.operation_id, accepted, claim=True)
+        dead_letter = {"Records": [{"eventSource": "aws:sqs", "body": json.dumps(event)}]}
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "failure"}, clear=False):
+            failed = self.broker.handle(dead_letter, s3=s3, cloudformation=cloudformation)
+        self.assertEqual(failed["state"], "failure_recorded")
+        self.assertTrue(s3.operation_state(self.operation_id)["async_retries_exhausted"])
+
+        cloudformation.execution_status = "EXECUTE_COMPLETE"
+        cloudformation.stack_status = "UPDATE_COMPLETE"
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
+            status = self.broker.handle(
+                {"action": "status", "operation_id": self.operation_id}, s3=s3, cloudformation=cloudformation
+            )
+        self.assertTrue(status["terminal"])
+        self.assertFalse(status["success"])
+        self.assertTrue(status["async_retries_exhausted"])
 
     def test_stale_or_mismatched_aws_preview_and_sensitive_change_are_rejected(self) -> None:
         changes = [safe_change()]

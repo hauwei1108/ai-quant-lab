@@ -330,6 +330,7 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
             "success": False,
             "reason": operation.get("reason", "broker failed closed"),
             "cleanup_pending": bool(operation.get("cleanup_pending")),
+            "async_retries_exhausted": bool(operation.get("async_retries_exhausted")),
         }
 
     stack = _stack_snapshot(cloudformation)
@@ -343,6 +344,15 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
         code = str(response.get("Error", {}).get("Code", ""))
         message = str(response.get("Error", {}).get("Message", error))
         if code == "ValidationError" and "does not exist" in message:
+            if operation.get("async_retries_exhausted"):
+                return {
+                    **base,
+                    "state": "async_retries_exhausted",
+                    "terminal": True,
+                    "success": False,
+                    "reason": operation.get("failure_reason", "asynchronous retries were exhausted"),
+                    "async_retries_exhausted": True,
+                }
             return {**base, "state": str(operation.get("state") or "accepted"), "terminal": False, "success": False}
         raise
     if change_set.get("StackId") != stack.get("StackId"):
@@ -360,7 +370,10 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
         }
     terminal = execution_status == "EXECUTE_COMPLETE" and not stack_status.endswith("_IN_PROGRESS")
     cleanup_pending = bool(operation.get("cleanup_pending"))
-    success = terminal and stack_status in SUCCESS_STACK_STATUSES and not cleanup_pending
+    retries_exhausted = bool(operation.get("async_retries_exhausted"))
+    if retries_exhausted and execution_status not in {"EXECUTE_IN_PROGRESS", "EXECUTE_COMPLETE"}:
+        terminal = True
+    success = terminal and stack_status in SUCCESS_STACK_STATUSES and not cleanup_pending and not retries_exhausted
     return {
         **base,
         "state": "complete" if terminal else "execution_pending",
@@ -369,6 +382,7 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
         "terminal": terminal,
         "success": success,
         "cleanup_pending": cleanup_pending,
+        "async_retries_exhausted": retries_exhausted,
     }
 
 
@@ -428,31 +442,34 @@ def _with_common_result(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _cleanup_template(s3, request: dict[str, str], state: dict[str, Any]) -> dict[str, Any]:
+    if not state.get("cleanup_pending"):
+        raise BrokerRejected("template cleanup must be durably requested before deletion")
     try:
         s3.delete_object(Bucket=request["bucket"], Key=request["key"], VersionId=request["version_id"])
     except Exception as error:
         pending = {**state, "cleanup_pending": True, "cleanup_error": str(error) or type(error).__name__}
         _write_operation(s3, request["operation_id"], pending)
         raise CleanupPending(str(error) or type(error).__name__) from error
-    if state.get("cleanup_pending"):
-        state = {key: value for key, value in state.items() if key not in {"cleanup_pending", "cleanup_error"}}
-        _write_operation(s3, request["operation_id"], state)
+    state = {key: value for key, value in state.items() if key not in {"cleanup_pending", "cleanup_error"}}
+    _write_operation(s3, request["operation_id"], state)
     return state
 
 
 def _execute_or_resume(
     request: dict[str, str], state: dict[str, Any], s3, cloudformation, execution_status: str = "AVAILABLE"
 ) -> dict[str, Any]:
+    if state.get("cleanup_pending"):
+        raise BrokerRejected("execution is forbidden while template cleanup is pending")
     operation_id = request["operation_id"]
     change_set_id = str(state.get("change_set_id") or state["change_set_name"])
     if execution_status == "OBSOLETE":
         rejected = {**state, "state": "rejected", "reason": "change set became OBSOLETE before execution"}
         _write_operation(s3, operation_id, rejected)
-        return _cleanup_template(s3, request, rejected)
+        return rejected
     if execution_status in {"EXECUTE_IN_PROGRESS", "EXECUTE_COMPLETE"}:
         started = {**state, "state": "execution_started"}
         _write_operation(s3, operation_id, started)
-        return _cleanup_template(s3, request, started)
+        return started
     if execution_status != "AVAILABLE":
         raise BrokerRejected(f"change set execution status is {execution_status!r}")
 
@@ -470,7 +487,7 @@ def _execute_or_resume(
         raise ExecutionUnknown(str(error) or type(error).__name__) from error
     started = {**requested, "state": "execution_started"}
     _write_operation(s3, operation_id, started)
-    return _cleanup_template(s3, request, started)
+    return started
 
 
 def _resume_claimed_operation(
@@ -478,10 +495,11 @@ def _resume_claimed_operation(
 ) -> dict[str, Any] | None:
     state = str(existing.get("state") or "")
     if existing.get("cleanup_pending"):
-        return _cleanup_template(s3, request, existing)
+        existing = _cleanup_template(s3, request, existing)
+        state = str(existing.get("state") or "")
     if state in {"rejected", "failed", "execution_started"}:
         return existing
-    if state not in {"execution_requested", "execution_unknown"}:
+    if state not in {"ready_to_execute", "execution_requested", "execution_unknown"}:
         return None
     change_set = cloudformation.describe_change_set(
         StackName=_required_environment("MAIN_STACK_NAME"),
@@ -538,14 +556,22 @@ def _apply(event: dict[str, Any], request: dict[str, str], s3, cloudformation) -
         if not HEX_SHA256.fullmatch(expected_digest) or digest != expected_digest:
             raise BrokerRejected("apply change set does not match the AWS preview")
         _require_in_sync(cloudformation, classification["modified_logical_ids"])
-        ready = {**current, "change_set_id": change_set_id, "plan_digest": digest}
+        ready = {
+            **current,
+            "state": "ready_to_execute",
+            "change_set_id": change_set_id,
+            "plan_digest": digest,
+            "cleanup_pending": True,
+        }
+        _write_operation(s3, operation_id, ready)
+        ready = _cleanup_template(s3, request, ready)
         return _with_common_result(
             _execute_or_resume(request, ready, s3, cloudformation, str(plan.get("ExecutionStatus") or "AVAILABLE"))
         )
     except (ExecutionUnknown, CleanupPending):
         raise
     except BrokerRejected as error:
-        rejected = {**current, "state": "rejected", "reason": str(error)}
+        rejected = {**current, "state": "rejected", "reason": str(error), "cleanup_pending": True}
         _write_operation(s3, operation_id, rejected)
         if change_set_id:
             try:
@@ -561,11 +587,69 @@ def _apply(event: dict[str, Any], request: dict[str, str], s3, cloudformation) -
         raise
 
 
+def _record_async_failure(s3, event: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(event, dict) or event.get("action") != "apply":
+        raise BrokerRejected("dead-letter body is not an apply request")
+    commit = str(event.get("commit") or "")
+    run_id = str(event.get("run_id") or "")
+    run_attempt = str(event.get("run_attempt") or "")
+    if (
+        not HEX_COMMIT.fullmatch(commit)
+        or not POSITIVE_INTEGER.fullmatch(run_id)
+        or not POSITIVE_INTEGER.fullmatch(run_attempt)
+    ):
+        raise BrokerRejected("dead-letter operation identity is invalid")
+    operation_id = _operation_id(commit, run_id, run_attempt)
+    if event.get("operation_id") != operation_id:
+        raise BrokerRejected("dead-letter operation identity does not match the request")
+    current = _read_operation(s3, operation_id)
+    failure = {
+        **(current or {"schema_version": "1", "operation_id": operation_id, "state": "failed"}),
+        "async_retries_exhausted": True,
+        "failure_reason": "asynchronous apply retries were exhausted",
+    }
+    if current is None:
+        failure["reason"] = failure["failure_reason"]
+        if not _write_operation(s3, operation_id, failure, claim=True):
+            current = _read_operation(s3, operation_id)
+            failure = {
+                **(current or failure),
+                "async_retries_exhausted": True,
+                "failure_reason": failure["failure_reason"],
+            }
+            _write_operation(s3, operation_id, failure)
+    else:
+        _write_operation(s3, operation_id, failure)
+    return failure
+
+
+def _failure(event: dict[str, Any], s3) -> dict[str, Any]:
+    records = event.get("Records")
+    if not isinstance(records, list) or not records:
+        raise BrokerRejected("dead-letter event has no records")
+    operations = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("eventSource") != "aws:sqs":
+            raise BrokerRejected("dead-letter event source is invalid")
+        try:
+            body = json.loads(str(record.get("body") or ""))
+        except json.JSONDecodeError as error:
+            raise BrokerRejected("dead-letter body is invalid JSON") from error
+        operations.append(_record_async_failure(s3, body)["operation_id"])
+    return {
+        "schema_version": "1",
+        "state": "failure_recorded",
+        "operations": operations,
+        "transaction_authority": False,
+        "live_effect": "none",
+    }
+
+
 def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
     if not isinstance(event, dict):
         raise BrokerRejected("event must be an object")
     mode = _required_environment("BROKER_MODE")
-    if mode not in {"preview", "apply", "status"}:
+    if mode not in {"preview", "apply", "status", "failure"}:
         raise BrokerRejected("broker mode is invalid")
     if s3 is None or cloudformation is None:
         import boto3
@@ -576,6 +660,8 @@ def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
         if event.get("action") != "status":
             raise BrokerRejected("status broker is read only")
         return _status(s3, cloudformation, event)
+    if mode == "failure":
+        return _failure(event, s3)
     request = _validate_template_request(event, mode)
     if mode == "preview":
         return _preview(request, s3, cloudformation)
