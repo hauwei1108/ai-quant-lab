@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import unittest
 
@@ -19,14 +20,25 @@ def load_policy_module():
 
 
 def change(logical_id: str, resource_type: str, action: str = "Modify", replacement: str | None = "False", property_names: tuple[str, ...] = ("Tags",)) -> dict:
-    details = [
-        {
-            "Target": {"Attribute": "Properties", "Name": name, "RequiresRecreation": "Never"},
-            "Evaluation": "Static",
-            "ChangeSource": "DirectModification",
-        }
-        for name in property_names
-    ]
+    details = []
+    scope = []
+    after_context = None
+    if action == "Modify":
+        for name in property_names:
+            attribute = "Tags" if name == "Tags" else "Properties"
+            target = {"Attribute": attribute, "RequiresRecreation": "Never"}
+            if attribute == "Properties":
+                target["Name"] = name
+            details.append(
+                {
+                    "Target": target,
+                    "Evaluation": "Static",
+                    "ChangeSource": "DirectModification",
+                }
+            )
+            scope.append(attribute)
+    elif action == "Add":
+        after_context = json.dumps({"Properties": {name: True for name in property_names}})
     return {
         "ResourceChange": {
             "Action": action,
@@ -34,6 +46,8 @@ def change(logical_id: str, resource_type: str, action: str = "Modify", replacem
             "ResourceType": resource_type,
             "Replacement": replacement,
             "Details": details,
+            "Scope": sorted(set(scope)),
+            "AfterContext": after_context,
         }
     }
 
@@ -138,9 +152,21 @@ class InfrastructureChangePolicyTest(unittest.TestCase):
         self.assertFalse(self.policy.classify_changes([missing_details])["auto_apply"])
 
     def test_add_without_property_details_fails_closed(self) -> None:
-        missing_details = change("Alarm", "AWS::CloudWatch::Alarm", action="Add", replacement=None)
-        missing_details["ResourceChange"]["Details"] = []
-        self.assertFalse(self.policy.classify_changes([missing_details])["auto_apply"])
+        missing_context = change("Alarm", "AWS::CloudWatch::Alarm", action="Add", replacement=None)
+        missing_context["ResourceChange"]["AfterContext"] = None
+        self.assertFalse(self.policy.classify_changes([missing_context])["auto_apply"])
+
+    def test_modify_rejects_non_property_attributes_even_when_tags_are_safe(self) -> None:
+        candidate = change("Bucket", "AWS::S3::Bucket", property_names=("Tags",))
+        candidate["ResourceChange"]["Scope"].append("DeletionPolicy")
+        candidate["ResourceChange"]["Details"].append(
+            {
+                "Target": {"Attribute": "DeletionPolicy", "RequiresRecreation": "Never"},
+                "Evaluation": "Static",
+                "ChangeSource": "DirectModification",
+            }
+        )
+        self.assertFalse(self.policy.classify_changes([candidate])["auto_apply"])
 
     def test_no_changes_is_a_noop_not_an_apply(self) -> None:
         result = self.policy.classify_changes([])

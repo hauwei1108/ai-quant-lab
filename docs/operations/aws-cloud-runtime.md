@@ -43,8 +43,8 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
 - `paper`: 保留既有 Paper Decision OIDC variables
-- `infrastructure-plan`: `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
-- `infrastructure-release`: `AWS_INFRASTRUCTURE_APPLY_ROLE_ARN`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
+- `infrastructure-plan`: `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`、`AWS_INFRASTRUCTURE_PREVIEW_FUNCTION`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
+- `infrastructure-release`: `AWS_INFRASTRUCTURE_APPLY_ROLE_ARN`、`AWS_INFRASTRUCTURE_APPLY_FUNCTION`、`AWS_REGION`、`AWS_CLOUDFORMATION_STACK_NAME`、`AWS_ARTIFACT_BUCKET`
 
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 
@@ -52,18 +52,18 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 `.github/workflows/infrastructure-change.yml` 在 `main` 的 `deploy/aws/template.yaml` 更新後自動執行：
 
-1. `infrastructure-plan` 以 OIDC 建立不帶 service role 的 property-level 變更集。沒有變更時正常結束，不部署。
+1. `infrastructure-plan` 以 OIDC 上傳加密且有版本號的 exact template；GitHub Role 本身沒有 CloudFormation 權限，只能呼叫 AWS 內固定的 Preview Broker 建立 property-level 變更集。沒有變更時正常結束，不部署。
 2. 一般資源的新增與不需替換的原地修改可以進入自動通道；修改中的既有資源必須先證明 drift 為 `IN_SYNC`。
 3. 刪除、替換、未知資源、缺少 property-level 細節、IAM、KMS、Secret、SSM Host Command、資源 Policy、Security Group，以及 EC2 的 Image／UserData／Instance Role 變更一律停止，標記 `manual_approval_required`。
-4. 自動套用前會從同一 commit 重新建立並重新分類變更集；完整差異雜湊與修改資源清單必須和預覽一致，且再次通過 drift 才執行。
-5. `infrastructure-release` OIDC Role 只列入目前支援的一般 AWS 服務，明確拒絕 IAM、KMS、Secrets Manager、SSM 與非 IAM 資源 Policy；沒有 `iam:PassRole`，也不把永久 service role 綁到主堆疊。
+4. 自動套用前，另一個 AWS Apply Broker 會讀取 exact S3 object version、核對 template SHA-256、重新建立與分類變更集；完整差異雜湊必須和預覽一致，且修改資源再次通過 drift 才執行。
+5. `infrastructure-release` OIDC Role 只有上傳 exact template 與呼叫 exact Apply Broker 的權限；沒有 CloudFormation、一般 AWS 服務、`iam:PassRole` 或修改 Broker 的權限。只有 AWS 內受保護且由 Lambda Service 使用的 Broker Role 能執行 safe change set 與必要 rollback，而且一般服務動作必須由 CloudFormation 呼叫。
 6. Property-level Before／After 內容保留為七天 GitHub artifact。人工 `workflow_dispatch` 只做預覽，不會套用。
 
 `infrastructure-plan` 與 `infrastructure-release` GitHub Environment 都限制只能從 `main` 使用。敏感、刪除或替換變更必須改走另行核准的 AWS 管理路徑；自動通道不授予 Paper、Broker、Risk、Execution 或 Live 權限。
 
 ## 一次性切換
 
-GitHub Role 無權擴張自己的 IAM。第一次必須由既有 AWS 管理身分建立 `deploy/aws/infrastructure-change-template.yaml` 的獨立控制堆疊，再設定上述 GitHub Environment variables。完成後，日常安全變更不再使用本機 AWS CLI 或本機 SSO；敏感、刪除、替換或新增服務範圍仍需另行批准與管理身分。
+GitHub Role 無權擴張自己的 IAM。第一次必須由既有 AWS 管理身分建置 `deploy/aws/infrastructure_change_broker.py` 的 immutable zip、上傳到有版本控制的 Artifact Bucket，再建立 `deploy/aws/infrastructure-change-template.yaml` 獨立控制堆疊。GitHub Environment 另需設定 `AWS_INFRASTRUCTURE_PREVIEW_FUNCTION` 與 `AWS_INFRASTRUCTURE_APPLY_FUNCTION`。完成後，日常安全變更不再使用本機 AWS CLI 或本機 SSO；敏感、刪除、替換或新增服務範圍仍需另行批准與管理身分。
 
 Secrets Manager 的三個值與 SNS Email confirmation 仍由本人管理；不要把秘密貼進聊天、Repository 或 Workflow input。
 

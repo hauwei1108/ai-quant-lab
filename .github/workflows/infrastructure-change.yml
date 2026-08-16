@@ -21,12 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: infrastructure-plan
     outputs:
-      expected_description: ${{ steps.plan.outputs.expected_description }}
-      approved_plan_digest: ${{ steps.plan.outputs.approved_plan_digest }}
-      planned_at_epoch: ${{ steps.plan.outputs.planned_at_epoch }}
+      plan_digest: ${{ steps.plan.outputs.plan_digest }}
       has_changes: ${{ steps.plan.outputs.has_changes }}
       auto_apply: ${{ steps.plan.outputs.auto_apply }}
-      modified_logical_ids: ${{ steps.plan.outputs.modified_logical_ids }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -41,135 +38,70 @@ jobs:
           role-to-assume: ${{ vars.AWS_INFRASTRUCTURE_PLAN_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Preview and classify the exact main template
+      - name: Ask the protected AWS broker for an exact preview
         id: plan
         env:
-          STACK_NAME: ${{ vars.AWS_CLOUDFORMATION_STACK_NAME }}
           ARTIFACT_BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
+          PREVIEW_FUNCTION: ${{ vars.AWS_INFRASTRUCTURE_PREVIEW_FUNCTION }}
         run: |
           set -euo pipefail
-          test -n "$STACK_NAME"
           test -n "$ARTIFACT_BUCKET"
-          current_stack_role_arn=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].RoleARN' --output text)
-          test "$current_stack_role_arn" = "None" || {
-            echo "Main stack has a persistent CloudFormation service role; automatic apply is forbidden" >&2
-            exit 1
-          }
-
-          change_set_name="aiql-infrastructure-preview-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          expected_description="commit=$GITHUB_SHA run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+          test -n "$PREVIEW_FUNCTION"
           template_key="cloudformation/infrastructure-change/$GITHUB_SHA/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/preview-template.yaml"
-          template_url="https://${ARTIFACT_BUCKET}.s3.${AWS_REGION}.amazonaws.com/${template_key}"
+          template_sha256=$(sha256sum deploy/aws/template.yaml | cut -d' ' -f1)
+          upload=$(aws s3api put-object \
+            --bucket "$ARTIFACT_BUCKET" \
+            --key "$template_key" \
+            --body deploy/aws/template.yaml \
+            --server-side-encryption AES256 \
+            --output json)
+          version_id=$(jq -r '.VersionId // empty' <<<"$upload")
+          test -n "$version_id"
 
-          cleanup() {
-            exit_code=$?
-            aws s3 rm "s3://${ARTIFACT_BUCKET}/${template_key}" --only-show-errors >/dev/null 2>&1 || true
-            aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$change_set_name" >/dev/null 2>&1 || true
-            exit "$exit_code"
-          }
-          trap cleanup EXIT
-
-          aws s3 cp deploy/aws/template.yaml "s3://${ARTIFACT_BUCKET}/${template_key}" --sse AES256 --only-show-errors
-          parameters=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --output json |
-            jq -ce '[.Stacks[0].Parameters[].ParameterKey | {ParameterKey: ., UsePreviousValue: true}]')
-          aws cloudformation create-change-set \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name" \
-            --change-set-type UPDATE \
-            --description "$expected_description" \
-            --template-url "$template_url" \
-            --parameters "$parameters" \
-            --capabilities CAPABILITY_NAMED_IAM >/dev/null
-
-          if ! aws cloudformation wait change-set-create-complete \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name"; then
-            status=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$change_set_name" --query Status --output text)
-            reason=$(aws cloudformation describe-change-set --stack-name "$STACK_NAME" --change-set-name "$change_set_name" --query StatusReason --output text)
-            if test "$status" = FAILED && { grep -Fq "didn't contain changes" <<<"$reason" || grep -Fq "No updates are to be performed" <<<"$reason"; }; then
-              echo "No infrastructure changes for commit $GITHUB_SHA" >>"$GITHUB_STEP_SUMMARY"
-              echo "expected_description=$expected_description" >>"$GITHUB_OUTPUT"
-              echo "approved_plan_digest=" >>"$GITHUB_OUTPUT"
-              echo "planned_at_epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-              echo "has_changes=false" >>"$GITHUB_OUTPUT"
-              echo "auto_apply=false" >>"$GITHUB_OUTPUT"
-              echo "modified_logical_ids=[]" >>"$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "$reason" >&2
+          jq -nc \
+            --arg bucket "$ARTIFACT_BUCKET" \
+            --arg key "$template_key" \
+            --arg version_id "$version_id" \
+            --arg template_sha256 "$template_sha256" \
+            --arg commit "$GITHUB_SHA" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            '{action:"preview",bucket:$bucket,key:$key,version_id:$version_id,template_sha256:$template_sha256,commit:$commit,run_id:$run_id,run_attempt:$run_attempt}' \
+            > broker-request.json
+          aws lambda invoke \
+            --function-name "$PREVIEW_FUNCTION" \
+            --payload fileb://broker-request.json \
+            --cli-binary-format raw-in-base64-out \
+            broker-response.json \
+            > broker-invoke.json
+          if test -n "$(jq -r '.FunctionError // empty' broker-invoke.json)"; then
+            jq -r '.errorMessage // .' broker-response.json >&2
             exit 1
           fi
 
-          aws cloudformation describe-change-set \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name" \
-            --include-property-values \
-            --output json > plan.json
-          python deploy/aws/classify_infrastructure_change.py --input plan.json --output classification.json
-
-          classification=$(jq -r '.classification' classification.json)
-          auto_apply=$(jq -r '.auto_apply' classification.json)
-          modified_logical_ids=$(jq -c '.modified_logical_ids' classification.json)
-          stack_drift_status=NOT_APPLICABLE
-          if test "$auto_apply" = true && test "$(jq '.modified_logical_ids | length' classification.json)" -gt 0; then
-            mapfile -t modified_ids < <(jq -r '.modified_logical_ids[]' classification.json)
-            drift_detection_id=$(aws cloudformation detect-stack-drift \
-              --stack-name "$STACK_NAME" \
-              --logical-resource-ids "${modified_ids[@]}" \
-              --query StackDriftDetectionId \
-              --output text)
-            drift_detection_status=DETECTION_IN_PROGRESS
-            stack_drift_status=UNKNOWN
-            for _attempt in $(seq 1 60); do
-              drift_json=$(aws cloudformation describe-stack-drift-detection-status \
-                --stack-drift-detection-id "$drift_detection_id" \
-                --output json)
-              drift_detection_status=$(jq -r '.DetectionStatus' <<<"$drift_json")
-              stack_drift_status=$(jq -r '.StackDriftStatus // "UNKNOWN"' <<<"$drift_json")
-              case "$drift_detection_status" in
-                DETECTION_COMPLETE) break ;;
-                DETECTION_FAILED) echo "drift detection did not complete" >&2; exit 1 ;;
-                DETECTION_IN_PROGRESS) sleep 5 ;;
-                *) echo "drift detection did not complete" >&2; exit 1 ;;
-              esac
-            done
-            test "$drift_detection_status" = "DETECTION_COMPLETE" || {
-              echo "drift detection did not complete" >&2
-              exit 1
-            }
-            test "$stack_drift_status" = "IN_SYNC"
-          fi
-
+          classification=$(jq -r '.classification' broker-response.json)
+          has_changes=$(jq -r '.has_changes' broker-response.json)
+          auto_apply=$(jq -r '.auto_apply' broker-response.json)
+          plan_digest=$(jq -r '.plan_digest' broker-response.json)
           {
-            echo "## Automatic infrastructure preview"
+            echo "## AWS-protected infrastructure preview"
             echo
             echo "Commit: \`$GITHUB_SHA\`"
             echo "Classification: \`$classification\`"
-            echo "Stack drift: \`$stack_drift_status\`"
-            jq -r '.Changes[].ResourceChange | "- \(.LogicalResourceId): \(.Action) \(.ResourceType), replacement=\(.Replacement)"' plan.json
+            echo "Plan SHA-256: \`$plan_digest\`"
+            jq -r '.changes[].ResourceChange | "- \(.LogicalResourceId): \(.Action) \(.ResourceType), replacement=\(.Replacement)"' broker-response.json
             if test "$classification" = manual_approval_required; then
               echo
-              echo "Automatic deployment stopped because the change is destructive or sensitive:"
-              jq -r '.reasons[] | "- \(.)"' classification.json
+              echo "Automatic deployment stopped because AWS classified the change as destructive or sensitive:"
+              jq -r '.reasons[] | "- \(.)"' broker-response.json
             fi
           } >>"$GITHUB_STEP_SUMMARY"
-
-          jq -cS --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --slurpfile classification classification.json \
-            '{schema_version:"2", commit:$commit, run_id:$run, run_attempt:$attempt, classification:$classification[0], changes:.Changes}' \
-            plan.json > bounded-change-preview.json
-          approved_plan_digest=$(jq -cS '[.Changes[].ResourceChange]' plan.json | sha256sum | cut -d' ' -f1)
-          planned_at_epoch=$(date +%s)
-          preview_artifact_digest=$(sha256sum bounded-change-preview.json | cut -d' ' -f1)
-          echo "Property-level preview artifact SHA-256: \`$preview_artifact_digest\`" >>"$GITHUB_STEP_SUMMARY"
-          echo "expected_description=$expected_description" >>"$GITHUB_OUTPUT"
-          echo "approved_plan_digest=$approved_plan_digest" >>"$GITHUB_OUTPUT"
-          echo "planned_at_epoch=$planned_at_epoch" >>"$GITHUB_OUTPUT"
-          echo "has_changes=true" >>"$GITHUB_OUTPUT"
+          cp broker-response.json bounded-change-preview.json
+          echo "plan_digest=$plan_digest" >>"$GITHUB_OUTPUT"
+          echo "has_changes=$has_changes" >>"$GITHUB_OUTPUT"
           echo "auto_apply=$auto_apply" >>"$GITHUB_OUTPUT"
-          echo "modified_logical_ids=$modified_logical_ids" >>"$GITHUB_OUTPUT"
 
-      - name: Upload property-level preview
+      - name: Upload AWS property-level preview
         if: steps.plan.outputs.has_changes == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -198,114 +130,75 @@ jobs:
           role-to-assume: ${{ vars.AWS_INFRASTRUCTURE_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Rebuild, reclassify, and apply the immutable safe change set
+      - name: Ask the protected AWS broker to revalidate and apply
         env:
-          STACK_NAME: ${{ vars.AWS_CLOUDFORMATION_STACK_NAME }}
           ARTIFACT_BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
-          EXPECTED_DESCRIPTION: ${{ needs.plan.outputs.expected_description }}
-          APPROVED_PLAN_DIGEST: ${{ needs.plan.outputs.approved_plan_digest }}
-          PLANNED_AT_EPOCH: ${{ needs.plan.outputs.planned_at_epoch }}
-          EXPECTED_MODIFIED_LOGICAL_IDS: ${{ needs.plan.outputs.modified_logical_ids }}
+          APPLY_FUNCTION: ${{ vars.AWS_INFRASTRUCTURE_APPLY_FUNCTION }}
+          EXPECTED_PLAN_DIGEST: ${{ needs.plan.outputs.plan_digest }}
         run: |
           set -euo pipefail
-          test -n "$STACK_NAME"
           test -n "$ARTIFACT_BUCKET"
-          test -n "$EXPECTED_DESCRIPTION"
-          test -n "$APPROVED_PLAN_DIGEST"
-          test "$PLANNED_AT_EPOCH" -gt 0
-          current_stack_role_arn=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].RoleARN' --output text)
-          test "$current_stack_role_arn" = "None" || {
-            echo "Main stack has a persistent CloudFormation service role; automatic apply is forbidden" >&2
-            exit 1
-          }
-
-          now_epoch=$(date +%s)
-          test "$PLANNED_AT_EPOCH" -le "$now_epoch"
-          test "$((now_epoch - PLANNED_AT_EPOCH))" -le 7200
-
-          change_set_name="aiql-infrastructure-apply-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          test -n "$APPLY_FUNCTION"
+          test -n "$EXPECTED_PLAN_DIGEST"
           template_key="cloudformation/infrastructure-change/$GITHUB_SHA/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/apply-template.yaml"
-          template_url="https://${ARTIFACT_BUCKET}.s3.${AWS_REGION}.amazonaws.com/${template_key}"
+          template_sha256=$(sha256sum deploy/aws/template.yaml | cut -d' ' -f1)
+          upload=$(aws s3api put-object \
+            --bucket "$ARTIFACT_BUCKET" \
+            --key "$template_key" \
+            --body deploy/aws/template.yaml \
+            --server-side-encryption AES256 \
+            --output json)
+          version_id=$(jq -r '.VersionId // empty' <<<"$upload")
+          test -n "$version_id"
 
-          cleanup() {
-            exit_code=$?
-            aws s3 rm "s3://${ARTIFACT_BUCKET}/${template_key}" --only-show-errors >/dev/null 2>&1 || true
-            aws cloudformation delete-change-set --stack-name "$STACK_NAME" --change-set-name "$change_set_name" >/dev/null 2>&1 || true
-            exit "$exit_code"
-          }
-          trap cleanup EXIT
-
-          aws s3 cp deploy/aws/template.yaml "s3://${ARTIFACT_BUCKET}/${template_key}" --sse AES256 --only-show-errors
-          parameters=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --output json |
-            jq -ce '[.Stacks[0].Parameters[].ParameterKey | {ParameterKey: ., UsePreviousValue: true}]')
-          aws cloudformation create-change-set \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name" \
-            --change-set-type UPDATE \
-            --description "$EXPECTED_DESCRIPTION" \
-            --template-url "$template_url" \
-            --parameters "$parameters" \
-            --capabilities CAPABILITY_NAMED_IAM >/dev/null
-          aws cloudformation wait change-set-create-complete \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name"
-          aws cloudformation describe-change-set \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name" \
-            --include-property-values \
-            --output json > apply-plan.json
-          test "$(jq -r '.Description' apply-plan.json)" = "$EXPECTED_DESCRIPTION"
-          python deploy/aws/classify_infrastructure_change.py --input apply-plan.json --output apply-classification.json
-          test "$(jq -r '.classification' apply-classification.json)" = automatic_safe
-          test "$(jq -c '.modified_logical_ids' apply-classification.json)" = "$EXPECTED_MODIFIED_LOGICAL_IDS"
-
-          apply_plan_digest=$(jq -cS '[.Changes[].ResourceChange]' apply-plan.json | sha256sum | cut -d' ' -f1)
-          if test "$apply_plan_digest" != "$APPROVED_PLAN_DIGEST"; then
-            echo "Apply change set does not match the preview" >&2
+          jq -nc \
+            --arg bucket "$ARTIFACT_BUCKET" \
+            --arg key "$template_key" \
+            --arg version_id "$version_id" \
+            --arg template_sha256 "$template_sha256" \
+            --arg commit "$GITHUB_SHA" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg expected_plan_digest "$EXPECTED_PLAN_DIGEST" \
+            '{action:"apply",bucket:$bucket,key:$key,version_id:$version_id,template_sha256:$template_sha256,commit:$commit,run_id:$run_id,run_attempt:$run_attempt,expected_plan_digest:$expected_plan_digest}' \
+            > broker-request.json
+          aws lambda invoke \
+            --function-name "$APPLY_FUNCTION" \
+            --payload fileb://broker-request.json \
+            --cli-binary-format raw-in-base64-out \
+            broker-response.json \
+            > broker-invoke.json
+          if test -n "$(jq -r '.FunctionError // empty' broker-invoke.json)"; then
+            jq -r '.errorMessage // .' broker-response.json >&2
             exit 1
           fi
+          test "$(jq -r '.state' broker-response.json)" = execution_started
+          test "$(jq -r '.plan_digest' broker-response.json)" = "$EXPECTED_PLAN_DIGEST"
+          operation_id=$(jq -r '.change_set_id' broker-response.json)
+          test -n "$operation_id"
 
-          if test "$(jq '.modified_logical_ids | length' apply-classification.json)" -gt 0; then
-            mapfile -t modified_ids < <(jq -r '.modified_logical_ids[]' apply-classification.json)
-            drift_detection_id=$(aws cloudformation detect-stack-drift \
-              --stack-name "$STACK_NAME" \
-              --logical-resource-ids "${modified_ids[@]}" \
-              --query StackDriftDetectionId \
-              --output text)
-            drift_detection_status=DETECTION_IN_PROGRESS
-            stack_drift_status=UNKNOWN
-            for _attempt in $(seq 1 60); do
-              drift_json=$(aws cloudformation describe-stack-drift-detection-status \
-                --stack-drift-detection-id "$drift_detection_id" \
-                --output json)
-              drift_detection_status=$(jq -r '.DetectionStatus' <<<"$drift_json")
-              stack_drift_status=$(jq -r '.StackDriftStatus // "UNKNOWN"' <<<"$drift_json")
-              case "$drift_detection_status" in
-                DETECTION_COMPLETE) break ;;
-                DETECTION_FAILED) echo "drift detection did not complete" >&2; exit 1 ;;
-                DETECTION_IN_PROGRESS) sleep 5 ;;
-                *) echo "drift detection did not complete" >&2; exit 1 ;;
-              esac
-            done
-            test "$drift_detection_status" = "DETECTION_COMPLETE" || {
-              echo "drift detection did not complete" >&2
+          for _attempt in $(seq 1 120); do
+            jq -nc --arg operation_id "$operation_id" '{action:"status",operation_id:$operation_id}' > status-request.json
+            aws lambda invoke \
+              --function-name "$APPLY_FUNCTION" \
+              --payload fileb://status-request.json \
+              --cli-binary-format raw-in-base64-out \
+              status-response.json \
+              > status-invoke.json
+            if test -n "$(jq -r '.FunctionError // empty' status-invoke.json)"; then
+              jq -r '.errorMessage // .' status-response.json >&2
               exit 1
-            }
-            test "$stack_drift_status" = "IN_SYNC"
-          fi
-
-          aws cloudformation execute-change-set \
-            --stack-name "$STACK_NAME" \
-            --change-set-name "$change_set_name" \
-            --client-request-token "infra-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          if ! aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME"; then
-            aws cloudformation describe-stack-events --stack-name "$STACK_NAME" --max-items 20 \
-              --query 'StackEvents[].{time:Timestamp,id:LogicalResourceId,status:ResourceStatus,reason:ResourceStatusReason}'
-            exit 1
-          fi
-          status=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].StackStatus' --output text)
-          test "$status" = UPDATE_COMPLETE
-          printf 'stack_status=%s transaction_authority=false live_effect=none\n' "$status"
+            fi
+            if test "$(jq -r '.terminal' status-response.json)" = true; then
+              test "$(jq -r '.success' status-response.json)" = true
+              test "$(jq -r '.stack_status' status-response.json)" = UPDATE_COMPLETE
+              jq -c '{stack_status,execution_status,transaction_authority,live_effect}' status-response.json >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "AWS broker execution status timed out" >&2
+          exit 1
 
   manual-review-required:
     if: needs.plan.outputs.has_changes == 'true' && needs.plan.outputs.auto_apply != 'true'
@@ -314,5 +207,5 @@ jobs:
     steps:
       - name: Stop destructive or sensitive infrastructure changes
         run: |
-          echo "The change is destructive or sensitive; manual_approval_required." >&2
+          echo "AWS classified this change as destructive or sensitive; manual_approval_required." >&2
           exit 1

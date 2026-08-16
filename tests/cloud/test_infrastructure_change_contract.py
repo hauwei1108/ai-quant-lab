@@ -24,6 +24,16 @@ def _construct_intrinsic(loader: CloudFormationLoader, _suffix: str, node: yaml.
 CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
 
 
+def actions(role: dict, effect: str = "Allow") -> set[str]:
+    statements = role["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+    return {
+        action
+        for statement in statements
+        if statement["Effect"] == effect
+        for action in (statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]])
+    }
+
+
 class InfrastructureChangeContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -37,21 +47,33 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         cls.decision_path = ROOT / "workspace/decisions/2026-08-16-automatic-safe-infrastructure-change.md"
         cls.operations_doc = (ROOT / "docs/operations/aws-cloud-runtime.md").read_text(encoding="utf-8")
 
-    def test_control_stack_contains_only_plan_and_apply_roles(self) -> None:
+    def test_control_stack_has_two_github_callers_and_two_protected_brokers(self) -> None:
         self.assertSetEqual(
             set(self.resources),
-            {"GitHubInfrastructurePlanRole", "GitHubInfrastructureApplyRole"},
+            {
+                "GitHubInfrastructurePlanRole",
+                "GitHubInfrastructureApplyRole",
+                "InfrastructurePreviewBrokerRole",
+                "InfrastructureApplyBrokerRole",
+                "InfrastructurePreviewBrokerFunction",
+                "InfrastructureApplyBrokerFunction",
+            },
         )
         self.assertSetEqual(
             set(self.template["Outputs"]),
-            {"InfrastructurePlanRoleArn", "InfrastructureApplyRoleArn"},
+            {
+                "InfrastructurePlanRoleArn",
+                "InfrastructureApplyRoleArn",
+                "InfrastructurePreviewFunctionName",
+                "InfrastructureApplyFunctionName",
+            },
         )
 
-    def test_plan_and_apply_roles_are_separate_and_oidc_bounded(self) -> None:
-        plan_role = self.resources["GitHubInfrastructurePlanRole"]
-        apply_role = self.resources["GitHubInfrastructureApplyRole"]
-        plan_trust = str(plan_role["Properties"]["AssumeRolePolicyDocument"])
-        apply_trust = str(apply_role["Properties"]["AssumeRolePolicyDocument"])
+    def test_github_roles_can_only_upload_and_invoke_their_exact_broker(self) -> None:
+        plan = self.resources["GitHubInfrastructurePlanRole"]
+        apply = self.resources["GitHubInfrastructureApplyRole"]
+        plan_trust = str(plan["Properties"]["AssumeRolePolicyDocument"])
+        apply_trust = str(apply["Properties"]["AssumeRolePolicyDocument"])
         self.assertIn("environment:infrastructure-plan", plan_trust)
         self.assertNotIn("environment:infrastructure-release", plan_trust)
         self.assertIn("environment:infrastructure-release", apply_trust)
@@ -60,61 +82,90 @@ class InfrastructureChangeContractTest(unittest.TestCase):
             self.assertIn("token.actions.githubusercontent.com:aud", trust)
             self.assertIn("GitHubOwnerId", trust)
             self.assertIn("GitHubRepositoryId", trust)
-
-        plan_policy = str(plan_role["Properties"]["Policies"])
-        apply_policy = str(apply_role["Properties"]["Policies"])
-        self.assertIn("cloudformation:CreateChangeSet", plan_policy)
-        self.assertNotIn("cloudformation:ExecuteChangeSet", plan_policy)
-        self.assertIn("cloudformation:ExecuteChangeSet", apply_policy)
-        self.assertIn("cloudformation:CreateChangeSet", apply_policy)
-        self.assertIn("cloudformation:RoleArn", plan_policy)
-        self.assertIn("cloudformation:RoleArn", apply_policy)
-        self.assertNotIn("iam:PassRole", apply_policy)
-        for policy in (plan_policy, apply_policy):
-            self.assertNotIn("cloudformation:CreateStack", policy)
-            self.assertNotIn("cloudformation:UpdateStack", policy)
-            self.assertNotIn("cloudformation:DeleteStack", policy)
+        for role in (plan, apply):
+            self.assertSetEqual(actions(role), {"s3:PutObject", "lambda:InvokeFunction"})
+            policy = str(role["Properties"]["Policies"])
+            self.assertNotIn("cloudformation:", policy)
+            self.assertNotIn("iam:PassRole", policy)
+            self.assertNotIn("ec2:", policy)
+            self.assertNotIn("ssm:", policy)
             self.assertNotIn("AWS_ACCESS_KEY_ID", policy)
             self.assertNotIn("AWS_SECRET_ACCESS_KEY", policy)
+        self.assertIn("InfrastructurePreviewBrokerFunction.Arn", str(plan["Properties"]["Policies"]))
+        self.assertIn("InfrastructureApplyBrokerFunction.Arn", str(apply["Properties"]["Policies"]))
 
-    def test_apply_role_is_cloudformation_only_and_denies_sensitive_or_destructive_calls(self) -> None:
-        statements = self.resources["GitHubInfrastructureApplyRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
-        allow_actions = {
-            action
-            for statement in statements
-            if statement["Effect"] == "Allow"
-            for action in (statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]])
-        }
-        deny_actions = {
-            action
-            for statement in statements
-            if statement["Effect"] == "Deny"
-            for action in (statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]])
-        }
-        for allowed_prefix in ("cloudwatch:*", "ec2:*", "ecr:*", "logs:*", "s3:*", "sns:*"):
-            self.assertIn(allowed_prefix, allow_actions)
-        self.assertNotIn("*", allow_actions)
-        for denied_prefix in ("iam:*", "kms:*", "secretsmanager:*", "ssm:*"):
-            self.assertIn(denied_prefix, deny_actions)
-        for destructive_action in (
+    def test_only_lambda_can_assume_the_protected_execution_roles(self) -> None:
+        for name in ("InfrastructurePreviewBrokerRole", "InfrastructureApplyBrokerRole"):
+            trust = str(self.resources[name]["Properties"]["AssumeRolePolicyDocument"])
+            self.assertIn("lambda.amazonaws.com", trust)
+            self.assertNotIn("token.actions.githubusercontent.com", trust)
+            self.assertNotIn("AWS", trust)
+        preview_actions = actions(self.resources["InfrastructurePreviewBrokerRole"])
+        self.assertNotIn("cloudformation:ExecuteChangeSet", preview_actions)
+        apply_actions = actions(self.resources["InfrastructureApplyBrokerRole"])
+        self.assertIn("cloudformation:ExecuteChangeSet", apply_actions)
+        self.assertNotIn("iam:PassRole", apply_actions)
+        self.assertNotIn("lambda:UpdateFunctionCode", apply_actions)
+
+    def test_apply_broker_uses_positive_service_allowlist_and_preserves_rollback(self) -> None:
+        role = self.resources["InfrastructureApplyBrokerRole"]
+        allow_actions = actions(role)
+        for wildcard in ("cloudwatch:*", "ec2:*", "ecr:*", "logs:*", "s3:*", "sns:*", "iam:*", "kms:*"):
+            self.assertNotIn(wildcard, allow_actions)
+        for action in (
+            "cloudwatch:PutMetricAlarm",
+            "ec2:CreateVolume",
+            "ec2:ModifyVolume",
+            "ecr:CreateRepository",
+            "logs:CreateLogGroup",
+            "s3:CreateBucket",
+            "s3:PutBucketTagging",
+            "sns:TagResource",
+        ):
+            self.assertIn(action, allow_actions)
+        for rollback_action in (
             "cloudwatch:DeleteAlarms",
             "ec2:DeleteVolume",
-            "ec2:StopInstances",
-            "ec2:TerminateInstances",
             "ecr:DeleteRepository",
             "logs:DeleteLogGroup",
             "s3:DeleteBucket",
-            "s3:DeleteObject",
             "sns:DeleteTopic",
         ):
-            self.assertIn(destructive_action, deny_actions)
-        ordinary_statement = next(
-            statement for statement in statements if statement["Sid"] == "ChangeSupportedOrdinaryInfrastructure"
+            self.assertIn(rollback_action, allow_actions)
+        for forbidden in (
+            "ec2:RunInstances",
+            "ec2:AuthorizeSecurityGroupIngress",
+            "s3:PutObject",
+            "s3:PutBucketPolicy",
+            "sns:Publish",
+            "logs:PutSubscriptionFilter",
+            "iam:CreateRole",
+            "ssm:CreateAssociation",
+        ):
+            self.assertNotIn(forbidden, allow_actions)
+        statement = next(
+            item
+            for item in role["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+            if item["Sid"] == "ChangeAndRollbackSupportedOrdinaryInfrastructure"
         )
-        self.assertIn("aws:CalledVia", str(ordinary_statement["Condition"]))
-        self.assertIn("cloudformation.amazonaws.com", str(ordinary_statement["Condition"]))
+        self.assertIn("aws:CalledVia", str(statement["Condition"]))
+        self.assertIn("cloudformation.amazonaws.com", str(statement["Condition"]))
 
-    def test_workflow_auto_applies_safe_main_template_pushes_only(self) -> None:
+    def test_broker_code_is_an_exact_versioned_package_and_not_github_mutable(self) -> None:
+        self.assertIn("BrokerCodeKey", self.template["Parameters"])
+        self.assertIn("BrokerCodeObjectVersion", self.template["Parameters"])
+        for name, mode in (
+            ("InfrastructurePreviewBrokerFunction", "preview"),
+            ("InfrastructureApplyBrokerFunction", "apply"),
+        ):
+            function = self.resources[name]["Properties"]
+            self.assertEqual(function["Code"]["S3Key"], "BrokerCodeKey")
+            self.assertEqual(function["Code"]["S3ObjectVersion"], "BrokerCodeObjectVersion")
+            self.assertEqual(function["Environment"]["Variables"]["BROKER_MODE"], mode)
+            self.assertEqual(function["ReservedConcurrentExecutions"], 1)
+            self.assertEqual(function["Handler"], "infrastructure_change_broker.lambda_handler")
+
+    def test_workflow_auto_applies_only_safe_main_pushes_through_lambda(self) -> None:
         self.assertIn("\n  push:\n", self.workflow_text)
         self.assertIn("branches:\n      - main", self.workflow_text)
         self.assertIn("paths:\n      - deploy/aws/template.yaml", self.workflow_text)
@@ -124,47 +175,26 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertIn("environment: infrastructure-release", self.workflow_text)
         self.assertIn("github.event_name == 'push'", self.workflow_text)
         self.assertIn("needs.plan.outputs.auto_apply == 'true'", self.workflow_text)
-        self.assertIn("id-token: write", self.workflow_text)
+        self.assertIn("AWS_INFRASTRUCTURE_PREVIEW_FUNCTION", self.workflow_text)
+        self.assertIn("AWS_INFRASTRUCTURE_APPLY_FUNCTION", self.workflow_text)
+        self.assertGreaterEqual(self.workflow_text.count("aws lambda invoke"), 3)
+        self.assertNotIn("aws cloudformation", self.workflow_text)
+        self.assertNotIn("classify_infrastructure_change.py", self.workflow_text)
         self.assertNotIn("inputs.mode", self.workflow_text)
         self.assertNotIn("aws login", self.workflow_text.lower())
-        self.assertEqual(self.workflow_text.count("current_stack_role_arn"), 4)
-        self.assertEqual(self.workflow_text.count('test "$current_stack_role_arn" = "None"'), 2)
 
-    def test_workflow_classifies_twice_and_rejects_sensitive_or_destructive_changes(self) -> None:
-        self.assertEqual(self.workflow_text.count("classify_infrastructure_change.py"), 2)
-        self.assertIn("manual_approval_required", self.workflow_text)
-        self.assertIn("destructive or sensitive", self.workflow_text)
-        self.assertIn("does not match the preview", self.workflow_text)
-        self.assertIn("approved_plan_digest", self.workflow_text)
-        self.assertIn("--include-property-values", self.workflow_text)
-
-    def test_preview_and_apply_fail_closed_on_changed_resource_drift(self) -> None:
-        plan_policy = str(self.resources["GitHubInfrastructurePlanRole"]["Properties"]["Policies"])
-        apply_policy = str(self.resources["GitHubInfrastructureApplyRole"]["Properties"]["Policies"])
-        for policy in (plan_policy, apply_policy):
-            self.assertIn("cloudformation:DetectStackDrift", policy)
-            self.assertIn("cloudformation:DetectStackResourceDrift", policy)
-            self.assertIn("cloudformation:BatchDescribeTypeConfigurations", policy)
-            self.assertIn("cloudformation:DescribeStackDriftDetectionStatus", policy)
-        self.assertEqual(self.workflow_text.count("aws cloudformation detect-stack-drift"), 2)
-        self.assertEqual(self.workflow_text.count('test "$stack_drift_status" = "IN_SYNC"'), 2)
-        self.assertIn("modified_logical_ids", self.workflow_text)
-        self.assertIn("drift detection did not complete", self.workflow_text)
-
-    def test_plan_is_commit_bound_encrypted_and_cleans_temporary_artifacts(self) -> None:
-        self.assertIn("deploy/aws/template.yaml", self.workflow_text)
-        self.assertIn("$GITHUB_SHA", self.workflow_text)
-        self.assertIn("$GITHUB_RUN_ID", self.workflow_text)
-        self.assertIn("$GITHUB_RUN_ATTEMPT", self.workflow_text)
-        self.assertIn("--sse AES256", self.workflow_text)
-        self.assertIn("aws s3 rm", self.workflow_text)
-        self.assertIn("aws cloudformation delete-change-set", self.workflow_text)
+    def test_workflow_binds_s3_version_hash_preview_digest_and_operation_status(self) -> None:
+        for value in ("VersionId", "template_sha256", "expected_plan_digest", "operation_id"):
+            self.assertIn(value, self.workflow_text)
+        self.assertEqual(self.workflow_text.count("--server-side-encryption AES256"), 2)
         self.assertIn("bounded-change-preview.json", self.workflow_text)
         self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", self.workflow_text)
         self.assertIn("retention-days: 7", self.workflow_text)
-        self.assertIn("No updates are to be performed", self.workflow_text)
+        self.assertIn("manual_approval_required", self.workflow_text)
+        self.assertIn("transaction_authority", self.workflow_text)
+        self.assertIn("live_effect", self.workflow_text)
 
-    def test_new_decision_replaces_manual_association_only_decision(self) -> None:
+    def test_current_decision_records_automatic_safe_contract(self) -> None:
         self.assertTrue(self.decision_path.exists())
         decision_text = self.decision_path.read_text(encoding="utf-8")
         decision = yaml.safe_load(decision_text.split("---", 2)[1])
@@ -177,12 +207,9 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertFalse(decision["paper_expansion_permitted"])
         self.assertEqual(decision["live_effect"], "none")
 
-    def test_documentation_describes_automatic_and_manual_boundaries(self) -> None:
-        self.assertIn("main", self.operations_doc)
-        self.assertIn("自動", self.operations_doc)
-        self.assertIn("IAM", self.operations_doc)
-        self.assertIn("刪除", self.operations_doc)
-        self.assertIn("替換", self.operations_doc)
+    def test_documentation_describes_aws_owned_broker_and_manual_boundaries(self) -> None:
+        for phrase in ("AWS", "Broker", "main", "自動", "IAM", "刪除", "替換"):
+            self.assertIn(phrase, self.operations_doc)
 
 
 if __name__ == "__main__":

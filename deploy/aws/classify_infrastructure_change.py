@@ -35,17 +35,26 @@ SUPPORTED_RESOURCE_PROPERTIES = {
         "TreatMissingData",
         "Unit",
     },
-    "AWS::EC2::EIP": {"Tags"},
+    "AWS::EC2::EIP": {"Domain", "Tags"},
     "AWS::EC2::InternetGateway": {"Tags"},
-    "AWS::EC2::RouteTable": {"Tags"},
-    "AWS::EC2::Subnet": {"Tags"},
-    "AWS::EC2::VPC": {"EnableDnsHostnames", "EnableDnsSupport", "Tags"},
-    "AWS::EC2::Volume": {"Iops", "Size", "Tags", "Throughput", "VolumeType"},
-    "AWS::ECR::Repository": {"ImageScanningConfiguration", "ImageTagMutability", "Tags"},
-    "AWS::Logs::LogGroup": {"Tags"},
-    "AWS::S3::Bucket": {"Tags"},
+    "AWS::EC2::RouteTable": {"Tags", "VpcId"},
+    "AWS::EC2::Subnet": {"AvailabilityZone", "CidrBlock", "Tags", "VpcId"},
+    "AWS::EC2::VPC": {"CidrBlock", "EnableDnsHostnames", "EnableDnsSupport", "Tags"},
+    "AWS::EC2::Volume": {"AvailabilityZone", "Encrypted", "Iops", "Size", "Tags", "Throughput", "VolumeType"},
+    "AWS::ECR::Repository": {"ImageScanningConfiguration", "ImageTagMutability", "RepositoryName", "Tags"},
+    "AWS::Logs::LogGroup": {"LogGroupName", "RetentionInDays", "Tags"},
+    "AWS::S3::Bucket": {"BucketName", "Tags"},
     "AWS::SNS::Subscription": {"FilterPolicy", "FilterPolicyScope", "RawMessageDelivery"},
     "AWS::SNS::Topic": {"DisplayName", "Tags", "TracingConfig"},
+}
+
+SUPPORTED_EMPTY_ADD_RESOURCE_TYPES = {
+    "AWS::EC2::EIP",
+    "AWS::EC2::InternetGateway",
+    "AWS::ECR::Repository",
+    "AWS::Logs::LogGroup",
+    "AWS::S3::Bucket",
+    "AWS::SNS::Topic",
 }
 
 SENSITIVE_RESOURCE_PREFIXES = (
@@ -65,14 +74,71 @@ SENSITIVE_RESOURCE_TYPES = {
     "AWS::SNS::TopicPolicy",
 }
 
-def _property_names(resource_change: dict) -> list[str]:
+def _add_property_names(resource_change: dict) -> tuple[list[str], list[str]]:
+    reasons: list[str] = []
+    encoded_context = resource_change.get("AfterContext")
+    if not isinstance(encoded_context, str) or not encoded_context:
+        return [], ["add AfterContext is missing"]
+    try:
+        context = json.loads(encoded_context)
+    except (TypeError, ValueError):
+        return [], ["add AfterContext is invalid JSON"]
+    if not isinstance(context, dict):
+        return [], ["add AfterContext is not an object"]
+    unexpected_attributes = sorted(set(context) - {"Properties"})
+    if unexpected_attributes:
+        reasons.append(f"unsupported add attributes {unexpected_attributes}")
+    properties = context.get("Properties", {})
+    if not isinstance(properties, dict):
+        reasons.append("add Properties is not an object")
+        return [], reasons
+    return sorted(str(name) for name in properties), reasons
+
+
+def _modify_property_names(resource_change: dict) -> tuple[list[str], list[str]]:
+    reasons: list[str] = []
+    details = resource_change.get("Details")
+    scope = resource_change.get("Scope")
+    if not isinstance(details, list) or not details:
+        return [], ["modify property-level details are missing"]
+    if not isinstance(scope, list) or not scope:
+        reasons.append("modify scope is missing")
+    else:
+        unsupported_scope = sorted({str(attribute) for attribute in scope} - {"Properties", "Tags"})
+        if unsupported_scope:
+            reasons.append(f"unsupported modify scope {unsupported_scope}")
+
     names: list[str] = []
-    for detail in resource_change.get("Details") or []:
-        target = detail.get("Target") or {}
+    observed_attributes: set[str] = set()
+    for detail in details:
+        if not isinstance(detail, dict):
+            reasons.append("modify detail is not an object")
+            continue
+        target = detail.get("Target")
+        if not isinstance(target, dict):
+            reasons.append("modify detail target is missing")
+            continue
+        attribute = target.get("Attribute")
+        if attribute not in {"Properties", "Tags"}:
+            reasons.append(f"unsupported modify attribute {attribute!r}")
+            continue
+        observed_attributes.add(str(attribute))
+        if attribute == "Tags":
+            if target.get("Name") not in {None, ""}:
+                reasons.append("tag detail unexpectedly contains a property name")
+            names.append("Tags")
+            continue
         name = target.get("Name")
-        if isinstance(name, str) and name:
-            names.append(name)
-    return names
+        if not isinstance(name, str) or not name:
+            reasons.append("property detail name is missing")
+            continue
+        names.append(name)
+
+    if isinstance(scope, list):
+        declared_attributes = {str(attribute) for attribute in scope}
+        if observed_attributes != declared_attributes.intersection({"Properties", "Tags"}):
+            reasons.append("modify scope does not exactly match detail attributes")
+    return names, reasons
 
 
 def _reason(logical_id: str, reason: str) -> str:
@@ -119,8 +185,14 @@ def classify_changes(changes: Iterable[dict]) -> dict:
             reasons.append(_reason(logical_id, f"unsupported resource type {resource_type}"))
             continue
 
-        property_names = _property_names(resource_change)
-        if not property_names:
+        if action == "Add":
+            property_names, detail_reasons = _add_property_names(resource_change)
+        else:
+            property_names, detail_reasons = _modify_property_names(resource_change)
+        reasons.extend(_reason(logical_id, reason) for reason in detail_reasons)
+        if not property_names and not detail_reasons and not (
+            action == "Add" and resource_type in SUPPORTED_EMPTY_ADD_RESOURCE_TYPES
+        ):
             reasons.append(_reason(logical_id, "property-level details are missing"))
             continue
         for property_name in property_names:

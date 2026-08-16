@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: GitHub OIDC control plane for automatic safe AI Quant Lab infrastructure changes.
+Description: AWS-owned broker control plane for automatic safe AI Quant Lab infrastructure changes.
 
 Parameters:
   ProjectName:
@@ -12,6 +12,12 @@ Parameters:
     AllowedPattern: "^[A-Za-z][A-Za-z0-9-]+$"
   ArtifactBucketName:
     Type: String
+  BrokerCodeKey:
+    Type: String
+    AllowedPattern: "^cloudformation/infrastructure-broker/[0-9a-f]{40}/broker.zip$"
+  BrokerCodeObjectVersion:
+    Type: String
+    MinLength: 1
   GitHubOwner:
     Type: String
   GitHubOwnerId:
@@ -40,78 +46,26 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:infrastructure-plan
       Policies:
-        - PolicyName: CreateAutomaticInfrastructurePreview
+        - PolicyName: RequestExactInfrastructurePreview
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: CreatePreviewWithoutServiceRole
-                Effect: Allow
-                Action: cloudformation:CreateChangeSet
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-                Condition:
-                  StringLike:
-                    cloudformation:ChangeSetName: aiql-infrastructure-*
-                    cloudformation:TemplateUrl: !Sub https://${ArtifactBucketName}.s3.${AWS::Region}.amazonaws.com/cloudformation/infrastructure-change/*
-                  "Null":
-                    cloudformation:RoleArn: "true"
-              - Sid: ReadMainStackAndManagePreview
-                Effect: Allow
-                Action:
-                  - cloudformation:DeleteChangeSet
-                  - cloudformation:DescribeChangeSet
-                  - cloudformation:DescribeStacks
-                Resource:
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
-                Condition:
-                  StringLikeIfExists:
-                    cloudformation:ChangeSetName: aiql-infrastructure-*
-              - Sid: DetectChangedResourceDrift
-                Effect: Allow
-                Action:
-                  - cloudformation:DetectStackDrift
-                  - cloudformation:DetectStackResourceDrift
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-              - Sid: ReadDriftStatus
-                Effect: Allow
-                Action:
-                  - cloudformation:BatchDescribeTypeConfigurations
-                  - cloudformation:DescribeStackDriftDetectionStatus
-                Resource: "*"
-              - Sid: ReadSupportedOrdinaryResourcesForDrift
-                Effect: Allow
-                Action:
-                  - cloudwatch:DescribeAlarms
-                  - ec2:Describe*
-                  - ecr:DescribeRepositories
-                  - ecr:GetLifecyclePolicy
-                  - logs:DescribeLogGroups
-                  - s3:GetBucket*
-                  - s3:GetEncryptionConfiguration
-                  - s3:GetLifecycleConfiguration
-                  - s3:GetReplicationConfiguration
-                  - sns:GetSubscriptionAttributes
-                  - sns:GetTopicAttributes
-                  - sns:ListSubscriptionsByTopic
-                Resource: "*"
-              - Sid: UploadEncryptedRepositoryTemplate
+              - Sid: UploadVersionedPreviewTemplate
                 Effect: Allow
                 Action: s3:PutObject
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256
-              - Sid: ReadAndDeleteTemporaryRepositoryTemplate
+              - Sid: InvokeExactPreviewBroker
                 Effect: Allow
-                Action:
-                  - s3:DeleteObject
-                  - s3:GetObject
-                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt InfrastructurePreviewBrokerFunction.Arn
       Tags:
         - Key: Project
           Value: !Ref ProjectName
         - Key: Authority
-          Value: automatic-infrastructure-plan-only
+          Value: upload-and-request-preview-only
 
   GitHubInfrastructureApplyRole:
     Type: AWS::IAM::Role
@@ -129,133 +83,280 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:environment:infrastructure-release
       Policies:
-        - PolicyName: ApplyAutomaticSafeInfrastructure
+        - PolicyName: RequestExactSafeInfrastructureApply
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: CreateAutomaticChangeSetWithoutServiceRole
-                Effect: Allow
-                Action: cloudformation:CreateChangeSet
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-                Condition:
-                  StringLike:
-                    cloudformation:ChangeSetName: aiql-infrastructure-*
-                    cloudformation:TemplateUrl: !Sub https://${ArtifactBucketName}.s3.${AWS::Region}.amazonaws.com/cloudformation/infrastructure-change/*
-                  "Null":
-                    cloudformation:RoleArn: "true"
-              - Sid: ExecuteAutomaticChangeSetOnMainStack
-                Effect: Allow
-                Action:
-                  - cloudformation:DeleteChangeSet
-                  - cloudformation:DescribeChangeSet
-                  - cloudformation:DescribeStacks
-                  - cloudformation:DescribeStackEvents
-                  - cloudformation:ExecuteChangeSet
-                Resource:
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
-                Condition:
-                  StringLikeIfExists:
-                    cloudformation:ChangeSetName: aiql-infrastructure-*
-              - Sid: DetectChangedResourceDrift
-                Effect: Allow
-                Action:
-                  - cloudformation:DetectStackDrift
-                  - cloudformation:DetectStackResourceDrift
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
-              - Sid: ReadDriftStatus
-                Effect: Allow
-                Action:
-                  - cloudformation:BatchDescribeTypeConfigurations
-                  - cloudformation:DescribeStackDriftDetectionStatus
-                Resource: "*"
-              - Sid: UploadEncryptedRepositoryTemplate
+              - Sid: UploadVersionedApplyTemplate
                 Effect: Allow
                 Action: s3:PutObject
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256
-              - Sid: ReadAndDeleteTemporaryRepositoryTemplate
+              - Sid: InvokeExactApplyBroker
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt InfrastructureApplyBrokerFunction.Arn
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: upload-and-request-safe-apply-only
+
+  InfrastructurePreviewBrokerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectName}-infrastructure-preview-broker
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: IndependentlyValidateInfrastructurePreview
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteExactFunctionLogs
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-preview
+              - Sid: WriteExactFunctionLogStream
                 Effect: Allow
                 Action:
-                  - s3:DeleteObject
-                  - s3:GetObject
-                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
-              - Sid: ChangeSupportedOrdinaryInfrastructure
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-preview:*
+              - Sid: ReadAndDeleteExactVersionedTemplate
                 Effect: Allow
                 Action:
-                  - cloudwatch:*
-                  - ec2:*
-                  - ecr:*
-                  - logs:*
-                  - s3:*
-                  - sns:*
-                Resource: "*"
-                Condition:
-                  ForAnyValue:StringEquals:
-                    aws:CalledVia: cloudformation.amazonaws.com
-              - Sid: DenyIdentitySecretAndHostCommandChanges
-                Effect: Deny
-                Action:
-                  - iam:*
-                  - kms:*
-                  - secretsmanager:*
-                  - ssm:*
-                Resource: "*"
-              - Sid: DenyDestructiveResourceOperations
-                Effect: Deny
-                Action:
-                  - cloudwatch:DeleteAlarms
-                  - ec2:DeleteInternetGateway
-                  - ec2:DeleteRoute
-                  - ec2:DeleteRouteTable
-                  - ec2:DeleteSecurityGroup
-                  - ec2:DeleteSubnet
-                  - ec2:DeleteVolume
-                  - ec2:DeleteVpc
-                  - ec2:DetachInternetGateway
-                  - ec2:DetachVolume
-                  - ec2:DisassociateAddress
-                  - ec2:DisassociateRouteTable
-                  - ec2:RebootInstances
-                  - ec2:ReleaseAddress
-                  - ec2:StopInstances
-                  - ec2:TerminateInstances
-                  - ecr:BatchDeleteImage
-                  - ecr:DeleteRepository
-                  - logs:DeleteDestination
-                  - logs:DeleteLogGroup
-                  - logs:DeleteLogStream
-                  - logs:DeleteResourcePolicy
-                  - logs:PutResourcePolicy
-                  - s3:DeleteBucket
-                  - s3:DeleteObject
+                  - s3:GetObjectVersion
                   - s3:DeleteObjectVersion
-                  - sns:AddPermission
-                  - sns:DeleteTopic
-                  - sns:RemovePermission
-                Resource: "*"
-                Condition:
-                  ForAnyValue:StringEquals:
-                    aws:CalledVia: cloudformation.amazonaws.com
-              - Sid: DenyNonIamResourcePolicies
-                Effect: Deny
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: CreateAndInspectPreviewOnly
+                Effect: Allow
                 Action:
-                  - ecr:DeleteRepositoryPolicy
-                  - ecr:SetRepositoryPolicy
-                  - s3:DeleteBucketPolicy
-                  - s3:PutBucketAcl
-                  - s3:PutBucketPolicy
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DetectStackDrift
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
+              - Sid: ReadPreviewAndDriftState
+                Effect: Allow
+                Action: cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+              - Sid: ReadSupportedResourceDrift
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListTagsForResource
+                  - ec2:Describe*
+                  - ecr:DescribeRepositories
+                  - ecr:ListTagsForResource
+                  - logs:DescribeLogGroups
+                  - logs:ListTagsForResource
+                  - s3:GetBucketLocation
+                  - s3:GetBucketTagging
+                  - sns:GetSubscriptionAttributes
+                  - sns:GetTopicAttributes
+                  - sns:ListTagsForResource
                 Resource: "*"
       Tags:
         - Key: Project
           Value: !Ref ProjectName
         - Key: Authority
-          Value: automatic-safe-infrastructure-apply
+          Value: protected-preview-broker
+
+  InfrastructureApplyBrokerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectName}-infrastructure-apply-broker
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: IndependentlyValidateAndApplySafeInfrastructure
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteExactFunctionLogs
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-apply
+              - Sid: WriteExactFunctionLogStream
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ProjectName}-infrastructure-apply:*
+              - Sid: ReadAndDeleteExactVersionedTemplate
+                Effect: Allow
+                Action:
+                  - s3:GetObjectVersion
+                  - s3:DeleteObjectVersion
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: CreateInspectAndExecuteExactChangeSet
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DetectStackDrift
+                  - cloudformation:ExecuteChangeSet
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MainStackName}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/aiql-infrastructure-*/*
+              - Sid: ReadApplyAndDriftState
+                Effect: Allow
+                Action: cloudformation:DescribeStackDriftDetectionStatus
+                Resource: "*"
+              - Sid: ReadSupportedResourceDrift
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:ListTagsForResource
+                  - ec2:Describe*
+                  - ecr:DescribeRepositories
+                  - ecr:ListTagsForResource
+                  - logs:DescribeLogGroups
+                  - logs:ListTagsForResource
+                  - s3:GetBucketLocation
+                  - s3:GetBucketTagging
+                  - sns:GetSubscriptionAttributes
+                  - sns:GetTopicAttributes
+                  - sns:ListTagsForResource
+                Resource: "*"
+              - Sid: ChangeAndRollbackSupportedOrdinaryInfrastructure
+                Effect: Allow
+                Action:
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                  - ec2:AllocateAddress
+                  - ec2:CreateInternetGateway
+                  - ec2:CreateRouteTable
+                  - ec2:CreateSubnet
+                  - ec2:CreateTags
+                  - ec2:CreateVolume
+                  - ec2:CreateVpc
+                  - ec2:DeleteInternetGateway
+                  - ec2:DeleteRouteTable
+                  - ec2:DeleteSubnet
+                  - ec2:DeleteTags
+                  - ec2:DeleteVolume
+                  - ec2:DeleteVpc
+                  - ec2:ModifyVolume
+                  - ec2:ModifyVpcAttribute
+                  - ec2:ReleaseAddress
+                  - ecr:CreateRepository
+                  - ecr:DeleteRepository
+                  - ecr:PutImageScanningConfiguration
+                  - ecr:PutImageTagMutability
+                  - ecr:TagResource
+                  - ecr:UntagResource
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:DeleteRetentionPolicy
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                  - s3:DeleteBucketTagging
+                  - s3:PutBucketTagging
+                  - sns:CreateTopic
+                  - sns:DeleteTopic
+                  - sns:SetSubscriptionAttributes
+                  - sns:SetTopicAttributes
+                  - sns:Subscribe
+                  - sns:TagResource
+                  - sns:Unsubscribe
+                  - sns:UntagResource
+                Resource: "*"
+                Condition:
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia: cloudformation.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-safe-apply-broker
+
+  InfrastructurePreviewBrokerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub ${ProjectName}-infrastructure-preview
+      Description: Independently classify an exact versioned infrastructure template without applying it.
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: infrastructure_change_broker.lambda_handler
+      Role: !GetAtt InfrastructurePreviewBrokerRole.Arn
+      Timeout: 840
+      MemorySize: 256
+      ReservedConcurrentExecutions: 1
+      Code:
+        S3Bucket: !Ref ArtifactBucketName
+        S3Key: !Ref BrokerCodeKey
+        S3ObjectVersion: !Ref BrokerCodeObjectVersion
+      Environment:
+        Variables:
+          BROKER_MODE: preview
+          MAIN_STACK_NAME: !Ref MainStackName
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          ARTIFACT_PREFIX: cloudformation/infrastructure-change/
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-preview-only
+
+  InfrastructureApplyBrokerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub ${ProjectName}-infrastructure-apply
+      Description: Independently revalidate and execute only an exact safe infrastructure change set.
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: infrastructure_change_broker.lambda_handler
+      Role: !GetAtt InfrastructureApplyBrokerRole.Arn
+      Timeout: 840
+      MemorySize: 256
+      ReservedConcurrentExecutions: 1
+      Code:
+        S3Bucket: !Ref ArtifactBucketName
+        S3Key: !Ref BrokerCodeKey
+        S3ObjectVersion: !Ref BrokerCodeObjectVersion
+      Environment:
+        Variables:
+          BROKER_MODE: apply
+          MAIN_STACK_NAME: !Ref MainStackName
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          ARTIFACT_PREFIX: cloudformation/infrastructure-change/
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: protected-safe-apply-only
 
 Outputs:
   InfrastructurePlanRoleArn:
     Value: !GetAtt GitHubInfrastructurePlanRole.Arn
   InfrastructureApplyRoleArn:
     Value: !GetAtt GitHubInfrastructureApplyRole.Arn
+  InfrastructurePreviewFunctionName:
+    Value: !Ref InfrastructurePreviewBrokerFunction
+  InfrastructureApplyFunctionName:
+    Value: !Ref InfrastructureApplyBrokerFunction
