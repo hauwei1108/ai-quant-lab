@@ -169,6 +169,18 @@ class FakeCloudFormation:
         self.deleted.append(kwargs)
 
 
+class FakeSNS:
+    def __init__(self, s3: FakeS3, operation_id: str) -> None:
+        self.s3 = s3
+        self.operation_id = operation_id
+        self.published: list[dict] = []
+
+    def publish(self, **kwargs):
+        self.asserted_state = self.s3.operation_state(self.operation_id)
+        self.published.append(kwargs)
+        return {"MessageId": "message-id"}
+
+
 def safe_change(logical_id: str = "RuntimeLogs") -> dict:
     return {
         "ResourceChange": {
@@ -229,6 +241,7 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
                 "MAIN_STACK_NAME": "ai-quant-lab",
                 "ARTIFACT_BUCKET": "artifact-bucket",
                 "ARTIFACT_PREFIX": "cloudformation/infrastructure-change/",
+                "ALERT_TOPIC_ARN": "arn:aws:sns:ap-east-2:123456789012:ai-quant-lab-alerts",
             },
             clear=False,
         )
@@ -381,10 +394,15 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
         }
         self.broker._write_operation(s3, self.operation_id, accepted, claim=True)
         dead_letter = {"Records": [{"eventSource": "aws:sqs", "body": json.dumps(event)}]}
+        sns = FakeSNS(s3, self.operation_id)
         with mock.patch.dict(os.environ, {"BROKER_MODE": "failure"}, clear=False):
-            failed = self.broker.handle(dead_letter, s3=s3, cloudformation=cloudformation)
+            failed = self.broker.handle(dead_letter, s3=s3, cloudformation=cloudformation, sns=sns)
         self.assertEqual(failed["state"], "failure_recorded")
         self.assertTrue(s3.operation_state(self.operation_id)["async_retries_exhausted"])
+        self.assertTrue(sns.asserted_state["async_retries_exhausted"])
+        self.assertEqual(len(sns.published), 1)
+        self.assertEqual(sns.published[0]["TopicArn"], os.environ["ALERT_TOPIC_ARN"])
+        self.assertIn(self.operation_id, sns.published[0]["Message"])
 
         cloudformation.execution_status = "EXECUTE_COMPLETE"
         cloudformation.stack_status = "UPDATE_COMPLETE"
@@ -394,6 +412,7 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
             )
         self.assertTrue(status["terminal"])
         self.assertFalse(status["success"])
+        self.assertEqual(status["state"], "async_retries_exhausted")
         self.assertTrue(status["async_retries_exhausted"])
 
     def test_stale_or_mismatched_aws_preview_and_sensitive_change_are_rejected(self) -> None:

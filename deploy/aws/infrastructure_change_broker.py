@@ -374,9 +374,12 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
     if retries_exhausted and execution_status not in {"EXECUTE_IN_PROGRESS", "EXECUTE_COMPLETE"}:
         terminal = True
     success = terminal and stack_status in SUCCESS_STACK_STATUSES and not cleanup_pending and not retries_exhausted
+    result_state = "async_retries_exhausted" if retries_exhausted and terminal else (
+        "complete" if terminal else "execution_pending"
+    )
     return {
         **base,
-        "state": "complete" if terminal else "execution_pending",
+        "state": result_state,
         "stack_status": stack_status,
         "execution_status": execution_status,
         "terminal": terminal,
@@ -623,7 +626,7 @@ def _record_async_failure(s3, event: dict[str, Any]) -> dict[str, Any]:
     return failure
 
 
-def _failure(event: dict[str, Any], s3) -> dict[str, Any]:
+def _failure(event: dict[str, Any], s3, sns) -> dict[str, Any]:
     records = event.get("Records")
     if not isinstance(records, list) or not records:
         raise BrokerRejected("dead-letter event has no records")
@@ -635,7 +638,26 @@ def _failure(event: dict[str, Any], s3) -> dict[str, Any]:
             body = json.loads(str(record.get("body") or ""))
         except json.JSONDecodeError as error:
             raise BrokerRejected("dead-letter body is invalid JSON") from error
-        operations.append(_record_async_failure(s3, body)["operation_id"])
+        operation_id = _record_async_failure(s3, body)["operation_id"]
+        response = sns.publish(
+            TopicArn=_required_environment("ALERT_TOPIC_ARN"),
+            Subject="AI Quant Lab infrastructure apply failed",
+            Message=json.dumps(
+                {
+                    "schema_version": "1",
+                    "operation_id": operation_id,
+                    "state": "async_retries_exhausted",
+                    "main_stack_name": _required_environment("MAIN_STACK_NAME"),
+                    "transaction_authority": False,
+                    "live_effect": "none",
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
+        if not response.get("MessageId"):
+            raise BrokerRejected("terminal failure alert was not accepted by SNS")
+        operations.append(operation_id)
     return {
         "schema_version": "1",
         "state": "failure_recorded",
@@ -645,23 +667,25 @@ def _failure(event: dict[str, Any], s3) -> dict[str, Any]:
     }
 
 
-def handle(event: dict[str, Any], *, s3=None, cloudformation=None) -> dict:
+def handle(event: dict[str, Any], *, s3=None, cloudformation=None, sns=None) -> dict:
     if not isinstance(event, dict):
         raise BrokerRejected("event must be an object")
     mode = _required_environment("BROKER_MODE")
     if mode not in {"preview", "apply", "status", "failure"}:
         raise BrokerRejected("broker mode is invalid")
-    if s3 is None or cloudformation is None:
+    if s3 is None or cloudformation is None or (mode == "failure" and sns is None):
         import boto3
 
         s3 = s3 or boto3.client("s3")
         cloudformation = cloudformation or boto3.client("cloudformation")
+        if mode == "failure":
+            sns = sns or boto3.client("sns")
     if mode == "status":
         if event.get("action") != "status":
             raise BrokerRejected("status broker is read only")
         return _status(s3, cloudformation, event)
     if mode == "failure":
-        return _failure(event, s3)
+        return _failure(event, s3, sns)
     request = _validate_template_request(event, mode)
     if mode == "preview":
         return _preview(request, s3, cloudformation)

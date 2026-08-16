@@ -455,6 +455,10 @@ Resources:
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256
+              - Sid: PublishExactTerminalFailureAlert
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopicArn
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -478,7 +482,7 @@ Resources:
     Condition: BrokerActive
     Properties:
       AlarmName: !Sub ${ProjectName}-infrastructure-apply-failure
-      AlarmDescription: Automatic infrastructure apply exhausted all asynchronous retries.
+      AlarmDescription: Infrastructure failure consumer backlog is visible in the dead-letter queue.
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible
       Dimensions:
@@ -605,6 +609,7 @@ Resources:
           MAIN_STACK_NAME: !Ref MainStackName
           ARTIFACT_BUCKET: !Ref ArtifactBucketName
           ARTIFACT_PREFIX: cloudformation/infrastructure-change/
+          ALERT_TOPIC_ARN: !Ref AlertTopicArn
       Tags:
         - Key: Project
           Value: !Ref ProjectName

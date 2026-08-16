@@ -163,6 +163,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
                 "sqs:ReceiveMessage",
                 "sqs:DeleteMessage",
                 "sqs:GetQueueAttributes",
+                "sns:Publish",
             },
         )
 
@@ -267,6 +268,17 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         mapping = self.resources["InfrastructureFailureEventSource"]["Properties"]
         self.assertEqual(mapping["EventSourceArn"], "InfrastructureApplyFailureQueue.Arn")
         self.assertEqual(mapping["FunctionName"], "InfrastructureFailureBrokerFunction.Arn")
+        failure_environment = self.resources["InfrastructureFailureBrokerFunction"]["Properties"]["Environment"][
+            "Variables"
+        ]
+        self.assertEqual(failure_environment["ALERT_TOPIC_ARN"], "AlertTopicArn")
+        publish = next(
+            item
+            for item in policy_statements(self.resources["InfrastructureFailureBrokerRole"])
+            if item["Sid"] == "PublishExactTerminalFailureAlert"
+        )
+        self.assertEqual(publish["Action"], "sns:Publish")
+        self.assertEqual(publish["Resource"], "AlertTopicArn")
 
     def test_failure_queue_has_visible_alarm_to_exact_alert_topic(self) -> None:
         self.assertIn("AlertTopicArn", self.template["Parameters"])
