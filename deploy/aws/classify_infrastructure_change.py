@@ -14,14 +14,39 @@ import pathlib
 from collections.abc import Iterable
 
 
-SAFE_RESOURCE_PREFIXES = (
-    "AWS::CloudWatch::",
-    "AWS::EC2::",
-    "AWS::ECR::",
-    "AWS::Logs::",
-    "AWS::S3::",
-    "AWS::SNS::",
-)
+SUPPORTED_RESOURCE_PROPERTIES = {
+    "AWS::CloudWatch::Alarm": {
+        "ActionsEnabled",
+        "AlarmDescription",
+        "ComparisonOperator",
+        "DatapointsToAlarm",
+        "Dimensions",
+        "EvaluateLowSampleCountPercentile",
+        "EvaluationPeriods",
+        "ExtendedStatistic",
+        "MetricName",
+        "Metrics",
+        "Namespace",
+        "Period",
+        "Statistic",
+        "Tags",
+        "Threshold",
+        "ThresholdMetricId",
+        "TreatMissingData",
+        "Unit",
+    },
+    "AWS::EC2::EIP": {"Tags"},
+    "AWS::EC2::InternetGateway": {"Tags"},
+    "AWS::EC2::RouteTable": {"Tags"},
+    "AWS::EC2::Subnet": {"Tags"},
+    "AWS::EC2::VPC": {"EnableDnsHostnames", "EnableDnsSupport", "Tags"},
+    "AWS::EC2::Volume": {"Iops", "Size", "Tags", "Throughput", "VolumeType"},
+    "AWS::ECR::Repository": {"ImageScanningConfiguration", "ImageTagMutability", "Tags"},
+    "AWS::Logs::LogGroup": {"Tags"},
+    "AWS::S3::Bucket": {"Tags"},
+    "AWS::SNS::Subscription": {"FilterPolicy", "FilterPolicyScope", "RawMessageDelivery"},
+    "AWS::SNS::Topic": {"DisplayName", "Tags", "TracingConfig"},
+}
 
 SENSITIVE_RESOURCE_PREFIXES = (
     "AWS::IAM::",
@@ -39,20 +64,6 @@ SENSITIVE_RESOURCE_TYPES = {
     "AWS::S3::BucketPolicy",
     "AWS::SNS::TopicPolicy",
 }
-
-SENSITIVE_PROPERTY_TOKENS = (
-    "accesscontrol",
-    "imageid",
-    "iam",
-    "key",
-    "kms",
-    "policy",
-    "publicaccess",
-    "role",
-    "secret",
-    "userdata",
-)
-
 
 def _property_names(resource_change: dict) -> list[str]:
     names: list[str] = []
@@ -103,19 +114,18 @@ def classify_changes(changes: Iterable[dict]) -> dict:
             reasons.append(_reason(logical_id, f"sensitive resource type {resource_type}"))
             continue
 
-        if not resource_type.startswith(SAFE_RESOURCE_PREFIXES):
+        allowed_properties = SUPPORTED_RESOURCE_PROPERTIES.get(resource_type)
+        if allowed_properties is None:
             reasons.append(_reason(logical_id, f"unsupported resource type {resource_type}"))
             continue
 
-        if action == "Modify":
-            property_names = _property_names(resource_change)
-            if not property_names:
-                reasons.append(_reason(logical_id, "property-level details are missing"))
-                continue
-            for property_name in property_names:
-                lowered = property_name.lower()
-                if any(token in lowered for token in SENSITIVE_PROPERTY_TOKENS):
-                    reasons.append(_reason(logical_id, f"sensitive property {property_name}"))
+        property_names = _property_names(resource_change)
+        if not property_names:
+            reasons.append(_reason(logical_id, "property-level details are missing"))
+            continue
+        for property_name in property_names:
+            if property_name not in allowed_properties:
+                reasons.append(_reason(logical_id, f"unsupported or sensitive property {property_name}"))
 
     unique_reasons = sorted(set(reasons))
     return {

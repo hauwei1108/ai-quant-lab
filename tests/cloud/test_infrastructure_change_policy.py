@@ -47,7 +47,7 @@ class InfrastructureChangePolicyTest(unittest.TestCase):
         result = self.policy.classify_changes(
             [
                 change("NewAlarm", "AWS::CloudWatch::Alarm", action="Add", replacement=None),
-                change("RuntimeLogs", "AWS::Logs::LogGroup", property_names=("RetentionInDays",)),
+                change("RuntimeLogs", "AWS::Logs::LogGroup", property_names=("Tags",)),
                 change("DataVolume", "AWS::EC2::Volume", property_names=("Size",)),
             ]
         )
@@ -82,6 +82,41 @@ class InfrastructureChangePolicyTest(unittest.TestCase):
             with self.subTest(resource_type=resource_type):
                 self.assertFalse(self.policy.classify_changes([change("Sensitive", resource_type)])["auto_apply"])
 
+    def test_sensitive_adds_and_broad_family_types_fail_closed(self) -> None:
+        candidates = (
+            change(
+                "PublicBucket",
+                "AWS::S3::Bucket",
+                action="Add",
+                replacement=None,
+                property_names=("PublicAccessBlockConfiguration",),
+            ),
+            change(
+                "LaunchTemplate",
+                "AWS::EC2::LaunchTemplate",
+                action="Add",
+                replacement=None,
+                property_names=("LaunchTemplateData",),
+            ),
+            change(
+                "LogForwarder",
+                "AWS::Logs::SubscriptionFilter",
+                action="Add",
+                replacement=None,
+                property_names=("DestinationArn",),
+            ),
+            change(
+                "TopicPolicy",
+                "AWS::SNS::TopicPolicy",
+                action="Add",
+                replacement=None,
+                property_names=("PolicyDocument",),
+            ),
+        )
+        for candidate in candidates:
+            with self.subTest(candidate=candidate):
+                self.assertFalse(self.policy.classify_changes([candidate])["auto_apply"])
+
     def test_runtime_or_access_properties_require_manual_approval(self) -> None:
         for property_name in (
             "IamInstanceProfile",
@@ -100,6 +135,11 @@ class InfrastructureChangePolicyTest(unittest.TestCase):
         missing_details = change("Instance", "AWS::EC2::Instance")
         missing_details["ResourceChange"]["Details"] = []
         self.assertFalse(self.policy.classify_changes([unknown])["auto_apply"])
+        self.assertFalse(self.policy.classify_changes([missing_details])["auto_apply"])
+
+    def test_add_without_property_details_fails_closed(self) -> None:
+        missing_details = change("Alarm", "AWS::CloudWatch::Alarm", action="Add", replacement=None)
+        missing_details["ResourceChange"]["Details"] = []
         self.assertFalse(self.policy.classify_changes([missing_details])["auto_apply"])
 
     def test_no_changes_is_a_noop_not_an_apply(self) -> None:

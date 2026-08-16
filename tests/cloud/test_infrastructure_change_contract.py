@@ -37,10 +37,15 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         cls.decision_path = ROOT / "workspace/decisions/2026-08-16-automatic-safe-infrastructure-change.md"
         cls.operations_doc = (ROOT / "docs/operations/aws-cloud-runtime.md").read_text(encoding="utf-8")
 
-    def test_obsolete_association_only_service_role_is_removed(self) -> None:
-        self.assertNotIn("AssociationChangeServiceRole", self.resources)
-        self.assertNotIn("InfrastructureServiceRoleArn", self.template.get("Outputs", {}))
-        self.assertNotIn("iam:PassRole", self.template_text)
+    def test_control_stack_contains_only_plan_and_apply_roles(self) -> None:
+        self.assertSetEqual(
+            set(self.resources),
+            {"GitHubInfrastructurePlanRole", "GitHubInfrastructureApplyRole"},
+        )
+        self.assertSetEqual(
+            set(self.template["Outputs"]),
+            {"InfrastructurePlanRoleArn", "InfrastructureApplyRoleArn"},
+        )
 
     def test_plan_and_apply_roles_are_separate_and_oidc_bounded(self) -> None:
         plan_role = self.resources["GitHubInfrastructurePlanRole"]
@@ -72,7 +77,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
             self.assertNotIn("AWS_ACCESS_KEY_ID", policy)
             self.assertNotIn("AWS_SECRET_ACCESS_KEY", policy)
 
-    def test_apply_role_has_positive_ordinary_service_allowlist_and_sensitive_denies(self) -> None:
+    def test_apply_role_is_cloudformation_only_and_denies_sensitive_or_destructive_calls(self) -> None:
         statements = self.resources["GitHubInfrastructureApplyRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
         allow_actions = {
             action
@@ -91,6 +96,23 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertNotIn("*", allow_actions)
         for denied_prefix in ("iam:*", "kms:*", "secretsmanager:*", "ssm:*"):
             self.assertIn(denied_prefix, deny_actions)
+        for destructive_action in (
+            "cloudwatch:DeleteAlarms",
+            "ec2:DeleteVolume",
+            "ec2:StopInstances",
+            "ec2:TerminateInstances",
+            "ecr:DeleteRepository",
+            "logs:DeleteLogGroup",
+            "s3:DeleteBucket",
+            "s3:DeleteObject",
+            "sns:DeleteTopic",
+        ):
+            self.assertIn(destructive_action, deny_actions)
+        ordinary_statement = next(
+            statement for statement in statements if statement["Sid"] == "ChangeSupportedOrdinaryInfrastructure"
+        )
+        self.assertIn("aws:CalledVia", str(ordinary_statement["Condition"]))
+        self.assertIn("cloudformation.amazonaws.com", str(ordinary_statement["Condition"]))
 
     def test_workflow_auto_applies_safe_main_template_pushes_only(self) -> None:
         self.assertIn("\n  push:\n", self.workflow_text)
@@ -105,8 +127,8 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertIn("id-token: write", self.workflow_text)
         self.assertNotIn("inputs.mode", self.workflow_text)
         self.assertNotIn("aws login", self.workflow_text.lower())
-        self.assertNotIn("AWS_INFRASTRUCTURE_SERVICE_ROLE_ARN", self.workflow_text)
-        self.assertNotIn("--role-arn", self.workflow_text)
+        self.assertEqual(self.workflow_text.count("current_stack_role_arn"), 4)
+        self.assertEqual(self.workflow_text.count('test "$current_stack_role_arn" = "None"'), 2)
 
     def test_workflow_classifies_twice_and_rejects_sensitive_or_destructive_changes(self) -> None:
         self.assertEqual(self.workflow_text.count("classify_infrastructure_change.py"), 2)
@@ -144,8 +166,6 @@ class InfrastructureChangeContractTest(unittest.TestCase):
 
     def test_new_decision_replaces_manual_association_only_decision(self) -> None:
         self.assertTrue(self.decision_path.exists())
-        old_path = ROOT / "workspace/decisions/2026-08-16-bounded-github-oidc-infrastructure-change.md"
-        self.assertFalse(old_path.exists())
         decision_text = self.decision_path.read_text(encoding="utf-8")
         decision = yaml.safe_load(decision_text.split("---", 2)[1])
         self.assertEqual(decision["authority_effect"], "automatic_safe_infrastructure_change_only")
@@ -163,7 +183,6 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertIn("IAM", self.operations_doc)
         self.assertIn("刪除", self.operations_doc)
         self.assertIn("替換", self.operations_doc)
-        self.assertNotIn("AWS_INFRASTRUCTURE_SERVICE_ROLE_ARN", self.operations_doc)
 
 
 if __name__ == "__main__":

@@ -50,6 +50,11 @@ jobs:
           set -euo pipefail
           test -n "$STACK_NAME"
           test -n "$ARTIFACT_BUCKET"
+          current_stack_role_arn=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].RoleARN' --output text)
+          test "$current_stack_role_arn" = "None" || {
+            echo "Main stack has a persistent CloudFormation service role; automatic apply is forbidden" >&2
+            exit 1
+          }
 
           change_set_name="aiql-infrastructure-preview-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           expected_description="commit=$GITHUB_SHA run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
@@ -208,6 +213,11 @@ jobs:
           test -n "$EXPECTED_DESCRIPTION"
           test -n "$APPROVED_PLAN_DIGEST"
           test "$PLANNED_AT_EPOCH" -gt 0
+          current_stack_role_arn=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].RoleARN' --output text)
+          test "$current_stack_role_arn" = "None" || {
+            echo "Main stack has a persistent CloudFormation service role; automatic apply is forbidden" >&2
+            exit 1
+          }
 
           now_epoch=$(date +%s)
           test "$PLANNED_AT_EPOCH" -le "$now_epoch"
