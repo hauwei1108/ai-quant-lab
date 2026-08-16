@@ -415,6 +415,34 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
         self.assertEqual(status["state"], "async_retries_exhausted")
         self.assertTrue(status["async_retries_exhausted"])
 
+    def test_every_exhausted_terminal_status_uses_one_public_state(self) -> None:
+        s3 = FakeS3(self.template)
+        cloudformation = FakeCloudFormation([[safe_change()]])
+        status_event = {"action": "status", "operation_id": self.operation_id}
+        base = {
+            "schema_version": "1",
+            "operation_id": self.operation_id,
+            "change_set_name": "aiql-infrastructure-test",
+            "async_retries_exhausted": True,
+        }
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
+            for prior_state in ("failed", "rejected"):
+                with self.subTest(prior_state=prior_state):
+                    self.broker._write_operation(s3, self.operation_id, {**base, "state": prior_state})
+                    result = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
+                    self.assertEqual(result["state"], "async_retries_exhausted")
+                    self.assertEqual(result["prior_state"], prior_state)
+                    self.assertTrue(result["terminal"])
+                    self.assertFalse(result["success"])
+
+            self.broker._write_operation(s3, self.operation_id, {**base, "state": "accepted"})
+            cloudformation.execution_status = "OBSOLETE"
+            obsolete = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
+        self.assertEqual(obsolete["state"], "async_retries_exhausted")
+        self.assertEqual(obsolete["prior_state"], "obsolete")
+        self.assertTrue(obsolete["terminal"])
+        self.assertFalse(obsolete["success"])
+
     def test_stale_or_mismatched_aws_preview_and_sensitive_change_are_rejected(self) -> None:
         changes = [safe_change()]
         for mutation in ("stale", "digest", "sensitive"):

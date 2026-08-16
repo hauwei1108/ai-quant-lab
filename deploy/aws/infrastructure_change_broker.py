@@ -322,15 +322,18 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
     }
     if operation is None:
         return {**base, "state": "not_created", "terminal": False, "success": False}
+    retries_exhausted = bool(operation.get("async_retries_exhausted"))
     if operation.get("state") in FAILED_OPERATION_STATES:
+        prior_state = str(operation["state"])
         return {
             **base,
-            "state": operation["state"],
+            "state": "async_retries_exhausted" if retries_exhausted else prior_state,
             "terminal": True,
             "success": False,
             "reason": operation.get("reason", "broker failed closed"),
             "cleanup_pending": bool(operation.get("cleanup_pending")),
-            "async_retries_exhausted": bool(operation.get("async_retries_exhausted")),
+            "async_retries_exhausted": retries_exhausted,
+            **({"prior_state": prior_state} if retries_exhausted else {}),
         }
 
     stack = _stack_snapshot(cloudformation)
@@ -352,6 +355,7 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
                     "success": False,
                     "reason": operation.get("failure_reason", "asynchronous retries were exhausted"),
                     "async_retries_exhausted": True,
+                    "prior_state": str(operation.get("state") or "accepted"),
                 }
             return {**base, "state": str(operation.get("state") or "accepted"), "terminal": False, "success": False}
         raise
@@ -362,15 +366,16 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
     if execution_status == "OBSOLETE":
         return {
             **base,
-            "state": "obsolete",
+            "state": "async_retries_exhausted" if retries_exhausted else "obsolete",
             "stack_status": stack_status,
             "execution_status": execution_status,
             "terminal": True,
             "success": False,
+            "async_retries_exhausted": retries_exhausted,
+            **({"prior_state": "obsolete"} if retries_exhausted else {}),
         }
     terminal = execution_status == "EXECUTE_COMPLETE" and not stack_status.endswith("_IN_PROGRESS")
     cleanup_pending = bool(operation.get("cleanup_pending"))
-    retries_exhausted = bool(operation.get("async_retries_exhausted"))
     if retries_exhausted and execution_status not in {"EXECUTE_IN_PROGRESS", "EXECUTE_COMPLETE"}:
         terminal = True
     success = terminal and stack_status in SUCCESS_STACK_STATUSES and not cleanup_pending and not retries_exhausted
@@ -386,6 +391,15 @@ def _status(s3, cloudformation, event: dict[str, Any]) -> dict:
         "success": success,
         "cleanup_pending": cleanup_pending,
         "async_retries_exhausted": retries_exhausted,
+        **(
+            {
+                "prior_state": "complete"
+                if execution_status == "EXECUTE_COMPLETE"
+                else str(operation.get("state") or "accepted")
+            }
+            if retries_exhausted and terminal
+            else {}
+        ),
     }
 
 
