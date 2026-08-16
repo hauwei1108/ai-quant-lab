@@ -75,6 +75,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
                 "InfrastructurePreviewBrokerRole",
                 "InfrastructureApplyBrokerRole",
                 "InfrastructureStatusBrokerRole",
+                "InfrastructureApplyFailureQueue",
                 "InfrastructurePreviewBrokerFunction",
                 "InfrastructureApplyBrokerFunction",
                 "InfrastructureStatusBrokerFunction",
@@ -145,7 +146,7 @@ class InfrastructureChangeContractTest(unittest.TestCase):
     def test_apply_broker_uses_positive_service_allowlist_and_preserves_rollback(self) -> None:
         role = self.resources["InfrastructureApplyBrokerRole"]
         allow_actions = actions(role)
-        for wildcard in ("cloudwatch:*", "ecr:*", "logs:*", "s3:*", "sns:*", "iam:*", "kms:*"):
+        for wildcard in ("cloudwatch:*", "ec2:*", "ec2:Describe*", "ecr:*", "logs:*", "s3:*", "sns:*", "iam:*", "kms:*"):
             self.assertNotIn(wildcard, allow_actions)
         for action in (
             "cloudwatch:PutMetricAlarm",
@@ -183,8 +184,12 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, ordinary_actions)
         operation = next(item for item in policy_statements(role) if item["Sid"] == "WriteDurableOperationState")
-        self.assertSetEqual(set(operation["Action"]), {"s3:GetObject", "s3:PutObject"})
+        self.assertEqual(operation["Action"], "s3:PutObject")
         self.assertIn("cloudformation/infrastructure-operation", str(operation["Resource"]))
+        read_state = next(item for item in policy_statements(role) if item["Sid"] == "ReadAWSPreviewAndDurableOperationState")
+        self.assertEqual(read_state["Action"], "s3:GetObject")
+        self.assertNotIn("Condition", read_state)
+        self.assertIn("cloudformation/infrastructure-preview", str(read_state["Resource"]))
         self.assertIn("aws:CalledVia", str(ordinary["Condition"]))
         self.assertIn("cloudformation.amazonaws.com", str(ordinary["Condition"]))
 
@@ -224,6 +229,9 @@ class InfrastructureChangeContractTest(unittest.TestCase):
             self.assertEqual(function["Environment"]["Variables"]["BROKER_MODE"], mode)
             self.assertEqual(function["ReservedConcurrentExecutions"], concurrency)
             self.assertEqual(function["Handler"], "infrastructure_change_broker.lambda_handler")
+        apply_function = self.resources["InfrastructureApplyBrokerFunction"]["Properties"]
+        self.assertEqual(apply_function["DeadLetterConfig"]["TargetArn"], "InfrastructureApplyFailureQueue.Arn")
+        self.assertEqual(self.resources["InfrastructureApplyFailureQueue"]["Properties"]["SqsManagedSseEnabled"], True)
 
     def test_workflow_auto_applies_only_safe_main_pushes_through_lambda(self) -> None:
         self.assertIn("\n  push:\n", self.workflow_text)
@@ -248,8 +256,9 @@ class InfrastructureChangeContractTest(unittest.TestCase):
         self.assertNotIn("aws login", self.workflow_text.lower())
 
     def test_workflow_binds_version_hash_digest_time_and_durable_operation(self) -> None:
-        for value in ("VersionId", "template_sha256", "expected_plan_digest", "operation_id", "previewed_at_epoch"):
+        for value in ("VersionId", "template_sha256", "expected_plan_digest", "operation_id"):
             self.assertIn(value, self.workflow_text)
+        self.assertNotIn("previewed_at_epoch", self.workflow_text)
         self.assertEqual(self.workflow_text.count("--server-side-encryption AES256"), 2)
         self.assertIn("--invocation-type Event", self.workflow_text)
         self.assertIn("--cli-read-timeout 390", self.workflow_text)

@@ -55,7 +55,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 1. `infrastructure-plan` 以 OIDC 上傳加密且有版本號的 exact template；GitHub Role 本身沒有 CloudFormation 權限，只能呼叫 AWS 內固定的 Preview Broker 建立 property-level 變更集。沒有變更時正常結束，不部署。
 2. 一般資源的新增與不需替換的原地修改可以進入自動通道；修改中的既有資源必須先證明 drift 為 `IN_SYNC`。
 3. 刪除、替換、未知資源、缺少 property-level 細節、IAM、KMS、Secret、SSM Host Command、資源 Policy、Security Group，以及 EC2 的 Image／UserData／Instance Role 變更一律停止，標記 `manual_approval_required`。
-4. 自動套用前，另一個 AWS Apply Broker 會非同步處理同一個 deterministic operation identity：讀取 exact S3 object version、核對 template SHA-256、收齊 CloudFormation 所有分頁、重新建立與分類變更集；完整差異雜湊必須和兩小時內的預覽一致，且修改資源再次通過 drift 才執行。獨立唯讀 Status Broker 從加密的 durable operation state 追蹤結果，GitHub 連線中斷也不會失去本次操作身分。
+4. Preview Broker 先把 digest、exact template SHA、分類與 AWS 時間寫入 GitHub 無權偽造的加密 preview record。自動套用前，AWS Apply Broker 非同步處理同一個 deterministic operation identity：讀取該 record 與 exact S3 object version、核對 SHA-256、收齊 CloudFormation 所有分頁、重新建立與分類變更集；完整差異雜湊必須和兩小時內的 AWS preview 一致，且修改資源再次通過 drift 才執行。獨立唯讀 Status Broker 從加密的 durable operation state 追蹤結果；`accepted`、`execution_requested` 或 `execution_unknown` 會以同一 client token 接續，最終非同步失敗進入加密 DLQ。Template 刪除失敗會標示 `cleanup_pending`、讓本次非成功並由同一 operation retry，不會靜默略過。
 5. `infrastructure-release` OIDC Role 只有上傳 exact template 與呼叫 exact Apply Broker 的權限；沒有 CloudFormation、一般 AWS 服務、`iam:PassRole` 或修改 Broker 的權限。只有 AWS 內受保護且由 Lambda Service 使用的 Broker Role 能執行 safe change set 與必要 rollback，而且一般服務動作必須由 CloudFormation 呼叫。
 6. Property-level Before／After 內容保留為七天 GitHub artifact。人工 `workflow_dispatch` 只做預覽，不會套用。
 

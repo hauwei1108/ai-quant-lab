@@ -195,6 +195,13 @@ Resources:
                 Effect: Allow
                 Action: [s3:GetObjectVersion, s3:DeleteObjectVersion]
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: WriteAWSVerifiedPreviewRecord
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-preview/*
+                Condition:
+                  StringEquals:
+                    s3:x-amz-server-side-encryption: AES256
               - Sid: CreateAndInspectPreviewOnly
                 Effect: Allow
                 Action:
@@ -240,11 +247,15 @@ Resources:
                 Effect: Allow
                 Action: [s3:GetObjectVersion, s3:DeleteObjectVersion]
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-change/*
+              - Sid: ReadAWSPreviewAndDurableOperationState
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-preview/*
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
               - Sid: WriteDurableOperationState
                 Effect: Allow
-                Action:
-                  - s3:GetObject
-                  - s3:PutObject
+                Action: s3:PutObject
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucketName}/cloudformation/infrastructure-operation/*
                 Condition:
                   StringEquals:
@@ -273,7 +284,15 @@ Resources:
                 Action:
                   - cloudwatch:DescribeAlarms
                   - cloudwatch:ListTagsForResource
-                  - ec2:Describe*
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeInternetGateways
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeTags
+                  - ec2:DescribeVolumeAttribute
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeVpcAttribute
+                  - ec2:DescribeVpcs
                   - ecr:DescribeRepositories
                   - ecr:ListTagsForResource
                   - logs:DescribeLogGroups
@@ -335,6 +354,10 @@ Resources:
                 Condition:
                   ForAnyValue:StringEquals:
                     aws:CalledVia: cloudformation.amazonaws.com
+              - Sid: SendTerminalAsyncFailureToExactQueue
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt InfrastructureApplyFailureQueue.Arn
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -384,6 +407,18 @@ Resources:
         - Key: Authority
           Value: protected-read-only-status-broker
 
+  InfrastructureApplyFailureQueue:
+    Type: AWS::SQS::Queue
+    Condition: BrokerActive
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Authority
+          Value: infrastructure-apply-failure-only
+
   InfrastructurePreviewBrokerFunction:
     Type: AWS::Lambda::Function
     Condition: BrokerActive
@@ -426,6 +461,8 @@ Resources:
       Timeout: 840
       MemorySize: 256
       ReservedConcurrentExecutions: 1
+      DeadLetterConfig:
+        TargetArn: !GetAtt InfrastructureApplyFailureQueue.Arn
       Code:
         S3Bucket: !Ref InfrastructureBrokerCodeBucket
         S3Key: !Ref BrokerCodeKey

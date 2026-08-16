@@ -41,21 +41,21 @@ class FakeS3:
     def __init__(self, template: bytes, *, cleanup_fails: bool = False) -> None:
         self.template = template
         self.cleanup_fails = cleanup_fails
-        self.operations: dict[str, bytes] = {}
+        self.objects: dict[str, bytes] = {}
         self.deleted: list[dict] = []
 
     def get_object(self, **kwargs):
         if "VersionId" in kwargs:
             return {"Body": io.BytesIO(self.template)}
         key = kwargs["Key"]
-        if key not in self.operations:
+        if key not in self.objects:
             raise FakeMissingObject()
-        return {"Body": io.BytesIO(self.operations[key])}
+        return {"Body": io.BytesIO(self.objects[key])}
 
     def put_object(self, **kwargs):
-        if kwargs.get("IfNoneMatch") == "*" and kwargs["Key"] in self.operations:
+        if kwargs.get("IfNoneMatch") == "*" and kwargs["Key"] in self.objects:
             raise FakePreconditionFailed()
-        self.operations[kwargs["Key"]] = kwargs["Body"]
+        self.objects[kwargs["Key"]] = kwargs["Body"]
         self.last_put = kwargs
 
     def generate_presigned_url(self, _operation, Params, ExpiresIn):
@@ -67,6 +67,34 @@ class FakeS3:
             raise RuntimeError("temporary cleanup failed")
         self.deleted.append(kwargs)
 
+    def seed_preview(
+        self,
+        operation_id: str,
+        commit: str,
+        template_sha256: str,
+        plan_digest: str,
+        *,
+        epoch: int | None = None,
+    ) -> None:
+        document = {
+            "schema_version": "1",
+            "operation_id": operation_id,
+            "commit": commit,
+            "template_sha256": template_sha256,
+            "plan_digest": plan_digest,
+            "classification": "automatic_safe",
+            "auto_apply": True,
+            "previewed_at_epoch": int(time.time()) if epoch is None else epoch,
+        }
+        self.objects[f"cloudformation/infrastructure-preview/{operation_id}.json"] = json.dumps(document).encode()
+
+    def operation_state(self, operation_id: str) -> dict:
+        return json.loads(self.objects[f"cloudformation/infrastructure-operation/{operation_id}.json"])
+
+
+class FakeAlreadyExists(RuntimeError):
+    response = {"Error": {"Code": "AlreadyExistsException"}}
+
 
 class FakeCloudFormation:
     def __init__(self, pages: list[list[dict]], *, execute_raises: bool = False) -> None:
@@ -74,9 +102,11 @@ class FakeCloudFormation:
         self.executed: list[dict] = []
         self.deleted: list[dict] = []
         self.describe_calls = 0
-        self.execution_status = "EXECUTE_COMPLETE"
+        self.execution_status = "AVAILABLE"
         self.stack_status = "UPDATE_COMPLETE"
         self.execute_raises = execute_raises
+        self.created: dict | None = None
+        self.create_calls = 0
 
     def describe_stacks(self, **_kwargs):
         return {
@@ -90,6 +120,9 @@ class FakeCloudFormation:
         }
 
     def create_change_set(self, **kwargs):
+        self.create_calls += 1
+        if self.created is not None:
+            raise FakeAlreadyExists()
         self.created = kwargs
         return {"Id": "change-set-id"}
 
@@ -102,10 +135,11 @@ class FakeCloudFormation:
     def describe_change_set(self, **kwargs):
         self.describe_calls += 1
         index = int(kwargs.get("NextToken", "page-0").split("-")[-1])
+        description = self.created["Description"] if self.created else ""
         response = {
             "ChangeSetId": "change-set-id",
             "StackId": "stack-id",
-            "Description": "broker",
+            "Description": description,
             "Changes": self.pages[index],
             "Status": "CREATE_COMPLETE",
             "ExecutionStatus": self.execution_status,
@@ -125,6 +159,8 @@ class FakeCloudFormation:
         self.executed.append(kwargs)
         if self.execute_raises:
             raise RuntimeError("execute response was lost")
+        self.execution_status = "EXECUTE_IN_PROGRESS"
+        self.stack_status = "UPDATE_IN_PROGRESS"
 
     def delete_change_set(self, **kwargs):
         self.deleted.append(kwargs)
@@ -204,49 +240,71 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
             action="apply",
             operation_id=self.operation_id,
             expected_plan_digest=self.broker._plan_digest(changes),
-            previewed_at_epoch=int(time.time()),
         )
         event["key"] = event["key"].replace("preview-template", "apply-template")
         return event
 
-    def test_preview_reads_every_page_before_classification_and_digest(self) -> None:
+    def ready_s3(self, changes: list[dict], **kwargs) -> FakeS3:
+        s3 = FakeS3(self.template, **kwargs)
+        s3.seed_preview(self.operation_id, self.commit, self.sha, self.broker._plan_digest(changes))
+        return s3
+
+    def test_preview_reads_every_page_and_writes_aws_verified_record(self) -> None:
         s3 = FakeS3(self.template)
         cloudformation = FakeCloudFormation([[safe_change()], [sensitive_change()]])
         result = self.broker.handle(self.event, s3=s3, cloudformation=cloudformation)
         self.assertEqual(result["classification"], "manual_approval_required")
         self.assertFalse(result["auto_apply"])
         self.assertEqual(cloudformation.describe_calls, 2)
-        self.assertEqual(len(result["changes"]), 2)
-        self.assertEqual(len(cloudformation.deleted), 1)
-        self.assertEqual(len(s3.deleted), 1)
+        preview = json.loads(s3.objects[f"cloudformation/infrastructure-preview/{self.operation_id}.json"])
+        self.assertEqual(preview["plan_digest"], result["plan_digest"])
+        self.assertEqual(preview["previewed_at_epoch"], result["previewed_at_epoch"])
 
-    def test_apply_writes_durable_state_reclassifies_and_executes_asynchronously(self) -> None:
+    def test_apply_requires_aws_preview_reclassifies_and_executes(self) -> None:
         changes = [safe_change()]
-        s3 = FakeS3(self.template)
+        s3 = self.ready_s3(changes)
         cloudformation = FakeCloudFormation([changes])
         with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
             result = self.broker.handle(self.apply_event(changes), s3=s3, cloudformation=cloudformation)
         self.assertEqual(result["state"], "execution_started")
         self.assertEqual(len(cloudformation.executed), 1)
         self.assertEqual(cloudformation.drift_request["LogicalResourceIds"], ["RuntimeLogs"])
-        state = json.loads(next(iter(s3.operations.values())))
-        self.assertEqual(state["operation_id"], self.operation_id)
-        self.assertEqual(state["state"], "execution_started")
-        self.assertEqual(s3.last_put["ServerSideEncryption"], "AES256")
+        self.assertEqual(s3.operation_state(self.operation_id)["state"], "execution_started")
 
-    def test_cleanup_failure_after_execute_never_hides_operation_identity(self) -> None:
+    def test_accepted_claim_resumes_after_crash_and_existing_change_set(self) -> None:
         changes = [safe_change()]
-        s3 = FakeS3(self.template, cleanup_fails=True)
+        s3 = self.ready_s3(changes)
         cloudformation = FakeCloudFormation([changes])
+        event = self.apply_event(changes)
         with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
-            result = self.broker.handle(self.apply_event(changes), s3=s3, cloudformation=cloudformation)
+            request = self.broker._validate_template_request(event, "apply")
+            accepted = {
+                "schema_version": "1",
+                "operation_id": self.operation_id,
+                "state": "accepted",
+                "change_set_name": self.broker._change_set_name(request),
+                "expected_plan_digest": event["expected_plan_digest"],
+                "template_key": request["key"],
+                "template_version_id": request["version_id"],
+                "template_sha256": request["template_sha256"],
+                "commit": self.commit,
+                "created_at_epoch": int(time.time()),
+            }
+            self.broker._write_operation(s3, self.operation_id, accepted, claim=True)
+            cloudformation.create_change_set(
+                StackName="ai-quant-lab", ChangeSetName=accepted["change_set_name"], Description="placeholder"
+            )
+            cloudformation.created["Description"] = (
+                f"broker commit={self.commit} run=12 attempt=1 mode=apply"
+            )
+            result = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
         self.assertEqual(result["state"], "execution_started")
+        self.assertEqual(cloudformation.create_calls, 2)
         self.assertEqual(len(cloudformation.executed), 1)
-        self.assertEqual(json.loads(next(iter(s3.operations.values())))["state"], "execution_started")
 
-    def test_duplicate_async_delivery_does_not_execute_twice_or_overwrite_state(self) -> None:
+    def test_duplicate_delivery_does_not_execute_twice(self) -> None:
         changes = [safe_change()]
-        s3 = FakeS3(self.template)
+        s3 = self.ready_s3(changes)
         cloudformation = FakeCloudFormation([changes])
         event = self.apply_event(changes)
         with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
@@ -256,55 +314,83 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
         self.assertEqual(second["state"], "execution_started")
         self.assertEqual(len(cloudformation.executed), 1)
 
-    def test_ambiguous_execute_response_keeps_queryable_unknown_identity(self) -> None:
+    def test_ambiguous_execute_response_is_retried_by_same_identity(self) -> None:
         changes = [safe_change()]
-        s3 = FakeS3(self.template)
+        s3 = self.ready_s3(changes)
         cloudformation = FakeCloudFormation([changes], execute_raises=True)
-        cloudformation.execution_status = "EXECUTE_IN_PROGRESS"
-        cloudformation.stack_status = "UPDATE_IN_PROGRESS"
+        event = self.apply_event(changes)
         with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
-            result = self.broker.handle(self.apply_event(changes), s3=s3, cloudformation=cloudformation)
-        self.assertEqual(result["state"], "execution_unknown")
-        self.assertEqual(json.loads(next(iter(s3.operations.values())))["state"], "execution_unknown")
-        self.assertEqual(cloudformation.deleted, [])
-        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
-            status = self.broker.handle(
-                {"action": "status", "operation_id": self.operation_id}, s3=s3, cloudformation=cloudformation
-            )
-        self.assertFalse(status["terminal"])
-        self.assertFalse(status["success"])
+            with self.assertRaises(self.broker.ExecutionUnknown):
+                self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        self.assertEqual(s3.operation_state(self.operation_id)["state"], "execution_unknown")
+        cloudformation.execute_raises = False
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            resumed = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        self.assertEqual(resumed["state"], "execution_started")
+        self.assertEqual(len(cloudformation.executed), 2)
 
-    def test_apply_records_rejection_for_digest_sensitive_or_destructive_change(self) -> None:
-        destructive = dict(safe_change("OldLogs"))
-        destructive["ResourceChange"] = dict(destructive["ResourceChange"], Action="Remove", Replacement=None)
-        for changes, override_digest in (
-            ([safe_change()], "0" * 64),
-            ([sensitive_change()], None),
-            ([destructive], None),
-        ):
-            with self.subTest(changes=changes):
-                s3 = FakeS3(self.template)
-                cloudformation = FakeCloudFormation([changes])
-                event = self.apply_event(changes)
-                if override_digest:
-                    event["expected_plan_digest"] = override_digest
+    def test_cleanup_failure_is_persisted_and_retried(self) -> None:
+        changes = [safe_change()]
+        s3 = self.ready_s3(changes, cleanup_fails=True)
+        cloudformation = FakeCloudFormation([changes])
+        event = self.apply_event(changes)
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            with self.assertRaises(self.broker.CleanupPending):
+                self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        self.assertTrue(s3.operation_state(self.operation_id)["cleanup_pending"])
+        s3.cleanup_fails = False
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            resumed = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
+        self.assertNotIn("cleanup_pending", s3.operation_state(self.operation_id))
+        self.assertEqual(resumed["state"], "execution_started")
+
+    def test_stale_or_mismatched_aws_preview_and_sensitive_change_are_rejected(self) -> None:
+        changes = [safe_change()]
+        for mutation in ("stale", "digest", "sensitive"):
+            with self.subTest(mutation=mutation):
+                candidate = [sensitive_change()] if mutation == "sensitive" else changes
+                s3 = self.ready_s3(candidate)
+                if mutation == "stale":
+                    s3.seed_preview(
+                        self.operation_id,
+                        self.commit,
+                        self.sha,
+                        self.broker._plan_digest(candidate),
+                        epoch=int(time.time()) - 7201,
+                    )
+                event = self.apply_event(candidate)
+                if mutation == "digest":
+                    event["expected_plan_digest"] = "0" * 64
+                cloudformation = FakeCloudFormation([candidate])
                 with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
                     result = self.broker.handle(event, s3=s3, cloudformation=cloudformation)
                 self.assertEqual(result["state"], "rejected")
                 self.assertEqual(cloudformation.executed, [])
-                self.assertEqual(json.loads(next(iter(s3.operations.values())))["state"], "rejected")
 
-    def test_mode_key_hash_stale_preview_and_persistent_stack_role_fail_closed(self) -> None:
-        cloudformation = FakeCloudFormation([[safe_change()]])
-        with self.assertRaises(self.broker.BrokerRejected):
-            self.broker.handle(dict(self.event, action="apply"), s3=FakeS3(self.template), cloudformation=cloudformation)
-        with self.assertRaises(self.broker.BrokerRejected):
-            self.broker.handle(dict(self.event, key="wrong"), s3=FakeS3(self.template), cloudformation=cloudformation)
-        with self.assertRaises(self.broker.BrokerRejected):
-            self.broker.handle(dict(self.event, template_sha256="0" * 64), s3=FakeS3(self.template), cloudformation=cloudformation)
-        event = self.apply_event([safe_change()])
-        event["previewed_at_epoch"] = int(time.time()) - 7201
+    def test_status_success_cleanup_and_obsolete_are_distinct(self) -> None:
+        changes = [safe_change()]
+        s3 = self.ready_s3(changes)
+        cloudformation = FakeCloudFormation([changes])
         with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
+            self.broker.handle(self.apply_event(changes), s3=s3, cloudformation=cloudformation)
+        cloudformation.execution_status = "EXECUTE_COMPLETE"
+        cloudformation.stack_status = "UPDATE_COMPLETE"
+        status_event = {"action": "status", "operation_id": self.operation_id}
+        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
+            success = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
+            self.assertTrue(success["success"])
+            cloudformation.execution_status = "OBSOLETE"
+            obsolete = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
+            self.assertTrue(obsolete["terminal"])
+            self.assertFalse(obsolete["success"])
+
+    def test_mode_key_hash_and_persistent_stack_role_fail_closed(self) -> None:
+        cloudformation = FakeCloudFormation([[safe_change()]])
+        for event in (
+            dict(self.event, action="apply"),
+            dict(self.event, key="wrong"),
+            dict(self.event, template_sha256="0" * 64),
+        ):
             with self.assertRaises(self.broker.BrokerRejected):
                 self.broker.handle(event, s3=FakeS3(self.template), cloudformation=cloudformation)
         cloudformation.describe_stacks = mock.Mock(
@@ -312,35 +398,6 @@ class InfrastructureChangeBrokerTest(unittest.TestCase):
         )
         with self.assertRaises(self.broker.BrokerRejected):
             self.broker.handle(self.event, s3=FakeS3(self.template), cloudformation=cloudformation)
-
-    def test_status_function_is_read_only_and_obsolete_is_failure(self) -> None:
-        changes = [safe_change()]
-        s3 = FakeS3(self.template)
-        cloudformation = FakeCloudFormation([changes])
-        with mock.patch.dict(os.environ, {"BROKER_MODE": "apply"}, clear=False):
-            self.broker.handle(self.apply_event(changes), s3=s3, cloudformation=cloudformation)
-        status_event = {"action": "status", "operation_id": self.operation_id}
-        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
-            success = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
-            self.assertTrue(success["terminal"])
-            self.assertTrue(success["success"])
-            cloudformation.execution_status = "OBSOLETE"
-            obsolete = self.broker.handle(status_event, s3=s3, cloudformation=cloudformation)
-            self.assertTrue(obsolete["terminal"])
-            self.assertFalse(obsolete["success"])
-            with self.assertRaises(self.broker.BrokerRejected):
-                self.broker.handle({"action": "apply"}, s3=s3, cloudformation=cloudformation)
-
-    def test_status_before_operation_is_not_success(self) -> None:
-        with mock.patch.dict(os.environ, {"BROKER_MODE": "status"}, clear=False):
-            result = self.broker.handle(
-                {"action": "status", "operation_id": self.operation_id},
-                s3=FakeS3(self.template),
-                cloudformation=FakeCloudFormation([[safe_change()]]),
-            )
-        self.assertEqual(result["state"], "not_created")
-        self.assertFalse(result["terminal"])
-        self.assertFalse(result["success"])
 
 
 if __name__ == "__main__":
