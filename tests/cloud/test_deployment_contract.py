@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import unittest
 
 import yaml
@@ -258,6 +261,125 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("safe_paused=true", self.host_control_script)
         for mutating_action in ("enable", "disable", "start", "stop"):
             self.assertNotIn(f"systemctl {mutating_action}", status_block)
+
+    def test_agent_paper_timer_status_fails_closed_on_systemctl_errors(self) -> None:
+        bash = shutil.which("bash")
+        if os.name == "nt":
+            for candidate in (
+                pathlib.Path(r"C:\Program Files\Git\bin\bash.exe"),
+                pathlib.Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
+            ):
+                if candidate.exists():
+                    bash = str(candidate)
+                    break
+        if not bash:
+            self.skipTest("bash is required for the host status contract")
+
+        function_start = self.host_control_script.index("report_agent_paper_timer() {")
+        function_end = self.host_control_script.index("\n}\n", function_start) + 2
+        function_source = self.host_control_script[function_start:function_end]
+        harness = f"""
+set -euo pipefail
+systemctl() {{
+  case "$3" in
+    --property=LoadState)
+      printf '%s' "$FAKE_LOAD_OUTPUT"
+      return "$FAKE_LOAD_STATUS"
+      ;;
+    --property=UnitFileState)
+      printf '%s' "$FAKE_UNIT_FILE_OUTPUT"
+      return "$FAKE_UNIT_FILE_STATUS"
+      ;;
+    --property=ActiveState)
+      printf '%s' "$FAKE_ACTIVE_OUTPUT"
+      return "$FAKE_ACTIVE_STATUS"
+      ;;
+    *) return 2 ;;
+  esac
+}}
+{function_source}
+report_agent_paper_timer "aiql-agent-paper-session.timer"
+"""
+        cases = (
+            (
+                "paused",
+                ("0", "loaded", "0", "disabled", "0", "inactive"),
+                "load_state=loaded unit_file_state=disabled active_state=inactive safe_paused=true",
+            ),
+            (
+                "load query failure",
+                ("1", "loaded", "0", "disabled", "0", "inactive"),
+                "load_state=unknown unit_file_state=unknown active_state=unknown safe_paused=unknown",
+            ),
+            (
+                "unit file query failure",
+                ("0", "loaded", "1", "disabled", "0", "inactive"),
+                "load_state=loaded unit_file_state=unknown active_state=inactive safe_paused=unknown",
+            ),
+            (
+                "active query failure",
+                ("0", "loaded", "0", "disabled", "1", "inactive"),
+                "load_state=loaded unit_file_state=disabled active_state=unknown safe_paused=unknown",
+            ),
+            (
+                "unit missing",
+                ("0", "not-found", "0", "disabled", "0", "inactive"),
+                "load_state=not-found unit_file_state=unknown active_state=unknown safe_paused=unknown",
+            ),
+            (
+                "enabled",
+                ("0", "loaded", "0", "enabled", "0", "inactive"),
+                "load_state=loaded unit_file_state=enabled active_state=inactive safe_paused=false",
+            ),
+            (
+                "active",
+                ("0", "loaded", "0", "disabled", "0", "active"),
+                "load_state=loaded unit_file_state=disabled active_state=active safe_paused=false",
+            ),
+            (
+                "empty unit file state",
+                ("0", "loaded", "0", "", "0", "inactive"),
+                "load_state=loaded unit_file_state=unknown active_state=inactive safe_paused=unknown",
+            ),
+        )
+        for name, values, expected in cases:
+            with self.subTest(name=name):
+                env = os.environ.copy()
+                (
+                    env["FAKE_LOAD_STATUS"],
+                    env["FAKE_LOAD_OUTPUT"],
+                    env["FAKE_UNIT_FILE_STATUS"],
+                    env["FAKE_UNIT_FILE_OUTPUT"],
+                    env["FAKE_ACTIVE_STATUS"],
+                    env["FAKE_ACTIVE_OUTPUT"],
+                ) = values
+                completed = subprocess.run(
+                    [bash, "-c", harness],
+                    check=True,
+                    capture_output=True,
+                    env=env,
+                    text=True,
+                )
+                self.assertIn(expected, completed.stdout)
+
+    def test_host_control_has_no_unescaped_bash_defaults_inside_fn_sub(self) -> None:
+        for expression in (
+            "${load_state:-unknown}",
+            "${unit_file_state:-unknown}",
+            "${active_state:-unknown}",
+        ):
+            self.assertNotIn(expression, self.host_control_script)
+        self.assertSetEqual(
+            set(re.findall(r"\$\{([^}]+)\}", self.host_control_script)),
+            {
+                "!host_mounts[@]",
+                "!secret_mounts[@]",
+                "AWS::Region",
+                "AlertTopic",
+                "ArtifactBucket",
+                "ProjectName",
+            },
+        )
 
     def test_risk_and_broker_workspace_state_is_persistent_and_recovery_gated(self) -> None:
         user_data = self.host_control_script

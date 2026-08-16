@@ -407,19 +407,32 @@ Resources:
               container_name() { printf 'aiql-%s' "$1"; }
 
               report_agent_paper_timer() {
-                local unit="$1" load_state unit_file_state active_state safe_paused
-                load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null || true)
-                if test "$load_state" != loaded; then
+                local unit="$1" load_state=unknown unit_file_state=unknown active_state=unknown safe_paused query_failed
+                if ! load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null); then
+                  load_state=unknown
                   printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=unknown active_state=unknown safe_paused=unknown\n' \
-                    "$unit" "${load_state:-unknown}"
+                    "$unit" "$load_state"
                   return 0
                 fi
-                unit_file_state=$(systemctl show "$unit" --property=UnitFileState --value 2>/dev/null || true)
-                active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null || true)
+                if test -z "$load_state"; then load_state=unknown; fi
+                if test "$load_state" != loaded; then
+                  printf 'agent-paper-timer unit=%s load_state=%s unit_file_state=unknown active_state=unknown safe_paused=unknown\n' \
+                    "$unit" "$load_state"
+                  return 0
+                fi
+                query_failed=false
+                if ! unit_file_state=$(systemctl show "$unit" --property=UnitFileState --value 2>/dev/null); then
+                  unit_file_state=unknown
+                  query_failed=true
+                fi
+                if ! active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null); then
+                  active_state=unknown
+                  query_failed=true
+                fi
+                if test -z "$unit_file_state"; then unit_file_state=unknown; query_failed=true; fi
+                if test -z "$active_state"; then active_state=unknown; query_failed=true; fi
                 safe_paused=false
-                if test -z "$unit_file_state" || test -z "$active_state"; then
-                  unit_file_state=${unit_file_state:-unknown}
-                  active_state=${active_state:-unknown}
+                if test "$query_failed" = true; then
                   safe_paused=unknown
                 elif test "$unit_file_state" = disabled && test "$active_state" = inactive; then
                   safe_paused=true
