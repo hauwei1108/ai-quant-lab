@@ -43,7 +43,7 @@ FROM cgr.dev/chainguard/python:latest-dev@sha256:5a2c58619a41d1c1c1b474ee6238c15
 
 USER 0
 RUN apk add --no-cache ca-certificates libgomp libstdc++ tzdata && \
-    apk add --no-cache --allow-downgrade \
+    apk add --no-cache \
       openssl=3.5.4-r0 libcrypto3=3.5.4-r0 libssl3=3.5.4-r0 && \
     addgroup -g 10001 aiql && \
     adduser -D -u 10001 -G aiql -h /home/aiql aiql
