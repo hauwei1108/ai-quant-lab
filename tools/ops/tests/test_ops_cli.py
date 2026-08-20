@@ -2210,7 +2210,6 @@ class OpsCliTests(unittest.TestCase):
             verified["operational_qa_decisions"][0]["decision_path"],
             qa_decision.relative_to(self.root).as_posix(),
         )
-
     def test_canary_activation_rejects_failed_unknown_tampered_and_cross_release_qa(self):
         preflight = self.root / "operational-preflight.json"
         preflight.write_text(

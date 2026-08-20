@@ -1,25 +1,23 @@
 schema_version: 2
 automation_key: agent-paper-intraday
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
-status: PAUSED_PENDING_CANARY_ENTRY_QA
-project: C:\repos\AI Quant Lab
-cwd: C:\repos\AI Quant Lab
+status: PENDING_OPERATIONAL_RELEASE
+project: github.com/hauwei1108/ai-quant-lab
+cwd: repository_root
 timezone: Asia/Taipei
 schedule:
-  kind: project_cron
-  weekdays_at:
-    - "11:00"
-    - "11:03"
-  retry_contract: second_run_is_the_only_retry_and_duplicate_handoff_is_safe
+  kind: github_actions_cron
+  weekdays_at: ["11:00", "11:03"]
+  retry_contract: retry_only_when_same_day_intraday_decision_is_absent
 model: gpt-5.6-sol
 reasoning_effort: high
 notification_policy: failed_runs_only
-prompt_file: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
-prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+prompt_file: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
+prompt_sha256: 2135a7926ddc54b732715fe2fbb152ef3e3a9410ef144b1c2631b05110b6eede
 prompt: >-
-  這是 tmf-foreign-options-agreement-only@0.1.0 日盤 Experimental Paper 的 11:00 盤中確認。讀取同日盤前決策與原始 Signal Artifact，並只用已登錄的唯讀 Market、Strategy、Portfolio 與 Ops CLI 確認當日資料、策略資格及盤中走勢仍可驗證。本階段只可 hold 或 flatten，禁止 switch、禁止改方向、禁止換策略，也不得建立新進場；有部位且所有必要證據仍有效時，最後只呼叫一次 ops paper-decision submit --phase intraday --action hold，傳入相同策略、版本、方向與 --signal-artifact。任何資料、Context、Agent、CLI、策略資格、訊號身分或盤中確認無法驗證時送 flatten；沒有部位時 Runtime 會維持現金。不得呼叫部署／維運 Workflow、AWS、SSM、Shioaji SDK、Broker 或 Live。11:03 是唯一重試。
+  只使用同日盤前決策、AWS 去識別 Paper 部位與五分鐘內行情，為相同的 tmf-foreign-options-agreement-only@0.1.0 決定 hold 或 flatten。不得新進場、換策略、改方向或增加口數；任一證據 UNKNOWN 時 flatten。
 authority:
   investment_decision: hold_or_flatten_same_strategy_only
   risk_approval: false
@@ -30,6 +28,8 @@ authority:
   eligible_strategy_version: 0.1.0
 transport:
   cli: ops paper-decision submit
-  path: github_actions_oidc_to_s3
-  aws_sso_required: false
+  workflow: .github/workflows/agent-paper-decisions.yml
+  input: immutable_sanitized_s3_snapshot_and_same_day_premarket_decision
+  decision: fresh_runner_validated_oidc_s3_put
+  codex_aws_permission: none
   long_lived_aws_key: false

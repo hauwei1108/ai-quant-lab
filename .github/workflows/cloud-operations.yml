@@ -16,8 +16,13 @@ on:
           - upload-artifact
           - agent-paper-status
           - agent-paper-rehearse
+          - agent-paper-prepare-release
+          - agent-paper-rehearse-premarket-input
+          - agent-paper-rehearse-intraday-input
           - agent-paper-activate
           - agent-paper-deactivate
+          - agent-paper-prepare-premarket-input
+          - agent-paper-prepare-intraday-input
       request:
         description: Base64url Tool request; use _ when unused
         required: false

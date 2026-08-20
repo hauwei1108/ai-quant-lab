@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -144,7 +145,10 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		return 0, ErrInvalidRequest
 	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) || snapshot.Position == 0 {
+	if err != nil {
+		return 0, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validSnapshot(snapshot, e.now()) || snapshot.Position == 0 {
 		return 0, fmt.Errorf("%w: close snapshot", ErrBrokerStateUnknown)
 	}
 	request, err := e.riskRequest(*e.current)
@@ -182,7 +186,10 @@ func (e *AgentExecutor) Close(ctx context.Context, reason string) (int, error) {
 		return 0, err
 	}
 	post, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(post, e.now()) || post.Position != 0 {
+	if err != nil {
+		return 0, errors.Join(ErrFinalPositionNotFlat, err)
+	}
+	if !validSnapshot(post, e.now()) || post.Position != 0 {
 		return 0, ErrFinalPositionNotFlat
 	}
 	e.current = nil
@@ -199,7 +206,10 @@ func (e *AgentExecutor) HasPosition(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) {
+	if err != nil {
+		return false, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validSnapshot(snapshot, e.now()) {
 		return false, ErrBrokerStateUnknown
 	}
 	return snapshot.Position != 0, nil
@@ -314,6 +324,9 @@ func (e *AgentExecutor) AdoptForRiskReducingClose(ctx context.Context, decision 
 	if err != nil || !validSnapshot(snapshot, e.now()) || snapshot.Position == 0 {
 		return fmt.Errorf("%w: no verified position to adopt", ErrBrokerStateUnknown)
 	}
+	if snapshot.Position > 0 && decision.Side != agentpaper.SideBuy || snapshot.Position < 0 && decision.Side != agentpaper.SideSell {
+		return fmt.Errorf("%w: risk-reducing side does not match verified position", ErrBrokerStateUnknown)
+	}
 	reference, err := e.config.Broker.ReferencePrice(ctx, "TMFR1")
 	if err != nil || reference <= 0 {
 		return fmt.Errorf("%w: instrument reference", ErrBrokerStateUnknown)
@@ -330,7 +343,10 @@ func (e *AgentExecutor) Reconcile(ctx context.Context) (bool, error) {
 		return false, ErrInvalidRequest
 	}
 	snapshot, err := e.config.Broker.Snapshot(ctx, e.config.CycleID)
-	if err != nil || !validSnapshot(snapshot, e.now()) {
+	if err != nil {
+		return false, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validSnapshot(snapshot, e.now()) {
 		return false, ErrBrokerStateUnknown
 	}
 	return snapshot.Position == 0, nil

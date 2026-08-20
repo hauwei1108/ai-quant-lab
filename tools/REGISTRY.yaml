@@ -1202,7 +1202,7 @@ tools:
       - replay cycle|definition-derive|scenario-derive
       - qa runtime-smoke
       - qa fault-probe
-      - paper-decision submit|publish
+      - paper-decision submit
     authority:
       investment_decision: false
       market: false
@@ -1231,23 +1231,21 @@ tools:
 automations:
   agent-paper-premarket:
     id: ai-quant-lab-paper-premarket
-    status: paused_pending_canary_entry_qa
+    status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
-    prompt: workspace/automation/prompts/agent-paper-premarket-1.0.0.md
-    prompt_sha256: ebea5c9592556958028a5f8cddb4809dcf013bf63b48e640047d3336999e3ccf
+    definition_sha256: c4cad9d83813aa71b43e8a34a7648f890c05ed88e34c001eec5132d7e4fe2498
+    prompt: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
+    prompt_sha256: 597dcd156291c79341fa68bda7ccccdc9036a8921ca63a00e8fd37a0c6988b46
     prompt_binding_mode: inline_content
-    automation_definition_sha256: 6f35ca2d5ad5a75010765eb5cca8de4ba3f8ef29802c491c100035fb7286f33a
-    automation_config_sha256: 783d82871a635c40c56db7edb7fb1c5f0389fbb09840e492a24175c75e24a0a4
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+    versioned_definition_sha256: c4cad9d83813aa71b43e8a34a7648f890c05ed88e34c001eec5132d7e4fe2498
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
-    control_plane_status: formal_handler_created_paused
-    configuration_verified: true
-    kind: project_cron
-    project: C:\repos\AI Quant Lab
+    control_plane_status: source_candidate_paused
+    configuration_verified: false
+    kind: github_actions_cron
+    project: github.com/hauwei1108/ai-quant-lab
     timezone: Asia/Taipei
     weekdays_at:
       - "08:15"
@@ -1262,23 +1260,21 @@ automations:
     maximum_switches_per_day: 0
   agent-paper-intraday:
     id: ai-quant-lab-paper-intraday
-    status: paused_pending_canary_entry_qa
+    status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
-    prompt: workspace/automation/prompts/agent-paper-intraday-1.0.0.md
-    prompt_sha256: 9163eb3dba86b93a0684c6dee8ebed93d4bdfcd13aeec1be34248cf5c2865420
+    definition_sha256: 8cab7a3ac31695eec6ce5d84eae94e9a4fcea55cdd371e27e5ec816d2ac06a31
+    prompt: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
+    prompt_sha256: 2135a7926ddc54b732715fe2fbb152ef3e3a9410ef144b1c2631b05110b6eede
     prompt_binding_mode: inline_content
-    automation_definition_sha256: d698e628ef1178d35b3098ea8086e0e3f543cb108b691ac6c54c8942c2ae38e4
-    automation_config_sha256: 201b294912b334f7d44b19cb3aa27f6baf49e20ff327db6bac9d6f73d1276a8f
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+    versioned_definition_sha256: 8cab7a3ac31695eec6ce5d84eae94e9a4fcea55cdd371e27e5ec816d2ac06a31
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
-    control_plane_status: formal_handler_created_paused
-    configuration_verified: true
-    kind: project_cron
-    project: C:\repos\AI Quant Lab
+    control_plane_status: source_candidate_paused
+    configuration_verified: false
+    kind: github_actions_cron
+    project: github.com/hauwei1108/ai-quant-lab
     timezone: Asia/Taipei
     weekdays_at:
       - "11:00"
@@ -1295,8 +1291,8 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 2e6368a100412f16fed96a9731750143602b429536f65aeace16ccdd15d9be98
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+    definition_sha256: 74d2e66da992f64cc9dac88107d6a4c85616efe2e5c4f11ab003b259136ad007
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei

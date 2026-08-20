@@ -27,7 +27,7 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Host Broker、Operational／Development Container，以及三個 Agent Paper timer 的 `load_state`、`unit_file_state`、`active_state` 與 `safe_paused`。只有 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `status`：回報 Host Broker、Operational／Development Container，以及四個 Agent Paper timer 的 `load_state`、`unit_file_state`、`active_state` 與 `safe_paused`。只有 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
 - `logs`
 - `sync-data`
 - `run-tool`
@@ -42,7 +42,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 - `runtime-release`: `AWS_DEPLOY_ROLE_ARN`、`AWS_REGION`、`AWS_ECR_REPOSITORY_URI`、`AWS_INSTANCE_ID`、`AWS_RELEASE_DOCUMENT_NAME`
 - `cloud-operations`: `AWS_OPERATIONS_ROLE_ARN`、`AWS_REGION`、`AWS_INSTANCE_ID`、`AWS_OPERATIONS_DOCUMENT_NAME`
-- `paper`: 保留既有 Paper Decision OIDC variables
+- `paper`: `AWS_PAPER_DECISION_ROLE_ARN`、`AWS_PAPER_QA_ROLE_ARN`、`AWS_REGION`、`AWS_ARTIFACT_BUCKET`
 
 不得設定 `AWS_ACCESS_KEY_ID` 或 `AWS_SECRET_ACCESS_KEY`。
 

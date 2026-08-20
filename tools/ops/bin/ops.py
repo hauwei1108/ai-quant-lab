@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import copy
 import hashlib
 import json
@@ -17,8 +16,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import urllib.error
-import urllib.request
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
@@ -7996,208 +7993,197 @@ def command_qa_fault_probe(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def command_paper_decision_publish(args: argparse.Namespace) -> dict[str, Any]:
-    """Transport one already-made Agent decision through GitHub OIDC.
-
-    This command does not choose a strategy, grant Risk authority, or call AWS.
-    The AWS runtime remains responsible for revalidating the same envelope.
-    """
-    path = Path(args.decision).resolve()
-    if not path.is_file():
-        raise CliError(2, "paper_decision_missing", "Paper Decision 不存在")
-    encoded = path.read_bytes()
-    if not encoded or len(encoded) > 32 * 1024 or encoded.startswith((b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")) or b"\x00" in encoded:
-        raise CliError(2, "paper_decision_invalid", "Paper Decision 必須是小於 32 KiB 的原生 UTF-8 JSON")
-    try:
-        payload = json.loads(encoded.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise CliError(2, "paper_decision_invalid", "Paper Decision 無法解析") from exc
-    if (
-        not isinstance(payload, dict)
-        or payload.get("agent_paper_decision_schema_version") != 2
-        or payload.get("simulation") is not True
-        or payload.get("live_effect") != "none"
-        or payload.get("phase") not in ("premarket", "intraday")
-        or payload.get("action") not in ("cash", "enter", "hold", "switch", "flatten")
-    ):
-        raise CliError(5, "paper_decision_not_transportable", "Paper Decision 未證明模擬隔離或欄位無效")
-    return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
-
-
-def dispatch_paper_decision(
-    encoded: bytes,
-    payload: dict[str, Any],
-    workflow: str,
-    ref: str,
-) -> dict[str, Any]:
-    if workflow != "paper-decision.yml" or ref != "main":
-        raise CliError(2, "paper_transport_target_invalid", "Paper Decision 只能送往 main 的固定 OIDC Workflow")
-    envelope_b64 = base64.b64encode(encoded).decode("ascii")
-    _dispatch_github_workflow(envelope_b64, ref)
-    return {
-        "decision_sha256": digest_bytes(encoded),
-        "cycle_id": payload.get("cycle_id"),
-        "phase": payload.get("phase"),
-        "transport": "github_actions_oidc",
-        "workflow": workflow,
-        "ref": ref,
-        "aws_sso_required": False,
-        "long_lived_aws_key": False,
-        "investment_decision": False,
-        "risk_approval": False,
-        "execution_authorization": False,
-        "live_effect": "none",
-    }
-
-
-def _dispatch_github_workflow(envelope_b64: str, ref: str) -> None:
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if not token:
-        credential = subprocess.run(
-            ["git", "credential", "fill"],
-            cwd=ROOT,
-            input="protocol=https\nhost=github.com\n\n",
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        if credential.returncode == 0:
-            fields = dict(
-                line.split("=", 1)
-                for line in credential.stdout.splitlines()
-                if "=" in line
-            )
-            token = fields.get("password")
-    if not token or not token.strip():
-        raise CliError(6, "paper_transport_credential_unavailable", "既有 GitHub 認證不可用；Paper 維持 cash")
-    body = json.dumps(
-        {"ref": ref, "inputs": {"envelope_b64": envelope_b64}},
-        separators=(",", ":"),
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        "https://api.github.com/repos/hauwei1108/ai-quant-lab/actions/workflows/paper-decision.yml/dispatches",
-        data=body,
-        method="POST",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": "Bearer " + token.strip(),
-            "Content-Type": "application/json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            if response.status != 204:
-                raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受")
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
-        raise CliError(6, "paper_transport_failed", "GitHub OIDC Paper 交接未被接受；Paper 維持 cash") from exc
-
-
 def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     at = parse_time(args.at, "Agent 決策時間")
     trading_date = at.date().isoformat()
+
+    # The operational GitHub path binds every decision to one immutable,
+    # sanitized AWS input snapshot. Legacy local validation may omit this; the
+    # operational publisher and Runtime reject an omitted binding.
+    input_snapshot_path = getattr(args, "input_snapshot", None)
+    input_binding = None
+    if input_snapshot_path:
+        snapshot_path = Path(input_snapshot_path).resolve()
+        try:
+            snapshot_path.relative_to(ROOT.resolve())
+        except ValueError as exc:
+            raise CliError(2, "paper_input_path_invalid", "Paper Input Snapshot 必須位於本次工作區") from exc
+        snapshot = load_document(snapshot_path, "Paper Input Snapshot")
+        if (
+            not isinstance(snapshot, dict)
+            or snapshot.get("agent_paper_input_schema_version") != 1
+            or snapshot.get("trading_date") != trading_date
+            or snapshot.get("phase") != args.phase
+            or not isinstance(snapshot.get("operational_release_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", snapshot["operational_release_id"])
+            or not isinstance(snapshot.get("task_context_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", snapshot["task_context_sha256"])
+            or snapshot.get("simulation") is not True
+            or snapshot.get("live_effect") != "none"
+        ):
+            raise CliError(5, "paper_input_invalid", "Paper Input Snapshot 與本次決策不一致")
+        premarket_sha = snapshot.get("premarket_decision_sha256")
+        if args.phase == "intraday" and (
+            not isinstance(premarket_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", premarket_sha)
+        ):
+            raise CliError(5, "paper_input_premarket_missing", "盤中決策缺少同日盤前決策綁定")
+        input_binding = {
+            "operational_release_id": snapshot["operational_release_id"],
+            "task_context_sha256": snapshot["task_context_sha256"],
+            "input_snapshot_sha256": digest(snapshot_path),
+        }
+        if args.phase == "intraday":
+            input_binding["premarket_decision_sha256"] = premarket_sha
     permitted = {
         "premarket": {"cash", "enter"},
-        "intraday": {"hold", "switch", "flatten"},
+        "intraday": {"hold", "flatten"},
     }
     if args.phase not in permitted or args.action not in permitted[args.phase]:
         raise CliError(2, "paper_decision_phase_invalid", "Paper Decision 的階段與動作不相容")
-    requires_strategy = args.action in {"enter", "hold", "switch"}
-    if requires_strategy:
-        if not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"} or not args.signal_artifact:
-            raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
-        validate_identifier(args.strategy_id, "策略 ID")
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
-            raise CliError(2, "paper_strategy_version_invalid", "策略版本格式無效")
-        definition = ROOT / "strategies" / "library" / args.strategy_id / f"{args.strategy_version}.yaml"
-        state_path = ROOT / "strategies" / "state" / args.strategy_id / f"{args.strategy_version}.json"
-        if not definition.is_file() or not state_path.is_file():
-            raise CliError(5, "paper_strategy_missing", "策略定義或狀態不存在")
-        state = load_document(state_path, "策略狀態")
-        if (
-            not isinstance(state, dict)
-            or state.get("strategy_id") != args.strategy_id
-            or state.get("version") != args.strategy_version
-            or state.get("stage") not in {"experimental_paper", "paper"}
-        ):
-            raise CliError(5, "paper_strategy_not_eligible", "策略尚未取得 Paper 資格")
-        strategy = {
-            "strategy_id": args.strategy_id,
-            "strategy_version": args.strategy_version,
-            "stage": state["stage"],
-            "definition_sha256": digest(definition),
-            "state_sha256": digest(state_path),
-        }
-
-        signal_path = Path(args.signal_artifact).resolve()
+    requires_strategy = args.action in {"enter", "hold"}
+    inherited_premarket = None
+    premarket_decision_path = getattr(args, "premarket_decision", None)
+    if args.action == "hold" and not premarket_decision_path:
+        raise CliError(5, "paper_premarket_decision_required", "盤中續抱必須綁定同日盤前進場決策")
+    if args.action == "hold" and premarket_decision_path:
+        premarket_path = Path(premarket_decision_path).resolve()
         try:
-            signal_path.relative_to((ROOT / "workspace" / "signals").resolve())
+            premarket_path.relative_to(ROOT.resolve())
         except ValueError as exc:
-            raise CliError(2, "paper_signal_path_invalid", "Paper Signal 必須位於正式 Signal 目錄") from exc
-        signal = load_document(signal_path, "Paper Signal")
-        detail = signal.get("signal_detail") if isinstance(signal, dict) else None
-        guard = detail.get("opening_gap_guard") if isinstance(detail, dict) else None
-        stop_distance = detail.get("protective_stop_distance_points") if isinstance(detail, dict) else None
-        expected_signal = "long" if args.side == "Buy" else "short"
-        valid_signal = (
-            isinstance(signal, dict)
-            and signal.get("schema_version") == "1"
-            and signal.get("strategy_id") == args.strategy_id
-            and signal.get("strategy_version") == args.strategy_version
-            and signal.get("strategy_stage") == state["stage"]
-            and signal.get("purpose") == "paper"
-            and signal.get("as_of") == trading_date
-            and signal.get("data_product") == "TMF"
-            and signal.get("raw_signal") == expected_signal
-            and signal.get("effective_signal") == expected_signal
-            and signal.get("portfolio_eligible") is True
-            and signal.get("portfolio_decision") is False
-            and signal.get("risk_approved") is False
-            and signal.get("execution_authorized") is False
-            and isinstance(guard, dict)
-            and guard.get("execution_date") == trading_date
-            and isinstance(guard.get("contract"), str)
-            and re.fullmatch(r"[0-9]{6}", guard["contract"])
-        )
-        try:
-            prior_close = float(guard.get("prior_close")) if isinstance(guard, dict) else 0.0
-            maximum_gap = float(guard.get("maximum_directional_gap_return")) if isinstance(guard, dict) else -1.0
-            stop_distance = float(stop_distance)
-        except (TypeError, ValueError):
-            valid_signal = False
-            prior_close = 0.0
-            maximum_gap = -1.0
-            stop_distance = 0.0
+            raise CliError(2, "paper_premarket_path_invalid", "同日盤前決策必須位於本次工作區") from exc
+        inherited_premarket = load_document(premarket_path, "同日盤前決策")
         if (
-            not valid_signal
-            or not math.isfinite(prior_close)
-            or prior_close <= 0
-            or not math.isfinite(maximum_gap)
-            or maximum_gap < 0
-            or maximum_gap >= 1
-            or not math.isfinite(stop_distance)
-            or stop_distance <= 0
+            not isinstance(inherited_premarket, dict)
+            or inherited_premarket.get("agent_paper_decision_schema_version") != 2
+            or inherited_premarket.get("trading_date") != trading_date
+            or inherited_premarket.get("phase") != "premarket"
+            or inherited_premarket.get("action") != "enter"
+            or inherited_premarket.get("simulation") is not True
+            or inherited_premarket.get("live_effect") != "none"
+            or not isinstance(inherited_premarket.get("strategy"), dict)
+            or not isinstance(inherited_premarket.get("signal"), dict)
+            or inherited_premarket.get("side") not in {"Buy", "Sell"}
+            or input_binding is None
+            or input_binding.get("premarket_decision_sha256") != digest(premarket_path)
         ):
-            raise CliError(5, "paper_signal_not_eligible", "Paper Signal 與凍結策略、方向、日期或風險上限不一致")
-        # Preserve the Strategy distance while applying the qualified account
-        # overlay: 392 points * TWD 10 + TWD 80 round-trip cost = TWD 4,000.
-        effective_stop_distance = min(stop_distance, 392.0)
-        signal_binding = {
-            "signal_id": signal.get("signal_id"),
-            "artifact_sha256": digest(signal_path),
-            "raw_signal": expected_signal,
-            "effective_signal": expected_signal,
-            "opening_gap_guard": {
-                "execution_date": trading_date,
-                "contract": guard["contract"],
-                "prior_close": prior_close,
-                "maximum_directional_gap_return": maximum_gap,
-            },
-            "strategy_stop_distance_points": stop_distance,
-            "protective_stop_distance_points": effective_stop_distance,
-        }
-        if not isinstance(signal_binding["signal_id"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", signal_binding["signal_id"]):
-            raise CliError(5, "paper_signal_not_eligible", "Paper Signal 身分無效")
+            raise CliError(5, "paper_premarket_decision_invalid", "盤中持有缺少相符的同日盤前進場決策")
+    if requires_strategy:
+        if inherited_premarket is not None:
+            strategy = inherited_premarket["strategy"]
+            signal_binding = inherited_premarket["signal"]
+            inherited_side = inherited_premarket["side"]
+        elif not args.strategy_id or not args.strategy_version or args.side not in {"Buy", "Sell"} or not args.signal_artifact:
+            raise CliError(2, "paper_strategy_required", "這個動作必須指定合格策略、版本與方向")
+        else:
+            validate_identifier(args.strategy_id, "策略 ID")
+            if args.strategy_id != "tmf-foreign-options-agreement-only" or args.strategy_version != "0.1.0":
+                raise CliError(5, "paper_strategy_binding_invalid", "本輪只允許已核准的唯一 Paper 策略與版本")
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.strategy_version):
+                raise CliError(2, "paper_strategy_version_invalid", "策略版本格式無效")
+            definition = ROOT / "strategies" / "library" / args.strategy_id / f"{args.strategy_version}.yaml"
+            state_path = ROOT / "strategies" / "state" / args.strategy_id / f"{args.strategy_version}.json"
+            if not definition.is_file() or not state_path.is_file():
+                raise CliError(5, "paper_strategy_missing", "策略定義或狀態不存在")
+            state = load_document(state_path, "策略狀態")
+            if (
+                not isinstance(state, dict)
+                or state.get("strategy_id") != args.strategy_id
+                or state.get("version") != args.strategy_version
+                or state.get("stage") not in {"experimental_paper", "paper"}
+            ):
+                raise CliError(5, "paper_strategy_not_eligible", "策略尚未取得 Paper 資格")
+            strategy = {
+                "strategy_id": args.strategy_id,
+                "strategy_version": args.strategy_version,
+                "stage": state["stage"],
+                "definition_sha256": digest(definition),
+                "state_sha256": digest(state_path),
+            }
+
+        decision_side = inherited_side if inherited_premarket is not None else args.side
+        if inherited_premarket is not None:
+            definition = ROOT / "strategies" / "library" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.yaml"
+            state_path = ROOT / "strategies" / "state" / strategy.get("strategy_id", "") / f"{strategy.get('strategy_version', '')}.json"
+            if (
+                strategy.get("strategy_id") != "tmf-foreign-options-agreement-only"
+                or strategy.get("strategy_version") != "0.1.0"
+                or strategy.get("stage") != "experimental_paper"
+                or not definition.is_file()
+                or not state_path.is_file()
+                or strategy.get("definition_sha256") != digest(definition)
+                or strategy.get("state_sha256") != digest(state_path)
+                or signal_binding.get("raw_signal") != ("long" if decision_side == "Buy" else "short")
+                or signal_binding.get("effective_signal") != signal_binding.get("raw_signal")
+            ):
+                raise CliError(5, "paper_premarket_decision_invalid", "盤前決策的策略或訊號綁定已漂移")
+        else:
+            signal_path = Path(args.signal_artifact).resolve()
+            try:
+                signal_path.relative_to((ROOT / "workspace" / "signals").resolve())
+            except ValueError as exc:
+                raise CliError(2, "paper_signal_path_invalid", "Paper Signal 必須位於正式 Signal 目錄") from exc
+            signal = load_document(signal_path, "Paper Signal")
+            detail = signal.get("signal_detail") if isinstance(signal, dict) else None
+            guard = detail.get("opening_gap_guard") if isinstance(detail, dict) else None
+            stop_distance = detail.get("protective_stop_distance_points") if isinstance(detail, dict) else None
+            expected_signal = "long" if decision_side == "Buy" else "short"
+            valid_signal = (
+                isinstance(signal, dict)
+                and signal.get("schema_version") == "1"
+                and signal.get("strategy_id") == args.strategy_id
+                and signal.get("strategy_version") == args.strategy_version
+                and signal.get("strategy_stage") == state["stage"]
+                and signal.get("purpose") == "paper"
+                and signal.get("as_of") == trading_date
+                and signal.get("data_product") == "TMF"
+                and signal.get("raw_signal") == expected_signal
+                and signal.get("effective_signal") == expected_signal
+                and signal.get("portfolio_eligible") is True
+                and signal.get("portfolio_decision") is False
+                and signal.get("risk_approved") is False
+                and signal.get("execution_authorized") is False
+                and isinstance(guard, dict)
+                and guard.get("execution_date") == trading_date
+                and isinstance(guard.get("contract"), str)
+                and re.fullmatch(r"[0-9]{6}", guard["contract"])
+            )
+            try:
+                prior_close = float(guard.get("prior_close")) if isinstance(guard, dict) else 0.0
+                maximum_gap = float(guard.get("maximum_directional_gap_return")) if isinstance(guard, dict) else -1.0
+                stop_distance = float(stop_distance)
+            except (TypeError, ValueError):
+                valid_signal = False
+                prior_close = 0.0
+                maximum_gap = -1.0
+                stop_distance = 0.0
+            if (
+                not valid_signal
+                or not math.isfinite(prior_close)
+                or prior_close <= 0
+                or not math.isfinite(maximum_gap)
+                or maximum_gap < 0
+                or maximum_gap >= 1
+                or not math.isfinite(stop_distance)
+                or stop_distance <= 0
+            ):
+                raise CliError(5, "paper_signal_not_eligible", "Paper Signal 與凍結策略、方向、日期或風險上限不一致")
+            effective_stop_distance = min(stop_distance, 392.0)
+            signal_binding = {
+                "signal_id": signal.get("signal_id"),
+                "artifact_sha256": digest(signal_path),
+                "raw_signal": expected_signal,
+                "effective_signal": expected_signal,
+                "opening_gap_guard": {
+                    "execution_date": trading_date,
+                    "contract": guard["contract"],
+                    "prior_close": prior_close,
+                    "maximum_directional_gap_return": maximum_gap,
+                },
+                "strategy_stop_distance_points": stop_distance,
+                "protective_stop_distance_points": effective_stop_distance,
+            }
+            if not isinstance(signal_binding["signal_id"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", signal_binding["signal_id"]):
+                raise CliError(5, "paper_signal_not_eligible", "Paper Signal 身分無效")
     else:
         if args.strategy_id or args.strategy_version or args.side or args.signal_artifact:
             raise CliError(2, "paper_no_exposure_binding_invalid", "現金或歸零動作不得夾帶策略與方向")
@@ -8227,7 +8213,9 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
     if strategy is not None:
         payload["strategy"] = strategy
         payload["signal"] = signal_binding
-        payload["side"] = args.side
+        payload["side"] = decision_side
+    if input_binding is not None:
+        payload["input_binding"] = input_binding
     encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     output = getattr(args, "output", None)
     if output:
@@ -8246,7 +8234,7 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
             "execution_authorization": False,
             "live_effect": "none",
         }
-    return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
+    raise CliError(2, "paper_output_required", "Paper 決策只能寫入本次 Runner 的本機輸出，再由固定 Workflow 驗證與發布")
 
 
 def add_common_time(parser: argparse.ArgumentParser) -> None:
@@ -8266,26 +8254,21 @@ def build_parser() -> Parser:
     paper_decision_commands = paper_decision.add_subparsers(
         dest="paper_decision_command", required=True
     )
-    publish_paper_decision = paper_decision_commands.add_parser("publish")
-    publish_paper_decision.add_argument("--decision", required=True)
-    publish_paper_decision.add_argument("--workflow", default="paper-decision.yml")
-    publish_paper_decision.add_argument("--ref", default="main")
-    publish_paper_decision.set_defaults(handler=command_paper_decision_publish)
     submit_paper_decision = paper_decision_commands.add_parser("submit")
     submit_paper_decision.add_argument("--phase", choices=("premarket", "intraday"), required=True)
-    submit_paper_decision.add_argument("--action", choices=("cash", "enter", "hold", "switch", "flatten"), required=True)
+    submit_paper_decision.add_argument("--action", choices=("cash", "enter", "hold", "flatten"), required=True)
     submit_paper_decision.add_argument("--rationale", required=True)
     submit_paper_decision.add_argument("--strategy-id")
     submit_paper_decision.add_argument("--strategy-version")
     submit_paper_decision.add_argument("--side", choices=("Buy", "Sell"))
     submit_paper_decision.add_argument("--signal-artifact")
+    submit_paper_decision.add_argument("--input-snapshot")
+    submit_paper_decision.add_argument("--premarket-decision")
     submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
     submit_paper_decision.add_argument(
-        "--output",
+        "--output", required=True,
         help="只將已驗證的決策封裝為不可變本機 JSON；不觸發 GitHub 或 AWS",
     )
-    submit_paper_decision.add_argument("--workflow", default="paper-decision.yml")
-    submit_paper_decision.add_argument("--ref", default="main")
     submit_paper_decision.set_defaults(handler=command_paper_decision_submit)
 
     db = commands.add_parser("db")

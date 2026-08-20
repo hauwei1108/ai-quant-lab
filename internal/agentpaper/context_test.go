@@ -11,7 +11,7 @@ import (
 func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	root := t.TempDir()
 	paths := []string{
-		"workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md",
+		"workspace/decisions/2026-08-20-operational-github-agent-paper-day.md",
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
 		"workspace/automation/definitions/agent-paper-aws-runtime.yaml",
@@ -58,19 +58,19 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 }
 
 func TestRuntimeContextRestrictsCanaryToOneStrategyAndNoSwitch(t *testing.T) {
-	contextValue := RuntimeContext{EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0}
-	allowed := Decision{Action: ActionEnter, Strategy: StrategyBinding{ID: contextValue.EligibleStrategyID, Version: contextValue.EligibleStrategyVersion}}
-	if err := ValidateContextDecision(contextValue, allowed); err != nil {
+	contextValue := RuntimeContext{EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0, OperationalReleaseID: "agent-paper-release-1"}
+	allowed := Decision{Action: ActionEnter, Strategy: StrategyBinding{ID: contextValue.EligibleStrategyID, Version: contextValue.EligibleStrategyVersion}, Binding: InputBinding{OperationalReleaseID: contextValue.OperationalReleaseID, TaskContextSHA256: testSHA, InputSnapshotSHA256: testSHA}}
+	if err := ValidateContextDecision(contextValue, testSHA, allowed); err != nil {
 		t.Fatalf("approved strategy should be allowed: %v", err)
 	}
 	other := allowed
 	other.Strategy.ID = "another-qualified-strategy"
-	if err := ValidateContextDecision(contextValue, other); err == nil {
+	if err := ValidateContextDecision(contextValue, testSHA, other); err == nil {
 		t.Fatal("another strategy must remain outside this canary")
 	}
 	switchDecision := allowed
 	switchDecision.Action = ActionSwitch
-	if err := ValidateContextDecision(contextValue, switchDecision); err == nil {
+	if err := ValidateContextDecision(contextValue, testSHA, switchDecision); err == nil {
 		t.Fatal("this canary must reject intraday switching")
 	}
 }

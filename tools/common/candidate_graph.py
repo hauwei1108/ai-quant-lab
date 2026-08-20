@@ -288,12 +288,15 @@ def _validate_paper_candidate(
     schedule_times = schedule.get("weekdays_at") if isinstance(schedule, dict) else None
     if (
         not isinstance(schedule, dict)
-        or schedule.get("kind") != "project_cron"
+        or schedule.get("kind") not in {"project_cron", "github_actions_cron"}
         or not isinstance(schedule_times, list)
         or not schedule_times
         or not all(isinstance(value, str) and re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", value) for value in schedule_times)
-        or schedule.get("retry_contract")
-        != "second_run_is_the_only_retry_and_duplicate_handoff_is_safe"
+        or schedule.get("retry_contract") not in {
+            "second_run_is_the_only_retry_and_duplicate_handoff_is_safe",
+            "retry_only_when_same_day_premarket_decision_is_absent",
+            "retry_only_when_same_day_intraday_decision_is_absent",
+        }
     ):
         raise CandidateGraphError("candidate_definition_invalid", "Paper candidate schedule is invalid")
     prompt_path_value = definition.get("prompt_file")
@@ -312,13 +315,30 @@ def _validate_paper_candidate(
         or authority.get("simulation", False) is not False
         or authority.get("live") is not False
         or not isinstance(transport, dict)
-        or transport
-        != {
-            "cli": "ops paper-decision submit",
-            "path": "github_actions_oidc_to_s3",
-            "aws_sso_required": False,
-            "long_lived_aws_key": False,
-        }
+        or transport not in (
+            {
+                "cli": "ops paper-decision submit",
+                "path": "github_actions_oidc_to_s3",
+                "aws_sso_required": False,
+                "long_lived_aws_key": False,
+            },
+            {
+                "cli": "ops paper-decision submit",
+                "workflow": ".github/workflows/agent-paper-decisions.yml",
+                "input": "immutable_sanitized_s3_snapshot",
+                "decision": "fresh_runner_validated_oidc_s3_put",
+                "codex_aws_permission": "none",
+                "long_lived_aws_key": False,
+            },
+            {
+                "cli": "ops paper-decision submit",
+                "workflow": ".github/workflows/agent-paper-decisions.yml",
+                "input": "immutable_sanitized_s3_snapshot_and_same_day_premarket_decision",
+                "decision": "fresh_runner_validated_oidc_s3_put",
+                "codex_aws_permission": "none",
+                "long_lived_aws_key": False,
+            },
+        )
     ):
         raise CandidateGraphError(
             "candidate_definition_authority_invalid",

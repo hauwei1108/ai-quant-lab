@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/hosttool"
 )
 
@@ -149,6 +150,47 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 		return AccountSnapshot{}, ErrBrokerStateUnknown
 	}
 	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl}, nil
+}
+
+func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuote, error) {
+	output := filepath.Join(b.workspaceRoot, "data", "market", "realtime", b.cycleID+"-intraday-quote.json")
+	result, err := b.runTool(ctx, "market", "quote", "--product", "TMF", "--contract", "TMFR1", "--max-age-seconds", "300", "--context", b.marketContextPath, "--output", output, "--format", "json")
+	if err != nil {
+		return agentpaper.MarketQuote{}, err
+	}
+	readOnly, _ := boolValue(result.Data, "read_only")
+	accountQueries, _ := boolValue(result.Data, "account_queries")
+	orderEffect, _ := stringValue(result.Data, "order_effect")
+	artifact, artifactOK := stringValue(result.Data, "artifact")
+	if !readOnly || accountQueries || orderEffect != "none" || !artifactOK || filepath.Clean(artifact) != filepath.Clean(output) {
+		return agentpaper.MarketQuote{}, ErrBrokerStateUnknown
+	}
+	raw, err := os.ReadFile(output)
+	if err != nil {
+		return agentpaper.MarketQuote{}, err
+	}
+	defer os.Remove(output)
+	var payload brokerEnvelope
+	if json.Unmarshal(raw, &payload) != nil || payload.SchemaVersion != "1" || payload.Tool != "market" || payload.Command != "quote" || payload.Status != "ok" {
+		return agentpaper.MarketQuote{}, ErrBrokerStateUnknown
+	}
+	storedObservation, ok := payload.Data["observation"].(map[string]any)
+	if !ok {
+		return agentpaper.MarketQuote{}, ErrBrokerStateUnknown
+	}
+	contract, contractOK := stringValue(storedObservation, "contract")
+	deliveryMonth, monthOK := stringValue(storedObservation, "delivery_month")
+	observedRaw, observedOK := stringValue(storedObservation, "observed_at")
+	open, openOK := numberValue(storedObservation, "open")
+	high, highOK := numberValue(storedObservation, "high")
+	low, lowOK := numberValue(storedObservation, "low")
+	last, lastOK := numberValue(storedObservation, "last")
+	storedFresh, freshOK := boolValue(storedObservation, "fresh")
+	observedAt, parseErr := time.Parse(time.RFC3339Nano, observedRaw)
+	if !contractOK || contract != "TMFR1" || !monthOK || len(deliveryMonth) != 6 || !observedOK || parseErr != nil || !openOK || !highOK || !lowOK || !lastOK || !freshOK || !storedFresh {
+		return agentpaper.MarketQuote{}, ErrBrokerStateUnknown
+	}
+	return agentpaper.MarketQuote{Verified: true, Contract: contract, DeliveryMonth: deliveryMonth, ObservedAt: observedAt, Open: open, High: high, Low: low, Last: last}, nil
 }
 
 const paperriskCapitalTWD = 200_000.0

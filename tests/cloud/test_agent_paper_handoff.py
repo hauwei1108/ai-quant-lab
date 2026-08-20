@@ -27,7 +27,7 @@ CloudFormationLoader.add_multi_constructor("!", _construct_intrinsic)
 class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.workflow_path = ROOT / ".github/workflows/paper-decision.yml"
+        cls.workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
         cls.schedule_workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
         cls.template_path = ROOT / "deploy/aws/template.yaml"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
@@ -36,28 +36,41 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         workflow = yaml.safe_load(self.workflow_path.read_text(encoding="utf-8"))
         source = self.workflow_path.read_text(encoding="utf-8")
         permissions = workflow["permissions"]
-        self.assertEqual(permissions["contents"], "read")
-        self.assertEqual(permissions["id-token"], "write")
+        self.assertEqual(permissions, {"contents": "read"})
         job = workflow["jobs"]["publish-paper-decision"]
         self.assertEqual(job["environment"], "paper")
+        self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
         self.assertIn("AWS_PAPER_DECISION_ROLE_ARN", source)
         self.assertIn("s3api put-object", source)
         self.assertIn("--if-none-match '*'", source)
         self.assertNotIn("AWS_ACCESS_KEY_ID", source)
         self.assertNotIn("aws sso", source.lower())
 
-    def test_oidc_role_can_only_put_daily_decision_objects(self):
+    def test_oidc_roles_separate_operational_publication_from_qa_inputs(self):
         template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        role = template["Resources"]["GitHubPaperDecisionRole"]
-        trust = str(role["Properties"]["AssumeRolePolicyDocument"])
-        policies = str(role["Properties"]["Policies"])
-        self.assertIn("environment:paper", trust)
-        self.assertIn("s3:PutObject", policies)
-        self.assertIn("paper-decisions/*", policies)
-        for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:GetObject", "s3:DeleteObject"):
-            self.assertNotIn(forbidden, policies)
+        decision_role = template["Resources"]["GitHubPaperDecisionRole"]
+        qa_role = template["Resources"]["GitHubPaperQARole"]
+        decision_policies = str(decision_role["Properties"]["Policies"])
+        qa_policies = str(qa_role["Properties"]["Policies"])
+        for role in (decision_role, qa_role):
+            trust = str(role["Properties"]["AssumeRolePolicyDocument"])
+            self.assertIn("environment:paper", trust)
+        self.assertIn("s3:PutObject", decision_policies)
+        self.assertIn("paper-decisions/*", decision_policies)
+        self.assertNotIn("paper-inputs/qa/*", decision_policies)
+        self.assertIn("paper-inputs/*", decision_policies)
+        self.assertIn("s3:PutObject", qa_policies)
+        self.assertIn("paper-inputs/qa/*", qa_policies)
+        self.assertNotIn("paper-decisions/*", qa_policies)
+        for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:DeleteObject"):
+            self.assertNotIn(forbidden, decision_policies)
+            self.assertNotIn(forbidden, qa_policies)
 
-    def test_cloud_schedule_runs_official_codex_with_repo_agents_validate_only(self):
+        workflow = self.workflow_path.read_text(encoding="utf-8")
+        self.assertIn("vars.AWS_PAPER_QA_ROLE_ARN", workflow)
+        self.assertIn("vars.AWS_PAPER_DECISION_ROLE_ARN", workflow)
+
+    def test_cloud_schedule_runs_official_codex_with_separated_aws_jobs(self):
         source = self.schedule_workflow_path.read_text(encoding="utf-8")
         workflow = yaml.safe_load(source)
         jobs = workflow["jobs"]
@@ -66,43 +79,46 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             self.assertIn(cron, source)
         self.assertIn("vars.AGENT_PAPER_SCHEDULE_ENABLED == 'true'", source)
         self.assertIn("openai/codex-action@", source)
-        self.assertIn("# v1", source)
         self.assertIn("secrets.OPENAI_API_KEY", source)
         self.assertIn("skills/run-investment-team/SKILL.md", source)
         self.assertIn("gpt-5.6-sol", source)
         self.assertIn("effort: high", source)
-        self.assertIn("--output", source)
+        self.assertIn("agent-paper-premarket-1.2.0.md", source)
         self.assertNotIn("danger-full-access", source)
 
         self.assertIn("resolve-schedule", jobs)
         self.assertIn("run-codex-decision", jobs)
         self.assertIn("validate-agent-decision", jobs)
-        self.assertNotIn("check-existing-decision", jobs)
-        self.assertNotIn("publish-paper-decision", jobs)
+        self.assertIn("materialize-paper-inputs", jobs)
+        self.assertIn("publish-paper-decision", jobs)
         self.assertNotIn("environment", jobs["run-codex-decision"])
         self.assertNotIn("id-token", str(jobs["run-codex-decision"].get("permissions", {})))
-        self.assertNotIn("configure-aws-credentials", source)
-        self.assertNotIn("id-token: write", source)
-        self.assertIn("manual_validate_only", source)
-        self.assertIn("scheduled_validate_only", source)
-        self.assertIn("no AWS upload and no Paper authority granted", source)
-        self.assertIn('group: agent-paper-decision-validation-${{ github.ref }}', source)
+        self.assertIn("configure-aws-credentials", source)
+        self.assertNotIn("configure-aws-credentials", str(jobs["run-codex-decision"]))
+        self.assertIn("already_published", source)
+        self.assertIn("--if-none-match", source)
+        self.assertIn('group: agent-paper-decisions-${{ github.ref }}', source)
 
-        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.1.0.md").read_text(encoding="utf-8")
-        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.1.0.md").read_text(encoding="utf-8")
-        self.assertIn("--phase premarket --action cash", premarket_prompt)
-        self.assertNotIn("--action enter", premarket_prompt)
-        self.assertIn("--phase intraday --action flatten", intraday_prompt)
-        self.assertNotIn("--action hold", intraday_prompt)
+        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.2.0.md").read_text(encoding="utf-8")
+        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.2.0.md").read_text(encoding="utf-8")
+        self.assertIn("--action enter", premarket_prompt)
+        self.assertIn("--action cash", premarket_prompt)
+        self.assertIn("--action flatten", intraday_prompt)
+        self.assertIn("--action hold", intraday_prompt)
 
-    def test_registered_ops_publish_path_uses_github_not_aws_cli(self):
+    def test_registered_ops_only_writes_local_runner_output(self):
         source = self.ops_path.read_text(encoding="utf-8")
         self.assertIn('commands.add_parser("paper-decision")', source)
-        self.assertIn("api.github.com/repos/hauwei1108/ai-quant-lab/actions/workflows/paper-decision.yml/dispatches", source)
-        self.assertIn('["git", "credential", "fill"]', source)
-        self.assertNotIn('"gh", "workflow", "run"', source)
+        self.assertNotIn('add_parser("publish")', source)
+        self.assertIn("paper_output_required", source)
+        self.assertNotIn("api.github.com/repos/hauwei1108/ai-quant-lab/actions", source)
         self.assertNotIn('"aws", "s3"', source)
         self.assertNotIn("aws sso", source.lower())
+        registry_source = (ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8")
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("paper-decision submit", registry_source)
+        self.assertNotIn("paper-decision submit|publish", registry_source)
+        self.assertNotIn(".github/workflows/paper-decision.yml", attributes)
 
     def test_old_one_time_diagnostic_control_plane_is_removed(self):
         self.assertFalse((ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml").exists())
@@ -134,7 +150,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],

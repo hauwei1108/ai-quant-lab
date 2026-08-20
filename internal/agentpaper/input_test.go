@@ -1,0 +1,134 @@
+package agentpaper
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
+	root := t.TempDir()
+	strategy := writeInputStrategy(t, root)
+	marketPath := "workspace/data/market/finmind/TaiwanFuturesDaily/TMF/latest.jsonl"
+	marketContent := []byte("{}\n")
+	writeInputFile(t, root, marketPath, marketContent)
+	now := time.Date(2026, time.August, 21, 8, 12, 0, 0, taipeiLocation())
+	snapshot := InputSnapshot{
+		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhasePremarket,
+		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(9 * time.Minute),
+		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
+		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
+		MarketFiles:      []EvidenceFile{{Path: marketPath, SHA256: inputDigest(marketContent)}},
+		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: 0, IdentifiersRedacted: true},
+		NewRiskPermitted: true, Simulation: true, LiveEffect: "none",
+	}
+	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
+		t.Fatalf("valid snapshot rejected: %v", err)
+	}
+	decision := Decision{TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionEnter, IssuedAt: now, Binding: InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA}}
+	if err := ValidateDecisionInput(snapshot, testSHA, decision); err != nil {
+		t.Fatalf("valid binding rejected: %v", err)
+	}
+
+	tampered := snapshot
+	tampered.Position.Contracts = 1
+	if err := ValidateInputSnapshot(root, tampered, now); err == nil {
+		t.Fatal("premarket position was allowed to open more risk")
+	}
+	decision.Binding.InputSnapshotSHA256 = inputDigest([]byte("other"))
+	if err := ValidateDecisionInput(snapshot, testSHA, decision); err == nil {
+		t.Fatal("decision bound to another snapshot was accepted")
+	}
+}
+
+func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *testing.T) {
+	root := t.TempDir()
+	strategy := writeInputStrategy(t, root)
+	marketPath := "workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/latest.jsonl"
+	content := []byte("{}\n")
+	writeInputFile(t, root, marketPath, content)
+	now := time.Date(2026, time.August, 21, 11, 1, 0, 0, taipeiLocation())
+	snapshot := InputSnapshot{
+		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhaseIntraday,
+		IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(4 * time.Minute),
+		OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: "example.invalid/aiql@sha256:" + testSHA,
+		TaskContextSHA256: testSHA, Strategy: strategy, MarketBundleSHA256: testSHA,
+		MarketFiles: []EvidenceFile{{Path: marketPath, SHA256: inputDigest(content)}}, PremarketDecisionSHA256: testSHA,
+		Position:         PaperPosition{Verified: true, AsOf: now.Add(-time.Minute), Contracts: -1, IdentifiersRedacted: true},
+		IntradayQuote:    MarketQuote{Verified: true, Contract: "TMFR1", DeliveryMonth: "202608", ObservedAt: now.Add(-time.Minute), Open: 45000, High: 45100, Low: 44900, Last: 45050},
+		NewRiskPermitted: false, Simulation: true, LiveEffect: "none",
+	}
+	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
+		t.Fatalf("valid intraday snapshot rejected: %v", err)
+	}
+	binding := InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA, PremarketDecisionSHA256: testSHA}
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideSell, IssuedAt: now, Binding: binding}); err != nil {
+		t.Fatalf("hold rejected: %v", err)
+	}
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideBuy, IssuedAt: now, Binding: binding}); err == nil {
+		t.Fatal("hold opposite to the verified Paper position was accepted")
+	}
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionSwitch, IssuedAt: now, Binding: binding}); err == nil {
+		t.Fatal("intraday switch was accepted")
+	}
+	snapshot.PremarketDecisionSHA256 = ""
+	if err := ValidateInputSnapshot(root, snapshot, now); err == nil {
+		t.Fatal("intraday snapshot without premarket binding was accepted")
+	}
+}
+
+func TestDecisionMustBeIssuedWhileItsInputSnapshotIsFresh(t *testing.T) {
+	now := time.Date(2026, time.August, 21, 8, 15, 0, 0, taipeiLocation())
+	snapshot := InputSnapshot{
+		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhasePremarket,
+		IssuedAt: now.Add(-5 * time.Minute), ExpiresAt: now,
+		OperationalReleaseID: "agent-paper-release-1", TaskContextSHA256: testSHA,
+	}
+	decision := Decision{
+		TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionCash,
+		IssuedAt: now,
+		Binding:  InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA},
+	}
+	if err := ValidateDecisionInput(snapshot, testSHA, decision); err == nil {
+		t.Fatal("decision issued after the input expired was accepted")
+	}
+}
+
+func TestInputRuntimeRequiresTheExactCapturedImage(t *testing.T) {
+	digest := "example.invalid/aiql@sha256:" + testSHA
+	snapshot := InputSnapshot{ExactImageDigest: digest}
+	if err := ValidateInputRuntime(snapshot, digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateInputRuntime(snapshot, "other.invalid/aiql@sha256:"+testSHA); err == nil {
+		t.Fatal("snapshot captured by another image was accepted")
+	}
+}
+
+func writeInputStrategy(t *testing.T, root string) StrategyBinding {
+	t.Helper()
+	definition := []byte("candidate:\n  strategy_id: tmf-foreign-options-agreement-only\n")
+	state := []byte(`{"strategy_id":"tmf-foreign-options-agreement-only","version":"0.1.0","stage":"experimental_paper"}`)
+	writeInputFile(t, root, "strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml", definition)
+	writeInputFile(t, root, "strategies/state/tmf-foreign-options-agreement-only/0.1.0.json", state)
+	return StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper", DefinitionSHA256: inputDigest(definition), StateSHA256: inputDigest(state)}
+}
+
+func writeInputFile(t *testing.T, root, relative string, content []byte) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func inputDigest(content []byte) string {
+	value := sha256.Sum256(content)
+	return hex.EncodeToString(value[:])
+}

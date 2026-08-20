@@ -1,0 +1,128 @@
+automation_validation_contract_schema_version: 2
+contract_id: tmf-foreign-positioning-agent-paper-canary
+version: 1.2.0
+created_at: 2026-08-20T17:45:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+timezone: Asia/Taipei
+purpose: 以 GitHub Codex 在兩個決策點管理單一 TMF 日盤 Experimental Paper，AWS 連續監控風險並於收盤歸零。
+runtime_release:
+  release_id: tmf-foreign-positioning-agent-paper-canary-20260820-rc17
+  status: draft
+  candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
+  both_candidate_automations_required: true
+  live_effect: none
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
+decision: workspace/decisions/2026-08-20-operational-github-agent-paper-day.md
+principles:
+  - AWS 只匯出去識別且會過期的資料；Codex Job 不持有 AWS、Broker 或 Live 權限。
+  - 資料、Context、Release、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
+  - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
+  - AWS Runtime 每分鐘監控停損，13:45 正常歸零，13:46 獨立保底歸零並對帳。
+schedules:
+  - schedule_id: agent-paper-premarket
+    automation_id: ai-quant-lab-paper-premarket
+    execution_owner: github_actions_codex
+    session: day
+    scheduled_time: "08:15"
+    start_deadline_seconds: 301
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [enter_submitted, cash_submitted, failed_closed]
+    readiness_success_outcomes: [enter_submitted, cash_submitted]
+    readiness_transaction_states:
+      enter_submitted: [protected_exposure_monitored]
+      cash_submitted: [safe_cash]
+      failed_closed: [unsafe_or_unknown]
+    retry_policy: {enabled: true, retry_after_seconds: 300, max_attempts: 1, retry_trigger_time: "08:20", immutable_phase_key: true}
+  - schedule_id: agent-paper-intraday
+    automation_id: ai-quant-lab-paper-intraday
+    execution_owner: github_actions_codex
+    session: day
+    scheduled_time: "11:00"
+    start_deadline_seconds: 181
+    terminal_deadline_seconds: 300
+    allowed_outcomes: [hold_submitted, flatten_submitted, failed_closed]
+    readiness_success_outcomes: [hold_submitted, flatten_submitted]
+    readiness_transaction_states:
+      hold_submitted: [protected_exposure_monitored]
+      flatten_submitted: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
+    retry_policy: {enabled: true, retry_after_seconds: 180, max_attempts: 1, retry_trigger_time: "11:03", immutable_phase_key: true}
+  - schedule_id: agent-paper-aws-runtime
+    automation_id: aiql-agent-paper
+    execution_owner: aws_systemd
+    session: day
+    scheduled_time: "08:30"
+    start_deadline_seconds: 840
+    terminal_deadline_seconds: 19800
+    allowed_outcomes: [completed, safe_cash, stopped_risk_rejected, failed_closed]
+    readiness_success_outcomes: [completed, safe_cash, stopped_risk_rejected]
+    readiness_transaction_states:
+      completed: [flat_reconciled]
+      safe_cash: [safe_cash]
+      stopped_risk_rejected: [risk_rejected_zero_order_reconciled]
+      failed_closed: [unsafe_or_unknown]
+    required_events: [completed_08_46_observation, intraday_recheck, end_of_day_flat, external_reconciliation]
+    safety_timer: "13:46"
+  - schedule_id: agent-paper-failure-safety
+    automation_id: aiql-agent-paper
+    execution_owner: aws_systemd_on_failure
+    session: day
+    scheduled_time: null
+    start_deadline_seconds: 60
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [safe_cash, flat_reconciled, failed_closed]
+    readiness_success_outcomes: [safe_cash, flat_reconciled]
+    readiness_transaction_states:
+      safe_cash: [safe_cash]
+      flat_reconciled: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
+  - schedule_id: agent-paper-eod-safety
+    automation_id: aiql-agent-paper
+    execution_owner: aws_systemd
+    session: day
+    scheduled_time: "13:46"
+    start_deadline_seconds: 60
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [safe_cash, flat_reconciled, failed_closed]
+    readiness_success_outcomes: [safe_cash, flat_reconciled]
+    readiness_transaction_states:
+      safe_cash: [safe_cash]
+      flat_reconciled: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
+runtime:
+  input_prepare_times: ["08:10", "10:55"]
+  product: TMF
+  session: day
+  simulation: true
+  live_effect: none
+  eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+  maximum_contracts: 1
+  maximum_planned_loss_twd: 4000
+  account_stop_distance_cap_points: 392
+  maximum_switches_per_day: 0
+  missing_premarket_effect: cash
+  missing_intraday_with_position_effect: flatten
+  end_of_day_position: 0
+  external_reconciliation: required
+  failure_safety_schedule_id: agent-paper-failure-safety
+  eod_safety_schedule_id: agent-paper-eod-safety
+canary_acceptance:
+  first_operational_milestone_trading_days: 1
+  qualification_consecutive_official_trading_days: 3
+  minimum_simulation_fills: 1
+  intraday_recheck_every_day: required
+  end_of_day_flat_every_day: required
+  external_reconciliation_every_day: required
+  automatic_operational_ready_promotion: forbidden
+  auto_pause_after_completion: true
+  live_effect: none
+activation:
+  source_complete_is_activation: false
+  isolated_cloud_rehearsal_required: true
+  rehearsal_decision_prefix: paper-inputs/qa/<release-id>/
+  rehearsal_runtime_consumption: forbidden
+  exact_digest_operational_release_required: true
+  independent_canary_entry_qa_required: true
+  activation_failure_release_effect: retire_without_timer_or_context
+  missing_requirement_effect: paused_failed_closed

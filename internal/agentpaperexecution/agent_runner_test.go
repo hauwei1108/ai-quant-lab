@@ -1,0 +1,298 @@
+package agentpaperexecution
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
+)
+
+func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const releaseID = "agent-paper-safe-cash-test"
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	stamp := now.Format(time.RFC3339Nano)
+	if _, err = db.ExecContext(ctx, `INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		releaseID, "1.0.0", "canary", "workspace/releases/agent-paper.yaml", sha, sha, stamp, stamp); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: releaseID, TradingDate: "2026-08-21", At: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{}, false, now); err != nil {
+		t.Fatal(err)
+	}
+	status, err := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: cycle.CycleID, ScheduleID: "agent-paper-aws-runtime", At: now})
+	if err != nil || status.State != "terminal" {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+	// A repeated failure-safety trigger must remain idempotent.
+	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{}, false, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	query, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer query.Close()
+	var outcome, transactionState string
+	if err = query.QueryRowContext(ctx, `SELECT outcome,transaction_state FROM schedule_runs WHERE cycle_id=? AND schedule_id='agent-paper-aws-runtime'`, cycle.CycleID).Scan(&outcome, &transactionState); err != nil {
+		t.Fatal(err)
+	}
+	if outcome != "safe_cash" || transactionState != "safe_cash" {
+		t.Fatalf("outcome=%q transaction_state=%q", outcome, transactionState)
+	}
+}
+
+func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	config, dbPath := newFailedSafetyConfig(t, now)
+	safetyErr := errors.New("broker state unknown")
+	if err := recordAgentEODSafetyEvidence(ctx, config, "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, scheduleID := range []string{"agent-paper-failure-safety", "agent-paper-aws-runtime"} {
+		var state, outcome, transactionState string
+		if err = db.QueryRowContext(ctx, `SELECT state,outcome,transaction_state FROM schedule_runs WHERE schedule_id=?`, scheduleID).Scan(&state, &outcome, &transactionState); err != nil {
+			t.Fatal(err)
+		}
+		if state != "terminal" || outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
+			t.Fatalf("schedule=%s state=%q outcome=%q transaction_state=%q", scheduleID, state, outcome, transactionState)
+		}
+	}
+}
+
+func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t *testing.T) {
+	for _, stage := range []string{"broker_create", "recovery", "snapshot", "close", "reconcile"} {
+		t.Run(stage, func(t *testing.T) {
+			now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+			config, dbPath := newFailedSafetyConfig(t, now)
+			sentinel := errors.New(stage + " failed")
+			config.Now = func() time.Time { return now }
+			config.newSafetyBroker = func(ShioajiBrokerConfig) (agentSafetyBroker, error) {
+				if stage == "broker_create" {
+					return nil, sentinel
+				}
+				return &failingAgentSafetyBroker{stage: stage, sentinel: sentinel, now: now}, nil
+			}
+			if _, err := RunAgentEODSafety(context.Background(), config); !errors.Is(err, sentinel) {
+				t.Fatalf("error=%v, want preserved %v", err, sentinel)
+			}
+			db, err := sql.Open("sqlite", dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			for _, scheduleID := range []string{"agent-paper-failure-safety", "agent-paper-aws-runtime"} {
+				var state, outcome, transactionState string
+				if err = db.QueryRow(`SELECT state,outcome,transaction_state FROM schedule_runs WHERE schedule_id=?`, scheduleID).Scan(&state, &outcome, &transactionState); err != nil {
+					t.Fatal(err)
+				}
+				if state != "terminal" || outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
+					t.Fatalf("schedule=%s state=%q outcome=%q transaction_state=%q", scheduleID, state, outcome, transactionState)
+				}
+			}
+		})
+	}
+}
+
+func TestAgentEODSafetyErrorPreservesSafetyAndAllEvidenceFailures(t *testing.T) {
+	safetyErr := errors.New("safety failed")
+	journalErr := errors.New("journal failed")
+	safetyTerminalErr := errors.New("safety terminal failed")
+	mainTerminalErr := errors.New("main terminal failed")
+	err := agentEODSafetyError(safetyErr, errors.Join(journalErr, safetyTerminalErr, mainTerminalErr))
+	for _, want := range []error{safetyErr, journalErr, safetyTerminalErr, mainTerminalErr} {
+		if !errors.Is(err, want) {
+			t.Fatalf("error=%v, want preserved %v", err, want)
+		}
+	}
+}
+
+type failingAgentSafetyBroker struct {
+	stage         string
+	sentinel      error
+	now           time.Time
+	snapshotCalls int
+}
+
+func (b *failingAgentSafetyBroker) ReferencePrice(context.Context, string) (float64, error) {
+	return 45_000, nil
+}
+
+func (b *failingAgentSafetyBroker) OpeningObservation(context.Context, string, string) (OpeningObservation, error) {
+	return OpeningObservation{}, nil
+}
+
+func (b *failingAgentSafetyBroker) Snapshot(context.Context, string) (AccountSnapshot, error) {
+	b.snapshotCalls++
+	switch b.stage {
+	case "snapshot":
+		if b.snapshotCalls == 1 {
+			return AccountSnapshot{}, b.sentinel
+		}
+	case "close":
+		if b.snapshotCalls == 3 {
+			return AccountSnapshot{}, b.sentinel
+		}
+		return snapshotFixture(b.now, 1, 0), nil
+	case "reconcile":
+		if b.snapshotCalls == 2 {
+			return AccountSnapshot{}, b.sentinel
+		}
+	}
+	return snapshotFixture(b.now, 0, 0), nil
+}
+
+func (b *failingAgentSafetyBroker) Submit(_ context.Context, order AuthorizedOrder) (OrderStatus, error) {
+	return verifiedStatus(order.ClientOrderID), nil
+}
+
+func (b *failingAgentSafetyBroker) Status(_ context.Context, id string) (OrderStatus, error) {
+	if b.stage == "recovery" {
+		return OrderStatus{}, b.sentinel
+	}
+	return verifiedStatus(id), nil
+}
+
+func (b *failingAgentSafetyBroker) Reconcile(_ context.Context, id string) (OrderStatus, error) {
+	return verifiedStatus(id), nil
+}
+
+func (b *failingAgentSafetyBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
+	return OrderStatus{ClientOrderID: id, State: "cancelled", ExternalVerified: true}, nil
+}
+
+func (b *failingAgentSafetyBroker) KnownOrder(string) bool { return b.stage == "recovery" }
+func (b *failingAgentSafetyBroker) Cleanup() error         { return nil }
+
+func TestTerminalMissingAgentPaperRuntimeMarksUnexpectedPositionFailedClosed(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	const releaseID = "agent-paper-unexpected-position-test"
+	seedAgentPaperRelease(t, dbPath, releaseID, now)
+	cycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: releaseID, TradingDate: "2026-08-21", At: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = terminalMissingAgentPaperRuntime(ctx, store, cycle, AgentEODSafetyResult{WasOpen: true, Flattened: true, Reconciled: true}, false, now); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var outcome, transactionState string
+	if err = db.QueryRowContext(ctx, `SELECT outcome,transaction_state FROM schedule_runs WHERE cycle_id=? AND schedule_id='agent-paper-aws-runtime'`, cycle.CycleID).Scan(&outcome, &transactionState); err != nil {
+		t.Fatal(err)
+	}
+	if outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
+		t.Fatalf("outcome=%q transaction_state=%q", outcome, transactionState)
+	}
+}
+
+func seedAgentPaperRelease(t *testing.T, dbPath, releaseID string, now time.Time) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	stamp := now.Format(time.RFC3339Nano)
+	if _, err = db.Exec(`INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		releaseID, "1.0.0", "canary", "workspace/releases/agent-paper.yaml", sha, sha, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, string) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const releaseID = "agent-paper-failed-safety-test"
+	seedAgentPaperRelease(t, dbPath, releaseID, now)
+	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
+	contextValue := agentpaper.RuntimeContext{
+		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
+		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
+		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-20-operational-github-agent-paper-day.md")),
+		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
+		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
+		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),
+	}
+	raw, err := json.Marshal(contextValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contextPath := filepath.Join(t.TempDir(), "agent-paper-runtime-context.json")
+	if err = os.WriteFile(contextPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return AgentSessionConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: filepath.Join(repositoryRoot, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, RunningImageDigest: imageDigest, FailureTriggered: true}, dbPath
+}
+
+func digestTestFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := sha256.Sum256(raw)
+	return hex.EncodeToString(value[:])
+}

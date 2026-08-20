@@ -86,6 +86,39 @@ func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
 	}
 }
 
+func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	cycleID := "agent-paper-20260820"
+	output := filepath.Join(workspace, "data", "market", "realtime", cycleID+"-intraday-quote.json")
+	if err := os.MkdirAll(filepath.Dir(output), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"schema_version":"1","tool":"market","command":"quote","status":"ok","data":{"artifact":"` + filepath.ToSlash(output) + `","read_only":true,"account_queries":false,"order_effect":"none","observation":{"contract":"TMFR1","delivery_month":"202608","observed_at":"2026-08-20T11:00:00+08:00","open":321,"high":323,"low":320,"last":322,"fresh":true}}}`
+	if err := os.WriteFile(output, []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte(payload)}}}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{
+		RepositoryRoot: root,
+		WorkspaceRoot:  workspace,
+		CycleID:        cycleID,
+		TaskID:         "tmf-agent-paper-canary-operational-release",
+		Now:            func() time.Time { return time.Date(2026, 8, 20, 11, 0, 0, 0, taipei()) },
+		HostTool:       host,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quote, err := broker.IntradayQuote(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quote.Contract != "TMFR1" || quote.DeliveryMonth != "202608" || quote.Last != 322 || !quote.Verified {
+		t.Fatalf("quote=%#v", quote)
+	}
+}
+
 func testAuthorization(issuedAt, expiresAt time.Time) map[string]any {
 	return map[string]any{
 		"schema_version": 1, "authorization_id": "go-risk-test", "source_tool": "risk", "authorized": true, "overridable": false,
