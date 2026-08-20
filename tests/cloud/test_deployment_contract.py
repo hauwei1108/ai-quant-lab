@@ -50,6 +50,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.agent_paper_script = cls.resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
 
     def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
+        ami = self.template["Parameters"]["LatestAmiId"]
+        self.assertEqual(ami["Type"], "AWS::EC2::Image::Id")
+        self.assertRegex(ami["Default"], re.compile(r"^ami-[0-9a-f]+$"))
         self.assertEqual(self.template["Parameters"]["InstanceType"]["Default"], "t4g.small")
         instance = self.resources["RuntimeInstance"]["Properties"]
         self.assertEqual(instance["MetadataOptions"]["HttpTokens"], "required")

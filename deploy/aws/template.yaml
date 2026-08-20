@@ -47,8 +47,8 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^snap-[0-9a-f]+$"
   LatestAmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Type: AWS::EC2::Image::Id
+    Default: ami-04f9eef425bd251cc
 
 Conditions:
   HasDataSnapshot: !Not [!Equals [!Ref DataSnapshotId, ""]]
@@ -360,8 +360,8 @@ Resources:
           {"credHelpers":{"${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com":"ecr-login"}}
           DOCKER_CONFIG
           chmod 0600 /root/.docker/config.json
-          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation,qa} /srv/aiql/development/exports
-          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation,qa} /srv/aiql/operational/exports
+          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation} /srv/aiql/development/exports
+          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
           install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
 
