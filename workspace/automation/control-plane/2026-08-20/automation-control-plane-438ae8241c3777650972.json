@@ -94,8 +94,8 @@
     "release_id": "tmf-foreign-positioning-agent-paper-canary-20260815-rc16"
   },
   "new_risk_permitted": false,
-  "observation_id": "automation-control-plane-1bb869e24486d16232f7",
-  "observed_at": "2026-08-20T14:59:20.677436+08:00",
+  "observation_id": "automation-control-plane-438ae8241c3777650972",
+  "observed_at": "2026-08-20T15:07:48.454184+08:00",
   "registry_key": "independent-qa-runtime",
   "runtime_limitation": "本命令只驗證本機設定；不得據此宣稱Scheduler已載入或排程已執行",
   "runtime_status": "configuration_verified_state_transition_not_required",

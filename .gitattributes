@@ -208,7 +208,19 @@ workspace/automation/definitions/agent-paper-intraday-1.1.9.yaml -text -diff
 workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-candidates.yaml -text -diff
 workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-registry.yaml -text -diff
 workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc16.yaml -text -diff
-workspace/automation/control-plane/2026-08-20/automation-control-plane-1bb869e24486d16232f7.json -text -diff
+workspace/automation/control-plane/2026-08-20/automation-control-plane-438ae8241c3777650972.json -text -diff
+workspace/automation/control-plane/2026-08-20/automation-control-plane-df08ed4969ba1b56fdee.json -text -diff
+workspace/automation/control-plane/2026-08-20/automation-control-plane-476897c28cab736c3af3.json -text -diff
+workspace/qa/test-plans/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-20260820.yaml -text -diff
+workspace/qa/test-plans/operational-qa-plan-6fa8b4797132ea350ac3.json -text -diff
+workspace/qa/results/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-canary-entry-20260820.yaml -text -diff
+workspace/qa/decisions/operational-qa-decision-9610565e5d1ed93fbfa1.json -text -diff
+workspace/release-preflight/ops-manifests/tmf-foreign-positioning-agent-paper-canary-20260815-rc16.yaml -text -diff
+workspace/release-preflight/ops-results/ops-preflight-tmf-foreign-positioning-agent-paper-canary-20260815-rc16-bf9058172620.json -text -diff
+workspace/release-preflight/executions/ops/ops-preflight-execution-93196d471be243c5b1616357db619fcb.json -text -diff
+workspace/release-preflight/manifests/tmf-foreign-positioning-agent-paper-canary-20260815-rc16.yaml -text -diff
+workspace/release-preflight/results/operational-preflight-8c07fadb52d720f080d7.json -text -diff
+workspace/release-preflight/executions/report/report-preflight-execution-f7de6a104ae74746865272608a0f2efe.json -text -diff
 
 # RC13 runtime/source bindings also need raw LF bytes for local QA parity.
 tools/common/candidate_graph.py -text
