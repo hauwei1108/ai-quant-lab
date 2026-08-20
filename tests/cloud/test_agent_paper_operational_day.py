@@ -73,6 +73,10 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('load_control prepare "$1"', template)
         self.assertIn("release retire", template)
         self.assertIn("require_frozen_release", template)
+        self.assertIn("disable_agent_paper_runtime", template)
+        self.assertIn('systemctl is-enabled "$unit"', template)
+        self.assertIn('systemctl is-active "$unit"', template)
+        self.assertIn('test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"', template)
         self.assertNotIn("release pause-canary", template)
         activate_start = template.index("                activate)\n")
         activate_case = template[activate_start:template.index("                deactivate)\n", activate_start)]

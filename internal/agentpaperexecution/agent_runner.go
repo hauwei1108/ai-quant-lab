@@ -143,21 +143,33 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
 	const taskID = "tmf-agent-paper-canary-operational-release"
 	journal := &deferredAgentJournal{}
+	safetyErr := performAgentEODSafetyActions(ctx, config, cycleID, taskID, now, &result, journal)
+	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, cycleID, taskID, now, result, journal, safetyErr)
+	if safetyErr != nil {
+		if evidenceErr != nil {
+			return result, fmt.Errorf("%w; Agent Paper safety evidence failed: %v", safetyErr, evidenceErr)
+		}
+		return result, safetyErr
+	}
+	return result, evidenceErr
+}
+
+func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID, taskID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
 	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now})
 	if err != nil {
-		return result, err
+		return err
 	}
 	defer broker.Cleanup()
 	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now})
 	if err != nil {
-		return result, err
+		return err
 	}
 	if err = executor.RecoverPendingForRiskReduction(ctx); err != nil {
-		return result, err
+		return err
 	}
 	position, err := broker.Snapshot(ctx, cycleID)
 	if err != nil || !validSnapshot(position, now) {
-		return result, ErrBrokerStateUnknown
+		return ErrBrokerStateUnknown
 	}
 	result.WasOpen = position.Position != 0
 	if result.WasOpen {
@@ -166,37 +178,41 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 			side = agentpaper.SideSell
 		}
 		current := agentpaper.Decision{
-			CycleID: cycleID, TradingDate: tradingDate, Action: agentpaper.ActionEnter, Side: side,
+			CycleID: cycleID, TradingDate: result.TradingDate, Action: agentpaper.ActionEnter, Side: side,
 			Strategy: agentpaper.StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper"},
 			Limits:   agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none",
 		}
 		if err = executor.AdoptForRiskReducingClose(ctx, current); err != nil {
-			return result, err
+			return err
 		}
 		if _, err = executor.Close(context.WithoutCancel(ctx), "end_of_day_safety"); err != nil {
-			return result, err
+			return err
 		}
 		result.Flattened = true
 	}
 	result.Reconciled, err = executor.Reconcile(context.WithoutCancel(ctx))
 	if err != nil || !result.Reconciled {
-		return result, ErrFinalPositionNotFlat
+		return ErrFinalPositionNotFlat
 	}
 	if recordErr := journal.Record(context.WithoutCancel(ctx), "agent_end_of_day_safety_completed", map[string]any{"was_open": result.WasOpen, "flattened": result.Flattened, "reconciled": result.Reconciled}, now); recordErr != nil {
-		return result, recordErr
+		return recordErr
 	}
+	return nil
+}
+
+func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig, cycleID, taskID string, now time.Time, result AgentEODSafetyResult, journal *deferredAgentJournal, safetyErr error) error {
 	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
 	if err != nil || contextValue.TaskID != taskID {
-		return result, fmt.Errorf("active Agent Paper context required after safety reconciliation")
+		return fmt.Errorf("active Agent Paper context required after safety attempt")
 	}
-	store, err := opsruntime.Open(context.WithoutCancel(ctx), opsruntime.OpenConfig{Path: config.DBPath})
+	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 	if err != nil {
-		return result, err
+		return err
 	}
 	defer store.Close()
-	operationalCycle, err := store.OpenAgentPaperCycle(context.WithoutCancel(ctx), opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: tradingDate, At: now})
+	operationalCycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: result.TradingDate, At: now})
 	if err != nil {
-		return result, err
+		return err
 	}
 	safetyScheduleID := "agent-paper-eod-safety"
 	claimant := "aws-systemd-eod-safety"
@@ -208,47 +224,47 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if now.Before(scheduledAt) {
 		scheduledAt = now
 	}
-	claim, claimErr := store.Claim(context.WithoutCancel(ctx), opsruntime.ClaimInput{
+	claim, claimErr := store.Claim(ctx, opsruntime.ClaimInput{
 		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Claimant: claimant, Attempt: 1,
 		ScheduledAt: scheduledAt, At: now, Lease: 15 * time.Minute,
 	})
 	if claimErr != nil {
-		status, statusErr := store.ScheduleStatus(context.WithoutCancel(ctx), opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, At: now})
+		status, statusErr := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, At: now})
 		if statusErr == nil && status.State == "terminal" {
 			if config.FailureTriggered {
-				if err = terminalMissingAgentPaperRuntime(context.WithoutCancel(ctx), store, operationalCycle, result, now); err != nil {
-					return result, err
-				}
+				return terminalMissingAgentPaperRuntime(ctx, store, operationalCycle, result, safetyErr != nil, now)
 			}
-			return result, nil
+			return nil
 		}
-		return result, claimErr
+		return claimErr
 	}
 	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: cycleID, contextSHA: contextSHA}
-	if err = journal.Flush(context.WithoutCancel(ctx), durableJournal); err != nil {
-		return result, err
-	}
+	journalErr := journal.Flush(ctx, durableJournal)
 	outcome := "safe_cash"
 	transactionState := "safe_cash"
-	if result.WasOpen {
+	governanceState := "completed"
+	if safetyErr != nil {
+		outcome, transactionState, governanceState = "failed_closed", "unsafe_or_unknown", "failed_closed"
+	} else if result.WasOpen {
 		outcome = "flat_reconciled"
 		transactionState = "flat_reconciled"
 	}
-	if _, err = store.Terminal(context.WithoutCancel(ctx), opsruntime.TerminalInput{
+	_, terminalErr := store.Terminal(ctx, opsruntime.TerminalInput{
 		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Attempt: 1, Token: claim.Token,
-		Outcome: outcome, TransactionState: transactionState, GovernanceState: "completed", At: now,
-	}); err != nil {
-		return result, err
+		Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: now,
+	})
+	if terminalErr != nil {
+		return terminalErr
 	}
 	if config.FailureTriggered {
-		if err = terminalMissingAgentPaperRuntime(context.WithoutCancel(ctx), store, operationalCycle, result, now); err != nil {
-			return result, err
+		if err = terminalMissingAgentPaperRuntime(ctx, store, operationalCycle, result, safetyErr != nil, now); err != nil {
+			return err
 		}
 	}
-	return result, nil
+	return journalErr
 }
 
-func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Store, cycle opsruntime.Cycle, result AgentEODSafetyResult, now time.Time) error {
+func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Store, cycle opsruntime.Cycle, result AgentEODSafetyResult, safetyFailed bool, now time.Time) error {
 	const scheduleID = "agent-paper-aws-runtime"
 	status, err := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: cycle.CycleID, ScheduleID: scheduleID, At: now})
 	if err != nil || status.State != "missing" {
@@ -268,9 +284,9 @@ func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Sto
 	outcome := "safe_cash"
 	transactionState := "safe_cash"
 	governanceState := "completed"
-	if result.WasOpen {
+	if safetyFailed || result.WasOpen {
 		outcome = "failed_closed"
-		transactionState = "flat_reconciled"
+		transactionState = "unsafe_or_unknown"
 		governanceState = "failed_closed"
 	}
 	_, err = store.Terminal(ctx, opsruntime.TerminalInput{
