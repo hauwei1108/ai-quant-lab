@@ -1295,7 +1295,7 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 781c8cc5cc6b1eef56f130ebe01d64e4d45968e292acdfdf7470664443e72845
+    definition_sha256: 2e6368a100412f16fed96a9731750143602b429536f65aeace16ccdd15d9be98
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd

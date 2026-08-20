@@ -1,0 +1,50 @@
+package opsruntime
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestOpenAgentPaperCycleAcceptsCanaryRelease(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, OpenConfig{Path: filepath.Join(t.TempDir(), "runtime.sqlite3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	now := time.Date(2026, 8, 21, 8, 30, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	if _, err = store.db.ExecContext(ctx, `INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		"agent-paper-canary-release", "1.0.0", "canary", "workspace/releases/agent-paper.yaml", testSHA256, testSHA256, stamp(now), stamp(now)); err != nil {
+		t.Fatal(err)
+	}
+
+	cycle, err := store.OpenAgentPaperCycle(ctx, CycleInput{ReleaseID: "agent-paper-canary-release", TradingDate: "2026-08-21", At: now})
+	if err != nil {
+		t.Fatalf("canary release must be able to open its formal Paper cycle: %v", err)
+	}
+	if cycle.State != "running" || cycle.ReleaseID != "agent-paper-canary-release" {
+		t.Fatalf("unexpected cycle: %+v", cycle)
+	}
+}
+
+func TestAgentPaperControlSmokeAllowsUnreleasedZeroTransactionDiagnostic(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, OpenConfig{Path: filepath.Join(t.TempDir(), "runtime.sqlite3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	now := time.Date(2026, 8, 20, 13, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	status, err := store.RecordAgentPaperControlSmoke(ctx, "agent-paper-candidate-release", testSHA256, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.ReleaseState != "unreleased" || !status.IntegrityValid || status.EventCount != 1 || status.PendingArtifacts != 1 || status.DayResultCount != 0 {
+		t.Fatalf("unexpected diagnostic status: %+v", status)
+	}
+}
+
+const testSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

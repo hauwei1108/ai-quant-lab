@@ -15,6 +15,7 @@ import (
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaper"
 	"github.com/hauwei1108/ai-quant-lab/internal/agentpaperexecution"
 	"github.com/hauwei1108/ai-quant-lab/internal/cloudruntime"
+	"github.com/hauwei1108/ai-quant-lab/internal/opsruntime"
 	"github.com/hauwei1108/ai-quant-lab/internal/tradingcalendar"
 )
 
@@ -24,7 +25,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|validate-agent-paper-decision|run-agent-paper-session|flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|validate-agent-paper-decision|agent-paper-status|rehearse-agent-paper-control|activate-agent-paper-canary|run-agent-paper-session|flatten-agent-paper-session")
 		return 2
 	}
 	command := arguments[0]
@@ -37,6 +38,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
 	taskContextPath := flags.String("task-context", "", "active Agent Paper Runtime Context JSON")
+	installContextPath := flags.String("install-context", "", "canonical installed Agent Paper Runtime Context JSON")
 	intradayDecisionPath := flags.String("intraday-decision", "", "same-day intraday Agent decision JSON")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
@@ -52,6 +54,52 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "cycle_id": decision.CycleID, "phase": decision.Phase, "simulation": true, "live_effect": "none"})
+	case "agent-paper-status", "rehearse-agent-paper-control", "activate-agent-paper-canary":
+		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *taskContextPath == "" {
+			fmt.Fprintln(stderr, "Agent Paper control configuration is incomplete")
+			return 2
+		}
+		databaseDir := filepath.Clean(filepath.Dir(*dbPath))
+		if filepath.Clean(filepath.Dir(*taskContextPath)) != databaseDir {
+			fmt.Fprintln(stderr, "Agent Paper control context must use the canonical runtime directory")
+			return 2
+		}
+		contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(*taskContextPath, *repositoryRoot, os.Getenv("AIQL_IMAGE_DIGEST"), runtimeNow())
+		if err != nil {
+			fmt.Fprintln(stderr, "Agent Paper control context is invalid")
+			return 1
+		}
+		store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: *dbPath})
+		if err != nil {
+			fmt.Fprintln(stderr, "Agent Paper operational SQLite is unavailable")
+			return 1
+		}
+		defer store.Close()
+		if command == "rehearse-agent-paper-control" {
+			status, smokeErr := store.RecordAgentPaperControlSmoke(ctx, contextValue.OperationalReleaseID, contextSHA, runtimeNow())
+			if smokeErr != nil {
+				fmt.Fprintln(stderr, "Agent Paper control rehearsal failed closed:", smokeErr)
+				return 1
+			}
+			return encode(stdout, stderr, map[string]any{"status": "passed", "control": status, "task_context_sha256": contextSHA, "zero_transaction_authority": true, "market_access": false, "portfolio_access": false, "risk_access": false, "broker_access": false, "simulation_access": false, "live_effect": "none"})
+		}
+		status, statusErr := store.AgentPaperControlStatus(ctx, contextValue.OperationalReleaseID)
+		if statusErr != nil {
+			fmt.Fprintln(stderr, "Agent Paper control status failed closed:", statusErr)
+			return 1
+		}
+		if command == "activate-agent-paper-canary" {
+			want := filepath.Join(databaseDir, "agent-paper-runtime-context.json")
+			if filepath.Clean(*installContextPath) != want || status.ReleaseState != "canary" && status.ReleaseState != "operational_ready" {
+				fmt.Fprintln(stderr, "Agent Paper activation requires a canary release and canonical context target")
+				return 1
+			}
+			if err = installAgentPaperContext(*taskContextPath, want); err != nil {
+				fmt.Fprintln(stderr, "Agent Paper context installation failed closed")
+				return 1
+			}
+		}
+		return encode(stdout, stderr, map[string]any{"status": "valid", "control": status, "task_context_sha256": contextSHA, "simulation": true, "live_effect": "none"})
 	case "run-agent-paper-session":
 		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *intradayDecisionPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
@@ -126,9 +174,28 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		return encode(stdout, stderr, health)
 	default:
-		fmt.Fprintln(stderr, "command must be serve, check, validate-agent-paper-decision, run-agent-paper-session, or flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "command must be serve, check, validate-agent-paper-decision, agent-paper-status, rehearse-agent-paper-control, activate-agent-paper-canary, run-agent-paper-session, or flatten-agent-paper-session")
 		return 2
 	}
+}
+
+func installAgentPaperContext(source, target string) error {
+	raw, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	temporary := target + ".pending"
+	if filepath.Clean(source) == filepath.Clean(temporary) {
+		temporary = target + ".installing"
+	}
+	if err = os.WriteFile(temporary, raw, 0o600); err != nil {
+		return err
+	}
+	if err = os.Rename(temporary, target); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }
 
 func recentTradingDates(calendar tradingcalendar.Calendar, now time.Time, count int) ([]string, error) {

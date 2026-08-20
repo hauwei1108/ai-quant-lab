@@ -29,8 +29,17 @@ type AgentPaperDayResultInput struct {
 	At        time.Time
 }
 
+type AgentPaperControlStatus struct {
+	ReleaseID        string `json:"release_id"`
+	ReleaseState     string `json:"release_state"`
+	DayResultCount   int    `json:"day_result_count"`
+	IntegrityValid   bool   `json:"integrity_valid"`
+	EventCount       int    `json:"event_count"`
+	PendingArtifacts int    `json:"pending_artifacts"`
+}
+
 // OpenAgentPaperCycle creates the formal schedule container only after
-// independent QA promoted the exact release to operational_ready.
+// independent QA admitted the exact release to canary (or later).
 func (s *Store) OpenAgentPaperCycle(ctx context.Context, input CycleInput) (Cycle, error) {
 	if err := validCycleInput(input); err != nil {
 		return Cycle{}, err
@@ -41,7 +50,7 @@ func (s *Store) OpenAgentPaperCycle(ctx context.Context, input CycleInput) (Cycl
 		return Cycle{}, err
 	}
 	defer rollback(tx)
-	if err = requireOperationalRelease(ctx, tx, input.ReleaseID); err != nil {
+	if err = requireAgentPaperRelease(ctx, tx, input.ReleaseID, false); err != nil {
 		return Cycle{}, err
 	}
 	var state string
@@ -78,7 +87,7 @@ func (s *Store) RecordAgentPaperState(ctx context.Context, input AgentPaperState
 		return err
 	}
 	defer rollback(tx)
-	if err = requireOperationalRelease(ctx, tx, input.ReleaseID); err != nil {
+	if err = requireAgentPaperRelease(ctx, tx, input.ReleaseID, false); err != nil {
 		return err
 	}
 	payload := map[string]any{"agent_paper_state_schema_version": 1, "state": input.State, "details": input.Details}
@@ -97,7 +106,7 @@ func (s *Store) RecordAgentPaperDayResult(ctx context.Context, input AgentPaperD
 		return err
 	}
 	defer rollback(tx)
-	if err = requireOperationalRelease(ctx, tx, input.ReleaseID); err != nil {
+	if err = requireAgentPaperRelease(ctx, tx, input.ReleaseID, false); err != nil {
 		return err
 	}
 	payload := map[string]any{"agent_paper_day_result_schema_version": 1, "result": input.Result}
@@ -149,13 +158,81 @@ func (s *Store) AgentPaperDayResults(ctx context.Context, releaseID string) ([]a
 	return results, rows.Err()
 }
 
-func requireOperationalRelease(ctx context.Context, tx *sql.Tx, releaseID string) error {
+func (s *Store) AgentPaperControlStatus(ctx context.Context, releaseID string) (AgentPaperControlStatus, error) {
+	if s == nil || s.db == nil || !validIdentifier(releaseID) {
+		return AgentPaperControlStatus{}, fmt.Errorf("agent Paper release is invalid")
+	}
+	var state string
+	if err := s.db.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", releaseID).Scan(&state); err != nil {
+		return AgentPaperControlStatus{}, fmt.Errorf("%w: agent Paper release unavailable", ErrConflict)
+	}
+	if state != "frozen" && state != "canary" && state != "operational_ready" {
+		return AgentPaperControlStatus{}, fmt.Errorf("%w: agent Paper release is not control eligible", ErrConflict)
+	}
+	var dayResults int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM runtime_events WHERE event_type=? AND release_id=?", agentPaperDayResultEventType, releaseID).Scan(&dayResults); err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	recovery, err := s.Recover(ctx)
+	if err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	return AgentPaperControlStatus{ReleaseID: releaseID, ReleaseState: state, DayResultCount: dayResults, IntegrityValid: recovery.IntegrityVerified, EventCount: recovery.EventCount, PendingArtifacts: recovery.PendingArtifacts}, nil
+}
+
+func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, contextSHA string, at time.Time) (AgentPaperControlStatus, error) {
+	if s == nil || s.db == nil || !validIdentifier(releaseID) || !sha256Pattern.MatchString(contextSHA) || at.IsZero() {
+		return AgentPaperControlStatus{}, fmt.Errorf("agent Paper control smoke is invalid")
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	defer rollback(tx)
+	eventReleaseID := releaseID
+	releaseState := ""
+	if err = tx.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", releaseID).Scan(&releaseState); errors.Is(err, sql.ErrNoRows) {
+		releaseState = "unreleased"
+		eventReleaseID = ""
+	} else if err != nil {
+		return AgentPaperControlStatus{}, err
+	} else if releaseState != "frozen" && releaseState != "canary" && releaseState != "operational_ready" {
+		return AgentPaperControlStatus{}, fmt.Errorf("%w: release is not Agent Paper control eligible", ErrConflict)
+	}
+	if err = s.recordEvent(ctx, tx, "paper.agent_control_smoke", eventReleaseID, "", "agent-paper-control-smoke", map[string]any{
+		"agent_paper_control_smoke_schema_version": 1,
+		"candidate_release_id":                     releaseID,
+		"task_context_sha256":                      contextSHA,
+		"zero_transaction_authority":               true,
+		"market_access":                            false,
+		"portfolio_access":                         false,
+		"risk_access":                              false,
+		"broker_access":                            false,
+		"simulation_access":                        false,
+		"live_effect":                              "none",
+	}, at); err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return AgentPaperControlStatus{}, err
+	}
+	if releaseState == "unreleased" {
+		recovery, recoverErr := s.Recover(ctx)
+		if recoverErr != nil {
+			return AgentPaperControlStatus{}, recoverErr
+		}
+		return AgentPaperControlStatus{ReleaseID: releaseID, ReleaseState: releaseState, IntegrityValid: recovery.IntegrityVerified, EventCount: recovery.EventCount, PendingArtifacts: recovery.PendingArtifacts}, nil
+	}
+	return s.AgentPaperControlStatus(ctx, releaseID)
+}
+
+func requireAgentPaperRelease(ctx context.Context, tx *sql.Tx, releaseID string, allowFrozen bool) error {
 	var state string
 	if err := tx.QueryRowContext(ctx, "SELECT state FROM releases WHERE release_id=?", releaseID).Scan(&state); err != nil {
 		return fmt.Errorf("%w: operational release unavailable", ErrConflict)
 	}
-	if state != "operational_ready" {
-		return fmt.Errorf("%w: release is not operational ready", ErrConflict)
+	if state != "canary" && state != "operational_ready" && !(allowFrozen && state == "frozen") {
+		return fmt.Errorf("%w: release is not Agent Paper eligible", ErrConflict)
 	}
 	return nil
 }

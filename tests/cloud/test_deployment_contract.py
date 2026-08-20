@@ -47,6 +47,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         cls.agent_runtime_definition = yaml.safe_load(
             (ROOT / "workspace/automation/definitions/agent-paper-aws-runtime.yaml").read_bytes()
         )
+        cls.agent_paper_script = cls.resources["AgentPaperHostAssociation"]["Properties"]["Parameters"]["commands"][0]
 
     def test_instance_is_arm_cost_first_and_has_no_inbound_access(self) -> None:
         self.assertEqual(self.template["Parameters"]["InstanceType"]["Default"], "t4g.small")
@@ -500,7 +501,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
-        self.assertIn("Persistent=true", script)
+        self.assertEqual(script.count("Persistent=false"), 3)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
         self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper run-session", script)
         self.assertIn("systemctl disable --now aiql-agent-paper-session.timer", script)
@@ -518,6 +519,28 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn(".auto_pause == true", script)
         self.assertNotIn("SHIOAJI_API_KEY", script)
         self.assertNotIn("SHIOAJI_SECRET_KEY", script)
+
+    def test_agent_paper_has_bounded_release_gated_control_actions(self) -> None:
+        operations = self.resources["CloudOperationsDocument"]["Properties"]["Content"]
+        allowed = operations["parameters"]["Action"]["allowedValues"]
+        for action in (
+            "agent-paper-status",
+            "agent-paper-rehearse",
+            "agent-paper-activate",
+            "agent-paper-deactivate",
+        ):
+            self.assertIn(action, allowed)
+            self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
+
+        script = self.agent_paper_script
+        self.assertIn("paper-controls/", script)
+        self.assertIn("quant-cloud-runtime rehearse-agent-paper-control", script)
+        self.assertIn("quant-cloud-runtime activate-agent-paper-canary", script)
+        self.assertIn("release activate-canary", script)
+        self.assertIn("systemctl enable --now aiql-agent-paper-session.timer", script)
+        self.assertIn("systemctl disable --now aiql-agent-paper-session.timer", script)
+        self.assertIn("aws s3api delete-object", script)
+        self.assertNotIn("Persistent=true", script)
 
     def test_agent_paper_definition_is_not_active_before_operational_release(self) -> None:
         definition = self.agent_runtime_definition

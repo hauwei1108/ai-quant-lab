@@ -360,8 +360,8 @@ Resources:
           {"credHelpers":{"${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com":"ecr-login"}}
           DOCKER_CONFIG
           chmod 0600 /root/.docker/config.json
-          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation} /srv/aiql/development/exports
-          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation} /srv/aiql/operational/exports
+          install -d -m 0755 /srv/aiql/development/runtime /srv/aiql/development/workspace/{data,risk,execution,broker,automation,qa} /srv/aiql/development/exports
+          install -d -m 0755 /srv/aiql/operational/runtime /srv/aiql/operational/workspace/{data,risk,execution,broker,automation,qa} /srv/aiql/operational/exports
           install -d -m 0700 /srv/aiql/deployments
           chown -R 10001:10001 /srv/aiql/development /srv/aiql/operational
 
@@ -444,16 +444,19 @@ Resources:
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
-                test -e "$base/workspace/.seeded-from-image" && return 0
                 seed_name="aiql-seed-$environment"
                 docker rm -f "$seed_name" >/dev/null 2>&1 || true
                 docker create --name "$seed_name" "$image" true >/dev/null
-                for state_dir in risk execution broker automation; do
-                  install -d -m 0755 "$base/workspace/$state_dir"
-                  docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
-                done
+                if ! test -e "$base/workspace/.seeded-from-image"; then
+                  for state_dir in risk execution broker automation; do
+                    install -d -m 0755 "$base/workspace/$state_dir"
+                    docker cp "$seed_name:/opt/aiql/workspace/$state_dir/." "$base/workspace/$state_dir/" >/dev/null 2>&1 || true
+                  done
+                  touch "$base/workspace/.seeded-from-image"
+                fi
+                install -d -m 0755 "$base/workspace/qa"
+                docker cp "$seed_name:/opt/aiql/workspace/qa/." "$base/workspace/qa/" >/dev/null 2>&1 || true
                 docker rm -f "$seed_name" >/dev/null
-                touch "$base/workspace/.seeded-from-image"
                 chown -R 10001:10001 "$base/workspace"
               }
 
@@ -524,6 +527,7 @@ Resources:
                   --mount "type=bind,source=$base/workspace/execution,target=/opt/aiql/workspace/execution" \
                   --mount "type=bind,source=$base/workspace/broker,target=/opt/aiql/workspace/broker" \
                   --mount "type=bind,source=$base/workspace/automation,target=/opt/aiql/workspace/automation" \
+                  --mount "type=bind,source=$base/workspace/qa,target=/opt/aiql/workspace/qa" \
                   --mount "type=bind,source=$base/exports,target=/opt/aiql/workspace/exports" \
                   "${!secret_mounts[@]}" "${!host_mounts[@]}" "$image" >/dev/null
               if test "$environment" = operational; then
@@ -1044,7 +1048,7 @@ Resources:
       WaitForSuccessTimeoutSeconds: 300
       Parameters:
         commands:
-          - |
+          - !Sub |
               set -euo pipefail
               cloud-init status --wait >/dev/null
               cat >/usr/local/bin/aiql-agent-paper <<'AGENT_PAPER_HOST'
@@ -1056,10 +1060,98 @@ Resources:
               ARTIFACT_BUCKET="${ArtifactBucket}"
               INBOX_ROOT=/srv/aiql/operational/workspace/automation/agent-paper-inbox
               RUNTIME_CONTEXT=/var/lib/aiql/agent-paper-runtime-context.json
+              CONTROL_ROOT=/srv/aiql/operational/runtime
+              CONTROL_ENVELOPE="$CONTROL_ROOT/agent-paper-control.pending.json"
+              CONTROL_CONTEXT_HOST="$CONTROL_ROOT/agent-paper-control-context.pending.json"
+              CONTROL_CONTEXT=/var/lib/aiql/agent-paper-control-context.pending.json
+              OPS=(/opt/venv/bin/python /opt/aiql/tools/ops/bin/ops.py --db /var/lib/aiql/runtime.sqlite3)
 
               require_healthy_operational() {
                 state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
                 test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
+              }
+
+              run_ops() {
+                docker exec aiql-operational "${!OPS[@]}" "$@"
+              }
+
+              cleanup_control() {
+                rm -f "$CONTROL_ENVELOPE" "$CONTROL_CONTEXT_HOST"
+                if test -n "$CONTROL_OBJECT_KEY"; then
+                  aws s3api delete-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$CONTROL_OBJECT_KEY" >/dev/null 2>&1 || true
+                fi
+              }
+
+              load_control() {
+                local expected_purpose="$1" object_key="$2" content_length
+                [[ "$object_key" =~ ^paper-controls/[A-Za-z0-9._/-]{1,400}\.json$ ]] || { echo "invalid Agent Paper control object key" >&2; exit 2; }
+                CONTROL_OBJECT_KEY="$object_key"
+                content_length=$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" --query ContentLength --output text)
+                [[ "$content_length" =~ ^[0-9]+$ ]] && test "$content_length" -ge 1 && test "$content_length" -le 131072 || { echo "Agent Paper control object size is invalid" >&2; exit 1; }
+                aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" "$CONTROL_ENVELOPE" >/dev/null
+                chmod 0600 "$CONTROL_ENVELOPE"
+                jq -e --arg purpose "$expected_purpose" '
+                  .control_schema_version == 1 and .purpose == $purpose and
+                  (.release_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
+                  (.runtime_context | type == "object") and
+                  .runtime_context.operational_release_id == .release_id and
+                  (if $purpose == "activate" then
+                    (.manifest_path | type == "string" and test("^workspace/releases/[A-Za-z0-9._-]+[.]yaml$")) and
+                    (.qa_plan_path | type == "string" and test("^workspace/qa/test-plans/[A-Za-z0-9._-]+[.]json$")) and
+                    (.preflight_path | type == "string" and test("^workspace/[A-Za-z0-9._/-]+[.]json$")) and
+                    (.configuration_evidence_paths | type == "array" and length > 0 and all(.[]; type == "string" and test("^workspace/[A-Za-z0-9._/-]+[.]json$"))) and
+                    (.qa_decision_path | type == "string" and test("^workspace/qa/decisions/[A-Za-z0-9._-]+[.]json$")) and
+                    (.qa_decision | type == "object")
+                  else
+                    .manifest_path == null and .qa_plan_path == null and .preflight_path == null and .configuration_evidence_paths == [] and .qa_decision_path == null and .qa_decision == null
+                  end)
+                ' "$CONTROL_ENVELOPE" >/dev/null
+                jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
+                chown 10001:10001 "$CONTROL_CONTEXT_HOST"
+                chmod 0600 "$CONTROL_CONTEXT_HOST"
+              }
+
+              prepare_frozen_release() {
+                local release_id manifest_path qa_plan_path release_state verify_output
+                release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
+                manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
+                qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
+                run_ops release create --manifest "$manifest_path" >/dev/null
+                verify_output=$(run_ops release verify --release-id "$release_id")
+                release_state=$(printf '%s' "$verify_output" | jq -er '.data.state')
+                if test "$release_state" = draft; then
+                  run_ops release freeze --release-id "$release_id" --qa-plan "$qa_plan_path" >/dev/null
+                elif test "$release_state" != frozen && test "$release_state" != canary && test "$release_state" != operational_ready; then
+                  echo "Agent Paper release state is not control eligible" >&2
+                  exit 1
+                fi
+              }
+
+              activate_release() {
+                local release_id preflight_path qa_decision_path qa_host_path evidence
+                local -a activation_args
+                release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
+                preflight_path=$(jq -r '.preflight_path' "$CONTROL_ENVELOPE")
+                qa_decision_path=$(jq -r '.qa_decision_path' "$CONTROL_ENVELOPE")
+                qa_host_path="/srv/aiql/operational/$qa_decision_path"
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$qa_host_path")"
+                jq -c '.qa_decision' "$CONTROL_ENVELOPE" >"$qa_host_path.pending"
+                chown 10001:aiql-runtime "$qa_host_path.pending"
+                chmod 0440 "$qa_host_path.pending"
+                if test -e "$qa_host_path"; then
+                  cmp -s "$qa_host_path.pending" "$qa_host_path" || { rm -f "$qa_host_path.pending"; echo "immutable QA decision conflict" >&2; exit 1; }
+                  rm -f "$qa_host_path.pending"
+                else
+                  mv "$qa_host_path.pending" "$qa_host_path"
+                fi
+                activation_args=(release activate-canary --release-id "$release_id" --preflight "$preflight_path" --qa-decision "$qa_decision_path")
+                while IFS= read -r evidence; do
+                  activation_args+=(--configuration-evidence "$evidence")
+                done < <(jq -r '.configuration_evidence_paths[]' "$CONTROL_ENVELOPE")
+                run_ops "${!activation_args[@]}" >/dev/null
+                docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime activate-agent-paper-canary \
+                  --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+                  --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT"
               }
 
               stage_decision() {
@@ -1081,8 +1173,9 @@ Resources:
                 mv "$pending" "$target"
               }
 
-              action="${1:-}"
-              shift || true
+              CONTROL_OBJECT_KEY=""
+              action="$1"
+              shift
               case "$action" in
                 run-session|eod-safety)
                   exec 9>"$CONTROL_LOCK"
@@ -1093,13 +1186,56 @@ Resources:
                 stage-intraday)
                   require_healthy_operational
                   ;;
+                rehearse|activate)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
+                  require_healthy_operational
+                  ;;
+                deactivate)
+                  exec 9>"$CONTROL_LOCK"
+                  flock -x 9
+                  ;;
+                status) ;;
                 *)
-                  echo "action must be run-session, stage-intraday, or eod-safety" >&2
+                  echo "action must be run-session, stage-intraday, eod-safety, status, rehearse, activate, or deactivate" >&2
                   exit 2
                   ;;
               esac
 
               case "$action" in
+                status)
+                  test "$#" -eq 0 || exit 2
+                  if test -s "$CONTROL_ROOT/agent-paper-runtime-context.json"; then
+                    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime agent-paper-status \
+                      --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+                      --task-context "$RUNTIME_CONTEXT"
+                  else
+                    echo '{"status":"paused","context":"missing","simulation":true,"live_effect":"none"}'
+                  fi
+                  ;;
+                rehearse)
+                  test "$#" -eq 1 || { echo "usage: aiql-agent-paper rehearse OBJECT_KEY" >&2; exit 2; }
+                  trap cleanup_control EXIT
+                  load_control rehearsal "$1"
+                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime rehearse-agent-paper-control \
+                    --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
+                    --task-context "$CONTROL_CONTEXT"
+                  ;;
+                activate)
+                  test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
+                  trap cleanup_control EXIT
+                  load_control activate "$1"
+                  prepare_frozen_release
+                  activate_release
+                  systemctl enable --now aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer
+                  ;;
+                deactivate)
+                  test "$#" -eq 0 || exit 2
+                  systemctl disable --now aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
+                  rm -f "$CONTROL_ROOT/agent-paper-runtime-context.json" "$CONTROL_CONTEXT_HOST"
+                  echo '{"status":"paused","context":"removed","simulation":true,"live_effect":"none"}'
+                  ;;
                 stage-intraday)
                   test "$#" -eq 0 || exit 2
                   set +e
@@ -1154,7 +1290,7 @@ Resources:
               Description=Start Agent-directed Paper session on weekdays
               [Timer]
               OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei
-              Persistent=true
+              Persistent=false
               Unit=aiql-agent-paper-session.service
               [Install]
               WantedBy=timers.target
@@ -1172,7 +1308,7 @@ Resources:
               Description=Stage intraday Agent decision on weekdays
               [Timer]
               OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei
-              Persistent=true
+              Persistent=false
               Unit=aiql-agent-paper-intraday.service
               [Install]
               WantedBy=timers.target
@@ -1191,7 +1327,7 @@ Resources:
               Description=Enforce Agent Paper end-of-day flat position on weekdays
               [Timer]
               OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei
-              Persistent=true
+              Persistent=false
               Unit=aiql-agent-paper-eod.service
               [Install]
               WantedBy=timers.target
@@ -1363,6 +1499,10 @@ Resources:
               - run-tool
               - run-host-tool
               - upload-artifact
+              - agent-paper-status
+              - agent-paper-rehearse
+              - agent-paper-activate
+              - agent-paper-deactivate
           Request:
             type: String
             default: _
@@ -1403,6 +1543,10 @@ Resources:
                       run-tool) sudo /usr/local/bin/aiql-host run-tool "$SSM_Request" ;;
                       run-host-tool) sudo /usr/local/bin/aiql-host run-host-tool "$SSM_Request" ;;
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
+                      agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
+                      agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
+                      agent-paper-activate) sudo /usr/local/bin/aiql-agent-paper activate "$SSM_ObjectKey" ;;
+                      agent-paper-deactivate) sudo /usr/local/bin/aiql-agent-paper deactivate ;;
                       *) exit 2 ;;
                     esac
 

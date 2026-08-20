@@ -15,6 +15,25 @@ scheduler:
   end_of_day_flatten_at: "13:46"
   watchdog_interval_minutes: 5
   installed_state: disabled
+control:
+  owner: aws_ssm_bounded_document
+  object_prefix: paper-controls/
+  actions: [agent-paper-status, agent-paper-rehearse, agent-paper-activate, agent-paper-deactivate]
+  activation_requires:
+    - exact_image_digest_context
+    - frozen_release_in_operational_sqlite
+    - canary_entry_qa_decision
+    - offline_preflight
+    - configuration_evidence
+  rehearsal:
+    transaction_authority: false
+    market_access: false
+    portfolio_access: false
+    risk_access: false
+    broker_access: false
+    simulation_access: false
+    counts_toward_canary: false
+  missed_schedule_backfill: forbidden
 runtime:
   product: TMF
   session: day
