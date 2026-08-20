@@ -15,7 +15,7 @@ RUN go test ./internal/agentpaperexecution ./internal/opsruntime ./internal/pape
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-runtime ./cmd/quant-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report
 
-FROM cgr.dev/chainguard/python:latest-dev@sha256:b08980b41611a3887dfca3823286a84b2b8557c70ec7f151265c1d53fd67c68e AS python-deps
+FROM python:3.14.7-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52 AS python-deps
 
 USER 0
 ARG PYYAML_VERSION=6.0.2
@@ -39,12 +39,17 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python -m pip download --disable-pip-version-check --only-binary=:all: \
     --dest /wheelhouse --requirement /requirements.txt
 
-FROM cgr.dev/chainguard/python:latest-dev@sha256:b08980b41611a3887dfca3823286a84b2b8557c70ec7f151265c1d53fd67c68e
+FROM python:3.14.7-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52
 
 USER 0
-RUN apk add --no-cache ca-certificates libgomp libstdc++ tzdata && \
-    addgroup -g 10001 aiql && \
-    adduser -D -u 10001 -G aiql -h /home/aiql aiql
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates libgomp1 libstdc++6 tzdata && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd --gid 10001 aiql && \
+    useradd --uid 10001 --gid 10001 --create-home --home-dir /home/aiql \
+      --shell /usr/sbin/nologin aiql
 COPY --from=python-deps /opt/venv /opt/venv
 
 RUN install -d -o aiql -g aiql /opt/aiql/bin /var/lib/aiql /run/aiql && \
