@@ -3,7 +3,7 @@ context_id: tmf-agent-paper-canary
 version: 1.0.0
 task_id: tmf-agent-paper-canary-operational-release
 mode: paper
-status: approved_pending_operational_release
+status: approved_pending_experimental_paper_entry
 product: TMF
 execution_session: day
 maximum_total_contracts: 1
@@ -18,7 +18,8 @@ allowed_purposes:
 live: forbidden
 activation_requires:
   - exact_digest_operational_release
-  - independent_operational_qa
-  - formal_codex_automation_verification
+  - core_safety_tests
+  - same_runtime_zero_order_rehearsal
+  - lightweight_experimental_paper_entry
   - at_least_one_eligible_strategy
-decision: workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md
+decision: workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md

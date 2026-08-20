@@ -1105,24 +1105,20 @@ Resources:
                 aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$object_key" "$CONTROL_ENVELOPE" >/dev/null
                 chmod 0600 "$CONTROL_ENVELOPE"
                 jq -e --arg purpose "$expected_purpose" '
-                  .control_schema_version == 1 and .purpose == $purpose and
+                  .control_schema_version == 2 and .purpose == $purpose and
                   (.release_id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")) and
                   (.runtime_context | type == "object") and
                   .runtime_context.operational_release_id == .release_id and
                   (if $purpose == "activate" then
-                    (.manifest_path | type == "string" and test("^workspace/releases/[A-Za-z0-9._-]+[.]yaml$")) and
-                    (.qa_plan_path | type == "string" and test("^workspace/qa/test-plans/[A-Za-z0-9._-]+[.]json$")) and
-                    (.preflight_path | type == "string" and test("^workspace/[A-Za-z0-9._/-]+[.]json$")) and
-                    (.configuration_evidence_paths | type == "array" and length > 0 and all(.[]; type == "string" and test("^workspace/[A-Za-z0-9._/-]+[.]json$"))) and
-                    (.qa_decision_path | type == "string" and test("^workspace/qa/decisions/[A-Za-z0-9._-]+[.]json$")) and
-                    (.qa_decision | type == "object")
+                    .manifest_path == null and .manifest == null and
+                    (.entry_path | type == "string" and test("^workspace/experimental-paper/entries/[A-Za-z0-9._-]+[.]json$")) and
+                    (.entry | type == "object")
                   elif $purpose == "prepare" then
                     (.manifest_path | type == "string" and test("^workspace/releases/[A-Za-z0-9._-]+[.]yaml$")) and
-                    (.qa_plan_path | type == "string" and test("^workspace/qa/test-plans/[A-Za-z0-9._-]+[.]json$")) and
-                    .preflight_path == null and .configuration_evidence_paths == [] and
-                    .qa_decision_path == null and .qa_decision == null
+                    (.manifest | type == "object") and
+                    .entry_path == null and .entry == null
                   else
-                    .manifest_path == null and .qa_plan_path == null and .preflight_path == null and .configuration_evidence_paths == [] and .qa_decision_path == null and .qa_decision == null
+                    .manifest_path == null and .manifest == null and .entry_path == null and .entry == null
                   end)
                 ' "$CONTROL_ENVELOPE" >/dev/null
                 jq -c '.runtime_context' "$CONTROL_ENVELOPE" >"$CONTROL_CONTEXT_HOST"
@@ -1130,51 +1126,54 @@ Resources:
                 chmod 0600 "$CONTROL_CONTEXT_HOST"
               }
 
-              prepare_frozen_release() {
-                local release_id manifest_path qa_plan_path release_state verify_output
+              prepare_experimental_paper_release() {
+                local release_id manifest_path manifest_host_path release_state verify_output
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
-                qa_plan_path=$(jq -r '.qa_plan_path' "$CONTROL_ENVELOPE")
+                manifest_host_path="/srv/aiql/operational/$manifest_path"
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$manifest_host_path")"
+                jq -c '.manifest' "$CONTROL_ENVELOPE" >"$manifest_host_path.pending"
+                chown 10001:aiql-runtime "$manifest_host_path.pending"
+                chmod 0440 "$manifest_host_path.pending"
+                if test -e "$manifest_host_path"; then
+                  cmp -s "$manifest_host_path.pending" "$manifest_host_path" || { rm -f "$manifest_host_path.pending"; echo "immutable Experimental Paper manifest conflict" >&2; exit 1; }
+                  rm -f "$manifest_host_path.pending"
+                else
+                  mv "$manifest_host_path.pending" "$manifest_host_path"
+                fi
                 run_ops release create --manifest "$manifest_path" >/dev/null || return
                 verify_output=$(run_ops release verify --release-id "$release_id") || return
                 release_state=$(printf '%s' "$verify_output" | jq -er '.data.state')
-                if test "$release_state" = draft; then
-                  run_ops release freeze --release-id "$release_id" --qa-plan "$qa_plan_path" >/dev/null || return
-                elif test "$release_state" != frozen; then
-                  echo "Agent Paper release preparation requires draft or frozen" >&2
+                if test "$release_state" != draft; then
+                  echo "Experimental Paper release preparation requires draft" >&2
                   return 1
                 fi
-                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = frozen
+                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
               }
 
-              require_frozen_release() {
+              require_draft_release() {
                 local release_id
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
-                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = frozen
+                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
               }
 
               activate_release() {
-                local release_id preflight_path qa_decision_path qa_host_path evidence
-                local -a activation_args
+                local release_id entry_path entry_host_path
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
-                preflight_path=$(jq -r '.preflight_path' "$CONTROL_ENVELOPE")
-                qa_decision_path=$(jq -r '.qa_decision_path' "$CONTROL_ENVELOPE")
-                qa_host_path="/srv/aiql/operational/$qa_decision_path"
-                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$qa_host_path")"
-                jq -c '.qa_decision' "$CONTROL_ENVELOPE" >"$qa_host_path.pending"
-                chown 10001:aiql-runtime "$qa_host_path.pending"
-                chmod 0440 "$qa_host_path.pending"
-                if test -e "$qa_host_path"; then
-                  cmp -s "$qa_host_path.pending" "$qa_host_path" || { rm -f "$qa_host_path.pending"; echo "immutable QA decision conflict" >&2; exit 1; }
-                  rm -f "$qa_host_path.pending"
+                entry_path=$(jq -r '.entry_path' "$CONTROL_ENVELOPE")
+                entry_host_path="/srv/aiql/operational/$entry_path"
+                install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$entry_host_path")"
+                jq -c '.entry' "$CONTROL_ENVELOPE" >"$entry_host_path.pending"
+                chown 10001:aiql-runtime "$entry_host_path.pending"
+                chmod 0440 "$entry_host_path.pending"
+                if test -e "$entry_host_path"; then
+                  cmp -s "$entry_host_path.pending" "$entry_host_path" || { rm -f "$entry_host_path.pending"; echo "immutable Experimental Paper entry conflict" >&2; exit 1; }
+                  rm -f "$entry_host_path.pending"
                 else
-                  mv "$qa_host_path.pending" "$qa_host_path"
+                  mv "$entry_host_path.pending" "$entry_host_path"
                 fi
-                activation_args=(release activate-canary --release-id "$release_id" --preflight "$preflight_path" --qa-decision "$qa_decision_path")
-                while IFS= read -r evidence; do
-                  activation_args+=(--configuration-evidence "$evidence")
-                done < <(jq -r '.configuration_evidence_paths[]' "$CONTROL_ENVELOPE")
-                run_ops "${!activation_args[@]}" >/dev/null || return
+                run_ops release activate-experimental-paper --release-id "$release_id" \
+                  --entry "$entry_path" --task-context "$CONTROL_CONTEXT" >/dev/null || return
                 docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime activate-agent-paper-canary \
                   --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
                   --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT"
@@ -1198,6 +1197,22 @@ Resources:
                 test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json" && test ! -e "$CONTROL_CONTEXT_HOST"
               }
 
+              require_agent_paper_runtime_safe_paused() {
+                local unit enabled_state active_state
+                local -a timer_units=(
+                  aiql-agent-paper-input.timer
+                  aiql-agent-paper-session.timer
+                  aiql-agent-paper-intraday.timer
+                  aiql-agent-paper-eod.timer
+                )
+                for unit in "${!timer_units[@]}"; do
+                  enabled_state=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+                  active_state=$(systemctl is-active "$unit" 2>/dev/null || true)
+                  test "$enabled_state" = disabled && test "$active_state" = inactive || return 1
+                done
+                test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"
+              }
+
               rollback_agent_paper_activation() {
                 local release_id release_state verify_output
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
@@ -1206,7 +1221,7 @@ Resources:
                 release_state=$(printf '%s' "$verify_output" | jq -er '.data.state') || return 1
                 if test "$release_state" = canary; then
                   run_ops release retire --release-id "$release_id" >/dev/null || return 1
-                elif test "$release_state" != frozen; then
+                elif test "$release_state" != draft; then
                   return 1
                 fi
               }
@@ -1423,20 +1438,20 @@ Resources:
                   trap cleanup_control EXIT
                   load_control rehearsal "$1"
                   release_id=$(jq -er '.release_id' "$CONTROL_ENVELOPE")
-                  test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = frozen
+                  test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = draft
                   prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"
                   ;;
                 prepare-release)
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper prepare-release OBJECT_KEY" >&2; exit 2; }
                   trap cleanup_control EXIT
                   load_control prepare "$1"
-                  prepare_frozen_release
+                  prepare_experimental_paper_release
                   ;;
                 activate)
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
                   trap cleanup_control EXIT
                   load_control activate "$1"
-                  if ! require_frozen_release || ! activate_release || ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
+                  if ! require_draft_release || ! require_agent_paper_runtime_safe_paused || ! activate_release || ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
                     if ! rollback_agent_paper_activation; then
                       touch "$RECOVERY_GATE"
                       echo "Agent Paper activation rollback failed; recovery requires reconciliation" >&2
@@ -1478,22 +1493,26 @@ Resources:
                     --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json" \
                     --intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json")
                   printf '%s\n' "$session_output"
-                  if printf '%s' "$session_output" | jq -e '.auto_pause == true' >/dev/null; then
-                    if ! disable_agent_paper_runtime; then
-                      touch "$RECOVERY_GATE"
-                      agent_paper_alert session || true
-                      echo "Agent Paper automatic pause could not prove safe-paused state" >&2
-                      exit 1
-                    fi
-                  fi
                   ;;
                 eod-safety)
                   test "$#" -eq 0 || exit 2
                   run_safety false
+                  if ! disable_agent_paper_runtime; then
+                    touch "$RECOVERY_GATE"
+                    agent_paper_alert session || true
+                    echo "Agent Paper automatic pause could not prove safe-paused state" >&2
+                    exit 1
+                  fi
                   ;;
                 failure-safety)
                   test "$#" -eq 0 || exit 2
                   run_safety true
+                  if ! disable_agent_paper_runtime; then
+                    touch "$RECOVERY_GATE"
+                    agent_paper_alert session || true
+                    echo "Agent Paper failure pause could not prove safe-paused state" >&2
+                    exit 1
+                  fi
                   ;;
               esac
               AGENT_PAPER_HOST

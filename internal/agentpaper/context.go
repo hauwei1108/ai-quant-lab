@@ -59,7 +59,7 @@ func LoadRuntimeContext(path, repositoryRoot, runningImageDigest string, now tim
 		return RuntimeContext{}, "", ErrSessionInvalid
 	}
 	bindings := []struct{ relative, expected string }{
-		{"workspace/decisions/2026-08-20-operational-github-agent-paper-day.md", contextValue.DecisionSHA256},
+		{"workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md", contextValue.DecisionSHA256},
 		{"workspace/automation/definitions/agent-paper-premarket.yaml", contextValue.PremarketDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-intraday.yaml", contextValue.IntradayDefinitionSHA256},
 		{"workspace/automation/definitions/agent-paper-aws-runtime.yaml", contextValue.RuntimeDefinitionSHA256},

@@ -1,24 +1,26 @@
 automation_validation_contract_schema_version: 2
 contract_id: tmf-foreign-positioning-agent-paper-canary
-version: 1.2.0
-created_at: 2026-08-20T17:45:00+08:00
+version: 1.3.0
+created_at: 2026-08-20T20:45:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
-purpose: 以 GitHub Codex 在兩個決策點管理單一 TMF 日盤 Experimental Paper，AWS 連續監控風險並於收盤歸零。
+purpose: 以 GitHub Codex 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於第一個交易日結束後自動暫停。
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-canary-20260820-rc17
+  release_id: tmf-foreign-positioning-agent-paper-experiment-20260821-r1
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
   live_effect: none
-operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
-decision: workspace/decisions/2026-08-20-operational-github-agent-paper-day.md
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
+decision: workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md
+entry_rule: rules/experimental-paper-entry.md
 principles:
   - AWS 只匯出去識別且會過期的資料；Codex Job 不持有 AWS、Broker 或 Live 權限。
-  - 資料、Context、Release、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
+  - 資料、Context、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
   - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
-  - AWS Runtime 每分鐘監控停損，13:45 正常歸零，13:46 獨立保底歸零並對帳。
+  - AI 只在固定時點決策；AWS Runtime 有持倉時每 60 秒監控損益與停損。
+  - 13:45 正常歸零，13:46 獨立保底歸零與對帳，然後自動暫停全部排程。
 schedules:
   - schedule_id: agent-paper-premarket
     automation_id: ai-quant-lab-paper-premarket
@@ -97,32 +99,46 @@ runtime:
   simulation: true
   live_effect: none
   eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+  agent_decision_times: ["08:15", "11:00"]
+  continuous_agent_market_redecision: false
+  protective_stop_poll_seconds: 60
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
   account_stop_distance_cap_points: 392
   maximum_switches_per_day: 0
-  missing_premarket_effect: cash
-  missing_intraday_with_position_effect: flatten
+  missing_premarket_effect: cash_then_safe_pause
+  missing_intraday_with_position_effect: flatten_then_safe_pause
   end_of_day_position: 0
   external_reconciliation: required
   failure_safety_schedule_id: agent-paper-failure-safety
   eod_safety_schedule_id: agent-paper-eod-safety
-canary_acceptance:
-  first_operational_milestone_trading_days: 1
-  qualification_consecutive_official_trading_days: 3
-  minimum_simulation_fills: 1
-  intraday_recheck_every_day: required
-  end_of_day_flat_every_day: required
-  external_reconciliation_every_day: required
-  automatic_operational_ready_promotion: forbidden
-  auto_pause_after_completion: true
+experiment_acceptance:
+  official_trading_days_per_activation: 1
+  minimum_simulation_fills_for_completion: 1
+  cash_only_day_counts_as_completion: false
+  retry_requires_new_human_activation: true
+  intraday_recheck: required
+  end_of_day_flat: required
+  external_reconciliation: required
+  trace_available: required
+  auto_pause_after_first_day: true
+  auto_pause_on_failure: true
+  automatic_qualification_promotion: forbidden
   live_effect: none
 activation:
   source_complete_is_activation: false
-  isolated_cloud_rehearsal_required: true
-  rehearsal_decision_prefix: paper-inputs/qa/<release-id>/
+  entry_gate: lightweight_experimental_paper
+  entry_rule: rules/experimental-paper-entry.md
+  core_safety_tests_required: true
+  cloud_zero_order_rehearsal_required: true
+  exact_image_digest_context_required: true
+  timers_safe_paused_before_activation_required: true
+  isolated_rehearsal_prefix: paper-inputs/qa/<release-id>/
   rehearsal_runtime_consumption: forbidden
-  exact_digest_operational_release_required: true
-  independent_canary_entry_qa_required: true
   activation_failure_release_effect: retire_without_timer_or_context
   missing_requirement_effect: paused_failed_closed
+qualification_gate:
+  full_operational_release_required: true
+  independent_operational_qa_required: true
+  minimum_consecutive_official_trading_days: 3
+  live_effect: none

@@ -10,7 +10,7 @@
 
 1. `development`：在已批准的 Architecture Scope、Decision、語言、Runtime 與外部契約內實作可回復的局部變更。
 2. `milestone_verification`：一組可整合能力完成，準備宣稱離線里程碑、切換共享 Caller、修改共同 Seam／Contract，或結束一個開發批次。
-3. `operational_release`：變更將進入 Automation、Paper、Live、Risk、Broker、正式部署或實際排程。
+3. `operational_release`：變更將進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、正式部署或一般實際排程。首次單日且有界的 Experimental Paper 改走 `rules/experimental-paper-entry.md` 的輕量入口。
 
 無法判定時不得自行降級；涉及交易權限或營運狀態一律使用 `operational_release`。
 
@@ -42,13 +42,15 @@ Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`
 
 ## Operational Release
 
-凡是可能進入 Automation、Paper、Live、Risk、Broker、正式部署或排程，除 Milestone Verification 外，仍必須完整執行：
+凡是可能進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、正式部署或一般排程，除 Milestone Verification 外，仍必須完整執行：
 
 - 版本化 Operational Preflight Manifest 與情境矩陣。
 - 正式控制面同身分 Runtime Smoke、故障告警，以及該Release實際Exposure Scope的E2E。
 - 未參與建置的 Operational QA，以及適用的Canary、Risk／Broker／Live Gate。
 
 任何較低階段結果都不得冒充 `operational_ready` 或 Live 批准。
+
+首次單日 Experimental Paper 不宣稱 `operational_ready`，依 `rules/experimental-paper-entry.md` 驗證五條安全線、核心安全測試與同 Runtime 無委託演練後可進行一天；當日或失敗後必須自動暫停。
 
 ## Agent 與並行
 

@@ -540,7 +540,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("stage_decision intraday", script)
         self.assertIn("flatten-agent-paper-session", script)
         self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
-        self.assertIn(".auto_pause == true", script)
+        self.assertNotIn(".auto_pause == true", script)
+        self.assertIn("eod-safety)\n", script)
+        self.assertIn("failure-safety)\n", script)
+        self.assertGreaterEqual(script.count("disable_agent_paper_runtime"), 4)
         self.assertNotIn("SHIOAJI_API_KEY", script)
         self.assertNotIn("SHIOAJI_SECRET_KEY", script)
 
@@ -563,7 +566,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("quant-cloud-runtime rehearse-agent-paper-control", script)
         self.assertIn('prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"', script)
         self.assertIn("quant-cloud-runtime activate-agent-paper-canary", script)
-        self.assertIn("release activate-canary", script)
+        self.assertIn("release activate-experimental-paper", script)
+        self.assertNotIn("release activate-canary", script)
         self.assertIn("systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertIn("aws s3api delete-object", script)
@@ -573,7 +577,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
     def test_agent_paper_definition_is_not_active_before_operational_release(self) -> None:
         definition = self.agent_runtime_definition
         self.assertEqual(definition["scheduler"]["owner"], "aws_systemd")
-        self.assertEqual(definition["status"], "PENDING_OPERATIONAL_RELEASE")
+        self.assertEqual(definition["status"], "PENDING_EXPERIMENTAL_PAPER_ENTRY")
         self.assertEqual(definition["scheduler"]["installed_state"], "disabled")
         self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:30")
         self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:05")

@@ -31,6 +31,7 @@ ops release freeze --release-id <id> --qa-plan <frozen-plan.json>
 ops release verify --release-id <id>
 ops release authorize-pre-canary-smoke --release-id <id> --bundle-manifest <manifest.json> --runtime-config <runtime.json> --preflight <offline-preflight.json> --actor <qa-owner> --output <workspace/qa/authorizations/name.json>
 ops release activate-canary --release-id <id> --preflight <result.json> --configuration-evidence <artifact> --qa-decision <canary-entry-decision.json>
+ops release activate-experimental-paper --release-id <id> --entry <entry.json> --task-context <runtime-context.json>
 ops release promote-operational-ready --release-id <id> --qa-decision <operational-ready-decision.json>
 ops release retire --release-id <id>
 
@@ -278,6 +279,8 @@ Frozen後才退役的Release仍必須保留並驗證原QA Plan，不能藉由退
 
 `activate-canary`只接受Target為`canary_entry`、結果為`passed`且與Frozen Plan、Release、Contract
 完全一致的Decision。Automation schema 1維持既有的`post_runtime_paused_observation_verified`契約。
+
+`activate-experimental-paper`是首次單日 Experimental Paper 的輕量入口。它驗證版本化 Entry、五條安全線、同一 Context 的雲端無委託 smoke 與精確 Release Binding後，由draft進入只跑一天的canary狀態；不需要Frozen QA Plan，也不取得Qualification、擴大Paper或Live資格。
 Windows Service schema 2 Result／Decision改以`post_runtime_stopped_observation_verified`與
 `legacy_automation_paused_verified`為必要criteria；不得沿用Automation的post-runtime PAUSED criterion。
 正式Service Scenario必須恰有一份`windows_service_runtime_receipt`，其建立時間必須晚於Frozen Plan，

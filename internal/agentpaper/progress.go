@@ -34,6 +34,9 @@ func EvaluateProgress(tradingDates []string, results []DayResult) Progress {
 			progress.HasFill = true
 		}
 	}
-	progress.AutoPause = progress.ConsecutiveDays >= 3 && progress.HasFill
+	// A human activation authorizes one official trading day only.  A cash-only
+	// day does not satisfy the fill goal, but it must still pause so another day
+	// cannot start without a fresh human activation.
+	progress.AutoPause = progress.ConsecutiveDays >= 1
 	return progress
 }

@@ -1,0 +1,68 @@
+architecture_scope_schema_version: 2
+scope_id: tmf-foreign-positioning-agent-paper-canary
+version: 1.2.0
+created_at: 2026-08-20T20:45:00+08:00
+owner: AI Hedge Fund Manager
+status: active
+confirmation_status: human_confirmed
+confirmation_basis:
+  - 使用者完成 Grill，決定首次 Experimental Paper 以五條安全線及一次雲端無委託演練進場。
+  - 使用者決定新策略只跑一個正式交易日，當日結束或失敗後自動暫停；無成交不自動重跑。
+objective: 以一條固定 TMF 日盤策略跑一個無人值守 Experimental Paper 交易日，找出真實時間流程問題並於當日安全歸零。
+applies_to: [experimental_paper_runtime, github_actions, aws_systemd]
+required_sessions: [day]
+exposure_scope:
+  signal: completed_prior_day_foreign_tx_futures_position_and_change_with_same_direction_txo_confirmation
+  execution: completed_08_46_open_guard_then_08_47_lmt_rod_at_08_46_close
+  holding: day_session_only_with_frozen_volatility_stop_capped_by_account_overlay
+  exit: protective_stop_or_13_45_primary_flat_with_13_46_independent_safety
+strategy:
+  id: tmf-foreign-options-agreement-only
+  version: 0.1.0
+  required_stage: experimental_paper
+authority:
+  mode: paper
+  simulation: true
+  live: forbidden
+  maximum_total_contracts: 1
+  maximum_planned_loss_twd: 4000
+  maximum_switches_per_day: 0
+  capital_changed: false
+  risk_limits_changed: false
+  broker_authority_changed: false
+  live_authority_changed: false
+decision_model:
+  agent_decision_times: ["08:15", "11:00"]
+  continuous_agent_market_redecision: false
+  aws_protective_poll_seconds: 60
+activation_requirements:
+  - exact_image_digest
+  - active_bounded_runtime_context
+  - exact_strategy_and_limits
+  - core_safety_tests_passed
+  - same_runtime_zero_order_control_rehearsal
+  - aws_timers_verified_disabled_before_activation
+experiment:
+  official_trading_days_per_human_approval: 1
+  minimum_simulation_fills_for_completion: 1
+  required_end_state: [end_of_day_flat, external_reconciliation, trace_available]
+  automatic_pause_after_first_day: true
+  automatic_pause_on_failure: true
+  cash_only_day_counts_as_complete: false
+  automatic_retry_after_cash_only_day: false
+out_of_scope:
+  - other_strategies
+  - intraday_strategy_switching
+  - continuous_agent_market_redecision
+  - night_or_cross_midnight_exposure
+  - qualification
+  - Live
+  - deposits
+  - increased_risk_limits
+rollback:
+  - stop_new_simulation_entries
+  - cancel_pending_simulation_entry
+  - flatten_and_reconcile_simulation_position
+  - disable_all_agent_paper_aws_timers
+  - remove_active_runtime_context
+pending_human_decisions: []

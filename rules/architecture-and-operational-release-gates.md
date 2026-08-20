@@ -21,12 +21,16 @@
 
 ## Operational Release觸發條件
 
-只有變更可能造成下列任一副作用時，才進入完整Operational Release：
+首次單日且有界的 Experimental Paper 是刻意保留的例外：只依 `rules/experimental-paper-entry.md` 通過五條安全線、核心安全測試與同一雲端 Runtime 無委託演練，不要求完整 Operational QA，也不得宣稱 `operational_ready`。
+
+除上述首次 Experimental Paper 外，變更可能造成下列任一副作用時才進入完整Operational Release：
 
 - 送單、取消、成交、持倉、停損、強制歸零或Reconciliation行為改變。
 - Risk Policy、Authorization或Broker Adapter行為改變。
 - 正式Scheduler、Runtime身分、部署或恢復行為改變。
 - Paper／Live權限或資金風險改變。
+
+Qualification、延長或擴大 Paper、改變商品／Session／策略數量／硬上限、Risk／Broker 行為及 Live 一律不得使用此例外。
 
 文件、報告、研究、成本紀錄、純測試重構、Agent交接格式與無交易副作用的Workflow調整，不因提到Paper、Risk或Broker就自動進入Operational Release。
 

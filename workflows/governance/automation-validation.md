@@ -111,10 +111,13 @@ Release Manifest 的 `automation_contract` 或 `contract` Binding。缺少、重
 
 ## Canary 與發佈閘門
 
-任何可能產生交易副作用的Automation或其上下游Tool進入本Workflow前，必須先依
+Qualification、擴大 Paper、Risk／Broker 行為變更或 Live 的 Automation／Tool 進入本 Workflow 前，必須先依
 `workflows/governance/operational-release-preflight.md`取得
 `offline_release_ready`；沒有版本化Scope、情境矩陣或Evidence SHA-256時，不得
 啟用未來排程。`offline_release_ready`不代表本Workflow的真實Canary已完成。
+
+首次單日且有界的 Experimental Paper 不進入本完整 Canary 閘門；它依
+`rules/experimental-paper-entry.md`通過五條安全線、核心安全測試與同 Runtime 無委託演練後，只啟用一天並自動暫停。
 
 ### 離線發佈閘門
 

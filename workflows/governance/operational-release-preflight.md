@@ -2,7 +2,7 @@
 
 ## 觸發條件
 
-只在變更可能送單、取消、改變Risk／Broker行為、啟用正式排程、部署交易Runtime或改變Paper／Live權限時執行。
+Qualification、擴大 Paper、改變Risk／Broker行為、部署交易Runtime或改變Live權限時執行。首次單日且有界的 Experimental Paper 改依 `rules/experimental-paper-entry.md`，不執行本完整 Preflight。
 
 ## 步驟
 

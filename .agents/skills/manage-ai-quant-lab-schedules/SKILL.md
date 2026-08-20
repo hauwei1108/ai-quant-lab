@@ -168,6 +168,8 @@ Heartbeat 需要 type-aware、零交易權限的驗證 Artifact；不得沿用�
 
 ## 8. 發佈與 QA
 
+首次單日且有界的 Experimental Paper 依 Repository 的 `rules/experimental-paper-entry.md` 使用輕量入口：五條安全線、核心安全測試、同 Runtime 無委託演練、啟用前 timers 安全暫停，並在第一天或失敗後自動暫停。不得為它要求完整 Operational QA。Qualification、擴大 Paper、Risk／Broker 行為變更與 Live 仍使用下列完整流程。
+
 在啟用可能進入 Automation、Paper 或 Live 的新變更前：
 
 1. 完成相關 Tool／Prompt／Contract 測試、秘密掃描與 Audit。

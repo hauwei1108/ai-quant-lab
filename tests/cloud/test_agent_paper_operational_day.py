@@ -8,6 +8,27 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
+    def test_experimental_paper_uses_lightweight_entry_gate_not_operational_qa(self):
+        rule = (ROOT / "rules/experimental-paper-entry.md").read_text(encoding="utf-8")
+        contract = yaml.safe_load(
+            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml").read_text(encoding="utf-8")
+        )
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+
+        for boundary in (
+            "Live 與真實資金保持關閉",
+            "硬口數與損失上限可強制執行",
+            "停止新委託、歸零與對帳可執行",
+            "活動 Context 與唯一策略可驗證",
+            "SQLite 與 Runtime log 可事後追查",
+        ):
+            self.assertIn(boundary, rule)
+        self.assertEqual(contract["activation"]["entry_gate"], "lightweight_experimental_paper")
+        self.assertTrue(contract["activation"]["cloud_zero_order_rehearsal_required"])
+        self.assertNotIn("independent_canary_entry_qa_required", contract["activation"])
+        self.assertIn("release activate-experimental-paper", template)
+        self.assertNotIn("release activate-canary", template)
+
     def test_github_agent_has_bounded_aws_snapshot_and_decision_bridge(self):
         workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
         workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
@@ -72,7 +93,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("agent-paper-prepare-release", template)
         self.assertIn('load_control prepare "$1"', template)
         self.assertIn("release retire", template)
-        self.assertIn("require_frozen_release", template)
+        self.assertIn("require_draft_release", template)
+        self.assertIn("require_agent_paper_runtime_safe_paused", template)
         self.assertIn("disable_agent_paper_runtime", template)
         self.assertIn('systemctl is-enabled "$unit"', template)
         self.assertIn('systemctl is-active "$unit"', template)
@@ -82,8 +104,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertNotIn("release pause-canary", template)
         activate_start = template.index("                activate)\n")
         activate_case = template[activate_start:template.index("                deactivate)\n", activate_start)]
-        self.assertIn("require_frozen_release", activate_case)
-        self.assertNotIn("prepare_frozen_release", activate_case)
+        self.assertIn("require_draft_release", activate_case)
+        self.assertNotIn("prepare_experimental_paper_release", activate_case)
 
     def test_eod_safety_reduces_risk_before_context_or_sqlite_evidence(self):
         source = (ROOT / "internal/agentpaperexecution/agent_runner.go").read_text(encoding="utf-8")
@@ -97,7 +119,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("store.Claim", safety_source)
         self.assertIn("store.Terminal", safety_source)
 
-        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml").read_text(encoding="utf-8"))
+        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml").read_text(encoding="utf-8"))
         schedules = {item["schedule_id"]: item for item in contract["schedules"]}
         self.assertIn("agent-paper-failure-safety", schedules)
         self.assertIn("agent-paper-eod-safety", schedules)
@@ -113,6 +135,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('SAFETY_LOCK=', template)
         self.assertIn('sent="$alert_root/$trading_date.sent"', template)
         self.assertNotIn('sent="$alert_root/$trading_date-$component.sent"', template)
+        self.assertIn("Agent Paper failure pause could not prove safe-paused state", template)
+        self.assertIn("Agent Paper automatic pause could not prove safe-paused state", template)
 
 
 if __name__ == "__main__":

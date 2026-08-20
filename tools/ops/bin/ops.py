@@ -2731,11 +2731,44 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
         """,
         (release_id,),
     ).fetchone()
-    qa_plan_required = release["state"] in {
-        "frozen",
-        "canary",
-        "operational_ready",
-    } or (release["state"] == "retired" and was_frozen is not None)
+    paper_entry_row = connection.execute(
+        """
+        SELECT payload_json FROM runtime_events
+        WHERE release_id=? AND event_type='release.experimental_paper_activated'
+        ORDER BY event_sequence DESC LIMIT 1
+        """,
+        (release_id,),
+    ).fetchone()
+    paper_entry_active = paper_entry_row is not None
+    if paper_entry_active:
+        reference: dict[str, Any] = {}
+        try:
+            payload = json.loads(paper_entry_row["payload_json"])
+            reference = payload.get("experimental_paper_entry", {})
+            entry_path, _, entry_hash = validate_experimental_paper_entry(
+                reference.get("path"), expected_release_id=release_id
+            )
+            entry_valid = (
+                reference.get("path") == relative_repo_path(entry_path)
+                and reference.get("sha256") == entry_hash
+            )
+        except (CliError, json.JSONDecodeError, AttributeError):
+            entry_hash = None
+            entry_valid = False
+        if not entry_valid:
+            drift.append(
+                {
+                    "binding_name": "experimental_paper_entry",
+                    "path": reference.get("path") if isinstance(reference, dict) else None,
+                    "expected_sha256": reference.get("sha256") if isinstance(reference, dict) else None,
+                    "actual_sha256": entry_hash,
+                    "status": "invalid_or_drifted",
+                }
+            )
+    qa_plan_required = not paper_entry_active and (
+        release["state"] in {"frozen", "canary", "operational_ready"}
+        or (release["state"] == "retired" and was_frozen is not None)
+    )
     if qa_plan_required:
         plan_row = connection.execute(
             "SELECT * FROM release_qa_plans WHERE release_id=?",
@@ -2781,7 +2814,7 @@ def release_drift(connection: sqlite3.Connection, release_id: str) -> list[dict[
                     }
                 )
     required_decision_targets: list[str] = []
-    if release["state"] in {"canary", "operational_ready"}:
+    if not paper_entry_active and release["state"] in {"canary", "operational_ready"}:
         required_decision_targets.append("canary_entry")
     if release["state"] == "operational_ready":
         required_decision_targets.append("operational_ready")
@@ -2938,6 +2971,121 @@ def validate_release_semantic_cross_bindings(
             "passed": True,
             "control_plane": "windows_service",
             "service_name": service_name,
+            "checks": checks,
+        }
+
+    control_plane = manifest.get("control_plane")
+    if isinstance(control_plane, dict) and control_plane.get("kind") == "experimental_paper_hybrid":
+        rows = {
+            row["binding_name"]: dict(row)
+            for row in connection.execute(
+                "SELECT * FROM release_bindings WHERE release_id=?", (release_id,)
+            ).fetchall()
+        }
+        expected_paths = {
+            "decision": "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
+            "entry_rule": "rules/experimental-paper-entry.md",
+            "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
+            "task_context": "workspace/context/tmf-agent-paper-canary-1.0.0.yaml",
+            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+            "premarket_definition": "workspace/automation/definitions/agent-paper-premarket.yaml",
+            "intraday_definition": "workspace/automation/definitions/agent-paper-intraday.yaml",
+            "runtime_definition": "workspace/automation/definitions/agent-paper-aws-runtime.yaml",
+            "strategy_definition": "strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml",
+            "strategy_state": "strategies/state/tmf-foreign-options-agreement-only/0.1.0.json",
+            "risk_policy": "rules/risk-policy-1.3.0.yaml",
+            "broker_policy": "rules/paper-broker-policy-tmf-1.2.0.yaml",
+            "tool_registry": "tools/REGISTRY.yaml",
+            "tool.ops": "tools/ops/bin/ops.py",
+            "cmd.quant_cloud_runtime": "cmd/quant-cloud-runtime/main.go",
+            "runtime.agentpaper_context": "internal/agentpaper/context.go",
+            "runtime.agentpaper_session": "internal/agentpaper/session.go",
+            "runtime.agent_runner": "internal/agentpaperexecution/agent_runner.go",
+            "runtime.agent_executor": "internal/agentpaperexecution/agent_executor.go",
+            "runtime.opsruntime_agent_paper": "internal/opsruntime/agent_paper.go",
+        }
+        if set(expected_paths) != set(rows):
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Experimental Paper Release必要Binding集合不一致")
+        checks: list[dict[str, Any]] = []
+        documents: dict[str, Any] = {}
+        for name, expected_path in expected_paths.items():
+            row = rows[name]
+            if row["path"] != expected_path:
+                raise CliError(4, "release_semantic_cross_binding_invalid", f"Experimental Paper Binding {name}路徑不一致")
+            path = repository_path(expected_path, f"Experimental Paper Binding {name}")
+            if digest(path) != row["sha256"]:
+                raise CliError(4, "release_semantic_cross_binding_invalid", f"Experimental Paper Binding {name} SHA-256漂移")
+            if path.suffix.lower() in {".yaml", ".yml", ".json"}:
+                documents[name] = load_document(path, f"Experimental Paper Binding {name}")
+            checks.append({"rule": f"release_binding_sha256:{name}", "passed": True})
+
+        contract = documents["automation_contract"]
+        scope = documents["operating_scope"]
+        context = documents["task_context"]
+        premarket = documents["premarket_definition"]
+        intraday = documents["intraday_definition"]
+        runtime = documents["runtime_definition"]
+        strategy_state = documents["strategy_state"]
+        risk_policy = documents["risk_policy"]
+        broker_policy = documents["broker_policy"]
+        expected_contract = expected_paths["automation_contract"]
+        expected_scope = expected_paths["operating_scope"]
+        valid = (
+            isinstance(contract, dict)
+            and contract.get("runtime_release", {}).get("release_id") == release_id
+            and contract.get("entry_rule") == expected_paths["entry_rule"]
+            and contract.get("decision") == expected_paths["decision"]
+            and contract.get("operating_scope") == expected_scope
+            and contract.get("activation", {}).get("entry_gate") == "lightweight_experimental_paper"
+            and contract.get("activation", {}).get("cloud_zero_order_rehearsal_required") is True
+            and contract.get("runtime", {}).get("simulation") is True
+            and contract.get("runtime", {}).get("live_effect") == "none"
+            and contract.get("runtime", {}).get("maximum_contracts") == 1
+            and contract.get("runtime", {}).get("maximum_planned_loss_twd") == 4000
+            and contract.get("runtime", {}).get("continuous_agent_market_redecision") is False
+            and contract.get("runtime", {}).get("protective_stop_poll_seconds") == 60
+            and isinstance(scope, dict)
+            and scope.get("authority", {}).get("simulation") is True
+            and scope.get("authority", {}).get("live") == "forbidden"
+            and scope.get("experiment", {}).get("official_trading_days_per_human_approval") == 1
+            and scope.get("experiment", {}).get("automatic_pause_after_first_day") is True
+            and isinstance(context, dict)
+            and context.get("mode") == "paper"
+            and context.get("live") == "forbidden"
+            and context.get("maximum_total_contracts") == 1
+            and context.get("maximum_planned_loss_twd") == 4000
+            and context.get("decision") == expected_paths["decision"]
+            and all(
+                isinstance(item, dict)
+                and item.get("contract") == expected_contract
+                and item.get("operating_scope") == expected_scope
+                for item in (premarket, intraday, runtime)
+            )
+            and isinstance(strategy_state, dict)
+            and strategy_state.get("strategy_id") == "tmf-foreign-options-agreement-only"
+            and strategy_state.get("version") == "0.1.0"
+            and strategy_state.get("stage") == "experimental_paper"
+            and isinstance(risk_policy, dict)
+            and risk_policy.get("version") == "1.3.0"
+            and risk_policy.get("governance", {}).get("experimental_paper_has_no_live_effect") is True
+            and isinstance(broker_policy, dict)
+            and broker_policy.get("status") == "active_for_experimental_paper"
+            and broker_policy.get("session_control", {}).get("position_after_authorized_session_close") == 0
+            and control_plane.get("scheduler") == "aws_systemd"
+            and control_plane.get("agent_decisions") == "github_actions_codex"
+            and manifest.get("runtime", {}).get("simulation") is True
+            and manifest.get("runtime", {}).get("live_effect") == "none"
+            and re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", str(manifest.get("runtime", {}).get("exact_image_digest", ""))) is not None
+        )
+        if not valid:
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Experimental Paper Release語意Binding不一致")
+        checks.append({"rule": "experimental_paper_lightweight_entry_scope", "passed": True})
+        return {
+            "required": True,
+            "schema_version": 1,
+            "status": "verified",
+            "passed": True,
+            "control_plane": "experimental_paper_hybrid",
             "checks": checks,
         }
 
@@ -4247,6 +4395,234 @@ def configuration_evidence(path_value: str) -> dict[str, str]:
     if not passed:
         raise CliError(4, "configuration_evidence_invalid", "設定證據未通過")
     return {"path": relative_repo_path(path), "sha256": digest(path)}
+
+
+def validate_experimental_paper_entry(
+    path_value: str | None,
+    *,
+    expected_release_id: str,
+) -> tuple[Path, dict[str, Any], str]:
+    if not isinstance(path_value, str):
+        raise CliError(4, "experimental_paper_entry_invalid", "Experimental Paper Entry路徑無效")
+    path = repository_path(path_value, "Experimental Paper Entry")
+    entry, encoded, entry_hash = load_document_snapshot(path, "Experimental Paper Entry")
+    require_strict_utf8_snapshot(
+        encoded,
+        "Experimental Paper Entry",
+        error_code="experimental_paper_entry_invalid",
+    )
+    if not isinstance(entry, dict):
+        raise CliError(4, "experimental_paper_entry_invalid", "Experimental Paper Entry格式無效")
+
+    expected_references = {
+        "entry_rule": "rules/experimental-paper-entry.md",
+        "human_decision": "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
+        "task_context": "workspace/context/tmf-agent-paper-canary-1.0.0.yaml",
+        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+        "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
+    }
+    references = entry.get("references") if isinstance(entry.get("references"), dict) else {}
+    references_valid = set(references) == set(expected_references)
+    if references_valid:
+        for name, expected_path in expected_references.items():
+            try:
+                reference_path, _, reference_hash = qa_reference(
+                    references[name], f"Experimental Paper Entry {name}", strict_native_utf8=True
+                )
+                if references[name] != {
+                    "path": expected_path,
+                    "sha256": reference_hash,
+                } or relative_repo_path(reference_path) != expected_path:
+                    references_valid = False
+                    break
+            except CliError:
+                references_valid = False
+                break
+
+    release = entry.get("release") if isinstance(entry.get("release"), dict) else {}
+    strategy = entry.get("strategy") if isinstance(entry.get("strategy"), dict) else {}
+    authority = entry.get("authority") if isinstance(entry.get("authority"), dict) else {}
+    safety = entry.get("safety_boundaries") if isinstance(entry.get("safety_boundaries"), dict) else {}
+    operation = entry.get("operation") if isinstance(entry.get("operation"), dict) else {}
+    one_day = entry.get("one_day_experiment") if isinstance(entry.get("one_day_experiment"), dict) else {}
+    required_safety = {
+        "live_and_real_funds_disabled",
+        "hard_contract_and_loss_limits_enforced",
+        "stop_flatten_and_reconcile_available",
+        "active_context_and_exact_strategy_verified",
+        "sqlite_and_runtime_logs_traceable",
+        "core_safety_tests_passed",
+    }
+    valid = (
+        entry.get("experimental_paper_entry_schema_version") == 1
+        and isinstance(entry.get("entry_id"), str)
+        and bool(entry["entry_id"].strip())
+        and release.get("release_id") == expected_release_id
+        and isinstance(release.get("manifest_path"), str)
+        and isinstance(release.get("manifest_sha256"), str)
+        and bool(SHA256_RE.fullmatch(release["manifest_sha256"]))
+        and strategy == {
+            "id": "tmf-foreign-options-agreement-only",
+            "version": "0.1.0",
+            "stage": "experimental_paper",
+        }
+        and authority == {
+            "simulation": True,
+            "live_effect": "none",
+            "maximum_contracts": 1,
+            "maximum_planned_loss_twd": 4000,
+            "maximum_switches_per_day": 0,
+        }
+        and set(safety) == required_safety
+        and all(safety.get(name) is True for name in required_safety)
+        and operation == {
+            "agent_decision_times": ["08:15", "11:00"],
+            "continuous_agent_market_redecision": False,
+            "aws_protective_poll_seconds": 60,
+            "normal_flat_time": "13:45",
+            "independent_safety_time": "13:46",
+        }
+        and one_day == {
+            "official_trading_days": 1,
+            "minimum_simulation_fills_for_completion": 1,
+            "cash_only_day_counts_as_completion": False,
+            "auto_pause_after_first_day_or_failure": True,
+            "automatic_retry": False,
+        }
+        and isinstance(entry.get("trading_date"), str)
+        and references_valid
+    )
+    try:
+        trading_day = date.fromisoformat(str(entry.get("trading_date", "")))
+        valid = valid and is_taifex_trading_date(trading_day)
+        parse_time(str(entry.get("authorized_at", "")), "Experimental Paper Entry授權時間")
+        expires_at = parse_time(str(entry.get("expires_at", "")), "Experimental Paper Entry到期時間")
+        valid = valid and expires_at.date() in {trading_day, trading_day + timedelta(days=1)}
+    except (CliError, ValueError):
+        valid = False
+    if not valid:
+        raise CliError(5, "experimental_paper_entry_invalid", "Experimental Paper輕量進場證據無效")
+    return path, entry, entry_hash
+
+
+def command_release_activate_experimental_paper(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    entry_path, entry, entry_hash = validate_experimental_paper_entry(
+        args.entry,
+        expected_release_id=release_id,
+    )
+    context_path = repository_path(args.task_context, "Experimental Paper Runtime Context")
+    context_hash = digest(context_path)
+    at = datetime.now(TAIPEI)
+    trading_day = date.fromisoformat(entry["trading_date"])
+    next_trading_day = at.date()
+    if not is_taifex_trading_date(next_trading_day):
+        while not is_taifex_trading_date(next_trading_day):
+            next_trading_day += timedelta(days=1)
+    elif next_trading_day < trading_day:
+        next_trading_day += timedelta(days=1)
+        while not is_taifex_trading_date(next_trading_day):
+            next_trading_day += timedelta(days=1)
+    authorized_at = parse_time(entry["authorized_at"], "Experimental Paper Entry授權時間")
+    expires_at = parse_time(entry["expires_at"], "Experimental Paper Entry到期時間")
+    if (
+        trading_day not in {at.date(), next_trading_day}
+        or authorized_at > at
+        or expires_at <= at
+    ):
+        raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper單日授權已過期")
+
+    with connect(db_path(args)) as connection, immediate(connection):
+        release = get_release(connection, release_id)
+        if (
+            entry["release"]["manifest_path"] != release["manifest_path"]
+            or entry["release"]["manifest_sha256"] != release["manifest_sha256"]
+        ):
+            raise CliError(5, "experimental_paper_release_mismatch", "Experimental Paper Entry與Release不一致")
+        existing_event = connection.execute(
+            """
+            SELECT payload_json FROM runtime_events
+            WHERE release_id=? AND event_type='release.experimental_paper_activated'
+            ORDER BY event_sequence DESC LIMIT 1
+            """,
+            (release_id,),
+        ).fetchone()
+        if release["state"] == "canary" and existing_event:
+            existing = json.loads(existing_event["payload_json"])
+            reference = existing.get("experimental_paper_entry", {})
+            if reference == {
+                "path": relative_repo_path(entry_path),
+                "sha256": entry_hash,
+                "entry_id": entry["entry_id"],
+            }:
+                return {
+                    "release_id": release_id,
+                    "state": "canary",
+                    "entry_id": entry["entry_id"],
+                    "idempotent_replay": True,
+                    "live_effect": "none",
+                }
+            raise CliError(5, "experimental_paper_entry_conflict", "Release已有不同Experimental Paper Entry")
+        if release["state"] != "draft":
+            raise CliError(5, "release_state_transition_rejected", "只有Draft Release可進入單日Experimental Paper")
+        if release_drift(connection, release_id):
+            raise CliError(4, "release_binding_drift", "Release Binding漂移")
+        semantic = validate_release_semantic_cross_bindings(connection, release_id)
+        if semantic.get("passed") is not True:
+            raise CliError(4, "release_semantic_cross_binding_invalid", "Release安全Binding不一致")
+        smoke_rows = connection.execute(
+            """
+            SELECT payload_json FROM runtime_events
+            WHERE event_type='paper.agent_control_smoke'
+            ORDER BY event_sequence DESC
+            """
+        ).fetchall()
+        smoke_valid = False
+        for row in smoke_rows:
+            try:
+                smoke = json.loads(row["payload_json"])
+            except json.JSONDecodeError:
+                continue
+            if (
+                smoke.get("candidate_release_id") == release_id
+                and smoke.get("task_context_sha256") == context_hash
+                and smoke.get("zero_transaction_authority") is True
+                and all(smoke.get(name) is False for name in (
+                    "market_access", "portfolio_access", "risk_access",
+                    "broker_access", "simulation_access",
+                ))
+                and smoke.get("live_effect") == "none"
+            ):
+                smoke_valid = True
+                break
+        if not smoke_valid:
+            raise CliError(5, "experimental_paper_cloud_rehearsal_missing", "缺少同一Runtime與Context的無委託雲端演練")
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"draft"},
+            to_state="canary",
+            event_type="release.experimental_paper_activated",
+            extra_payload={
+                "experimental_paper_entry": {
+                    "path": relative_repo_path(entry_path),
+                    "sha256": entry_hash,
+                    "entry_id": entry["entry_id"],
+                },
+                "task_context_sha256": context_hash,
+                "cloud_zero_order_rehearsal": "passed",
+                "strict_operational_qa_required": False,
+                "qualification_promotion_permitted": False,
+                "live_effect": "none",
+            },
+        )
+    return {
+        "release_id": release_id,
+        **result,
+        "entry_id": entry["entry_id"],
+        "trading_date": entry["trading_date"],
+        "live_effect": "none",
+    }
 
 
 def command_release_activate_canary(args: argparse.Namespace) -> dict[str, Any]:
@@ -8331,6 +8707,13 @@ def build_parser() -> Parser:
     activate.add_argument("--configuration-evidence", action="append", required=True)
     activate.add_argument("--qa-decision", required=True)
     activate.set_defaults(handler=command_release_activate_canary)
+    activate_experimental = release_commands.add_parser("activate-experimental-paper")
+    activate_experimental.add_argument("--release-id", required=True)
+    activate_experimental.add_argument("--entry", required=True)
+    activate_experimental.add_argument("--task-context", required=True)
+    activate_experimental.set_defaults(
+        handler=command_release_activate_experimental_paper
+    )
     promote = release_commands.add_parser("promote-operational-ready")
     promote.add_argument("--release-id", required=True)
     promote.add_argument("--qa-decision", required=True)

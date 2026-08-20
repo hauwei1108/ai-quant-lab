@@ -4,6 +4,8 @@
 
 確保一次可能產生交易副作用的營運週期，使用同一組已驗證的 executable與安全設定。Release Freeze不是文件封存系統。
 
+本規則用於 Qualification、擴大 Paper、Risk／Broker 行為變更與 Live。首次單日且有界的 Experimental Paper 使用 `rules/experimental-paper-entry.md`，固定相同必要 Binding，但不要求 Frozen QA Plan 或獨立 QA Decision，也不取得 `operational_ready`。
+
 ## 狀態
 
 `draft → frozen → canary → operational_ready → retired`
