@@ -1,9 +1,6 @@
-name: Cloud Runtime Release
+name: On-demand Cloud Runtime Release
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

@@ -37,7 +37,7 @@ Risk Stress 報告能回到本機核對並作為正式 Qualification Evidence。
 - Authority／Capital／Live：不授予投資、Risk、Broker、Execution、Paper 或 Live 權限，不改資金或硬上限。
 - Risk／Broker／Reconciliation：只新增 Risk Stress 歷史 JSON 的唯讀傳輸；不改評估、送單、取消或對帳行為。
 - CLI／Runtime：Backtest 與 Risk 各新增一個公開唯讀命令；Cloud Tool Runner 仍使用既有 Development-only 白名單。
-- Deployment／Rollback：隨現有 `main` exact-digest 自動發布；失敗沿用既有停止或回滾流程。
+- Deployment／Rollback：只在明確要求時發布 `main` 的 exact digest；失敗沿用既有停止或回滾流程。
 - Secret／Data：不接受任意來源路徑，不輸出秘密或 Capability URL；只允許固定 Qualification 根目錄內的 JSON。
 
 ## Acceptance

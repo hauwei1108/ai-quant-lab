@@ -1,11 +1,11 @@
 ---
 name: deploy-ai-quant-lab-cloud-runtime
-description: 安全建置、掃描、驗證、自動發布與失敗回復 AI Quant Lab 的 AWS Linux ARM64 Hybrid Runtime。用於 GitHub Actions／OIDC／ECR／SSM、Shioaji Host Broker、CloudWatch、SNS 與 cloud-only Runtime 控制；不得用此 Skill 解鎖 Paper／Live 或建立長期 AWS Access Key。
+description: 安全建置、掃描、驗證、按需發布與失敗回復 AI Quant Lab 的 AWS Linux ARM64 Hybrid Runtime。用於 GitHub Actions／OIDC／ECR／SSM、短期 AWS SSO、Shioaji Host Broker、CloudWatch、SNS 與 cloud-only Runtime 控制；不得用此 Skill 解鎖 Paper／Live 或建立長期 AWS Access Key。
 ---
 
 # Deploy AI Quant Lab Cloud Runtime
 
-本專案沒有本機 Runtime 控制或 Windows 相容路徑。日常發布與操作只走 GitHub OIDC、固定 SSM Document 與 AWS。
+本專案沒有本機 Runtime 控制或 Windows 相容路徑。Runtime 發布與操作走明確觸發的 GitHub OIDC 與固定 SSM Document；CloudFormation 基礎設施變更由 Agent 使用短期 AWS SSO 建立、檢查並執行 change set。
 
 ## 先讀取
 
@@ -13,7 +13,7 @@ description: 安全建置、掃描、驗證、自動發布與失敗回復 AI Qua
 - `rules/platform-development-verification-stages.md`
 - `rules/decision-change-control.md`
 - `rules/version-control.md`
-- `workspace/decisions/2026-08-14-cloud-only-automatic-runtime.md`
+- `workspace/decisions/2026-08-20-on-demand-cloud-deployment.md`
 - `workspace/decisions/2026-08-11-aws-host-native-shioaji-broker.md`
 - `docs/operations/aws-cloud-runtime.md`
 - `deploy/aws/template.yaml`
@@ -44,7 +44,7 @@ description: 安全建置、掃描、驗證、自動發布與失敗回復 AI Qua
 ## 發布流程
 
 1. 在可驗證批次邊界 commit 並 push 候選分支；確認 CI 測試通過。
-2. 合併至 `main` 後，`.github/workflows/cloud-runtime.yml` 自動建置 ARM64 image、掃描 child digest 並呼叫固定 `RuntimeReleaseDocument`。
+2. 合併至 `main` 後，只有在任務明確需要發布時才 dispatch `.github/workflows/cloud-runtime.yml`；Workflow 建置 ARM64 image、掃描 child digest 並呼叫固定 `RuntimeReleaseDocument`。一般 push 不發布。
 3. AWS Host 依序做真實 Shioaji 唯讀驗證、Development health、Operational exact-digest health。
 4. 成功時確認 Development stopped、Operational healthy、Host Broker socket local、兩側 digest 一致、兩個 Alarm 正常。
 5. 失敗時確認 Workflow 為 failed，舊 Operational exact digest 仍 healthy；若 rollback 失敗，確認 Operational stopped、Recovery Gate 存在、Alarm／SNS 已觸發。
@@ -53,7 +53,7 @@ description: 安全建置、掃描、驗證、自動發布與失敗回復 AI Qua
 
 ## 雲端操作
 
-狀態、日誌、資料同步、Development Tool、Host Tool 與 export 只 dispatch `.github/workflows/cloud-operations.yml`。輸入必須符合固定 SSM 參數與 Tool JSON 契約；不得新增自由格式 Shell escape hatch。
+狀態、日誌、資料同步、Development Tool、Host Tool 與 export 優先 dispatch `.github/workflows/cloud-operations.yml`。輸入必須符合固定 SSM 參數與 Tool JSON 契約；不得新增自由格式 Shell escape hatch。CloudFormation 使用短期 AWS SSO 與 change set，不建立長期 Access Key。
 
 ## 完成回報
 

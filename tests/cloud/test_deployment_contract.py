@@ -187,7 +187,9 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("target=/run/secrets/SHIOAJI_API_KEY", self.template_text)
         self.assertNotIn("target=/run/secrets/SHIOAJI_SECRET_KEY", self.template_text)
 
-    def test_github_oidc_automatically_releases_exact_digest_without_arbitrary_shell(self) -> None:
+    def test_github_oidc_releases_exact_digest_only_when_explicitly_dispatched(self) -> None:
+        self.assertIn("workflow_dispatch:", self.workflow)
+        self.assertNotIn("\n  push:\n", self.workflow)
         self.assertIn("id-token: write", self.workflow)
         self.assertIn("platforms: linux/arm64", self.workflow)
         self.assertIn("steps.build.outputs.digest", self.workflow)
@@ -209,6 +211,29 @@ class CloudDeploymentContractTest(unittest.TestCase):
         release_document = self.resources["RuntimeReleaseDocument"]
         self.assertIn("release", str(release_document))
         self.assertNotIn("AWS-RunShellScript", self.workflow)
+
+    def test_infrastructure_changes_are_on_demand_and_broker_is_retired(self) -> None:
+        for retired_path in (
+            ".github/workflows/infrastructure-change.yml",
+            "deploy/aws/infrastructure-change-template.yaml",
+            "deploy/aws/infrastructure_change_broker.py",
+            "deploy/aws/classify_infrastructure_change.py",
+            "deploy/aws/build_infrastructure_change_broker.py",
+            "workspace/decisions/2026-08-14-cloud-only-automatic-runtime.md",
+            "workspace/decisions/2026-08-16-automatic-safe-infrastructure-change.md",
+        ):
+            self.assertFalse((ROOT / retired_path).exists(), retired_path)
+
+        decision_path = ROOT / "workspace/decisions/2026-08-20-on-demand-cloud-deployment.md"
+        decision = yaml.safe_load(
+            decision_path.read_text(encoding="utf-8").split("---", 2)[1]
+        )
+        self.assertEqual(decision["status"], "approved")
+        self.assertEqual(decision["runtime_release_trigger"], "explicit_dispatch")
+        self.assertEqual(decision["infrastructure_deployment"], "aws_cli_short_lived_sso")
+        self.assertFalse(decision["risk_approval"])
+        self.assertFalse(decision["execution_authorization"])
+        self.assertEqual(decision["live_effect"], "none")
 
     def test_release_rolls_back_or_stops_and_alerts(self) -> None:
         host_control = self.host_control_script
