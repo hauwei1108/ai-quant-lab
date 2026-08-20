@@ -15,7 +15,7 @@ RUN go test ./internal/agentpaperexecution ./internal/opsruntime ./internal/pape
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/quant-runtime ./cmd/quant-runtime && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/report ./cmd/report
 
-FROM cgr.dev/chainguard/python:latest-dev@sha256:5a2c58619a41d1c1c1b474ee6238c15ad0fd9d7a572f9b521976a5f9b8909e12 AS python-deps
+FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83 AS python-deps
 
 USER 0
 ARG PYYAML_VERSION=6.0.2
@@ -39,12 +39,11 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir "PyYAML==6.
     python -m pip download --disable-pip-version-check --only-binary=:all: \
     --dest /wheelhouse --requirement /requirements.txt
 
-FROM cgr.dev/chainguard/python:latest-dev@sha256:5a2c58619a41d1c1c1b474ee6238c15ad0fd9d7a572f9b521976a5f9b8909e12
+FROM python:3.14.7-alpine3.23@sha256:6b8f06d04d5305c1d1288435388df9165ab41e681fae6439d6349d8053cc3f83
 
 USER 0
-RUN apk add --no-cache ca-certificates libgomp libstdc++ tzdata && \
-    apk add --no-cache \
-      openssl=3.5.4-r0 libcrypto3=3.5.4-r0 libssl3=3.5.4-r0 && \
+RUN apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates libgomp libstdc++ tzdata && \
     addgroup -g 10001 aiql && \
     adduser -D -u 10001 -G aiql -h /home/aiql aiql
 COPY --from=python-deps /opt/venv /opt/venv

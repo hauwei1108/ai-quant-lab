@@ -175,8 +175,8 @@ class CloudDeploymentContractTest(unittest.TestCase):
     def test_image_is_non_root_arm64_ready_and_never_embeds_secret_values(self) -> None:
         self.assertIn("GOARCH=$TARGETARCH", self.dockerfile)
         self.assertIn("USER 10001:10001", self.dockerfile)
-        self.assertIn("cgr.dev/chainguard/python:latest-dev@sha256:", self.dockerfile)
-        self.assertIn("openssl=3.5.4-r0 libcrypto3=3.5.4-r0 libssl3=3.5.4-r0", self.dockerfile)
+        self.assertIn("python:3.14.7-alpine3.23@sha256:", self.dockerfile)
+        self.assertIn("apk upgrade --no-cache", self.dockerfile)
         self.assertIn("python:3.9.25-slim-bookworm@sha256:", self.dockerfile)
         self.assertIn("AS host-python-deps", self.dockerfile)
         self.assertIn("quant-host-tool", self.dockerfile)
