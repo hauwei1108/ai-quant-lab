@@ -75,6 +75,48 @@ func TestSessionCashNeverCreatesExposureButStillRechecksAndReconciles(t *testing
 	}
 }
 
+func TestSessionCashRemainsActiveForTheEntireDaySession(t *testing.T) {
+	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
+	executor := &recordingExecutor{}
+	clock := &sessionClock{now: at}
+	session, err := NewSession(SessionDependencies{
+		Executor: executor,
+		Review: fixedReview{decision: sessionDecision(
+			taipeiTime(t, "2026-08-14T11:00:00+08:00"),
+			PhaseIntraday,
+			ActionFlatten,
+			"",
+		)},
+		Clock: clock,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := session.Run(context.Background(), SessionRequest{
+		Premarket: sessionDecision(at, PhasePremarket, ActionCash, ""),
+		OpenAt:    taipeiTime(t, "2026-08-14T08:47:00+08:00"),
+		ReviewAt:  taipeiTime(t, "2026-08-14T11:06:00+08:00"),
+		CloseAt:   taipeiTime(t, "2026-08-14T13:45:00+08:00"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := len(clock.waits), 315; got != want {
+		t.Fatalf("session ended early: minute waits=%d want=%d", got, want)
+	}
+	if got, want := executor.hasPositionChecks, 317; got != want {
+		t.Fatalf("session skipped day-long position checks: checks=%d want=%d", got, want)
+	}
+	if !clock.now.Equal(taipeiTime(t, "2026-08-14T13:45:00+08:00")) {
+		t.Fatalf("session ended at %s, want 13:45", clock.now.Format(time.RFC3339))
+	}
+	if !result.IntradayRechecked || !result.EndOfDayFlat || !result.Reconciled || result.FillCount != 0 {
+		t.Fatalf("unexpected full-day cash result: %+v", result)
+	}
+}
+
 func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t *testing.T) {
 	at := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	executor := &recordingExecutor{lossExceeded: true}
@@ -99,9 +141,10 @@ func TestSessionFlattensWhenMaximumLossIsReachedAndStillPerformsIntradayReview(t
 }
 
 type recordingExecutor struct {
-	position     *StrategyBinding
-	operations   []string
-	lossExceeded bool
+	position          *StrategyBinding
+	operations        []string
+	lossExceeded      bool
+	hasPositionChecks int
 }
 
 func (e *recordingExecutor) Open(_ context.Context, decision Decision) (int, error) {
@@ -118,7 +161,10 @@ func (e *recordingExecutor) Close(_ context.Context, reason string) (int, error)
 	e.operations = append(e.operations, "close:"+reason)
 	return 1, nil
 }
-func (e *recordingExecutor) HasPosition(context.Context) (bool, error)   { return e.position != nil, nil }
+func (e *recordingExecutor) HasPosition(context.Context) (bool, error) {
+	e.hasPositionChecks++
+	return e.position != nil, nil
+}
 func (e *recordingExecutor) CancelPending(context.Context, string) error { return nil }
 func (e *recordingExecutor) LossExceeded(context.Context, float64) (bool, error) {
 	return e.lossExceeded, nil
@@ -136,10 +182,17 @@ type fixedReview struct {
 
 func (r fixedReview) Decision(context.Context, time.Time) (Decision, error) { return r.decision, r.err }
 
-type sessionClock struct{ now time.Time }
+type sessionClock struct {
+	now   time.Time
+	waits []time.Time
+}
 
-func (c *sessionClock) Now() time.Time                             { return c.now }
-func (c *sessionClock) Wait(_ context.Context, at time.Time) error { c.now = at; return nil }
+func (c *sessionClock) Now() time.Time { return c.now }
+func (c *sessionClock) Wait(_ context.Context, at time.Time) error {
+	c.now = at
+	c.waits = append(c.waits, at)
+	return nil
+}
 
 func sessionDecision(at time.Time, phase Phase, action Action, strategy string) Decision {
 	automation := PremarketAutomationID
