@@ -200,14 +200,15 @@ workspace/automation/prompts/agent-paper-premarket-1.0.0.md -text -diff
 workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md -text -diff
 workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-registry.yaml -text -diff
 workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc13.yaml -text -diff
-workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc15-candidates.yaml -text -diff
-workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc15-registry.yaml -text -diff
-workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc15.yaml -text -diff
-workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.8.yaml -text -diff
-workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.8.yaml -text -diff
-workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.8.md -text -diff
-workspace/automation/definitions/agent-paper-premarket-1.1.8.yaml -text -diff
-workspace/automation/definitions/agent-paper-intraday-1.1.8.yaml -text -diff
+workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.9.yaml -text -diff
+workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.9.yaml -text -diff
+workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.9.md -text -diff
+workspace/automation/definitions/agent-paper-premarket-1.1.9.yaml -text -diff
+workspace/automation/definitions/agent-paper-intraday-1.1.9.yaml -text -diff
+workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-candidates.yaml -text -diff
+workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-registry.yaml -text -diff
+workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc16.yaml -text -diff
+workspace/automation/control-plane/2026-08-20/automation-control-plane-1bb869e24486d16232f7.json -text -diff
 
 # RC13 runtime/source bindings also need raw LF bytes for local QA parity.
 tools/common/candidate_graph.py -text

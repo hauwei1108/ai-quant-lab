@@ -1,9 +1,9 @@
 automation_candidate_definition_bundle_schema_version: 2
-source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc13
-target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc15
+source_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc15
+target_release_fragment: tmf-foreign-positioning-agent-paper-canary-20260815-rc16
 contract:
-  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.8.yaml
-  sha256: c0a3641d79d8a3f540cda5937569c4dbd8f26245e4ba48395bc5a46dc535559d
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.9.yaml
+  sha256: 7679f87f80736324973db6c63aa5d5814fa95068d70bd8ef1a0fcb835d1b6988
 entries:
   - automation_id: ai-quant-lab-foreign-positioning-canary-qa
     binding_aliases:
@@ -12,8 +12,8 @@ entries:
     authority_profile: zero_transaction_qa@1
     source_type: versioned_definition
     definition:
-      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.8.yaml
-      sha256: 3bb1fb9a884808a61acd2d82d0943bb54e8b74a46612ddfaac96ad8922ccae0f
+      path: workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.9.yaml
+      sha256: 3d8815ea9501af18c9237325c13fc1f41851da822647ea34d807f0e4d2bb93ce
   - automation_id: ai-quant-lab-paper-premarket
     binding_aliases:
       - ai-quant-lab-paper-premarket
@@ -22,8 +22,8 @@ entries:
     role: business_candidate_premarket
     source_type: versioned_definition
     definition:
-      path: workspace/automation/definitions/agent-paper-premarket-1.1.8.yaml
-      sha256: cd04ad26a9426da898d3893bc368d1355b08aedbec233e637efe0c5cd962fb97
+      path: workspace/automation/definitions/agent-paper-premarket-1.1.9.yaml
+      sha256: b01db1e7b48f42aa0e59cfe9447fc030825346bc6cec5e15572cff48dd931d60
   - automation_id: ai-quant-lab-paper-intraday
     binding_aliases:
       - ai-quant-lab-paper-intraday
@@ -32,8 +32,8 @@ entries:
     role: business_candidate_intraday
     source_type: versioned_definition
     definition:
-      path: workspace/automation/definitions/agent-paper-intraday-1.1.8.yaml
-      sha256: 9aa40dee1904596a8be8def1e310278c8f9660eda695bd193d8f7560567fe2b9
+      path: workspace/automation/definitions/agent-paper-intraday-1.1.9.yaml
+      sha256: e66a231875357aa4ac3b800b9c91fe0944756719bd147a7e6bc0f79d65298249
 control_plane_state: not_created
 configuration_verified: false
 runtime_identity_verified: false
