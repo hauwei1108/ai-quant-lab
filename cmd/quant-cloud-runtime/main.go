@@ -80,7 +80,11 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		if *inputSnapshotPath != "" {
 			snapshot, snapshotSHA, inputErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
-			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil {
+			imageErr := error(nil)
+			if runningImage := os.Getenv("AIQL_IMAGE_DIGEST"); runningImage != "" {
+				imageErr = agentpaper.ValidateInputRuntime(snapshot, runningImage)
+			}
+			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || imageErr != nil {
 				fmt.Fprintln(stderr, "Agent Paper decision input binding is invalid")
 				return 1
 			}

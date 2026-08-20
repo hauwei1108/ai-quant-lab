@@ -121,55 +121,48 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 }
 
 // RunAgentEODSafety is an independent risk-reducing fallback. It never opens
-// exposure: it verifies the same active context, checks the Broker snapshot,
-// and closes/reconciles any remaining simulation position.
+// exposure. Broker cancellation, flattening, and reconciliation intentionally
+// happen before governance and SQLite evidence so those dependencies cannot
+// delay the safety action.
 func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEODSafetyResult, error) {
-	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.DBPath == "" || config.TaskContextPath == "" || config.PremarketDecision == "" {
+	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" {
 		return AgentEODSafetyResult{}, ErrInvalidRequest
 	}
 	if config.Now == nil {
 		config.Now = time.Now
 	}
 	now := config.Now().In(agentTaipei())
-	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
-	if err != nil {
-		return AgentEODSafetyResult{}, fmt.Errorf("active Agent Paper context required")
-	}
-	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
-	if err != nil || premarket.TradingDate != now.Format(time.DateOnly) || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, premarket.IssuedAt) != nil || agentpaper.ValidateContextDecision(contextValue, contextSHA, premarket) != nil || premarket.Phase != agentpaper.PhasePremarket {
-		return AgentEODSafetyResult{}, fmt.Errorf("valid premarket Agent decision required")
-	}
-	result := AgentEODSafetyResult{TradingDate: premarket.TradingDate, Simulation: true, LiveEffect: "none"}
-	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
-	if err != nil {
-		return result, err
-	}
-	defer store.Close()
-	if _, err = store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: premarket.TradingDate, At: now}); err != nil {
-		return result, err
-	}
-	journal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: premarket.CycleID, contextSHA: contextSHA}
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Now: config.Now})
+	tradingDate := now.Format(time.DateOnly)
+	cycleID := "agent-paper-" + now.Format("20060102")
+	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
+	const taskID = "tmf-agent-paper-canary-operational-release"
+	journal := &deferredAgentJournal{}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now})
 	if err != nil {
 		return result, err
 	}
 	defer broker.Cleanup()
-	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: premarket.CycleID, TaskID: contextValue.TaskID, Broker: broker, Journal: journal, Now: config.Now})
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: cycleID, TaskID: taskID, Broker: broker, Journal: journal, Now: config.Now})
 	if err != nil {
 		return result, err
 	}
 	if err = executor.RecoverPendingForRiskReduction(ctx); err != nil {
 		return result, err
 	}
-	hasPosition, err := executor.HasPosition(ctx)
-	if err != nil {
-		return result, err
+	position, err := broker.Snapshot(ctx, cycleID)
+	if err != nil || !validSnapshot(position, now) {
+		return result, ErrBrokerStateUnknown
 	}
-	result.WasOpen = hasPosition
-	if hasPosition {
-		current := premarket
-		if intraday, loadErr := agentpaper.LoadDecision(config.IntradayDecision); loadErr == nil && intraday.TradingDate == now.Format(time.DateOnly) && agentpaper.ValidateDecision(config.RepositoryRoot, intraday, intraday.IssuedAt) == nil && agentpaper.ValidateContextDecision(contextValue, contextSHA, intraday) == nil && intraday.Phase == agentpaper.PhaseIntraday && intraday.CycleID == premarket.CycleID && intraday.Action == agentpaper.ActionSwitch {
-			current = intraday
+	result.WasOpen = position.Position != 0
+	if result.WasOpen {
+		side := agentpaper.SideBuy
+		if position.Position < 0 {
+			side = agentpaper.SideSell
+		}
+		current := agentpaper.Decision{
+			CycleID: cycleID, TradingDate: tradingDate, Action: agentpaper.ActionEnter, Side: side,
+			Strategy: agentpaper.StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper"},
+			Limits:   agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none",
 		}
 		if err = executor.AdoptForRiskReducingClose(ctx, current); err != nil {
 			return result, err
@@ -183,10 +176,57 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if err != nil || !result.Reconciled {
 		return result, ErrFinalPositionNotFlat
 	}
-	if recordErr := journal.Record(ctx, "agent_end_of_day_safety_completed", map[string]any{"was_open": result.WasOpen, "flattened": result.Flattened, "reconciled": result.Reconciled}, now); recordErr != nil {
+	if recordErr := journal.Record(context.WithoutCancel(ctx), "agent_end_of_day_safety_completed", map[string]any{"was_open": result.WasOpen, "flattened": result.Flattened, "reconciled": result.Reconciled}, now); recordErr != nil {
 		return result, recordErr
 	}
+	contextValue, contextSHA, err := agentpaper.LoadRuntimeContext(config.TaskContextPath, config.RepositoryRoot, config.RunningImageDigest, now)
+	if err != nil || contextValue.TaskID != taskID {
+		return result, fmt.Errorf("active Agent Paper context required after safety reconciliation")
+	}
+	store, err := opsruntime.Open(context.WithoutCancel(ctx), opsruntime.OpenConfig{Path: config.DBPath})
+	if err != nil {
+		return result, err
+	}
+	defer store.Close()
+	if _, err = store.OpenAgentPaperCycle(context.WithoutCancel(ctx), opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: tradingDate, At: now}); err != nil {
+		return result, err
+	}
+	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: cycleID, contextSHA: contextSHA}
+	if err = journal.Flush(context.WithoutCancel(ctx), durableJournal); err != nil {
+		return result, err
+	}
 	return result, nil
+}
+
+type deferredAgentJournal struct {
+	entries []deferredAgentJournalEntry
+}
+
+type deferredAgentJournalEntry struct {
+	state   string
+	details map[string]any
+	at      time.Time
+}
+
+func (j *deferredAgentJournal) Record(_ context.Context, state string, details map[string]any, at time.Time) error {
+	copyDetails := make(map[string]any, len(details))
+	for key, value := range details {
+		copyDetails[key] = value
+	}
+	j.entries = append(j.entries, deferredAgentJournalEntry{state: state, details: copyDetails, at: at})
+	return nil
+}
+
+func (j *deferredAgentJournal) Flush(ctx context.Context, target Journal) error {
+	if target == nil {
+		return ErrInvalidRequest
+	}
+	for _, entry := range j.entries {
+		if err := target.Record(ctx, entry.state, entry.details, entry.at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type agentRuntimeJournal struct {

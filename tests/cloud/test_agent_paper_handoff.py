@@ -55,6 +55,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("s3:PutObject", policies)
         self.assertIn("paper-decisions/*", policies)
         self.assertIn("paper-inputs/*", policies)
+        self.assertIn("paper-inputs/qa/*", policies)
         for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:DeleteObject"):
             self.assertNotIn(forbidden, policies)
 
@@ -102,6 +103,11 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("api.github.com/repos/hauwei1108/ai-quant-lab/actions", source)
         self.assertNotIn('"aws", "s3"', source)
         self.assertNotIn("aws sso", source.lower())
+        registry_source = (ROOT / "tools/REGISTRY.yaml").read_text(encoding="utf-8")
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("paper-decision submit", registry_source)
+        self.assertNotIn("paper-decision submit|publish", registry_source)
+        self.assertNotIn(".github/workflows/paper-decision.yml", attributes)
 
     def test_old_one_time_diagnostic_control_plane_is_removed(self):
         self.assertFalse((ROOT / "workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml").exists())

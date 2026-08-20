@@ -147,17 +147,34 @@ func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 func ValidateDecisionInput(snapshot InputSnapshot, snapshotSHA string, decision Decision) error {
 	if !hashPattern.MatchString(snapshotSHA) || decision.TradingDate != snapshot.TradingDate || decision.Phase != snapshot.Phase ||
 		decision.Binding.OperationalReleaseID != snapshot.OperationalReleaseID || decision.Binding.TaskContextSHA256 != snapshot.TaskContextSHA256 ||
-		decision.Binding.InputSnapshotSHA256 != snapshotSHA || decision.Binding.PremarketDecisionSHA256 != snapshot.PremarketDecisionSHA256 {
+		decision.Binding.InputSnapshotSHA256 != snapshotSHA || decision.Binding.PremarketDecisionSHA256 != snapshot.PremarketDecisionSHA256 ||
+		decision.IssuedAt.Before(snapshot.IssuedAt) || !decision.IssuedAt.Before(snapshot.ExpiresAt) {
 		return fmt.Errorf("%w: input binding", ErrInvalidDecision)
 	}
 	if decision.Phase == PhaseIntraday && decision.Action != ActionHold && decision.Action != ActionFlatten {
 		return fmt.Errorf("%w: intraday action", ErrInvalidDecision)
 	}
-	if decision.Action == ActionHold && snapshot.Position.Contracts == 0 {
-		return fmt.Errorf("%w: hold without position", ErrInvalidDecision)
+	if decision.Action == ActionHold {
+		expectedPosition := 1
+		if decision.Side == SideSell {
+			expectedPosition = -1
+		}
+		if decision.Side != SideBuy && decision.Side != SideSell || snapshot.Position.Contracts != expectedPosition {
+			return fmt.Errorf("%w: hold position direction", ErrInvalidDecision)
+		}
 	}
 	if decision.Action == ActionEnter && (!snapshot.NewRiskPermitted || snapshot.Position.Contracts != 0) {
 		return fmt.Errorf("%w: entry input", ErrInvalidDecision)
+	}
+	return nil
+}
+
+// ValidateInputRuntime binds a staged AWS snapshot to the exact immutable
+// image that is about to consume its decision. GitHub runners intentionally
+// do not call this because they do not host the trading Runtime.
+func ValidateInputRuntime(snapshot InputSnapshot, runningImageDigest string) error {
+	if !imageDigestPattern.MatchString(runningImageDigest) || snapshot.ExactImageDigest != runningImageDigest {
+		return fmt.Errorf("%w: input Runtime image", ErrInvalidDecision)
 	}
 	return nil
 }

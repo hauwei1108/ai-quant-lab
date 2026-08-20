@@ -28,7 +28,7 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
 	}
-	decision := Decision{TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionEnter, Binding: InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA}}
+	decision := Decision{TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionEnter, IssuedAt: now, Binding: InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA}}
 	if err := ValidateDecisionInput(snapshot, testSHA, decision); err != nil {
 		t.Fatalf("valid binding rejected: %v", err)
 	}
@@ -65,15 +65,46 @@ func TestIntradayInputAllowsOnlyHoldOrFlattenAndRequiresSameDayPremarket(t *test
 		t.Fatalf("valid intraday snapshot rejected: %v", err)
 	}
 	binding := InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA, PremarketDecisionSHA256: testSHA}
-	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Binding: binding}); err != nil {
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideSell, IssuedAt: now, Binding: binding}); err != nil {
 		t.Fatalf("hold rejected: %v", err)
 	}
-	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionSwitch, Binding: binding}); err == nil {
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionHold, Side: SideBuy, IssuedAt: now, Binding: binding}); err == nil {
+		t.Fatal("hold opposite to the verified Paper position was accepted")
+	}
+	if err := ValidateDecisionInput(snapshot, testSHA, Decision{TradingDate: snapshot.TradingDate, Phase: PhaseIntraday, Action: ActionSwitch, IssuedAt: now, Binding: binding}); err == nil {
 		t.Fatal("intraday switch was accepted")
 	}
 	snapshot.PremarketDecisionSHA256 = ""
 	if err := ValidateInputSnapshot(root, snapshot, now); err == nil {
 		t.Fatal("intraday snapshot without premarket binding was accepted")
+	}
+}
+
+func TestDecisionMustBeIssuedWhileItsInputSnapshotIsFresh(t *testing.T) {
+	now := time.Date(2026, time.August, 21, 8, 15, 0, 0, taipeiLocation())
+	snapshot := InputSnapshot{
+		SchemaVersion: 1, TradingDate: "2026-08-21", Phase: PhasePremarket,
+		IssuedAt: now.Add(-5 * time.Minute), ExpiresAt: now,
+		OperationalReleaseID: "agent-paper-release-1", TaskContextSHA256: testSHA,
+	}
+	decision := Decision{
+		TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionCash,
+		IssuedAt: now,
+		Binding:  InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA},
+	}
+	if err := ValidateDecisionInput(snapshot, testSHA, decision); err == nil {
+		t.Fatal("decision issued after the input expired was accepted")
+	}
+}
+
+func TestInputRuntimeRequiresTheExactCapturedImage(t *testing.T) {
+	digest := "example.invalid/aiql@sha256:" + testSHA
+	snapshot := InputSnapshot{ExactImageDigest: digest}
+	if err := ValidateInputRuntime(snapshot, digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateInputRuntime(snapshot, "other.invalid/aiql@sha256:"+testSHA); err == nil {
+		t.Fatal("snapshot captured by another image was accepted")
 	}
 }
 

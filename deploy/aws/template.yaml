@@ -1170,24 +1170,45 @@ Resources:
                 phase="$1"
                 trading_date=$(TZ=Asia/Taipei date +%F)
                 target="$INBOX_ROOT/$trading_date/$phase.json"
+                input_target="$INBOX_ROOT/$trading_date/$phase.input.json"
                 install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$target")"
-                test ! -e "$target" || return 0
+                if test -e "$target" || test -e "$input_target"; then
+                  test -e "$target" && test -e "$input_target" && return 0
+                  echo "incomplete immutable Agent Paper input/decision pair" >&2
+                  exit 1
+                fi
                 pending="$target.pending"
-                rm -f "$pending"
-                if ! aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "paper-decisions/$trading_date/$phase.json" "$pending" >/dev/null 2>&1; then
-                  rm -f "$pending"
+                input_pending="$input_target.pending"
+                rm -f "$pending" "$input_pending"
+                if ! aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "paper-inputs/$trading_date/$phase/input.json" "$input_pending" >/dev/null 2>&1; then
+                  rm -f "$pending" "$input_pending"
                   return 3
                 fi
-                chown 10001:aiql-runtime "$pending"
-                chmod 0440 "$pending"
+                if ! aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "paper-decisions/$trading_date/$phase.json" "$pending" >/dev/null 2>&1; then
+                  rm -f "$pending" "$input_pending"
+                  return 3
+                fi
+                chown 10001:aiql-runtime "$pending" "$input_pending"
+                chmod 0440 "$pending" "$input_pending"
                 docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime validate-agent-paper-decision \
-                  --repository-root /opt/aiql --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json.pending" >/dev/null
+                  --repository-root /opt/aiql \
+                  --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.json.pending" \
+                  --input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending" >/dev/null
+                mv "$input_pending" "$input_target"
                 mv "$pending" "$target"
               }
 
               prepare_input() {
-                local phase="$1" trading_date previous_date export_root bundle snapshot bundle_sha input_sha bundle_key input_key
+                local phase="$1" context_path="$RUNTIME_CONTEXT" input_prefix=paper-inputs
+                local trading_date previous_date export_root bundle snapshot bundle_sha input_sha bundle_key input_key
+                local qa_decision="" qa_input="" premarket_decision_container=""
+                test "$#" -lt 2 || context_path="$2"
+                test "$#" -lt 3 || input_prefix="$3"
                 case "$phase" in premarket|intraday) ;; *) echo "invalid Agent Paper input phase" >&2; exit 2;; esac
+                if test "$input_prefix" != paper-inputs && ! [[ "$input_prefix" =~ ^paper-inputs/qa/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+                  echo "invalid Agent Paper input prefix" >&2
+                  exit 2
+                fi
                 trading_date=$(TZ=Asia/Taipei date +%F)
                 previous_date=$(TZ=Asia/Taipei date -d yesterday +%F)
                 export_root=/srv/aiql/operational/exports/agent-paper-inputs
@@ -1198,11 +1219,26 @@ Resources:
                   docker exec aiql-operational /opt/aiql/bin/entrypoint python /opt/aiql/tools/market/bin/market.py data sync \
                     --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start 2024-07-29 --end "$previous_date" >/dev/null
                 else
-                  stage_decision premarket
+                  if test "$input_prefix" = paper-inputs; then
+                    stage_decision premarket
+                    premarket_decision_container="/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json"
+                  else
+                    qa_decision="$export_root/qa-premarket-decision-$$.json"
+                    qa_input="$export_root/qa-premarket-input-$$.json"
+                    aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$input_prefix/$trading_date/decisions/premarket.json" "$qa_decision" >/dev/null
+                    aws s3api get-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$input_prefix/$trading_date/premarket/input.json" "$qa_input" >/dev/null
+                    chown 10001:aiql-runtime "$qa_decision" "$qa_input"
+                    chmod 0440 "$qa_decision" "$qa_input"
+                    docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime validate-agent-paper-decision \
+                      --repository-root /opt/aiql \
+                      --decision "/opt/aiql/workspace/exports/agent-paper-inputs/$(basename "$qa_decision")" \
+                      --input-snapshot "/opt/aiql/workspace/exports/agent-paper-inputs/$(basename "$qa_input")" >/dev/null
+                    premarket_decision_container="/opt/aiql/workspace/exports/agent-paper-inputs/$(basename "$qa_decision")"
+                  fi
                 fi
                 bundle="$export_root/market-data-$phase-$$.tar.gz"
                 snapshot="$export_root/input-$phase-$$.json"
-                trap 'rm -f "$bundle" "$snapshot"' RETURN
+                trap 'rm -f "$bundle" "$snapshot" "$qa_decision" "$qa_input"' RETURN
                 tar -C /srv/aiql/operational -czf "$bundle" \
                   workspace/data/market/finmind/TaiwanFuturesDaily/TMF \
                   workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL
@@ -1210,17 +1246,17 @@ Resources:
                 capture_args=(
                   /opt/aiql/bin/entrypoint quant-cloud-runtime capture-agent-paper-input
                   --environment operational --repository-root /opt/aiql
-                  --task-context "$RUNTIME_CONTEXT" --phase "$phase"
+                  --task-context "$context_path" --phase "$phase"
                   --market-bundle-sha256 "$bundle_sha"
                   --output "/opt/aiql/workspace/exports/agent-paper-inputs/$(basename "$snapshot")"
                 )
                 if test "$phase" = intraday; then
-                  capture_args+=(--decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json")
+                  capture_args+=(--decision "$premarket_decision_container")
                 fi
                 docker exec aiql-operational "${!capture_args[@]}" >/dev/null
                 input_sha=$(sha256sum "$snapshot" | awk '{print $1}')
                 bundle_key="paper-inputs/bundles/$bundle_sha.tar.gz"
-                input_key="paper-inputs/$trading_date/$phase/input.json"
+                input_key="$input_prefix/$trading_date/$phase/input.json"
                 aws s3api put-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$bundle_key" --body "$bundle" \
                   --content-type application/gzip --server-side-encryption AES256 --metadata "sha256=$bundle_sha" --if-none-match '*' >/dev/null 2>&1 || \
                   test "$(aws s3api head-object --region "$REGION" --bucket "$ARTIFACT_BUCKET" --key "$bundle_key" --query 'Metadata.sha256' --output text)" = "$bundle_sha"
@@ -1229,20 +1265,42 @@ Resources:
                 echo "Agent Paper input ready phase=$phase trading_date=$trading_date input_sha256=$input_sha simulation=true live_effect=none"
               }
 
+              agent_paper_alert() {
+                local component="$1" trading_date alert_root sent lock message
+                case "$component" in input|session|intraday|eod) ;; *) echo "invalid Agent Paper alert component" >&2; exit 2;; esac
+                trading_date=$(TZ=Asia/Taipei date +%F)
+                alert_root=/var/lib/aiql-host/agent-paper-alerts
+                sent="$alert_root/$trading_date-$component.sent"
+                lock="$alert_root/$trading_date-$component.lock"
+                install -d -m 0700 "$alert_root"
+                exec 8>"$lock"
+                flock -x 8
+                test ! -e "$sent" || return 0
+                message="AI Quant Lab Agent Paper failed closed: date=$trading_date component=$component simulation=true live_effect=none"
+                if aws sns publish --region "$REGION" --topic-arn "$ALERT_TOPIC" --message "$message" >/dev/null 2>&1; then
+                  touch "$sent"
+                fi
+              }
+
               CONTROL_OBJECT_KEY=""
               action="$1"
               shift
               case "$action" in
-                run-session|eod-safety)
+                run-session)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
                   require_healthy_operational
                   ;;
+                eod-safety)
+                  # The independent flatten must never queue behind a hung
+                  # continuous session or a reconciliation-control lock.
+                  require_healthy_operational
+                  ;;
                 stage-intraday|prepare-input)
                   require_healthy_operational
                   ;;
-                rehearse|activate)
+                rehearse|rehearse-input|activate)
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
@@ -1252,9 +1310,9 @@ Resources:
                   exec 9>"$CONTROL_LOCK"
                   flock -x 9
                   ;;
-                status) ;;
+                alert|status) ;;
                 *)
-                  echo "action must be prepare-input, run-session, stage-intraday, eod-safety, status, rehearse, activate, or deactivate" >&2
+                  echo "action must be prepare-input, run-session, stage-intraday, eod-safety, status, rehearse, rehearse-input, activate, alert, or deactivate" >&2
                   exit 2
                   ;;
               esac
@@ -1270,6 +1328,10 @@ Resources:
                     echo '{"status":"paused","context":"missing","simulation":true,"live_effect":"none"}'
                   fi
                   ;;
+                alert)
+                  test "$#" -eq 1 || { echo "usage: aiql-agent-paper alert input|session|intraday|eod" >&2; exit 2; }
+                  agent_paper_alert "$1"
+                  ;;
                 prepare-input)
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper prepare-input premarket|intraday" >&2; exit 2; }
                   prepare_input "$1"
@@ -1282,13 +1344,26 @@ Resources:
                     --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
                     --task-context "$CONTROL_CONTEXT"
                   ;;
+                rehearse-input)
+                  test "$#" -eq 2 || { echo "usage: aiql-agent-paper rehearse-input OBJECT_KEY premarket|intraday" >&2; exit 2; }
+                  trap cleanup_control EXIT
+                  load_control rehearsal "$1"
+                  release_id=$(jq -er '.release_id' "$CONTROL_ENVELOPE")
+                  prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"
+                  ;;
                 activate)
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
                   trap cleanup_control EXIT
                   load_control activate "$1"
                   prepare_frozen_release
                   activate_release
-                  systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer
+                  if ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
+                    systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
+                    rm -f "$CONTROL_ROOT/agent-paper-runtime-context.json" "$CONTROL_CONTEXT_HOST"
+                    agent_paper_alert session || true
+                    echo "Agent Paper timer activation rolled back" >&2
+                    exit 1
+                  fi
                   ;;
                 deactivate)
                   test "$#" -eq 0 || exit 2
@@ -1302,7 +1377,7 @@ Resources:
                   stage_decision intraday
                   stage_status=$?
                   set -e
-                  test "$stage_status" -eq 0 || test "$stage_status" -eq 3
+                  test "$stage_status" -eq 0
                   ;;
                 run-session)
                   test "$#" -eq 0 || exit 2
@@ -1335,6 +1410,18 @@ Resources:
               AGENT_PAPER_HOST
               chmod 0755 /usr/local/bin/aiql-agent-paper
 
+              cat >/usr/local/bin/aiql-agent-paper-service <<'AGENT_PAPER_SERVICE'
+              #!/bin/bash
+              set -euo pipefail
+              component="$1"
+              shift
+              if ! /usr/local/bin/aiql-agent-paper "$@"; then
+                /usr/local/bin/aiql-agent-paper alert "$component" || true
+                exit 1
+              fi
+              AGENT_PAPER_SERVICE
+              chmod 0755 /usr/local/bin/aiql-agent-paper-service
+
               cat >/etc/systemd/system/aiql-agent-paper-session.service <<'AGENT_PAPER_SESSION_SERVICE'
               [Unit]
               Description=AI Quant Lab Agent-directed Paper session
@@ -1343,7 +1430,8 @@ Resources:
               [Service]
               Type=oneshot
               ExecStartPre=/usr/local/bin/aiql-watchdog
-              ExecStart=/usr/local/bin/aiql-agent-paper run-session
+              ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session
+              TimeoutStartSec=5h16m
               AGENT_PAPER_SESSION_SERVICE
               cat >/etc/systemd/system/aiql-agent-paper-session.timer <<'AGENT_PAPER_SESSION_TIMER'
               [Unit]
@@ -1362,7 +1450,7 @@ Resources:
               Wants=network-online.target
               [Service]
               Type=oneshot
-              ExecStart=/bin/bash -c 'hour=$(TZ=Asia/Taipei date +%%H%%M); if test "$hour" -lt 0900; then phase=premarket; else phase=intraday; fi; exec /usr/local/bin/aiql-agent-paper prepare-input "$phase"'
+              ExecStart=/bin/bash -c 'hour=$(TZ=Asia/Taipei date +%%H%%M); if test "$hour" -lt 0900; then phase=premarket; else phase=intraday; fi; exec /usr/local/bin/aiql-agent-paper-service input prepare-input "$phase"'
               AGENT_PAPER_INPUT_SERVICE
               cat >/etc/systemd/system/aiql-agent-paper-input.timer <<'AGENT_PAPER_INPUT_TIMER'
               [Unit]
@@ -1381,7 +1469,7 @@ Resources:
               After=docker.service network-online.target
               [Service]
               Type=oneshot
-              ExecStart=/usr/local/bin/aiql-agent-paper stage-intraday
+              ExecStart=/usr/local/bin/aiql-agent-paper-service intraday stage-intraday
               AGENT_PAPER_INTRADAY_SERVICE
               cat >/etc/systemd/system/aiql-agent-paper-intraday.timer <<'AGENT_PAPER_INTRADAY_TIMER'
               [Unit]
@@ -1400,7 +1488,7 @@ Resources:
               Wants=network-online.target
               [Service]
               Type=oneshot
-              ExecStart=/usr/local/bin/aiql-agent-paper eod-safety
+              ExecStart=/usr/local/bin/aiql-agent-paper-service eod eod-safety
               AGENT_PAPER_EOD_SERVICE
               cat >/etc/systemd/system/aiql-agent-paper-eod.timer <<'AGENT_PAPER_EOD_TIMER'
               [Unit]
@@ -1582,6 +1670,8 @@ Resources:
               - upload-artifact
               - agent-paper-status
               - agent-paper-rehearse
+              - agent-paper-rehearse-premarket-input
+              - agent-paper-rehearse-intraday-input
               - agent-paper-activate
               - agent-paper-deactivate
               - agent-paper-prepare-premarket-input
@@ -1628,6 +1718,8 @@ Resources:
                       upload-artifact) sudo /usr/local/bin/aiql-host upload-artifact "$SSM_RelativePath" "$SSM_ObjectKey" ;;
                       agent-paper-status) sudo /usr/local/bin/aiql-agent-paper status ;;
                       agent-paper-rehearse) sudo /usr/local/bin/aiql-agent-paper rehearse "$SSM_ObjectKey" ;;
+                      agent-paper-rehearse-premarket-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" premarket ;;
+                      agent-paper-rehearse-intraday-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" intraday ;;
                       agent-paper-activate) sudo /usr/local/bin/aiql-agent-paper activate "$SSM_ObjectKey" ;;
                       agent-paper-deactivate) sudo /usr/local/bin/aiql-agent-paper deactivate ;;
                       agent-paper-prepare-premarket-input) sudo /usr/local/bin/aiql-agent-paper prepare-input premarket ;;
@@ -1734,7 +1826,9 @@ Resources:
               - Effect: Allow
                 Action:
                   - s3:PutObject
-                Resource: !Sub ${ArtifactBucket.Arn}/paper-decisions/*
+                Resource:
+                  - !Sub ${ArtifactBucket.Arn}/paper-decisions/*
+                  - !Sub ${ArtifactBucket.Arn}/paper-inputs/qa/*
                 Condition:
                   StringEquals:
                     s3:x-amz-server-side-encryption: AES256

@@ -79,6 +79,9 @@ canary_acceptance:
   live_effect: none
 activation:
   source_complete_is_activation: false
+  isolated_cloud_rehearsal_required: true
+  rehearsal_decision_prefix: paper-inputs/qa/<release-id>/
+  rehearsal_runtime_consumption: forbidden
   exact_digest_operational_release_required: true
   independent_canary_entry_qa_required: true
   missing_requirement_effect: paused_failed_closed

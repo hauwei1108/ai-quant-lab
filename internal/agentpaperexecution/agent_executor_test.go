@@ -108,6 +108,68 @@ func TestAgentExecutorProtectiveStopReservesRoundTripCosts(t *testing.T) {
 	}
 }
 
+func TestAgentExecutorCanAdoptAndFlattenVerifiedPositionWithoutEntryDecision(t *testing.T) {
+	at := time.Date(2026, 8, 21, 13, 46, 0, 0, taipei())
+	broker := &recordingBroker{snapshots: []AccountSnapshot{
+		snapshotFixture(at, -1, 0),
+		snapshotFixture(at, -1, 0),
+		snapshotFixture(at, 0, 0),
+	}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260821", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	riskReduction := agentpaper.Decision{
+		TradingDate: "2026-08-21", Side: agentpaper.SideSell,
+		Strategy: agentpaper.StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper"},
+		Limits:   agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none",
+	}
+	if err = executor.AdoptForRiskReducingClose(context.Background(), riskReduction); err != nil {
+		t.Fatal(err)
+	}
+	if fills, closeErr := executor.Close(context.Background(), "end_of_day_safety"); closeErr != nil || fills != 1 {
+		t.Fatalf("fills=%d err=%v", fills, closeErr)
+	}
+	if len(broker.orders) != 1 || broker.orders[0].PositionEffect != Close || broker.orders[0].Side != Buy {
+		t.Fatalf("orders=%+v", broker.orders)
+	}
+}
+
+func TestAgentExecutorRejectsRiskReductionSideOppositeToVerifiedPosition(t *testing.T) {
+	at := time.Date(2026, 8, 21, 13, 46, 0, 0, taipei())
+	broker := &recordingBroker{snapshots: []AccountSnapshot{snapshotFixture(at, -1, 0)}}
+	executor, err := NewAgentExecutor(AgentExecutorConfig{CycleID: "agent-paper-20260821", TaskID: "tmf-agent-paper-canary", Broker: broker, Journal: &recordingJournal{}, Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := agentpaper.Decision{
+		Side:     agentpaper.SideBuy,
+		Strategy: agentpaper.StrategyBinding{ID: "tmf-foreign-options-agreement-only", Version: "0.1.0", Stage: "experimental_paper"},
+		Limits:   agentpaper.Limits{MaximumContracts: 1, MaximumPlannedLossTWD: 4000}, Simulation: true, LiveEffect: "none",
+	}
+	if err = executor.AdoptForRiskReducingClose(context.Background(), wrong); err == nil {
+		t.Fatal("risk-reducing close adopted the wrong side")
+	}
+}
+
+func TestDeferredAgentJournalDoesNotBlockSafetyAndFlushesInOrder(t *testing.T) {
+	at := time.Date(2026, 8, 21, 13, 46, 0, 0, taipei())
+	deferred := &deferredAgentJournal{}
+	if err := deferred.Record(context.Background(), "cancelled", map[string]any{"step": 1}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := deferred.Record(context.Background(), "flattened", map[string]any{"step": 2}, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	durable := &recordingJournal{}
+	if err := deferred.Flush(context.Background(), durable); err != nil {
+		t.Fatal(err)
+	}
+	if !equalStatePrefix(durable.states, []string{"cancelled", "flattened"}) {
+		t.Fatalf("journal states=%v", durable.states)
+	}
+}
+
 const agentTestSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type recordingBroker struct {

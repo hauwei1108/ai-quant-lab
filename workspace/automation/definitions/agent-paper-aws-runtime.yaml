@@ -20,8 +20,8 @@ scheduler:
 control:
   owner: aws_ssm_bounded_document
   object_prefix: paper-controls/
-  actions: [agent-paper-status, agent-paper-rehearse, agent-paper-activate, agent-paper-deactivate, agent-paper-prepare-premarket-input, agent-paper-prepare-intraday-input]
-  activation_requires: [exact_image_digest_context, frozen_release_in_operational_sqlite, canary_entry_qa_decision, offline_preflight, configuration_evidence]
+  actions: [agent-paper-status, agent-paper-rehearse, agent-paper-rehearse-premarket-input, agent-paper-rehearse-intraday-input, agent-paper-activate, agent-paper-deactivate, agent-paper-prepare-premarket-input, agent-paper-prepare-intraday-input]
+  activation_requires: [isolated_cloud_rehearsal, exact_image_digest_context, frozen_release_in_operational_sqlite, canary_entry_qa_decision, offline_preflight, configuration_evidence]
   missed_schedule_backfill: forbidden
 runtime:
   product: TMF
@@ -51,6 +51,8 @@ transport:
   source: github_actions_oidc
   input_inbox: s3://artifact-bucket/paper-inputs/YYYY-MM-DD/PHASE/input.json
   decision_inbox: s3://artifact-bucket/paper-decisions/YYYY-MM-DD/PHASE.json
+  qa_rehearsal_inbox: s3://artifact-bucket/paper-inputs/qa/RELEASE_ID/YYYY-MM-DD/
+  qa_rehearsal_runtime_consumption: forbidden
   writer_permission: read_inputs_and_existing_decisions_put_new_decision_only
   immutable_phase_key: required
   local_aws_sso_dependency: forbidden

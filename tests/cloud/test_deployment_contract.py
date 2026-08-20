@@ -515,7 +515,13 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
         self.assertEqual(script.count("Persistent=false"), 4)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
-        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper run-session", script)
+        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service session run-session", script)
+        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service intraday stage-intraday", script)
+        self.assertIn("ExecStart=/usr/local/bin/aiql-agent-paper-service eod eod-safety", script)
+        self.assertIn("aws sns publish --region", script)
+        self.assertIn("$trading_date-$component.sent", script)
+        self.assertIn("TimeoutStartSec=5h16m", script)
+        self.assertNotIn("run-session|eod-safety)", script)
         self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
@@ -538,6 +544,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         for action in (
             "agent-paper-status",
             "agent-paper-rehearse",
+            "agent-paper-rehearse-premarket-input",
+            "agent-paper-rehearse-intraday-input",
             "agent-paper-activate",
             "agent-paper-deactivate",
         ):
@@ -547,11 +555,13 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
         self.assertIn("quant-cloud-runtime rehearse-agent-paper-control", script)
+        self.assertIn('prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"', script)
         self.assertIn("quant-cloud-runtime activate-agent-paper-canary", script)
         self.assertIn("release activate-canary", script)
         self.assertIn("systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertIn("aws s3api delete-object", script)
+        self.assertIn("Agent Paper timer activation rolled back", script)
         self.assertNotIn("Persistent=true", script)
 
     def test_agent_paper_definition_is_not_active_before_operational_release(self) -> None:

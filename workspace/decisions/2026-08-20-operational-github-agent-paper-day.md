@@ -34,6 +34,7 @@ live_effect: none
 - 唯一策略 `tmf-foreign-options-agreement-only@0.1.0`，日盤 Experimental Paper，最多一口，計畫損失上限 TWD 4,000，盤中禁止新進場、換策略或改方向。
 - GitHub 的 AWS 工作只可讀 `paper-inputs/*`、讀取同日 `paper-decisions/*` 做防重，以及用 AES256、If-None-Match 寫入 `paper-decisions/*`；Codex 工作與 AWS 工作使用不同 Runner。
 - Runtime 只接受綁定同一 Operational Release、活動 Task Context SHA 與 Input Snapshot SHA 的決策。
+- 正式啟用前的 QA 只可使用 `paper-inputs/qa/<release-id>/*` 隔離路徑演練同一套 AWS Input、GitHub Codex 與 fresh validator；其結果不得進入正式 `paper-decisions/*` 決策匣，也不得被 Runtime 消費。
 - Repository Variable `AGENT_PAPER_SCHEDULE_ENABLED`、AWS 四個 systemd timers 與活動 Runtime Context 在 Operational Release／獨立 QA 通過前保持停用。
 - 不授予 Live、入金、長期 AWS Access Key、提高風險上限或其他策略權限。
 
@@ -44,6 +45,6 @@ live_effect: none
 ## Bounded Impact Scan
 
 - GitHub：取代 validate-only Workflow 與可手動直接發布的舊 Workflow，改為分離的 materialize、Codex、fresh validate、publisher jobs。
-- AWS：新增 08:10／10:55 input timer、短期 `paper-inputs` S3 inbox，以及 GitHub Paper Role 的兩個唯讀 prefix；不增加 Broker 或 Live 能力。
+- AWS：新增 08:10／10:55 input timer、短期 `paper-inputs` S3 inbox，以及隔離的 `paper-inputs/qa/<release-id>` 事前演練路徑；不增加 Broker 或 Live 能力。
 - Runtime：新增去識別 Input Snapshot 與 Decision binding 驗證；沿用現有連續風險監控、停損、收盤平倉與對帳。
 - Research：不改策略、Qualification、參數或研究結論。

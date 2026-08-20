@@ -14,6 +14,10 @@ on:
         default: premarket
         type: choice
         options: [premarket, intraday]
+      qa_release_id:
+        description: Exact candidate release ID for a validate-only cloud rehearsal
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
       attempt: ${{ steps.resolve.outputs.attempt }}
       prompt_file: ${{ steps.resolve.outputs.prompt_file }}
       trading_date: ${{ steps.resolve.outputs.trading_date }}
+      input_prefix: ${{ steps.resolve.outputs.input_prefix }}
     steps:
       - id: resolve
         name: Resolve one bounded decision window
@@ -38,6 +43,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
           MANUAL_PHASE: ${{ inputs.phase }}
+          QA_RELEASE_ID: ${{ inputs.qa_release_id }}
         run: |
           set -euo pipefail
           attempt=1
@@ -53,7 +59,10 @@ jobs:
             test "$now_hhmm" -ge "$earliest" && test "$now_hhmm" -lt "$deadline"
           else
             phase="$MANUAL_PHASE"
+            test "$(printf '%s' "$QA_RELEASE_ID" | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')" = "$QA_RELEASE_ID"
+            input_prefix="paper-inputs/qa/$QA_RELEASE_ID"
           fi
+          if [ "$EVENT_NAME" = schedule ]; then input_prefix=paper-inputs; fi
           case "$phase" in
             premarket) prompt_file=workspace/automation/prompts/agent-paper-premarket-1.2.0.md ;;
             intraday) prompt_file=workspace/automation/prompts/agent-paper-intraday-1.2.0.md ;;
@@ -64,6 +73,7 @@ jobs:
             echo "attempt=$attempt"
             echo "prompt_file=$prompt_file"
             echo "trading_date=$(TZ=Asia/Taipei date +%F)"
+            echo "input_prefix=$input_prefix"
           } >>"$GITHUB_OUTPUT"
 
   materialize-paper-inputs:
@@ -89,23 +99,30 @@ jobs:
           BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
           PHASE: ${{ needs.resolve-schedule.outputs.phase }}
           TRADING_DATE: ${{ needs.resolve-schedule.outputs.trading_date }}
+          INPUT_PREFIX: ${{ needs.resolve-schedule.outputs.input_prefix }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           decision_key="paper-decisions/$TRADING_DATE/$PHASE.json"
-          if aws s3api head-object --bucket "$BUCKET" --key "$decision_key" >/dev/null 2>&1; then
+          if [ "$EVENT_NAME" = schedule ] && aws s3api head-object --bucket "$BUCKET" --key "$decision_key" >/dev/null 2>&1; then
             echo "already_published=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           echo "already_published=false" >>"$GITHUB_OUTPUT"
           install -d .paper-inputs
-          aws s3api get-object --bucket "$BUCKET" --key "paper-inputs/$TRADING_DATE/$PHASE/input.json" .paper-inputs/input.json >/dev/null
+          aws s3api get-object --bucket "$BUCKET" --key "$INPUT_PREFIX/$TRADING_DATE/$PHASE/input.json" .paper-inputs/input.json >/dev/null
           bundle_sha=$(jq -er '.market_bundle_sha256 | select(test("^[0-9a-f]{64}$"))' .paper-inputs/input.json)
           aws s3api get-object --bucket "$BUCKET" --key "paper-inputs/bundles/$bundle_sha.tar.gz" "$RUNNER_TEMP/market-data.tar.gz" >/dev/null
           test "$(sha256sum "$RUNNER_TEMP/market-data.tar.gz" | awk '{print $1}')" = "$bundle_sha"
           tar -tzf "$RUNNER_TEMP/market-data.tar.gz" | awk '/^\// || /(^|\/)\.\.($|\/)/ { bad=1 } END { exit bad }'
           tar -xzf "$RUNNER_TEMP/market-data.tar.gz"
           if [ "$PHASE" = intraday ]; then
-            aws s3api get-object --bucket "$BUCKET" --key "paper-decisions/$TRADING_DATE/premarket.json" .paper-inputs/premarket.json >/dev/null
+            if [ "$EVENT_NAME" = schedule ]; then
+              premarket_key="paper-decisions/$TRADING_DATE/premarket.json"
+            else
+              premarket_key="$INPUT_PREFIX/$TRADING_DATE/decisions/premarket.json"
+            fi
+            aws s3api get-object --bucket "$BUCKET" --key "$premarket_key" .paper-inputs/premarket.json >/dev/null
             test "$(sha256sum .paper-inputs/premarket.json | awk '{print $1}')" = "$(jq -r '.premarket_decision_sha256' .paper-inputs/input.json)"
           fi
           go run ./cmd/quant-cloud-runtime validate-agent-paper-input --repository-root "$GITHUB_WORKSPACE" --input-snapshot .paper-inputs/input.json
@@ -240,5 +257,51 @@ jobs:
         run: |
           set -euo pipefail
           decision="$RUNNER_TEMP/paper-decision.json"
+          test "$(TZ=Asia/Taipei date +%F)" = "$TRADING_DATE"
+          now_hhmm=$(TZ=Asia/Taipei date +%H%M)
+          case "$PHASE" in
+            premarket) test "$now_hhmm" -lt 0830 ;;
+            intraday) test "$now_hhmm" -lt 1105 ;;
+            *) exit 2 ;;
+          esac
           sha256=$(sha256sum "$decision" | awk '{print $1}')
           aws s3api put-object --bucket "$BUCKET" --key "paper-decisions/$TRADING_DATE/$PHASE.json" --body "$decision" --content-type application/json --server-side-encryption AES256 --metadata "sha256=$sha256,repository=${GITHUB_REPOSITORY},commit=${GITHUB_SHA},run-id=${GITHUB_RUN_ID}" --if-none-match '*'
+
+  archive-qa-decision:
+    needs: [resolve-schedule, materialize-paper-inputs, validate-agent-decision]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-agent-decision.result == 'success'
+    runs-on: ubuntu-latest
+    environment: paper
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: agent-paper-input-${{ github.run_id }}
+          path: .
+      - name: Revalidate a zero-transaction QA artifact
+        env:
+          ENVELOPE_B64: ${{ needs.validate-agent-decision.outputs.envelope_b64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ENVELOPE_B64" | base64 --decode >"$RUNNER_TEMP/paper-decision.json"
+          go run ./cmd/quant-cloud-runtime validate-agent-paper-decision --repository-root "$GITHUB_WORKSPACE" --decision "$RUNNER_TEMP/paper-decision.json" --input-snapshot .paper-inputs/input.json
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: ${{ vars.AWS_PAPER_DECISION_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Store outside the operational decision inbox
+        env:
+          BUCKET: ${{ vars.AWS_ARTIFACT_BUCKET }}
+          INPUT_PREFIX: ${{ needs.resolve-schedule.outputs.input_prefix }}
+          PHASE: ${{ needs.resolve-schedule.outputs.phase }}
+          TRADING_DATE: ${{ needs.resolve-schedule.outputs.trading_date }}
+        run: |
+          set -euo pipefail
+          decision="$RUNNER_TEMP/paper-decision.json"
+          sha256=$(sha256sum "$decision" | awk '{print $1}')
+          aws s3api put-object --bucket "$BUCKET" --key "$INPUT_PREFIX/$TRADING_DATE/decisions/$PHASE.json" --body "$decision" --content-type application/json --server-side-encryption AES256 --metadata "sha256=$sha256,qa-only=true,repository=${GITHUB_REPOSITORY},commit=${GITHUB_SHA},run-id=${GITHUB_RUN_ID}" --if-none-match '*'

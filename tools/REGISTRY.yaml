@@ -1202,7 +1202,7 @@ tools:
       - replay cycle|definition-derive|scenario-derive
       - qa runtime-smoke
       - qa fault-probe
-      - paper-decision submit|publish
+      - paper-decision submit
     authority:
       investment_decision: false
       market: false
@@ -1291,7 +1291,7 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: fcd21ce3d1fa2ea05c7bacf734c19f7ecce79886add137803732bdd0151d4bc9
+    definition_sha256: 0e7f75f72aa1ba3c75cec46a285d620a537bca19be389ea027ed2e0822c00743
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd

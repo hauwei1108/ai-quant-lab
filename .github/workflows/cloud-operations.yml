@@ -16,6 +16,8 @@ on:
           - upload-artifact
           - agent-paper-status
           - agent-paper-rehearse
+          - agent-paper-rehearse-premarket-input
+          - agent-paper-rehearse-intraday-input
           - agent-paper-activate
           - agent-paper-deactivate
           - agent-paper-prepare-premarket-input
