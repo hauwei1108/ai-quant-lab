@@ -25,7 +25,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|validate-agent-paper-decision|agent-paper-status|rehearse-agent-paper-control|activate-agent-paper-canary|run-agent-paper-session|flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "usage: quant-cloud-runtime serve|check|capture-agent-paper-input|validate-agent-paper-input|validate-agent-paper-decision|agent-paper-status|rehearse-agent-paper-control|activate-agent-paper-canary|run-agent-paper-session|flatten-agent-paper-session")
 		return 2
 	}
 	command := arguments[0]
@@ -37,9 +37,13 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	initializeIfMissing := flags.Bool("initialize-if-missing", false, "create canonical SQLite on explicit first boot")
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
+	inputSnapshotPath := flags.String("input-snapshot", "", "sanitized Agent Paper input snapshot JSON")
 	taskContextPath := flags.String("task-context", "", "active Agent Paper Runtime Context JSON")
 	installContextPath := flags.String("install-context", "", "canonical installed Agent Paper Runtime Context JSON")
 	intradayDecisionPath := flags.String("intraday-decision", "", "same-day intraday Agent decision JSON")
+	phaseValue := flags.String("phase", "", "Agent Paper phase")
+	outputPath := flags.String("output", "", "immutable output path")
+	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
 	if err := flags.Parse(arguments[1:]); err != nil || flags.NArg() != 0 {
 		return 2
 	}
@@ -47,11 +51,39 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	defer stop()
 
 	switch command {
+	case "capture-agent-paper-input":
+		if *environment != "operational" || *repositoryRoot == "" || *taskContextPath == "" || *outputPath == "" {
+			fmt.Fprintln(stderr, "Agent Paper input capture configuration is incomplete")
+			return 2
+		}
+		snapshot, snapshotSHA, err := agentpaperexecution.CaptureAgentPaperInput(ctx, agentpaperexecution.AgentInputConfig{
+			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), TaskContextPath: *taskContextPath,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Phase: agentpaper.Phase(*phaseValue), PremarketDecision: *decisionPath, MarketBundleSHA256: *marketBundleSHA, Output: *outputPath, Now: runtimeNow,
+		})
+		if err != nil {
+			fmt.Fprintln(stderr, "Agent Paper input capture failed closed:", err)
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "captured", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "new_risk_permitted": snapshot.NewRiskPermitted, "simulation": true, "live_effect": "none"})
+	case "validate-agent-paper-input":
+		snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
+		if err != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil {
+			fmt.Fprintln(stderr, "Agent Paper input snapshot is invalid")
+			return 1
+		}
+		return encode(stdout, stderr, map[string]any{"status": "valid", "trading_date": snapshot.TradingDate, "phase": snapshot.Phase, "sha256": snapshotSHA, "simulation": true, "live_effect": "none"})
 	case "validate-agent-paper-decision":
 		decision, err := agentpaper.LoadDecision(*decisionPath)
 		if err != nil || agentpaper.ValidateDecision(*repositoryRoot, decision, runtimeNow()) != nil {
 			fmt.Fprintln(stderr, "Agent Paper decision is invalid")
 			return 1
+		}
+		if *inputSnapshotPath != "" {
+			snapshot, snapshotSHA, inputErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
+			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, runtimeNow()) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil {
+				fmt.Fprintln(stderr, "Agent Paper decision input binding is invalid")
+				return 1
+			}
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "cycle_id": decision.CycleID, "phase": decision.Phase, "simulation": true, "live_effect": "none"})
 	case "agent-paper-status", "rehearse-agent-paper-control", "activate-agent-paper-canary":
@@ -174,7 +206,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		return encode(stdout, stderr, health)
 	default:
-		fmt.Fprintln(stderr, "command must be serve, check, validate-agent-paper-decision, agent-paper-status, rehearse-agent-paper-control, activate-agent-paper-canary, run-agent-paper-session, or flatten-agent-paper-session")
+		fmt.Fprintln(stderr, "command must be serve, check, capture-agent-paper-input, validate-agent-paper-input, validate-agent-paper-decision, agent-paper-status, rehearse-agent-paper-control, activate-agent-paper-canary, run-agent-paper-session, or flatten-agent-paper-session")
 		return 2
 	}
 }

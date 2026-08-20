@@ -1,16 +1,18 @@
 schema_version: 2
 automation_key: agent-paper-aws-runtime
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
 status: PENDING_OPERATIONAL_RELEASE
-decision: workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md
+decision: workspace/decisions/2026-08-20-operational-github-agent-paper-day.md
 scheduler:
   owner: aws_systemd
   timezone: Asia/Taipei
+  input_prepare_at: ["08:10", "10:55"]
   premarket_consume_at: "08:30"
   intraday_consume_at: "11:05"
   opening_observation_at: "08:46"
   earliest_entry_at: "08:47"
+  protective_stop_poll_seconds: 60
   primary_flatten_at: "13:45"
   end_of_day_flatten_at: "13:46"
   watchdog_interval_minutes: 5
@@ -18,21 +20,8 @@ scheduler:
 control:
   owner: aws_ssm_bounded_document
   object_prefix: paper-controls/
-  actions: [agent-paper-status, agent-paper-rehearse, agent-paper-activate, agent-paper-deactivate]
-  activation_requires:
-    - exact_image_digest_context
-    - frozen_release_in_operational_sqlite
-    - canary_entry_qa_decision
-    - offline_preflight
-    - configuration_evidence
-  rehearsal:
-    transaction_authority: false
-    market_access: false
-    portfolio_access: false
-    risk_access: false
-    broker_access: false
-    simulation_access: false
-    counts_toward_canary: false
+  actions: [agent-paper-status, agent-paper-rehearse, agent-paper-activate, agent-paper-deactivate, agent-paper-prepare-premarket-input, agent-paper-prepare-intraday-input]
+  activation_requires: [exact_image_digest_context, frozen_release_in_operational_sqlite, canary_entry_qa_decision, offline_preflight, configuration_evidence]
   missed_schedule_backfill: forbidden
 runtime:
   product: TMF
@@ -41,17 +30,9 @@ runtime:
   live_effect: none
   maximum_contracts: 1
   maximum_planned_loss_twd: 4000
-  eligible_strategy:
-    id: tmf-foreign-options-agreement-only
-    version: 0.1.0
-    stage: experimental_paper
-  entry_order:
-    price_source: completed_08_46_close
-    price_type: LMT
-    time_in_force: ROD
-  exit_order:
-    price_type: MKT
-    time_in_force: IOC
+  eligible_strategy: {id: tmf-foreign-options-agreement-only, version: 0.1.0, stage: experimental_paper}
+  entry_order: {price_source: completed_08_46_close, price_type: LMT, time_in_force: ROD}
+  exit_order: {price_type: MKT, time_in_force: IOC}
   premarket_missing_effect: cash
   intraday_missing_with_position_effect: flatten
   intraday_missing_without_position_effect: cash
@@ -60,14 +41,16 @@ runtime:
   end_of_day_position: 0
   external_reconciliation: required
 completion:
-  consecutive_official_trading_days: 3
+  first_operational_milestone_trading_days: 1
+  qualification_consecutive_official_trading_days: 3
   minimum_simulation_fills: 1
   intraday_recheck_every_day: required
   end_of_day_flat_every_day: required
   auto_pause_after_completion: true
 transport:
   source: github_actions_oidc
-  inbox: s3://artifact-bucket/paper-decisions/YYYY-MM-DD/PHASE.json
-  writer_permission: s3_PutObject_only
+  input_inbox: s3://artifact-bucket/paper-inputs/YYYY-MM-DD/PHASE/input.json
+  decision_inbox: s3://artifact-bucket/paper-decisions/YYYY-MM-DD/PHASE.json
+  writer_permission: read_inputs_and_existing_decisions_put_new_decision_only
   immutable_phase_key: required
   local_aws_sso_dependency: forbidden

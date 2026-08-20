@@ -98,6 +98,7 @@ type Decision struct {
 	Limits        Limits          `json:"limits"`
 	Simulation    bool            `json:"simulation"`
 	LiveEffect    string          `json:"live_effect"`
+	Binding       InputBinding    `json:"input_binding,omitempty"`
 }
 
 // ValidateDecision revalidates all exposure-bearing fields against the exact

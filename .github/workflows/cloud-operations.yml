@@ -18,6 +18,8 @@ on:
           - agent-paper-rehearse
           - agent-paper-activate
           - agent-paper-deactivate
+          - agent-paper-prepare-premarket-input
+          - agent-paper-prepare-intraday-input
       request:
         description: Base64url Tool request; use _ when unused
         required: false

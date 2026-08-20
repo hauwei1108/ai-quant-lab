@@ -63,3 +63,12 @@ func TestValidateAgentPaperDecisionAcceptsSimulationCashWithoutAWSLogin(t *testi
 		t.Fatalf("result=%v", result)
 	}
 }
+
+func TestValidateAgentPaperInputRejectsMissingSnapshot(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	code := run([]string{"validate-agent-paper-input", "--repository-root", t.TempDir(), "--input-snapshot", missing}, &stdout, &stderr)
+	if code != 1 || stderr.String() != "Agent Paper input snapshot is invalid\n" {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
