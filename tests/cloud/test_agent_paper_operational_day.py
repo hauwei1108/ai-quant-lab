@@ -92,6 +92,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("agent-paper-rehearse-intraday-input", template)
         self.assertIn("agent-paper-prepare-release", template)
         self.assertIn('load_control prepare "$1"', template)
+        self.assertIn("Experimental Paper release create failed:", template)
+        self.assertIn("Experimental Paper release verification failed:", template)
         self.assertIn("release retire", template)
         self.assertIn("require_draft_release", template)
         self.assertIn("require_agent_paper_runtime_safe_paused", template)

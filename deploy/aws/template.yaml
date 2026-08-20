@@ -1127,7 +1127,7 @@ Resources:
               }
 
               prepare_experimental_paper_release() {
-                local release_id manifest_path manifest_host_path release_state verify_output
+                local release_id manifest_path manifest_host_path release_state create_output verify_output
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
                 manifest_host_path="/srv/aiql/operational/$manifest_path"
@@ -1141,8 +1141,14 @@ Resources:
                 else
                   mv "$manifest_host_path.pending" "$manifest_host_path"
                 fi
-                run_ops release create --manifest "$manifest_path" >/dev/null || return
-                verify_output=$(run_ops release verify --release-id "$release_id") || return
+                if ! create_output=$(run_ops release create --manifest "$manifest_path" 2>&1); then
+                  echo "Experimental Paper release create failed: $create_output" >&2
+                  return 1
+                fi
+                if ! verify_output=$(run_ops release verify --release-id "$release_id" 2>&1); then
+                  echo "Experimental Paper release verification failed: $verify_output" >&2
+                  return 1
+                fi
                 release_state=$(printf '%s' "$verify_output" | jq -er '.data.state')
                 if test "$release_state" != draft; then
                   echo "Experimental Paper release preparation requires draft" >&2
