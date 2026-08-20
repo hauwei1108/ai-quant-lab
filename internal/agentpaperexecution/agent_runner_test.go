@@ -104,8 +104,11 @@ func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t 
 			config, dbPath := newFailedSafetyConfig(t, now)
 			sentinel := errors.New(stage + " failed")
 			config.Now = func() time.Time { return now }
-			config.safetyAction = func(context.Context, AgentSessionConfig, string, string, time.Time, *AgentEODSafetyResult, Journal) error {
-				return sentinel
+			config.newSafetyBroker = func(ShioajiBrokerConfig) (agentSafetyBroker, error) {
+				if stage == "broker_create" {
+					return nil, sentinel
+				}
+				return &failingAgentSafetyBroker{stage: stage, sentinel: sentinel, now: now}, nil
 			}
 			if _, err := RunAgentEODSafety(context.Background(), config); !errors.Is(err, sentinel) {
 				t.Fatalf("error=%v, want preserved %v", err, sentinel)
@@ -127,6 +130,76 @@ func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t 
 		})
 	}
 }
+
+func TestAgentEODSafetyErrorPreservesSafetyAndAllEvidenceFailures(t *testing.T) {
+	safetyErr := errors.New("safety failed")
+	journalErr := errors.New("journal failed")
+	safetyTerminalErr := errors.New("safety terminal failed")
+	mainTerminalErr := errors.New("main terminal failed")
+	err := agentEODSafetyError(safetyErr, errors.Join(journalErr, safetyTerminalErr, mainTerminalErr))
+	for _, want := range []error{safetyErr, journalErr, safetyTerminalErr, mainTerminalErr} {
+		if !errors.Is(err, want) {
+			t.Fatalf("error=%v, want preserved %v", err, want)
+		}
+	}
+}
+
+type failingAgentSafetyBroker struct {
+	stage         string
+	sentinel      error
+	now           time.Time
+	snapshotCalls int
+}
+
+func (b *failingAgentSafetyBroker) ReferencePrice(context.Context, string) (float64, error) {
+	return 45_000, nil
+}
+
+func (b *failingAgentSafetyBroker) OpeningObservation(context.Context, string, string) (OpeningObservation, error) {
+	return OpeningObservation{}, nil
+}
+
+func (b *failingAgentSafetyBroker) Snapshot(context.Context, string) (AccountSnapshot, error) {
+	b.snapshotCalls++
+	switch b.stage {
+	case "snapshot":
+		if b.snapshotCalls == 1 {
+			return AccountSnapshot{}, b.sentinel
+		}
+	case "close":
+		if b.snapshotCalls == 3 {
+			return AccountSnapshot{}, b.sentinel
+		}
+		return snapshotFixture(b.now, 1, 0), nil
+	case "reconcile":
+		if b.snapshotCalls == 2 {
+			return AccountSnapshot{}, b.sentinel
+		}
+	}
+	return snapshotFixture(b.now, 0, 0), nil
+}
+
+func (b *failingAgentSafetyBroker) Submit(_ context.Context, order AuthorizedOrder) (OrderStatus, error) {
+	return verifiedStatus(order.ClientOrderID), nil
+}
+
+func (b *failingAgentSafetyBroker) Status(_ context.Context, id string) (OrderStatus, error) {
+	if b.stage == "recovery" {
+		return OrderStatus{}, b.sentinel
+	}
+	return verifiedStatus(id), nil
+}
+
+func (b *failingAgentSafetyBroker) Reconcile(_ context.Context, id string) (OrderStatus, error) {
+	return verifiedStatus(id), nil
+}
+
+func (b *failingAgentSafetyBroker) Cancel(_ context.Context, id string) (OrderStatus, error) {
+	return OrderStatus{ClientOrderID: id, State: "cancelled", ExternalVerified: true}, nil
+}
+
+func (b *failingAgentSafetyBroker) KnownOrder(string) bool { return b.stage == "recovery" }
+func (b *failingAgentSafetyBroker) Cleanup() error         { return nil }
 
 func TestTerminalMissingAgentPaperRuntimeMarksUnexpectedPositionFailedClosed(t *testing.T) {
 	ctx := context.Background()

@@ -147,11 +147,17 @@ func verifiedOrder(ctx context.Context, broker Broker, clientOrderID string) (Or
 
 func verifiedOrderState(ctx context.Context, broker Broker, clientOrderID string) (OrderStatus, error) {
 	status, err := broker.Status(ctx, clientOrderID)
-	if err != nil || !validOrderIdentity(status, clientOrderID) {
+	if err != nil {
+		return status, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validOrderIdentity(status, clientOrderID) {
 		return status, fmt.Errorf("%w: status", ErrBrokerStateUnknown)
 	}
 	reconciled, err := broker.Reconcile(ctx, clientOrderID)
-	if err != nil || !validOrderIdentity(reconciled, clientOrderID) || !reconciled.ExternalVerified {
+	if err != nil {
+		return reconciled, errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validOrderIdentity(reconciled, clientOrderID) || !reconciled.ExternalVerified {
 		return reconciled, fmt.Errorf("%w: reconciliation", ErrBrokerStateUnknown)
 	}
 	if reconciled.State != "submitted" && reconciled.State != "filled" && reconciled.State != "cancelled" {

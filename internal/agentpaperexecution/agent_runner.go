@@ -22,9 +22,14 @@ type AgentSessionConfig struct {
 	IntradayInputSnapshot  string
 	RunningImageDigest     string
 	FailureTriggered       bool
-	safetyAction           func(context.Context, AgentSessionConfig, string, string, time.Time, *AgentEODSafetyResult, Journal) error
+	newSafetyBroker        func(ShioajiBrokerConfig) (agentSafetyBroker, error)
 	TradingDates           []string
 	Now                    func() time.Time
+}
+
+type agentSafetyBroker interface {
+	Broker
+	Cleanup() error
 }
 
 type AgentSessionResult struct {
@@ -145,23 +150,23 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
 	const taskID = "tmf-agent-paper-canary-operational-release"
 	journal := &deferredAgentJournal{}
-	safetyAction := config.safetyAction
-	if safetyAction == nil {
-		safetyAction = performAgentEODSafetyActions
-	}
-	safetyErr := safetyAction(ctx, config, cycleID, taskID, now, &result, journal)
+	safetyErr := performAgentEODSafetyActions(ctx, config, cycleID, taskID, now, &result, journal)
 	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, cycleID, taskID, now, result, journal, safetyErr)
-	if safetyErr != nil {
-		if evidenceErr != nil {
-			return result, fmt.Errorf("%w; Agent Paper safety evidence failed: %v", safetyErr, evidenceErr)
-		}
-		return result, safetyErr
-	}
-	return result, evidenceErr
+	return result, agentEODSafetyError(safetyErr, evidenceErr)
+}
+
+func agentEODSafetyError(safetyErr, evidenceErr error) error {
+	return errors.Join(safetyErr, evidenceErr)
 }
 
 func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig, cycleID, taskID string, now time.Time, result *AgentEODSafetyResult, journal Journal) error {
-	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now})
+	newBroker := config.newSafetyBroker
+	if newBroker == nil {
+		newBroker = func(brokerConfig ShioajiBrokerConfig) (agentSafetyBroker, error) {
+			return NewShioajiBroker(brokerConfig)
+		}
+	}
+	broker, err := newBroker(ShioajiBrokerConfig{RepositoryRoot: config.RepositoryRoot, WorkspaceRoot: config.WorkspaceRoot, CycleID: cycleID, TaskID: taskID, Now: config.Now})
 	if err != nil {
 		return err
 	}
@@ -174,7 +179,10 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 		return err
 	}
 	position, err := broker.Snapshot(ctx, cycleID)
-	if err != nil || !validSnapshot(position, now) {
+	if err != nil {
+		return errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !validSnapshot(position, now) {
 		return ErrBrokerStateUnknown
 	}
 	result.WasOpen = position.Position != 0
@@ -197,7 +205,10 @@ func performAgentEODSafetyActions(ctx context.Context, config AgentSessionConfig
 		result.Flattened = true
 	}
 	result.Reconciled, err = executor.Reconcile(context.WithoutCancel(ctx))
-	if err != nil || !result.Reconciled {
+	if err != nil {
+		return errors.Join(ErrFinalPositionNotFlat, err)
+	}
+	if !result.Reconciled {
 		return ErrFinalPositionNotFlat
 	}
 	if recordErr := journal.Record(context.WithoutCancel(ctx), "agent_end_of_day_safety_completed", map[string]any{"was_open": result.WasOpen, "flattened": result.Flattened, "reconciled": result.Reconciled}, now); recordErr != nil {
