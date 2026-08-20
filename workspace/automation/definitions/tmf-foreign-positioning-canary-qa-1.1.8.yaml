@@ -1,0 +1,77 @@
+automation_definition_record_schema_version: 1
+record_id: tmf-foreign-positioning-canary-qa-1.1.8
+created_at: 2026-08-20T14:38:00+08:00
+release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc15
+contract:
+  path: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.8.yaml
+  sha256: c0a3641d79d8a3f540cda5937569c4dbd8f26245e4ba48395bc5a46dc535559d
+prompt:
+  path: workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.8.md
+  sha256: 3727f54b0b075dfb97eaa7c3c9fdc07131da40ec9b5dccf9efa43c5135fa095e
+automation:
+  id: ai-quant-lab-foreign-positioning-canary-qa
+  name: AI Quant Lab 外資同向策略 Canary 零交易 QA
+  kind: cron
+  rrule: FREQ=DAILY;BYHOUR=23;BYMINUTE=55
+  timezone: Asia/Taipei
+  model: gpt-5.6-sol
+  reasoning_effort: xhigh
+  notification_policy: failed_runs_only
+  execution_environment: local
+  target_type: project
+  project_id: 544ac81c-9bd2-4740-8adc-e04695f16be5
+  host_id: local
+  cwd: C:\repos\AI Quant Lab
+  handler: ops qa runtime-smoke
+  sandbox: danger-full-access
+  windows_sandbox: elevated
+  approval_policy: never
+  desired_status: PAUSED
+  prompt_binding:
+    release_id: tmf-foreign-positioning-agent-paper-canary-20260815-rc15
+    contract_sha256: c0a3641d79d8a3f540cda5937569c4dbd8f26245e4ba48395bc5a46dc535559d
+    prompt_sha256: 3727f54b0b075dfb97eaa7c3c9fdc07131da40ec9b5dccf9efa43c5135fa095e
+    storage_mode: inline_content
+authority:
+  operational_qa_independent_only: true
+  investment_decision: false
+  market_investment_analysis: false
+  portfolio_access: false
+  risk_access: false
+  broker_access: false
+  simulation_access: false
+  new_risk: false
+  paper_new_risk_confirmation: false
+  canary_permitted: false
+  watchdog_permitted: false
+  live_effect: none
+required_sessions:
+  - day
+  - night
+  - cross_midnight
+formal_control_plane:
+  project_resolved: true
+  creation_status: formal_state_bound_by_release_registry
+  creation_verified: false
+  configured_status_verified: false
+  formal_view_structured_identity_verified: false
+  runtime_verified: false
+  exact_config_binding_mode: runtime_transition_lineage
+  allowed_dynamic_config_fields:
+    - status
+    - updated_at
+  normalized_automation_definition_sha256: 7ee5076dcca369c5381256b8e4a9c653795e6c58df89713891af7d0c6873b8e2
+  post_runtime_paused_observation_required: true
+  maximum_active_window_seconds: 300
+  repeated_activation: forbidden
+release_gates:
+  release_draft_required_before_control_plane_creation: true
+  frozen_qa_plan_required_before_execution: true
+  both_candidate_automations_required: true
+  formal_runtime_identity_receipt_required: true
+  post_runtime_paused_observation_required: true
+  operational_qa_decision_required: true
+  operational_ready: false
+  configuration_verified: false
+  runtime_verified: false
+  failed_closed: true
