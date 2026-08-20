@@ -4420,16 +4420,26 @@ def validate_experimental_paper_entry(
     if references_valid:
         for name, expected_path in expected_references.items():
             try:
-                reference_path, _, reference_hash = qa_reference(
-                    references[name], f"Experimental Paper Entry {name}", strict_native_utf8=True
+                parsed_reference = parse_artifact_reference(references[name])
+                reference_path = repository_path(
+                    parsed_reference.path, f"Experimental Paper Entry {name}"
+                )
+                snapshot = common_read_snapshot(reference_path)
+                encoded, reference_hash = snapshot.content, snapshot.sha256
+                require_strict_utf8_snapshot(
+                    encoded,
+                    f"Experimental Paper Entry {name}",
+                    error_code="experimental_paper_entry_invalid",
                 )
                 if references[name] != {
                     "path": expected_path,
                     "sha256": reference_hash,
-                } or relative_repo_path(reference_path) != expected_path:
+                } or relative_repo_path(reference_path) != expected_path or not common_digest_matches(
+                    parsed_reference, reference_hash
+                ):
                     references_valid = False
                     break
-            except CliError:
+            except (CliError, CommonArtifactError, CommonReferenceError):
                 references_valid = False
                 break
 
