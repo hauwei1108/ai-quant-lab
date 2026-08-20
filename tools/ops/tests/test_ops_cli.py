@@ -2210,6 +2210,24 @@ class OpsCliTests(unittest.TestCase):
             verified["operational_qa_decisions"][0]["decision_path"],
             qa_decision.relative_to(self.root).as_posix(),
         )
+        paused = OPS.command_release_pause_canary(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                reason="activation_failed",
+            )
+        )
+        self.assertEqual(paused["state"], "frozen")
+        reactivated = OPS.command_release_activate_canary(
+            Namespace(
+                db=str(self.db),
+                release_id="test-release",
+                preflight=str(preflight),
+                configuration_evidence=[str(configuration)],
+                qa_decision=str(qa_decision),
+            )
+        )
+        self.assertEqual(reactivated["state"], "canary")
 
     def test_canary_activation_rejects_failed_unknown_tampered_and_cross_release_qa(self):
         preflight = self.root / "operational-preflight.json"

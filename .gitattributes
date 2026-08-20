@@ -201,10 +201,13 @@ workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md -text -d
 workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-registry.yaml -text -diff
 workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc13.yaml -text -diff
 workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.9.yaml -text -diff
+workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml -text -diff
 workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.9.yaml -text -diff
 workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.9.md -text -diff
 workspace/automation/definitions/agent-paper-premarket-1.1.9.yaml -text -diff
 workspace/automation/definitions/agent-paper-intraday-1.1.9.yaml -text -diff
+workspace/automation/prompts/agent-paper-premarket-1.2.0.md -text -diff
+workspace/automation/prompts/agent-paper-intraday-1.2.0.md -text -diff
 workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-candidates.yaml -text -diff
 workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc16-registry.yaml -text -diff
 workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc16.yaml -text -diff

@@ -1193,7 +1193,7 @@ tools:
       - health
       - db init|status|migrate|verify
       - contract derive
-      - release create|diff|freeze|verify|activate-canary|promote-operational-ready|retire
+      - release create|diff|freeze|verify|activate-canary|pause-canary|promote-operational-ready|retire
       - cycle open|status|readiness|finalize
       - schedule claim|heartbeat|terminal|watchdog
       - dependency observe|status
@@ -1291,7 +1291,7 @@ automations:
     id: aiql-agent-paper
     status: pending_operational_release
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 0e7f75f72aa1ba3c75cec46a285d620a537bca19be389ea027ed2e0822c00743
+    definition_sha256: fc7599b9964dd65122f597ae1536a7a954c5fe7d439834930b101eefc75cec75
     contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml
     execution_owner: aws_systemd

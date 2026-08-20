@@ -11,15 +11,17 @@ import (
 )
 
 type AgentSessionConfig struct {
-	RepositoryRoot     string
-	WorkspaceRoot      string
-	DBPath             string
-	TaskContextPath    string
-	PremarketDecision  string
-	IntradayDecision   string
-	RunningImageDigest string
-	TradingDates       []string
-	Now                func() time.Time
+	RepositoryRoot         string
+	WorkspaceRoot          string
+	DBPath                 string
+	TaskContextPath        string
+	PremarketDecision      string
+	PremarketInputSnapshot string
+	IntradayDecision       string
+	IntradayInputSnapshot  string
+	RunningImageDigest     string
+	TradingDates           []string
+	Now                    func() time.Time
 }
 
 type AgentSessionResult struct {
@@ -40,7 +42,7 @@ type AgentEODSafetyResult struct {
 }
 
 func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessionResult, error) {
-	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.DBPath == "" || config.TaskContextPath == "" || config.PremarketDecision == "" || config.IntradayDecision == "" {
+	if config.RepositoryRoot == "" || config.WorkspaceRoot == "" || config.DBPath == "" || config.TaskContextPath == "" || config.PremarketDecision == "" || config.PremarketInputSnapshot == "" || config.IntradayDecision == "" || config.IntradayInputSnapshot == "" {
 		return AgentSessionResult{}, ErrInvalidRequest
 	}
 	if config.Now == nil {
@@ -54,6 +56,9 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	premarket, err := agentpaper.LoadDecision(config.PremarketDecision)
 	if err != nil || agentpaper.ValidateDecision(config.RepositoryRoot, premarket, now) != nil || agentpaper.ValidateContextDecision(contextValue, contextSHA, premarket) != nil || premarket.Phase != agentpaper.PhasePremarket {
 		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent decision required")
+	}
+	if err = validateRuntimeDecisionInput(config.RepositoryRoot, config.PremarketInputSnapshot, config.RunningImageDigest, premarket); err != nil {
+		return AgentSessionResult{}, fmt.Errorf("valid premarket Agent input binding required")
 	}
 	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: config.DBPath})
 	if err != nil {
@@ -80,7 +85,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	review := fileReview{path: config.IntradayDecision, repositoryRoot: config.RepositoryRoot, runtimeContext: contextValue, contextSHA: contextSHA, now: config.Now}
+	review := fileReview{path: config.IntradayDecision, inputPath: config.IntradayInputSnapshot, runningImageDigest: config.RunningImageDigest, repositoryRoot: config.RepositoryRoot, runtimeContext: contextValue, contextSHA: contextSHA, now: config.Now}
 	clock := &leaseClock{store: store, cycleID: operationalCycle.CycleID, scheduleID: "agent-paper-aws-runtime", token: claim.Token, attempt: 1, now: config.Now}
 	session, err := agentpaper.NewSession(agentpaper.SessionDependencies{Executor: executor, Review: review, Clock: clock})
 	if err != nil {
@@ -188,11 +193,38 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 		return result, err
 	}
 	defer store.Close()
-	if _, err = store.OpenAgentPaperCycle(context.WithoutCancel(ctx), opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: tradingDate, At: now}); err != nil {
+	operationalCycle, err := store.OpenAgentPaperCycle(context.WithoutCancel(ctx), opsruntime.CycleInput{ReleaseID: contextValue.OperationalReleaseID, TradingDate: tradingDate, At: now})
+	if err != nil {
 		return result, err
+	}
+	const safetyScheduleID = "agent-paper-eod-safety"
+	scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), 13, 46, 0, 0, agentTaipei())
+	if now.Before(scheduledAt) {
+		scheduledAt = now
+	}
+	claim, claimErr := store.Claim(context.WithoutCancel(ctx), opsruntime.ClaimInput{
+		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Claimant: "aws-systemd-eod-safety", Attempt: 1,
+		ScheduledAt: scheduledAt, At: now, Lease: 15 * time.Minute,
+	})
+	if claimErr != nil {
+		status, statusErr := store.ScheduleStatus(context.WithoutCancel(ctx), opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, At: now})
+		if statusErr == nil && status.State == "terminal" {
+			return result, nil
+		}
+		return result, claimErr
 	}
 	durableJournal := &agentRuntimeJournal{store: store, releaseID: contextValue.OperationalReleaseID, cycleID: cycleID, contextSHA: contextSHA}
 	if err = journal.Flush(context.WithoutCancel(ctx), durableJournal); err != nil {
+		return result, err
+	}
+	outcome := "safe_cash"
+	if result.WasOpen {
+		outcome = "flat_reconciled"
+	}
+	if _, err = store.Terminal(context.WithoutCancel(ctx), opsruntime.TerminalInput{
+		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Attempt: 1, Token: claim.Token,
+		Outcome: outcome, TransactionState: "flat_reconciled", GovernanceState: "completed", At: now,
+	}); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -245,11 +277,13 @@ func (j *agentRuntimeJournal) Record(ctx context.Context, state string, details 
 }
 
 type fileReview struct {
-	path           string
-	repositoryRoot string
-	runtimeContext agentpaper.RuntimeContext
-	contextSHA     string
-	now            func() time.Time
+	path               string
+	inputPath          string
+	runningImageDigest string
+	repositoryRoot     string
+	runtimeContext     agentpaper.RuntimeContext
+	contextSHA         string
+	now                func() time.Time
 }
 
 func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decision, error) {
@@ -263,7 +297,18 @@ func (r fileReview) Decision(_ context.Context, _ time.Time) (agentpaper.Decisio
 	if err = agentpaper.ValidateContextDecision(r.runtimeContext, r.contextSHA, decision); err != nil {
 		return agentpaper.Decision{}, err
 	}
+	if err = validateRuntimeDecisionInput(r.repositoryRoot, r.inputPath, r.runningImageDigest, decision); err != nil {
+		return agentpaper.Decision{}, err
+	}
 	return decision, nil
+}
+
+func validateRuntimeDecisionInput(repositoryRoot, inputPath, runningImageDigest string, decision agentpaper.Decision) error {
+	snapshot, snapshotSHA, err := agentpaper.LoadInputSnapshot(inputPath)
+	if err != nil || agentpaper.ValidateInputSnapshot(repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || agentpaper.ValidateInputRuntime(snapshot, runningImageDigest) != nil {
+		return agentpaper.ErrInvalidDecision
+	}
+	return nil
 }
 
 func agentPaperDecisionPath(root, tradingDate, phase string) string {

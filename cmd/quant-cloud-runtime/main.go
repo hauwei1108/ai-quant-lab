@@ -38,9 +38,12 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 	repositoryRoot := flags.String("repository-root", "", "repository root for immutable bindings")
 	decisionPath := flags.String("decision", "", "Agent Paper decision JSON")
 	inputSnapshotPath := flags.String("input-snapshot", "", "sanitized Agent Paper input snapshot JSON")
+	requireRuntimeImage := flags.Bool("require-runtime-image", false, "require the running Runtime image to match the input snapshot")
+	failureTriggered := flags.Bool("failure-triggered", false, "run risk-reducing safety after a failed Paper session")
 	taskContextPath := flags.String("task-context", "", "active Agent Paper Runtime Context JSON")
 	installContextPath := flags.String("install-context", "", "canonical installed Agent Paper Runtime Context JSON")
 	intradayDecisionPath := flags.String("intraday-decision", "", "same-day intraday Agent decision JSON")
+	intradayInputSnapshotPath := flags.String("intraday-input-snapshot", "", "same-day intraday Agent input snapshot JSON")
 	phaseValue := flags.String("phase", "", "Agent Paper phase")
 	outputPath := flags.String("output", "", "immutable output path")
 	marketBundleSHA := flags.String("market-bundle-sha256", "", "sanitized market bundle SHA-256")
@@ -81,8 +84,8 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		if *inputSnapshotPath != "" {
 			snapshot, snapshotSHA, inputErr := agentpaper.LoadInputSnapshot(*inputSnapshotPath)
 			imageErr := error(nil)
-			if runningImage := os.Getenv("AIQL_IMAGE_DIGEST"); runningImage != "" {
-				imageErr = agentpaper.ValidateInputRuntime(snapshot, runningImage)
+			if *requireRuntimeImage {
+				imageErr = agentpaper.ValidateInputRuntime(snapshot, os.Getenv("AIQL_IMAGE_DIGEST"))
 			}
 			if inputErr != nil || agentpaper.ValidateInputSnapshot(*repositoryRoot, snapshot, decision.IssuedAt) != nil || agentpaper.ValidateDecisionInput(snapshot, snapshotSHA, decision) != nil || imageErr != nil {
 				fmt.Fprintln(stderr, "Agent Paper decision input binding is invalid")
@@ -137,7 +140,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		return encode(stdout, stderr, map[string]any{"status": "valid", "control": status, "task_context_sha256": contextSHA, "simulation": true, "live_effect": "none"})
 	case "run-agent-paper-session":
-		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *intradayDecisionPath == "" || *taskContextPath == "" {
+		if *environment != "operational" || *dbPath == "" || *repositoryRoot == "" || *decisionPath == "" || *inputSnapshotPath == "" || *intradayDecisionPath == "" || *intradayInputSnapshotPath == "" || *taskContextPath == "" {
 			fmt.Fprintln(stderr, "Agent Paper session configuration is incomplete")
 			return 2
 		}
@@ -159,7 +162,8 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 		result, err := agentpaperexecution.RunAgentSession(ctx, agentpaperexecution.AgentSessionConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
-			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, IntradayDecision: *intradayDecisionPath,
+			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, PremarketInputSnapshot: *inputSnapshotPath,
+			IntradayDecision: *intradayDecisionPath, IntradayInputSnapshot: *intradayInputSnapshotPath,
 			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), TradingDates: tradingDates, Now: runtimeNow,
 		})
 		if err != nil {
@@ -174,7 +178,9 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		now := runtimeNow().In(time.FixedZone("Asia/Taipei", 8*60*60))
-		if now.Hour() != 13 || now.Minute() < 46 || now.Minute() > 59 {
+		scheduledWindow := now.Hour() == 13 && now.Minute() >= 46 && now.Minute() <= 59
+		failureWindow := *failureTriggered && (now.Hour() > 8 || now.Hour() == 8 && now.Minute() >= 30) && (now.Hour() < 14)
+		if !scheduledWindow && !failureWindow {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety window is unavailable")
 			return 1
 		}

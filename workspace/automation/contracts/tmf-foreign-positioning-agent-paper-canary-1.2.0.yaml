@@ -67,6 +67,7 @@ runtime:
   missing_intraday_with_position_effect: flatten
   end_of_day_position: 0
   external_reconciliation: required
+  eod_safety_schedule_id: agent-paper-eod-safety
 canary_acceptance:
   first_operational_milestone_trading_days: 1
   qualification_consecutive_official_trading_days: 3

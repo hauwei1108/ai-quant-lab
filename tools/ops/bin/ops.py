@@ -4383,6 +4383,31 @@ def command_release_retire(args: argparse.Namespace) -> dict[str, Any]:
     return {"release_id": release_id, **result}
 
 
+def command_release_pause_canary(args: argparse.Namespace) -> dict[str, Any]:
+    release_id = validate_identifier(args.release_id, "Release ID")
+    if args.reason != "activation_failed":
+        raise CliError(5, "release_pause_reason_rejected", "Canary暫停原因不允許")
+    with connect(db_path(args)) as connection, immediate(connection):
+        result = update_release_state(
+            connection,
+            release_id,
+            from_states={"canary"},
+            to_state="frozen",
+            event_type="release.canary_activation_rolled_back",
+            extra_payload={
+                "reason": args.reason,
+                "transaction_authority": False,
+                "live_effect": "none",
+            },
+        )
+    return {
+        "release_id": release_id,
+        **result,
+        "reason": args.reason,
+        "live_effect": "none",
+    }
+
+
 def command_cycle_open(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
     trading_date = parse_date(args.trading_date)
@@ -8331,6 +8356,12 @@ def build_parser() -> Parser:
     activate.add_argument("--configuration-evidence", action="append", required=True)
     activate.add_argument("--qa-decision", required=True)
     activate.set_defaults(handler=command_release_activate_canary)
+    pause_canary = release_commands.add_parser("pause-canary")
+    pause_canary.add_argument("--release-id", required=True)
+    pause_canary.add_argument(
+        "--reason", required=True, choices=["activation_failed"]
+    )
+    pause_canary.set_defaults(handler=command_release_pause_canary)
     promote = release_commands.add_parser("promote-operational-ready")
     promote.add_argument("--release-id", required=True)
     promote.add_argument("--qa-decision", required=True)

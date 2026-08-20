@@ -46,18 +46,29 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertNotIn("AWS_ACCESS_KEY_ID", source)
         self.assertNotIn("aws sso", source.lower())
 
-    def test_oidc_role_can_only_put_daily_decision_objects(self):
+    def test_oidc_roles_separate_operational_publication_from_qa_inputs(self):
         template = yaml.load(self.template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
-        role = template["Resources"]["GitHubPaperDecisionRole"]
-        trust = str(role["Properties"]["AssumeRolePolicyDocument"])
-        policies = str(role["Properties"]["Policies"])
-        self.assertIn("environment:paper", trust)
-        self.assertIn("s3:PutObject", policies)
-        self.assertIn("paper-decisions/*", policies)
-        self.assertIn("paper-inputs/*", policies)
-        self.assertIn("paper-inputs/qa/*", policies)
+        decision_role = template["Resources"]["GitHubPaperDecisionRole"]
+        qa_role = template["Resources"]["GitHubPaperQARole"]
+        decision_policies = str(decision_role["Properties"]["Policies"])
+        qa_policies = str(qa_role["Properties"]["Policies"])
+        for role in (decision_role, qa_role):
+            trust = str(role["Properties"]["AssumeRolePolicyDocument"])
+            self.assertIn("environment:paper", trust)
+        self.assertIn("s3:PutObject", decision_policies)
+        self.assertIn("paper-decisions/*", decision_policies)
+        self.assertNotIn("paper-inputs/qa/*", decision_policies)
+        self.assertIn("paper-inputs/*", decision_policies)
+        self.assertIn("s3:PutObject", qa_policies)
+        self.assertIn("paper-inputs/qa/*", qa_policies)
+        self.assertNotIn("paper-decisions/*", qa_policies)
         for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:DeleteObject"):
-            self.assertNotIn(forbidden, policies)
+            self.assertNotIn(forbidden, decision_policies)
+            self.assertNotIn(forbidden, qa_policies)
+
+        workflow = self.workflow_path.read_text(encoding="utf-8")
+        self.assertIn("vars.AWS_PAPER_QA_ROLE_ARN", workflow)
+        self.assertIn("vars.AWS_PAPER_DECISION_ROLE_ARN", workflow)
 
     def test_cloud_schedule_runs_official_codex_with_separated_aws_jobs(self):
         source = self.schedule_workflow_path.read_text(encoding="utf-8")

@@ -56,6 +56,9 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('input_target="$INBOX_ROOT/$trading_date/$phase.input.json"', template)
         self.assertIn('paper-inputs/$trading_date/$phase/input.json', template)
         self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json.pending"', template)
+        self.assertIn('--input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/$phase.input.json"', template)
+        self.assertGreaterEqual(template.count("--require-runtime-image"), 3)
+        self.assertIn('--intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json"', template)
 
     def test_pre_activation_rehearsal_stays_outside_operational_inboxes(self):
         workflow = (ROOT / ".github/workflows/agent-paper-decisions.yml").read_text(encoding="utf-8")
@@ -66,6 +69,9 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('prepare_input "$2" "$CONTROL_CONTEXT" "paper-inputs/qa/$release_id"', template)
         self.assertIn("agent-paper-rehearse-premarket-input", template)
         self.assertIn("agent-paper-rehearse-intraday-input", template)
+        self.assertIn("agent-paper-prepare-release", template)
+        self.assertIn('load_control prepare "$1"', template)
+        self.assertIn("release pause-canary", template)
 
     def test_eod_safety_reduces_risk_before_context_or_sqlite_evidence(self):
         source = (ROOT / "internal/agentpaperexecution/agent_runner.go").read_text(encoding="utf-8")
@@ -73,6 +79,18 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertLess(safety_source.index("NewShioajiBroker"), safety_source.index("LoadRuntimeContext"))
         self.assertLess(safety_source.index("executor.Close"), safety_source.index("opsruntime.Open"))
         self.assertIn("deferredAgentJournal", safety_source)
+        self.assertIn('safetyScheduleID = "agent-paper-eod-safety"', safety_source)
+        self.assertIn("store.Claim", safety_source)
+        self.assertIn("store.Terminal", safety_source)
+
+    def test_session_failure_has_independent_flatten_and_one_daily_alert(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertIn("OnFailure=aiql-agent-paper-failure-safety.service", template)
+        self.assertIn("ExecStopPost=", template)
+        self.assertIn("aiql-agent-paper-service eod failure-safety", template)
+        self.assertIn("--failure-triggered", template)
+        self.assertIn('sent="$alert_root/$trading_date.sent"', template)
+        self.assertNotIn('sent="$alert_root/$trading_date-$component.sent"', template)
 
 
 if __name__ == "__main__":
