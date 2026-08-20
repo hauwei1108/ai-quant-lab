@@ -4509,13 +4509,30 @@ def validate_experimental_paper_entry(
     return path, entry, entry_hash
 
 
+def experimental_paper_runtime_context_path(
+    path_value: str | None, database: Path
+) -> Path:
+    if not isinstance(path_value, str) or not path_value.strip():
+        raise CliError(2, "experimental_paper_context_invalid", "Experimental Paper Runtime Context路徑無效")
+    candidate = Path(path_value)
+    if not candidate.is_absolute():
+        return repository_path(path_value, "Experimental Paper Runtime Context")
+    resolved = candidate.resolve()
+    expected = (database.resolve().parent / "agent-paper-control-context.pending.json").resolve()
+    if resolved != expected or not resolved.is_file():
+        raise CliError(2, "experimental_paper_context_invalid", "Experimental Paper Runtime Context必須使用SQLite同目錄的固定控制檔")
+    return resolved
+
+
 def command_release_activate_experimental_paper(args: argparse.Namespace) -> dict[str, Any]:
     release_id = validate_identifier(args.release_id, "Release ID")
     entry_path, entry, entry_hash = validate_experimental_paper_entry(
         args.entry,
         expected_release_id=release_id,
     )
-    context_path = repository_path(args.task_context, "Experimental Paper Runtime Context")
+    context_path = experimental_paper_runtime_context_path(
+        args.task_context, db_path(args)
+    )
     context_hash = digest(context_path)
     at = datetime.now(TAIPEI)
     trading_day = date.fromisoformat(entry["trading_date"])

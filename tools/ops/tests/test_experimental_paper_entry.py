@@ -18,6 +18,21 @@ SPEC.loader.exec_module(OPS)
 
 
 class ExperimentalPaperEntryTests(unittest.TestCase):
+    def test_absolute_runtime_context_is_limited_to_the_sqlite_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = pathlib.Path(temporary)
+            database = runtime / "runtime.sqlite3"
+            context = runtime / "agent-paper-control-context.pending.json"
+            context.write_text('{"context":"bounded"}\n', encoding="utf-8")
+            self.assertEqual(
+                OPS.experimental_paper_runtime_context_path(str(context), database),
+                context.resolve(),
+            )
+            wrong = runtime / "other-context.json"
+            wrong.write_text("{}\n", encoding="utf-8")
+            with self.assertRaises(OPS.CliError):
+                OPS.experimental_paper_runtime_context_path(str(wrong), database)
+
     def test_entry_references_accept_markdown_rule_and_human_decision(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
