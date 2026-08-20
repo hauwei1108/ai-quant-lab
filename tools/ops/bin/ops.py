@@ -2997,12 +2997,6 @@ def validate_release_semantic_cross_bindings(
             "broker_policy": "rules/paper-broker-policy-tmf-1.2.0.yaml",
             "tool_registry": "tools/REGISTRY.yaml",
             "tool.ops": "tools/ops/bin/ops.py",
-            "cmd.quant_cloud_runtime": "cmd/quant-cloud-runtime/main.go",
-            "runtime.agentpaper_context": "internal/agentpaper/context.go",
-            "runtime.agentpaper_session": "internal/agentpaper/session.go",
-            "runtime.agent_runner": "internal/agentpaperexecution/agent_runner.go",
-            "runtime.agent_executor": "internal/agentpaperexecution/agent_executor.go",
-            "runtime.opsruntime_agent_paper": "internal/opsruntime/agent_paper.go",
         }
         if set(expected_paths) != set(rows):
             raise CliError(4, "release_semantic_cross_binding_invalid", "Experimental Paper Release必要Binding集合不一致")

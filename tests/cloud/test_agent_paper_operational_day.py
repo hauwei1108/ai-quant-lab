@@ -126,6 +126,25 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             template,
         )
 
+    def test_release_binds_runtime_image_not_go_sources_absent_from_final_image(self):
+        ops_source = (ROOT / "tools/ops/bin/ops.py").read_text(encoding="utf-8")
+        hybrid_start = ops_source.index(
+            'control_plane.get("kind") == "experimental_paper_hybrid"'
+        )
+        hybrid_end = ops_source.index("\n    def require(", hybrid_start)
+        hybrid_gate = ops_source[hybrid_start:hybrid_end]
+        for unavailable_source in (
+            "cmd/quant-cloud-runtime/main.go",
+            "internal/agentpaper/context.go",
+            "internal/agentpaper/session.go",
+            "internal/agentpaperexecution/agent_runner.go",
+            "internal/agentpaperexecution/agent_executor.go",
+            "internal/opsruntime/agent_paper.go",
+        ):
+            self.assertNotIn(unavailable_source, hybrid_gate)
+        self.assertIn('manifest.get("runtime", {}).get("exact_image_digest"', hybrid_gate)
+        self.assertIn("@sha256:", hybrid_gate)
+
     def test_eod_safety_reduces_risk_before_context_or_sqlite_evidence(self):
         source = (ROOT / "internal/agentpaperexecution/agent_runner.go").read_text(encoding="utf-8")
         safety_source = source[source.index("func RunAgentEODSafety"):]
