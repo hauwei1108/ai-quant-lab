@@ -196,7 +196,7 @@ func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, con
 		eventReleaseID = ""
 	} else if err != nil {
 		return AgentPaperControlStatus{}, err
-	} else if releaseState != "frozen" && releaseState != "canary" && releaseState != "operational_ready" {
+	} else if releaseState != "draft" && releaseState != "frozen" && releaseState != "canary" && releaseState != "operational_ready" {
 		return AgentPaperControlStatus{}, fmt.Errorf("%w: release is not Agent Paper control eligible", ErrConflict)
 	}
 	if err = s.recordEvent(ctx, tx, "paper.agent_control_smoke", eventReleaseID, "", "agent-paper-control-smoke", map[string]any{
@@ -216,7 +216,7 @@ func (s *Store) RecordAgentPaperControlSmoke(ctx context.Context, releaseID, con
 	if err = tx.Commit(); err != nil {
 		return AgentPaperControlStatus{}, err
 	}
-	if releaseState == "unreleased" {
+	if releaseState == "unreleased" || releaseState == "draft" {
 		recovery, recoverErr := s.Recover(ctx)
 		if recoverErr != nil {
 			return AgentPaperControlStatus{}, recoverErr

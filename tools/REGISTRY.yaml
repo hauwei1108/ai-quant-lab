@@ -1178,7 +1178,7 @@ tools:
       live_effect: none
   ops:
     contract: tools/ops/CLI.md
-    status: implemented_rc18_release_candidate_schema2_runtime_evidence_hardening
+    status: implemented_lightweight_experimental_paper_draft_rehearsal_and_schema2_runtime_evidence_hardening
     implementation: sqlite_atomic_release_cycle_schedule_runtime_with_schema2_semantic_cross_binding_single_snapshot_regression_inventory_complete_event_chain_export_rebuild_no_cycle_watchdog_atomic_immutable_operational_qa_plan_decision_gate_candidate_definition_preflight_execution_receipts_and_native_token_redacted_qa_runtime_fault_probes
     launcher: ops.cmd
     database:

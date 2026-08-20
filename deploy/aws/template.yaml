@@ -1145,7 +1145,7 @@ Resources:
                     mv "$manifest_host_path" "$manifest_backup"
                     mv "$manifest_host_path.pending" "$manifest_host_path"
                     if ! amend_output=$(run_ops release amend-draft-bindings --release-id "$release_id" \
-                      --manifest "$manifest_path" --allow-binding tool.ops 2>&1); then
+                      --manifest "$manifest_path" --allow-binding tool.ops --allow-binding tool_registry 2>&1); then
                       rm -f "$manifest_host_path"
                       mv "$manifest_backup" "$manifest_host_path"
                       echo "Experimental Paper draft manifest amendment failed: $amend_output" >&2

@@ -96,6 +96,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("Experimental Paper release verification failed:", template)
         self.assertIn("release amend-draft-bindings", template)
         self.assertIn("--allow-binding tool.ops", template)
+        self.assertIn("--allow-binding tool_registry", template)
         self.assertIn('mv "$manifest_backup" "$manifest_host_path"', template)
         self.assertIn("Experimental Paper draft manifest amendment failed:", template)
         self.assertIn("Experimental Paper entry activation failed:", template)

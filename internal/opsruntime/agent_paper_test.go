@@ -47,4 +47,25 @@ func TestAgentPaperControlSmokeAllowsUnreleasedZeroTransactionDiagnostic(t *test
 	}
 }
 
+func TestAgentPaperControlSmokeAllowsDraftLightweightEntryRehearsal(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, OpenConfig{Path: filepath.Join(t.TempDir(), "runtime.sqlite3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	now := time.Date(2026, 8, 20, 21, 0, 0, 0, time.FixedZone("Asia/Taipei", 8*60*60))
+	if _, err = store.db.ExecContext(ctx, `INSERT INTO releases(release_id,version,state,manifest_path,manifest_sha256,fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		"agent-paper-draft-release", "1.0.0", "draft", "workspace/automation/runtime-control/releases/agent-paper.yaml", testSHA256, testSHA256, stamp(now), stamp(now)); err != nil {
+		t.Fatal(err)
+	}
+	status, err := store.RecordAgentPaperControlSmoke(ctx, "agent-paper-draft-release", testSHA256, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.ReleaseState != "draft" || !status.IntegrityValid || status.EventCount != 1 || status.PendingArtifacts != 1 || status.DayResultCount != 0 {
+		t.Fatalf("unexpected draft rehearsal status: %+v", status)
+	}
+}
+
 const testSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
