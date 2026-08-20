@@ -262,6 +262,7 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("aws sso", source.lower())
         self.assertNotIn("AWS_ACCESS_KEY_ID", source)
         operations_document = self.resources["CloudOperationsDocument"]
+        self.assertEqual(operations_document["Properties"]["UpdateMethod"], "NewVersion")
         self.assertIn("allowedValues", str(operations_document))
         self.assertIn("sync-data", str(operations_document))
         self.assertIn("run-tool", str(operations_document))

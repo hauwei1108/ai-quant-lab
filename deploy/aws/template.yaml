@@ -1484,6 +1484,7 @@ Resources:
     Properties:
       DocumentType: Command
       Name: !Sub ${ProjectName}-cloud-operations
+      UpdateMethod: NewVersion
       TargetType: /AWS::EC2::Instance
       Content:
         schemaVersion: "2.2"
