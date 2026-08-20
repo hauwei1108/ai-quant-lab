@@ -454,6 +454,11 @@ Resources:
                   done
                   touch "$base/workspace/.seeded-from-image"
                 fi
+                # Repository automation definitions are immutable release inputs.
+                # Refresh them on every deployment while preserving runtime-only
+                # children such as agent-paper-inbox on the persistent mount.
+                install -d -m 0755 "$base/workspace/automation"
+                docker cp "$seed_name:/opt/aiql/workspace/automation/." "$base/workspace/automation/" >/dev/null
                 install -d -m 0755 "$base/workspace/qa"
                 docker cp "$seed_name:/opt/aiql/workspace/qa/." "$base/workspace/qa/" >/dev/null 2>&1 || true
                 docker rm -f "$seed_name" >/dev/null

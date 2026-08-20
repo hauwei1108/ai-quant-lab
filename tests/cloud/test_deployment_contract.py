@@ -417,6 +417,10 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         for state_dir in ("risk", "execution", "broker", "automation"):
             self.assertIn(f"target=/opt/aiql/workspace/{state_dir}", user_data)
         self.assertIn("seed_workspace_state", user_data)
+        self.assertIn(
+            'docker cp "$seed_name:/opt/aiql/workspace/automation/." "$base/workspace/automation/"',
+            user_data,
+        )
         self.assertIn("operational recovery requires approved Broker reconciliation", user_data)
         self.assertIn('CONTROL_LOCK="/var/lib/aiql-host/control.lock"', user_data)
         self.assertIn("flock -x 9", user_data)
