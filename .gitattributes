@@ -187,3 +187,57 @@ tools/ops/migrations/003_alert_delivery.sql -text
 
 # Current diagnostic Paper Automation Definition is SHA-256 bound and must remain byte-stable on Windows.
 workspace/automation/definitions/one-time-aws-diagnostic-paper.yaml -text -diff
+
+# Current Agent Paper release artifacts must keep identical bytes on Windows and Linux.
+workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.1.7.yaml -text -diff
+workspace/automation/definitions/agent-paper-aws-runtime.yaml -text -diff
+workspace/automation/definitions/agent-paper-intraday.yaml -text -diff
+workspace/automation/definitions/agent-paper-premarket.yaml -text -diff
+workspace/automation/definitions/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-candidates.yaml -text -diff
+workspace/automation/definitions/tmf-foreign-positioning-canary-qa-1.1.7.yaml -text -diff
+workspace/automation/prompts/agent-paper-intraday-1.0.0.md -text -diff
+workspace/automation/prompts/agent-paper-premarket-1.0.0.md -text -diff
+workspace/automation/prompts/tmf-foreign-positioning-canary-qa-1.1.7.md -text -diff
+workspace/automation/registries/tmf-foreign-positioning-agent-paper-canary-20260815-rc13-registry.yaml -text -diff
+workspace/releases/tmf-foreign-positioning-agent-paper-canary-20260815-rc13.yaml -text -diff
+
+# RC13 runtime/source bindings also need raw LF bytes for local QA parity.
+tools/common/candidate_graph.py -text
+tools/common/tests/test_candidate_graph.py -text
+tools/common/automation_control_plane.py -text
+tools/common/tests/test_automation_control_plane.py -text
+workspace/context/tmf-agent-paper-canary-1.0.0.yaml -text
+workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.1.0.yaml -text
+workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md -text
+rules/model-routing-policy-1.7.0.yaml -text
+rules/ai-cost-policy-1.5.0.yaml -text
+cmd/report/main.go -text
+cmd/report/main_test.go -text
+.github/workflows/paper-decision.yml -text
+tests/cloud/test_agent_paper_handoff.py -text
+cmd/quant-cloud-runtime/main.go -text
+deploy/container/Dockerfile -text
+deploy/aws/template.yaml -text
+deploy/host-broker/gateway.py -text
+go.mod -text
+go.sum -text
+internal/agentpaper/context.go -text
+internal/agentpaper/decision.go -text
+internal/agentpaper/progress.go -text
+internal/agentpaper/session.go -text
+internal/agentpaperexecution/agent_executor.go -text
+internal/agentpaperexecution/agent_runner.go -text
+internal/agentpaperexecution/execution.go -text
+internal/agentpaperexecution/host_gateway.go -text
+internal/agentpaperexecution/shioaji_broker.go -text
+internal/paperrisk/decision.go -text
+internal/paperrisk/errors.go -text
+internal/paperrisk/tmf_policy13.go -text
+tools/market/bin/market.py -text
+tools/broker/bin/broker.py -text
+strategies/library/tmf-foreign-options-agreement-only/0.1.0.yaml -text
+strategies/state/tmf-foreign-options-agreement-only/0.1.0.json -text
+rules/execution-profiles/tmf-day-foreign-positioning-1.0.0.yaml -text
+rules/product-specs/tmf-1.0.0.json -text
+rules/calendars/taifex-2026.json -text
+rules/paper-broker-policy.yaml -text
