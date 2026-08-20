@@ -1479,7 +1479,12 @@ Resources:
                     --intraday-input-snapshot "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.input.json")
                   printf '%s\n' "$session_output"
                   if printf '%s' "$session_output" | jq -e '.auto_pause == true' >/dev/null; then
-                    systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer >/dev/null 2>&1 || true
+                    if ! disable_agent_paper_runtime; then
+                      touch "$RECOVERY_GATE"
+                      agent_paper_alert session || true
+                      echo "Agent Paper automatic pause could not prove safe-paused state" >&2
+                      exit 1
+                    fi
                   fi
                   ;;
                 eod-safety)

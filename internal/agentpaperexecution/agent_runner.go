@@ -2,6 +2,7 @@ package agentpaperexecution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -21,6 +22,7 @@ type AgentSessionConfig struct {
 	IntradayInputSnapshot  string
 	RunningImageDigest     string
 	FailureTriggered       bool
+	safetyAction           func(context.Context, AgentSessionConfig, string, string, time.Time, *AgentEODSafetyResult, Journal) error
 	TradingDates           []string
 	Now                    func() time.Time
 }
@@ -143,7 +145,11 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	result := AgentEODSafetyResult{TradingDate: tradingDate, Simulation: true, LiveEffect: "none"}
 	const taskID = "tmf-agent-paper-canary-operational-release"
 	journal := &deferredAgentJournal{}
-	safetyErr := performAgentEODSafetyActions(ctx, config, cycleID, taskID, now, &result, journal)
+	safetyAction := config.safetyAction
+	if safetyAction == nil {
+		safetyAction = performAgentEODSafetyActions
+	}
+	safetyErr := safetyAction(ctx, config, cycleID, taskID, now, &result, journal)
 	evidenceErr := recordAgentEODSafetyEvidence(context.WithoutCancel(ctx), config, cycleID, taskID, now, result, journal, safetyErr)
 	if safetyErr != nil {
 		if evidenceErr != nil {
@@ -253,15 +259,11 @@ func recordAgentEODSafetyEvidence(ctx context.Context, config AgentSessionConfig
 		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Attempt: 1, Token: claim.Token,
 		Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: now,
 	})
-	if terminalErr != nil {
-		return terminalErr
-	}
+	var mainTerminalErr error
 	if config.FailureTriggered {
-		if err = terminalMissingAgentPaperRuntime(ctx, store, operationalCycle, result, safetyErr != nil, now); err != nil {
-			return err
-		}
+		mainTerminalErr = terminalMissingAgentPaperRuntime(ctx, store, operationalCycle, result, safetyErr != nil, now)
 	}
-	return journalErr
+	return errors.Join(journalErr, terminalErr, mainTerminalErr)
 }
 
 func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Store, cycle opsruntime.Cycle, result AgentEODSafetyResult, safetyFailed bool, now time.Time) error {

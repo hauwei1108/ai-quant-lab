@@ -77,6 +77,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('systemctl is-enabled "$unit"', template)
         self.assertIn('systemctl is-active "$unit"', template)
         self.assertIn('test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"', template)
+        self.assertGreaterEqual(template.count("disable_agent_paper_runtime"), 4)
+        self.assertIn("automatic pause could not prove safe-paused state", template)
         self.assertNotIn("release pause-canary", template)
         activate_start = template.index("                activate)\n")
         activate_case = template[activate_start:template.index("                deactivate)\n", activate_start)]

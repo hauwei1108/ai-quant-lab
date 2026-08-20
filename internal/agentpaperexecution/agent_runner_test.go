@@ -74,45 +74,10 @@ func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testi
 
 func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
-	store, err := opsruntime.Open(ctx, opsruntime.OpenConfig{Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = store.Close(); err != nil {
-		t.Fatal(err)
-	}
-
 	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
-	const releaseID = "agent-paper-failed-safety-test"
-	seedAgentPaperRelease(t, dbPath, releaseID, now)
-	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
-	contextValue := agentpaper.RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
-		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
-		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
-		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-20-operational-github-agent-paper-day.md")),
-		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
-		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
-		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),
-	}
-	raw, err := json.Marshal(contextValue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	contextPath := filepath.Join(t.TempDir(), "agent-paper-runtime-context.json")
-	if err = os.WriteFile(contextPath, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	config := AgentSessionConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: filepath.Join(repositoryRoot, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, RunningImageDigest: imageDigest, FailureTriggered: true}
+	config, dbPath := newFailedSafetyConfig(t, now)
 	safetyErr := errors.New("broker state unknown")
-	if err = recordAgentEODSafetyEvidence(ctx, config, "agent-paper-20260821", contextValue.TaskID, now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
+	if err := recordAgentEODSafetyEvidence(ctx, config, "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,6 +94,37 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 		if state != "terminal" || outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
 			t.Fatalf("schedule=%s state=%q outcome=%q transaction_state=%q", scheduleID, state, outcome, transactionState)
 		}
+	}
+}
+
+func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t *testing.T) {
+	for _, stage := range []string{"broker_create", "recovery", "snapshot", "close", "reconcile"} {
+		t.Run(stage, func(t *testing.T) {
+			now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+			config, dbPath := newFailedSafetyConfig(t, now)
+			sentinel := errors.New(stage + " failed")
+			config.Now = func() time.Time { return now }
+			config.safetyAction = func(context.Context, AgentSessionConfig, string, string, time.Time, *AgentEODSafetyResult, Journal) error {
+				return sentinel
+			}
+			if _, err := RunAgentEODSafety(context.Background(), config); !errors.Is(err, sentinel) {
+				t.Fatalf("error=%v, want preserved %v", err, sentinel)
+			}
+			db, err := sql.Open("sqlite", dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			for _, scheduleID := range []string{"agent-paper-failure-safety", "agent-paper-aws-runtime"} {
+				var state, outcome, transactionState string
+				if err = db.QueryRow(`SELECT state,outcome,transaction_state FROM schedule_runs WHERE schedule_id=?`, scheduleID).Scan(&state, &outcome, &transactionState); err != nil {
+					t.Fatal(err)
+				}
+				if state != "terminal" || outcome != "failed_closed" || transactionState != "unsafe_or_unknown" {
+					t.Fatalf("schedule=%s state=%q outcome=%q transaction_state=%q", scheduleID, state, outcome, transactionState)
+				}
+			}
+		})
 	}
 }
 
@@ -177,6 +173,45 @@ func seedAgentPaperRelease(t *testing.T, dbPath, releaseID string, now time.Time
 		releaseID, "1.0.0", "canary", "workspace/releases/agent-paper.yaml", sha, sha, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, string) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "runtime.sqlite3")
+	store, err := opsruntime.Open(context.Background(), opsruntime.OpenConfig{Path: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const releaseID = "agent-paper-failed-safety-test"
+	seedAgentPaperRelease(t, dbPath, releaseID, now)
+	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
+	contextValue := agentpaper.RuntimeContext{
+		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
+		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
+		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-20-operational-github-agent-paper-day.md")),
+		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
+		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
+		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),
+	}
+	raw, err := json.Marshal(contextValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contextPath := filepath.Join(t.TempDir(), "agent-paper-runtime-context.json")
+	if err = os.WriteFile(contextPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return AgentSessionConfig{RepositoryRoot: repositoryRoot, WorkspaceRoot: filepath.Join(repositoryRoot, "workspace"), DBPath: dbPath, TaskContextPath: contextPath, RunningImageDigest: imageDigest, FailureTriggered: true}, dbPath
 }
 
 func digestTestFile(t *testing.T, path string) string {
