@@ -23,7 +23,7 @@ entries:
     source_type: versioned_definition
     definition:
       path: workspace/automation/definitions/agent-paper-premarket.yaml
-      sha256: 83fa482cb4ecfbb28ab7762c24ee2555043368b85a32725e7d653b44465e52d7
+      sha256: d2064cd091eb74aeaf4f9f21bfa550163bc5e488893ecd36a54f530f484efbfa
   - automation_id: ai-quant-lab-paper-intraday
     binding_aliases:
       - ai-quant-lab-paper-intraday
@@ -33,7 +33,7 @@ entries:
     source_type: versioned_definition
     definition:
       path: workspace/automation/definitions/agent-paper-intraday.yaml
-      sha256: b6fbfc6f0177502688bca8db137625b2359afb070186bc46a49247130253e565
+      sha256: efa91e8ac0fafcceddaf1aa29412ae1f08ae27c17ca1fd786565597fa10611b2
 control_plane_state: not_created
 configuration_verified: false
 runtime_identity_verified: false
