@@ -1127,7 +1127,7 @@ Resources:
               }
 
               prepare_experimental_paper_release() {
-                local release_id manifest_path manifest_host_path release_state create_output verify_output
+                local release_id manifest_path manifest_host_path manifest_backup release_state create_output amend_output verify_output manifest_amended
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
                 manifest_host_path="/srv/aiql/operational/$manifest_path"
@@ -1135,15 +1135,33 @@ Resources:
                 jq -c '.manifest' "$CONTROL_ENVELOPE" >"$manifest_host_path.pending"
                 chown 10001:aiql-runtime "$manifest_host_path.pending"
                 chmod 0440 "$manifest_host_path.pending"
+                manifest_amended=false
                 if test -e "$manifest_host_path"; then
-                  cmp -s "$manifest_host_path.pending" "$manifest_host_path" || { rm -f "$manifest_host_path.pending"; echo "immutable Experimental Paper manifest conflict" >&2; exit 1; }
-                  rm -f "$manifest_host_path.pending"
+                  if cmp -s "$manifest_host_path.pending" "$manifest_host_path"; then
+                    rm -f "$manifest_host_path.pending"
+                  else
+                    manifest_backup="$manifest_host_path.previous"
+                    test ! -e "$manifest_backup" || { rm -f "$manifest_host_path.pending"; echo "Experimental Paper manifest amendment backup already exists" >&2; return 1; }
+                    mv "$manifest_host_path" "$manifest_backup"
+                    mv "$manifest_host_path.pending" "$manifest_host_path"
+                    if ! amend_output=$(run_ops release amend-draft-bindings --release-id "$release_id" \
+                      --manifest "$manifest_path" --allow-binding tool.ops 2>&1); then
+                      rm -f "$manifest_host_path"
+                      mv "$manifest_backup" "$manifest_host_path"
+                      echo "Experimental Paper draft manifest amendment failed: $amend_output" >&2
+                      return 1
+                    fi
+                    rm -f "$manifest_backup"
+                    manifest_amended=true
+                  fi
                 else
                   mv "$manifest_host_path.pending" "$manifest_host_path"
                 fi
-                if ! create_output=$(run_ops release create --manifest "$manifest_path" 2>&1); then
-                  echo "Experimental Paper release create failed: $create_output" >&2
-                  return 1
+                if test "$manifest_amended" != true; then
+                  if ! create_output=$(run_ops release create --manifest "$manifest_path" 2>&1); then
+                    echo "Experimental Paper release create failed: $create_output" >&2
+                    return 1
+                  fi
                 fi
                 if ! verify_output=$(run_ops release verify --release-id "$release_id" 2>&1); then
                   echo "Experimental Paper release verification failed: $verify_output" >&2
