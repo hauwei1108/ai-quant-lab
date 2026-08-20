@@ -16,12 +16,35 @@ SPEC.loader.exec_module(OPS)
 
 
 class PaperDecisionPublishTests(unittest.TestCase):
+    def test_submit_can_write_validated_envelope_without_dispatching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = pathlib.Path(temporary) / "paper-decision.json"
+            args = argparse.Namespace(
+                phase="premarket", action="cash",
+                rationale="Cloud runner lacks a complete verified signal; remain cash.",
+                strategy_id=None, strategy_version=None, side=None,
+                signal_artifact=None,
+                at="2026-08-21T08:15:00+08:00",
+                workflow="paper-decision.yml", ref="main", output=str(output),
+            )
+            with mock.patch.object(OPS, "_dispatch_github_workflow") as dispatcher:
+                result = OPS.command_paper_decision_submit(args)
+
+            dispatcher.assert_not_called()
+            payload = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(payload["phase"], "premarket")
+            self.assertEqual(payload["action"], "cash")
+            self.assertEqual(result["transport"], "local_validated_file")
+            self.assertEqual(result["decision"], str(output.resolve()))
+            self.assertFalse(result["risk_approval"])
+            self.assertEqual(result["live_effect"], "none")
+
     def test_submit_builds_cash_envelope_in_memory_and_dispatches_once(self):
         args = argparse.Namespace(
             phase="premarket", action="cash", rationale="No eligible Paper strategy; remain cash.",
             strategy_id=None, strategy_version=None, side=None,
             signal_artifact=None,
-            at="2026-08-14T08:15:00+08:00", workflow="paper-decision.yml", ref="main",
+            at="2026-08-14T08:15:00+08:00", workflow="paper-decision.yml", ref="main", output=None,
         )
         with mock.patch.object(OPS, "_dispatch_github_workflow") as dispatcher:
             result = OPS.command_paper_decision_submit(args)
@@ -97,7 +120,7 @@ class PaperDecisionPublishTests(unittest.TestCase):
                 signal_artifact=str(signal),
                 at="2026-08-14T08:15:00+08:00",
                 workflow="paper-decision.yml",
-                ref="main",
+                ref="main", output=None,
             )
             with mock.patch.object(OPS, "ROOT", root), mock.patch.object(
                 OPS, "_dispatch_github_workflow"

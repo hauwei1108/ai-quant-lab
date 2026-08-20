@@ -60,11 +60,11 @@ ops replay scenario-derive --source <scenario.yaml> --target <new-scenario.yaml>
 ops qa runtime-smoke --manifest <release.yaml> --qa-plan <frozen-plan.json> --contract <contract.yaml> --output-root <workspace/qa/evidence/...> --trading-date <YYYY-MM-DD> --actor <id> --automation-id <id> --thread-id <id> --runtime-identity-receipt <formal-runtime-identity.json>
 ops qa fault-probe --scenario sqlite_readonly|report_unavailable|audit_unavailable|artifact_sink_unavailable|evidence_integrity --release-id <id> --output-root <workspace/qa/evidence/...> [--terminal-evidence <native-runtime-smoke.json>] --actor <id> --automation-id <id> --thread-id <id>
 
-ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|switch|flatten --rationale <text> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>]
+ops paper-decision submit --phase premarket|intraday --action cash|enter|hold|switch|flatten --rationale <text> [--strategy-id <id> --strategy-version <version> --side Buy|Sell --signal-artifact <workspace/signals/...json>] [--output <decision.json>]
 ops paper-decision publish --decision <json>
 ```
 
-`paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇封裝並交給固定 GitHub OIDC Workflow；它不選策略、不批准 Risk，也不執行 Broker。`enter`、`hold` 或 `switch` 必須提供位於 `workspace/signals/` 的正式 Signal Artifact，CLI 會綁定其 SHA-256、方向、交割月份、開盤跳空門檻與凍結停損距離。AWS 端會再次核對策略與訊號資格、檔案雜湊、模擬隔離與硬上限。這條日常路徑不呼叫 AWS CLI／SSO，也不建立長期 AWS Access Key。
+`paper-decision submit` 只把 Agent 已明確做出的 Paper 選擇封裝並交給固定 GitHub OIDC Workflow；它不選策略、不批准 Risk，也不執行 Broker。指定 `--output` 時，只以不可變方式寫出已驗證 JSON，不會自行觸發 GitHub 或 AWS。`enter`、`hold` 或 `switch` 必須提供位於 `workspace/signals/` 的正式 Signal Artifact，CLI 會綁定其 SHA-256、方向、交割月份、開盤跳空門檻與凍結停損距離。AWS 端會再次核對策略與訊號資格、檔案雜湊、模擬隔離與硬上限。這條日常路徑不呼叫 AWS CLI／SSO，也不建立長期 AWS Access Key。
 
 每次`ops replay cycle`都建立含執行實例識別碼的新版不可變 Trace；重新執行代表新的
 驗證觀測，不覆寫也不沿用先前結果。若明確指定`--trace-output`，目標已存在且內容不同時

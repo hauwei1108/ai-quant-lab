@@ -69,7 +69,7 @@
 
 ## 機密
 
-- 只有 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 可由執行環境注入。
+- 只有 `FINMIND_TOKEN`、`SHIOAJI_API_KEY`、`SHIOAJI_SECRET_KEY` 可由交易 Runtime 執行環境注入。`OPENAI_API_KEY` 只可存於 GitHub Actions Secret，並只能交給固定版本的官方 `openai/codex-action`；不得交給交易 Runtime、AWS 或 Agent Tool。
 - Repository 不得建立、讀取或依賴 `.env`。
 - 不得輸出、記錄或提交秘密、憑證、Capability Token、個人帳號或未去識別通知內容。
 - 曾進入聊天、日誌或其他非秘密通道的憑證視為可能外洩，只能要求人類撤銷並重新產生。

@@ -6,6 +6,10 @@
 - `SHIOAJI_API_KEY`
 - `SHIOAJI_SECRET_KEY`
 
+GitHub Actions 的唯一額外例外：
+
+- `OPENAI_API_KEY` 只可作為 GitHub Actions Secret 傳入固定版本的官方 `openai/codex-action`。不得傳入 AWS、交易 Runtime、其他 Action 或 Agent 可直接讀取的命令環境。
+
 其他狀態不得放入環境變數。
 
 禁止：

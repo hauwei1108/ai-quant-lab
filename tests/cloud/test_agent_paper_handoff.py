@@ -28,6 +28,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.workflow_path = ROOT / ".github/workflows/paper-decision.yml"
+        cls.schedule_workflow_path = ROOT / ".github/workflows/agent-paper-decisions.yml"
         cls.template_path = ROOT / "deploy/aws/template.yaml"
         cls.ops_path = ROOT / "tools/ops/bin/ops.py"
 
@@ -55,6 +56,44 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("paper-decisions/*", policies)
         for forbidden in ("ssm:SendCommand", "ec2:", "ecr:", "s3:GetObject", "s3:DeleteObject"):
             self.assertNotIn(forbidden, policies)
+
+    def test_cloud_schedule_runs_official_codex_with_repo_agents_validate_only(self):
+        source = self.schedule_workflow_path.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(source)
+        jobs = workflow["jobs"]
+
+        for cron in ("15 0 * * 1-5", "20 0 * * 1-5", "0 3 * * 1-5", "3 3 * * 1-5"):
+            self.assertIn(cron, source)
+        self.assertIn("vars.AGENT_PAPER_SCHEDULE_ENABLED == 'true'", source)
+        self.assertIn("openai/codex-action@", source)
+        self.assertIn("# v1", source)
+        self.assertIn("secrets.OPENAI_API_KEY", source)
+        self.assertIn("skills/run-investment-team/SKILL.md", source)
+        self.assertIn("gpt-5.6-sol", source)
+        self.assertIn("effort: high", source)
+        self.assertIn("--output", source)
+        self.assertNotIn("danger-full-access", source)
+
+        self.assertIn("resolve-schedule", jobs)
+        self.assertIn("run-codex-decision", jobs)
+        self.assertIn("validate-agent-decision", jobs)
+        self.assertNotIn("check-existing-decision", jobs)
+        self.assertNotIn("publish-paper-decision", jobs)
+        self.assertNotIn("environment", jobs["run-codex-decision"])
+        self.assertNotIn("id-token", str(jobs["run-codex-decision"].get("permissions", {})))
+        self.assertNotIn("configure-aws-credentials", source)
+        self.assertNotIn("id-token: write", source)
+        self.assertIn("manual_validate_only", source)
+        self.assertIn("scheduled_validate_only", source)
+        self.assertIn("no AWS upload and no Paper authority granted", source)
+        self.assertIn('group: agent-paper-decision-validation-${{ github.ref }}', source)
+
+        premarket_prompt = (ROOT / "workspace/automation/prompts/agent-paper-premarket-1.1.0.md").read_text(encoding="utf-8")
+        intraday_prompt = (ROOT / "workspace/automation/prompts/agent-paper-intraday-1.1.0.md").read_text(encoding="utf-8")
+        self.assertIn("--phase premarket --action cash", premarket_prompt)
+        self.assertNotIn("--action enter", premarket_prompt)
+        self.assertIn("--phase intraday --action flatten", intraday_prompt)
+        self.assertNotIn("--action hold", intraday_prompt)
 
     def test_registered_ops_publish_path_uses_github_not_aws_cli(self):
         source = self.ops_path.read_text(encoding="utf-8")

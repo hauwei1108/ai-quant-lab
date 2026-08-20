@@ -1,0 +1,186 @@
+name: Agent Paper Decision Validation
+
+on:
+  schedule:
+    # Asia/Taipei 08:15 and the single 08:20 retry.
+    - cron: "15 0 * * 1-5"
+    - cron: "20 0 * * 1-5"
+    # Asia/Taipei 11:00 and the single 11:03 retry.
+    - cron: "0 3 * * 1-5"
+    - cron: "3 3 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Paper decision phase to validate without publishing
+        required: true
+        default: premarket
+        type: choice
+        options:
+          - premarket
+          - intraday
+
+permissions:
+  contents: read
+
+# Primary and retry share one lock. Every scheduled retry re-checks from a
+# fresh checkout only after the primary run has ended.
+concurrency:
+  group: agent-paper-decision-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-schedule:
+    if: github.event_name != 'schedule' || vars.AGENT_PAPER_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      phase: ${{ steps.resolve.outputs.phase }}
+      attempt: ${{ steps.resolve.outputs.attempt }}
+      prompt_file: ${{ steps.resolve.outputs.prompt_file }}
+      trading_date: ${{ steps.resolve.outputs.trading_date }}
+      trigger: ${{ steps.resolve.outputs.trigger }}
+    steps:
+      - name: Resolve the bounded validation invocation
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          attempt=1
+          trigger=manual_validate_only
+          if [ "$EVENT_NAME" = schedule ]; then
+            trigger=scheduled_validate_only
+            case "$EVENT_SCHEDULE" in
+              "15 0 * * 1-5") phase=premarket; earliest=0815; deadline=0830 ;;
+              "20 0 * * 1-5") phase=premarket; attempt=2; earliest=0820; deadline=0830 ;;
+              "0 3 * * 1-5") phase=intraday; earliest=1100; deadline=1105 ;;
+              "3 3 * * 1-5") phase=intraday; attempt=2; earliest=1103; deadline=1105 ;;
+              *) echo "Unregistered schedule" >&2; exit 2 ;;
+            esac
+            now_hhmm=$(TZ=Asia/Taipei date +%H%M)
+            test "$now_hhmm" -ge "$earliest" && test "$now_hhmm" -lt "$deadline" || {
+              echo "Scheduled Paper validation missed its bounded phase window." >&2
+              exit 1
+            }
+          else
+            phase="$MANUAL_PHASE"
+          fi
+          case "$phase" in
+            premarket) prompt_file=workspace/automation/prompts/agent-paper-premarket-1.1.0.md ;;
+            intraday) prompt_file=workspace/automation/prompts/agent-paper-intraday-1.1.0.md ;;
+            *) exit 2 ;;
+          esac
+          {
+            echo "phase=$phase"
+            echo "attempt=$attempt"
+            echo "prompt_file=$prompt_file"
+            echo "trading_date=$(TZ=Asia/Taipei date +%F)"
+            echo "trigger=$trigger"
+          } >>"$GITHUB_OUTPUT"
+
+  run-codex-decision:
+    needs: resolve-schedule
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      final_result: ${{ steps.run_codex.outputs.final-message }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Mark unavailable intraday runtime inputs
+        if: needs.resolve-schedule.outputs.phase == 'intraday'
+        run: |
+          set -euo pipefail
+          install -d .paper-inputs
+          printf '%s\n' '{"premarket_decision":"missing","paper_position_snapshot":"missing"}' >.paper-inputs/status.json
+
+      - name: Verify the repository-owned Agent prompt
+        env:
+          PROMPT_FILE: ${{ needs.resolve-schedule.outputs.prompt_file }}
+        run: |
+          set -euo pipefail
+          test -f AGENTS.md
+          test -f skills/run-investment-team/SKILL.md
+          test -f agents/market/AGENT.md
+          test -f agents/portfolio/AGENT.md
+          test -f "$PROMPT_FILE"
+          grep -F -- '--output .codex-output/paper-decision.json' "$PROMPT_FILE" >/dev/null
+
+      - name: Install the registered Python CLI dependency
+        run: python -m pip install --disable-pip-version-check --no-input PyYAML==6.0.3
+
+      # This is the final step in a job with no AWS, OIDC, environment, Broker,
+      # Live, or Git credentials. A fresh runner validates the structured result.
+      - name: Run the repository-defined investment Agents
+        id: run_codex
+        uses: openai/codex-action@b11346a6fa031e2e164ab4b7c7ea201afffd7d59 # v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: ${{ needs.resolve-schedule.outputs.prompt_file }}
+          output-schema-file: workspace/automation/schemas/agent-paper-codex-result-1.0.0.json
+          model: gpt-5.6-sol
+          effort: high
+          permission-profile: :workspace
+          safety-strategy: drop-sudo
+          allow-bots: true
+
+  validate-agent-decision:
+    needs:
+      - resolve-schedule
+      - run-codex-decision
+    if: needs.run-codex-decision.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate without publishing or granting Paper authority
+        env:
+          CODEX_RESULT: ${{ needs.run-codex-decision.outputs.final_result }}
+          EXPECTED_PHASE: ${{ needs.resolve-schedule.outputs.phase }}
+          EXPECTED_TRADING_DATE: ${{ needs.resolve-schedule.outputs.trading_date }}
+          TRIGGER: ${{ needs.resolve-schedule.outputs.trigger }}
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/codex-result.json"
+          decision="$RUNNER_TEMP/paper-decision.json"
+          printf '%s' "$CODEX_RESULT" >"$result"
+          jq -e --arg phase "$EXPECTED_PHASE" '
+            .status == "decision_ready" and
+            .phase == $phase and
+            (.envelope_b64 | type == "string" and length > 0 and length <= 45056) and
+            (.sha256 | test("^[0-9a-f]{64}$"))
+          ' "$result" >/dev/null
+          jq -r '.envelope_b64' "$result" | base64 --decode >"$decision"
+          test "$(wc -c <"$decision")" -le 32768
+          test "$(sha256sum "$decision" | awk '{print $1}')" = "$(jq -r '.sha256' "$result")"
+          jq -e --arg phase "$EXPECTED_PHASE" --arg date "$EXPECTED_TRADING_DATE" '
+            .agent_paper_decision_schema_version == 2 and
+            .simulation == true and
+            .live_effect == "none" and
+            .phase == $phase and
+            .trading_date == $date and
+            (
+              ($phase == "premarket" and .action == "cash") or
+              ($phase == "intraday" and .action == "flatten")
+            )
+          ' "$decision" >/dev/null
+          if [ "$TRIGGER" = scheduled_validate_only ]; then
+            now_hhmm=$(TZ=Asia/Taipei date +%H%M)
+            case "$EXPECTED_PHASE" in
+              premarket) test "$now_hhmm" -ge 0815 && test "$now_hhmm" -lt 0830 ;;
+              intraday) test "$now_hhmm" -ge 1100 && test "$now_hhmm" -lt 1105 ;;
+              *) exit 2 ;;
+            esac
+          fi
+          go run ./cmd/quant-cloud-runtime validate-agent-paper-decision \
+            --repository-root "$GITHUB_WORKSPACE" \
+            --decision "$decision"
+          echo "Validated Agent decision only; no AWS upload and no Paper authority granted."

@@ -8229,6 +8229,23 @@ def command_paper_decision_submit(args: argparse.Namespace) -> dict[str, Any]:
         payload["signal"] = signal_binding
         payload["side"] = args.side
     encoded = (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+    output = getattr(args, "output", None)
+    if output:
+        target, checksum, replayed = publish_immutable_bytes(Path(output).resolve(), encoded)
+        return {
+            "decision": str(target),
+            "decision_sha256": checksum,
+            "cycle_id": payload["cycle_id"],
+            "phase": payload["phase"],
+            "transport": "local_validated_file",
+            "replayed": replayed,
+            "aws_sso_required": False,
+            "long_lived_aws_key": False,
+            "investment_decision": False,
+            "risk_approval": False,
+            "execution_authorization": False,
+            "live_effect": "none",
+        }
     return dispatch_paper_decision(encoded, payload, args.workflow, args.ref)
 
 
@@ -8263,6 +8280,10 @@ def build_parser() -> Parser:
     submit_paper_decision.add_argument("--side", choices=("Buy", "Sell"))
     submit_paper_decision.add_argument("--signal-artifact")
     submit_paper_decision.add_argument("--at", help="離線測試用 ISO-8601 含時區時間")
+    submit_paper_decision.add_argument(
+        "--output",
+        help="只將已驗證的決策封裝為不可變本機 JSON；不觸發 GitHub 或 AWS",
+    )
     submit_paper_decision.add_argument("--workflow", default="paper-decision.yml")
     submit_paper_decision.add_argument("--ref", default="main")
     submit_paper_decision.set_defaults(handler=command_paper_decision_submit)

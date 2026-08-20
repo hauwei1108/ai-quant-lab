@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["decision_ready"]
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["premarket", "intraday"]
+    },
+    "envelope_b64": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 45056
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": ["status", "phase", "envelope_b64", "sha256"]
+}
