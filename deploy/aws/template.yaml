@@ -1164,7 +1164,7 @@ Resources:
               }
 
               activate_release() {
-                local release_id entry_path entry_host_path
+                local release_id entry_path entry_host_path activation_output context_output
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 entry_path=$(jq -r '.entry_path' "$CONTROL_ENVELOPE")
                 entry_host_path="/srv/aiql/operational/$entry_path"
@@ -1178,11 +1178,17 @@ Resources:
                 else
                   mv "$entry_host_path.pending" "$entry_host_path"
                 fi
-                run_ops release activate-experimental-paper --release-id "$release_id" \
-                  --entry "$entry_path" --task-context "$CONTROL_CONTEXT" >/dev/null || return
-                docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime activate-agent-paper-canary \
+                if ! activation_output=$(run_ops release activate-experimental-paper --release-id "$release_id" \
+                  --entry "$entry_path" --task-context "$CONTROL_CONTEXT" 2>&1); then
+                  echo "Experimental Paper entry activation failed: $activation_output" >&2
+                  return 1
+                fi
+                if ! context_output=$(docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime activate-agent-paper-canary \
                   --environment operational --repository-root /opt/aiql --db /var/lib/aiql/runtime.sqlite3 \
-                  --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT"
+                  --task-context "$CONTROL_CONTEXT" --install-context "$RUNTIME_CONTEXT" 2>&1); then
+                  echo "Experimental Paper context installation failed: $context_output" >&2
+                  return 1
+                fi
               }
 
               disable_agent_paper_runtime() {
@@ -1457,7 +1463,18 @@ Resources:
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
                   trap cleanup_control EXIT
                   load_control activate "$1"
-                  if ! require_draft_release || ! require_agent_paper_runtime_safe_paused || ! activate_release || ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
+                  activation_stage=""
+                  if ! require_draft_release; then
+                    activation_stage="draft release verification"
+                  elif ! require_agent_paper_runtime_safe_paused; then
+                    activation_stage="safe-paused verification"
+                  elif ! activate_release; then
+                    activation_stage="entry and context installation"
+                  elif ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
+                    activation_stage="timer enablement"
+                  fi
+                  if test -n "$activation_stage"; then
+                    echo "Experimental Paper activation failed at: $activation_stage" >&2
                     if ! rollback_agent_paper_activation; then
                       touch "$RECOVERY_GATE"
                       echo "Agent Paper activation rollback failed; recovery requires reconciliation" >&2
