@@ -1111,10 +1111,10 @@ Resources:
                   .runtime_context.operational_release_id == .release_id and
                   (if $purpose == "activate" then
                     .manifest_path == null and .manifest == null and
-                    (.entry_path | type == "string" and test("^workspace/experimental-paper/entries/[A-Za-z0-9._-]+[.]json$")) and
+                    (.entry_path | type == "string" and test("^workspace/automation/runtime-control/experimental-paper-entries/[A-Za-z0-9._-]+[.]json$")) and
                     (.entry | type == "object")
                   elif $purpose == "prepare" then
-                    (.manifest_path | type == "string" and test("^workspace/releases/[A-Za-z0-9._-]+[.]yaml$")) and
+                    (.manifest_path | type == "string" and test("^workspace/automation/runtime-control/releases/[A-Za-z0-9._-]+[.]yaml$")) and
                     (.manifest | type == "object") and
                     .entry_path == null and .entry == null
                   else

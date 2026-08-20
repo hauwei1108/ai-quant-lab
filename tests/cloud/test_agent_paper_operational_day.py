@@ -107,6 +107,23 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("require_draft_release", activate_case)
         self.assertNotIn("prepare_experimental_paper_release", activate_case)
 
+    def test_runtime_control_artifacts_use_the_existing_automation_mount(self):
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertIn(
+            "workspace/automation/runtime-control/releases/", template
+        )
+        self.assertIn(
+            "workspace/automation/runtime-control/experimental-paper-entries/",
+            template,
+        )
+        self.assertNotIn(
+            'test("^workspace/releases/[A-Za-z0-9._-]+[.]yaml$")', template
+        )
+        self.assertNotIn(
+            'test("^workspace/experimental-paper/entries/[A-Za-z0-9._-]+[.]json$")',
+            template,
+        )
+
     def test_eod_safety_reduces_risk_before_context_or_sqlite_evidence(self):
         source = (ROOT / "internal/agentpaperexecution/agent_runner.go").read_text(encoding="utf-8")
         safety_source = source[source.index("func RunAgentEODSafety"):]
