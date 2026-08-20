@@ -20,6 +20,7 @@ type AgentSessionConfig struct {
 	IntradayDecision       string
 	IntradayInputSnapshot  string
 	RunningImageDigest     string
+	FailureTriggered       bool
 	TradingDates           []string
 	Now                    func() time.Time
 }
@@ -109,10 +110,10 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	}
 	progress := agentpaper.EvaluateProgress(config.TradingDates, results)
 	outcome := "completed"
-	transactionState := "transaction_safe"
+	transactionState := "flat_reconciled"
 	governanceState := "completed"
 	if runErr != nil {
-		outcome, governanceState = "failed_closed", "failed_closed"
+		outcome, transactionState, governanceState = "failed_closed", "unsafe_or_unknown", "failed_closed"
 	}
 	if _, terminalErr := store.Terminal(ctx, opsruntime.TerminalInput{CycleID: operationalCycle.CycleID, ScheduleID: "agent-paper-aws-runtime", Attempt: 1, Token: claim.Token, Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: config.Now()}); terminalErr != nil && runErr == nil {
 		runErr = terminalErr
@@ -197,18 +198,28 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 	if err != nil {
 		return result, err
 	}
-	const safetyScheduleID = "agent-paper-eod-safety"
+	safetyScheduleID := "agent-paper-eod-safety"
+	claimant := "aws-systemd-eod-safety"
+	if config.FailureTriggered {
+		safetyScheduleID = "agent-paper-failure-safety"
+		claimant = "aws-systemd-failure-safety"
+	}
 	scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), 13, 46, 0, 0, agentTaipei())
 	if now.Before(scheduledAt) {
 		scheduledAt = now
 	}
 	claim, claimErr := store.Claim(context.WithoutCancel(ctx), opsruntime.ClaimInput{
-		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Claimant: "aws-systemd-eod-safety", Attempt: 1,
+		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Claimant: claimant, Attempt: 1,
 		ScheduledAt: scheduledAt, At: now, Lease: 15 * time.Minute,
 	})
 	if claimErr != nil {
 		status, statusErr := store.ScheduleStatus(context.WithoutCancel(ctx), opsruntime.ScheduleStatusInput{CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, At: now})
 		if statusErr == nil && status.State == "terminal" {
+			if config.FailureTriggered {
+				if err = terminalMissingAgentPaperRuntime(context.WithoutCancel(ctx), store, operationalCycle, result, now); err != nil {
+					return result, err
+				}
+			}
 			return result, nil
 		}
 		return result, claimErr
@@ -218,16 +229,55 @@ func RunAgentEODSafety(ctx context.Context, config AgentSessionConfig) (AgentEOD
 		return result, err
 	}
 	outcome := "safe_cash"
+	transactionState := "safe_cash"
 	if result.WasOpen {
 		outcome = "flat_reconciled"
+		transactionState = "flat_reconciled"
 	}
 	if _, err = store.Terminal(context.WithoutCancel(ctx), opsruntime.TerminalInput{
 		CycleID: operationalCycle.CycleID, ScheduleID: safetyScheduleID, Attempt: 1, Token: claim.Token,
-		Outcome: outcome, TransactionState: "flat_reconciled", GovernanceState: "completed", At: now,
+		Outcome: outcome, TransactionState: transactionState, GovernanceState: "completed", At: now,
 	}); err != nil {
 		return result, err
 	}
+	if config.FailureTriggered {
+		if err = terminalMissingAgentPaperRuntime(context.WithoutCancel(ctx), store, operationalCycle, result, now); err != nil {
+			return result, err
+		}
+	}
 	return result, nil
+}
+
+func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Store, cycle opsruntime.Cycle, result AgentEODSafetyResult, now time.Time) error {
+	const scheduleID = "agent-paper-aws-runtime"
+	status, err := store.ScheduleStatus(ctx, opsruntime.ScheduleStatusInput{CycleID: cycle.CycleID, ScheduleID: scheduleID, At: now})
+	if err != nil || status.State != "missing" {
+		return err
+	}
+	scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), 8, 30, 0, 0, agentTaipei())
+	if now.Before(scheduledAt) {
+		scheduledAt = now
+	}
+	claim, err := store.Claim(ctx, opsruntime.ClaimInput{
+		CycleID: cycle.CycleID, ScheduleID: scheduleID, Claimant: "aws-systemd-failure-safety", Attempt: 1,
+		ScheduledAt: scheduledAt, At: now, Lease: 15 * time.Minute,
+	})
+	if err != nil {
+		return err
+	}
+	outcome := "safe_cash"
+	transactionState := "safe_cash"
+	governanceState := "completed"
+	if result.WasOpen {
+		outcome = "failed_closed"
+		transactionState = "flat_reconciled"
+		governanceState = "failed_closed"
+	}
+	_, err = store.Terminal(ctx, opsruntime.TerminalInput{
+		CycleID: cycle.CycleID, ScheduleID: scheduleID, Attempt: 1, Token: claim.Token,
+		Outcome: outcome, TransactionState: transactionState, GovernanceState: governanceState, At: now,
+	})
+	return err
 }
 
 type deferredAgentJournal struct {

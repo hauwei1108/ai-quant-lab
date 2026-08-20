@@ -1068,6 +1068,7 @@ Resources:
               set -euo pipefail
               RECOVERY_GATE=/var/lib/aiql-host/RECOVERY_REQUIRES_RECONCILIATION
               CONTROL_LOCK=/var/lib/aiql-host/control.lock
+              SAFETY_LOCK=/var/lib/aiql-host/agent-paper-safety.lock
               REGION="${AWS::Region}"
               ARTIFACT_BUCKET="${ArtifactBucket}"
               ALERT_TOPIC="${AlertTopic}"
@@ -1139,10 +1140,17 @@ Resources:
                 release_state=$(printf '%s' "$verify_output" | jq -er '.data.state')
                 if test "$release_state" = draft; then
                   run_ops release freeze --release-id "$release_id" --qa-plan "$qa_plan_path" >/dev/null || return
-                elif test "$release_state" != frozen && test "$release_state" != canary && test "$release_state" != operational_ready; then
-                  echo "Agent Paper release state is not control eligible" >&2
-                  exit 1
+                elif test "$release_state" != frozen; then
+                  echo "Agent Paper release preparation requires draft or frozen" >&2
+                  return 1
                 fi
+                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = frozen
+              }
+
+              require_frozen_release() {
+                local release_id
+                release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
+                test "$(run_ops release verify --release-id "$release_id" | jq -er '.data.state')" = frozen
               }
 
               activate_release() {
@@ -1180,8 +1188,8 @@ Resources:
                 verify_output=$(run_ops release verify --release-id "$release_id") || return 1
                 release_state=$(printf '%s' "$verify_output" | jq -er '.data.state') || return 1
                 if test "$release_state" = canary; then
-                  run_ops release pause-canary --release-id "$release_id" --reason activation_failed >/dev/null || return 1
-                elif test "$release_state" != frozen && test "$release_state" != draft; then
+                  run_ops release retire --release-id "$release_id" >/dev/null || return 1
+                elif test "$release_state" != frozen; then
                   return 1
                 fi
               }
@@ -1311,6 +1319,23 @@ Resources:
                 fi
               }
 
+              run_safety() {
+                local failure_triggered="$1" trading_date
+                local -a extra_args=()
+                trading_date=$(TZ=Asia/Taipei date +%F)
+                if test "$failure_triggered" = true; then
+                  extra_args+=(--failure-triggered)
+                fi
+                docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime flatten-agent-paper-session \
+                  --environment operational \
+                  --repository-root /opt/aiql \
+                  --db /var/lib/aiql/runtime.sqlite3 \
+                  --task-context "$RUNTIME_CONTEXT" \
+                  --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
+                  --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json" \
+                  "${!extra_args[@]}"
+              }
+
               CONTROL_OBJECT_KEY=""
               action="$1"
               shift
@@ -1323,7 +1348,10 @@ Resources:
                   ;;
                 eod-safety|failure-safety)
                   # The independent flatten must never queue behind a hung
-                  # continuous session or a reconciliation-control lock.
+                  # continuous session or a reconciliation-control lock. Both
+                  # safety triggers share only this risk-reduction mutex.
+                  exec 7>"$SAFETY_LOCK"
+                  flock -x 7
                   require_healthy_operational
                   ;;
                 stage-intraday|prepare-input)
@@ -1391,7 +1419,7 @@ Resources:
                   test "$#" -eq 1 || { echo "usage: aiql-agent-paper activate OBJECT_KEY" >&2; exit 2; }
                   trap cleanup_control EXIT
                   load_control activate "$1"
-                  if ! prepare_frozen_release || ! activate_release || ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
+                  if ! require_frozen_release || ! activate_release || ! systemctl enable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer aiql-agent-paper-intraday.timer aiql-agent-paper-eod.timer; then
                     if ! rollback_agent_paper_activation; then
                       touch "$RECOVERY_GATE"
                       echo "Agent Paper activation rollback failed; recovery requires reconciliation" >&2
@@ -1435,26 +1463,11 @@ Resources:
                   ;;
                 eod-safety)
                   test "$#" -eq 0 || exit 2
-                  trading_date=$(TZ=Asia/Taipei date +%F)
-                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime flatten-agent-paper-session \
-                    --environment operational \
-                    --repository-root /opt/aiql \
-                    --db /var/lib/aiql/runtime.sqlite3 \
-                    --task-context "$RUNTIME_CONTEXT" \
-                    --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
-                    --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json"
+                  run_safety false
                   ;;
                 failure-safety)
                   test "$#" -eq 0 || exit 2
-                  trading_date=$(TZ=Asia/Taipei date +%F)
-                  docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime flatten-agent-paper-session \
-                    --environment operational \
-                    --repository-root /opt/aiql \
-                    --db /var/lib/aiql/runtime.sqlite3 \
-                    --task-context "$RUNTIME_CONTEXT" \
-                    --decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/premarket.json" \
-                    --intraday-decision "/opt/aiql/workspace/automation/agent-paper-inbox/$trading_date/intraday.json" \
-                    --failure-triggered
+                  run_safety true
                   ;;
               esac
               AGENT_PAPER_HOST

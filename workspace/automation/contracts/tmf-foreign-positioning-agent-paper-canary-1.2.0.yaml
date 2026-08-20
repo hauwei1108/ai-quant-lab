@@ -25,21 +25,29 @@ schedules:
     execution_owner: github_actions_codex
     session: day
     scheduled_time: "08:15"
-    start_deadline_seconds: 300
+    start_deadline_seconds: 301
     terminal_deadline_seconds: 900
     allowed_outcomes: [enter_submitted, cash_submitted, failed_closed]
     readiness_success_outcomes: [enter_submitted, cash_submitted]
-    retry_policy: {enabled: true, retry_trigger_time: "08:20", maximum_attempts: 2, immutable_phase_key: true}
+    readiness_transaction_states:
+      enter_submitted: [protected_exposure_monitored]
+      cash_submitted: [safe_cash]
+      failed_closed: [unsafe_or_unknown]
+    retry_policy: {enabled: true, retry_after_seconds: 300, max_attempts: 1, retry_trigger_time: "08:20", immutable_phase_key: true}
   - schedule_id: agent-paper-intraday
     automation_id: ai-quant-lab-paper-intraday
     execution_owner: github_actions_codex
     session: day
     scheduled_time: "11:00"
-    start_deadline_seconds: 180
+    start_deadline_seconds: 181
     terminal_deadline_seconds: 300
     allowed_outcomes: [hold_submitted, flatten_submitted, failed_closed]
     readiness_success_outcomes: [hold_submitted, flatten_submitted]
-    retry_policy: {enabled: true, retry_trigger_time: "11:03", maximum_attempts: 2, immutable_phase_key: true}
+    readiness_transaction_states:
+      hold_submitted: [protected_exposure_monitored]
+      flatten_submitted: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
+    retry_policy: {enabled: true, retry_after_seconds: 180, max_attempts: 1, retry_trigger_time: "11:03", immutable_phase_key: true}
   - schedule_id: agent-paper-aws-runtime
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd
@@ -49,9 +57,39 @@ schedules:
     terminal_deadline_seconds: 19800
     allowed_outcomes: [completed, safe_cash, stopped_risk_rejected, failed_closed]
     readiness_success_outcomes: [completed, safe_cash, stopped_risk_rejected]
+    readiness_transaction_states:
+      completed: [flat_reconciled]
+      safe_cash: [safe_cash]
+      stopped_risk_rejected: [risk_rejected_zero_order_reconciled]
+      failed_closed: [unsafe_or_unknown]
     required_events: [completed_08_46_observation, intraday_recheck, end_of_day_flat, external_reconciliation]
     safety_timer: "13:46"
-    retry_policy: {enabled: false}
+  - schedule_id: agent-paper-failure-safety
+    automation_id: aiql-agent-paper
+    execution_owner: aws_systemd_on_failure
+    session: day
+    scheduled_time: null
+    start_deadline_seconds: 60
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [safe_cash, flat_reconciled, failed_closed]
+    readiness_success_outcomes: [safe_cash, flat_reconciled]
+    readiness_transaction_states:
+      safe_cash: [safe_cash]
+      flat_reconciled: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
+  - schedule_id: agent-paper-eod-safety
+    automation_id: aiql-agent-paper
+    execution_owner: aws_systemd
+    session: day
+    scheduled_time: "13:46"
+    start_deadline_seconds: 60
+    terminal_deadline_seconds: 900
+    allowed_outcomes: [safe_cash, flat_reconciled, failed_closed]
+    readiness_success_outcomes: [safe_cash, flat_reconciled]
+    readiness_transaction_states:
+      safe_cash: [safe_cash]
+      flat_reconciled: [flat_reconciled]
+      failed_closed: [unsafe_or_unknown]
 runtime:
   input_prepare_times: ["08:10", "10:55"]
   product: TMF
@@ -67,6 +105,7 @@ runtime:
   missing_intraday_with_position_effect: flatten
   end_of_day_position: 0
   external_reconciliation: required
+  failure_safety_schedule_id: agent-paper-failure-safety
   eod_safety_schedule_id: agent-paper-eod-safety
 canary_acceptance:
   first_operational_milestone_trading_days: 1
@@ -85,4 +124,5 @@ activation:
   rehearsal_runtime_consumption: forbidden
   exact_digest_operational_release_required: true
   independent_canary_entry_qa_required: true
+  activation_failure_release_effect: retire_without_timer_or_context
   missing_requirement_effect: paused_failed_closed

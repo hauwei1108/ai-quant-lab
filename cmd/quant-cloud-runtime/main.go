@@ -187,7 +187,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		result, err := agentpaperexecution.RunAgentEODSafety(ctx, agentpaperexecution.AgentSessionConfig{
 			RepositoryRoot: *repositoryRoot, WorkspaceRoot: filepath.Join(*repositoryRoot, "workspace"), DBPath: *dbPath,
 			TaskContextPath: *taskContextPath, PremarketDecision: *decisionPath, IntradayDecision: *intradayDecisionPath,
-			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), Now: runtimeNow,
+			RunningImageDigest: os.Getenv("AIQL_IMAGE_DIGEST"), FailureTriggered: *failureTriggered, Now: runtimeNow,
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "Agent Paper end-of-day safety failed closed:", err)

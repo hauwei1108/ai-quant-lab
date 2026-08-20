@@ -15,6 +15,7 @@ scheduler:
   protective_stop_poll_seconds: 60
   primary_flatten_at: "13:45"
   end_of_day_flatten_at: "13:46"
+  failure_safety_schedule_id: agent-paper-failure-safety
   end_of_day_safety_schedule_id: agent-paper-eod-safety
   watchdog_interval_minutes: 5
   installed_state: disabled
@@ -23,6 +24,7 @@ control:
   object_prefix: paper-controls/
   actions: [agent-paper-status, agent-paper-rehearse, agent-paper-prepare-release, agent-paper-rehearse-premarket-input, agent-paper-rehearse-intraday-input, agent-paper-activate, agent-paper-deactivate, agent-paper-prepare-premarket-input, agent-paper-prepare-intraday-input]
   activation_requires: [isolated_cloud_rehearsal, exact_image_digest_context, frozen_release_in_operational_sqlite, canary_entry_qa_decision, offline_preflight, configuration_evidence]
+  activation_failure_release_effect: retire_without_timer_or_context
   missed_schedule_backfill: forbidden
 runtime:
   product: TMF
