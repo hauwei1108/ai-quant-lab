@@ -1111,6 +1111,20 @@ Resources:
                 test "$state" = "running healthy" || { echo "operational runtime is not healthy" >&2; exit 1; }
               }
 
+              ensure_agent_paper_host_broker() {
+                local image
+                if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
+                  return 0
+                fi
+                test -s /srv/aiql/deployments/operational.current || {
+                  echo "Agent Paper exact operational image is unavailable" >&2
+                  return 1
+                }
+                image=$(cat /srv/aiql/deployments/operational.current)
+                /usr/local/bin/aiql-install-host-broker "$image"
+                systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock
+              }
+
               run_ops() {
                 docker exec aiql-operational "${!OPS[@]}" "$@"
               }
@@ -1414,6 +1428,7 @@ Resources:
                 if test "$failure_triggered" = true; then
                   extra_args+=(--failure-triggered)
                 fi
+                ensure_agent_paper_host_broker
                 docker exec aiql-operational /opt/aiql/bin/entrypoint quant-cloud-runtime flatten-agent-paper-session \
                   --environment operational \
                   --repository-root /opt/aiql \
