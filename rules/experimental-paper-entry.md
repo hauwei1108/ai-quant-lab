@@ -26,6 +26,20 @@ Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略�
 
 不需要完整 Operational Release Preflight、Frozen QA Plan、獨立 Operational QA Decision 或三個 Canary 交易日。這些嚴格要求保留給 Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變 Risk／Broker 行為及 Live。
 
+## 固定策略日常 Paper 快速通道
+
+人類已明確批准固定單一策略、既有商品與 Session、既有 Broker／Risk 行為及既有硬風險上限時，開發或調整只走下列最短流程：
+
+1. 比對活動 Context 與本次 diff，確認沒有增加策略、商品、Session、交易權限、口數、損失上限或改變 Broker／Risk 行為。
+2. 只執行受影響功能的目標測試與五條安全線所需的核心安全測試；非相關測試、未使用的 Session 能力與策略獲利證明不列為放行條件。
+3. 只有交易 Runtime Source 或其依賴改變時才重建並發布精確 Image；只改 GitHub Workflow、Prompt 或不進入交易 Runtime 的控制面時，不得要求重建相同 Runtime。
+4. 對最終候選執行一次同 Runtime、零委託控制演練。盤前與盤中屬同一候選時必須共用完全相同的活動 Context；不得因重新產生等價 Context 而製造不必要的雜湊漂移與重跑。
+5. 啟用後只確認正式排程已啟用、Simulation 與 Live 關閉狀態正確、Runtime／SQLite 可追查。達成後即進入日常 Paper，不再追加 Frozen QA Plan、獨立 QA 或額外 Canary 天數。
+
+候選修正若改變交易 Runtime Source、活動 Context、策略版本或任一安全線，才重跑直接受影響的建置、測試或演練；其他修正不得把整套流程從頭再跑。日常 Paper 中不突破安全線的資料品質、通知、觀察性或策略表現問題，保留 Log 並在後續開發處理，不得事後撤銷已成立的 Paper 放行。
+
+只有五條安全線任一不成立，或變更跨越本規則的升級邊界，才必須保持暫停。Agent 不得因完整流程比較熟悉、較容易產生 Evidence，或旁支問題看起來重要，就自行改走完整 Operational Release。
+
 ## 單日實驗
 
 - 新策略第一次 Experimental Paper 一次只批准一個正式交易日。
