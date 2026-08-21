@@ -54,7 +54,23 @@ jobs:
             --accepted-media-types application/vnd.oci.image.index.v1+json application/vnd.docker.distribution.manifest.list.v2+json \
             --query 'images[0].imageManifest' --output text)
           arm_digest=$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest' <<<"$manifest" | head -n 1)
-          aws ecr start-image-scan --repository-name "$repository_name" --image-id imageDigest="$arm_digest" >/dev/null
+          scan_start_error=$(mktemp)
+          trap 'rm -f "$scan_start_error"' EXIT
+          if ! aws ecr start-image-scan --repository-name "$repository_name" --image-id imageDigest="$arm_digest" >/dev/null 2>"$scan_start_error"; then
+            scan_status=$(aws ecr describe-image-scan-findings \
+              --repository-name "$repository_name" \
+              --image-id imageDigest="$arm_digest" \
+              --query 'imageScanStatus.status' --output text 2>/dev/null || true)
+            case "$scan_status" in
+              COMPLETE|IN_PROGRESS)
+                printf 'reusing existing ECR scan with status=%s\n' "$scan_status"
+                ;;
+              *)
+                cat "$scan_start_error" >&2
+                exit 1
+                ;;
+            esac
+          fi
           aws ecr wait image-scan-complete --repository-name "$repository_name" --image-id imageDigest="$arm_digest"
           findings=$(aws ecr describe-image-scan-findings --repository-name "$repository_name" --image-id imageDigest="$arm_digest")
           critical=$(jq -r '.imageScanFindings.findingSeverityCounts.CRITICAL // 0' <<<"$findings")
