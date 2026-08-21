@@ -97,7 +97,11 @@ func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agent
 	} else if config.Phase != agentpaper.PhasePremarket {
 		return agentpaper.InputSnapshot{}, "", ErrInvalidRequest
 	}
-	if err = agentpaper.ValidateInputSnapshot(config.RepositoryRoot, snapshot, now); err != nil {
+	// The Broker snapshot is captured after the input issuance timestamp. Use a
+	// fresh validation clock so a legitimate snapshot from those intervening
+	// seconds is not mistaken for future-dated account evidence.
+	validationNow := config.Now().In(agentTaipei())
+	if err = agentpaper.ValidateInputSnapshot(config.RepositoryRoot, snapshot, validationNow); err != nil {
 		return agentpaper.InputSnapshot{}, "", err
 	}
 	raw, err := json.Marshal(snapshot)
