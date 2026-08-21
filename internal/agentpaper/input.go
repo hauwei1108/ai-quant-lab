@@ -101,7 +101,7 @@ func ValidateInputSnapshot(repositoryRoot string, snapshot InputSnapshot, now ti
 	if issued.After(now) || now.Before(issued) || !now.Before(expires) || !issued.Before(expires) || expires.Sub(issued) > 30*time.Minute {
 		return fmt.Errorf("%w: stale input", ErrInvalidDecision)
 	}
-	if !snapshot.Position.Verified || !snapshot.Position.IdentifiersRedacted || snapshot.Position.Contracts < -1 || snapshot.Position.Contracts > 1 || positionAsOf.After(now) || now.Sub(positionAsOf) > 5*time.Minute {
+	if !snapshot.Position.Verified || !snapshot.Position.IdentifiersRedacted || snapshot.Position.Contracts < -1 || snapshot.Position.Contracts > 1 || positionAsOf.After(now) || positionAsOf.Before(issued.Add(-5*time.Minute)) || positionAsOf.After(issued.Add(5*time.Minute)) {
 		return fmt.Errorf("%w: Paper position", ErrInvalidDecision)
 	}
 	if snapshot.Strategy.ID != "tmf-foreign-options-agreement-only" || snapshot.Strategy.Version != "0.1.0" || snapshot.Strategy.Stage != "experimental_paper" {

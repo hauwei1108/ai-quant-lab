@@ -28,6 +28,14 @@ func TestInputSnapshotAndDecisionBindingFailClosed(t *testing.T) {
 	if err := ValidateInputSnapshot(root, snapshot, now); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
 	}
+	if err := ValidateInputSnapshot(root, snapshot, now.Add(6*time.Minute)); err != nil {
+		t.Fatalf("unexpired snapshot was rejected only because its captured position aged: %v", err)
+	}
+	forgedPositionTime := snapshot
+	forgedPositionTime.Position.AsOf = snapshot.IssuedAt.Add(6 * time.Minute)
+	if err := ValidateInputSnapshot(root, forgedPositionTime, now.Add(6*time.Minute)); err == nil {
+		t.Fatal("position captured outside the snapshot issuance window was accepted")
+	}
 	decision := Decision{TradingDate: snapshot.TradingDate, Phase: snapshot.Phase, Action: ActionEnter, IssuedAt: now, Binding: InputBinding{OperationalReleaseID: snapshot.OperationalReleaseID, TaskContextSHA256: snapshot.TaskContextSHA256, InputSnapshotSHA256: testSHA}}
 	if err := ValidateDecisionInput(snapshot, testSHA, decision); err != nil {
 		t.Fatalf("valid binding rejected: %v", err)
