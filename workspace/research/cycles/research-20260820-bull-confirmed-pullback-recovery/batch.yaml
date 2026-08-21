@@ -1,0 +1,103 @@
+research_batch_schema_version: 1
+cycle_id: research-20260820-bull-confirmed-pullback-recovery
+created_at: 2026-08-20T23:27:26+08:00
+owner: Research Agent
+status: completed_rejected_at_frozen_discovery
+context:
+  path: workspace/context/tmf-multi-day-regime-specialists-research-1.0.0.yaml
+  sha256: 494e7cb799fa1dae442b33ce788e8ab3746dea74d5a9f32b60e68f7ab16374ff
+objective: 研究 Bull Regime 中先回檔、再確認止跌、持有數日的非全年型策略
+objective_product: TMF
+discovery_product: TX
+memory_before_selection:
+  cutoff: 2026-08-20T23:27:00+08:00
+  index:
+    path: workspace/memory/indexes/2026-08-20/memory-index-03f45ec8f104d4d78f60.json
+    sha256: 0e62942adc73adfb0fbbc50e13f375391b6089aefd0b090cb0ffe40f875354f2
+  exact_recall:
+    path: workspace/memory/recalls/2026-08-20/memory-recall-48d9547156816a13befb.json
+    sha256: ca8acedefa99639fadf0a93c4f9e0449b050d9c2ca05471b3dcb326082d77afa
+    result_count: 0
+  broad_recall:
+    path: workspace/memory/recalls/2026-08-20/memory-recall-ff958b37e20fcc639243.json
+    sha256: efe5cbbac7bb697883f0a503906c749395212bad668519c0da69a3c617b26e68
+    result_count: 0
+  warning: 152 sources with unknown knowledge time were excluded; current Strategy Library was therefore checked directly for related active candidates
+strategy_library_before_selection:
+  list_run_id: c658001db1f6468bbb737fd0cc1bd220
+  observed_strategy_count: 20
+  direct_related_candidates_checked:
+    - tx-regime-aligned-prior-return-pullback@0.1.0
+    - tx-sideway-confirmed-reversion-specialist@0.1.0
+    - tx-bull-slow-dual-moving-average-regime-specialist@0.1.0
+research_controls:
+  maximum_ideas: 2
+  ideas_considered: 1
+  maximum_formal_candidates: 2
+  formal_candidates_selected: 0
+  performance_seen_before_selection: false
+idea:
+  path: ideas/tx-bull-confirmed-pullback-recovery-multiday-0.1.0.yaml
+  family_id: tx-bull-confirmed-pullback-recovery-multiday
+  hypothesis_fingerprint: ed872f691f56faf24a92468bb9c3695dfc4478ec5758d5849bd62e1e01dbd9c9
+  selection_reason: 與單日 pullback、Sideway 反轉及持續持有的 Bull 慢趨勢都有明確不同的 Signal 與 Holding Exposure
+capability_precheck:
+  strategy_cli_registered_engine_required: true
+  backtest_engine_version: 1.49.0
+  data_inputs_available: true
+  tx-trend-following_limitation: 只支援均線順勢，不能表示 armed pullback 與 recovery confirmation
+  tx-sideway-confirmed-reversion_limitation: 固定只接受 Sideway Low／Normal 的雙向確認反轉，不能表示 Bull-only pullback recovery
+  exact_engine_available: true
+  engine_scope: frozen_research_hypothesis_only
+  result: passed_for_exploratory_research_only
+tool_gap: ../../../tool-gaps/2026-08-20-bull-pullback-recovery-backtest-engine.md
+frozen_hypothesis:
+  path: hypotheses/tx-bull-confirmed-pullback-recovery-multiday-0.1.0.yaml
+  sha256: 801dbf4c3bc7088887084bdf6a4f067ab02c09a582b09f7d477180047c605576
+discovery:
+  product: TX
+  period: 2005-01-03 through 2021-12-31
+  run_id: bt-2380e7b9531a3c794d98
+  run_artifact_sha256: 8411e80bdac741fe7359adaf501623f121eee5ed79371d3c138787d8dda4cac5
+  run_artifact_status: summarized_then_removed
+  observations: 4076
+  applicable_bull_regime_observations: 1313
+  armed_events: 39
+  confirmed_entries: 18
+  round_trips: 18
+  long_round_trips: 18
+  net_pnl_points_after_cost: 950.0
+  total_cost_points: 216.0
+  win_rate: 0.6111111111
+  average_holding_days: 2.6111111111
+  sharpe_zero_rate: 0.1916289021
+  max_drawdown_price_normalized: -0.0524193548
+  cash_ratio: 0.9884690873
+frozen_discovery_gate:
+  minimum_30_round_trips: {required: 30, observed: 18, passed: false}
+  baseline_net_positive: {observed: 950.0, passed: true}
+  integrity_clean: {observed: true, passed: true}
+  overall_passed: false
+  stop_reason: minimum_sample_failed
+downstream_not_opened:
+  cost_stress_8_points_per_side: true
+  largest_winner_removal: true
+  broad_period_robustness: true
+  chronological_2022_plus: true
+  tmf_transfer: true
+  aws_development: true
+decision: rejected_at_frozen_discovery_without_parameter_rescue
+standards_lowered: false
+paper_boundary:
+  fixed_experiment_date: 2026-08-21
+  fixed_strategy: tmf-foreign-options-agreement-only@0.1.0
+  modified: false
+effects:
+  strategy_registration: none
+  experimental_paper: none
+  risk: none
+  broker: none
+  github_actions: none
+  aws_runtime: none
+  automation: none
+  live: none

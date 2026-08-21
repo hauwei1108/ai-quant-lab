@@ -1,0 +1,52 @@
+research_idea_schema_version: 1
+idea_id: taiwan-four-digit-breadth-regime-continuation-0.1.0
+created_at: 2026-08-21T01:47:30+08:00
+owner: Research Agent
+status: selected_for_frozen_discovery
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-four-digit-market-breadth
+hypothesis: 在前一完整 TX 日盤已屬 Bull 或 Bear 時，全台四碼股票型證券的極端漲跌廣度若與 TX 同方向，可能反映尚未完成的跨市場風險調整，延續到下一個 TX 日盤。
+economic_mechanism: 上市、上櫃與興櫃的廣泛同向移動，比單一大型權值股變動更可能代表整體風險偏好；只在已確認的方向 Regime 中順勢，避免要求策略全年適用。
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  request_mode: one_specific_date_without_data_id
+  universe_filter: 'stock_id matches ^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  historical_market_membership_join: forbidden
+  advances: spread > 0
+  declines: spread < 0
+  breadth_ratio: advances / (advances + declines)
+  unchanged_and_no_price_rows: excluded_from_denominator
+frozen_rule:
+  reference: prior 252 eligible breadth observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  long: breadth at or above upper percentile, TX signal-day return positive, signal-day Regime Bull
+  short: breadth at or below lower percentile, TX signal-day return negative, signal-day Regime Bear
+  execution: next complete TX day open-to-close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+cost_assumption:
+  points_per_side: 6
+  stress_points_per_side: 8
+sample_plan:
+  discovery: 2010-01-04 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed until unchanged discovery survival
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+falsification:
+  - discovery must have at least 80 complete round trips after Regime gating
+  - discovery net points after 6 points per side must be positive
+  - discovery net points after 8 points per side must be positive
+  - discovery net points after removing the largest winner must remain positive
+  - at least two of 2010-2012, 2013-2015 and 2016-2018 must be positive after 6 points per side
+  - forbidden-Regime exposure, future-data use, duplicate dates, held-contract substitution, unsafe-expiry exposure and end-of-day positions must all be zero
+  - any discovery failure rejects the idea without threshold, direction, Regime or universe rescue
+data_reuse:
+  tx_history_used_elsewhere: true
+  exact_mixed_market_breadth_performance_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, experimental_paper: none, risk: none, broker: none, automation: none, live: none}

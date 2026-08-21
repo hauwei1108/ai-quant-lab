@@ -1,0 +1,66 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-bull-confirmed-pullback-recovery-multiday
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-20T23:27:26+08:00
+owner: Research Agent
+engine_id: tx-bull-pullback-recovery
+hypothesis: Bull Regime 與慢速多頭趨勢同時成立時，價格短暫跌離 20 日均線後若在數日內確認止跌，後續數日可能出現足以支付成本的回復；沒有確認時不接下跌。
+market:
+  product: TX
+  session: day
+  frequency: daily
+parameters:
+  fast_window: 20
+  slow_window: 120
+  atr_lookback: 14
+  arm_atr_multiple: 1.0
+  confirmation_atr_multiple: 0.5
+  arm_expiry_days: 5
+  stop_atr_multiple: 2.0
+  max_holding_days: 10
+  minimum_trading_days_to_expiry: 3
+parameter_space:
+  fast_window: [20]
+  slow_window: [120]
+  atr_lookback: [14]
+  arm_atr_multiple: [1.0]
+  confirmation_atr_multiple: [0.5]
+  arm_expiry_days: [5]
+  stop_atr_multiple: [2.0]
+  max_holding_days: [10]
+  minimum_trading_days_to_expiry: [3]
+regime_spec:
+  id: tx-daily-two-dimensional
+  version: 1.0.0
+  path: rules/market-regime/tx-daily-1.0.0.yaml
+regime_eligibility:
+  applicable:
+    - direction: Bull
+      volatility: [Low, Normal, High]
+      allowed_positions: [long]
+  prohibited:
+    direction: [Bear, Sideway, uncertain]
+    volatility: [uncertain]
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
+cost_assumption:
+  points_per_side: 6
+  stress_points_per_side: 8
+research_lineage:
+  family_id: tx-bull-confirmed-pullback-recovery-multiday
+  cycle_id: research-20260820-bull-confirmed-pullback-recovery
+  hypothesis_fingerprint: ed872f691f56faf24a92468bb9c3695dfc4478ec5758d5849bd62e1e01dbd9c9
+  evaluation_use: exploratory_only
+  independent_oos_claim: forbidden
+  exact_family_performance_seen_before_freeze: false
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

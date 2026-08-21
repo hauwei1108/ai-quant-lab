@@ -44,6 +44,20 @@ SAMPLE_ROWS = [
 ]
 
 
+class FakeHttpResponse:
+    def __init__(self, payload: bytes) -> None:
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.payload
+
+
 def complete_day_kbars(
     trading_date: date,
     *,
@@ -275,6 +289,78 @@ class MarketCliTest(unittest.TestCase):
             envelope["data"]["capabilities"]["historical_institutional_derivatives"],
             ["TX-INSTITUTIONAL"],
         )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_twse_market_breadth"],
+            ["TWSE-BREADTH"],
+        )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_all_stock_daily"],
+            ["TAIWAN-STOCK-DAILY-ALL"],
+        )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_four_digit_breadth"],
+            ["TAIWAN-FOUR-DIGIT-BREADTH"],
+        )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_foreign_buy_breadth"],
+            ["TAIWAN-FOREIGN-BUY-BREADTH"],
+        )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_foreign_trust_agreement_breadth"],
+            ["TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"],
+        )
+        self.assertEqual(
+            envelope["data"]["capabilities"]["historical_finmind_foreign_trust_agreement_close_value"],
+            ["TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"],
+        )
+
+    def test_finmind_entitlement_reports_sponsor_without_secret(self) -> None:
+        args = SimpleNamespace(context=None)
+        with (
+            patch.dict(
+                os.environ,
+                {"FINMIND_TOKEN": "super-secret-token"},
+                clear=False,
+            ),
+            patch.object(
+                market_cli,
+                "request_finmind_entitlement",
+                return_value={"user_count": 14, "api_request_limit": 6000},
+            ),
+        ):
+            envelope, exit_code = market_cli.command_finmind_entitlement(args)
+
+        rendered = json.dumps(envelope, ensure_ascii=False)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["membership_level"], "sponsor")
+        self.assertEqual(envelope["data"]["api_request_limit_per_hour"], 6000)
+        self.assertEqual(envelope["data"]["api_requests_used"], 14)
+        self.assertTrue(envelope["data"]["read_only"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+        self.assertNotIn("super-secret-token", rendered)
+
+    def test_finmind_entitlement_cli_requires_configured_secret(self) -> None:
+        environment = dict(os.environ)
+        environment.pop("FINMIND_TOKEN", None)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(MODULE_PATH),
+                "entitlement",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=environment,
+            check=False,
+        )
+
+        payload = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(payload["command"], "entitlement")
+        self.assertEqual(payload["error"]["code"], "secret_unavailable")
 
     def test_front_series_selects_highest_volume_contract(self) -> None:
         rows = list(SAMPLE_ROWS)
@@ -1725,6 +1811,813 @@ class MarketCliTest(unittest.TestCase):
                 self.assertEqual(status["data"]["sources"], ["finmind"])
             finally:
                 market_cli.DATA_ROOT = original_root
+
+    def test_twse_market_breadth_sync_is_immutable_research_only_and_visible_through_status(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "market": "TWSE",
+                "scope": "stocks",
+                "advances": 117,
+                "advance_limits": 6,
+                "declines": 708,
+                "decline_limits": 1,
+                "unchanged": 37,
+                "no_trade": 8,
+                "no_comparison": 3,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_twse_market_breadth",
+                    return_value=rows,
+                    create=True,
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="twse",
+                            dataset="market-breadth",
+                            product="TWSE-BREADTH",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "MarketBreadth")
+                self.assertEqual(envelope["data"]["record_count"], 1)
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertEqual(envelope["data"]["breadth_scope"], "stocks")
+                self.assertEqual(envelope["data"]["decision_usable_from"], "next_trading_day_only")
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(context=None, product="TWSE-BREADTH")
+                )
+                self.assertEqual(status_exit, 0)
+                self.assertEqual(status["data"]["record_count"], 1)
+                self.assertEqual(status["data"]["sources"], ["twse"])
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_all_stock_daily_sync_is_single_day_mixed_market_and_research_only(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "stock_id": "2330",
+                "Trading_Volume": 39163000,
+                "Trading_money": 5608987000,
+                "open": 143.0,
+                "max": 144.5,
+                "min": 142.0,
+                "close": 143.5,
+                "spread": 0.5,
+                "Trading_turnover": 13134,
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(
+                        os.environ,
+                        {"FINMIND_TOKEN": "super-secret-token"},
+                        clear=False,
+                    ),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_all_stock_daily",
+                        return_value=rows,
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="stock-daily-all",
+                            product="TAIWAN-STOCK-DAILY-ALL",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["dataset"], "TaiwanStockPrice")
+                self.assertEqual(envelope["data"]["record_count"], 1)
+                self.assertTrue(envelope["data"]["immutable_snapshot"])
+                self.assertEqual(
+                    envelope["data"]["market_scope"],
+                    "twse_tpex_emerging_mixed",
+                )
+                self.assertEqual(
+                    envelope["data"]["historical_market_membership"],
+                    "unavailable",
+                )
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["order_effect"], "none")
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+                self.assertNotIn("super-secret-token", json.dumps(envelope))
+
+                artifact = Path(envelope["data"]["artifact"])
+                manifest = json.loads(
+                    Path(envelope["data"]["manifest"]).read_text(encoding="utf-8")
+                )
+                self.assertTrue(artifact.is_file())
+                self.assertIn(
+                    str(
+                        Path(temp_dir)
+                        / "finmind"
+                        / "TaiwanStockPrice"
+                        / "TAIWAN-STOCK-DAILY-ALL"
+                    ),
+                    str(artifact),
+                )
+                self.assertEqual(
+                    manifest["survivorship_bias_if_joined_to_current_stock_info"],
+                    "known",
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_all_stock_daily_sync_rejects_multi_day_range_before_request(self) -> None:
+        with patch.object(
+            market_cli,
+            "request_finmind_all_stock_daily",
+            side_effect=AssertionError("invalid range must fail before request"),
+            create=True,
+        ):
+            with self.assertRaises(market_cli.CliError) as raised:
+                market_cli.command_data_sync(
+                    SimpleNamespace(
+                        context=None,
+                        source="finmind",
+                        dataset="stock-daily-all",
+                        product="TAIWAN-STOCK-DAILY-ALL",
+                        start="2016-01-04",
+                        end="2016-01-05",
+                        dry_run=False,
+                    )
+                )
+
+        self.assertEqual(
+            raised.exception.error_code,
+            "finmind_all_stock_single_date_required",
+        )
+
+    def test_finmind_four_digit_breadth_sync_persists_explicit_mixed_universe(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_equity_like",
+                "advances": 298,
+                "declines": 1402,
+                "unchanged": 165,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_four_digit_breadth",
+                        return_value=rows,
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="stock-breadth-four-digit",
+                            product="TAIWAN-FOUR-DIGIT-BREADTH",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 1)
+                self.assertEqual(
+                    envelope["data"]["breadth_scope"],
+                    "numeric_four_digit_equity_like",
+                )
+                self.assertEqual(
+                    envelope["data"]["market_scope"],
+                    "twse_tpex_emerging_and_tdr_mixed",
+                )
+                self.assertEqual(
+                    envelope["data"]["stock_id_pattern"],
+                    "^[1-9][0-9]{3}$",
+                )
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_four_digit_down_turnover_share_public_sync_uses_directional_money(self) -> None:
+        def provider_row(stock_id: str, spread: float, trading_money: int) -> dict[str, object]:
+            return {
+                "date": "2016-01-04",
+                "stock_id": stock_id,
+                "Trading_Volume": 100,
+                "Trading_money": trading_money,
+                "open": 10.0,
+                "max": 10.5,
+                "min": 9.5,
+                "close": 10.0,
+                "spread": spread,
+                "Trading_turnover": 10,
+            }
+
+        provider_rows = [
+            *(provider_row(str(1000 + index), 1.0, 2) for index in range(50)),
+            *(provider_row(str(2000 + index), -1.0, 6) for index in range(50)),
+            provider_row("3000", 0.0, 1000),
+            provider_row("0050", -1.0, 10000),
+            provider_row("720001", -1.0, 10000),
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="down-turnover-share-four-digit",
+                            product="TAIWAN-DOWN-TURNOVER-SHARE",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_directional_turnover",
+                "up_turnover_money_twd": 100,
+                "down_turnover_money_twd": 300,
+                "flat_turnover_money_twd": 1000,
+                "up_security_count": 50,
+                "down_security_count": 50,
+                "flat_security_count": 1,
+                "directional_security_count": 100,
+                "down_turnover_share": 0.75,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertEqual(envelope["data"]["flat_turnover_treatment"], "excluded")
+        self.assertEqual(envelope["data"]["minimum_directional_security_count"], 100)
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_foreign_investor_flow",
+                "investor_name": "Foreign_Investor",
+                "advances": 900,
+                "declines": 700,
+                "unchanged": 80,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_foreign_buy_breadth",
+                        return_value=rows,
+                        create=True,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-buy-breadth-four-digit",
+                            product="TAIWAN-FOREIGN-BUY-BREADTH",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(envelope["data"]["record_count"], 1)
+                self.assertEqual(
+                    envelope["data"]["breadth_scope"],
+                    "numeric_four_digit_foreign_investor_flow",
+                )
+                self.assertEqual(envelope["data"]["investor_name"], "Foreign_Investor")
+                self.assertEqual(
+                    envelope["data"]["excluded_investor_names"],
+                    [
+                        "Foreign_Dealer_Self",
+                        "Investment_Trust",
+                        "Dealer_self",
+                        "Dealer_Hedging",
+                    ],
+                )
+                self.assertTrue(envelope["data"]["research_only"])
+                self.assertFalse(envelope["data"]["qualification_eligible"])
+                self.assertEqual(envelope["data"]["paper_effect"], "none")
+                self.assertEqual(envelope["data"]["live_effect"], "none")
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_finmind_foreign_trust_agreement_breadth_public_sync_counts_joint_direction(self) -> None:
+        provider_rows = [
+            {"date": "2016-01-04", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2016-01-04", "stock_id": "2330", "name": "Investment_Trust", "buy": 8, "sell": 3},
+            {"date": "2016-01-04", "stock_id": "6488", "name": "Foreign_Investor", "buy": 3, "sell": 10},
+            {"date": "2016-01-04", "stock_id": "6488", "name": "Investment_Trust", "buy": 1, "sell": 6},
+            {"date": "2016-01-04", "stock_id": "1101", "name": "Foreign_Investor", "buy": 9, "sell": 2},
+            {"date": "2016-01-04", "stock_id": "1101", "name": "Investment_Trust", "buy": 1, "sell": 5},
+            {"date": "2016-01-04", "stock_id": "0050", "name": "Foreign_Investor", "buy": 100, "sell": 0},
+            {"date": "2016-01-04", "stock_id": "0050", "name": "Investment_Trust", "buy": 100, "sell": 0},
+        ]
+        payload = json.dumps({"data": provider_rows}).encode("utf-8")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(payload),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-trust-agreement-breadth-four-digit",
+                            product="TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_foreign_trust_agreement_flow",
+                "investor_names": ["Foreign_Investor", "Investment_Trust"],
+                "advances": 1,
+                "declines": 1,
+                "unchanged": 1,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_foreign_trust_agreement_breadth_public_sync_skips_zero_denominator_day(self) -> None:
+        complete_rows = [
+            {"date": "2012-02-28", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2012-02-28", "stock_id": "2330", "name": "Investment_Trust", "buy": 8, "sell": 3},
+        ]
+        zero_denominator_rows = [
+            {"date": "2012-02-29", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2012-02-29", "stock_id": "2330", "name": "Investment_Trust", "buy": 1, "sell": 6},
+        ]
+
+        def provider_response(request, **_kwargs):
+            rows = zero_denominator_rows if "2012-02-29" in request.full_url else complete_rows
+            return FakeHttpResponse(json.dumps({"data": rows}).encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        side_effect=provider_response,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-trust-agreement-breadth-four-digit",
+                            product="TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH",
+                            start="2012-02-28",
+                            end="2012-02-29",
+                            dry_run=False,
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["record_count"], 1)
+        self.assertEqual(envelope["data"]["data_start"], "2012-02-28")
+        self.assertEqual(envelope["data"]["data_end"], "2012-02-28")
+        self.assertEqual(
+            envelope["data"]["zero_denominator_day"],
+            "omitted_as_unusable_observation",
+        )
+
+    def test_finmind_foreign_trust_agreement_close_value_public_sync_values_joint_flow(self) -> None:
+        institutional_rows = [
+            {"date": "2016-01-04", "stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"date": "2016-01-04", "stock_id": "2330", "name": "Investment_Trust", "buy": 8, "sell": 3},
+            {"date": "2016-01-04", "stock_id": "6488", "name": "Foreign_Investor", "buy": 3, "sell": 10},
+            {"date": "2016-01-04", "stock_id": "6488", "name": "Investment_Trust", "buy": 1, "sell": 6},
+            {"date": "2016-01-04", "stock_id": "1101", "name": "Foreign_Investor", "buy": 9, "sell": 2},
+            {"date": "2016-01-04", "stock_id": "1101", "name": "Investment_Trust", "buy": 1, "sell": 5},
+        ]
+        price_rows = [
+            {
+                "date": "2016-01-04", "stock_id": stock_id, "Trading_Volume": 1000,
+                "Trading_money": 100000, "open": close, "max": close, "min": close,
+                "close": close, "spread": 0, "Trading_turnover": 10,
+            }
+            for stock_id, close in (("2330", 100), ("6488", 50), ("1101", 40))
+        ]
+
+        def provider_response(request, **_kwargs):
+            rows = price_rows if "dataset=TaiwanStockPrice" in request.full_url else institutional_rows
+            return FakeHttpResponse(json.dumps({"data": rows}).encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        side_effect=provider_response,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="foreign-trust-agreement-close-value-four-digit",
+                            product="TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_foreign_trust_agreement_close_value",
+                "investor_names": ["Foreign_Investor", "Investment_Trust"],
+                "joint_buy_close_value_twd": 1000.0,
+                "joint_sell_close_value_twd": 600.0,
+                "signed_close_value_twd": 400.0,
+                "agreed_stock_count": 2,
+                "valuation_price": "same_day_close",
+                "interpretation": "closing_price_equivalent_not_execution_money",
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_total_margin_money_public_sync_preserves_accounting_identity(self) -> None:
+        provider_rows = [
+            {
+                "date": "2010-01-04",
+                "name": "MarginPurchase",
+                "TodayBalance": 115,
+                "YesBalance": 100,
+                "buy": 30,
+                "sell": 10,
+                "Return": 5,
+            },
+            {
+                "date": "2010-01-04",
+                "name": "MarginPurchaseMoney",
+                "TodayBalance": 1150,
+                "YesBalance": 1000,
+                "buy": 300,
+                "sell": 100,
+                "Return": 50,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="total-margin-purchase-money",
+                            product="TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+                            start="2010-01-04",
+                            end="2010-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2010-01-04",
+                "market": "TAIWAN_TOTAL",
+                "scope": "total_margin_purchase_money",
+                "name": "MarginPurchaseMoney",
+                "today_balance_twd": 1150,
+                "yesterday_balance_twd": 1000,
+                "buy_twd": 300,
+                "sell_twd": 100,
+                "cash_repayment_twd": 50,
+                "accounting_difference_twd": 0,
+                "daily_margin_growth": 0.15,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_total_margin_money_public_sync_records_two_thousand_twd_rounding_difference(self) -> None:
+        provider_rows = [
+            {
+                "date": "2005-05-16",
+                "name": "MarginPurchaseMoney",
+                "TodayBalance": 1148000,
+                "YesBalance": 1000000,
+                "buy": 300000,
+                "sell": 100000,
+                "Return": 50000,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="total-margin-purchase-money",
+                            product="TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+                            start="2005-05-16",
+                            end="2005-05-16",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(artifact_row["accounting_difference_twd"], -2000)
+        self.assertEqual(artifact_row["daily_margin_growth"], 0.148)
+        self.assertEqual(envelope["data"]["accounting_identity_tolerance_twd"], 2000)
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_total_margin_money_public_sync_rejects_difference_above_two_thousand_twd(self) -> None:
+        provider_rows = [
+            {
+                "date": "2005-05-16",
+                "name": "MarginPurchaseMoney",
+                "TodayBalance": 1147999,
+                "YesBalance": 1000000,
+                "buy": 300000,
+                "sell": 100000,
+                "Return": 50000,
+            },
+            {
+                "date": "2005-05-17",
+                "name": "MarginPurchaseMoney",
+                "TodayBalance": 1145000,
+                "YesBalance": 1000000,
+                "buy": 300000,
+                "sell": 100000,
+                "Return": 50000,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                    self.assertRaises(market_cli.CliError) as raised,
+                ):
+                    market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="total-margin-purchase-money",
+                            product="TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+                            start="2005-05-16",
+                            end="2005-05-17",
+                            dry_run=False,
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(raised.exception.error_code, "total_margin_accounting_identity_invalid")
+        self.assertEqual(raised.exception.details["violation_count"], 2)
+        self.assertEqual(raised.exception.details["maximum_absolute_difference_twd"], 5000)
+        self.assertEqual(raised.exception.details["tolerance_twd"], 2000)
+
+    def test_twse_market_breadth_sync_reuses_completed_monthly_chunks(self) -> None:
+        def rows_for(start_date, _end_date):
+            return [
+                {
+                    "date": start_date.isoformat(),
+                    "market": "TWSE",
+                    "scope": "stocks",
+                    "advances": 500,
+                    "advance_limits": 0,
+                    "declines": 500,
+                    "decline_limits": 0,
+                    "unchanged": 0,
+                    "no_trade": 0,
+                    "no_comparison": 0,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="twse",
+                dataset="market-breadth",
+                product="TWSE-BREADTH",
+                start="2016-01-31",
+                end="2016-02-01",
+                dry_run=False,
+            )
+            try:
+                with patch.object(
+                    market_cli,
+                    "request_twse_market_breadth",
+                    side_effect=rows_for,
+                ) as request:
+                    first, first_exit = market_cli.command_data_sync(args)
+                self.assertEqual(first_exit, 0)
+                self.assertEqual(request.call_count, 2)
+                self.assertEqual(first["data"]["snapshot_count"], 2)
+                self.assertEqual(first["data"]["reused_snapshot_count"], 0)
+
+                with patch.object(
+                    market_cli,
+                    "request_twse_market_breadth",
+                    side_effect=AssertionError("completed chunk must be reused"),
+                ):
+                    second, second_exit = market_cli.command_data_sync(args)
+                self.assertEqual(second_exit, 0)
+                self.assertEqual(second["data"]["snapshot_count"], 2)
+                self.assertEqual(second["data"]["reused_snapshot_count"], 2)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+    def test_twse_market_breadth_chunks_preserve_progress_at_seven_day_boundaries(self) -> None:
+        ranges = market_cli.twse_breadth_date_ranges(
+            date(2016, 3, 1),
+            date(2016, 3, 31),
+        )
+
+        self.assertEqual(ranges[0], (date(2016, 3, 1), date(2016, 3, 7)))
+        self.assertEqual(ranges[-1], (date(2016, 3, 29), date(2016, 3, 31)))
+        self.assertEqual(len(ranges), 5)
+        self.assertTrue(all((end - start).days <= 6 for start, end in ranges))
 
     def test_taifex_large_trader_sync_is_read_only_and_visible_through_status(self) -> None:
         rows = []

@@ -1,0 +1,44 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-total-margin-countertrend-crowding-bear-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-21T09:12:33+08:00
+owner: Research Agent
+family_id: taiwan-total-margin-countertrend-crowding
+strategy_role: regime_specialist
+engine_id: tx-taiwan-total-margin-countertrend-crowding-intraday
+hypothesis: Bear 中，TX 當日下跌但全市場融資金額增幅達過去一年極端，效果延續到下一個 TX 日盤空方。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260821-finmind-total-margin-crowding/ideas/taiwan-total-margin-countertrend-crowding-bear-continuation-0.1.0.yaml
+  sha256: 69ad092bf0737c76de1a25d2fdd41da2e815488af89696555f213eafc2597919
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Bull, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  source_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  source_name: MarginPurchaseMoney
+  accounting_identity_tolerance_twd: 2000
+  signal_field: daily_margin_growth
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_negative_tx_signal_day_return: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+data_contract_revision: approved before any strategy performance was generated
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

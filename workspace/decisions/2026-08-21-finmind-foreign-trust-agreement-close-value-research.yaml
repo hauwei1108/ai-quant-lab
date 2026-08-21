@@ -1,0 +1,51 @@
+decision_schema_version: 1
+decision_id: finmind-foreign-trust-agreement-close-value-research-20260821
+version: 1.0.0
+created_at: 2026-08-21T07:12:00+08:00
+knowledge_cutoff: 2026-08-21T07:12:00+08:00
+source_agent: Research Agent
+status: active
+decision: 使用 FinMind Sponsor 的法人股數與同日收盤價，建立外資與投信同方向的收盤價換算淨額，只供本機探索與淘汰。
+human_approval:
+  source: current Codex task grilling
+  choices:
+    weighting: raw_close_value
+    agreement: same_stock_same_direction_only
+    threshold: prior_252_relative_percentile
+    regime: Bull_and_Bear_only
+    execution: next_day_open_to_close
+    valuation: net_shares_times_same_day_close
+external_contract:
+  owner: FinMind
+  provider_datasets: [TaiwanStockInstitutionalInvestorsBuySell, TaiwanStockPrice]
+  request_mode: one_specific_date_without_data_id
+  authentication: FINMIND_TOKEN
+  official_unit_confirmation: institutional buy and sell fields are share counts
+  account_queries: false
+data_contract:
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  historical_market_membership_join: forbidden
+  required_investor_names: [Foreign_Investor, Investment_Trust]
+  joint_buy: both investor net shares are positive
+  joint_sell: both investor net shares are negative
+  disagreement_or_zero: excluded
+  valuation_price: same-day close from TaiwanStockPrice
+  daily_signed_close_value_twd: sum((foreign net shares + trust net shares) * close) over same-direction stocks
+  missing_or_invalid_close_for_agreed_stock: reject_whole_day
+  interpretation: closing-price-equivalent value, not actual institutional execution money
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+boundaries:
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+formal_candidate_rule: 任何升級仍須在 AWS Development 以凍結資料契約重跑並另行驗證每日資料最終性。
+confidence: high

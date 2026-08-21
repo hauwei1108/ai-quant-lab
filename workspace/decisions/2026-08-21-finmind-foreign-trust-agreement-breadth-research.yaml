@@ -1,0 +1,40 @@
+decision_schema_version: 1
+decision_id: finmind-foreign-trust-agreement-breadth-research-20260821
+version: 1.0.0
+created_at: 2026-08-21T02:40:00+08:00
+knowledge_cutoff: 2026-08-21T02:40:00+08:00
+source_agent: Research Agent
+status: active
+decision: 使用 FinMind Sponsor 全市場法人資料建立外資與投信同方向的股票家數廣度，只供本機探索與淘汰。
+human_approval: {source: current Codex task, answer: 批准}
+external_contract:
+  owner: FinMind
+  provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+  request_mode: one_specific_date_without_data_id
+  authentication: FINMIND_TOKEN
+  required_investor_names: [Foreign_Investor, Investment_Trust]
+  account_queries: false
+data_contract:
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_mixed
+  historical_market_membership_join: forbidden
+  joint_buy: foreign_buy_minus_sell > 0 and trust_buy_minus_sell > 0
+  joint_sell: foreign_buy_minus_sell < 0 and trust_buy_minus_sell < 0
+  disagreement_or_zero: excluded_from_denominator
+  breadth_denominator: joint_buy_stocks + joint_sell_stocks
+  zero_denominator_day: omitted_as_unusable_observation_and_strategy_cash
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+boundaries:
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+formal_candidate_rule: 任何升級仍須在 AWS Development 以凍結資料契約重跑並另行驗證每日資料最終性。
+confidence: high

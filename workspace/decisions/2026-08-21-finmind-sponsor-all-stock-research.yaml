@@ -1,0 +1,64 @@
+decision_schema_version: 1
+decision_id: finmind-sponsor-all-stock-research-20260821
+version: 1.0.0
+created_at: 2026-08-21T01:32:25+08:00
+knowledge_cutoff: 2026-08-21T01:32:25+08:00
+source_agent: Research Agent
+status: active
+decision: 採用 FinMind Sponsor 的指定日期全市場日資料作為本機研究探索與快速淘汰來源，但不得把混合市場資料冒充純 TWSE 股票市場廣度或作為正式 Qualification Evidence。
+human_approval:
+  source: current Codex task
+  answer: 批准
+  approved_scope:
+    - 建立 Market CLI 唯讀不可變單日 Snapshot
+    - 驗證 2016 年歷史涵蓋與資料定義
+    - 用於探索及淘汰其他策略假設
+  prohibited:
+    - 以目前股票清單回填歷史市場別
+    - 覆寫 TWSE-BREADTH 官方資料
+    - Strategy Library 升級
+    - Qualification
+    - Signal
+    - Paper
+    - Risk
+    - Broker
+    - Automation
+    - deployment
+    - Live
+external_contract:
+  owner: FinMind
+  endpoint: https://api.finmindtrade.com/api/v4/data
+  provider_dataset: TaiwanStockPrice
+  request_mode: one_specific_date_without_data_id
+  authentication: FINMIND_TOKEN
+  account_queries: false
+  order_effect: none
+observed_contract:
+  sample_date: 2016-01-04
+  record_count: 15398
+  unique_stock_id_required: true
+  market_scope: twse_tpex_emerging_mixed
+  includes_non_common-stock_securities: true
+  historical_market_membership: unavailable
+  current_stock_info_join_bias: known_survivorship_and_market_transfer_bias
+  exact_twse_breadth_substitute: false
+data_safety:
+  one_date_per_request: required
+  immutable_snapshot: required
+  schema_or_date_mismatch: fail_closed
+  duplicate_stock_id: fail_closed
+  research_only: true
+  qualification_eligible: false
+formal_candidate_rule: 任何準備升級為正式 Strategy Library 或 Experimental Paper 的候選，仍須以凍結資料契約、參數、成本及樣本切分在 AWS Development 重跑。
+rollback:
+  method: 移除新增的 Market CLI 分支、測試、文件與未提交 Snapshot；官方 TWSE、既有 Paper、Risk、Broker、Automation 及 Live 不受影響。
+bounded_impact_check:
+  permissions_capital_and_live: unchanged
+  risk_broker_execution_reconciliation: unchanged
+  active_paper_context: unchanged
+  affected_cli_contracts: [tools/market/CLI.md]
+  runtime_callers: none
+  deployment_and_automation: none
+  secret_scope: existing_FINMIND_TOKEN_only
+confidence: high
+next_receiver: Research Agent

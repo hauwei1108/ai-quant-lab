@@ -1,0 +1,74 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-total-margin-crowding
+created_at: 2026-08-21T09:43:24+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-total-margin-countertrend-crowding-bear-continuation@0.1.0
+plain_language_conclusion: Bear 中台指下跌、全市場融資金額反而大增後，隔日日盤做空沒有可驗證優勢；14 年只有 27 筆，且成本前已虧損，所以不是值得繼續救援的策略。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+  selected_name: MarginPurchaseMoney
+  observation_count: 3465
+  period: 2005-01-03 through 2018-12-28
+  accounting_identity_tolerance_twd: 2000
+  accounting_diagnostic: 2005-2018 只有 2018-10-05 一天達 2000 元尾差；沒有日期超過凍結上限
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+  qualification_eligible: false
+  market_data_sha256: 5af69ab341a663b61d19a5164101b08f165071b8ed65fbcbaef45f28af96a22b
+  market_manifest_sha256: 2fe524f993d7a43238b454d612278207e4594ffdaf019cdea79b1946553f3abd
+coverage:
+  eligible_regime_observations: 594
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-d9714d7e91b4012b3277
+  artifact_sha256: 8f157b7ba03a7d5c8d7d12a56bb3f9d47705078950b1cda5dfd81227fe32e36d
+  artifact_status: summarized_then_removed
+  engine_version: 1.54.0
+  hypothesis_sha256: 8e782b95249c1c6bb4c656d5e7be7fa4e7773a7868a9899e3785152842f3cfc0
+  cost_points_per_side: 6
+  round_trips: 27
+  short_round_trips: 27
+  gross_pnl_points: -3.0
+  net_pnl_points: -327.0
+  largest_net_winner_points: 140.0
+  net_without_largest_winner_points: -467.0
+  win_rate: 0.48148148148148145
+  sharpe_zero_rate: -0.22632965634401378
+  max_drawdown_price_normalized: -0.10689462565959462
+falsification_gate:
+  minimum_60_round_trips: {required: 60, observed: 27, passed: false}
+  gross_points_positive: {observed: -3.0, passed: false}
+  baseline_net_positive: {observed: -327.0, passed: false}
+  net_positive_without_largest_winner: {observed: -467.0, passed: false}
+  stress_net_positive: {passed: false, execution: not_run_because_baseline_is_already_negative_and_higher_cost_cannot_improve_identical_trades}
+  at_least_two_of_three_positive_subperiods: {passed: false, execution: not_run_after_decisive_falsification}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  duplicate_margin_dates: 0
+  future_margin_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  direction_inverted: false
+  threshold_changed: false
+  regime_expanded: false
+  holding_period_changed: false
+  balance_field_changed: false
+research_implication:
+  rejected_claim: Bear 中逆勢增加的全市場融資金額可預測下一個 TX 日盤空方延續
+  prohibited_next_step: 不得用同一探索期間反向、改分位、改 Regime、延長持有或更換融資欄位救援
+  next_frontier: 回到不同經濟機制或更高事件頻率的 Regime Specialist，不再研究本融資擁擠變體
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

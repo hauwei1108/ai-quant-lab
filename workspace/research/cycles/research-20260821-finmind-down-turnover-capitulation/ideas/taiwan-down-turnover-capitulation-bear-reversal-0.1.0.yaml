@@ -1,0 +1,57 @@
+research_idea_schema_version: 1
+idea_id: taiwan-down-turnover-capitulation-bear-reversal-0.1.0
+created_at: 2026-08-21T10:06:01+08:00
+owner: Research Agent
+status: selected_for_frozen_discovery
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-down-turnover-capitulation
+hypothesis: Bear Regime 中，TX 當日下跌且下跌四碼證券吸收極端比例的方向成交金額，代表短期恐慌流動性賣壓集中釋放；下一 TX 日盤可能反彈。
+economic_mechanism: 以現貨成交金額而非漲跌家數衡量賣壓強度；極端下跌成交金額集中可代表短期價格衝擊與流動性需求，隔日由流動性提供者與空方回補帶來反彈。
+frontier_distinction:
+  rejected_price_breadth: 只計上漲與下跌證券家數，未衡量資金集中度
+  rejected_futures_volume: 使用 TX 自身成交量，沒有觀察現貨橫斷面賣壓
+  current_signal: 四碼證券下跌成交金額占方向成交金額比例
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  required_fields: [date, stock_id, Trading_money, spread]
+  valid_trading_money: nonnegative_integer
+  positive_spread_bucket: up_turnover_money_twd
+  negative_spread_bucket: down_turnover_money_twd
+  zero_spread: excluded_from_directional_denominator
+  down_turnover_share: down_turnover_money_twd / (up_turnover_money_twd + down_turnover_money_twd)
+  minimum_directional_security_count: 100
+  duplicate_stock_id: reject_whole_day
+  missing_or_invalid_required_field: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+frozen_rule:
+  reference: prior 252 eligible down-turnover-share observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  long: down-turnover share at or above prior-only upper percentile, TX signal-day open-to-close return negative, signal-day Regime Bear
+  forbidden_regime: Bull, Sideway or uncertain remains cash
+  execution: next complete TX day open-to-close long
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  discovery: 2005-01-03 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+falsification:
+  - at least 60 complete round trips after Regime gating
+  - net points after 6 and 8 points per side must both be positive
+  - net points after removing the largest winner must remain positive
+  - at least two of 2005-2009, 2010-2014 and 2015-2018 must be positive after baseline cost
+  - all integrity counters must be zero
+  - any failure rejects without direction, threshold, Regime, holding-period, universe or denominator rescue
+data_reuse:
+  tx_and_regime_history_seen: true
+  price_breadth_and_tx_volume_families_seen: true
+  exact_down_turnover_share_performance_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,82 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-foreign-trust-agreement-breadth
+created_at: 2026-08-21T03:04:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-foreign-trust-agreement-breadth-regime-continuation@0.1.0
+plain_language_conclusion: 外資與投信在很多股票上同時買進或同時賣出，即使只放在既有 Bull／Bear 市場狀態，隔日同向交易仍沒有可支付成本的優勢；三個時期全部虧損，因此不是全年平均掩蓋了局部有效 Regime。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+  product: TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH
+  investor_names: [Foreign_Investor, Investment_Trust]
+  universe: 'stock_id matches ^[1-9][0-9]{3}$; mixed TWSE/TPEX/emerging/TDR'
+  observation_count: 2207
+  period: 2010-01-04 through 2018-12-28
+  zero_denominator_day: omitted as unusable observation and strategy cash
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+  qualification_eligible: false
+coverage:
+  eligible_regime_observations: 721
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-5082c0ca48eb8c46878e
+  artifact_sha256: 596e1712009814d2334058764f7d58084d03100ecc35ceeab525516cddbc4f82
+  cost_points_per_side: 6
+  round_trips: 78
+  long_round_trips: 34
+  short_round_trips: 44
+  gross_pnl_points: -972.0
+  net_pnl_points: -1908.0
+  win_rate: 0.2948717948717949
+  largest_net_winner_points: 257.0
+  net_without_largest_winner_points: -2165.0
+  sharpe_zero_rate: -0.8766473397905902
+  max_drawdown_price_normalized: -0.2595643742500997
+stress:
+  run_id: bt-d20bcdedb451f51c2c3d
+  artifact_sha256: 86d7233dde30b1b293be6db3bdb17e37eef9bd634332c9606e7faa5ba529ea1e
+  cost_points_per_side: 8
+  round_trips: 78
+  gross_pnl_points: -972.0
+  net_pnl_points: -2220.0
+subperiods_at_baseline_cost:
+  - {period: 2010-2012, round_trips: 32, net_pnl_points: -729.0}
+  - {period: 2013-2015, round_trips: 26, net_pnl_points: -707.0}
+  - {period: 2016-2018, round_trips: 20, net_pnl_points: -472.0}
+falsification_gate:
+  minimum_80_round_trips: failed
+  baseline_net_positive: failed
+  stress_net_positive: failed
+  net_positive_without_largest_winner: failed
+  at_least_two_of_three_positive_subperiods: failed
+  integrity_all_zero: passed
+integrity:
+  duplicate_breadth_dates: 0
+  future_breadth_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  non_stock_breadth_observations_used: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  threshold_changed: false
+  direction_inverted: false
+  regime_expanded: false
+  investor_identity_changed: false
+  universe_changed: false
+research_implication:
+  rejected_claim: 外資與投信同方向股票家數的極端水位在 Bull／Bear 中具有隔日同向延續
+  not_rejected:
+    - 法人買賣金額依市值加權或集中於大型權值股是不同機制
+    - 外資與投信分歧後的反轉是不同方向且需要新的事前假說
+  prohibited_next_step: 不得用相同探索期間反向、改分位、改 Regime 或改法人定義救援本假說
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

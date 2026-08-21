@@ -1,0 +1,86 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-foreign-trust-agreement-close-value
+created_at: 2026-08-21T07:36:04+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-foreign-trust-agreement-close-value-regime-continuation@0.1.0
+plain_language_conclusion: 外資與投信在同一批股票同方向大買或大賣，即使用各股收盤價換算資金力道、只放在 Bull／Bear，隔日 TX 日盤仍呈現明顯反向虧損；三個時期與多空兩側全部虧損，沒有可驗證的延續 Edge。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_datasets: [TaiwanStockInstitutionalInvestorsBuySell, TaiwanStockPrice]
+  product: TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE
+  investor_names: [Foreign_Investor, Investment_Trust]
+  universe: 'stock_id matches ^[1-9][0-9]{3}$; mixed TWSE/TPEX/emerging/TDR'
+  observation_count: 2207
+  period: 2010-01-04 through 2018-12-28
+  institutional_unit: shares
+  valuation_price: same_day_close
+  interpretation: closing_price_equivalent_not_execution_money
+  missing_close_for_agreed_stock: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+  qualification_eligible: false
+coverage:
+  eligible_regime_observations: 721
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-b01e6b02e451e3108802
+  artifact_sha256: 85bf3ffdd951d29fa7388b542e8fbf37abfdbff94081ef134b950e4240b84577
+  cost_points_per_side: 6
+  round_trips: 124
+  long_round_trips: 72
+  short_round_trips: 52
+  gross_pnl_points: -1925.0
+  net_pnl_points: -3413.0
+  win_rate: 0.28225806451612906
+  largest_net_winner_points: 257.0
+  largest_net_winner_date: 2015-08-24
+  net_without_largest_winner_points: -3670.0
+  sharpe_zero_rate: -1.4153542838757167
+  max_drawdown_price_normalized: -0.3557872483005349
+stress:
+  status: not_run
+  reason: baseline gross and net PnL were already negative, so the precommitted immediate stop rule rejected the hypothesis before higher-cost stress
+subperiods_at_baseline_cost:
+  - {period: 2010-2012, round_trips: 36, gross_pnl_points: -1303.0, net_pnl_points: -1735.0}
+  - {period: 2013-2015, round_trips: 52, gross_pnl_points: -159.0, net_pnl_points: -783.0}
+  - {period: 2016-2018, round_trips: 36, gross_pnl_points: -463.0, net_pnl_points: -895.0}
+directions_at_baseline_cost:
+  - {direction: long, round_trips: 72, gross_pnl_points: -740.0, net_pnl_points: -1604.0}
+  - {direction: short, round_trips: 52, gross_pnl_points: -1185.0, net_pnl_points: -1809.0}
+falsification_gate:
+  minimum_80_round_trips: passed
+  baseline_net_positive: failed
+  stress_net_positive: not_run_after_immediate_rejection
+  net_positive_without_largest_winner: failed
+  at_least_two_of_three_positive_subperiods: failed
+  integrity_all_zero: passed
+integrity:
+  duplicate_breadth_dates: 0
+  future_breadth_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  non_stock_breadth_observations_used: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  threshold_changed: false
+  direction_inverted: false
+  regime_expanded: false
+  investor_identity_changed: false
+  valuation_method_changed: false
+  universe_changed: false
+research_implication:
+  rejected_claim: 外資與投信同方向股票的收盤價換算極端淨額，在 Bull／Bear 中具有隔日同向延續
+  not_rejected:
+    - 同方向法人流量可能反映當日已完成的價格反應，而非隔日延續
+    - 法人流量與台指期隔日反轉屬不同交易假說，不能用本次結果直接成立
+  prohibited_next_step: 不得用相同探索期間反向、改分位、改 Regime、改法人定義或改估值方式救援本假說
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

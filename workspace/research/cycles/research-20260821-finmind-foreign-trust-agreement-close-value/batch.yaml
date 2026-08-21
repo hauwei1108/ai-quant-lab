@@ -1,0 +1,38 @@
+research_batch_schema_version: 1
+cycle_id: research-20260821-finmind-foreign-trust-agreement-close-value
+created_at: 2026-08-21T07:12:00+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-21-finmind-foreign-trust-agreement-close-value-research.yaml
+objective: 驗證外資與投信在同一股票同方向的收盤價換算淨額，能否在 Bull／Bear 提供下一 TX 日盤 Edge。
+research_family: taiwan-institutional-stock-flow-agreement-close-value
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 49a8a8ec3e5643c2b5af785c0e0ffa98, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-21/memory-index-4e82cefab86b2ad6cab7.json
+  similar: workspace/memory/recalls/2026-08-21/memory-recall-a2fc88438657d6bcbcf3.json
+  rejected_families: workspace/memory/recalls/2026-08-21/memory-recall-00321ec2e63a1242ae44.json
+  result: no indexed matches; Repository review preserves rejection of foreign-only and agreement-count breadth
+idea: ideas/taiwan-foreign-trust-agreement-close-value-regime-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-foreign-trust-agreement-close-value-regime-continuation-0.1.0.yaml
+configs: {baseline: configs/discovery.yaml, stress: configs/discovery-stress.yaml}
+discovery_window: 2010-01-04 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 through latest complete approved research date}
+stop_rule: 少於80筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三段少於兩段為正或完整性錯誤即淘汰，不調參救援。
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 2ac1c34ddb030968d5e3188208ea349c6c590a413c3ed3ef3b9e24861e04a7e5
+  eligible_regime_observations: 721
+  decision: coverage_sufficient
+result:
+  decision: rejected
+  conclusion: conclusion.yaml
+  baseline_run_id: bt-b01e6b02e451e3108802
+  baseline_artifact_sha256: 85bf3ffdd951d29fa7388b542e8fbf37abfdbff94081ef134b950e4240b84577
+  rejection_reason: 124 筆交易的交易前、一般成本後、移除最大贏家後與三個分段結果全部為負；依事前 stop rule 立即淘汰。
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false

@@ -1,0 +1,49 @@
+research_batch_schema_version: 1
+cycle_id: research-20260821-finmind-foreign-buy-breadth
+created_at: 2026-08-21T02:17:00+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-21-finmind-foreign-stock-breadth-research.yaml
+objective: 驗證外資淨買賣是否廣泛擴散到股票家數，可在 Bull／Bear Regime 提供下一個 TX 日盤的方向 Edge。
+research_family: taiwan-foreign-stock-flow-diffusion
+frontier_distinction:
+  rejected_price_breadth_family: 使用股票漲跌家數，已在相同探索期間成本後失敗
+  current_family: 使用 Foreign_Investor 每檔股票 buy-sell 的正負家數，是不同的法人資金流擴散機制
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  command_run_id: eb7ba288b0864cdb8f2cc0900ba2f876
+  strategy_count: 20
+  matching_family_count: 0
+memory_recall:
+  index: workspace/memory/indexes/2026-08-21/memory-index-a465a283400f8b3eb1a5.json
+  similar_hypothesis_recall: workspace/memory/recalls/2026-08-21/memory-recall-bb91575afaa6800052cc.json
+  rejected_breadth_recall: workspace/memory/recalls/2026-08-21/memory-recall-de076db56c9376b177ba.json
+  result: no indexed matches; repository cycle review still identifies rejected mixed price-breadth family
+idea: ideas/taiwan-foreign-buy-breadth-regime-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-foreign-buy-breadth-regime-continuation-0.1.0.yaml
+configs:
+  baseline: configs/discovery.yaml
+  stress: configs/discovery-stress.yaml
+discovery_window: 2010-01-04 through 2018-12-28
+sealed_windows:
+  validation: 2019-01-02 through 2022-12-30
+  later_holdout: 2023-01-03 through latest complete approved research date
+baseline_stop_rule: 少於80筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三個子期少於兩個為正，或發生完整性錯誤即淘汰；不調參、不反向、不擴大Regime或更換投資人身分救援。
+effects: {strategy_library: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: fbdd7e12f57d3a4af855ac3315bf7318f50f67996653a6fd050512038847de9f
+  eligible_regime_observations: 721
+  decision: coverage_sufficient
+candidate_handling:
+  draft: candidates/tx-taiwan-foreign-buy-breadth-regime-continuation-0.1.0.yaml
+  strategy_registered: false
+  reason: Research Hypothesis Run 契約直接綁凍結假說；失敗的探索不建立 Strategy Library 項目。
+outputs:
+  conclusion: conclusion.yaml
+  baseline_run: {run_id: bt-cb2d83b6c7a60ae6921f, sha256: 90353c313cc55a98a718e0fd09212e08ae796d048b27c980e8d1309aaf01543e}
+  stress_run: {run_id: bt-ddc481e1b92217b568a7, sha256: 2693eb3ccd9c1b69d5331a7ee272a4a74ea3e126a5ce2231779ca4cec05215d2}
+  decision: rejected

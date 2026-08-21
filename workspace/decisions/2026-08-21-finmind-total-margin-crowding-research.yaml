@@ -1,0 +1,49 @@
+decision_schema_version: 1
+decision_id: finmind-total-margin-crowding-research-20260821
+version: 1.0.0
+created_at: 2026-08-21T09:12:33+08:00
+knowledge_cutoff: 2026-08-21T09:12:33+08:00
+source_agent: Research Agent
+status: active
+decision: 使用 FinMind Sponsor 的全市場融資金額，只研究 Bear 中逆勢融資增加後的次日日盤空方延續。
+human_approval:
+  source: current Codex task grilling
+  choices:
+    data_scope: total_market_margin_money
+    crowding_event: margin_increases_while_tx_falls
+    regime: Bear_only
+    execution: next_day_open_to_close_short
+    tool_scope: research_only_market_and_backtest_cli
+    historical_accounting_tail_difference: accept_up_to_2000_twd_and_record
+external_contract:
+  owner: FinMind
+  provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  request_mode: bounded_date_range
+  authentication: FINMIND_TOKEN
+  selected_name: MarginPurchaseMoney
+  account_queries: false
+data_contract:
+  required_fields: [date, name, TodayBalance, YesBalance, buy, sell, Return]
+  amount_unit: provider_reported_twd
+  accounting_identity: TodayBalance == YesBalance + buy - sell - Return
+  accounting_difference: TodayBalance - (YesBalance + buy - sell - Return)
+  accounting_identity_tolerance_twd: 2000
+  tolerance_breach: reject_whole_dataset
+  daily_margin_growth: TodayBalance / YesBalance - 1
+  invalid_or_nonpositive_yesterday_balance: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+boundaries:
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+formal_candidate_rule: 任何升級仍須在 AWS Development 以凍結資料契約重跑並另行驗證每日資料最終性。
+data_contract_revision: 在任何策略績效產生前，診斷確認 2005-2018 只有 2018-10-05 一天為新台幣 2,000 元尾差；依人類選擇 A 接受並記錄不超過 2,000 元的 provider 歷史尾差。訊號、方向、門檻、Regime 與成本均未改變。
+confidence: high

@@ -1,0 +1,41 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-four-digit-breadth-sideway-divergence-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-21T01:48:00+08:00
+owner: Research Agent
+family_id: taiwan-four-digit-market-breadth
+strategy_role: regime_specialist
+engine_id: tx-taiwan-four-digit-breadth-intraday
+hypothesis: 在 Sideway Low 或 Normal Regime 中，TX 與全台四碼股票型證券極端市場廣度的方向背離會於下一個 TX 日盤反轉。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260821-finmind-four-digit-breadth/ideas/taiwan-four-digit-breadth-sideway-divergence-reversal-0.1.0.yaml
+  sha256: 01e5e15ad5d864bd752e86a7970b35d562da80d0cae137bc5f238b64f30e1310
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_position: [long, short]}
+  forbidden: [Bull, Bear, High, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  breadth_scope: taiwan_numeric_four_digit_equity_like
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

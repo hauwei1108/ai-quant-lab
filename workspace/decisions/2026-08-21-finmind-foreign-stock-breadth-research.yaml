@@ -1,0 +1,70 @@
+decision_schema_version: 1
+decision_id: finmind-foreign-stock-breadth-research-20260821
+version: 1.0.0
+created_at: 2026-08-21T02:16:00+08:00
+knowledge_cutoff: 2026-08-21T02:16:00+08:00
+source_agent: Research Agent
+status: active
+decision: 使用 FinMind Sponsor 的指定日期全市場法人買賣資料，建立外資淨買超／淨賣超股票家數廣度，只供本機歷史探索與快速淘汰。
+human_approval:
+  source: current Codex task
+  answer: 批准
+  approved_scope:
+    - 建立 Market CLI 唯讀不可變歷史 Snapshot
+    - 驗證指定日期 Sponsor 全市場資料契約
+    - 回測一條事前凍結的 Regime 專用 TX 日盤假設
+  prohibited:
+    - 修改或影響活動 Experimental Paper
+    - 以目前股票清單回填歷史市場別
+    - Strategy Library 升級
+    - Qualification
+    - Signal
+    - Paper
+    - Risk
+    - Broker
+    - Automation
+    - deployment
+    - Live
+external_contract:
+  owner: FinMind
+  endpoint: https://api.finmindtrade.com/api/v4/data
+  provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+  request_mode: one_specific_date_without_data_id
+  authentication: FINMIND_TOKEN
+  selected_investor_name: Foreign_Investor
+  excluded_investor_names:
+    - Foreign_Dealer_Self
+    - Investment_Trust
+    - Dealer_self
+    - Dealer_Hedging
+  account_queries: false
+  order_effect: none
+data_contract:
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_mixed
+  historical_market_membership_join: forbidden
+  per_stock_net: buy - sell
+  net_buy_stock: per_stock_net > 0
+  net_sell_stock: per_stock_net < 0
+  net_zero_stock: per_stock_net == 0
+  breadth_denominator: net_buy_stocks + net_sell_stocks
+  decision_usable_from: next_trading_day_only
+  provider_revision_risk: historical response may reflect later revisions
+  exact_daily_finalization_time: unknown
+data_safety:
+  immutable_snapshot: required
+  schema_date_identity_or_numeric_mismatch: fail_closed
+  duplicate_stock_id_and_investor_name: fail_closed
+  research_only: true
+  qualification_eligible: false
+formal_candidate_rule: 任何準備升級為正式 Strategy Library 或 Experimental Paper 的候選，必須以凍結資料契約、參數、成本及樣本切分在 AWS Development 重跑，並另行驗證每日資料最終性。
+bounded_impact_check:
+  permissions_capital_and_live: unchanged
+  risk_broker_execution_reconciliation: unchanged
+  active_paper_context: unchanged
+  affected_cli_contracts: [tools/market/CLI.md, tools/backtest/CLI.md]
+  runtime_callers: none
+  deployment_and_automation: none
+  secret_scope: existing_FINMIND_TOKEN_only
+confidence: high
+next_receiver: Research Agent

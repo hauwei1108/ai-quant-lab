@@ -1,0 +1,77 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-total-margin-countertrend-crowding-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-21T09:12:33+08:00
+owner: Research Agent
+engine_id: tx-taiwan-total-margin-countertrend-crowding-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中 TX 下跌但全市場融資金額逆勢極端增加後，隔日做空。
+falsifiable_claim: 逆勢融資擁擠必須在一般與壓力成本後維持正 Edge，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day margin-money growth reaches its prior-only upper extreme while TX return is negative
+  direction: Bear short; otherwise cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  source_name: MarginPurchaseMoney
+  signal_field: daily_margin_growth
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_negative_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - margin-growth threshold excludes signal day and future observations
+  - exactly one MarginPurchaseMoney row is required per observation date
+  - provider accounting difference must be recorded, reproducible and no more than 2000 TWD in absolute value
+  - TX signal-day open-to-close return must be negative
+  - contract change or unsafe expiry results in cash
+  - next complete day open-to-close short only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 60 discovery round trips
+  - baseline or stress net points not positive
+  - removing largest winner makes net non-positive
+  - fewer than two positive frozen subperiods
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-total-margin-countertrend-crowding
+  cycle_id: research-20260821-finmind-total-margin-crowding
+  hypothesis_fingerprint: 69ad092bf0737c76de1a25d2fdd41da2e815488af89696555f213eafc2597919
+  prior_result_access: institutional_continuation_families_rejected
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 全市場散戶槓桿逆勢增加是不同於法人流量與市場廣度的經濟機制。
+  data_reuse_disclosure: TX 與 Regime 歷史重用，不宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  precheck_id: coverage-f6604c19d2486614a201
+  decision: coverage_sufficient
+  eligible_regime_observations: 594
+  artifact: workspace/research/cycles/research-20260821-finmind-total-margin-crowding/coverage/discovery.json
+  artifact_sha256: 301093c05923dbc33893e1827a57efd5eb81bc19067f641ed1346a976bde0981

@@ -1,0 +1,57 @@
+research_idea_schema_version: 1
+idea_id: taiwan-foreign-trust-agreement-close-value-regime-continuation-0.1.0
+created_at: 2026-08-21T07:11:00+08:00
+owner: Research Agent
+status: selected_for_frozen_discovery
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-institutional-stock-flow-agreement-close-value
+hypothesis: 在 Bull 或 Bear Regime 中，外資與投信對同一批股票同方向投入的收盤價換算淨額若達到過去一年極端，且 TX 同方向，可能延續至下一個 TX 日盤。
+economic_mechanism: 股票家數把每檔視為相同一票；以法人淨買賣股數乘同日收盤價，可讓較大經濟價值的共同流量取得較高權重，較接近對指數風險配置的資金壓力。
+data_contract:
+  provider: FinMind Sponsor
+  provider_datasets: [TaiwanStockInstitutionalInvestorsBuySell, TaiwanStockPrice]
+  investor_names: [Foreign_Investor, Investment_Trust]
+  universe_filter: 'stock_id matches ^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  historical_market_membership_join: forbidden
+  institutional_unit: shares
+  valuation_price: same-day close
+  joint_buy: both investor net shares are positive
+  joint_sell: both investor net shares are negative
+  per_stock_close_value_twd: (foreign net shares + trust net shares) * same-day close
+  daily_signed_close_value_twd: sum of positive and negative per-stock close values
+  disagreement_missing_or_zero: excluded
+  missing_or_invalid_close_for_agreed_stock: reject_whole_day
+  interpretation: closing-price-equivalent value, not actual institutional execution money
+frozen_rule:
+  reference: prior 252 eligible signed close-value observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  long: signed close value at or above upper percentile, TX signal-day return positive, signal-day Regime Bull
+  short: signed close value at or below lower percentile, TX signal-day return negative, signal-day Regime Bear
+  forbidden_regime: Sideway or uncertain remains cash
+  execution: next complete TX day open-to-close
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  discovery: 2010-01-04 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+falsification:
+  - at least 80 complete round trips after Regime gating
+  - net points after 6 and 8 points per side must both be positive
+  - net points after removing the largest winner must remain positive
+  - at least two of 2010-2012, 2013-2015 and 2016-2018 must be positive after baseline cost
+  - all integrity counters must be zero
+  - any failure rejects without direction, threshold, Regime, investor identity, valuation price or universe rescue
+data_reuse:
+  tx_and_regime_history_seen: true
+  foreign_only_breadth_result_seen_and_rejected: true
+  agreement_count_breadth_result_seen_and_rejected: true
+  exact_agreement_close_value_performance_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,82 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-down-turnover-capitulation
+created_at: 2026-08-21T10:35:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-down-turnover-capitulation-bear-reversal@0.1.0
+plain_language_conclusion: Bear 中台指下跌、現貨成交金額又極端集中在下跌證券後，隔日日盤確實有一些毛反彈，但平均每筆只有約 8.4 點，低於 12 點來回成本；扣成本後 129 筆合計虧 463 點，而且結果高度依賴 2008 年單一大反彈，所以不能成為策略。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  product: TAIWAN-DOWN-TURNOVER-SHARE
+  observation_count: 3442
+  period: 2005-01-03 through 2018-12-28
+  universe: numeric four-digit securities across mixed TWSE, TPEX, emerging, and TDR records
+  directional_denominator: up_turnover_money_twd + down_turnover_money_twd
+  flat_turnover_treatment: excluded
+  minimum_directional_security_count: 100
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  qualification_eligible: false
+  market_data_sha256: 9d2f2a7cf72f7a4e921f4775875180ca951ab47e0db70b547e78ccef9573f1f9
+  market_manifest_sha256: d7745ef7669c43526d89bfb28272343174136f7cc64f259a9dc2fa61c95f488d
+coverage:
+  eligible_regime_observations: 594
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-9b7d49950ce5da874acc
+  artifact_sha256: f699f302ff0a2422574fbcb6eaa4d7de994d46a9edd93fec6b618f54e60cd576
+  artifact_status: summarized_then_removed
+  engine_version: 1.55.0
+  hypothesis_sha256: c855834f68edaeb501b05787a7feb72b56ba4e98e8a7107b308a1f169b912b11
+  cost_points_per_side: 6
+  round_trips: 129
+  long_round_trips: 129
+  gross_pnl_points: 1085.0
+  average_gross_points_per_trade: 8.410852713178295
+  net_pnl_points: -463.0
+  largest_net_winner_points: 383.0
+  largest_winner_entry_date: 2008-10-28
+  net_without_largest_winner_points: -846.0
+  win_rate: 0.5038759689922481
+  sharpe_zero_rate: 0.009093456439034617
+  max_drawdown_price_normalized: -0.14944051012988246
+subperiods:
+  - {period: 2005-2009, round_trips: 48, gross_pnl_points: 29.0, net_pnl_points: -547.0, positive: false}
+  - {period: 2010-2014, round_trips: 48, gross_pnl_points: 865.0, net_pnl_points: 289.0, positive: true}
+  - {period: 2015-2018, round_trips: 33, gross_pnl_points: 191.0, net_pnl_points: -205.0, positive: false}
+falsification_gate:
+  minimum_60_round_trips: {required: 60, observed: 129, passed: true}
+  gross_points_positive: {observed: 1085.0, passed: true}
+  baseline_net_positive: {observed: -463.0, passed: false}
+  net_positive_without_largest_winner: {observed: -846.0, passed: false}
+  stress_net_positive: {passed: false, execution: not_run_because_higher_cost_cannot_improve_identical_trades}
+  at_least_two_of_three_positive_subperiods: {observed: 1, required: 2, passed: false}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  duplicate_turnover_dates: 0
+  future_turnover_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  direction_inverted: false
+  threshold_changed: false
+  regime_expanded: false
+  holding_period_changed: false
+  universe_changed: false
+  denominator_changed: false
+research_implication:
+  rejected_claim: Bear 恐慌賣壓成交金額集中可提供足以支付成本的次日 TX 多方反彈 Edge
+  useful_observation: 毛反彈存在但太小且集中於單一危機事件，不能把 gross 正值誤認為可交易 Edge
+  prohibited_next_step: 不得用同一探索期間反向、改分位、改 Regime、延長持有、改 universe 或分母救援
+  next_frontier: 回到不同經濟機制，優先尋找毛利幅度明顯高於成本且跨多個 Bear 時期存在的事件型 Specialist
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

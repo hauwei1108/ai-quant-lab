@@ -1,0 +1,77 @@
+research_result_schema_version: 1
+cycle_id: research-20260820-bull-confirmed-pullback-recovery
+completed_at: 2026-08-20T23:42:45+08:00
+owner: Research Agent
+mode: research
+evaluation_use: exploratory_only
+decision: rejected_at_frozen_discovery
+plain_conclusion: Bull 多頭中的回檔確認策略雖在 Discovery 成本後賺 950 點，但 17 年只有 18 筆完整交易，低於事前固定的 30 筆最低樣本；證據不足，不能因為賺錢而放寬門檻
+hypothesis:
+  id: tx-bull-confirmed-pullback-recovery-multiday
+  version: 0.1.0
+  engine_id: tx-bull-pullback-recovery
+  engine_version: 1.49.0
+  frozen_hypothesis_sha256: 801dbf4c3bc7088887084bdf6a4f067ab02c09a582b09f7d477180047c605576
+sample:
+  product: TX
+  evaluation_start: 2005-01-03
+  evaluation_end: 2021-12-31
+  observations: 4076
+  applicable_bull_regime_observations: 1313
+  cost_points_per_side: 6
+evidence:
+  run_id: bt-2380e7b9531a3c794d98
+  run_artifact_sha256: 8411e80bdac741fe7359adaf501623f121eee5ed79371d3c138787d8dda4cac5
+  artifact_status: summarized_then_removed
+performance:
+  armed_events: 39
+  confirmed_entries: 18
+  round_trips: 18
+  net_pnl_points_after_cost: 950.0
+  total_cost_points: 216.0
+  win_rate: 0.6111111111
+  average_holding_days: 2.6111111111
+  sharpe_zero_rate: 0.1916289021
+  max_drawdown_price_normalized: -0.0524193548
+  cash_ratio: 0.9884690873
+integrity:
+  future_information_used: false
+  forbidden_regime_exposure_observations: 0
+  uncertain_regime_exposure_observations: 0
+  expiry_unsafe_exposure_observations: 0
+  held_contract_substitutions: 0
+  same_period_reversals: 0
+  end_of_sample_open_positions: 0
+gate_results:
+  minimum_30_round_trips: {required: 30, observed: 18, passed: false}
+  baseline_net_positive: {observed: 950.0, passed: true}
+  integrity_clean: {observed: true, passed: true}
+  overall_passed: false
+stopped_without_opening:
+  cost_stress_8_points_per_side: true
+  largest_winner_removal: true
+  broad_period_robustness: true
+  chronological_2022_plus: true
+  tmf_transfer: true
+  aws_development: true
+interpretation:
+  - 正損益只能說這 18 筆在已看過的 Discovery 期間表現為正，不能排除少數偶然事件造成結果
+  - 研究要求的是在適合的 Bull Regime 有 Edge，不是全年獲利；本次淘汰原因仍只是該 Regime 內的有效交易太少
+  - 依事前規則不降低 30 筆門檻、不修改 ATR、均線、確認、停損或持有期限，也不偷看 2022 年後資料救援
+qualification:
+  formal_candidate_created: false
+  strategy_library_registered: false
+  aws_development_run: false
+  experimental_paper_ready: false
+effects:
+  fixed_2026_08_21_paper_strategy: tmf-foreign-options-agreement-only@0.1.0
+  fixed_paper_modified: false
+  signal: none
+  paper: none
+  risk: none
+  broker: none
+  github_actions: none
+  aws_runtime: none
+  automation: none
+  live: none
+next_step: 封存本家族，不在同一歷史上調參救援；回到 research frontier 尋找不同訊號來源或較高事件頻率的 Regime Specialist

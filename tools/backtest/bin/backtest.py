@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.49.0"
+ENGINE_VERSION = "1.55.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -48,6 +48,14 @@ SUPPORTED_STRATEGIES = [
     "tx-market-wide-options-sentiment-intraday",
     "tx-day-price-shock-night-reversal",
     "tx-day-price-shock-cross-session-reversal",
+    "tx-bull-pullback-recovery",
+    "tx-twse-market-breadth-intraday",
+    "tx-taiwan-four-digit-breadth-intraday",
+    "tx-taiwan-foreign-buy-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+    "tx-taiwan-total-margin-countertrend-crowding-intraday",
+    "tx-taiwan-down-turnover-capitulation-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -59,6 +67,14 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
     "tx-market-wide-options-sentiment-intraday",
+    "tx-bull-pullback-recovery",
+    "tx-twse-market-breadth-intraday",
+    "tx-taiwan-four-digit-breadth-intraday",
+    "tx-taiwan-foreign-buy-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+    "tx-taiwan-total-margin-countertrend-crowding-intraday",
+    "tx-taiwan-down-turnover-capitulation-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -68,6 +84,14 @@ RESEARCH_ONLY_ENGINES = {
     "tx-large-trader-open-interest-intraday",
     "tx-market-open-interest-intraday",
     "tx-market-wide-options-sentiment-intraday",
+    "tx-bull-pullback-recovery",
+    "tx-twse-market-breadth-intraday",
+    "tx-taiwan-four-digit-breadth-intraday",
+    "tx-taiwan-foreign-buy-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+    "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+    "tx-taiwan-total-margin-countertrend-crowding-intraday",
+    "tx-taiwan-down-turnover-capitulation-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -114,6 +138,14 @@ from tools.backtest.lib.txo_put_call_intraday import (
     TxoPutCallIntradayError,
     evaluate_txo_put_call_intraday,
 )
+from tools.backtest.lib.bull_pullback_recovery import (
+    BullPullbackRecoveryError,
+    evaluate_bull_pullback_recovery,
+)
+from tools.backtest.lib.twse_breadth_intraday import (
+    TwseBreadthIntradayError,
+    evaluate_twse_breadth_intraday,
+)
 
 LIBRARY = ROOT / "strategies" / "library"
 MARKET_ROOT = ROOT / "workspace" / "data" / "market" / "finmind" / "TaiwanFuturesDaily"
@@ -147,6 +179,69 @@ TXO_PUT_CALL_ROOT = (
     / "taifex"
     / "PutCallRatio"
     / "TXO-PUT-CALL"
+)
+TWSE_MARKET_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "twse"
+    / "MarketBreadth"
+    / "TWSE-BREADTH"
+)
+TAIWAN_FOUR_DIGIT_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceBreadth"
+    / "TAIWAN-FOUR-DIGIT-BREADTH"
+)
+TAIWAN_FOREIGN_BUY_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockInstitutionalInvestorsBuySellBreadth"
+    / "TAIWAN-FOREIGN-BUY-BREADTH"
+)
+TAIWAN_FOREIGN_TRUST_AGREEMENT_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockInstitutionalAgreementBreadth"
+    / "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
+)
+TAIWAN_FOREIGN_TRUST_AGREEMENT_CLOSE_VALUE_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockInstitutionalAgreementCloseValue"
+    / "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"
+)
+TAIWAN_TOTAL_MARGIN_PURCHASE_MONEY_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockTotalMarginPurchaseShortSale"
+    / "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY"
+)
+TAIWAN_DOWN_TURNOVER_SHARE_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceDirectionalTurnover"
+    / "TAIWAN-DOWN-TURNOVER-SHARE"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -1623,6 +1718,902 @@ def load_txo_put_call_market(
             "sha256": data_hash,
         }
     ]
+
+
+def select_bounded_snapshot_ranges(
+    normalized: list[tuple[date, date, dict[str, Any]]],
+    start: date,
+    end: date,
+) -> list[tuple[date, date, dict[str, Any]]]:
+    """Choose complete calendar coverage while ignoring nested probe snapshots."""
+
+    full = [item for item in normalized if item[0] <= start and item[1] >= end]
+    if full:
+        return [full[-1]]
+    latest_by_range: dict[tuple[date, date], dict[str, Any]] = {}
+    for range_start, range_end, snapshot in normalized:
+        if range_start <= end and range_end >= start:
+            latest_by_range[(range_start, range_end)] = snapshot
+    available = [
+        (range_start, range_end, snapshot)
+        for (range_start, range_end), snapshot in latest_by_range.items()
+    ]
+    selected: list[tuple[date, date, dict[str, Any]]] = []
+    cursor = start
+    while cursor <= end:
+        candidates = [
+            item
+            for item in available
+            if item[0] <= cursor <= item[1]
+        ]
+        if not candidates:
+            return []
+        chosen = max(candidates, key=lambda item: (item[1], item[0]))
+        selected.append(chosen)
+        cursor = chosen[1] + timedelta(days=1)
+    return selected
+
+
+def load_twse_market_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load one bounded immutable official TWSE stock-breadth snapshot."""
+
+    root = TWSE_MARKET_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "twse_breadth_market_missing", "TWSE market-breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "twse_breadth_index_invalid", "TWSE breadth snapshot index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "twse"
+        or index.get("dataset") != "MarketBreadth"
+        or index.get("product") != "TWSE-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "twse_breadth_index_invalid", "TWSE breadth snapshot identity is invalid")
+    normalized_snapshots: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "twse_breadth_index_invalid", "TWSE breadth snapshot entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "TWSE breadth requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "TWSE breadth requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized_snapshots.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized_snapshots,
+        start,
+        end,
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "twse_breadth_bounded_snapshot_missing",
+            "Sealed TWSE breadth chunks do not cover the complete research window",
+        )
+    expected_manifest = {
+        "source": "twse",
+        "dataset": "MarketBreadth",
+        "product": "TWSE-BREADTH",
+        "breadth_scope": "stocks",
+        "decision_usable_from": "next_trading_day_only",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "twse_breadth_market_missing", "TWSE breadth snapshot files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "twse_breadth_integrity_failed", "TWSE breadth snapshot hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "twse_breadth_manifest_invalid", "TWSE breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "twse_breadth_manifest_invalid", "TWSE breadth manifest safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "TWSE breadth date")
+                advances = int(row["advances"])
+                declines = int(row["declines"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "twse_breadth_data_invalid", "TWSE breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TWSE"
+                or row.get("scope") != "stocks"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or advances < 0
+                or declines < 0
+                or advances + declines <= 0
+            ):
+                raise CliError(4, "twse_breadth_data_invalid", "TWSE breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "twse_breadth_data_duplicate", "TWSE breadth contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "twse_breadth_market_missing", "TWSE breadth has no requested observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_four_digit_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable FinMind mixed-market four-digit breadth."""
+
+    root = TAIWAN_FOUR_DIGIT_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "four_digit_breadth_market_missing", "Four-digit breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "four_digit_breadth_index_invalid", "Four-digit breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceBreadth"
+        or index.get("product") != "TAIWAN-FOUR-DIGIT-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "four_digit_breadth_index_invalid", "Four-digit breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "four_digit_breadth_index_invalid", "Four-digit breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "breadth requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "breadth requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "four_digit_breadth_bounded_snapshot_missing",
+            "Sealed four-digit breadth snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceBreadth",
+        "product": "TAIWAN-FOUR-DIGIT-BREADTH",
+        "breadth_scope": "numeric_four_digit_equity_like",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "four_digit_breadth_market_missing", "Four-digit breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "four_digit_breadth_integrity_failed", "Four-digit breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "four_digit_breadth_manifest_invalid", "Four-digit breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "four_digit_breadth_manifest_invalid", "Four-digit breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "four-digit breadth date")
+                advances = int(row["advances"])
+                declines = int(row["declines"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "four_digit_breadth_data_invalid", "Four-digit breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_equity_like"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or advances < 0
+                or declines < 0
+                or advances + declines <= 0
+            ):
+                raise CliError(4, "four_digit_breadth_data_invalid", "Four-digit breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "four_digit_breadth_data_duplicate", "Four-digit breadth contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "four_digit_breadth_market_missing", "Four-digit breadth has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_foreign_buy_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable FinMind foreign-investor breadth."""
+
+    root = TAIWAN_FOREIGN_BUY_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "foreign_buy_breadth_market_missing", "Foreign breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "foreign_buy_breadth_index_invalid", "Foreign breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockInstitutionalInvestorsBuySellBreadth"
+        or index.get("product") != "TAIWAN-FOREIGN-BUY-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "foreign_buy_breadth_index_invalid", "Foreign breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "foreign_buy_breadth_index_invalid", "Foreign breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "foreign breadth requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "foreign breadth requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "foreign_buy_breadth_bounded_snapshot_missing",
+            "Sealed foreign breadth snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockInstitutionalInvestorsBuySellBreadth",
+        "product": "TAIWAN-FOREIGN-BUY-BREADTH",
+        "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+        "breadth_scope": "numeric_four_digit_foreign_investor_flow",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "investor_name": "Foreign_Investor",
+        "excluded_investor_names": [
+            "Foreign_Dealer_Self",
+            "Investment_Trust",
+            "Dealer_self",
+            "Dealer_Hedging",
+        ],
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_revision_risk": "historical_current_snapshot",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "foreign_buy_breadth_market_missing", "Foreign breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "foreign_buy_breadth_integrity_failed", "Foreign breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "foreign_buy_breadth_manifest_invalid", "Foreign breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "foreign_buy_breadth_manifest_invalid", "Foreign breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "foreign breadth date")
+                advances = int(row["advances"])
+                declines = int(row["declines"])
+                unchanged = int(row["unchanged"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "foreign_buy_breadth_data_invalid", "Foreign breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_foreign_investor_flow"
+                or row.get("investor_name") != "Foreign_Investor"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or advances < 0
+                or declines < 0
+                or unchanged < 0
+                or advances + declines <= 0
+            ):
+                raise CliError(4, "foreign_buy_breadth_data_invalid", "Foreign breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "foreign_buy_breadth_data_duplicate", "Foreign breadth contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "foreign_buy_breadth_market_missing", "Foreign breadth has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_foreign_trust_agreement_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable foreign-and-trust agreement breadth."""
+
+    root = TAIWAN_FOREIGN_TRUST_AGREEMENT_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "agreement_breadth_market_missing", "Agreement breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "agreement_breadth_index_invalid", "Agreement breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockInstitutionalAgreementBreadth"
+        or index.get("product") != "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "agreement_breadth_index_invalid", "Agreement breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "agreement_breadth_index_invalid", "Agreement breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "agreement requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "agreement requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(4, "agreement_breadth_bounded_snapshot_missing", "Sealed agreement snapshots do not cover the research window")
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockInstitutionalAgreementBreadth",
+        "product": "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH",
+        "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+        "breadth_scope": "numeric_four_digit_foreign_trust_agreement_flow",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "investor_names": ["Foreign_Investor", "Investment_Trust"],
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_revision_risk": "historical_current_snapshot",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "agreement_breadth_market_missing", "Agreement breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "agreement_breadth_integrity_failed", "Agreement breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "agreement_breadth_manifest_invalid", "Agreement breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "agreement_breadth_manifest_invalid", "Agreement breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "agreement breadth date")
+                advances = int(row["advances"])
+                declines = int(row["declines"])
+                unchanged = int(row["unchanged"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "agreement_breadth_data_invalid", "Agreement breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_foreign_trust_agreement_flow"
+                or row.get("investor_names") != ["Foreign_Investor", "Investment_Trust"]
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or advances < 0
+                or declines < 0
+                or unchanged < 0
+                or advances + declines <= 0
+            ):
+                raise CliError(4, "agreement_breadth_data_invalid", "Agreement breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "agreement_breadth_data_duplicate", "Agreement breadth contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "agreement_breadth_market_missing", "Agreement breadth has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_foreign_trust_agreement_close_value(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable foreign-and-trust agreement close values."""
+
+    root = TAIWAN_FOREIGN_TRUST_AGREEMENT_CLOSE_VALUE_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "agreement_close_value_market_missing", "Agreement close-value data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "agreement_close_value_index_invalid", "Agreement close-value index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockInstitutionalAgreementCloseValue"
+        or index.get("product") != "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "agreement_close_value_index_invalid", "Agreement close-value identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "agreement_close_value_index_invalid", "Agreement close-value entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "agreement close-value requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "agreement close-value requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(4, "agreement_close_value_bounded_snapshot_missing", "Sealed agreement close-value snapshots do not cover the research window")
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockInstitutionalAgreementCloseValue",
+        "product": "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE",
+        "provider_datasets": [
+            "TaiwanStockInstitutionalInvestorsBuySell",
+            "TaiwanStockPrice",
+        ],
+        "signal_scope": "numeric_four_digit_foreign_trust_agreement_close_value",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "investor_names": ["Foreign_Investor", "Investment_Trust"],
+        "institutional_unit": "shares",
+        "valuation_price": "same_day_close",
+        "interpretation": "closing_price_equivalent_not_execution_money",
+        "missing_close_for_agreed_stock": "reject_whole_day",
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_revision_risk": "historical_current_snapshot",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "agreement_close_value_market_missing", "Agreement close-value files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "agreement_close_value_integrity_failed", "Agreement close-value hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "agreement_close_value_manifest_invalid", "Agreement close-value manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "agreement_close_value_manifest_invalid", "Agreement close-value safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "agreement close-value date")
+                joint_buy = float(row["joint_buy_close_value_twd"])
+                joint_sell = float(row["joint_sell_close_value_twd"])
+                signed_value = float(row["signed_close_value_twd"])
+                agreed_count = int(row["agreed_stock_count"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "agreement_close_value_data_invalid", "Agreement close-value row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_foreign_trust_agreement_close_value"
+                or row.get("investor_names") != ["Foreign_Investor", "Investment_Trust"]
+                or row.get("valuation_price") != "same_day_close"
+                or row.get("interpretation") != "closing_price_equivalent_not_execution_money"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or not all(math.isfinite(value) for value in (joint_buy, joint_sell, signed_value))
+                or joint_buy < 0
+                or joint_sell < 0
+                or agreed_count <= 0
+                or not math.isclose(signed_value, joint_buy - joint_sell, rel_tol=1e-12, abs_tol=0.01)
+            ):
+                raise CliError(4, "agreement_close_value_data_invalid", "Agreement close-value row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "agreement_close_value_data_duplicate", "Agreement close-value contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "agreement_close_value_market_missing", "Agreement close-value has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_total_margin_purchase_money(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable total-market margin-purchase money observations."""
+
+    root = TAIWAN_TOTAL_MARGIN_PURCHASE_MONEY_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "total_margin_market_missing", "Total-margin money data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "total_margin_index_invalid", "Total-margin index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockTotalMarginPurchaseShortSale"
+        or index.get("product") != "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "total_margin_index_invalid", "Total-margin identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "total_margin_index_invalid", "Total-margin entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "total-margin requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "total-margin requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "total_margin_bounded_snapshot_missing",
+            "Sealed total-margin snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockTotalMarginPurchaseShortSale",
+        "product": "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+        "provider_datasets": ["TaiwanStockTotalMarginPurchaseShortSale"],
+        "signal_scope": "total_margin_purchase_money",
+        "market_scope": "taiwan_total_market_provider_aggregate",
+        "provider_name": "MarginPurchaseMoney",
+        "amount_unit": "provider_reported_twd",
+        "accounting_identity": "TodayBalance == YesBalance + buy - sell - Return",
+        "accounting_identity_tolerance_twd": 2000,
+        "invalid_yesterday_balance": "reject_whole_day",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_revision_risk": "historical_current_snapshot",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "total_margin_market_missing", "Total-margin files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "total_margin_integrity_failed", "Total-margin hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "total_margin_manifest_invalid", "Total-margin manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "total_margin_manifest_invalid", "Total-margin safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "total-margin date")
+                today = int(row["today_balance_twd"])
+                yesterday = int(row["yesterday_balance_twd"])
+                buy = int(row["buy_twd"])
+                sell = int(row["sell_twd"])
+                cash_repayment = int(row["cash_repayment_twd"])
+                accounting_difference = int(row["accounting_difference_twd"])
+                growth = float(row["daily_margin_growth"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "total_margin_data_invalid", "Total-margin row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            expected_growth = (today - yesterday) / yesterday if yesterday > 0 else math.nan
+            expected_today = yesterday + buy - sell - cash_repayment
+            if (
+                row.get("market") != "TAIWAN_TOTAL"
+                or row.get("scope") != "total_margin_purchase_money"
+                or row.get("name") != "MarginPurchaseMoney"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or min(today, yesterday, buy, sell, cash_repayment) < 0
+                or yesterday <= 0
+                or accounting_difference != today - expected_today
+                or abs(accounting_difference) > 2000
+                or not math.isfinite(growth)
+                or not math.isclose(growth, expected_growth, rel_tol=1e-12, abs_tol=1e-15)
+            ):
+                raise CliError(4, "total_margin_data_invalid", "Total-margin row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "total_margin_data_duplicate", "Total-margin data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "total_margin_market_missing", "Total-margin data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_down_turnover_share(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable four-digit cash-equity directional-turnover shares."""
+
+    root = TAIWAN_DOWN_TURNOVER_SHARE_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "down_turnover_market_missing", "Down-turnover data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "down_turnover_index_invalid", "Down-turnover index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceDirectionalTurnover"
+        or index.get("product") != "TAIWAN-DOWN-TURNOVER-SHARE"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "down_turnover_index_invalid", "Down-turnover identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "down_turnover_index_invalid", "Down-turnover entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "down-turnover requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "down-turnover requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "down_turnover_bounded_snapshot_missing",
+            "Sealed down-turnover snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceDirectionalTurnover",
+        "product": "TAIWAN-DOWN-TURNOVER-SHARE",
+        "provider_dataset": "TaiwanStockPrice",
+        "turnover_scope": "numeric_four_digit_directional_turnover",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "signal_field": "down_turnover_share",
+        "directional_denominator": "up_turnover_money_twd + down_turnover_money_twd",
+        "flat_turnover_treatment": "excluded",
+        "minimum_directional_security_count": 100,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "down_turnover_market_missing", "Down-turnover files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "down_turnover_integrity_failed", "Down-turnover hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "down_turnover_manifest_invalid", "Down-turnover manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "down_turnover_manifest_invalid", "Down-turnover safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "down-turnover date")
+                up_money = int(row["up_turnover_money_twd"])
+                down_money = int(row["down_turnover_money_twd"])
+                flat_money = int(row["flat_turnover_money_twd"])
+                up_count = int(row["up_security_count"])
+                down_count = int(row["down_security_count"])
+                flat_count = int(row["flat_security_count"])
+                directional_count = int(row["directional_security_count"])
+                down_share = float(row["down_turnover_share"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "down_turnover_data_invalid", "Down-turnover row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            directional_money = up_money + down_money
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_directional_turnover"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or min(up_money, down_money, flat_money, up_count, down_count, flat_count) < 0
+                or directional_count != up_count + down_count
+                or directional_count < 100
+                or directional_money <= 0
+                or not math.isfinite(down_share)
+                or not math.isclose(down_share, down_money / directional_money, rel_tol=1e-12, abs_tol=1e-15)
+            ):
+                raise CliError(4, "down_turnover_data_invalid", "Down-turnover row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "down_turnover_data_duplicate", "Down-turnover data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "down_turnover_market_missing", "Down-turnover data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
 
 
 def load_shioaji_minute_market(
@@ -9758,15 +10749,32 @@ def command_run(args: argparse.Namespace):
             "tx-large-trader-open-interest-intraday",
             "tx-market-open-interest-intraday",
             "tx-market-wide-options-sentiment-intraday",
+            "tx-twse-market-breadth-intraday",
+            "tx-taiwan-four-digit-breadth-intraday",
+            "tx-taiwan-foreign-buy-breadth-intraday",
+            "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+            "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+            "tx-taiwan-total-margin-countertrend-crowding-intraday",
+            "tx-taiwan-down-turnover-capitulation-intraday",
         }
         else load_market(args.data, start, end)
     )
     series = (
         trend_front_series(rows, config.get("session", "day"))
-        if engine_id == "tx-trend-following"
+        if engine_id in {"tx-trend-following", "tx-bull-pullback-recovery"}
         else front_series(rows, config.get("session", "day"))
     )
-    if engine_id == "tx-trend-following":
+    if engine_id in {
+        "tx-trend-following",
+        "tx-bull-pullback-recovery",
+        "tx-twse-market-breadth-intraday",
+        "tx-taiwan-four-digit-breadth-intraday",
+        "tx-taiwan-foreign-buy-breadth-intraday",
+        "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+        "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+        "tx-taiwan-total-margin-countertrend-crowding-intraday",
+        "tx-taiwan-down-turnover-capitulation-intraday",
+    }:
         if product_spec is None:
             raise CliError(
                 4,
@@ -9781,6 +10789,13 @@ def command_run(args: argparse.Namespace):
     institutional_rows: list[dict[str, Any]] | None = None
     large_trader_rows: list[dict[str, Any]] | None = None
     txo_put_call_rows: list[dict[str, Any]] | None = None
+    twse_breadth_rows: list[dict[str, Any]] | None = None
+    four_digit_breadth_rows: list[dict[str, Any]] | None = None
+    foreign_buy_breadth_rows: list[dict[str, Any]] | None = None
+    agreement_breadth_rows: list[dict[str, Any]] | None = None
+    agreement_close_value_rows: list[dict[str, Any]] | None = None
+    total_margin_rows: list[dict[str, Any]] | None = None
+    down_turnover_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -9830,6 +10845,45 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *txo_put_call_evidence]
+    if engine_id == "tx-twse-market-breadth-intraday":
+        twse_breadth_rows, twse_breadth_evidence = load_twse_market_breadth(start, end)
+        data_evidence = [*data_evidence, *twse_breadth_evidence]
+    if engine_id == "tx-taiwan-four-digit-breadth-intraday":
+        four_digit_breadth_rows, four_digit_breadth_evidence = load_taiwan_four_digit_breadth(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *four_digit_breadth_evidence]
+    if engine_id == "tx-taiwan-foreign-buy-breadth-intraday":
+        foreign_buy_breadth_rows, foreign_buy_breadth_evidence = load_taiwan_foreign_buy_breadth(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *foreign_buy_breadth_evidence]
+    if engine_id == "tx-taiwan-foreign-trust-agreement-breadth-intraday":
+        agreement_breadth_rows, agreement_breadth_evidence = load_taiwan_foreign_trust_agreement_breadth(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *agreement_breadth_evidence]
+    if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday":
+        agreement_close_value_rows, agreement_close_value_evidence = load_taiwan_foreign_trust_agreement_close_value(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *agreement_close_value_evidence]
+    if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday":
+        total_margin_rows, total_margin_evidence = load_taiwan_total_margin_purchase_money(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *total_margin_evidence]
+    if engine_id == "tx-taiwan-down-turnover-capitulation-intraday":
+        down_turnover_rows, down_turnover_evidence = load_taiwan_down_turnover_share(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *down_turnover_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -9861,6 +10915,22 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-market-wide-options-sentiment-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "txo_put_call_intraday.py").resolve()
+        )
+    elif engine_id == "tx-bull-pullback-recovery":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "bull_pullback_recovery.py").resolve()
+        )
+    elif engine_id in {
+        "tx-twse-market-breadth-intraday",
+        "tx-taiwan-four-digit-breadth-intraday",
+        "tx-taiwan-foreign-buy-breadth-intraday",
+        "tx-taiwan-foreign-trust-agreement-breadth-intraday",
+        "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+        "tx-taiwan-total-margin-countertrend-crowding-intraday",
+        "tx-taiwan-down-turnover-capitulation-intraday",
+    }:
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "twse_breadth_intraday.py").resolve()
         )
     engine_source_evidence = [
         {"type": "engine_source", "path": str(path), "sha256": file_hash(path)}
@@ -9920,6 +10990,114 @@ def command_run(args: argparse.Namespace):
     try:
         if engine_id == "tx-trend-following":
             result = run_trend(series, config, strategy, regime_spec)
+        elif engine_id == "tx-bull-pullback-recovery":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Bull pullback recovery requires a versioned Regime")
+            try:
+                result = evaluate_bull_pullback_recovery(
+                    series,
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except BullPullbackRecoveryError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-twse-market-breadth-intraday":
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    twse_breadth_rows or [],
+                    config,
+                    strategy,
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-four-digit-breadth-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "Mixed-market breadth requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    four_digit_breadth_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-foreign-buy-breadth-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "Foreign breadth requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    foreign_buy_breadth_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-foreign-trust-agreement-breadth-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Agreement breadth requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    agreement_breadth_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Agreement close value requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    agreement_close_value_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Total-margin crowding requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    total_margin_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-down-turnover-capitulation-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Down-turnover capitulation requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    down_turnover_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-sideway-mean-reversion":
             result = run_mean_reversion(series, config, strategy, regime_spec)
         elif engine_id == "tx-sideway-confirmed-reversion":
@@ -10145,6 +11323,20 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-market-open-interest-intraday"
                 else "prior_official_market_wide_txo_put_call_totals_next_tx_day_open_to_close_exploratory_unknown_publication"
                 if engine_id == "tx-market-wide-options-sentiment-intraday"
+                else "prior_official_twse_stock_breadth_next_tx_day_open_to_close"
+                if engine_id == "tx-twse-market-breadth-intraday"
+                else "prior_finmind_mixed_four_digit_breadth_and_completed_regime_next_tx_day_open_to_close"
+                if engine_id == "tx-taiwan-four-digit-breadth-intraday"
+                else "prior_finmind_foreign_buy_breadth_and_completed_regime_next_tx_day_open_to_close"
+                if engine_id == "tx-taiwan-foreign-buy-breadth-intraday"
+                else "prior_finmind_foreign_trust_agreement_breadth_and_completed_regime_next_tx_day_open_to_close"
+                if engine_id == "tx-taiwan-foreign-trust-agreement-breadth-intraday"
+                else "prior_finmind_foreign_trust_agreement_close_value_and_completed_regime_next_tx_day_open_to_close"
+                if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday"
+                else "prior_finmind_cash_equity_down_turnover_and_completed_bear_regime_next_tx_day_open_to_close_long"
+                if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
+                else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
+                if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
                 if engine_id == "tx-prior-day-price-shock-intraday-reversal"
                 else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"
@@ -10279,6 +11471,20 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-market-open-interest-intraday"
             else "prior_official_market_wide_txo_put_call_totals_next_tx_day_open_to_close_exploratory_unknown_publication"
             if engine_id == "tx-market-wide-options-sentiment-intraday"
+            else "prior_official_twse_stock_breadth_next_tx_day_open_to_close"
+            if engine_id == "tx-twse-market-breadth-intraday"
+            else "prior_finmind_mixed_four_digit_breadth_and_completed_regime_next_tx_day_open_to_close"
+            if engine_id == "tx-taiwan-four-digit-breadth-intraday"
+            else "prior_finmind_foreign_buy_breadth_and_completed_regime_next_tx_day_open_to_close"
+            if engine_id == "tx-taiwan-foreign-buy-breadth-intraday"
+            else "prior_finmind_foreign_trust_agreement_breadth_and_completed_regime_next_tx_day_open_to_close"
+            if engine_id == "tx-taiwan-foreign-trust-agreement-breadth-intraday"
+            else "prior_finmind_foreign_trust_agreement_close_value_and_completed_regime_next_tx_day_open_to_close"
+            if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday"
+            else "prior_finmind_cash_equity_down_turnover_and_completed_bear_regime_next_tx_day_open_to_close_long"
+            if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
+            else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
+            if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
             if engine_id == "tx-prior-day-price-shock-intraday-reversal"
             else "complete_day_price_shock_same_trading_date_night_open_to_close_explicit_near_contract"

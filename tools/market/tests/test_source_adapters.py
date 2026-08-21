@@ -26,6 +26,132 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_entitlement_adapter_returns_only_usage_and_limit(self) -> None:
+        payload = json.dumps(
+            {
+                "user_count": 14,
+                "api_request_limit": 6000,
+                "email": "must-not-leave-source-boundary@example.com",
+            }
+        ).encode("utf-8")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ) as urlopen:
+            result = sources.fetch_finmind_entitlement("super-secret-token")
+
+        self.assertEqual(
+            result,
+            {"user_count": 14, "api_request_limit": 6000},
+        )
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, sources.FINMIND_USER_INFO_API)
+        self.assertEqual(
+            request.get_header("Authorization"),
+            "Bearer super-secret-token",
+        )
+        self.assertNotIn("email", result)
+
+    def test_twse_market_breadth_adapter_uses_stock_counts_from_official_daily_table(self) -> None:
+        payload = json.dumps(
+            {
+                "stat": "OK",
+                "date": "20160104",
+                "tables": [
+                    {
+                        "title": "漲跌證券數合計",
+                        "fields": ["類型", "整體市場", "股票"],
+                        "data": [
+                            ["上漲(漲停)", "1,558(8)", "117(6)"],
+                            ["下跌(跌停)", "3,449(63)", "708(1)"],
+                            ["持平", "192", "37"],
+                            ["未成交", "4,721", "8"],
+                            ["無比價", "1,313", "3"],
+                        ],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ) as urlopen:
+            result = sources.fetch_twse_market_breadth(
+                date(2016, 1, 4),
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2016-01-04",
+                    "market": "TWSE",
+                    "scope": "stocks",
+                    "advances": 117,
+                    "advance_limits": 6,
+                    "declines": 708,
+                    "decline_limits": 1,
+                    "unchanged": 37,
+                    "no_trade": 8,
+                    "no_comparison": 3,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ],
+        )
+        request = urlopen.call_args.args[0]
+        tls_context = urlopen.call_args.kwargs["context"]
+        self.assertTrue(tls_context.check_hostname)
+        self.assertEqual(tls_context.verify_mode, sources.ssl.CERT_REQUIRED)
+        self.assertFalse(tls_context.verify_flags & sources.ssl.VERIFY_X509_STRICT)
+        self.assertEqual(request.full_url.count("date=20160104"), 1)
+        self.assertIn("type=MS", request.full_url)
+        self.assertIn("response=json", request.full_url)
+
+    def test_twse_market_breadth_adapter_rejects_response_date_mismatch(self) -> None:
+        payload = json.dumps(
+            {"stat": "OK", "date": "20160105", "tables": []},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_twse_market_breadth(date(2016, 1, 4), date(2016, 1, 4))
+        self.assertEqual(raised.exception.error_code, "twse_market_breadth_date_mismatch")
+
+    def test_twse_market_breadth_adapter_rejects_non_stock_table_contract(self) -> None:
+        payload = json.dumps(
+            {
+                "stat": "OK",
+                "date": "20160104",
+                "tables": [
+                    {
+                        "title": "漲跌證券數合計",
+                        "fields": ["類型", "整體市場"],
+                        "data": [],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_twse_market_breadth(date(2016, 1, 4), date(2016, 1, 4))
+        self.assertEqual(raised.exception.error_code, "twse_market_breadth_schema_mismatch")
+
     def test_taifex_put_call_adapter_uses_official_totals_and_computes_ratios(self) -> None:
         payload = (
             "日期,賣權成交量,買權成交量,買賣權成交量比率%,賣權未平倉量,買權未平倉量,買賣權未平倉量比率%\r\n"
@@ -306,6 +432,181 @@ class MarketSourceAdapterTests(unittest.TestCase):
         request = urlopen.call_args.args[0]
         self.assertIn("dataset=TaiwanFuturesDaily", request.full_url)
         self.assertEqual(request.headers["Authorization"], "Bearer test-token")
+
+    def test_finmind_all_stock_daily_adapter_requests_one_date_without_stock_id(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "stock_id": "2330",
+                "Trading_Volume": 39163000,
+                "Trading_money": 5608987000,
+                "open": 143.0,
+                "max": 144.5,
+                "min": 142.0,
+                "close": 143.5,
+                "spread": 0.5,
+                "Trading_turnover": 13134,
+            }
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ) as urlopen:
+            result = sources.fetch_finmind_all_stock_daily(
+                "test-token",
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(result, rows)
+        request = urlopen.call_args.args[0]
+        query = request.full_url.split("?", 1)[1]
+        self.assertIn("dataset=TaiwanStockPrice", query)
+        self.assertIn("start_date=2016-01-04", query)
+        self.assertNotIn("data_id=", query)
+        self.assertNotIn("end_date=", query)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_finmind_all_stock_daily_adapter_rejects_duplicate_stock_identity(self) -> None:
+        row = {
+            "date": "2016-01-04",
+            "stock_id": "2330",
+            "Trading_Volume": 39163000,
+            "Trading_money": 5608987000,
+            "open": 143.0,
+            "max": 144.5,
+            "min": 142.0,
+            "close": 143.5,
+            "spread": 0.5,
+            "Trading_turnover": 13134,
+        }
+        payload = json.dumps({"data": [row, dict(row)]}).encode("utf-8")
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(payload),
+        ):
+            with self.assertRaises(sources.MarketSourceError) as raised:
+                sources.fetch_finmind_all_stock_daily(
+                    "test-token",
+                    date(2016, 1, 4),
+                )
+
+        self.assertEqual(raised.exception.error_code, "stock_identity_invalid")
+
+    def test_finmind_four_digit_breadth_uses_only_stable_numeric_universe(self) -> None:
+        rows = [
+            {"stock_id": "0050", "spread": 1, "close": 10},
+            {"stock_id": "2330", "spread": 1, "close": 100},
+            {"stock_id": "6488", "spread": -1, "close": 80},
+            {"stock_id": "1101", "spread": 0, "close": 20},
+            {"stock_id": "2881A", "spread": 1, "close": 10},
+            {"stock_id": "720001", "spread": 1, "close": 0.1},
+            {"stock_id": "9999", "spread": 0, "close": 0},
+        ]
+        with patch.object(
+            sources,
+            "fetch_finmind_all_stock_daily",
+            return_value=rows,
+        ):
+            result = sources.fetch_finmind_four_digit_breadth(
+                "test-token",
+                date(2016, 1, 4),
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2016-01-04",
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_equity_like",
+                    "advances": 1,
+                    "declines": 1,
+                    "unchanged": 1,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ],
+        )
+
+    def test_finmind_all_stock_institutional_daily_uses_sponsor_date_query(self) -> None:
+        rows = [
+            {
+                "date": "2016-01-04",
+                "stock_id": "2330",
+                "buy": 12000,
+                "name": "Foreign_Investor",
+                "sell": 7000,
+            },
+            {
+                "date": "2016-01-04",
+                "stock_id": "2330",
+                "buy": 10,
+                "name": "Dealer_Hedging",
+                "sell": 20,
+            },
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ) as urlopen:
+            result = sources.fetch_finmind_all_stock_institutional_daily(
+                "test-token",
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(result, rows)
+        request = urlopen.call_args.args[0]
+        query = request.full_url.split("?", 1)[1]
+        self.assertIn(
+            "dataset=TaiwanStockInstitutionalInvestorsBuySell",
+            query,
+        )
+        self.assertIn("start_date=2016-01-04", query)
+        self.assertNotIn("data_id=", query)
+        self.assertNotIn("end_date=", query)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+
+    def test_finmind_foreign_buy_breadth_counts_only_four_digit_foreign_investor(self) -> None:
+        rows = [
+            {"stock_id": "2330", "name": "Foreign_Investor", "buy": 12, "sell": 7},
+            {"stock_id": "6488", "name": "Foreign_Investor", "buy": 3, "sell": 10},
+            {"stock_id": "1101", "name": "Foreign_Investor", "buy": 5, "sell": 5},
+            {"stock_id": "0050", "name": "Foreign_Investor", "buy": 100, "sell": 0},
+            {"stock_id": "2881A", "name": "Foreign_Investor", "buy": 100, "sell": 0},
+            {"stock_id": "2330", "name": "Foreign_Dealer_Self", "buy": 0, "sell": 100},
+            {"stock_id": "6488", "name": "Investment_Trust", "buy": 100, "sell": 0},
+        ]
+        with patch.object(
+            sources,
+            "fetch_finmind_all_stock_institutional_daily",
+            return_value=rows,
+        ):
+            result = sources.fetch_finmind_foreign_buy_breadth(
+                "test-token",
+                date(2016, 1, 4),
+                date(2016, 1, 4),
+            )
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "date": "2016-01-04",
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_foreign_investor_flow",
+                    "investor_name": "Foreign_Investor",
+                    "advances": 1,
+                    "declines": 1,
+                    "unchanged": 1,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ],
+        )
 
     def test_finmind_foreign_derivatives_adapter_normalizes_futures_and_options(self) -> None:
         futures_rows = [

@@ -1,0 +1,79 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-foreign-buy-breadth
+created_at: 2026-08-21T02:35:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-foreign-buy-breadth-regime-continuation@0.1.0
+plain_language_conclusion: 外資同一天買超或賣超很多股票，配合既有多頭或空頭狀態，並沒有帶來可支付成本的隔日延續優勢；三個時期都虧損，因此不是只在某幾年失效。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+  product: TAIWAN-FOREIGN-BUY-BREADTH
+  investor_name: Foreign_Investor
+  universe: 'stock_id matches ^[1-9][0-9]{3}$; mixed TWSE/TPEX/emerging/TDR'
+  observation_count: 2208
+  period: 2010-01-04 through 2018-12-28
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  provider_revision_risk: historical response may include later revisions
+  qualification_eligible: false
+coverage:
+  eligible_regime_observations: 721
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-cb2d83b6c7a60ae6921f
+  artifact_sha256: 90353c313cc55a98a718e0fd09212e08ae796d048b27c980e8d1309aaf01543e
+  cost_points_per_side: 6
+  round_trips: 120
+  long_round_trips: 58
+  short_round_trips: 62
+  gross_pnl_points: -1426.0
+  net_pnl_points: -2866.0
+  largest_net_winner_points: 257.0
+  net_without_largest_winner_points: -3123.0
+  sharpe_zero_rate: -1.1314035698190699
+  max_drawdown_price_normalized: -0.30334186834850974
+stress:
+  run_id: bt-ddc481e1b92217b568a7
+  artifact_sha256: 2693eb3ccd9c1b69d5331a7ee272a4a74ea3e126a5ce2231779ca4cec05215d2
+  cost_points_per_side: 8
+  round_trips: 120
+  gross_pnl_points: -1426.0
+  net_pnl_points: -3346.0
+subperiods_at_baseline_cost:
+  - {period: 2010-2012, round_trips: 41, gross_pnl_points: -857.0, net_pnl_points: -1349.0}
+  - {period: 2013-2015, round_trips: 47, gross_pnl_points: -225.0, net_pnl_points: -789.0}
+  - {period: 2016-2018, round_trips: 32, gross_pnl_points: -344.0, net_pnl_points: -728.0}
+falsification_gate:
+  minimum_80_round_trips: passed
+  baseline_net_positive: failed
+  stress_net_positive: failed
+  net_positive_without_largest_winner: failed
+  at_least_two_of_three_positive_subperiods: failed
+  integrity_all_zero: passed
+integrity:
+  duplicate_breadth_dates: 0
+  future_breadth_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  threshold_changed: false
+  direction_inverted: false
+  regime_expanded: false
+  investor_identity_changed: false
+  universe_changed: false
+research_implication:
+  rejected_claim: 外資買賣家數的極端水位在 Bull／Bear 中具有隔日同向延續
+  not_rejected:
+    - 外資資金流的金額集中度或大額權值股衝擊是不同機制
+    - 外資與投信之間的分歧或一致性是不同機制
+  prohibited_next_step: 不得用相同探索期間反向、改分位或改 Regime 救援本假說
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,61 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-four-digit-breadth
+created_at: 2026-08-21T02:07:06+08:00
+owner: Research Agent
+status: completed
+decision: reject_all_hypotheses_without_rescue
+plain_language_conclusion: 全台四碼混合市場的極端漲跌家數，在事前指定的 Bull／Bear 順勢與 Sideway 反轉 Regime 中都沒有支付交易成本後的 Edge；不反手、不改門檻、不開封後段資料救援。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  product: TAIWAN-FOUR-DIGIT-BREADTH
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  immutable_snapshot_count: 9
+  observation_count: 2208
+  data_start: 2010-01-04
+  data_end: 2018-12-28
+  qualification_eligible: false
+results:
+  taiwan-four-digit-breadth-regime-continuation:
+    baseline: {run_id: bt-4ba352de87e436dc670c, run_sha256: b1f2c60d158e5f538030b9e9b88ca67b10fdb03155c17d422f1dd0b8bc96f56d, round_trips: 105, gross_points: -1250.0, net_points: -2510.0, win_rate: 0.3047619047619048, sharpe: -0.9289945848953057}
+    stress: {run_id: bt-aece792c801c1ae0d157, run_sha256: fd417513c380dee891d334cc9988560d564ec811e40489f41a1359edb73fdc43, net_points: -2930.0}
+    largest_winner_points: 257.0
+    net_without_largest_winner: -2767.0
+    subperiods:
+      2010-2012: {round_trips: 38, net_points: -891.0}
+      2013-2015: {round_trips: 40, net_points: -841.0}
+      2016-2018: {round_trips: 27, net_points: -778.0}
+    falsification_failures: [baseline_net_not_positive, stress_net_not_positive, net_without_largest_winner_not_positive, fewer_than_two_positive_subperiods]
+  taiwan-four-digit-breadth-sideway-divergence-reversal:
+    baseline: {run_id: bt-9913455106953369bbad, run_sha256: 06d16c6d21a33b65806775e7c42b7874ac8e9b084e99cba7c6574874f712f797, round_trips: 37, gross_points: 149.0, net_points: -295.0, win_rate: 0.40540540540540543, sharpe: -0.31113218447914737}
+    stress: {run_id: bt-e8be03651ded519d3d3b, run_sha256: b0cb4c2933ffc249ffca4b86981e668bffc71a1ad6caca806de5cc498195798f, net_points: -443.0}
+    largest_winner_points: 163.0
+    net_without_largest_winner: -458.0
+    subperiods:
+      2010-2012: {round_trips: 8, net_points: -155.0}
+      2013-2015: {round_trips: 21, net_points: -111.0}
+      2016-2018: {round_trips: 8, net_points: -29.0}
+    falsification_failures: [fewer_than_80_round_trips, baseline_net_not_positive, stress_net_not_positive, net_without_largest_winner_not_positive, fewer_than_two_positive_subperiods]
+integrity:
+  future_breadth_observations_used: 0
+  duplicate_breadth_dates: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+effects:
+  strategy_library: none
+  experimental_paper: none
+  active_paper_context: unchanged
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+frontier_update:
+  rejected:
+    - taiwan-four-digit-breadth-regime-continuation@0.1.0
+    - taiwan-four-digit-breadth-sideway-divergence-reversal@0.1.0
+  not_tested_and_not_inferred: 原本純 TWSE 股票廣度兩條假設仍等待官方完整歷史資料；本次混合市場拒絕不得外推成純上市假設也失敗。
+  next_high_value_direction: 使用 Sponsor 全市場資料研究外資買賣家數廣度或跨截面分散度，作為 Regime 條件而非直接重做本次價格廣度方向。

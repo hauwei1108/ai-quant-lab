@@ -1,0 +1,72 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-down-turnover-capitulation-bear-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-21T10:06:01+08:00
+owner: Research Agent
+engine_id: tx-taiwan-down-turnover-capitulation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中 TX 下跌且現貨下跌成交金額占比極端後，隔日做多反彈。
+falsifiable_claim: 現貨恐慌賣壓集中必須在一般與壓力成本後維持正 Edge，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day down-turnover share reaches its prior-only upper extreme while TX return is negative
+  direction: Bear long; otherwise cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_dataset: TaiwanStockPrice
+  signal_field: down_turnover_share
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_negative_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - stock universe is exactly numeric four-digit securities
+  - flat-security turnover is excluded from the directional denominator
+  - at least 100 positive-or-negative-spread securities are required per observation
+  - down-turnover threshold excludes signal day and future observations
+  - TX signal-day open-to-close return must be negative
+  - contract change or unsafe expiry results in cash
+  - next complete day open-to-close long only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [long]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 60 discovery round trips
+  - baseline or stress net points not positive
+  - removing largest winner makes net non-positive
+  - fewer than two positive frozen subperiods
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-down-turnover-capitulation
+  cycle_id: research-20260821-finmind-down-turnover-capitulation
+  hypothesis_fingerprint: e2a708becfe10dd66d54e6922bb806230bbfbe7f51d593b233f6332242d36af9
+  prior_result_access: breadth_and_futures_volume_families_recalled
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 現貨成交金額集中是不同於漲跌家數、法人方向、融資餘額與TX自身成交量的流動性機制。
+  data_reuse_disclosure: TX 與 Regime 歷史重用，不宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 12

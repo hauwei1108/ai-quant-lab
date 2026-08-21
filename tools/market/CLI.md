@@ -6,13 +6,22 @@ Market CLI 提供市場資料與指標，不判斷 Market Regime。
 
 ```text
 market health
+market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
+market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
+market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset foreign-buy-breadth-four-digit --product TAIWAN-FOREIGN-BUY-BREADTH --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset foreign-trust-agreement-breadth-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset foreign-trust-agreement-close-value-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset total-margin-purchase-money --product TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset down-turnover-share-four-digit --product TAIWAN-DOWN-TURNOVER-SHARE --start <date> --end <date> [--dry-run]
 market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL
+market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -26,6 +35,11 @@ market margin --product TMF --context <task-context.yaml> --output <workspace/da
 market news --market taiwan-futures
 ```
 
+`market entitlement` 只讀取 FinMind 官方 `user_info` 的目前使用次數與每小時額度，並依已登錄方案
+正規化為 `free`、`backer`、`sponsor` 或 `sponsor_pro`。命令不回傳 Token、Email、帳戶識別或
+原始 provider payload，不寫入 Workspace，也沒有 Order、Paper、Risk、Broker 或 Live 副作用；
+額度不符合已登錄方案時拒絕推測會員層級。
+
 `market summary`只會回傳已完整收盤的Session。日盤交易日於台北時間當日13:45後完整；夜盤資料的`date`是夜盤起始交易日，必須等到次日05:00後才完整。若資料源已出現尚未收完的當期夜盤，`--session night`會自動退回上一個完整夜盤，並以`source_latest_date`、`latest_incomplete_session_skipped`、`session_completed_at`揭露；`--session all`若最新交易日含未完成Session則拒絕，避免把部分K棒當作完整證據。
 
 所有資料輸出必須包含來源、截止時間、日夜盤、契約月份及品質警告。
@@ -33,6 +47,88 @@ market news --market taiwan-futures
 本地資料保存於：
 
 `workspace/data/market/finmind/TaiwanFuturesDaily/<product>/`
+
+FinMind Sponsor 指定日期全市場證券日資料保存於：
+
+`workspace/data/market/finmind/TaiwanStockPrice/TAIWAN-STOCK-DAILY-ALL/`
+
+`stock-daily-all` 每次只接受一個日期，使用 FinMind `TaiwanStockPrice` 的 Sponsor
+全市場模式，不傳入單一 `stock_id`。來源會混合上市、上櫃、興櫃股票與 ETF、權證等證券，
+且不提供該日的歷史市場歸屬；因此 Artifact 固定標示
+`market_scope=twse_tpex_emerging_mixed`、`historical_market_membership=unavailable`、
+`research_only=true`、`qualification_eligible=false`。不得以目前的 `TaiwanStockInfo`
+回填歷史市場別，否則會產生存續與轉板偏誤；也不得把此資料冒充 `TWSE-BREADTH`。
+每次成功同步只建立不可變 JSONL、Manifest 與 SHA-256，沒有 Order、Paper、Risk、Broker
+或 Live 副作用。
+
+FinMind 全台四碼混合市場廣度保存於：
+
+`workspace/data/market/finmind/TaiwanStockPriceBreadth/TAIWAN-FOUR-DIGIT-BREADTH/`
+
+`stock-breadth-four-digit` 對每個指定日期使用相同 Sponsor 全市場資料，只保留代碼符合
+`^[1-9][0-9]{3}$` 的證券；`spread > 0` 計為上漲、`spread < 0` 計為下跌，只有正價格且
+`spread == 0` 才計為持平。廣度分母只含上漲與下跌。這是刻意穩定、無需目前成分股清單的
+歷史 universe，但仍混合上市、上櫃、興櫃與 TDR，不稱為普通股或 TWSE 股票資料。
+Artifact 固定 `research_only=true`、`qualification_eligible=false`，只能從下一交易日使用，
+不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 外資與投信同向家數廣度保存於：
+
+`workspace/data/market/finmind/TaiwanStockInstitutionalAgreementBreadth/TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH/`
+
+`foreign-trust-agreement-breadth-four-digit` 只保留同一四碼證券同時具有 `Foreign_Investor` 與
+`Investment_Trust` 的資料；兩者 `buy-sell` 同為正才算共同買進，同為負才算共同賣出，缺少任一身分、
+意見不同或任一方淨額為零都不進入方向分母。若某日共同買進與共同賣出家數都為零，該日會被省略為
+不可用觀察，策略當日沒有廣度訊號而保持現金，不得把 0/0 當成中性值。資料仍是混合市場、歷史修訂風險仍存在，精確每日定稿
+時間為 `UNKNOWN`。Artifact 固定只供 Research，不能授予 Signal、Paper、Risk、Broker、Automation、
+部署或 Live 權限。
+
+FinMind 外資與投信同向收盤價換算淨額保存於：
+
+`workspace/data/market/finmind/TaiwanStockInstitutionalAgreementCloseValue/TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE/`
+
+`foreign-trust-agreement-close-value-four-digit` 同日讀取 Sponsor 的法人買賣股數與全市場日價格。
+只保留同一四碼證券同時具有 `Foreign_Investor` 與 `Investment_Trust` 且兩者淨股數同方向的股票，
+以兩者淨股數合計乘同日 `close`，形成正負的收盤價換算值。這不是法人實際成交金額；任一已形成
+同方向共識的股票缺少有效收盤價時，整日拒絕，不以缺漏後的低估值繼續。資料只能從下一交易日使用，
+固定 `research_only=true`、`qualification_eligible=false`，不能授予 Signal、Paper、Risk、Broker、
+Automation、部署或 Live 權限。
+
+FinMind 全市場融資金額保存於：
+
+`workspace/data/market/finmind/TaiwanStockTotalMarginPurchaseShortSale/TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY/`
+
+`total-margin-purchase-money` 只保留 `TaiwanStockTotalMarginPurchaseShortSale` 中每個日期唯一的
+`MarginPurchaseMoney`。`TodayBalance`、`YesBalance`、`buy`、`sell` 與 `Return` 必須是非負整數。
+逐日保存 `TodayBalance - (YesBalance + buy - sell - Return)` 的差額；只接受絕對值不超過
+新台幣 2,000 元的 provider 歷史尾差，超過即整批拒絕。昨日餘額非正或日期重複也整批拒絕。
+日增幅固定為 `(TodayBalance - YesBalance) / YesBalance`，只能從下一個
+交易日使用。Artifact 固定 `research_only=true`、`qualification_eligible=false`，不能授予 Signal、
+Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 全台四碼證券下跌成交金額占比保存於：
+
+`workspace/data/market/finmind/TaiwanStockPriceDirectionalTurnover/TAIWAN-DOWN-TURNOVER-SHARE/`
+
+`down-turnover-share-four-digit` 逐日讀取 Sponsor `TaiwanStockPrice` 全市場資料，只保留代碼符合
+`^[1-9][0-9]{3}$` 的證券。`spread > 0` 的 `Trading_money` 加總為上漲成交金額，`spread < 0`
+加總為下跌成交金額；平盤成交金額另外保存但不進入方向分母。訊號固定為
+`下跌成交金額 / (上漲成交金額 + 下跌成交金額)`，方向證券不足 100 檔或分母為零時整日拒絕。
+資料混合上市、上櫃、興櫃與 TDR，精確每日定稿時間為 `UNKNOWN`，只能從下一交易日使用。
+Artifact 固定只供本機 Research 與淘汰，不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 全台四碼外資買賣家數廣度保存於：
+
+`workspace/data/market/finmind/TaiwanStockInstitutionalInvestorsBuySellBreadth/TAIWAN-FOREIGN-BUY-BREADTH/`
+
+`foreign-buy-breadth-four-digit` 對每個指定日期使用 Sponsor 的
+`TaiwanStockInstitutionalInvestorsBuySell` 全市場模式，只保留代碼符合
+`^[1-9][0-9]{3}$` 且 `name=Foreign_Investor` 的列。每檔 `buy-sell > 0` 計為外資淨買超家數，
+`buy-sell < 0` 計為外資淨賣超家數，等於零不進入廣度分母；其他法人與
+`Foreign_Dealer_Self` 不得混入。資料仍混合上市、上櫃、興櫃與 TDR，且不得用目前股票清單
+回填歷史市場別。FinMind 歷史回應可能包含後續修訂，精確每日最終定稿時間為 `UNKNOWN`；
+Artifact 固定 `research_only=true`、`qualification_eligible=false`，只能從下一交易日使用，
+不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
 
 Shioaji 歷史分鐘資料保存於：
 
@@ -53,6 +149,17 @@ FinMind 外資期貨與選擇權部位資料保存於：
 期交所市場整體 TXO Put/Call 總量資料保存於：
 
 `workspace/data/market/taifex/PutCallRatio/TXO-PUT-CALL/`
+
+證交所股票市場漲跌家數資料保存於：
+
+`workspace/data/market/twse/MarketBreadth/TWSE-BREADTH/`
+
+`market-breadth` 逐日讀取證交所官方 MI_INDEX 報表，只接受「漲跌證券數合計」中的「股票」欄，
+不混入權證、ETF 或其他證券。日期、表格欄位、列名或漲跌家數分母不完整即拒絕；休市日則略過。
+資料在該日收盤完成後才形成，因此一律從下一個交易日開始使用。每次同步產生不可變 JSONL、
+Manifest 與 SHA-256，固定 `research_only=true`、`qualification_eligible=false`，沒有 Order、Paper、
+Risk、Broker 或 Live 副作用。由於官方網站會限制大量逐日請求，同步會在月界內每最多七個
+日曆日建立一個可續傳的不可變分段；重跑會核對並重用已完成分段，不覆寫、不把未完成分段交給回測。
 
 `put-call-ratio` 只讀取期交所已合併月選與週選的官方市場總量。程式固定以賣權總量除以買權總量重新計算成交量比與未平倉量比，並核對官方四捨五入比例；分母為零、欄位不完整或同日資料衝突即拒絕。每次同步產生 immutable JSONL、Manifest、來源 URL 與 SHA-256，且沒有帳戶、Order、Paper 或 Live 副作用。官方歷史檔只有交易日期，逐日公布時間為 `UNKNOWN`；因此資料只可作探索回測，`qualification_eligible=false`，不得直接升級策略或進 Paper。
 

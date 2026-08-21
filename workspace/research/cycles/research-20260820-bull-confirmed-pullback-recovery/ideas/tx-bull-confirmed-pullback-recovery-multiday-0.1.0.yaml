@@ -1,0 +1,76 @@
+research_idea_schema_version: 1
+idea_id: tx-bull-confirmed-pullback-recovery-multiday-0.1.0
+created_at: 2026-08-20T23:27:26+08:00
+owner: Research Agent
+status: rejected_at_frozen_discovery
+mode: research
+strategy_role: regime_specialist
+family_id: tx-bull-confirmed-pullback-recovery-multiday
+hypothesis_fingerprint: ed872f691f56faf24a92468bb9c3695dfc4478ec5758d5849bd62e1e01dbd9c9
+hypothesis: Bull Regime 與慢速多頭趨勢同時成立時，價格短暫跌離 20 日均線後若在數日內確認止跌，後續數日可能出現足以支付成本的回復；沒有確認時不接下跌。
+economic_mechanism: 中期多頭中的短期流動性賣壓或獲利了結可能暫時把價格推離均衡；等待回升確認用來排除趨勢已反轉的情況。
+market:
+  discovery_product: TX
+  later_transfer_product: TMF
+  session: day
+  frequency: daily
+strategy_exposure:
+  signal: 截至當日完成的明確 TX 日盤 OHLC、20／120 日均線、ATR14 與二維 Regime
+  execution: 確認日收盤建立最多一口研究部位，損益自下一個完整日線區間開始
+  holding: 只做多、最多 10 個交易日，可跨日但不換約
+  exit: 回到 20 日均線、2 ATR 停損、Regime 或趨勢失效、主力契約改變、到期安全或持有期滿
+  paper_or_live: forbidden
+frozen_rule:
+  regime: Bull，波動 Low／Normal／High；Bear、Sideway 或 uncertain 固定現金
+  trend_filter: SMA20 > SMA120
+  arm: 收盤價小於等於 SMA20 減 1.0 倍 ATR14
+  confirmation: armed 至少隔一個完整交易日後，收盤高於前一日收盤，且仍不高於 SMA20 減 0.5 倍 ATR14
+  arm_expiry_trading_days: 5
+  entry: confirmation day close
+  target_exit: close at or above SMA20
+  protective_stop: close at or below entry price minus 2.0 times entry ATR14
+  maximum_holding_days: 10
+  minimum_trading_days_to_expiry: 3
+  maximum_contracts: 1
+  exit_period_reentry: forbidden
+cost_assumption:
+  points_per_side: 6
+  stress_points_per_side: 8
+sample_plan:
+  discovery: 2005-01-03 through 2021-12-31
+  chronological_robustness: 2022-01-03 through latest complete approved research date; sealed until unchanged discovery survival
+falsification:
+  - discovery must have at least 30 complete round trips
+  - discovery net points after 6 points per side must be positive
+  - discovery net points after 8 points per side must be positive
+  - discovery net points after removing the largest winner must remain positive
+  - at least two of 2005-2010, 2011-2016 and 2017-2021 must be positive
+  - forbidden-Regime exposure, future-data use, held-contract substitution, unsafe-expiry exposure, same-period reversal and end-of-sample open position must all be zero
+  - any discovery failure rejects the idea without parameter, Regime, confirmation, stop or holding-period rescue
+data_reuse:
+  same_tx_history_used_elsewhere: true
+  exact_family_performance_seen: false
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+related_research_distinction:
+  tx-regime-aligned-prior-return-pullback: 已拒絕的舊規則只用單日報酬並持有下一個日盤；本規則要求多日 armed／confirmation 並可持有數日
+  tx-sideway-confirmed-reversion-specialist: 已拒絕的舊規則只在 Sideway Low／Normal 做雙向均值回歸；本規則只在 Bull 慢速多頭做多
+  tx-bull-slow-dual-moving-average-regime-specialist: 保留中的舊規則只要慢速多頭便持有；本規則只交易明確回檔後的修復段
+capability_result:
+  data_inputs_available: true
+  exact_registered_engine_available: true
+  engine_scope: frozen_research_hypothesis_only
+  formal_candidate_created: false
+  coverage_run_created: false
+  performance_backtest_created: true
+  discovery_run_id: bt-2380e7b9531a3c794d98
+  discovery_round_trips: 18
+  discovery_net_pnl_points_after_cost: 950.0
+  rejection_reason: 只有 18 筆完整往返，低於事前固定的 30 筆最低樣本；不調整參數或開啟後段資料救援
+effects:
+  strategy_library: none
+  experimental_paper: none
+  risk: none
+  broker: none
+  automation: none
+  live: none

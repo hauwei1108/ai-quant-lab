@@ -6,6 +6,170 @@ tools:
     status: implemented
     implementation: immutable_finmind_and_official_taifex_research_snapshots_with_shioaji_read_only_complete_day_session_and_delayed_reconciliation
     launcher: market.cmd
+    finmind_entitlement:
+      command: entitlement
+      source: finmind_user_info
+      membership_from_hourly_limit:
+        600: free
+        1600: backer
+        6000: sponsor
+        20000: sponsor_pro
+      account_identity_exposed: false
+      token_exposed: false
+      read_only: true
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_all_stock_daily:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: stock-daily-all
+      product: TAIWAN-STOCK-DAILY-ALL
+      request_scope: one_specific_date_all_securities
+      market_scope: twse_tpex_emerging_mixed
+      historical_market_membership: unavailable
+      survivorship_bias_if_joined_to_current_stock_info: known
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_four_digit_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: stock-breadth-four-digit
+      product: TAIWAN-FOUR-DIGIT-BREADTH
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_equity_like
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      historical_market_membership_join: forbidden
+      denominator: advances_plus_declines
+      decision_usable_from: next_trading_day_only
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_foreign_buy_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+      dataset: foreign-buy-breadth-four-digit
+      product: TAIWAN-FOREIGN-BUY-BREADTH
+      investor_name: Foreign_Investor
+      excluded_investor_names: [Foreign_Dealer_Self, Investment_Trust, Dealer_self, Dealer_Hedging]
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_foreign_investor_flow
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      historical_market_membership_join: forbidden
+      denominator: foreign_net_buy_stocks_plus_foreign_net_sell_stocks
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_foreign_trust_agreement_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
+      dataset: foreign-trust-agreement-breadth-four-digit
+      product: TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH
+      investor_names: [Foreign_Investor, Investment_Trust]
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_foreign_trust_agreement_flow
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      historical_market_membership_join: forbidden
+      denominator: joint_net_buy_stocks_plus_joint_net_sell_stocks
+      zero_denominator_day: omitted_as_unusable_observation
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_foreign_trust_agreement_close_value:
+      command: data sync
+      source: finmind
+      provider_datasets: [TaiwanStockInstitutionalInvestorsBuySell, TaiwanStockPrice]
+      dataset: foreign-trust-agreement-close-value-four-digit
+      product: TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE
+      investor_names: [Foreign_Investor, Investment_Trust]
+      universe_filter: '^[1-9][0-9]{3}$'
+      signal_scope: numeric_four_digit_foreign_trust_agreement_close_value
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      institutional_unit: shares
+      valuation_price: same_day_close
+      interpretation: closing_price_equivalent_not_execution_money
+      missing_close_for_agreed_stock: reject_whole_day
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_total_margin_purchase_money:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+      dataset: total-margin-purchase-money
+      product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+      selected_name: MarginPurchaseMoney
+      signal_scope: total_margin_purchase_money
+      market_scope: taiwan_total_market_provider_aggregate
+      amount_unit: provider_reported_twd
+      accounting_identity: TodayBalance == YesBalance + buy - sell - Return
+      accounting_identity_tolerance_twd: 2000
+      accounting_difference_field: accounting_difference_twd
+      invalid_yesterday_balance: reject_whole_day
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_down_turnover_share:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: down-turnover-share-four-digit
+      product: TAIWAN-DOWN-TURNOVER-SHARE
+      universe_filter: '^[1-9][0-9]{3}$'
+      turnover_scope: numeric_four_digit_directional_turnover
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      signal_field: down_turnover_share
+      directional_denominator: up_turnover_money_twd + down_turnover_money_twd
+      flat_turnover_treatment: excluded
+      minimum_directional_security_count: 100
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     external_validation: passed_2026-07-23
     history_start: 2010-01-04
     regime_evidence:
@@ -117,6 +281,21 @@ tools:
       research_only: true
       account_queries: false
       order_effect: none
+    twse_market_breadth:
+      command: data sync
+      source: twse
+      dataset: MarketBreadth
+      product: TWSE-BREADTH
+      breadth_scope: stocks
+      decision_usable_from: next_trading_day_only
+      immutable_chunks:
+        maximum_calendar_days: 7
+        preserve_month_boundary: true
+      historical_access_throttled_by_provider: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
   strategy:
     contract: tools/strategy/CLI.md
     status: implemented
@@ -220,7 +399,14 @@ tools:
       - tx-market-open-interest-intraday
       - tx-market-wide-options-sentiment-intraday
       - tx-regime-transition-intraday
-    engine_version: 1.49.0
+      - tx-twse-market-breadth-intraday
+      - tx-taiwan-four-digit-breadth-intraday
+      - tx-taiwan-foreign-buy-breadth-intraday
+      - tx-taiwan-foreign-trust-agreement-breadth-intraday
+      - tx-taiwan-foreign-trust-agreement-close-value-intraday
+      - tx-taiwan-total-margin-countertrend-crowding-intraday
+      - tx-taiwan-down-turnover-capitulation-intraday
+    engine_version: 1.55.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -325,6 +511,113 @@ tools:
           - txo-put-call-volume-open-interest-disagreement-reversal
         signal_cutoff: prior_completed_txo_put_call_observation
         publication_time_status: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-twse-market-breadth-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses:
+          - twse-breadth-thrust-continuation
+          - twse-breadth-index-divergence-reversal
+        breadth_scope: stocks
+        signal_cutoff: prior_completed_twse_and_tx_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-four-digit-breadth-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses:
+          - taiwan-four-digit-breadth-regime-continuation
+          - taiwan-four-digit-breadth-sideway-divergence-reversal
+        breadth_scope: numeric_four_digit_equity_like
+        market_scope: twse_tpex_emerging_and_tdr_mixed
+        signal_cutoff: prior_completed_breadth_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-foreign-buy-breadth-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses:
+          - taiwan-foreign-buy-breadth-regime-continuation
+        investor_name: Foreign_Investor
+        excluded_investor_names: [Foreign_Dealer_Self, Investment_Trust, Dealer_self, Dealer_Hedging]
+        breadth_scope: numeric_four_digit_foreign_investor_flow
+        market_scope: twse_tpex_emerging_and_tdr_mixed
+        signal_cutoff: prior_completed_foreign_breadth_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bull_long_Bear_short
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-foreign-trust-agreement-breadth-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-foreign-trust-agreement-breadth-regime-continuation]
+        investor_names: [Foreign_Investor, Investment_Trust]
+        breadth_scope: numeric_four_digit_foreign_trust_agreement_flow
+        market_scope: twse_tpex_emerging_and_tdr_mixed
+        signal_cutoff: prior_completed_agreement_breadth_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bull_long_Bear_short
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-foreign-trust-agreement-close-value-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-foreign-trust-agreement-close-value-regime-continuation]
+        investor_names: [Foreign_Investor, Investment_Trust]
+        signal_scope: numeric_four_digit_foreign_trust_agreement_close_value
+        institutional_unit: shares
+        valuation_price: same_day_close
+        interpretation: closing_price_equivalent_not_execution_money
+        market_scope: twse_tpex_emerging_and_tdr_mixed
+        signal_cutoff: prior_completed_agreement_close_value_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bull_long_Bear_short
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-total-margin-countertrend-crowding-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-total-margin-countertrend-crowding-bear-continuation]
+        provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+        provider_name: MarginPurchaseMoney
+        accounting_identity_tolerance_twd: 2000
+        signal: prior_only_extreme_margin_growth_with_negative_tx_return
+        signal_cutoff: prior_completed_total_margin_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bear_short_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-down-turnover-capitulation-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-down-turnover-capitulation-bear-reversal]
+        provider_dataset: TaiwanStockPrice
+        turnover_scope: numeric_four_digit_directional_turnover
+        signal: prior_only_extreme_down_turnover_share_with_negative_tx_return
+        signal_cutoff: prior_completed_down_turnover_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bear_long_only
+        provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close
         maximum_round_trips_per_day: 1

@@ -1,0 +1,42 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-four-digit-breadth-regime-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-21T01:48:00+08:00
+owner: Research Agent
+family_id: taiwan-four-digit-market-breadth
+strategy_role: regime_specialist
+engine_id: tx-taiwan-four-digit-breadth-intraday
+hypothesis: 在 Bull 或 Bear Regime 中，全台四碼股票型證券與 TX 同方向的極端市場廣度會延續到下一個 TX 日盤。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260821-finmind-four-digit-breadth/ideas/taiwan-four-digit-breadth-regime-continuation-0.1.0.yaml
+  sha256: e7dea34abfcd3330ffe2f32d4b9bd7adc616929b3465a1d92ee0612fb2086d84
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  breadth_scope: taiwan_numeric_four_digit_equity_like
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

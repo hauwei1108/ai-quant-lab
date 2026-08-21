@@ -11,17 +11,22 @@ import contextlib
 import csv
 import io
 import json
+import math
 import os
 import re
+import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable
 
 
 FINMIND_API = "https://api.finmindtrade.com/api/v4/data"
+FINMIND_USER_INFO_API = "https://api.web.finmindtrade.com/v2/user_info"
 TAIFEX_INDEX_MARGIN_URL = "https://www.taifex.com.tw/cht/5/indexMargingDetail"
 TAIFEX_LARGE_TRADER_FUTURES_URL = (
     "https://www.taifex.com.tw/cht/3/largeTraderFutDown"
@@ -30,6 +35,10 @@ TAIFEX_LARGE_TRADER_OPTIONS_URL = (
     "https://www.taifex.com.tw/cht/3/largeTraderOptDown"
 )
 TAIFEX_PUT_CALL_RATIO_URL = "https://www.taifex.com.tw/cht/3/dlPcRatioDown"
+TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
+TWSE_REQUEST_INTERVAL_SECONDS = 1.0
+TWSE_RETRY_INTERVAL_SECONDS = 30.0
+TWSE_MAX_ATTEMPTS = 25
 FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 CBOE_VIX_HISTORY_URL = (
     "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
@@ -51,6 +60,271 @@ class MarketSourceError(Exception):
         self.error_code = error_code
         self.message = message
         self.details = details or {}
+
+
+def fetch_finmind_entitlement(token: str) -> dict[str, int]:
+    """Read the current FinMind usage allowance without exposing account identity."""
+
+    request = urllib.request.Request(
+        FINMIND_USER_INFO_API,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in {400, 401, 403}:
+            raise MarketSourceError(
+                3,
+                "finmind_entitlement_unauthorized",
+                "FinMind Token 無法驗證會員權限",
+                {"http_status": exc.code},
+            ) from exc
+        raise MarketSourceError(
+            6,
+            "finmind_entitlement_http_error",
+            "FinMind 會員權限服務拒絕請求",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_entitlement_unavailable",
+            "無法連線 FinMind 會員權限服務",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_entitlement_invalid_response",
+            "FinMind 會員權限回應不是有效 JSON",
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise MarketSourceError(
+            4,
+            "finmind_entitlement_schema_mismatch",
+            "FinMind 會員權限回應格式不符",
+        )
+    used = payload.get("user_count")
+    hourly_limit = payload.get("api_request_limit")
+    if (
+        not isinstance(used, int)
+        or isinstance(used, bool)
+        or used < 0
+        or not isinstance(hourly_limit, int)
+        or isinstance(hourly_limit, bool)
+        or hourly_limit <= 0
+    ):
+        raise MarketSourceError(
+            4,
+            "finmind_entitlement_schema_mismatch",
+            "FinMind 會員權限欄位不符",
+        )
+    return {"user_count": used, "api_request_limit": hourly_limit}
+
+
+def _twse_breadth_count(value: Any) -> tuple[int, int]:
+    match = re.fullmatch(r"\s*([\d,]+)(?:\(([\d,]+)\))?\s*", str(value))
+    if match is None:
+        raise MarketSourceError(
+            4,
+            "twse_market_breadth_schema_mismatch",
+            "TWSE market-breadth count does not match the official table contract",
+        )
+    total = int(match.group(1).replace(",", ""))
+    limit = int((match.group(2) or "0").replace(",", ""))
+    if total < 0 or limit < 0 or limit > total:
+        raise MarketSourceError(
+            4,
+            "twse_market_breadth_invalid",
+            "TWSE market-breadth count is invalid",
+        )
+    return total, limit
+
+
+def _fetch_twse_json(
+    request: urllib.request.Request,
+    trading_day: date,
+    tls_context: ssl.SSLContext,
+) -> dict[str, Any]:
+    for attempt in range(1, TWSE_MAX_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=30,
+                context=tls_context,
+            ) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise MarketSourceError(
+                    4,
+                    "twse_market_breadth_schema_mismatch",
+                    "TWSE market-breadth response is not an object",
+                    {"date": trading_day.isoformat()},
+                )
+            return payload
+        except urllib.error.HTTPError as exc:
+            if exc.code in {307, 429, 502, 503, 504} and attempt < TWSE_MAX_ATTEMPTS:
+                time.sleep(TWSE_RETRY_INTERVAL_SECONDS)
+                continue
+            raise MarketSourceError(
+                6,
+                "twse_market_breadth_http_error",
+                "TWSE rejected the market-breadth request",
+                {"date": trading_day.isoformat(), "http_status": exc.code},
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise MarketSourceError(
+                6,
+                "twse_market_breadth_unavailable",
+                "TWSE market-breadth data is unavailable",
+                {"date": trading_day.isoformat()},
+            ) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MarketSourceError(
+                6,
+                "twse_market_breadth_invalid_response",
+                "TWSE market-breadth response is not valid UTF-8 JSON",
+                {"date": trading_day.isoformat()},
+            ) from exc
+    raise AssertionError("unreachable")
+
+
+def fetch_twse_market_breadth(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch official TWSE stock advance/decline counts for completed dates."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    normalized: list[dict[str, Any]] = []
+    tls_context = ssl.create_default_context()
+    # Python 3.13 enables OpenSSL strict mode, while the otherwise trusted TWSE
+    # certificate chain lacks a legacy Subject Key Identifier. Keep hostname and
+    # CA verification enabled, relaxing only that strict-chain extension check.
+    tls_context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    expected_fields = ["類型", "整體市場", "股票"]
+    expected_labels = {"上漲(漲停)", "下跌(跌停)", "持平", "未成交", "無比價"}
+    for request_index, trading_day in enumerate(request_days):
+        if request_index:
+            time.sleep(TWSE_REQUEST_INTERVAL_SECONDS)
+        query = urllib.parse.urlencode(
+            {
+                "date": trading_day.strftime("%Y%m%d"),
+                "type": "MS",
+                "response": "json",
+            }
+        )
+        request = urllib.request.Request(
+            f"{TWSE_MI_INDEX_URL}?{query}",
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+            method="GET",
+        )
+        payload = _fetch_twse_json(request, trading_day, tls_context)
+        if payload.get("stat") != "OK":
+            continue
+        if str(payload.get("date")) != trading_day.strftime("%Y%m%d"):
+            raise MarketSourceError(
+                4,
+                "twse_market_breadth_date_mismatch",
+                "TWSE market-breadth response date does not match the request",
+                {"date": trading_day.isoformat()},
+            )
+        tables = payload.get("tables")
+        breadth_tables = [
+            table
+            for table in tables if isinstance(table, dict) and table.get("title") == "漲跌證券數合計"
+        ] if isinstance(tables, list) else []
+        if len(breadth_tables) != 1 or breadth_tables[0].get("fields") != expected_fields:
+            raise MarketSourceError(
+                4,
+                "twse_market_breadth_schema_mismatch",
+                "TWSE response is missing the exact stock market-breadth table",
+                {"date": trading_day.isoformat()},
+            )
+        raw_rows = breadth_tables[0].get("data")
+        if not isinstance(raw_rows, list):
+            raise MarketSourceError(
+                4,
+                "twse_market_breadth_schema_mismatch",
+                "TWSE market-breadth table has no rows",
+                {"date": trading_day.isoformat()},
+            )
+        rows_by_label: dict[str, list[Any]] = {}
+        for raw_row in raw_rows:
+            if not isinstance(raw_row, list) or len(raw_row) != 3:
+                raise MarketSourceError(
+                    4,
+                    "twse_market_breadth_schema_mismatch",
+                    "TWSE market-breadth row does not match the official table",
+                    {"date": trading_day.isoformat()},
+                )
+            label = str(raw_row[0]).strip()
+            if label in rows_by_label:
+                raise MarketSourceError(
+                    4,
+                    "twse_market_breadth_duplicate",
+                    "TWSE market-breadth table contains a duplicate label",
+                    {"date": trading_day.isoformat(), "label": label},
+                )
+            rows_by_label[label] = raw_row
+        if set(rows_by_label) != expected_labels:
+            raise MarketSourceError(
+                4,
+                "twse_market_breadth_schema_mismatch",
+                "TWSE market-breadth labels do not match the official contract",
+                {"date": trading_day.isoformat()},
+            )
+        advances, advance_limits = _twse_breadth_count(rows_by_label["上漲(漲停)"][2])
+        declines, decline_limits = _twse_breadth_count(rows_by_label["下跌(跌停)"][2])
+        unchanged, _ = _twse_breadth_count(rows_by_label["持平"][2])
+        no_trade, _ = _twse_breadth_count(rows_by_label["未成交"][2])
+        no_comparison, _ = _twse_breadth_count(rows_by_label["無比價"][2])
+        if advances + declines == 0:
+            raise MarketSourceError(
+                4,
+                "twse_market_breadth_invalid",
+                "TWSE stock breadth has no advancing or declining denominator",
+                {"date": trading_day.isoformat()},
+            )
+        normalized.append(
+            {
+                "date": trading_day.isoformat(),
+                "market": "TWSE",
+                "scope": "stocks",
+                "advances": advances,
+                "advance_limits": advance_limits,
+                "declines": declines,
+                "decline_limits": decline_limits,
+                "unchanged": unchanged,
+                "no_trade": no_trade,
+                "no_comparison": no_comparison,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        )
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "twse_market_breadth_empty",
+            "TWSE returned no complete stock market-breadth observations",
+        )
+    return normalized
 
 
 def _add_months(value: date, months: int) -> date:
@@ -700,6 +974,864 @@ def fetch_finmind_futures_daily(
             {"missing_fields": sorted(missing)},
         )
     return rows
+
+
+def fetch_finmind_all_stock_daily(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-stock daily snapshot without current-list joins."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockPrice",
+            "start_date": trading_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind 服務拒絕全市場日資料請求",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "無法連線 FinMind 全市場日資料服務",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind 全市場日資料回應不是有效 JSON",
+        ) from exc
+
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind 全市場日資料未回傳 data 陣列",
+        )
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind 指定日期沒有全市場股票資料",
+        )
+    required_fields = {
+        "date",
+        "stock_id",
+        "Trading_Volume",
+        "Trading_money",
+        "open",
+        "max",
+        "min",
+        "close",
+        "spread",
+        "Trading_turnover",
+    }
+    numeric_fields = required_fields - {"date", "stock_id"}
+    seen_stock_ids: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind 資料列格式錯誤")
+        missing = required_fields - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind 全市場日資料欄位與契約不符",
+                {"missing_fields": sorted(missing)},
+            )
+        if row["date"] != trading_date.isoformat():
+            raise MarketSourceError(
+                4,
+                "date_mismatch",
+                "FinMind 全市場日資料包含非指定日期",
+            )
+        stock_id = str(row["stock_id"]).strip()
+        if not stock_id or stock_id in seen_stock_ids:
+            raise MarketSourceError(
+                4,
+                "stock_identity_invalid",
+                "FinMind 全市場日資料的股票代碼空白或重複",
+            )
+        seen_stock_ids.add(stock_id)
+        for field in numeric_fields:
+            value = row[field]
+            if isinstance(value, bool):
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} 不是有效數值")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "numeric_value_invalid",
+                    f"{field} 不是有效數值",
+                ) from exc
+            if not math.isfinite(number):
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} 不是有限數值")
+            if field in {"Trading_Volume", "Trading_money", "Trading_turnover"} and number < 0:
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} 不得為負數")
+    return rows
+
+
+def fetch_finmind_all_stock_institutional_daily(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-market institutional buy/sell snapshot."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+            "start_date": trading_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the all-market institutional request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind all-market institutional service is unavailable",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind all-market institutional response is not valid JSON",
+        ) from exc
+
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind all-market institutional response has no data array",
+        )
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no all-market institutional data for the date",
+        )
+    required_fields = {"date", "stock_id", "buy", "name", "sell"}
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind row is not an object")
+        missing = required_fields - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind institutional fields do not match the contract",
+                {"missing_fields": sorted(missing)},
+            )
+        if row["date"] != trading_date.isoformat():
+            raise MarketSourceError(
+                4,
+                "date_mismatch",
+                "FinMind institutional data contains a different date",
+            )
+        stock_id = str(row["stock_id"]).strip()
+        investor_name = str(row["name"]).strip()
+        identity = (stock_id, investor_name)
+        if not stock_id or not investor_name or identity in seen:
+            raise MarketSourceError(
+                4,
+                "institutional_identity_invalid",
+                "FinMind stock and investor identity is blank or duplicated",
+            )
+        seen.add(identity)
+        for field in ("buy", "sell"):
+            value = row[field]
+            if isinstance(value, bool):
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid") from exc
+            if not math.isfinite(number) or number < 0:
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+    return rows
+
+
+def fetch_finmind_four_digit_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate Sponsor all-security snapshots into a stable mixed-market breadth."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        advances = declines = unchanged = 0
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                spread = float(row.get("spread"))
+                close = float(row.get("close"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_four_digit_breadth_value_invalid",
+                    "FinMind four-digit breadth contains an invalid price value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not math.isfinite(spread) or not math.isfinite(close):
+                raise MarketSourceError(
+                    4,
+                    "finmind_four_digit_breadth_value_invalid",
+                    "FinMind four-digit breadth contains a non-finite price value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if spread > 0:
+                advances += 1
+            elif spread < 0:
+                declines += 1
+            elif close > 0:
+                unchanged += 1
+        if advances + declines <= 0:
+            raise MarketSourceError(
+                4,
+                "finmind_four_digit_breadth_denominator_invalid",
+                "FinMind four-digit breadth has no advancing or declining securities",
+                {"date": trading_day.isoformat()},
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_equity_like",
+            "advances": advances,
+            "declines": declines,
+            "unchanged": unchanged,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete four-digit breadth observations",
+        )
+    return normalized
+
+
+def fetch_finmind_four_digit_down_turnover_share(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate directional trading money for a stable four-digit mixed universe."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        up_money = down_money = flat_money = 0
+        up_count = down_count = flat_count = 0
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                spread = float(row.get("spread"))
+                trading_money_number = float(row.get("Trading_money"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_down_turnover_value_invalid",
+                    "FinMind down-turnover input contains an invalid value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if (
+                not math.isfinite(spread)
+                or not math.isfinite(trading_money_number)
+                or trading_money_number < 0
+                or not trading_money_number.is_integer()
+            ):
+                raise MarketSourceError(
+                    4,
+                    "finmind_down_turnover_value_invalid",
+                    "FinMind down-turnover input contains a non-finite or non-integer value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            trading_money = int(trading_money_number)
+            if spread > 0:
+                up_money += trading_money
+                up_count += 1
+            elif spread < 0:
+                down_money += trading_money
+                down_count += 1
+            else:
+                flat_money += trading_money
+                flat_count += 1
+        directional_count = up_count + down_count
+        directional_money = up_money + down_money
+        if directional_count < 100 or directional_money <= 0:
+            raise MarketSourceError(
+                4,
+                "finmind_down_turnover_denominator_invalid",
+                "FinMind down-turnover observation has insufficient directional coverage",
+                {
+                    "date": trading_day.isoformat(),
+                    "directional_security_count": directional_count,
+                },
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_directional_turnover",
+            "up_turnover_money_twd": up_money,
+            "down_turnover_money_twd": down_money,
+            "flat_turnover_money_twd": flat_money,
+            "up_security_count": up_count,
+            "down_security_count": down_count,
+            "flat_security_count": flat_count,
+            "directional_security_count": directional_count,
+            "down_turnover_share": down_money / directional_money,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete down-turnover observations",
+        )
+    return normalized
+
+
+def fetch_finmind_foreign_buy_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate foreign-investor net buying signs across four-digit securities."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_institutional_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        advances = declines = unchanged = 0
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if (
+                re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None
+                or str(row.get("name", "")).strip() != "Foreign_Investor"
+            ):
+                continue
+            try:
+                buy = float(row.get("buy"))
+                sell = float(row.get("sell"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_buy_breadth_value_invalid",
+                    "FinMind foreign breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not math.isfinite(buy) or not math.isfinite(sell) or buy < 0 or sell < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_buy_breadth_value_invalid",
+                    "FinMind foreign breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            net = buy - sell
+            if net > 0:
+                advances += 1
+            elif net < 0:
+                declines += 1
+            else:
+                unchanged += 1
+        if advances + declines <= 0:
+            raise MarketSourceError(
+                4,
+                "finmind_foreign_buy_breadth_denominator_invalid",
+                "FinMind foreign breadth has no net-buying or net-selling securities",
+                {"date": trading_day.isoformat()},
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_foreign_investor_flow",
+            "investor_name": "Foreign_Investor",
+            "advances": advances,
+            "declines": declines,
+            "unchanged": unchanged,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete foreign breadth observations",
+        )
+    return normalized
+
+
+def fetch_finmind_foreign_trust_agreement_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Count stocks where foreign investors and investment trusts agree in sign."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_institutional_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        by_stock: dict[str, dict[str, float]] = {}
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            investor_name = str(row.get("name", "")).strip()
+            if (
+                re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None
+                or investor_name not in {"Foreign_Investor", "Investment_Trust"}
+            ):
+                continue
+            try:
+                buy = float(row.get("buy"))
+                sell = float(row.get("sell"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_trust_agreement_value_invalid",
+                    "FinMind agreement breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not math.isfinite(buy) or not math.isfinite(sell) or buy < 0 or sell < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_foreign_trust_agreement_value_invalid",
+                    "FinMind agreement breadth contains an invalid buy or sell value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            by_stock.setdefault(stock_id, {})[investor_name] = buy - sell
+
+        advances = declines = unchanged = 0
+        for investor_values in by_stock.values():
+            if set(investor_values) != {"Foreign_Investor", "Investment_Trust"}:
+                continue
+            foreign_net = investor_values["Foreign_Investor"]
+            trust_net = investor_values["Investment_Trust"]
+            if foreign_net > 0 and trust_net > 0:
+                advances += 1
+            elif foreign_net < 0 and trust_net < 0:
+                declines += 1
+            else:
+                unchanged += 1
+        if advances + declines <= 0:
+            return None
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_foreign_trust_agreement_flow",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "advances": advances,
+            "declines": declines,
+            "unchanged": unchanged,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no agreement breadth observations")
+    return normalized
+
+
+def fetch_finmind_foreign_trust_agreement_close_value(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Value same-direction foreign/trust net shares at the same-day close."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            institutional_rows = fetch_finmind_all_stock_institutional_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        price_rows = fetch_finmind_all_stock_daily(token, trading_day)
+        close_by_stock = {
+            str(row["stock_id"]).strip(): float(row["close"])
+            for row in price_rows
+        }
+        by_stock: dict[str, dict[str, float]] = {}
+        for row in institutional_rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            investor_name = str(row.get("name", "")).strip()
+            if (
+                re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None
+                or investor_name not in {"Foreign_Investor", "Investment_Trust"}
+            ):
+                continue
+            buy = float(row["buy"])
+            sell = float(row["sell"])
+            by_stock.setdefault(stock_id, {})[investor_name] = buy - sell
+
+        joint_buy_value = 0.0
+        joint_sell_value = 0.0
+        agreed_stock_count = 0
+        for stock_id, investor_values in by_stock.items():
+            if set(investor_values) != {"Foreign_Investor", "Investment_Trust"}:
+                continue
+            foreign_net = investor_values["Foreign_Investor"]
+            trust_net = investor_values["Investment_Trust"]
+            if not ((foreign_net > 0 and trust_net > 0) or (foreign_net < 0 and trust_net < 0)):
+                continue
+            close = close_by_stock.get(stock_id)
+            if close is None or not math.isfinite(close) or close <= 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_agreement_close_value_price_missing",
+                    "An agreed stock has no valid same-day close",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            close_value = (foreign_net + trust_net) * close
+            if close_value > 0:
+                joint_buy_value += close_value
+            else:
+                joint_sell_value += abs(close_value)
+            agreed_stock_count += 1
+        if agreed_stock_count == 0:
+            return None
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_foreign_trust_agreement_close_value",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "joint_buy_close_value_twd": joint_buy_value,
+            "joint_sell_close_value_twd": joint_sell_value,
+            "signed_close_value_twd": joint_buy_value - joint_sell_value,
+            "agreed_stock_count": agreed_stock_count,
+            "valuation_price": "same_day_close",
+            "interpretation": "closing_price_equivalent_not_execution_money",
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no agreement close-value observations")
+    return normalized
+
+
+TOTAL_MARGIN_ACCOUNTING_IDENTITY_TOLERANCE_TWD = 2000
+
+
+def fetch_finmind_total_margin_purchase_money(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch total-market margin-purchase money with a bounded accounting-identity tolerance."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockTotalMarginPurchaseShortSale",
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the total-margin request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind total-margin service is unavailable",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind total-margin response is not valid JSON",
+        ) from exc
+
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind total-margin response has no data array",
+        )
+    required_fields = {"date", "name", "TodayBalance", "YesBalance", "buy", "sell", "Return"}
+    normalized: list[dict[str, Any]] = []
+    seen_dates: set[str] = set()
+    identity_violations: list[dict[str, Any]] = []
+
+    def exact_nonnegative_integer(value: Any, field: str, row_date: str) -> int:
+        if isinstance(value, bool):
+            raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid") from exc
+        if not math.isfinite(number) or number < 0 or not number.is_integer():
+            raise MarketSourceError(
+                4,
+                "numeric_value_invalid",
+                f"{field} is not a non-negative integer",
+                {"date": row_date},
+            )
+        return int(number)
+
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind row is not an object")
+        if str(row.get("name", "")).strip() != "MarginPurchaseMoney":
+            continue
+        missing = required_fields - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind total-margin fields do not match the contract",
+                {"missing_fields": sorted(missing)},
+            )
+        row_date = str(row["date"]).strip()
+        try:
+            parsed_date = date.fromisoformat(row_date)
+        except ValueError as exc:
+            raise MarketSourceError(4, "date_invalid", "FinMind total-margin date is invalid") from exc
+        if parsed_date < start_date or parsed_date > end_date:
+            raise MarketSourceError(4, "date_mismatch", "FinMind total-margin date is outside request")
+        if row_date in seen_dates:
+            raise MarketSourceError(
+                4,
+                "total_margin_identity_duplicated",
+                "FinMind returned duplicate MarginPurchaseMoney rows",
+                {"date": row_date},
+            )
+        seen_dates.add(row_date)
+        today = exact_nonnegative_integer(row["TodayBalance"], "TodayBalance", row_date)
+        yesterday = exact_nonnegative_integer(row["YesBalance"], "YesBalance", row_date)
+        buy = exact_nonnegative_integer(row["buy"], "buy", row_date)
+        sell = exact_nonnegative_integer(row["sell"], "sell", row_date)
+        cash_repayment = exact_nonnegative_integer(row["Return"], "Return", row_date)
+        if yesterday <= 0:
+            raise MarketSourceError(
+                4,
+                "total_margin_yesterday_balance_invalid",
+                "MarginPurchaseMoney yesterday balance must be positive",
+                {"date": row_date},
+            )
+        expected_today = yesterday + buy - sell - cash_repayment
+        accounting_difference = today - expected_today
+        if abs(accounting_difference) > TOTAL_MARGIN_ACCOUNTING_IDENTITY_TOLERANCE_TWD:
+            identity_violations.append(
+                {
+                    "date": row_date,
+                    "today_balance_twd": today,
+                    "expected_today_balance_twd": expected_today,
+                    "difference_twd": accounting_difference,
+                }
+            )
+            continue
+        normalized.append(
+            {
+                "date": row_date,
+                "market": "TAIWAN_TOTAL",
+                "scope": "total_margin_purchase_money",
+                "name": "MarginPurchaseMoney",
+                "today_balance_twd": today,
+                "yesterday_balance_twd": yesterday,
+                "buy_twd": buy,
+                "sell_twd": sell,
+                "cash_repayment_twd": cash_repayment,
+                "accounting_difference_twd": accounting_difference,
+                "daily_margin_growth": (today - yesterday) / yesterday,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        )
+    normalized.sort(key=lambda row: row["date"])
+    if identity_violations:
+        maximum_absolute_difference = max(
+            abs(item["difference_twd"]) for item in identity_violations
+        )
+        raise MarketSourceError(
+            4,
+            "total_margin_accounting_identity_invalid",
+            "MarginPurchaseMoney accounting identity does not balance",
+            {
+                "violation_count": len(identity_violations),
+                "maximum_absolute_difference_twd": maximum_absolute_difference,
+                "tolerance_twd": TOTAL_MARGIN_ACCOUNTING_IDENTITY_TOLERANCE_TWD,
+                "examples": identity_violations[:10],
+            },
+        )
+    if not normalized:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no total-margin money data")
+    return normalized
 
 
 def fetch_finmind_foreign_derivatives_positioning(

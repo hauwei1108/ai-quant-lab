@@ -1,0 +1,35 @@
+research_batch_schema_version: 1
+cycle_id: research-20260821-finmind-four-digit-breadth
+created_at: 2026-08-21T01:48:00+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-21-finmind-sponsor-all-stock-research.yaml
+objective: 使用不依賴目前成分股清單的全台四碼混合市場廣度，驗證兩條事前固定的 Regime 專用 TX 日盤策略。
+research_family: taiwan-four-digit-market-breadth
+frontier_distinction:
+  original_twse_family: 仍等待證交所純上市股票官方歷史資料，不變更、不替代
+  current_family: 明確混合上市、上櫃、興櫃與 TDR，只以穩定代碼格式定義歷史 universe
+selection_completed_before_performance: true
+maximum_ideas: 2
+formal_hypotheses_selected: 2
+ideas:
+  - ideas/taiwan-four-digit-breadth-regime-continuation-0.1.0.yaml
+  - ideas/taiwan-four-digit-breadth-sideway-divergence-reversal-0.1.0.yaml
+hypotheses:
+  - hypotheses/taiwan-four-digit-breadth-regime-continuation-0.1.0.yaml
+  - hypotheses/taiwan-four-digit-breadth-sideway-divergence-reversal-0.1.0.yaml
+configs:
+  baseline: configs/discovery.yaml
+  stress: configs/discovery-stress.yaml
+discovery_window: 2010-01-04 through 2018-12-28
+sealed_windows:
+  validation: 2019-01-02 through 2022-12-30
+  later_holdout: 2023-01-03 through latest complete approved research date
+baseline_stop_rule: 任一假說少於80筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三個子期少於兩個為正，或發生完整性錯誤即淘汰，不調參救援。
+effects: {strategy_library: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+outputs:
+  conclusion: conclusion.yaml
+  backtest_runs:
+    - {hypothesis: taiwan-four-digit-breadth-regime-continuation, baseline: bt-4ba352de87e436dc670c, stress: bt-aece792c801c1ae0d157, decision: rejected}
+    - {hypothesis: taiwan-four-digit-breadth-sideway-divergence-reversal, baseline: bt-9913455106953369bbad, stress: bt-e8be03651ded519d3d3b, decision: rejected}

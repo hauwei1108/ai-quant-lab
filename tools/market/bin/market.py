@@ -58,6 +58,12 @@ PRODUCT_SPEC_PATHS = {
     "TMF": REPOSITORY_ROOT / "rules" / "product-specs" / "tmf-1.0.0.json",
 }
 FINMIND_API = market_sources.FINMIND_API
+FINMIND_MEMBERSHIP_BY_HOURLY_LIMIT = {
+    600: "free",
+    1600: "backer",
+    6000: "sponsor",
+    20000: "sponsor_pro",
+}
 TAIFEX_INDEX_MARGIN_URL = market_sources.TAIFEX_INDEX_MARGIN_URL
 EXPECTED_FIELDS = {
     "date",
@@ -488,6 +494,57 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockTotalMarginPurchaseShortSale"
+            / "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY"
+        )
+    if product.upper() == "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockInstitutionalAgreementCloseValue"
+            / "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"
+        )
+    if product.upper() == "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockInstitutionalAgreementBreadth"
+            / "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
+        )
+    if product.upper() == "TAIWAN-FOREIGN-BUY-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockInstitutionalInvestorsBuySellBreadth"
+            / "TAIWAN-FOREIGN-BUY-BREADTH"
+        )
+    if product.upper() == "TAIWAN-FOUR-DIGIT-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockPriceBreadth"
+            / "TAIWAN-FOUR-DIGIT-BREADTH"
+        )
+    if product.upper() == "TAIWAN-DOWN-TURNOVER-SHARE":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockPriceDirectionalTurnover"
+            / "TAIWAN-DOWN-TURNOVER-SHARE"
+        )
+    if product.upper() == "TAIWAN-STOCK-DAILY-ALL":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockPrice"
+            / "TAIWAN-STOCK-DAILY-ALL"
+        )
+    if product.upper() == "TWSE-BREADTH":
+        return DATA_ROOT / "twse" / "MarketBreadth" / "TWSE-BREADTH"
     if product.upper() == "US-RISK":
         return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
     if product.upper() == "TX-INSTITUTIONAL":
@@ -703,6 +760,113 @@ def request_finmind_foreign_derivatives_positioning(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_entitlement(token: str) -> dict[str, int]:
+    try:
+        return market_sources.fetch_finmind_entitlement(token)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_all_stock_daily(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_all_stock_daily(token, trading_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_four_digit_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_four_digit_breadth(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_four_digit_down_turnover_share(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_four_digit_down_turnover_share(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_foreign_buy_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_foreign_buy_breadth(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_foreign_trust_agreement_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_foreign_trust_agreement_breadth(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_foreign_trust_agreement_close_value(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_foreign_trust_agreement_close_value(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_total_margin_purchase_money(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_total_margin_purchase_money(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def request_taifex_large_trader_open_interest(
     start_date: date,
     end_date: date,
@@ -721,6 +885,106 @@ def request_taifex_put_call_ratio(
         return market_sources.fetch_taifex_put_call_ratio(start_date, end_date)
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_twse_market_breadth(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_twse_market_breadth(start_date, end_date)
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def twse_breadth_date_ranges(
+    start_date: date,
+    end_date: date,
+) -> list[tuple[date, date]]:
+    ranges: list[tuple[date, date]] = []
+    current = start_date
+    while current <= end_date:
+        next_month = (
+            date(current.year + 1, 1, 1)
+            if current.month == 12
+            else date(current.year, current.month + 1, 1)
+        )
+        chunk_end = min(
+            end_date,
+            current + timedelta(days=6),
+            next_month - timedelta(days=1),
+        )
+        ranges.append((current, chunk_end))
+        current = chunk_end + timedelta(days=1)
+    return ranges
+
+
+def existing_twse_breadth_chunk(
+    root: Path,
+    start_date: date,
+    end_date: date,
+) -> dict[str, Any] | None:
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        return None
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "snapshot_index_invalid", "MarketBreadth Snapshot Index is invalid") from exc
+    if (
+        index.get("source") != "twse"
+        or index.get("dataset") != "MarketBreadth"
+        or index.get("product") != "TWSE-BREADTH"
+        or not isinstance(index.get("snapshots"), list)
+    ):
+        raise CliError(4, "snapshot_index_invalid", "MarketBreadth Snapshot Index identity is inconsistent")
+    candidates = [
+        item
+        for item in index["snapshots"]
+        if isinstance(item, dict)
+        and item.get("requested_start") == start_date.isoformat()
+        and item.get("requested_end") == end_date.isoformat()
+    ]
+    if not candidates:
+        return None
+    selected = candidates[-1]
+    manifest_path = resolve_relocated_artifact_path(root, selected.get("manifest_path", ""))
+    data_path = resolve_relocated_artifact_path(root, selected.get("data_path", ""))
+    if not manifest_path.is_file() or not data_path.is_file():
+        raise CliError(4, "market_data_integrity_failed", "Cached TWSE breadth chunk is missing")
+    if (
+        hashlib.sha256(manifest_path.read_bytes()).hexdigest() != selected.get("manifest_sha256")
+        or hashlib.sha256(data_path.read_bytes()).hexdigest() != selected.get("data_sha256")
+    ):
+        raise CliError(4, "market_data_integrity_failed", "Cached TWSE breadth chunk hash check failed")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_manifest_invalid", "Cached TWSE breadth manifest is invalid") from exc
+    if (
+        manifest.get("source") != "twse"
+        or manifest.get("dataset") != "MarketBreadth"
+        or manifest.get("product") != "TWSE-BREADTH"
+        or manifest.get("requested_start") != start_date.isoformat()
+        or manifest.get("requested_end") != end_date.isoformat()
+        or manifest.get("breadth_scope") != "stocks"
+        or manifest.get("decision_usable_from") != "next_trading_day_only"
+        or manifest.get("research_only") is not True
+        or manifest.get("qualification_eligible") is not False
+        or manifest.get("immutable") is not True
+        or manifest.get("sha256") != selected.get("data_sha256")
+    ):
+        raise CliError(4, "market_manifest_invalid", "Cached TWSE breadth manifest contract is invalid")
+    return {
+        "record_count": int(manifest.get("record_count", 0)),
+        "data_start": manifest.get("data_start"),
+        "data_end": manifest.get("data_end"),
+        "data_path": str(data_path),
+        "data_sha256": selected.get("data_sha256"),
+        "manifest_path": str(manifest_path),
+        "manifest_sha256": selected.get("manifest_sha256"),
+        "reused": True,
+    }
 
 
 def request_taifex_index_margin() -> str:
@@ -812,6 +1076,28 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
                 "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
                 "historical_txo_put_call_ratio": ["TXO-PUT-CALL"],
+                "historical_twse_market_breadth": ["TWSE-BREADTH"],
+                "historical_finmind_all_stock_daily": [
+                    "TAIWAN-STOCK-DAILY-ALL"
+                ],
+                "historical_finmind_four_digit_breadth": [
+                    "TAIWAN-FOUR-DIGIT-BREADTH"
+                ],
+                "historical_finmind_foreign_buy_breadth": [
+                    "TAIWAN-FOREIGN-BUY-BREADTH"
+                ],
+                "historical_finmind_foreign_trust_agreement_breadth": [
+                    "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH"
+                ],
+                "historical_finmind_foreign_trust_agreement_close_value": [
+                    "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE"
+                ],
+                "historical_finmind_total_margin_purchase_money": [
+                    "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY"
+                ],
+                "historical_finmind_down_turnover_share": [
+                    "TAIWAN-DOWN-TURNOVER-SHARE"
+                ],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -830,8 +1116,680 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     return envelope, 0
 
 
+def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    evidence = validate_context(args.context)
+    token = os.environ.get("FINMIND_TOKEN")
+    if not token:
+        raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+    entitlement = request_finmind_entitlement(token)
+    hourly_limit = entitlement["api_request_limit"]
+    membership_level = FINMIND_MEMBERSHIP_BY_HOURLY_LIMIT.get(hourly_limit)
+    if membership_level is None:
+        raise CliError(
+            4,
+            "finmind_entitlement_unrecognized",
+            "FinMind 會員額度不符合已登錄方案",
+            {"api_request_limit_per_hour": hourly_limit},
+        )
+    used = entitlement["user_count"]
+    return make_envelope(
+        "entitlement",
+        data={
+            "provider": "finmind",
+            "membership_level": membership_level,
+            "api_request_limit_per_hour": hourly_limit,
+            "api_requests_used": used,
+            "api_requests_remaining": max(hourly_limit - used, 0),
+            "read_only": True,
+            "account_identity_exposed": False,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        },
+        evidence=evidence,
+    ), 0
+
+
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "finmind" and args.dataset == "total-margin-purchase-money":
+        product = args.product.upper()
+        if product != "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY":
+            raise CliError(
+                2,
+                "finmind_total_margin_product_unsupported",
+                "Total-margin contract only accepts TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "signal_scope": "total_margin_purchase_money",
+            "market_scope": "taiwan_total_market_provider_aggregate",
+            "provider_name": "MarginPurchaseMoney",
+            "amount_unit": "provider_reported_twd",
+            "accounting_identity": "TodayBalance == YesBalance + buy - sell - Return",
+            "accounting_identity_tolerance_twd": (
+                market_sources.TOTAL_MARGIN_ACCOUNTING_IDENTITY_TOLERANCE_TWD
+            ),
+            "invalid_yesterday_balance": "reject_whole_day",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_revision_risk": "historical_current_snapshot",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockTotalMarginPurchaseShortSale",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_total_margin_purchase_money(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockTotalMarginPurchaseShortSale",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_datasets": ["TaiwanStockTotalMarginPurchaseShortSale"],
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "foreign-trust-agreement-close-value-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE":
+            raise CliError(
+                2,
+                "finmind_foreign_trust_agreement_close_value_product_unsupported",
+                "Agreement close-value contract only accepts TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "signal_scope": "numeric_four_digit_foreign_trust_agreement_close_value",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "institutional_unit": "shares",
+            "valuation_price": "same_day_close",
+            "interpretation": "closing_price_equivalent_not_execution_money",
+            "missing_close_for_agreed_stock": "reject_whole_day",
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_revision_risk": "historical_current_snapshot",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockInstitutionalAgreementCloseValue",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_foreign_trust_agreement_close_value(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockInstitutionalAgreementCloseValue",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_datasets": [
+                    "TaiwanStockInstitutionalInvestorsBuySell",
+                    "TaiwanStockPrice",
+                ],
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "foreign-trust-agreement-breadth-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH":
+            raise CliError(
+                2,
+                "finmind_foreign_trust_agreement_product_unsupported",
+                "Agreement breadth contract only accepts TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "breadth_scope": "numeric_four_digit_foreign_trust_agreement_flow",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "investor_names": ["Foreign_Investor", "Investment_Trust"],
+            "zero_denominator_day": "omitted_as_unusable_observation",
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_revision_risk": "historical_current_snapshot",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockInstitutionalAgreementBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_foreign_trust_agreement_breadth(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockInstitutionalAgreementBreadth",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "foreign-buy-breadth-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-FOREIGN-BUY-BREADTH":
+            raise CliError(
+                2,
+                "finmind_foreign_buy_breadth_product_unsupported",
+                "FinMind foreign breadth contract only accepts TAIWAN-FOREIGN-BUY-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "breadth_scope": "numeric_four_digit_foreign_investor_flow",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "investor_name": "Foreign_Investor",
+            "excluded_investor_names": [
+                "Foreign_Dealer_Self",
+                "Investment_Trust",
+                "Dealer_self",
+                "Dealer_Hedging",
+            ],
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_revision_risk": "historical_current_snapshot",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockInstitutionalInvestorsBuySellBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_foreign_buy_breadth(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockInstitutionalInvestorsBuySellBreadth",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "down-turnover-share-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-DOWN-TURNOVER-SHARE":
+            raise CliError(
+                2,
+                "finmind_down_turnover_product_unsupported",
+                "FinMind down-turnover contract only accepts TAIWAN-DOWN-TURNOVER-SHARE",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "turnover_scope": "numeric_four_digit_directional_turnover",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "signal_field": "down_turnover_share",
+            "directional_denominator": "up_turnover_money_twd + down_turnover_money_twd",
+            "flat_turnover_treatment": "excluded",
+            "minimum_directional_security_count": 100,
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceDirectionalTurnover",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_four_digit_down_turnover_share(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockPriceDirectionalTurnover",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockPrice",
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "stock-breadth-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-FOUR-DIGIT-BREADTH":
+            raise CliError(
+                2,
+                "finmind_four_digit_breadth_product_unsupported",
+                "FinMind four-digit breadth contract only accepts TAIWAN-FOUR-DIGIT-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "breadth_scope": "numeric_four_digit_equity_like",
+                    "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                    "stock_id_pattern": "^[1-9][0-9]{3}$",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_four_digit_breadth(token, start_date, end_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockPriceBreadth",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockPrice",
+                "breadth_scope": "numeric_four_digit_equity_like",
+                "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                "stock_id_pattern": "^[1-9][0-9]{3}$",
+                "historical_market_membership_join": "forbidden",
+                "decision_usable_from": "next_trading_day_only",
+                "research_only": True,
+                "qualification_eligible": False,
+            },
+        )
+        data.update(
+            {
+                "breadth_scope": "numeric_four_digit_equity_like",
+                "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                "stock_id_pattern": "^[1-9][0-9]{3}$",
+                "decision_usable_from": "next_trading_day_only",
+                "research_only": True,
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "stock-daily-all":
+        product = args.product.upper()
+        if product != "TAIWAN-STOCK-DAILY-ALL":
+            raise CliError(
+                2,
+                "finmind_all_stock_product_unsupported",
+                "FinMind all-stock daily research contract only accepts TAIWAN-STOCK-DAILY-ALL",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date != start_date:
+            raise CliError(
+                2,
+                "finmind_all_stock_single_date_required",
+                "FinMind all-stock daily sync requires the same start and end date",
+            )
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPrice",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "market_scope": "twse_tpex_emerging_mixed",
+                    "historical_market_membership": "unavailable",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_all_stock_daily(token, start_date)
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockPrice",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "market_scope": "twse_tpex_emerging_mixed",
+                "historical_market_membership": "unavailable",
+                "survivorship_bias_if_joined_to_current_stock_info": "known",
+                "research_only": True,
+                "qualification_eligible": False,
+            },
+        )
+        data.update(
+            {
+                "market_scope": "twse_tpex_emerging_mixed",
+                "historical_market_membership": "unavailable",
+                "research_only": True,
+                "qualification_eligible": False,
+            }
+        )
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "twse" and args.dataset == "market-breadth":
+        product = args.product.upper()
+        if product != "TWSE-BREADTH":
+            raise CliError(
+                2,
+                "twse_market_breadth_product_unsupported",
+                "TWSE market-breadth research contract only accepts TWSE-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "twse",
+                    "dataset": "MarketBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    "research_only": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        chunks: list[dict[str, Any]] = []
+        for chunk_start, chunk_end in twse_breadth_date_ranges(start_date, end_date):
+            existing = existing_twse_breadth_chunk(target_root, chunk_start, chunk_end)
+            if existing is not None:
+                chunks.append(existing)
+                continue
+            rows = request_twse_market_breadth(chunk_start, chunk_end)
+            chunk_id = uuid.uuid4().hex
+            chunk_evidence: list[dict[str, Any]] = []
+            persisted = persist_immutable_snapshot(
+                run_id=chunk_id,
+                source="twse",
+                dataset="MarketBreadth",
+                product=product,
+                start_date=chunk_start,
+                end_date=chunk_end,
+                rows=rows,
+                evidence=chunk_evidence,
+                manifest_extra={
+                    "source_url": market_sources.TWSE_MI_INDEX_URL,
+                    "breadth_scope": "stocks",
+                    "decision_usable_from": "next_trading_day_only",
+                    "research_only": True,
+                    "qualification_eligible": False,
+                },
+            )
+            chunks.append(
+                {
+                    "record_count": persisted["record_count"],
+                    "data_start": persisted["data_start"],
+                    "data_end": persisted["data_end"],
+                    "data_path": persisted["artifact"],
+                    "data_sha256": persisted["sha256"],
+                    "manifest_path": persisted["manifest"],
+                    "manifest_sha256": persisted["manifest_sha256"],
+                    "reused": False,
+                }
+            )
+        index_path = target_root / "latest-index.json"
+        evidence.extend(
+            [
+                {
+                    "type": "dataset",
+                    "path": chunk["data_path"],
+                    "sha256": chunk["data_sha256"],
+                }
+                for chunk in chunks
+            ]
+            + [
+                {
+                    "type": "manifest",
+                    "path": chunk["manifest_path"],
+                    "sha256": chunk["manifest_sha256"],
+                }
+                for chunk in chunks
+            ]
+            + [
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+                    "mutable_selector_only": True,
+                }
+            ]
+        )
+        data = {
+            "source": "twse",
+            "dataset": "MarketBreadth",
+            "product": product,
+            "record_count": sum(int(chunk["record_count"]) for chunk in chunks),
+            "data_start": min(str(chunk["data_start"]) for chunk in chunks),
+            "data_end": max(str(chunk["data_end"]) for chunk in chunks),
+            "snapshot_count": len(chunks),
+            "reused_snapshot_count": sum(bool(chunk["reused"]) for chunk in chunks),
+            "snapshot_index": str(index_path),
+            "snapshot_index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+            "immutable_snapshot": True,
+            "breadth_scope": "stocks",
+            "decision_usable_from": "next_trading_day_only",
+            "research_only": True,
+            "qualification_eligible": False,
+            "read_only": True,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "taifex" and args.dataset == "put-call-ratio":
         product = args.product.upper()
         if product != "TXO-PUT-CALL":
@@ -3934,10 +4892,20 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_options(health)
     health.set_defaults(handler=command_health, command_label="health")
 
+    entitlement = commands.add_parser(
+        "entitlement",
+        help="唯讀檢查 FinMind 會員層級與 API 額度",
+    )
+    add_common_options(entitlement)
+    entitlement.set_defaults(
+        handler=command_finmind_entitlement,
+        command_label="entitlement",
+    )
+
     data = commands.add_parser("data", help="管理市場資料")
     data_commands = data.add_subparsers(dest="data_command", required=True)
 
-    sync = data_commands.add_parser("sync", help="同步 FinMind 期貨日資料")
+    sync = data_commands.add_parser("sync", help="同步唯讀歷史市場資料")
     sync.add_argument("--source", default="finmind")
     sync.add_argument("--dataset", default="futures-daily")
     sync.add_argument("--product", required=True)

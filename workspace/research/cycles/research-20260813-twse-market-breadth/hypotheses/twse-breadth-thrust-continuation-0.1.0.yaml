@@ -17,6 +17,11 @@ parameters:
   upper_percentile: 0.80
   maximum_round_trips_per_day: 1
   end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+product_spec:
+  id: taifex-tx-monthly-contract
+  version: 1.0.0
+  path: rules/product-specs/tx-1.0.0.json
 signal_effect: none
 paper_effect: none
 risk_effect: none

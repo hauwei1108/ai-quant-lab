@@ -1,0 +1,45 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-down-turnover-capitulation-bear-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-21T10:06:01+08:00
+owner: Research Agent
+family_id: taiwan-down-turnover-capitulation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-down-turnover-capitulation-intraday
+hypothesis: Bear 中 TX 當日下跌且四碼證券下跌成交金額占比達過去一年極端，效果在下一 TX 日盤反轉向上。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260821-finmind-down-turnover-capitulation/ideas/taiwan-down-turnover-capitulation-bear-reversal-0.1.0.yaml
+  sha256: e2a708becfe10dd66d54e6922bb806230bbfbe7f51d593b233f6332242d36af9
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Bull, Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  source_dataset: TaiwanStockPrice
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  signal_field: down_turnover_share
+  denominator: up_turnover_money_twd + down_turnover_money_twd
+  flat_turnover_treatment: excluded
+  minimum_directional_security_count: 100
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_negative_tx_signal_day_return: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

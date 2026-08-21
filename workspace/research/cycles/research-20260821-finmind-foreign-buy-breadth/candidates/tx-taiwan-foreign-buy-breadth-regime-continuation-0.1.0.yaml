@@ -1,0 +1,75 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-foreign-buy-breadth-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-21T02:34:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-foreign-buy-breadth-intraday
+strategy_role: regime_specialist
+hypothesis: Bull 中外資廣泛淨買超配合 TX 上漲後隔日做多；Bear 中外資廣泛淨賣超配合 TX 下跌後隔日做空。
+falsifiable_claim: 事前固定的外資股票家數廣度在適用 Regime 中，必須在現實與壓力成本後仍有正 Edge，否則整條假設淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day foreign net-buy stock breadth reaches its prior-only 80th or 20th percentile and agrees with TX direction
+  direction: Bull permits upper-breadth long; Bear permits lower-breadth short; all other combinations are cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at that day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  breadth_scope: taiwan_numeric_four_digit_foreign_investor_flow
+  investor_name: Foreign_Investor
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  lower_percentile: [0.20]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - all breadth thresholds exclude the signal day and future observations
+  - only Foreign_Investor rows with four-digit numeric stock_id enter breadth
+  - execution contract change or unsafe expiry results in cash
+  - each position exists only from next complete day-session open to close
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, status: conservative_research_assumption}
+failure_conditions:
+  - fewer than 80 discovery round trips
+  - baseline or stress cost-adjusted total edge is not positive
+  - removing the largest winner makes baseline net edge non-positive
+  - fewer than two of three frozen subperiods are positive
+  - any future-data, contract-substitution, expiry, direction-scope, investor-identity, or day-flat integrity failure
+research_lineage:
+  family_id: taiwan-foreign-stock-flow-diffusion
+  cycle_id: research-20260821-finmind-foreign-buy-breadth
+  hypothesis_fingerprint: 5fd54d37e3cfe857b6a0fd1f7612ca9ddd0bc302fe9278c53a740728281abe5f
+  prior_result_access: mixed_price_breadth_result_seen
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 外資資金流擴散與已拒絕的股票價格漲跌廣度是不同機制，且 Sponsor 可提供穩定歷史資料。
+  data_reuse_disclosure: TX 與 Regime 歷史已被多次研究使用；本輪不能宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  evidence:
+    path: workspace/research/cycles/research-20260821-finmind-foreign-buy-breadth/coverage/discovery.json
+    sha256: fbdd7e12f57d3a4af855ac3315bf7318f50f67996653a6fd050512038847de9f
