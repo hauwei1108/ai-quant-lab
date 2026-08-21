@@ -1,26 +1,28 @@
 automation_validation_contract_schema_version: 2
-contract_id: tmf-foreign-positioning-agent-paper-canary
-version: 1.4.0
-created_at: 2026-08-21T09:20:00+08:00
+contract_id: tmf-foreign-positioning-agent-paper-daily
+version: 1.0.0
+created_at: 2026-08-21T10:30:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
-purpose: 以 GitHub Codex 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於第一個交易日結束後自動暫停。
+purpose: 以 GitHub Codex 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
+operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-experiment-20260824-r2
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260824-r1
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
   live_effect: none
-operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
-decision: workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+decision: workspace/decisions/2026-08-21-daily-agent-paper-operations.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
   - AWS 只匯出去識別且會過期的資料；Codex Job 不持有 AWS、Broker 或 Live 權限。
   - 資料、Context、策略、同日盤前決策或持倉任一不明，盤前 cash、盤中 flatten。
   - 重試先查同日不可變決策；成功後不得再次叫起 Codex 或建立第二筆交易。
   - AI 只在固定時點決策；AWS Runtime 有持倉時每 60 秒監控損益與停損。
-  - 13:45 正常歸零，13:46 獨立保底歸零與對帳，然後自動暫停全部排程。
+  - 13:45 正常歸零，13:46 獨立保底歸零與對帳；安全完成後 timers 保持啟用。
+  - 只有無法確認或建立安全終態時才停用 timers 並建立 Recovery Gate。
 schedules:
   - schedule_id: agent-paper-premarket
     automation_id: ai-quant-lab-paper-premarket
@@ -101,6 +103,7 @@ runtime:
   simulation: true
   live_effect: none
   eligible_strategy: tmf-foreign-options-agreement-only@0.1.0
+  strategy_selection_mode: fixed
   agent_decision_times: ["08:15", "11:00"]
   continuous_agent_market_redecision: false
   protective_stop_poll_seconds: 60
@@ -108,23 +111,22 @@ runtime:
   maximum_planned_loss_twd: 4000
   account_stop_distance_cap_points: 392
   maximum_switches_per_day: 0
-  missing_premarket_effect: cash_then_safe_pause
-  missing_intraday_with_position_effect: flatten_then_safe_pause
+  missing_premarket_effect: cash_for_day_then_retry_next_trading_day
+  missing_intraday_with_position_effect: flatten_for_day_then_retry_next_trading_day
   end_of_day_position: 0
   external_reconciliation: required
   failure_safety_schedule_id: agent-paper-failure-safety
   eod_safety_schedule_id: agent-paper-eod-safety
-experiment_acceptance:
-  official_trading_days_per_activation: 1
-  minimum_simulation_fills_for_completion: 1
-  cash_only_day_counts_as_completion: false
-  retry_requires_new_human_activation: true
-  intraday_recheck: required
+daily_acceptance:
+  cash_only_day_counts_as_completion: true
+  cash_only_day_execution_path_verified: false
+  safe_day_keeps_future_schedules_active: true
+  minor_transport_failure_retries_next_trading_day: true
+  safety_failure_pauses_future_schedules: true
+  intraday_recheck: required_when_premarket_decision_exists
   end_of_day_flat: required
   external_reconciliation: required
   trace_available: required
-  auto_pause_after_first_day: true
-  auto_pause_on_failure: true
   automatic_qualification_promotion: forbidden
   live_effect: none
 activation:

@@ -30,5 +30,5 @@
 - Broker Tool 唯一交易出口
 - 稽核紀錄
 - 未經Report CLI驗證的外部通知及既有送達回執
-- Qualification、擴大 Paper、Risk／Broker 行為變更與 Live 所需 Operational QA 的獨立性、必需情境與失敗／unknown判定；首次單日 Experimental Paper 依 `rules/experimental-paper-entry.md`，不得被不適用的完整 QA 阻止
+- Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、Risk／Broker 行為變更與 Live 所需 Operational QA 的獨立性、必需情境與失敗／unknown判定；首次單日或經人類批准的固定單一策略日常 Experimental Paper 依 `rules/experimental-paper-entry.md`，不得被不適用的完整 QA 阻止
 - 未驗證策略不得進入實盤

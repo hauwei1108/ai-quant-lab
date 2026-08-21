@@ -1,9 +1,9 @@
 schema_version: 2
 automation_key: agent-paper-aws-runtime
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
-operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
-status: PENDING_EXPERIMENTAL_PAPER_ENTRY
-decision: workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+status: ACTIVE_DAILY_EXPERIMENTAL_PAPER
+decision: workspace/decisions/2026-08-21-daily-agent-paper-operations.md
 scheduler:
   owner: aws_systemd
   timezone: Asia/Taipei
@@ -18,7 +18,7 @@ scheduler:
   failure_safety_schedule_id: agent-paper-failure-safety
   end_of_day_safety_schedule_id: agent-paper-eod-safety
   watchdog_interval_minutes: 5
-  installed_state: disabled
+  installed_state: enabled_after_release_activation
 control:
   owner: aws_ssm_bounded_document
   object_prefix: paper-controls/
@@ -43,14 +43,15 @@ runtime:
   pending_entry_at_end_of_day: cancel_then_reconcile
   end_of_day_position: 0
   external_reconciliation: required
-completion:
-  experiment_days_per_activation: 1
-  minimum_simulation_fills_for_completion: 1
-  cash_only_day_counts_as_completion: false
-  retry_after_cash_only_day: requires_new_human_activation
+daily_operation:
+  duration: until_human_pause_or_safety_failure
+  cash_only_day_counts_as_completion: true
+  cash_only_day_execution_path_verified: false
+  safe_day_keeps_future_schedules_active: true
+  minor_transport_failure_retries_next_trading_day: true
+  safety_failure_pauses_future_schedules: true
   intraday_recheck: required
   end_of_day_flat: required
-  auto_pause_after_first_day_or_failure: true
 transport:
   source: github_actions_oidc
   input_inbox: s3://artifact-bucket/paper-inputs/YYYY-MM-DD/PHASE/input.json

@@ -2983,11 +2983,11 @@ def validate_release_semantic_cross_bindings(
             ).fetchall()
         }
         expected_paths = {
-            "decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
+            "decision": "workspace/decisions/2026-08-21-daily-agent-paper-operations.md",
             "entry_rule": "rules/experimental-paper-entry.md",
-            "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
-            "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
-            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
+            "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
+            "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
+            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             "premarket_definition": "workspace/automation/definitions/agent-paper-premarket.yaml",
             "intraday_definition": "workspace/automation/definitions/agent-paper-intraday.yaml",
             "runtime_definition": "workspace/automation/definitions/agent-paper-aws-runtime.yaml",
@@ -3041,8 +3041,11 @@ def validate_release_semantic_cross_bindings(
             and isinstance(scope, dict)
             and scope.get("authority", {}).get("simulation") is True
             and scope.get("authority", {}).get("live") == "forbidden"
-            and scope.get("experiment", {}).get("official_trading_days_per_human_approval") == 1
-            and scope.get("experiment", {}).get("automatic_pause_after_first_day") is True
+            and scope.get("daily_operation", {}).get("duration") == "until_human_pause_or_safety_failure"
+            and scope.get("daily_operation", {}).get("cash_only_day_counts_as_complete") is True
+            and scope.get("daily_operation", {}).get("safe_day_keeps_future_schedules_active") is True
+            and scope.get("daily_operation", {}).get("minor_transport_or_data_failure_next_day_retry") is True
+            and scope.get("daily_operation", {}).get("safety_failure_pauses_future_schedules") is True
             and isinstance(context, dict)
             and context.get("mode") == "paper"
             and context.get("live") == "forbidden"
@@ -4410,10 +4413,10 @@ def validate_experimental_paper_entry(
 
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
-        "human_decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
-        "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
-        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
-        "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
+        "human_decision": "workspace/decisions/2026-08-21-daily-agent-paper-operations.md",
+        "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
+        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
+        "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
     }
     references = entry.get("references") if isinstance(entry.get("references"), dict) else {}
     references_valid = set(references) == set(expected_references)
@@ -4448,7 +4451,7 @@ def validate_experimental_paper_entry(
     authority = entry.get("authority") if isinstance(entry.get("authority"), dict) else {}
     safety = entry.get("safety_boundaries") if isinstance(entry.get("safety_boundaries"), dict) else {}
     operation = entry.get("operation") if isinstance(entry.get("operation"), dict) else {}
-    one_day = entry.get("one_day_experiment") if isinstance(entry.get("one_day_experiment"), dict) else {}
+    daily = entry.get("daily_operation") if isinstance(entry.get("daily_operation"), dict) else {}
     required_safety = {
         "live_and_real_funds_disabled",
         "hard_contract_and_loss_limits_enforced",
@@ -4458,7 +4461,7 @@ def validate_experimental_paper_entry(
         "core_safety_tests_passed",
     }
     valid = (
-        entry.get("experimental_paper_entry_schema_version") == 1
+        entry.get("experimental_paper_entry_schema_version") == 2
         and isinstance(entry.get("entry_id"), str)
         and bool(entry["entry_id"].strip())
         and release.get("release_id") == expected_release_id
@@ -4486,22 +4489,23 @@ def validate_experimental_paper_entry(
             "normal_flat_time": "13:45",
             "independent_safety_time": "13:46",
         }
-        and one_day == {
-            "official_trading_days": 1,
-            "minimum_simulation_fills_for_completion": 1,
-            "cash_only_day_counts_as_completion": False,
-            "auto_pause_after_first_day_or_failure": True,
-            "automatic_retry": False,
+        and daily == {
+            "duration": "until_human_pause_or_safety_failure",
+            "cash_only_day_counts_as_completion": True,
+            "cash_only_day_execution_path_verified": False,
+            "safe_day_keeps_future_schedules_active": True,
+            "minor_transport_failure_retries_next_trading_day": True,
+            "safety_failure_pauses_future_schedules": True,
         }
-        and isinstance(entry.get("trading_date"), str)
+        and isinstance(entry.get("starts_on"), str)
         and references_valid
     )
     try:
-        trading_day = date.fromisoformat(str(entry.get("trading_date", "")))
-        valid = valid and is_taifex_trading_date(trading_day)
+        starts_on = date.fromisoformat(str(entry.get("starts_on", "")))
+        valid = valid and is_taifex_trading_date(starts_on)
         parse_time(str(entry.get("authorized_at", "")), "Experimental Paper Entry授權時間")
         expires_at = parse_time(str(entry.get("expires_at", "")), "Experimental Paper Entry到期時間")
-        valid = valid and expires_at.date() in {trading_day, trading_day + timedelta(days=1)}
+        valid = valid and starts_on < expires_at.date() <= starts_on + timedelta(days=366)
     except (CliError, ValueError):
         valid = False
     if not valid:
@@ -4535,23 +4539,23 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
     )
     context_hash = digest(context_path)
     at = datetime.now(TAIPEI)
-    trading_day = date.fromisoformat(entry["trading_date"])
+    starts_on = date.fromisoformat(entry["starts_on"])
     next_trading_day = at.date()
     if not is_taifex_trading_date(next_trading_day):
         while not is_taifex_trading_date(next_trading_day):
             next_trading_day += timedelta(days=1)
-    elif next_trading_day < trading_day:
+    elif next_trading_day < starts_on:
         next_trading_day += timedelta(days=1)
         while not is_taifex_trading_date(next_trading_day):
             next_trading_day += timedelta(days=1)
     authorized_at = parse_time(entry["authorized_at"], "Experimental Paper Entry授權時間")
     expires_at = parse_time(entry["expires_at"], "Experimental Paper Entry到期時間")
     if (
-        trading_day not in {at.date(), next_trading_day}
+        starts_on not in {at.date(), next_trading_day}
         or authorized_at > at
         or expires_at <= at
     ):
-        raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper單日授權已過期")
+        raise CliError(5, "experimental_paper_entry_expired", "Experimental Paper日常授權尚未生效或已過期")
 
     with connect(db_path(args)) as connection, immediate(connection):
         release = get_release(connection, release_id)
@@ -4585,7 +4589,7 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
                 }
             raise CliError(5, "experimental_paper_entry_conflict", "Release已有不同Experimental Paper Entry")
         if release["state"] != "draft":
-            raise CliError(5, "release_state_transition_rejected", "只有Draft Release可進入單日Experimental Paper")
+            raise CliError(5, "release_state_transition_rejected", "只有Draft Release可進入日常Experimental Paper")
         if release_drift(connection, release_id):
             raise CliError(4, "release_binding_drift", "Release Binding漂移")
         semantic = validate_release_semantic_cross_bindings(connection, release_id)
@@ -4641,7 +4645,7 @@ def command_release_activate_experimental_paper(args: argparse.Namespace) -> dic
         "release_id": release_id,
         **result,
         "entry_id": entry["entry_id"],
-        "trading_date": entry["trading_date"],
+        "starts_on": entry["starts_on"],
         "live_effect": "none",
     }
 

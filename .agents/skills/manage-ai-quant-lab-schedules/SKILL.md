@@ -168,7 +168,7 @@ Heartbeat 需要 type-aware、零交易權限的驗證 Artifact；不得沿用�
 
 ## 8. 發佈與 QA
 
-首次單日且有界的 Experimental Paper 依 Repository 的 `rules/experimental-paper-entry.md` 使用輕量入口：五條安全線、核心安全測試、同 Runtime 無委託演練、啟用前 timers 安全暫停，並在第一天或失敗後自動暫停。不得為它要求完整 Operational QA。Qualification、擴大 Paper、Risk／Broker 行為變更與 Live 仍使用下列完整流程。
+首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，依 Repository 的 `rules/experimental-paper-entry.md` 使用輕量入口：五條安全線、核心安全測試、同 Runtime 無委託演練與啟用前 timers 安全暫停。日常模式的安全完成、cash 或未建立曝險的小型傳輸問題保留隔日排程；安全終態不明才跨日暫停。不得為它要求完整 Operational QA。Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、Risk／Broker 行為變更與 Live 仍使用下列完整流程。
 
 在啟用可能進入 Automation、Paper 或 Live 的新變更前：
 

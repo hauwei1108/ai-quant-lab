@@ -86,6 +86,25 @@ func TestShioajiBrokerUsesHostGatewayAndRequiresSimulationProof(t *testing.T) {
 	}
 }
 
+func TestShioajiBrokerAcceptsSDKNoiseOnlyBeforeTheFinalEnvelope(t *testing.T) {
+	root := t.TempDir()
+	envelope := `{"schema_version":"1","tool":"broker","command":"simulation-instrument","status":"ok","data":{"production_accessed":false,"instrument":{"reference":321.5}}}`
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 0, Stdout: []byte("Shioaji SDK initialized\n" + envelope + "\n")}}}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260821", TaskID: "tmf-agent-paper-canary-operational-release", HostTool: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	price, err := broker.ReferencePrice(context.Background(), "TMFR1")
+	if err != nil || price != 321.5 {
+		t.Fatalf("price=%v err=%v", price, err)
+	}
+
+	host.results = []hosttool.Result{{ExitCode: 0, Stdout: []byte(envelope + "\nuntrusted trailing output\n")}}
+	if _, err = broker.ReferencePrice(context.Background(), "TMFR1"); err == nil {
+		t.Fatal("non-envelope trailing output must fail closed")
+	}
+}
+
 func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")

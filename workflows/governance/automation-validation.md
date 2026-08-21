@@ -116,7 +116,7 @@ Qualification、擴大 Paper、Risk／Broker 行為變更或 Live 的 Automation
 `offline_release_ready`；沒有版本化Scope、情境矩陣或Evidence SHA-256時，不得
 啟用未來排程。`offline_release_ready`不代表本Workflow的真實Canary已完成。
 
-首次單日且有界的 Experimental Paper 不進入本完整 Canary 閘門；它依
+首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，不進入本完整 Canary 閘門；它依
 `rules/experimental-paper-entry.md`通過五條安全線、核心安全測試與同 Runtime 無委託演練後，只啟用一天並自動暫停。
 
 ### 離線發佈閘門

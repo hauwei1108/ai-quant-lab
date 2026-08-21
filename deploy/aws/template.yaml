@@ -1461,7 +1461,7 @@ Resources:
                   test ! -e "$RECOVERY_GATE" || { echo "operational recovery requires Broker reconciliation" >&2; exit 1; }
                   require_healthy_operational
                   ;;
-                eod-safety|failure-safety)
+                eod-safety|failure-safety|safe-close)
                   # The independent flatten must never queue behind a hung
                   # continuous session or a reconciliation-control lock. Both
                   # safety triggers share only this risk-reduction mutex.
@@ -1484,7 +1484,7 @@ Resources:
                   ;;
                 alert|status) ;;
                 *)
-                  echo "action must be prepare-input, run-session, stage-intraday, eod-safety, failure-safety, status, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
+                  echo "action must be prepare-input, run-session, stage-intraday, eod-safety, failure-safety, safe-close, status, rehearse, rehearse-input, prepare-release, activate, alert, or deactivate" >&2
                   exit 2
                   ;;
               esac
@@ -1590,23 +1590,35 @@ Resources:
                   ;;
                 eod-safety)
                   test "$#" -eq 0 || exit 2
-                  run_safety false
-                  if ! disable_agent_paper_runtime; then
+                  if ! run_safety false; then
                     touch "$RECOVERY_GATE"
-                    agent_paper_alert session || true
-                    echo "Agent Paper automatic pause could not prove safe-paused state" >&2
+                    disable_agent_paper_runtime || true
+                    agent_paper_alert eod || true
+                    echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
                     exit 1
                   fi
                   ;;
                 failure-safety)
                   test "$#" -eq 0 || exit 2
-                  run_safety true
-                  if ! disable_agent_paper_runtime; then
+                  if ! run_safety true; then
                     touch "$RECOVERY_GATE"
-                    agent_paper_alert session || true
-                    echo "Agent Paper failure pause could not prove safe-paused state" >&2
+                    disable_agent_paper_runtime || true
+                    agent_paper_alert eod || true
+                    echo "Agent Paper safety failure pause could not prove safe-paused state" >&2
                     exit 1
                   fi
+                  ;;
+                safe-close)
+                  test "$#" -eq 0 || exit 2
+                  safety_status=0
+                  run_safety true || safety_status=$?
+                  if ! disable_agent_paper_runtime; then
+                    touch "$RECOVERY_GATE"
+                    agent_paper_alert eod || true
+                    echo "Agent Paper manual safe-close could not prove safe-paused state" >&2
+                    exit 1
+                  fi
+                  test "$safety_status" -eq 0
                   ;;
               esac
               AGENT_PAPER_HOST
@@ -1938,7 +1950,7 @@ Resources:
                       agent-paper-rehearse-intraday-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" intraday ;;
                       agent-paper-activate) sudo /usr/local/bin/aiql-agent-paper activate "$SSM_ObjectKey" ;;
                       agent-paper-deactivate) sudo /usr/local/bin/aiql-agent-paper deactivate ;;
-                      agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper failure-safety ;;
+                      agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close ;;
                       agent-paper-prepare-premarket-input) sudo /usr/local/bin/aiql-agent-paper prepare-input premarket ;;
                       agent-paper-prepare-intraday-input) sudo /usr/local/bin/aiql-agent-paper prepare-input intraday ;;
                       *) exit 2 ;;

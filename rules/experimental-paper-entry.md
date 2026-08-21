@@ -2,11 +2,11 @@
 
 ## 目的
 
-Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略、排程、資料、風控與收盤歸零會遇到什麼問題。它不是 Qualification，也不是 Live 前置批准。
+Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略、排程、資料、風控與收盤歸零會遇到什麼問題。它可以是一日實驗，也可以在明確的人類決定與每日安全終態下持續運作；它不是 Qualification，也不是 Live 前置批准。
 
 ## 唯一可阻止上 Paper 的五條安全線
 
-首次或單日 Experimental Paper 只有下列任一項不成立時才保持暫停：
+首次單日或經人類明確批准的固定單一策略日常 Experimental Paper，只有下列任一項不成立時才保持暫停：
 
 1. Live 與真實資金保持關閉。
 2. 硬口數與損失上限可強制執行。
@@ -24,7 +24,7 @@ Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略�
 - 同一雲端 Runtime 完成一次不送委託的控制演練，證明它能啟動、讀取 Context 並寫入 SQLite；演練不取得 Market、Portfolio、Risk、Broker、Simulation 或 Live 權限。
 - 啟用前四個 AWS timer 必須是 disabled 且 inactive；啟用失敗必須回復安全暫停。
 
-不需要完整 Operational Release Preflight、Frozen QA Plan、獨立 Operational QA Decision 或三個 Canary 交易日。這些嚴格要求保留給 Qualification、擴大 Paper 範圍、改變 Risk／Broker 行為及 Live。
+不需要完整 Operational Release Preflight、Frozen QA Plan、獨立 Operational QA Decision 或三個 Canary 交易日。這些嚴格要求保留給 Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變 Risk／Broker 行為及 Live。
 
 ## 單日實驗
 
@@ -35,6 +35,14 @@ Experimental Paper 是用券商模擬帳戶，在真實交易時間驗證策略�
 - 沒有模擬成交仍要自動暫停，且不算完成策略觀察；再次嘗試需新的單日人類指示。
 - 有至少一筆模擬成交、收盤零部位及完整可追查紀錄，才算完成首次 Experimental Paper 目標。
 
+## 日常 Experimental Paper
+
+- 從單日改為每個交易日運作前，必須由人類明確決定固定策略、硬風險上限、每日歸零、cash 日、隔日重試及跨日暫停規則。
+- 安全完成或 cash 的交易日保留未來排程；cash 日算日常流程完成，但必須標記委託與成交流程未被驗證。
+- GitHub 延遲、資料缺失或其他未建立曝險的當日問題，當日 fail closed，下一個交易日可以自動再跑。
+- Broker、Risk、SQLite、委託、部位、取消、歸零或對帳任一安全終態不明，必須停用未來排程並建立 Recovery Gate；修復與驗證後才恢復。
+- 日常運作仍只允許活動 Context 綁定的唯一策略與硬風險上限。Agent 日前選策略、多策略或盤中切換必須另案批准與驗證。
+
 ## 升級邊界
 
-三日或更長 Paper、增加策略／商品／Session、提高硬上限、改變 Broker／Risk 行為、Qualification 或 Live，重新進入完整 Operational Release 與獨立 QA。Live、入金及提高硬風險上限仍需人類明確批准。
+增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變 Broker／Risk 行為、Qualification 或 Live，重新進入完整 Operational Release 與獨立 QA。固定單一策略在既有硬上限內改為日常 Experimental Paper，可依本規則的五條安全線、核心安全測試與同 Runtime 無委託演練進場。Live、入金及提高硬風險上限仍需人類明確批准。

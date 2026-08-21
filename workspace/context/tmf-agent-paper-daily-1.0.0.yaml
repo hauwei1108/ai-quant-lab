@@ -1,6 +1,6 @@
 context_schema_version: 2
 context_id: tmf-agent-paper-canary
-version: 1.1.0
+version: 1.2.0
 task_id: tmf-agent-paper-canary-operational-release
 mode: paper
 status: approved_pending_experimental_paper_entry
@@ -8,6 +8,7 @@ product: TMF
 execution_session: day
 maximum_total_contracts: 1
 maximum_planned_loss_twd: 4000
+strategy_selection_mode: fixed
 strategy_eligibility:
   - strategy_id: tmf-foreign-options-agreement-only
     version: 0.1.0
@@ -20,6 +21,6 @@ activation_requires:
   - exact_digest_operational_release
   - core_safety_tests
   - same_runtime_zero_order_rehearsal
-  - lightweight_experimental_paper_entry
+  - recurring_experimental_paper_entry
   - at_least_one_eligible_strategy
-decision: workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md
+decision: workspace/decisions/2026-08-21-daily-agent-paper-operations.md

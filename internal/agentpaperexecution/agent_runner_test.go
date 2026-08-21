@@ -267,11 +267,11 @@ func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, str
 	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
 	contextValue := agentpaper.RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.1.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.2.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-21-agent-paper-retry-after-missed-schedule.md")),
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-21-daily-agent-paper-operations.md")),
 		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
 		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
 		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),

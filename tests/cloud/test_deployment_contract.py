@@ -590,7 +590,7 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             self.assertIn(action, allowed)
             self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
 
-        self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper failure-safety", str(operations))
+        self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper safe-close", str(operations))
 
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
@@ -605,11 +605,11 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("Agent Paper timer activation rolled back", script)
         self.assertNotIn("Persistent=true", script)
 
-    def test_agent_paper_definition_is_not_active_before_operational_release(self) -> None:
+    def test_agent_paper_definition_declares_daily_activation_target(self) -> None:
         definition = self.agent_runtime_definition
         self.assertEqual(definition["scheduler"]["owner"], "aws_systemd")
-        self.assertEqual(definition["status"], "PENDING_EXPERIMENTAL_PAPER_ENTRY")
-        self.assertEqual(definition["scheduler"]["installed_state"], "disabled")
+        self.assertEqual(definition["status"], "ACTIVE_DAILY_EXPERIMENTAL_PAPER")
+        self.assertEqual(definition["scheduler"]["installed_state"], "enabled_after_release_activation")
         self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:35")
         self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:20")
         self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:46")

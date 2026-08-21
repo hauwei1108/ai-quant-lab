@@ -11,7 +11,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_experimental_paper_uses_lightweight_entry_gate_not_operational_qa(self):
         rule = (ROOT / "rules/experimental-paper-entry.md").read_text(encoding="utf-8")
         contract = yaml.safe_load(
-            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml").read_text(encoding="utf-8")
+            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml").read_text(encoding="utf-8")
         )
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
 
@@ -110,7 +110,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('systemctl is-active "$unit"', template)
         self.assertIn('test ! -e "$CONTROL_ROOT/agent-paper-runtime-context.json"', template)
         self.assertGreaterEqual(template.count("disable_agent_paper_runtime"), 4)
-        self.assertIn("automatic pause could not prove safe-paused state", template)
+        self.assertIn("safety failure pause could not prove safe-paused state", template)
         self.assertNotIn("release pause-canary", template)
         activate_start = template.index("                activate)\n")
         activate_case = template[activate_start:template.index("                deactivate)\n", activate_start)]
@@ -165,7 +165,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("store.Claim", safety_source)
         self.assertIn("store.Terminal", safety_source)
 
-        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml").read_text(encoding="utf-8"))
+        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml").read_text(encoding="utf-8"))
         schedules = {item["schedule_id"]: item for item in contract["schedules"]}
         self.assertIn("agent-paper-failure-safety", schedules)
         self.assertIn("agent-paper-eod-safety", schedules)
@@ -181,8 +181,27 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('SAFETY_LOCK=', template)
         self.assertIn('sent="$alert_root/$trading_date.sent"', template)
         self.assertNotIn('sent="$alert_root/$trading_date-$component.sent"', template)
-        self.assertIn("Agent Paper failure pause could not prove safe-paused state", template)
-        self.assertIn("Agent Paper automatic pause could not prove safe-paused state", template)
+        failure_start = template.index("                failure-safety)\n")
+        failure_case = template[failure_start:template.index("              esac", failure_start)]
+        action_cases = template.index('              case "$action" in', template.index('CONTROL_OBJECT_KEY=""'))
+        eod_start = template.index("                eod-safety)\n", action_cases)
+        eod_case = template[eod_start:failure_start]
+        self.assertIn("if ! run_safety true", failure_case)
+        self.assertIn("disable_agent_paper_runtime", failure_case)
+        self.assertIn("safety failure pause could not prove safe-paused state", failure_case)
+        self.assertIn("if ! run_safety false; then", eod_case)
+        self.assertIn("disable_agent_paper_runtime || true", eod_case)
+        self.assertNotIn("run_safety false\n                  if ! disable_agent_paper_runtime", eod_case)
+
+    def test_daily_paper_contract_keeps_safe_and_cash_days_active(self):
+        contract = yaml.safe_load(
+            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(contract["operation_mode"], "daily_until_human_pause_or_safety_failure")
+        self.assertTrue(contract["daily_acceptance"]["cash_only_day_counts_as_completion"])
+        self.assertTrue(contract["daily_acceptance"]["safe_day_keeps_future_schedules_active"])
+        self.assertTrue(contract["daily_acceptance"]["minor_transport_failure_retries_next_trading_day"])
+        self.assertTrue(contract["daily_acceptance"]["safety_failure_pauses_future_schedules"])
 
 
 if __name__ == "__main__":

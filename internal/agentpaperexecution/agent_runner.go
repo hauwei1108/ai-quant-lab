@@ -35,7 +35,6 @@ type agentSafetyBroker interface {
 type AgentSessionResult struct {
 	Session    agentpaper.SessionResult `json:"session"`
 	Progress   agentpaper.Progress      `json:"progress"`
-	AutoPause  bool                     `json:"auto_pause"`
 	Simulation bool                     `json:"simulation"`
 	LiveEffect string                   `json:"live_effect"`
 }
@@ -130,7 +129,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 			runErr = cleanupErr
 		}
 	}
-	return AgentSessionResult{Session: sessionResult, Progress: progress, AutoPause: progress.AutoPause, Simulation: true, LiveEffect: "none"}, runErr
+	return AgentSessionResult{Session: sessionResult, Progress: progress, Simulation: true, LiveEffect: "none"}, runErr
 }
 
 // RunAgentEODSafety is an independent risk-reducing fallback. It never opens

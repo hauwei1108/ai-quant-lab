@@ -2,7 +2,7 @@
 
 ## 觸發條件
 
-Qualification、擴大 Paper、改變Risk／Broker行為、部署交易Runtime或改變Live權限時執行。首次單日且有界的 Experimental Paper 改依 `rules/experimental-paper-entry.md`，不執行本完整 Preflight。
+Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變Risk／Broker行為或改變Live權限時執行。首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，改依 `rules/experimental-paper-entry.md`，不執行本完整 Preflight。
 
 ## 步驟
 

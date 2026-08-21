@@ -1,14 +1,15 @@
 architecture_scope_schema_version: 2
-scope_id: tmf-foreign-positioning-agent-paper-canary
-version: 1.2.0
-created_at: 2026-08-20T20:45:00+08:00
+scope_id: tmf-foreign-positioning-agent-paper-daily
+version: 1.0.0
+created_at: 2026-08-21T10:30:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 confirmation_status: human_confirmed
 confirmation_basis:
-  - 使用者完成 Grill，決定首次 Experimental Paper 以五條安全線及一次雲端無委託演練進場。
-  - 使用者決定新策略只跑一個正式交易日，當日結束或失敗後自動暫停；無成交不自動重跑。
-objective: 以一條固定 TMF 日盤策略跑一個無人值守 Experimental Paper 交易日，找出真實時間流程問題並於當日安全歸零。
+  - 使用者決定 Paper 直接作為每個交易日的日常運作。
+  - 使用者確認小型傳輸或資料故障隔日再跑，安全終態不明則跨日暫停。
+  - 使用者確認 cash 日算正常完成，且目前固定單一策略與既有硬風險上限。
+objective: 以固定 TMF 日盤策略每日執行無人值守 Experimental Paper，累積真實時間的策略、資料、AI、模擬成交、風控、歸零與紀錄觀測。
 applies_to: [experimental_paper_runtime, github_actions, aws_systemd]
 required_sessions: [day]
 exposure_scope:
@@ -17,6 +18,7 @@ exposure_scope:
   holding: day_session_only_with_frozen_volatility_stop_capped_by_account_overlay
   exit: protective_stop_or_13_45_primary_flat_with_13_46_independent_safety
 strategy:
+  selection_mode: fixed
   id: tmf-foreign-options-agreement-only
   version: 0.1.0
   required_stage: experimental_paper
@@ -42,20 +44,21 @@ activation_requirements:
   - core_safety_tests_passed
   - same_runtime_zero_order_control_rehearsal
   - aws_timers_verified_disabled_before_activation
-experiment:
-  official_trading_days_per_human_approval: 1
-  minimum_simulation_fills_for_completion: 1
+daily_operation:
+  duration: until_human_pause_or_safety_failure
+  safe_day_keeps_future_schedules_active: true
+  cash_only_day_counts_as_complete: true
+  cash_only_day_execution_path_verified: false
+  minor_transport_or_data_failure_next_day_retry: true
+  safety_failure_pauses_future_schedules: true
   required_end_state: [end_of_day_flat, external_reconciliation, trace_available]
-  automatic_pause_after_first_day: true
-  automatic_pause_on_failure: true
-  cash_only_day_counts_as_complete: false
-  automatic_retry_after_cash_only_day: false
+  automatic_qualification_promotion: false
 out_of_scope:
-  - other_strategies
+  - agent_strategy_selection
+  - multiple_concurrent_strategies
   - intraday_strategy_switching
-  - continuous_agent_market_redecision
   - night_or_cross_midnight_exposure
-  - qualification
+  - Qualification
   - Live
   - deposits
   - increased_risk_limits

@@ -11,7 +11,6 @@ type DayResult struct {
 type Progress struct {
 	ConsecutiveDays int  `json:"consecutive_days"`
 	HasFill         bool `json:"has_fill"`
-	AutoPause       bool `json:"auto_pause"`
 }
 
 // EvaluateProgress receives the authoritative ordered trading-date sequence.
@@ -34,9 +33,5 @@ func EvaluateProgress(tradingDates []string, results []DayResult) Progress {
 			progress.HasFill = true
 		}
 	}
-	// A human activation authorizes one official trading day only.  A cash-only
-	// day does not satisfy the fill goal, but it must still pause so another day
-	// cannot start without a fresh human activation.
-	progress.AutoPause = progress.ConsecutiveDays >= 1
 	return progress
 }

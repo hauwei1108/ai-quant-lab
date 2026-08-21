@@ -38,10 +38,10 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             root = pathlib.Path(temporary)
             paths = {
                 "entry_rule": "rules/experimental-paper-entry.md",
-                "human_decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
-                "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
-                "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
-                "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
+                "human_decision": "workspace/decisions/2026-08-21-daily-agent-paper-operations.md",
+                "task_context": "workspace/context/tmf-agent-paper-daily-1.0.0.yaml",
+                "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
+                "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             }
             for name, relative in paths.items():
                 target = root / relative
@@ -54,12 +54,12 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             while not OPS.is_taifex_trading_date(trading_day):
                 trading_day += timedelta(days=1)
             entry = {
-                "experimental_paper_entry_schema_version": 1,
+                "experimental_paper_entry_schema_version": 2,
                 "entry_id": "markdown-reference-entry",
-                "trading_date": trading_day.isoformat(),
+                "starts_on": trading_day.isoformat(),
                 "authorized_at": datetime.now(OPS.TAIPEI).isoformat(),
                 "expires_at": datetime.combine(
-                    trading_day + timedelta(days=1), datetime.min.time(), tzinfo=OPS.TAIPEI
+                    trading_day + timedelta(days=90), datetime.min.time(), tzinfo=OPS.TAIPEI
                 ).isoformat(),
                 "release": {
                     "release_id": "experimental-paper-test-release",
@@ -74,7 +74,7 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                     "sqlite_and_runtime_logs_traceable", "core_safety_tests_passed",
                 )},
                 "operation": {"agent_decision_times": ["08:15", "11:00"], "continuous_agent_market_redecision": False, "aws_protective_poll_seconds": 60, "normal_flat_time": "13:45", "independent_safety_time": "13:46"},
-                "one_day_experiment": {"official_trading_days": 1, "minimum_simulation_fills_for_completion": 1, "cash_only_day_counts_as_completion": False, "auto_pause_after_first_day_or_failure": True, "automatic_retry": False},
+                "daily_operation": {"duration": "until_human_pause_or_safety_failure", "cash_only_day_counts_as_completion": True, "cash_only_day_execution_path_verified": False, "safe_day_keeps_future_schedules_active": True, "minor_transport_failure_retries_next_trading_day": True, "safety_failure_pauses_future_schedules": True},
                 "references": {name: {"path": relative, "sha256": OPS.digest(root / relative)} for name, relative in paths.items()},
             }
             entry_path = root / "workspace/automation/runtime-control/experimental-paper-entries/test.json"
@@ -136,11 +136,11 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             while not OPS.is_taifex_trading_date(trading_day):
                 trading_day += timedelta(days=1)
             entry = {
-                "entry_id": "one-day-paper-test",
-                "trading_date": trading_day.isoformat(),
+                "entry_id": "daily-paper-test",
+                "starts_on": trading_day.isoformat(),
                 "authorized_at": datetime.now(OPS.TAIPEI).isoformat(),
                 "expires_at": datetime.combine(
-                    trading_day + timedelta(days=1),
+                    trading_day + timedelta(days=90),
                     datetime.min.time(),
                     tzinfo=OPS.TAIPEI,
                 ).isoformat(),

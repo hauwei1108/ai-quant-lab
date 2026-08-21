@@ -1,9 +1,9 @@
 schema_version: 2
 automation_key: agent-paper-intraday
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
-operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
+operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
-status: PENDING_EXPERIMENTAL_PAPER_ENTRY
+status: ACTIVE_DAILY_EXPERIMENTAL_PAPER
 project: github.com/hauwei1108/ai-quant-lab
 cwd: repository_root
 timezone: Asia/Taipei

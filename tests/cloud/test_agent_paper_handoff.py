@@ -159,7 +159,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],
@@ -205,6 +205,9 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             (ROOT / "workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md").exists()
         )
         self.assertTrue(
+            (ROOT / "workspace/decisions/2026-08-21-daily-agent-paper-operations.md").exists()
+        )
+        self.assertFalse(
             (ROOT / "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md").exists()
         )
 

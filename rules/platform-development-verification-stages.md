@@ -10,7 +10,7 @@
 
 1. `development`：在已批准的 Architecture Scope、Decision、語言、Runtime 與外部契約內實作可回復的局部變更。
 2. `milestone_verification`：一組可整合能力完成，準備宣稱離線里程碑、切換共享 Caller、修改共同 Seam／Contract，或結束一個開發批次。
-3. `operational_release`：變更將進入 Qualification、擴大 Paper、Live、Risk／Broker 行為、正式部署或一般實際排程。首次單日且有界的 Experimental Paper 改走 `rules/experimental-paper-entry.md` 的輕量入口。
+3. `operational_release`：變更將進入 Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、Live、Risk／Broker 行為或一般正式排程。首次單日或經人類明確批准的固定單一策略日常 Experimental Paper 改走 `rules/experimental-paper-entry.md` 的輕量入口。
 
 無法判定時不得自行降級；涉及交易權限或營運狀態一律使用 `operational_release`。
 
@@ -50,7 +50,7 @@ Development 回報至少包含 `status`、`changed_paths`、`targeted_tests`、`
 
 任何較低階段結果都不得冒充 `operational_ready` 或 Live 批准。
 
-首次單日 Experimental Paper 不宣稱 `operational_ready`，依 `rules/experimental-paper-entry.md` 驗證五條安全線、核心安全測試與同 Runtime 無委託演練後可進行一天；當日或失敗後必須自動暫停。
+首次單日或經人類明確批准的固定單一策略日常 Experimental Paper 不宣稱 `operational_ready`，依 `rules/experimental-paper-entry.md` 驗證五條安全線、核心安全測試與同 Runtime 無委託演練後進場。單日模式當日後暫停；日常模式只在安全終態不明時跨日暫停。
 
 ## Agent 與並行
 

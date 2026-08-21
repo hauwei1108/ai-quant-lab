@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -343,10 +344,17 @@ func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, argum
 	if err != nil {
 		return brokerResult{}, fmt.Errorf("host Broker Tool unavailable: %w", err)
 	}
+	payload := bytes.TrimSpace(result.Stdout)
+	if lineBreak := bytes.LastIndexByte(payload, '\n'); lineBreak >= 0 {
+		payload = bytes.TrimSpace(payload[lineBreak+1:])
+	}
 	var envelope brokerEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(result.Stdout))
+	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.UseNumber()
-	if decodeErr := decoder.Decode(&envelope); decodeErr != nil || envelope.SchemaVersion != "1" || envelope.Tool != tool || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
+	decodeErr := decoder.Decode(&envelope)
+	var trailing any
+	trailingErr := decoder.Decode(&trailing)
+	if decodeErr != nil || !errors.Is(trailingErr, io.EOF) || envelope.SchemaVersion != "1" || envelope.Tool != tool || envelope.Command != command || envelope.Status == "" || envelope.Data == nil {
 		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
 	}
 	if result.ExitCode != 0 || envelope.Status != "ok" {

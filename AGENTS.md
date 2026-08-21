@@ -18,7 +18,7 @@
 4. 只有改變市場／商品範圍、資金或 Risk 上限、Paper／Live 權限、Broker、外部契約、正式部署、Automation 排程或重大架構方向時，才依 `rules/decision-change-control.md`建立重大 Decision 與有界影響檢查。
 5. 策略與 Qualification 只驗證其實際 Signal、Execution、Holding、Exit 的 Exposure Scope。平台宣稱支援的日盤、夜盤與跨午夜能力，只在平台 Operational Release 驗證，不得反向阻塞沒有該 Exposure 的策略。
 6. 平台開發依 `rules/platform-development-verification-stages.md`使用 Development、Milestone Verification 與 Operational Release。局部 Development 只做範圍確認、目標測試與 diff 檢查。
-7. 首次且有界的 Experimental Paper 依 `rules/experimental-paper-entry.md` 只驗五條安全線、核心安全測試與一次同 Runtime 無委託演練；已知但不突破安全線的問題不得阻止實驗。Qualification、擴大 Paper 範圍、改變 Risk／Broker 行為、部署交易 Runtime 或 Live，才執行完整 Operational Release 與獨立 QA。
+7. 首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，依 `rules/experimental-paper-entry.md` 只驗五條安全線、核心安全測試與一次同 Runtime 無委託演練；已知但不突破安全線的問題不得阻止 Paper。Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、改變 Risk／Broker 行為或 Live，才執行完整 Operational Release 與獨立 QA。
 8. 研究中間稿、例行報告與 Runtime observation 不因單一檔案產生而各自 commit／push；Source、Policy、Context、Strategy Version 與 Release 變更在可驗證里程碑集中同步。
 9. 歷史 Decision、Handoff、Scan、QA、Release 與 Evidence 只保留於 Git 歷史；目前工作樹只保留仍生效或本次任務需要的檔案，不得為了相容舊治理而複製同類 artifact。
 10. 沒有活動 Task Context 時，投資、Paper 與 Live 工作一律 fail closed；不得從歷史 Context 推定權限。

@@ -21,7 +21,7 @@ description: 操作AI Quant Lab投資團隊，依實際任務使用market、stra
 3. 讀取相關CLI Contract、Workflow、Agent與專屬Skill。
 4. 策略研究與Qualification只驗證實際Signal、Execution、Holding與Exit Exposure。
 5. 只有改變資金、Risk、Broker、Paper／Live權限、外部Contract、正式部署或Automation排程時，才建立重大Decision與有界影響檢查。
-6. 首次單日 Experimental Paper 依 `rules/experimental-paper-entry.md` 的五條安全線、核心安全測試與同 Runtime 無委託演練進場；不要求完整 Operational QA。Qualification、擴大 Paper、Risk／Broker 行為變更與 Live 仍使用完整 Release Gate。
+6. 首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，依 `rules/experimental-paper-entry.md` 的五條安全線、核心安全測試與同 Runtime 無委託演練進場；不要求完整 Operational QA。Qualification、增加策略／商品／Session、讓 Agent 選策略、提高硬上限、Risk／Broker 行為變更與 Live 仍使用完整 Release Gate。
 
 ## 角色與交接
 
