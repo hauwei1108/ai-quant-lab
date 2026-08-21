@@ -1179,11 +1179,22 @@ Resources:
               }
 
               prepare_experimental_paper_release() {
-                local release_id manifest_path manifest_host_path manifest_backup release_state create_output amend_output verify_output manifest_amended
+                local release_id manifest_path manifest_host_path manifest_backup release_state create_output amend_output verify_output manifest_amended release_probe release_probe_status release_missing
                 release_id=$(jq -r '.release_id' "$CONTROL_ENVELOPE")
                 manifest_path=$(jq -r '.manifest_path' "$CONTROL_ENVELOPE")
                 manifest_host_path="/srv/aiql/operational/$manifest_path"
                 install -d -o 10001 -g aiql-runtime -m 0770 "$(dirname "$manifest_host_path")"
+                release_missing=false
+                release_probe_status=0
+                release_probe=$(run_ops release verify --release-id "$release_id" 2>&1) || release_probe_status=$?
+                if test "$release_probe_status" -ne 0; then
+                  if test "$(printf '%s' "$release_probe" | jq -r '.error.code // empty')" != release_not_found; then
+                    echo "Experimental Paper release probe failed: $release_probe" >&2
+                    return 1
+                  fi
+                  release_missing=true
+                  rm -f "$manifest_host_path"
+                fi
                 jq -c '.manifest' "$CONTROL_ENVELOPE" >"$manifest_host_path.pending"
                 chown 10001:aiql-runtime "$manifest_host_path.pending"
                 chmod 0440 "$manifest_host_path.pending"
@@ -1211,6 +1222,9 @@ Resources:
                 fi
                 if test "$manifest_amended" != true; then
                   if ! create_output=$(run_ops release create --manifest "$manifest_path" 2>&1); then
+                    if test "$release_missing" = true; then
+                      rm -f "$manifest_host_path"
+                    fi
                     echo "Experimental Paper release create failed: $create_output" >&2
                     return 1
                   fi
