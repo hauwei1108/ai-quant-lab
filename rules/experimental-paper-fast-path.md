@@ -1,0 +1,38 @@
+# Experimental Paper 快速通道
+
+## 目的
+
+讓 Experimental Paper 盡快暴露真實交易日的資料、決策、委託、風控與收盤問題，同時守住 `rules/experimental-paper-entry.md` 的五條安全線。本規則適用於固定單一策略，以及符合下列條件的 Paper 策略名單；兩者都不等於 Qualification、Live 或提高風險。
+
+## 共同最短流程
+
+1. 比對活動 Context 與本次差異，確認沒有增加商品、Session、交易權限、口數、損失上限，且沒有改變 Broker／Risk／Execution 行為。
+2. 只執行受影響功能的目標測試與五條安全線所需的核心安全測試；非相關測試、未使用的 Session 能力、策略獲利證明與完整獨立 Operational QA 不列為放行條件。
+3. 只有交易 Runtime Source 或其依賴改變時才重建並發布精確 Image；只改 GitHub Workflow、Prompt 或不進入交易 Runtime 的控制面時，不重建相同 Runtime。
+4. 對最終候選執行一次同 Runtime、零委託控制演練。盤前與盤中屬同一候選時共用完全相同的活動 Context，不為等價內容重建 Context。
+5. 啟用後確認正式排程已啟用、Simulation 與 Live 關閉狀態正確、Runtime／SQLite 可追查；達成後即進入日常 Paper，不追加 Frozen QA Plan、獨立 QA 或額外 Canary 天數。
+
+候選修正只有在改變交易 Runtime Source、活動 Context、策略版本或五條安全線時，才重跑直接受影響的建置、測試或演練。已知但不突破安全線的資料品質、通知、觀察性或策略表現問題，保留 Log 後繼續日常 Paper。
+
+## 固定策略模式
+
+活動 Context 只允許一個固定策略時，沿用既有商品、Session、硬風險上限與每日歸零。固定策略的日常延續或不影響五條安全線的調整，不升級成完整 Operational Release。
+
+## 開盤前由 Agent 選策略的模式
+
+只有全部符合下列條件，才是本快速通道所稱的「Paper 策略名單」，不是無限制讓 Agent 任選策略：
+
+1. 名單內每個策略都已單獨完成至少一個完整 Experimental Paper 交易日，並留下進場、停損控制、退出、收盤零部位與可追查紀錄；通過後自動加入名單，不再逐一等待人類批准。
+2. 所有策略都只交易 TMF 日盤，沿用目前最多一口、最大計畫損失 TWD 4,000、每日收盤前歸零、Simulation only 與 Live 關閉的相同邊界。
+3. Market Agent 約在 08:15 只使用上一個已完成交易日及當時已知資料判斷 Regime；不得使用當日尚未發生的資料。
+4. Portfolio Agent 每個交易日開盤前最多選一個名單內且符合當日 Regime 的策略，也可以選 cash。盤中不得換策略，只能維持原決定或降低風險至歸零。
+5. 沒有符合條件的策略、選到名單外策略、選擇內容無效或不能證明符合 Regime 時，當日一律 cash，不得發布 Paper 委託；下一個交易日照常再試。
+6. 每天至少記錄 Regime、選定策略、未選其他候選的原因、是否交易、損益、收盤是否零部位及問題。一天完整留下這些紀錄且安全收盤，即足以確認選擇流程可日常運作；不要求當天一定成交、獲利或連跑三天。
+
+只有委託、部位、停損、歸零或對帳的安全終態不明，才暫停未來 Paper。資料不足、沒有合適策略、GitHub 延遲或當日選擇失敗但尚未建立曝險時，只讓當日 cash，不停掉下一個交易日。
+
+## 升級邊界
+
+下列變更仍必須走完整 Operational Release 與獨立 QA：加入尚未單獨完成 Paper 的策略、增加商品或 Session、提高硬風險上限、允許盤中換策略、改變 Broker／Risk／Execution 行為、Qualification 或 Live。
+
+`rules/experimental-paper-entry.md` 仍是五條安全線與既有固定策略 Release 的基礎契約。該規則所稱需要完整 QA 的「讓 Agent 選策略」，不包含本規則明確限定的 Paper 策略名單。

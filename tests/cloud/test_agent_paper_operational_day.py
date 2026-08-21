@@ -8,6 +8,53 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class AgentPaperOperationalDayContractTests(unittest.TestCase):
+    def test_bounded_regime_roster_has_a_separate_paper_fast_path(self):
+        fast_path = (ROOT / "rules/experimental-paper-fast-path.md").read_text(encoding="utf-8")
+        decision = (
+            ROOT / "workspace/decisions/2026-08-21-regime-routed-paper-strategy-roster.md"
+        ).read_text(encoding="utf-8")
+
+        for boundary in (
+            "名單內每個策略都已單獨完成至少一個完整 Experimental Paper 交易日",
+            "每個交易日開盤前最多選一個",
+            "盤中不得換策略",
+            "當日一律 cash",
+            "下一個交易日照常再試",
+            "最多一口",
+            "最大計畫損失 TWD 4,000",
+            "Simulation only",
+            "Live 關閉",
+        ):
+            self.assertIn(boundary, fast_path)
+        self.assertIn("不授予目前 Agent 多策略選擇權", decision)
+
+        current_scope = yaml.safe_load(
+            (
+                ROOT
+                / "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-daily-1.0.0.yaml"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(current_scope["strategy"]["selection_mode"], "fixed")
+        self.assertEqual(current_scope["strategy"]["id"], "tmf-foreign-options-agreement-only")
+        self.assertEqual(current_scope["authority"]["maximum_switches_per_day"], 0)
+        self.assertIn("agent_strategy_selection", current_scope["out_of_scope"])
+
+        for path in (
+            "AGENTS.md",
+            "skills/run-investment-team/SKILL.md",
+            "rules/README.md",
+            "rules/authority.md",
+            "rules/architecture-and-operational-release-gates.md",
+            "rules/operational-release-freeze.md",
+            "rules/platform-development-verification-stages.md",
+            "workflows/governance/operational-release-preflight.md",
+        ):
+            self.assertIn(
+                "experimental-paper-fast-path.md",
+                (ROOT / path).read_text(encoding="utf-8"),
+                path,
+            )
+
     def test_experimental_paper_uses_lightweight_entry_gate_not_operational_qa(self):
         rule = (ROOT / "rules/experimental-paper-entry.md").read_text(encoding="utf-8")
         contract = yaml.safe_load(

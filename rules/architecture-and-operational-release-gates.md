@@ -21,7 +21,7 @@
 
 ## Operational Release觸發條件
 
-首次單日，或經人類明確批准且固定單一策略與既有硬風險上限的日常 Experimental Paper，是刻意保留的例外：只依 `rules/experimental-paper-entry.md` 通過五條安全線、核心安全測試與同一雲端 Runtime 無委託演練，不要求完整 Operational QA，也不得宣稱 `operational_ready`。
+首次單日、固定單一策略日常 Experimental Paper，或 `rules/experimental-paper-fast-path.md` 定義的有界 Paper 策略名單，是刻意保留的例外：只依 `rules/experimental-paper-entry.md` 通過五條安全線、核心安全測試與同一雲端 Runtime 無委託演練，不要求完整 Operational QA，也不得宣稱 `operational_ready`。
 
 除上述首次 Experimental Paper 外，變更可能造成下列任一副作用時才進入完整Operational Release：
 
@@ -30,7 +30,7 @@
 - 正式Scheduler、Runtime身分、部署或恢復行為改變。
 - Paper／Live權限或資金風險改變。
 
-Qualification、增加商品／Session／策略數量、讓 Agent 選策略、提高硬上限、改變 Risk／Broker 行為及 Live 一律不得使用此例外；單純延長固定單一策略的有界 Experimental Paper，不自動升級成 Qualification Gate。
+Qualification、未單獨完成 Paper 的策略、增加商品／Session、無界或盤中 Agent 選策略、提高硬上限、改變 Risk／Broker／Execution 行為及 Live 不得使用此例外；單純延長固定策略，或在同一 TMF 日盤與既有硬風險邊界內從已驗證 Paper 名單開盤前選一個策略，不自動升級成 Qualification Gate。
 
 文件、報告、研究、成本紀錄、純測試重構、Agent交接格式與無交易副作用的Workflow調整，不因提到Paper、Risk或Broker就自動進入Operational Release。
 

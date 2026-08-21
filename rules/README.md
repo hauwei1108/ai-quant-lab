@@ -23,6 +23,8 @@
 - 活動 Risk Policy 與 Paper Broker Policy
 - `transaction-safety-and-async-governance.md`
 - `runtime-cycle-integrity.md`
+- `experimental-paper-entry.md` 定義五條安全線及既有固定策略入口
+- `experimental-paper-fast-path.md` 定義固定策略與有界 Paper 策略名單的最短流程
 - 適用的 Operational Release 與 QA 規則
 
 ## 平台開發

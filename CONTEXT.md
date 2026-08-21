@@ -16,6 +16,10 @@ _Avoid_: AI 訊號、無期限策略建議
 同一投資政策租約內，由多個已具資格策略及現金選項構成的候選集合。
 _Avoid_: 每日任選策略、看完訊號再挑答案
 
+**Paper 策略名單（Paper Strategy Roster）**：
+同一商品、Session、硬風險與執行邊界內，由已各自完成 Experimental Paper 觀察的策略及 cash 組成的有界名單；投資 Agent 可在開盤前依 Regime 選一個，盤中不得換策略。
+_Avoid_: 全策略庫、未測策略清單、盤中任意換策略
+
 **確定性 Runtime（Deterministic Runtime）**：
 依已批准的投資政策租約與固定 Tool Contract 計算訊號、執行風控、委託、對帳、排程與 Evidence 的執行主體；它不做投資判斷。
 _Avoid_: 投資 Agent、Codex 排程
