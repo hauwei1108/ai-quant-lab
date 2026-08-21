@@ -15,13 +15,14 @@ market data sync --source finmind --dataset foreign-trust-agreement-breadth-four
 market data sync --source finmind --dataset foreign-trust-agreement-close-value-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset total-margin-purchase-money --product TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset down-turnover-share-four-digit --product TAIWAN-DOWN-TURNOVER-SHARE --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset top10-turnover-concentration-four-digit --product TAIWAN-TOP10-TURNOVER-CONCENTRATION --start <date> --end <date> [--dry-run]
 market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -116,6 +117,17 @@ FinMind 全台四碼證券下跌成交金額占比保存於：
 `下跌成交金額 / (上漲成交金額 + 下跌成交金額)`，方向證券不足 100 檔或分母為零時整日拒絕。
 資料混合上市、上櫃、興櫃與 TDR，精確每日定稿時間為 `UNKNOWN`，只能從下一交易日使用。
 Artifact 固定只供本機 Research 與淘汰，不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 全台四碼證券前十大成交金額集中度保存於：
+
+`workspace/data/market/finmind/TaiwanStockPriceTurnoverConcentration/TAIWAN-TOP10-TURNOVER-CONCENTRATION/`
+
+`top10-turnover-concentration-four-digit` 逐日讀取 Sponsor `TaiwanStockPrice` 全市場資料，只保留代碼符合
+`^[1-9][0-9]{3}$` 的證券。總成交金額使用所有非負 `Trading_money`；前十大分子固定為正成交金額
+最大的十檔，訊號為前十大成交金額除以總成交金額。每日必須至少有 100 檔正成交金額證券，並另外
+保存 HHI 作健全性診斷。資料混合上市、上櫃、興櫃與 TDR，精確每日定稿時間為 `UNKNOWN`，只能從
+下一交易日使用。Artifact 固定只供本機 Research 與淘汰，不得授予 Signal、Paper、Risk、Broker、
+Automation、部署或 Live 權限。
 
 FinMind 全台四碼外資買賣家數廣度保存於：
 

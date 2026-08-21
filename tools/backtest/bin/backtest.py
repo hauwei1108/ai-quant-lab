@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.55.0"
+ENGINE_VERSION = "1.56.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -56,6 +56,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-foreign-trust-agreement-close-value-intraday",
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
+    "tx-taiwan-top10-turnover-concentration-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -75,6 +76,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-foreign-trust-agreement-close-value-intraday",
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
+    "tx-taiwan-top10-turnover-concentration-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -92,6 +94,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-foreign-trust-agreement-close-value-intraday",
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
+    "tx-taiwan-top10-turnover-concentration-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -242,6 +245,15 @@ TAIWAN_DOWN_TURNOVER_SHARE_ROOT = (
     / "finmind"
     / "TaiwanStockPriceDirectionalTurnover"
     / "TAIWAN-DOWN-TURNOVER-SHARE"
+)
+TAIWAN_TOP10_TURNOVER_CONCENTRATION_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceTurnoverConcentration"
+    / "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -2613,6 +2625,139 @@ def load_taiwan_down_turnover_share(
         )
     if not selected:
         raise CliError(4, "down_turnover_market_missing", "Down-turnover data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_top10_turnover_concentration(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable four-digit top-ten turnover concentration observations."""
+
+    root = TAIWAN_TOP10_TURNOVER_CONCENTRATION_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "turnover_concentration_market_missing", "Turnover-concentration data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "turnover_concentration_index_invalid", "Turnover-concentration index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceTurnoverConcentration"
+        or index.get("product") != "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "turnover_concentration_index_invalid", "Turnover-concentration identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "turnover_concentration_index_invalid", "Turnover-concentration entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "turnover-concentration requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "turnover-concentration requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "turnover_concentration_bounded_snapshot_missing",
+            "Sealed turnover-concentration snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceTurnoverConcentration",
+        "product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+        "provider_dataset": "TaiwanStockPrice",
+        "turnover_scope": "numeric_four_digit_turnover_concentration",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "signal_field": "top_10_turnover_share",
+        "diagnostic_field": "turnover_hhi",
+        "top_security_count": 10,
+        "minimum_positive_turnover_security_count": 100,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "turnover_concentration_market_missing", "Turnover-concentration files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "turnover_concentration_integrity_failed", "Turnover-concentration hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "turnover_concentration_manifest_invalid", "Turnover-concentration manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "turnover_concentration_manifest_invalid", "Turnover-concentration safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "turnover-concentration date")
+                total_money = int(row["total_turnover_money_twd"])
+                top_money = int(row["top_10_turnover_money_twd"])
+                top_count = int(row["top_security_count"])
+                positive_count = int(row["positive_turnover_security_count"])
+                valid_count = int(row["valid_four_digit_security_count"])
+                top_share = float(row["top_10_turnover_share"])
+                hhi = float(row["turnover_hhi"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "turnover_concentration_data_invalid", "Turnover-concentration row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_turnover_concentration"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or total_money <= 0
+                or top_money <= 0
+                or top_money > total_money
+                or top_count != 10
+                or positive_count < 100
+                or valid_count < positive_count
+                or not math.isfinite(top_share)
+                or not math.isclose(top_share, top_money / total_money, rel_tol=1e-12, abs_tol=1e-15)
+                or not math.isfinite(hhi)
+                or not (1 / positive_count <= hhi <= 1)
+                or hhi + 1e-15 < (top_share * top_share / top_count)
+            ):
+                raise CliError(4, "turnover_concentration_data_invalid", "Turnover-concentration row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "turnover_concentration_data_duplicate", "Turnover-concentration data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "turnover_concentration_market_missing", "Turnover-concentration data has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -10756,6 +10901,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-foreign-trust-agreement-close-value-intraday",
             "tx-taiwan-total-margin-countertrend-crowding-intraday",
             "tx-taiwan-down-turnover-capitulation-intraday",
+            "tx-taiwan-top10-turnover-concentration-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -10774,6 +10920,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-foreign-trust-agreement-close-value-intraday",
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
+        "tx-taiwan-top10-turnover-concentration-intraday",
     }:
         if product_spec is None:
             raise CliError(
@@ -10796,6 +10943,7 @@ def command_run(args: argparse.Namespace):
     agreement_close_value_rows: list[dict[str, Any]] | None = None
     total_margin_rows: list[dict[str, Any]] | None = None
     down_turnover_rows: list[dict[str, Any]] | None = None
+    turnover_concentration_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -10884,6 +11032,12 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *down_turnover_evidence]
+    if engine_id == "tx-taiwan-top10-turnover-concentration-intraday":
+        turnover_concentration_rows, turnover_concentration_evidence = load_taiwan_top10_turnover_concentration(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *turnover_concentration_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -10928,6 +11082,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-foreign-trust-agreement-close-value-intraday",
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
+        "tx-taiwan-top10-turnover-concentration-intraday",
     }:
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "twse_breadth_intraday.py").resolve()
@@ -11092,6 +11247,19 @@ def command_run(args: argparse.Namespace):
                 result = evaluate_twse_breadth_intraday(
                     series,
                     down_turnover_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-top10-turnover-concentration-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Turnover concentration requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    turnover_concentration_rows or [],
                     config,
                     strategy,
                     regime_tags=tag_regimes(series, regime_spec),
@@ -11335,6 +11503,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday"
                 else "prior_finmind_cash_equity_down_turnover_and_completed_bear_regime_next_tx_day_open_to_close_long"
                 if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
+                else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
+                if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
                 else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
                 if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
@@ -11483,6 +11653,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday"
             else "prior_finmind_cash_equity_down_turnover_and_completed_bear_regime_next_tx_day_open_to_close_long"
             if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
+            else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
+            if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
             else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
             if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"

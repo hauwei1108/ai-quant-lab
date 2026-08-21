@@ -1,0 +1,75 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-top10-turnover-concentration-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-21T10:46:41+08:00
+owner: Research Agent
+engine_id: tx-taiwan-top10-turnover-concentration-intraday
+strategy_role: regime_specialist
+hypothesis: 前十大成交占比極端且 TX 與 Bull／Bear 同向時，下一 TX 日盤延續原方向。
+falsifiable_claim: 成交集中必須在一般與壓力成本後維持跨時期正 Edge，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day top-10 turnover share reaches its prior-only upper extreme while TX return aligns with Bull or Bear
+  direction: Bull long; Bear short; otherwise cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_dataset: TaiwanStockPrice
+  signal_field: top_10_turnover_share
+  top_security_count: 10
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_regime_aligned_tx_signal_day_return: true
+parameter_space:
+  top_security_count: [10]
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - stock universe is exactly numeric four-digit securities
+  - at least 100 positive-turnover securities are required per observation
+  - exactly ten largest turnover values form the numerator
+  - concentration threshold excludes signal day and future observations
+  - TX signal-day return must align with Bull-long or Bear-short
+  - contract change or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 60 discovery round trips
+  - baseline or stress net points not positive
+  - removing largest winner makes net non-positive
+  - fewer than two positive frozen subperiods
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-top10-turnover-concentration
+  cycle_id: research-20260821-finmind-top10-turnover-concentration
+  hypothesis_fingerprint: 96337ab41162bdb66624c2d4d07609f5a5131cbc8dda1e7e44a5c48260bf6c50
+  prior_result_access: breadth_and_down_turnover_rejections_recalled
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 成交金額橫斷面集中是不同於方向成交占比、漲跌家數、法人方向與期貨自身成交量的注意力機制。
+  data_reuse_disclosure: TX 與 Regime 歷史重用，不宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 12

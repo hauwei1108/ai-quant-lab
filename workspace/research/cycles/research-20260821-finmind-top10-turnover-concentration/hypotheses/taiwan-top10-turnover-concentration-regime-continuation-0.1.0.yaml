@@ -1,0 +1,46 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-top10-turnover-concentration-regime-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-21T10:46:41+08:00
+owner: Research Agent
+family_id: taiwan-top10-turnover-concentration
+strategy_role: regime_specialist
+engine_id: tx-taiwan-top10-turnover-concentration-intraday
+hypothesis: Bull 上漲或 Bear 下跌時，四碼證券前十大成交金額占比達過去一年極端，效果在下一 TX 日盤延續原方向。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260821-finmind-top10-turnover-concentration/ideas/taiwan-top10-turnover-concentration-regime-continuation-0.1.0.yaml
+  sha256: 96337ab41162bdb66624c2d4d07609f5a5131cbc8dda1e7e44a5c48260bf6c50
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  source_dataset: TaiwanStockPrice
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  signal_field: top_10_turnover_share
+  diagnostic_field: turnover_hhi
+  top_security_count: 10
+  minimum_positive_turnover_security_count: 100
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_regime_aligned_tx_signal_day_return: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

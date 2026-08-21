@@ -170,6 +170,29 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_top10_turnover_concentration:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: top10-turnover-concentration-four-digit
+      product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+      universe_filter: '^[1-9][0-9]{3}$'
+      turnover_scope: numeric_four_digit_turnover_concentration
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      signal_field: top_10_turnover_share
+      diagnostic_field: turnover_hhi
+      top_security_count: 10
+      minimum_positive_turnover_security_count: 100
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     external_validation: passed_2026-07-23
     history_start: 2010-01-04
     regime_evidence:
@@ -406,7 +429,8 @@ tools:
       - tx-taiwan-foreign-trust-agreement-close-value-intraday
       - tx-taiwan-total-margin-countertrend-crowding-intraday
       - tx-taiwan-down-turnover-capitulation-intraday
-    engine_version: 1.55.0
+      - tx-taiwan-top10-turnover-concentration-intraday
+    engine_version: 1.56.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -617,6 +641,21 @@ tools:
         signal_cutoff: prior_completed_down_turnover_tx_and_regime_day
         threshold_reference: prior_only_252_observations_minimum_126
         regime_gate: required_Bear_long_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-top10-turnover-concentration-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-top10-turnover-concentration-regime-continuation]
+        provider_dataset: TaiwanStockPrice
+        turnover_scope: numeric_four_digit_turnover_concentration
+        signal: prior_only_extreme_top10_turnover_share_with_regime_aligned_tx_return
+        signal_cutoff: prior_completed_turnover_concentration_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bull_long_Bear_short
         provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close

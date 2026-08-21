@@ -536,6 +536,13 @@ def product_root(product: str) -> Path:
             / "TaiwanStockPriceDirectionalTurnover"
             / "TAIWAN-DOWN-TURNOVER-SHARE"
         )
+    if product.upper() == "TAIWAN-TOP10-TURNOVER-CONCENTRATION":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockPriceTurnoverConcentration"
+            / "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+        )
     if product.upper() == "TAIWAN-STOCK-DAILY-ALL":
         return (
             DATA_ROOT
@@ -799,6 +806,21 @@ def request_finmind_four_digit_down_turnover_share(
 ) -> list[dict[str, Any]]:
     try:
         return market_sources.fetch_finmind_four_digit_down_turnover_share(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_four_digit_top10_turnover_concentration(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_four_digit_top10_turnover_concentration(
             token,
             start_date,
             end_date,
@@ -1097,6 +1119,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 ],
                 "historical_finmind_down_turnover_share": [
                     "TAIWAN-DOWN-TURNOVER-SHARE"
+                ],
+                "historical_finmind_top10_turnover_concentration": [
+                    "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
                 ],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
@@ -1441,6 +1466,81 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             manifest_extra={
                 "api_endpoint": FINMIND_API,
                 "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "top10-turnover-concentration-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-TOP10-TURNOVER-CONCENTRATION":
+            raise CliError(
+                2,
+                "finmind_turnover_concentration_product_unsupported",
+                "FinMind turnover-concentration contract only accepts TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "turnover_scope": "numeric_four_digit_turnover_concentration",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "signal_field": "top_10_turnover_share",
+            "diagnostic_field": "turnover_hhi",
+            "top_security_count": 10,
+            "minimum_positive_turnover_security_count": 100,
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "exact_daily_finalization_time": "unknown",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceTurnoverConcentration",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        rows = request_finmind_four_digit_top10_turnover_concentration(
+            token,
+            start_date,
+            end_date,
+        )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockPriceTurnoverConcentration",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockPrice",
                 **contract,
             },
         )

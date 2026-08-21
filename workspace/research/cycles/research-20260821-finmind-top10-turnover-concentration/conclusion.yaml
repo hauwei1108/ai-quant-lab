@@ -1,0 +1,102 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-top10-turnover-concentration
+created_at: 2026-08-21T11:35:23+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-top10-turnover-concentration-regime-continuation@0.1.0
+plain_language_conclusion: Bull 上漲或 Bear 下跌時，現貨成交金額極端集中在前十大證券後，隔日 TX 日盤並沒有同向延續；178 筆在交易成本前已虧 2756 點，扣固定來回 12 點成本後虧 4892 點，而且 Bull 多方、Bear 空方與三個時期全數為負，因此不能成為策略。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  observation_count: 3442
+  period: 2005-01-03 through 2018-12-28
+  universe: numeric four-digit securities across mixed TWSE, TPEX, emerging, and TDR records
+  denominator: all valid nonnegative four-digit Trading_money values
+  numerator: exactly the ten largest positive Trading_money values
+  minimum_positive_turnover_security_count: 100
+  observed_minimum_positive_turnover_security_count: 826
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  qualification_eligible: false
+  snapshot_index_sha256: 4d602e42bc3615f7663314597df9bfdf9df5462b15699bc3c1b4cb100ec90c57
+  partitions:
+    - period: 2005-01-03 through 2012-12-28
+      market_data_sha256: 8028188278a01ef73bda84bb004191550b6945c0784fc0f708becefe91ee95eb
+      market_manifest_sha256: f185760232d41b6b33ea29eb9b3bd5579b2d73e1f76a4d758f0df42a4ce11229
+    - period: 2013-01-02 through 2018-12-28
+      market_data_sha256: 591187b9fc18566320041b87d3dd5351f41be5cd6154cc017fb2d14f5a8b98c7
+      market_manifest_sha256: cce0507dc5b133d1d91c369ad657353fb58d98b947a1003b1cb233018e6f33d7
+diagnostic_only:
+  turnover_hhi_used_for_signal: false
+  top_10_share_hhi_correlation: 0.717418
+  top_10_share_range: {minimum: 0.097959, median: 0.241716, maximum: 0.632793}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 8d28dbfd7c5505522b39b6f2ca888f13415c66807dd15dbd764e3e42436d7f1a
+  eligible_regime_observations: 1554
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-13fad4a97c3245f024d4
+  artifact_sha256: 2a51dbcf51193b868465267a26a955a65810d89a771070cf7bf1fff098df4e3c
+  artifact_status: summarized_then_removed
+  engine_version: 1.56.0
+  hypothesis_sha256: 699e678eede5c6b5ccb333f0278f2d8d62e39303f54fee900262672624056f4a
+  cost_points_per_side: 6
+  round_trips: 178
+  long_round_trips: 56
+  short_round_trips: 122
+  gross_pnl_points: -2756.0
+  average_gross_points_per_trade: -15.48314606741573
+  net_pnl_points: -4892.0
+  largest_net_winner_points: 385.0
+  largest_winner_entry_date: 2008-01-23
+  net_without_largest_winner_points: -5277.0
+  win_rate: 0.34269662921348315
+  sharpe_zero_rate: -0.9515596956062032
+  max_drawdown_price_normalized: -0.5236502825410383
+direction_attribution:
+  - {regime_direction: Bull, trade_direction: long, round_trips: 56, gross_pnl_points: -933.0, net_pnl_points: -1605.0, net_wins: 17}
+  - {regime_direction: Bear, trade_direction: short, round_trips: 122, gross_pnl_points: -1823.0, net_pnl_points: -3287.0, net_wins: 44}
+subperiods:
+  - {period: 2005-2009, round_trips: 50, gross_pnl_points: -583.0, net_pnl_points: -1183.0, positive: false}
+  - {period: 2010-2014, round_trips: 87, gross_pnl_points: -1551.0, net_pnl_points: -2595.0, positive: false}
+  - {period: 2015-2018, round_trips: 41, gross_pnl_points: -622.0, net_pnl_points: -1114.0, positive: false}
+falsification_gate:
+  minimum_60_round_trips: {required: 60, observed: 178, passed: true}
+  gross_points_positive: {observed: -2756.0, passed: false}
+  baseline_net_positive: {observed: -4892.0, passed: false}
+  net_positive_without_largest_winner: {observed: -5277.0, passed: false}
+  stress_net_positive: {passed: false, execution: not_run_because_higher_cost_cannot_improve_identical_trades}
+  at_least_two_of_three_positive_subperiods: {observed: 0, required: 2, passed: false}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  duplicate_turnover_dates: 0
+  future_turnover_observations_used: 0
+  non_stock_turnover_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  direction_inverted: false
+  threshold_changed: false
+  regime_expanded: false
+  holding_period_changed: false
+  top_security_count_changed: false
+  universe_changed: false
+  denominator_changed: false
+  hhi_filter_added: false
+research_implication:
+  rejected_claim: Bull／Bear 同向市場中，現貨前十大成交金額極端集中可提供下一 TX 日盤同向延續 Edge
+  useful_observation: 同向延續在 Bull、Bear 與三段歷史都為負，成交集中較像事件或擁擠狀態標記，不能直接當成次日日盤延續訊號
+  prohibited_next_step: 不得用同一探索期間反向、改分位、改 Regime、延長持有、改前十大數量、改 universe／分母或加入 HHI 門檻救援
+  next_frontier: 離開同一集中度口徑，優先研究具獨立經濟機制且事件時間可在次日開盤前確定的 Regime Specialist
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

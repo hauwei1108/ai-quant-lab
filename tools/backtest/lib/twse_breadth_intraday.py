@@ -54,7 +54,8 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     hypothesis_id = str(hypothesis.get("hypothesis_id", ""))
     total_margin = hypothesis_id.startswith("taiwan-total-margin-countertrend-crowding-")
     down_turnover = hypothesis_id.startswith("taiwan-down-turnover-capitulation-")
-    upper_only = total_margin or down_turnover
+    turnover_concentration = hypothesis_id.startswith("taiwan-top10-turnover-concentration-")
+    upper_only = total_margin or down_turnover or turnover_concentration
     names = (
         (
             "reference_observations",
@@ -71,6 +72,8 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
             "minimum_trading_days_to_expiry",
         )
     )
+    if turnover_concentration:
+        names = ("top_security_count", *names)
     if any(config.get(name) != frozen.get(name) for name in names):
         raise TwseBreadthIntradayError(
             "twse_breadth_parameters_changed", "TWSE breadth config changed a frozen parameter"
@@ -84,9 +87,11 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     agreement_close_value = hypothesis_id.startswith(
         "taiwan-foreign-trust-agreement-close-value-"
     )
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration
     expected_scope = (
-        "numeric_four_digit_directional_turnover"
+        "numeric_four_digit_turnover_concentration"
+        if turnover_concentration
+        else "numeric_four_digit_directional_turnover"
         if down_turnover
         else "total_margin_purchase_money"
         if total_margin
@@ -102,7 +107,15 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     )
     if (
         frozen.get("signal_field" if upper_only else "signal_scope" if agreement_close_value else "breadth_scope")
-        != ("down_turnover_share" if down_turnover else "daily_margin_growth" if total_margin else expected_scope)
+        != (
+            "top_10_turnover_share"
+            if turnover_concentration
+            else "down_turnover_share"
+            if down_turnover
+            else "daily_margin_growth"
+            if total_margin
+            else expected_scope
+        )
         or frozen.get("maximum_round_trips_per_day") != 1
         or frozen.get("end_of_day_flat") is not True
         or (
@@ -113,6 +126,7 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
         or int(values["minimum_prior_observations"]) < 1
         or int(values["reference_observations"]) < int(values["minimum_prior_observations"])
         or int(values["minimum_trading_days_to_expiry"]) < 1
+        or (turnover_concentration and int(values["top_security_count"]) != 10)
     ):
         raise TwseBreadthIntradayError(
             "twse_breadth_parameters_invalid", "TWSE breadth frozen parameters are invalid"
@@ -165,6 +179,17 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
             "twse_breadth_parameters_invalid",
             "Down-turnover source identity, denominator, or TX confirmation is invalid",
         )
+    if turnover_concentration and (
+        frozen.get("source_dataset") != "TaiwanStockPrice"
+        or frozen.get("diagnostic_field") != "turnover_hhi"
+        or frozen.get("top_security_count") != 10
+        or frozen.get("minimum_positive_turnover_security_count") != 100
+        or frozen.get("require_regime_aligned_tx_signal_day_return") is not True
+    ):
+        raise TwseBreadthIntradayError(
+            "twse_breadth_parameters_invalid",
+            "Turnover-concentration source identity or Regime alignment is invalid",
+        )
     return values
 
 
@@ -189,9 +214,10 @@ def evaluate_twse_breadth_intraday(
         "taiwan-foreign-trust-agreement-close-value-regime-continuation",
         "taiwan-total-margin-countertrend-crowding-bear-continuation",
         "taiwan-down-turnover-capitulation-bear-reversal",
+        "taiwan-top10-turnover-concentration-regime-continuation",
     }:
         raise TwseBreadthIntradayError(
-            "twse_breadth_hypothesis_unsupported", "Only the two frozen breadth hypotheses are supported"
+            "twse_breadth_hypothesis_unsupported", "Only frozen research hypotheses are supported"
         )
     parameters = _parameters(config, hypothesis)
     reference_count = int(parameters["reference_observations"])
@@ -230,10 +256,15 @@ def evaluate_twse_breadth_intraday(
     down_turnover = str(hypothesis_id).startswith(
         "taiwan-down-turnover-capitulation-"
     )
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover
+    turnover_concentration = str(hypothesis_id).startswith(
+        "taiwan-top10-turnover-concentration-"
+    )
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration
     expected_market = "TAIWAN_TOTAL" if total_margin else "TAIWAN_MIXED" if mixed_market else "TWSE"
     expected_scope = (
-        "numeric_four_digit_directional_turnover"
+        "numeric_four_digit_turnover_concentration"
+        if turnover_concentration
+        else "numeric_four_digit_directional_turnover"
         if down_turnover
         else "total_margin_purchase_money"
         if total_margin
@@ -271,7 +302,30 @@ def evaluate_twse_breadth_intraday(
                 "twse_breadth_duplicate", "TWSE breadth contains a duplicate date"
             )
         try:
-            if down_turnover:
+            if turnover_concentration:
+                total_money = int(row["total_turnover_money_twd"])
+                top_money = int(row["top_10_turnover_money_twd"])
+                top_count = int(row["top_security_count"])
+                positive_count = int(row["positive_turnover_security_count"])
+                valid_count = int(row["valid_four_digit_security_count"])
+                top_share = float(row["top_10_turnover_share"])
+                hhi = float(row["turnover_hhi"])
+                if (
+                    total_money <= 0
+                    or top_money <= 0
+                    or top_money > total_money
+                    or top_count != 10
+                    or positive_count < 100
+                    or valid_count < positive_count
+                    or not math.isfinite(top_share)
+                    or not math.isclose(top_share, top_money / total_money, rel_tol=1e-12, abs_tol=1e-15)
+                    or not math.isfinite(hhi)
+                    or not (1 / positive_count <= hhi <= 1)
+                    or hhi + 1e-15 < (top_share * top_share / top_count)
+                ):
+                    raise ValueError("invalid turnover concentration")
+                observation_value = top_share
+            elif down_turnover:
                 up_money = int(row["up_turnover_money_twd"])
                 down_money = int(row["down_turnover_money_twd"])
                 flat_money = int(row["flat_turnover_money_twd"])
@@ -400,7 +454,14 @@ def evaluate_twse_breadth_intraday(
             lower = _percentile(prior, lower_fraction) if lower_fraction is not None else None
             upper = _percentile(prior, upper_fraction)
             signal_return = float(signal["close"]) - float(signal["open"])
-            if down_turnover:
+            if turnover_concentration:
+                if ratio >= upper and signal_return > 0:
+                    position, reason = 1, "upper_turnover_concentration_positive_tx"
+                elif ratio >= upper and signal_return < 0:
+                    position, reason = -1, "upper_turnover_concentration_negative_tx"
+                else:
+                    reason = "no_regime_aligned_turnover_concentration"
+            elif down_turnover:
                 if ratio >= upper and signal_return < 0:
                     position, reason = 1, "upper_down_turnover_capitulation_negative_tx"
                 else:
@@ -438,7 +499,18 @@ def evaluate_twse_breadth_intraday(
                 ("uncertain", "uncertain"),
             )
             allowed = False
-            if down_turnover:
+            if turnover_concentration:
+                allowed = (
+                    (
+                        position == 1
+                        and regime_direction == "Bull"
+                    )
+                    or (
+                        position == -1
+                        and regime_direction == "Bear"
+                    )
+                ) and regime_volatility in {"Low", "Normal", "High"}
+            elif down_turnover:
                 allowed = (
                     position == 1
                     and regime_direction == "Bear"
@@ -513,7 +585,7 @@ def evaluate_twse_breadth_intraday(
             {
                 "signal_date": signal_date,
                 "execution_date": execution_date,
-                "breadth_ratio": None if agreement_close_value or total_margin or down_turnover else ratio,
+                "breadth_ratio": None if agreement_close_value or total_margin or down_turnover or turnover_concentration else ratio,
                 "signal_value": ratio,
                 "lower_threshold": lower,
                 "upper_threshold": upper,
@@ -565,6 +637,8 @@ def evaluate_twse_breadth_intraday(
             (
                 "Research-only institutional agreement close-value result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if agreement_close_value
+                else "Research-only top-ten turnover-concentration result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
+                if turnover_concentration
                 else "Research-only cash-equity down-turnover result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if down_turnover
                 else "Research-only total-margin crowding result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
@@ -577,6 +651,8 @@ def evaluate_twse_breadth_intraday(
             (
                 "Institutional net shares are valued at the same-day close and used only from the next trading day; this is not execution money"
                 if agreement_close_value
+                else "Top-ten cash-equity turnover concentration is used only from the next trading day and has unknown exact daily finalization time"
+                if turnover_concentration
                 else "Cash-equity directional turnover is used only from the next trading day and has unknown exact daily finalization time"
                 if down_turnover
                 else "Total-market margin money is used only from the next trading day and has unknown exact daily finalization time"

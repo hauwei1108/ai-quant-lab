@@ -2121,6 +2121,85 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_four_digit_top10_turnover_concentration_public_sync_ranks_money(self) -> None:
+        def provider_row(stock_id: str, trading_money: int) -> dict[str, object]:
+            return {
+                "date": "2016-01-04",
+                "stock_id": stock_id,
+                "Trading_Volume": 100,
+                "Trading_money": trading_money,
+                "open": 10.0,
+                "max": 10.5,
+                "min": 9.5,
+                "close": 10.0,
+                "spread": 0.0,
+                "Trading_turnover": 10,
+            }
+
+        provider_rows = [
+            *(provider_row(str(1000 + index), 10) for index in range(10)),
+            *(provider_row(str(2000 + index), 1) for index in range(90)),
+            provider_row("3000", 0),
+            provider_row("0050", 10000),
+            provider_row("720001", 10000),
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="top10-turnover-concentration-four-digit",
+                            product="TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_turnover_concentration",
+                "total_turnover_money_twd": 190,
+                "top_10_turnover_money_twd": 100,
+                "top_security_count": 10,
+                "positive_turnover_security_count": 100,
+                "valid_four_digit_security_count": 101,
+                "top_10_turnover_share": 0.5263157894736842,
+                "turnover_hhi": 0.030193905817174515,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertEqual(envelope["data"]["top_security_count"], 10)
+        self.assertEqual(envelope["data"]["minimum_positive_turnover_security_count"], 100)
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
         rows = [
             {

@@ -1384,6 +1384,114 @@ def fetch_finmind_four_digit_down_turnover_share(
     return normalized
 
 
+def fetch_finmind_four_digit_top10_turnover_concentration(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate top-ten cash-equity turnover concentration for a four-digit universe."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        turnover_values: list[int] = []
+        positive_values: list[int] = []
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                trading_money_number = float(row.get("Trading_money"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_turnover_concentration_value_invalid",
+                    "FinMind turnover-concentration input contains an invalid value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if (
+                not math.isfinite(trading_money_number)
+                or trading_money_number < 0
+                or not trading_money_number.is_integer()
+            ):
+                raise MarketSourceError(
+                    4,
+                    "finmind_turnover_concentration_value_invalid",
+                    "FinMind turnover-concentration input contains a non-finite or non-integer value",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            trading_money = int(trading_money_number)
+            turnover_values.append(trading_money)
+            if trading_money > 0:
+                positive_values.append(trading_money)
+        if len(positive_values) < 100:
+            raise MarketSourceError(
+                4,
+                "finmind_turnover_concentration_coverage_invalid",
+                "FinMind turnover-concentration observation has insufficient positive-turnover coverage",
+                {
+                    "date": trading_day.isoformat(),
+                    "positive_turnover_security_count": len(positive_values),
+                },
+            )
+        total_turnover = sum(turnover_values)
+        top_values = sorted(positive_values, reverse=True)[:10]
+        if total_turnover <= 0 or len(top_values) != 10:
+            raise MarketSourceError(
+                4,
+                "finmind_turnover_concentration_denominator_invalid",
+                "FinMind turnover-concentration observation has no valid denominator",
+                {"date": trading_day.isoformat()},
+            )
+        top_turnover = sum(top_values)
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_turnover_concentration",
+            "total_turnover_money_twd": total_turnover,
+            "top_10_turnover_money_twd": top_turnover,
+            "top_security_count": 10,
+            "positive_turnover_security_count": len(positive_values),
+            "valid_four_digit_security_count": len(turnover_values),
+            "top_10_turnover_share": top_turnover / total_turnover,
+            "turnover_hhi": sum(value * value for value in positive_values)
+            / (total_turnover * total_turnover),
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete top-ten turnover-concentration observations",
+        )
+    return normalized
+
+
 def fetch_finmind_foreign_buy_breadth(
     token: str,
     start_date: date,

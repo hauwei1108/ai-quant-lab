@@ -1,0 +1,61 @@
+research_idea_schema_version: 1
+idea_id: taiwan-top10-turnover-concentration-regime-continuation-0.1.0
+created_at: 2026-08-21T10:46:41+08:00
+owner: Research Agent
+status: selected_for_frozen_discovery
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-top10-turnover-concentration
+hypothesis: Bull 上漲或 Bear 下跌時，若現貨成交金額異常集中於前十大四碼證券，代表能影響指數的大型交易仍在持續重新定價；下一 TX 日盤可能延續原方向。
+economic_mechanism: 以現貨橫斷面成交金額排名衡量交易注意力與資金集中；極端集中且與既有 Regime、TX 當日方向一致時，測試資訊型大額交易是否有隔日延續，而不是測試恐慌賣壓反轉。
+frontier_distinction:
+  rejected_down_turnover: 衡量成交金額落在上漲或下跌證券的方向占比，並測 Bear 反轉
+  rejected_price_breadth: 只計上漲與下跌證券家數
+  current_signal: 不分漲跌，衡量前十大證券占全市場四碼證券成交金額的集中度，測 Regime 同向延續
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  required_fields: [date, stock_id, Trading_money]
+  valid_trading_money: nonnegative_integer
+  positive_turnover_security: Trading_money > 0
+  total_turnover_money_twd: sum of Trading_money across all valid four-digit securities
+  top_10_turnover_money_twd: sum of the ten largest Trading_money values
+  top_10_turnover_share: top_10_turnover_money_twd / total_turnover_money_twd
+  hhi: sum of squared Trading_money share across all positive-turnover securities
+  minimum_positive_turnover_security_count: 100
+  exact_top_security_count: 10
+  duplicate_stock_id: reject_whole_day
+  invalid_required_field: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+frozen_rule:
+  reference: prior 252 eligible top-10-turnover-share observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  long: top-10 share at or above prior-only upper percentile, TX signal-day open-to-close positive, signal-day Regime Bull
+  short: top-10 share at or above prior-only upper percentile, TX signal-day open-to-close negative, signal-day Regime Bear
+  forbidden_regime: Sideway or uncertain remains cash
+  execution: next complete TX day open-to-close on the signal-day explicit near contract
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  discovery: 2005-01-03 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+falsification:
+  - at least 60 complete round trips after Regime gating
+  - net points after 6 and 8 points per side must both be positive
+  - net points after removing the largest winner must remain positive
+  - at least two of 2005-2009, 2010-2014 and 2015-2018 must be positive after baseline cost
+  - Bull-long and Bear-short attribution must both be reported; no side may be silently removed after results
+  - all integrity counters must be zero
+  - any failure rejects without direction, threshold, Regime, holding-period, top-count, universe or denominator rescue
+data_reuse:
+  tx_and_regime_history_seen: true
+  breadth_and_down_turnover_performance_seen: true
+  exact_top10_turnover_concentration_performance_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

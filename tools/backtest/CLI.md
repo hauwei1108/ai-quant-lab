@@ -296,6 +296,18 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
+`tx-taiwan-top10-turnover-concentration-intraday` 是 Research Hypothesis 專用的成交集中延續計算器：
+
+- 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券前十大成交金額占比；每日正成交證券至少
+  100 檔，前十大固定正好 10 檔，總額、前十大額、占比與 HHI 都必須符合資料契約。
+- 上分位門檻只使用訊號日前最近 252 筆合格觀察，至少 126 筆，不含訊號日或未來資料。
+- 只有占比達 prior-only 80% 上分位、訊號日 TX open-to-close 與 Regime 同向時才交易：Bull 上漲
+  次日做多，Bear 下跌次日做空；Sideway、uncertain 與方向衝突都保持現金。
+- 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
+  open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
+- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
+  以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
+
 `tx-prior-day-session-feature-intraday` 是刻意受限的探索計算器：
 
 - 每個 Candidate 只能選 `prior_return`、`close_location` 或 `volume_confirmed_return` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。
