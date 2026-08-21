@@ -95,6 +95,14 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         self.assertIn("agent-paper-premarket-1.2.0.md", source)
         self.assertNotIn("danger-full-access", source)
 
+        codex_job = str(jobs["run-codex-decision"])
+        self.assertIn(
+            "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+            codex_job,
+        )
+        self.assertIn("go-version-file", codex_job)
+        self.assertLess(codex_job.index("actions/setup-go@"), codex_job.index("openai/codex-action@"))
+
         self.assertIn("resolve-schedule", jobs)
         self.assertIn("run-codex-decision", jobs)
         self.assertIn("validate-agent-decision", jobs)
