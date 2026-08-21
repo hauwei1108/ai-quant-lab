@@ -123,7 +123,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 		return AccountSnapshot{}, err
 	}
 	artifact, ok := stringValue(result.Data, "artifact")
-	if !ok || filepath.Clean(artifact) != filepath.Clean(output) {
+	if !ok || !matchesOperationalArtifactPath(artifact, output, b.workspaceRoot) {
 		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact path mismatch", ErrBrokerStateUnknown)
 	}
 	raw, err := os.ReadFile(output)
@@ -166,7 +166,7 @@ func (b *ShioajiBroker) IntradayQuote(ctx context.Context) (agentpaper.MarketQuo
 	accountQueries, _ := boolValue(result.Data, "account_queries")
 	orderEffect, _ := stringValue(result.Data, "order_effect")
 	artifact, artifactOK := stringValue(result.Data, "artifact")
-	if !readOnly || accountQueries || orderEffect != "none" || !artifactOK || filepath.Clean(artifact) != filepath.Clean(output) {
+	if !readOnly || accountQueries || orderEffect != "none" || !artifactOK || !matchesOperationalArtifactPath(artifact, output, b.workspaceRoot) {
 		return agentpaper.MarketQuote{}, ErrBrokerStateUnknown
 	}
 	raw, err := os.ReadFile(output)
@@ -434,6 +434,21 @@ func simulationTMFPosition(positions []simulationPosition) (int, float64, error)
 		return 0, 0, ErrBrokerStateUnknown
 	}
 	return position, pnl, nil
+}
+
+func matchesOperationalArtifactPath(artifact, output, workspaceRoot string) bool {
+	cleanOutput := filepath.Clean(output)
+	cleanWorkspace := filepath.Clean(workspaceRoot)
+	relative, err := filepath.Rel(cleanWorkspace, cleanOutput)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return false
+	}
+	cleanArtifact := filepath.Clean(artifact)
+	if cleanArtifact == cleanOutput {
+		return true
+	}
+	hostWorkspace := filepath.FromSlash("/srv/aiql/operational/workspace")
+	return cleanArtifact == filepath.Join(hostWorkspace, relative)
 }
 
 func orderStatus(data map[string]any, id string, verified bool) (OrderStatus, error) {
