@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,6 +155,22 @@ func TestIntradayQuoteReadsTheRegisteredMarketEnvelope(t *testing.T) {
 	}
 	if quote.Contract != "TMFR1" || quote.DeliveryMonth != "202608" || quote.Last != 322 || !quote.Verified {
 		t.Fatalf("quote=%#v", quote)
+	}
+}
+
+func TestHostToolFailureReportsOnlyTheBoundedErrorCode(t *testing.T) {
+	root := t.TempDir()
+	host := &fakeHostTool{results: []hosttool.Result{{ExitCode: 4, Stdout: []byte(`{"schema_version":"1","tool":"market","command":"quote","status":"error","data":{},"error":{"code":"quote_unavailable","message":"sensitive detail"}}`)}}}
+	broker, err := NewShioajiBroker(ShioajiBrokerConfig{RepositoryRoot: root, WorkspaceRoot: filepath.Join(root, "workspace"), CycleID: "agent-paper-20260821", TaskID: "tmf-agent-paper-canary-operational-release", HostTool: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = broker.IntradayQuote(context.Background())
+	if err == nil || err.Error() != "market quote failed: quote_unavailable" {
+		t.Fatalf("err=%v", err)
+	}
+	if strings.Contains(err.Error(), "sensitive") {
+		t.Fatal("unbounded Tool error content leaked")
 	}
 }
 

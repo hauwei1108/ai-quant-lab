@@ -361,7 +361,11 @@ func (b *ShioajiBroker) runTool(ctx context.Context, tool, command string, argum
 		return brokerResult{}, fmt.Errorf("%s contract invalid", tool)
 	}
 	if result.ExitCode != 0 || envelope.Status != "ok" {
-		return brokerResult{}, fmt.Errorf("%s %s failed", tool, command)
+		code := safeToolErrorCode(envelope.Error.Code)
+		if code == "unknown" {
+			code = safeToolErrorCode("status_" + envelope.Status)
+		}
+		return brokerResult{}, fmt.Errorf("%s %s failed: %s", tool, command, code)
 	}
 	if tool == "market" {
 		return brokerResult{Data: envelope.Data}, nil
@@ -384,6 +388,23 @@ type brokerEnvelope struct {
 	Command       string         `json:"command"`
 	Status        string         `json:"status"`
 	Data          map[string]any `json:"data"`
+	Error         brokerError    `json:"error"`
+}
+
+type brokerError struct {
+	Code string `json:"code"`
+}
+
+func safeToolErrorCode(value string) string {
+	if len(value) < 1 || len(value) > 64 {
+		return "unknown"
+	}
+	for _, character := range value {
+		if (character < 'a' || character > 'z') && (character < '0' || character > '9') && character != '_' {
+			return "unknown"
+		}
+	}
+	return value
 }
 
 type simulationSnapshot struct {
