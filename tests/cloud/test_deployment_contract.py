@@ -548,6 +548,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("ensure_agent_paper_host_broker() {", script)
         self.assertIn('test -S /run/aiql-broker/broker.sock', script)
         self.assertIn('/usr/local/bin/aiql-install-host-broker "$image"', script)
+        self.assertIn("docker exec aiql-operational test -S /run/aiql-broker/broker.sock", script)
+        self.assertIn("docker restart aiql-operational", script)
         self.assertIn("ensure_agent_paper_host_broker\n", script)
         self.assertEqual(script.count("quant-cloud-runtime flatten-agent-paper-session"), 1)
         self.assertIn("TimeoutStartSec=5h16m", script)
@@ -555,6 +557,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("systemctl disable --now aiql-agent-paper-input.timer aiql-agent-paper-session.timer", script)
         self.assertNotIn("aws sso login", script)
         self.assertNotIn("--profile ai-quant-lab", script)
+
+        self.assertIn("RuntimeDirectoryPreserve=yes", self.validation_script)
 
     def test_agent_paper_uses_oidc_inbox_and_starts_disabled(self) -> None:
         association = self.resources["AgentPaperHostAssociation"]

@@ -863,6 +863,7 @@ Resources:
               Environment=AIQL_BROKER_SOCKET_GID=10001
               RuntimeDirectory=aiql-broker
               RuntimeDirectoryMode=0755
+              RuntimeDirectoryPreserve=yes
               Restart=on-failure
               RestartSec=5
               TimeoutStopSec=20
@@ -1112,17 +1113,28 @@ Resources:
               }
 
               ensure_agent_paper_host_broker() {
-                local image
-                if systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock; then
+                local image state
+                if ! systemctl is-active --quiet aiql-host-broker.service || ! test -S /run/aiql-broker/broker.sock; then
+                  test -s /srv/aiql/deployments/operational.current || {
+                    echo "Agent Paper exact operational image is unavailable" >&2
+                    return 1
+                  }
+                  image=$(cat /srv/aiql/deployments/operational.current)
+                  /usr/local/bin/aiql-install-host-broker "$image"
+                fi
+                if docker exec aiql-operational test -S /run/aiql-broker/broker.sock; then
                   return 0
                 fi
-                test -s /srv/aiql/deployments/operational.current || {
-                  echo "Agent Paper exact operational image is unavailable" >&2
-                  return 1
-                }
-                image=$(cat /srv/aiql/deployments/operational.current)
-                /usr/local/bin/aiql-install-host-broker "$image"
-                systemctl is-active --quiet aiql-host-broker.service && test -S /run/aiql-broker/broker.sock
+                docker restart aiql-operational >/dev/null
+                for attempt in $(seq 1 24); do
+                  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' aiql-operational 2>/dev/null || true)
+                  if test "$state" = "running healthy" && docker exec aiql-operational test -S /run/aiql-broker/broker.sock; then
+                    return 0
+                  fi
+                  sleep 5
+                done
+                echo "Agent Paper operational Broker socket is unavailable" >&2
+                return 1
               }
 
               run_ops() {
