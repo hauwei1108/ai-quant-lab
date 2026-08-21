@@ -207,6 +207,7 @@ jobs:
           CODEX_RESULT: ${{ needs.run-codex-decision.outputs.final_result }}
           EXPECTED_PHASE: ${{ needs.resolve-schedule.outputs.phase }}
           EXPECTED_TRADING_DATE: ${{ needs.resolve-schedule.outputs.trading_date }}
+          ENFORCE_OPERATIONAL_DEADLINE: ${{ github.event_name == 'schedule' }}
         run: |
           set -euo pipefail
           result="$RUNNER_TEMP/codex-result.json"
@@ -218,12 +219,14 @@ jobs:
           test "$(sha256sum "$decision" | awk '{print $1}')" = "$(jq -r '.sha256' "$result")"
           jq -e --arg phase "$EXPECTED_PHASE" --arg date "$EXPECTED_TRADING_DATE" '.agent_paper_decision_schema_version == 2 and .simulation == true and .live_effect == "none" and .phase == $phase and .trading_date == $date and (($phase == "premarket" and (.action == "cash" or .action == "enter")) or ($phase == "intraday" and (.action == "hold" or .action == "flatten")))' "$decision" >/dev/null
           go run ./cmd/quant-cloud-runtime validate-agent-paper-decision --repository-root "$GITHUB_WORKSPACE" --decision "$decision" --input-snapshot .paper-inputs/input.json
-          now_hhmm=$(TZ=Asia/Taipei date +%H%M)
-          case "$EXPECTED_PHASE" in
-            premarket) test "$now_hhmm" -lt 0835 ;;
-            intraday) test "$now_hhmm" -lt 1120 ;;
-            *) exit 2 ;;
-          esac
+          if test "$ENFORCE_OPERATIONAL_DEADLINE" = true; then
+            now_hhmm=$(TZ=Asia/Taipei date +%H%M)
+            case "$EXPECTED_PHASE" in
+              premarket) test "$now_hhmm" -lt 0835 ;;
+              intraday) test "$now_hhmm" -lt 1120 ;;
+              *) exit 2 ;;
+            esac
+          fi
           echo "envelope_b64=$(base64 -w0 "$decision")" >>"$GITHUB_OUTPUT"
 
   publish-paper-decision:

@@ -65,6 +65,15 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn('premarket) test "$now_hhmm" -lt 0835', publish_source)
         self.assertIn('intraday) test "$now_hhmm" -lt 1120', publish_source)
 
+        validate = jobs["validate-agent-decision"]
+        validate_source = str(validate)
+        self.assertEqual(
+            validate["steps"][2]["env"]["ENFORCE_OPERATIONAL_DEADLINE"],
+            "${{ github.event_name == 'schedule' }}",
+        )
+        self.assertIn('test "$ENFORCE_OPERATIONAL_DEADLINE" = true', validate_source)
+        self.assertNotIn("ENFORCE_OPERATIONAL_DEADLINE", str(jobs["archive-qa-decision"]))
+
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = (ROOT / ".github/workflows/agent-paper-decisions.yml").read_text(encoding="utf-8")
         self.assertIn("premarket.json", source)
