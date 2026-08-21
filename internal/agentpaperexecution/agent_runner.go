@@ -77,7 +77,7 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	claim, err := store.Claim(ctx, opsruntime.ClaimInput{CycleID: operationalCycle.CycleID, ScheduleID: "agent-paper-aws-runtime", Claimant: "aws-systemd", Attempt: 1, ScheduledAt: time.Date(now.Year(), now.Month(), now.Day(), 8, 30, 0, 0, agentTaipei()), At: now, Lease: 15 * time.Minute})
+	claim, err := store.Claim(ctx, opsruntime.ClaimInput{CycleID: operationalCycle.CycleID, ScheduleID: "agent-paper-aws-runtime", Claimant: "aws-systemd", Attempt: 1, ScheduledAt: time.Date(now.Year(), now.Month(), now.Day(), 8, 35, 0, 0, agentTaipei()), At: now, Lease: 15 * time.Minute})
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
@@ -99,10 +99,10 @@ func RunAgentSession(ctx context.Context, config AgentSessionConfig) (AgentSessi
 	if err != nil {
 		return AgentSessionResult{}, err
 	}
-	// The host stages the 11:00 Agent decision at 11:05. Apply it one minute
+	// The host stages the bounded 11:00 Agent decision by 11:20. Apply it one minute
 	// later so simultaneous systemd timers cannot create a false missing file.
 	openAt := time.Date(now.Year(), now.Month(), now.Day(), 8, 47, 0, 0, agentTaipei())
-	reviewAt := time.Date(now.Year(), now.Month(), now.Day(), 11, 6, 0, 0, agentTaipei())
+	reviewAt := time.Date(now.Year(), now.Month(), now.Day(), 11, 21, 0, 0, agentTaipei())
 	closeAt := time.Date(now.Year(), now.Month(), now.Day(), 13, 45, 0, 0, agentTaipei())
 	sessionResult, runErr := session.Run(ctx, agentpaper.SessionRequest{Premarket: premarket, OpenAt: openAt, ReviewAt: reviewAt, CloseAt: closeAt})
 	day := agentpaper.DayResult{TradingDate: sessionResult.TradingDate, IntradayRechecked: sessionResult.IntradayRechecked, EndOfDayFlat: sessionResult.EndOfDayFlat, Reconciled: sessionResult.Reconciled, FillCount: sessionResult.FillCount}
@@ -283,7 +283,7 @@ func terminalMissingAgentPaperRuntime(ctx context.Context, store *opsruntime.Sto
 	if err != nil || status.State != "missing" {
 		return err
 	}
-	scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), 8, 30, 0, 0, agentTaipei())
+	scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), 8, 35, 0, 0, agentTaipei())
 	if now.Before(scheduledAt) {
 		scheduledAt = now
 	}

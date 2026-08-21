@@ -1,6 +1,6 @@
 schema_version: 2
 automation_key: agent-paper-intraday
-contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml
+contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
 control_plane_id: ai-quant-lab-paper-intraday
 status: PENDING_EXPERIMENTAL_PAPER_ENTRY
@@ -9,8 +9,8 @@ cwd: repository_root
 timezone: Asia/Taipei
 schedule:
   kind: github_actions_cron
-  weekdays_at: ["11:00", "11:03"]
-  retry_contract: retry_only_when_same_day_intraday_decision_is_absent
+  weekdays_at: ["11:00", "11:05", "11:10"]
+  retry_contract: one_retry_attempt_may_receive_two_transport_wakes_only_while_same_day_decision_is_absent
 model: gpt-5.6-sol
 reasoning_effort: high
 notification_policy: failed_runs_only

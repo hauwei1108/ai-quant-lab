@@ -447,6 +447,28 @@ Resources:
                   "$unit" "$load_state" "$unit_file_state" "$active_state" "$safe_paused"
               }
 
+              report_agent_paper_service() {
+                local unit="$1" load_state=unknown active_state=unknown service_result=unknown
+                local exec_main_status=unknown active_enter=unknown inactive_enter=unknown
+                if ! load_state=$(systemctl show "$unit" --property=LoadState --value 2>/dev/null); then
+                  load_state=unknown
+                fi
+                if test "$load_state" = loaded; then
+                  active_state=$(systemctl show "$unit" --property=ActiveState --value 2>/dev/null || true)
+                  service_result=$(systemctl show "$unit" --property=Result --value 2>/dev/null || true)
+                  exec_main_status=$(systemctl show "$unit" --property=ExecMainStatus --value 2>/dev/null || true)
+                  active_enter=$(systemctl show "$unit" --property=ActiveEnterTimestamp --value 2>/dev/null || true)
+                  inactive_enter=$(systemctl show "$unit" --property=InactiveEnterTimestamp --value 2>/dev/null || true)
+                  test -n "$active_state" || active_state=unknown
+                  test -n "$service_result" || service_result=unknown
+                  test -n "$exec_main_status" || exec_main_status=unknown
+                  test -n "$active_enter" || active_enter=unknown
+                  test -n "$inactive_enter" || inactive_enter=unknown
+                fi
+                printf 'agent-paper-service unit=%s load_state=%s active_state=%s service_result=%s exec_main_status=%s active_enter=%q inactive_enter=%q\n' \
+                  "$unit" "$load_state" "$active_state" "$service_result" "$exec_main_status" "$active_enter" "$inactive_enter"
+              }
+
               seed_workspace_state() {
                 local environment="$1" image="$2" base seed_name state_dir
                 base="/srv/aiql/$environment"
@@ -678,6 +700,10 @@ Resources:
                   report_agent_paper_timer "aiql-agent-paper-intraday.timer"
                   report_agent_paper_timer "aiql-agent-paper-eod.timer"
                   report_agent_paper_timer "aiql-agent-paper-input.timer"
+                  report_agent_paper_service "aiql-agent-paper-session.service"
+                  report_agent_paper_service "aiql-agent-paper-failure-safety.service"
+                  report_agent_paper_service "aiql-agent-paper-intraday.service"
+                  report_agent_paper_service "aiql-agent-paper-eod.service"
                   ;;
                 start|stop)
                   test "$#" -eq 1 || { echo "usage: aiql-host $action ENV" >&2; exit 2; }
@@ -1597,7 +1623,7 @@ Resources:
               [Unit]
               Description=Start Agent-directed Paper session on weekdays
               [Timer]
-              OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei
+              OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei
               Persistent=false
               Unit=aiql-agent-paper-session.service
               [Install]
@@ -1635,7 +1661,7 @@ Resources:
               [Unit]
               Description=Stage intraday Agent decision on weekdays
               [Timer]
-              OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei
+              OnCalendar=Mon..Fri *-*-* 11:20:00 Asia/Taipei
               Persistent=false
               Unit=aiql-agent-paper-intraday.service
               [Install]
@@ -1835,6 +1861,7 @@ Resources:
               - agent-paper-rehearse-intraday-input
               - agent-paper-activate
               - agent-paper-deactivate
+              - agent-paper-safe-close
               - agent-paper-prepare-premarket-input
               - agent-paper-prepare-intraday-input
           Request:
@@ -1884,6 +1911,7 @@ Resources:
                       agent-paper-rehearse-intraday-input) sudo /usr/local/bin/aiql-agent-paper rehearse-input "$SSM_ObjectKey" intraday ;;
                       agent-paper-activate) sudo /usr/local/bin/aiql-agent-paper activate "$SSM_ObjectKey" ;;
                       agent-paper-deactivate) sudo /usr/local/bin/aiql-agent-paper deactivate ;;
+                      agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper failure-safety ;;
                       agent-paper-prepare-premarket-input) sudo /usr/local/bin/aiql-agent-paper prepare-input premarket ;;
                       agent-paper-prepare-intraday-input) sudo /usr/local/bin/aiql-agent-paper prepare-input intraday ;;
                       *) exit 2 ;;

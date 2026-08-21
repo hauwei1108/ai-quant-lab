@@ -285,6 +285,13 @@ class CloudDeploymentContractTest(unittest.TestCase):
             "aiql-agent-paper-eod.timer",
         ):
             self.assertIn(f'report_agent_paper_timer "{unit}"', status_block)
+        for unit in (
+            "aiql-agent-paper-session.service",
+            "aiql-agent-paper-failure-safety.service",
+            "aiql-agent-paper-intraday.service",
+            "aiql-agent-paper-eod.service",
+        ):
+            self.assertIn(f'report_agent_paper_service "{unit}"', status_block)
         self.assertIn("LoadState --value", self.host_control_script)
         self.assertIn("UnitFileState --value", self.host_control_script)
         self.assertIn("ActiveState --value", self.host_control_script)
@@ -292,6 +299,19 @@ class CloudDeploymentContractTest(unittest.TestCase):
         self.assertIn("safe_paused=true", self.host_control_script)
         for mutating_action in ("enable", "disable", "start", "stop"):
             self.assertNotIn(f"systemctl {mutating_action}", status_block)
+
+    def test_status_reports_agent_paper_service_last_result(self) -> None:
+        self.assertIn("report_agent_paper_service() {", self.host_control_script)
+        for property_name in (
+            "LoadState",
+            "ActiveState",
+            "Result",
+            "ExecMainStatus",
+            "ActiveEnterTimestamp",
+            "InactiveEnterTimestamp",
+        ):
+            self.assertIn(f"--property={property_name}", self.host_control_script)
+        self.assertIn("service_result=unknown", self.host_control_script)
 
     def test_agent_paper_timer_status_fails_closed_on_systemctl_errors(self) -> None:
         bash = shutil.which("bash")
@@ -510,8 +530,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertIn("aiql-agent-paper-input.timer", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 08:10:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 10:55:00 Asia/Taipei", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:30:00 Asia/Taipei", script)
-        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:05:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Taipei", script)
+        self.assertIn("OnCalendar=Mon..Fri *-*-* 11:20:00 Asia/Taipei", script)
         self.assertIn("OnCalendar=Mon..Fri *-*-* 13:46:00 Asia/Taipei", script)
         self.assertEqual(script.count("Persistent=false"), 4)
         self.assertIn("ExecStartPre=/usr/local/bin/aiql-watchdog", script)
@@ -557,9 +577,12 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
             "agent-paper-rehearse-intraday-input",
             "agent-paper-activate",
             "agent-paper-deactivate",
+            "agent-paper-safe-close",
         ):
             self.assertIn(action, allowed)
             self.assertIn(f"{action}) sudo /usr/local/bin/aiql-agent-paper", str(operations))
+
+        self.assertIn("agent-paper-safe-close) sudo /usr/local/bin/aiql-agent-paper failure-safety", str(operations))
 
         script = self.agent_paper_script
         self.assertIn("paper-controls/", script)
@@ -579,8 +602,8 @@ report_agent_paper_timer "aiql-agent-paper-session.timer"
         self.assertEqual(definition["scheduler"]["owner"], "aws_systemd")
         self.assertEqual(definition["status"], "PENDING_EXPERIMENTAL_PAPER_ENTRY")
         self.assertEqual(definition["scheduler"]["installed_state"], "disabled")
-        self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:30")
-        self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:05")
+        self.assertEqual(definition["scheduler"]["premarket_consume_at"], "08:35")
+        self.assertEqual(definition["scheduler"]["intraday_consume_at"], "11:20")
         self.assertEqual(definition["scheduler"]["end_of_day_flatten_at"], "13:46")
         self.assertEqual(definition["transport"]["source"], "github_actions_oidc")
         self.assertEqual(definition["transport"]["local_aws_sso_dependency"], "forbidden")

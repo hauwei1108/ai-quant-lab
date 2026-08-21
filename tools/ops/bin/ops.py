@@ -2983,11 +2983,11 @@ def validate_release_semantic_cross_bindings(
             ).fetchall()
         }
         expected_paths = {
-            "decision": "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
+            "decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
             "entry_rule": "rules/experimental-paper-entry.md",
             "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
-            "task_context": "workspace/context/tmf-agent-paper-canary-1.0.0.yaml",
-            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+            "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
+            "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
             "premarket_definition": "workspace/automation/definitions/agent-paper-premarket.yaml",
             "intraday_definition": "workspace/automation/definitions/agent-paper-intraday.yaml",
             "runtime_definition": "workspace/automation/definitions/agent-paper-aws-runtime.yaml",
@@ -4410,9 +4410,9 @@ def validate_experimental_paper_entry(
 
     expected_references = {
         "entry_rule": "rules/experimental-paper-entry.md",
-        "human_decision": "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
-        "task_context": "workspace/context/tmf-agent-paper-canary-1.0.0.yaml",
-        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+        "human_decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
+        "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
+        "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
         "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
     }
     references = entry.get("references") if isinstance(entry.get("references"), dict) else {}

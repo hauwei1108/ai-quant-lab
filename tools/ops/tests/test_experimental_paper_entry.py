@@ -38,9 +38,9 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
             root = pathlib.Path(temporary)
             paths = {
                 "entry_rule": "rules/experimental-paper-entry.md",
-                "human_decision": "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
-                "task_context": "workspace/context/tmf-agent-paper-canary-1.0.0.yaml",
-                "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+                "human_decision": "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
+                "task_context": "workspace/context/tmf-agent-paper-canary-1.1.0.yaml",
+                "automation_contract": "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
                 "operating_scope": "workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml",
             }
             for name, relative in paths.items():
@@ -133,8 +133,6 @@ class ExperimentalPaperEntryTests(unittest.TestCase):
                 )
 
             trading_day = datetime.now(OPS.TAIPEI).date()
-            if OPS.is_taifex_trading_date(trading_day):
-                trading_day += timedelta(days=1)
             while not OPS.is_taifex_trading_date(trading_day):
                 trading_day += timedelta(days=1)
             entry = {

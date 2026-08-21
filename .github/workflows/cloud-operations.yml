@@ -21,6 +21,7 @@ on:
           - agent-paper-rehearse-intraday-input
           - agent-paper-activate
           - agent-paper-deactivate
+          - agent-paper-safe-close
           - agent-paper-prepare-premarket-input
           - agent-paper-prepare-intraday-input
       request:

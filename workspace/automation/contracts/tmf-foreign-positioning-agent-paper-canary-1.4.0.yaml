@@ -1,19 +1,19 @@
 automation_validation_contract_schema_version: 2
 contract_id: tmf-foreign-positioning-agent-paper-canary
-version: 1.3.0
-created_at: 2026-08-20T20:45:00+08:00
+version: 1.4.0
+created_at: 2026-08-21T09:20:00+08:00
 owner: AI Hedge Fund Manager
 status: active
 timezone: Asia/Taipei
 purpose: 以 GitHub Codex 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於第一個交易日結束後自動暫停。
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-experiment-20260821-r1
+  release_id: tmf-foreign-positioning-agent-paper-experiment-20260824-r2
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true
   live_effect: none
 operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
-decision: workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md
+decision: workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md
 entry_rule: rules/experimental-paper-entry.md
 principles:
   - AWS 只匯出去識別且會過期的資料；Codex Job 不持有 AWS、Broker 或 Live 權限。
@@ -27,34 +27,34 @@ schedules:
     execution_owner: github_actions_codex
     session: day
     scheduled_time: "08:15"
-    start_deadline_seconds: 301
-    terminal_deadline_seconds: 900
+    start_deadline_seconds: 1200
+    terminal_deadline_seconds: 1500
     allowed_outcomes: [enter_submitted, cash_submitted, failed_closed]
     readiness_success_outcomes: [enter_submitted, cash_submitted]
     readiness_transaction_states:
       enter_submitted: [protected_exposure_monitored]
       cash_submitted: [safe_cash]
       failed_closed: [unsafe_or_unknown]
-    retry_policy: {enabled: true, retry_after_seconds: 300, max_attempts: 1, retry_trigger_time: "08:20", immutable_phase_key: true}
+    retry_policy: {enabled: true, retry_after_seconds: 300, max_attempts: 1, retry_trigger_time: "08:20", immutable_phase_key: true, transport_wake_times: ["08:20", "08:25"]}
   - schedule_id: agent-paper-intraday
     automation_id: ai-quant-lab-paper-intraday
     execution_owner: github_actions_codex
     session: day
     scheduled_time: "11:00"
-    start_deadline_seconds: 181
-    terminal_deadline_seconds: 300
+    start_deadline_seconds: 1200
+    terminal_deadline_seconds: 1500
     allowed_outcomes: [hold_submitted, flatten_submitted, failed_closed]
     readiness_success_outcomes: [hold_submitted, flatten_submitted]
     readiness_transaction_states:
       hold_submitted: [protected_exposure_monitored]
       flatten_submitted: [flat_reconciled]
       failed_closed: [unsafe_or_unknown]
-    retry_policy: {enabled: true, retry_after_seconds: 180, max_attempts: 1, retry_trigger_time: "11:03", immutable_phase_key: true}
+    retry_policy: {enabled: true, retry_after_seconds: 300, max_attempts: 1, retry_trigger_time: "11:05", immutable_phase_key: true, transport_wake_times: ["11:05", "11:10"]}
   - schedule_id: agent-paper-aws-runtime
     automation_id: aiql-agent-paper
     execution_owner: aws_systemd
     session: day
-    scheduled_time: "08:30"
+    scheduled_time: "08:35"
     start_deadline_seconds: 840
     terminal_deadline_seconds: 19800
     allowed_outcomes: [completed, safe_cash, stopped_risk_rejected, failed_closed]
@@ -94,6 +94,8 @@ schedules:
       failed_closed: [unsafe_or_unknown]
 runtime:
   input_prepare_times: ["08:10", "10:55"]
+  premarket_consume_time: "08:35"
+  intraday_consume_time: "11:20"
   product: TMF
   session: day
   simulation: true

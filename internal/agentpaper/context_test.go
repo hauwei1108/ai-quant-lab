@@ -11,7 +11,7 @@ import (
 func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	root := t.TempDir()
 	paths := []string{
-		"workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md",
+		"workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md",
 		"workspace/automation/definitions/agent-paper-premarket.yaml",
 		"workspace/automation/definitions/agent-paper-intraday.yaml",
 		"workspace/automation/definitions/agent-paper-aws-runtime.yaml",
@@ -30,7 +30,7 @@ func TestLoadRuntimeContextBindsExactImageAndCurrentDefinitions(t *testing.T) {
 	now := taipeiTime(t, "2026-08-14T08:30:00+08:00")
 	image := "example.dkr.ecr.ap-east-2.amazonaws.com/runtime@sha256:" + testSHA
 	contextValue := RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.1.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(7 * 24 * time.Hour), OperationalReleaseID: "agent-paper-release-1", ExactImageDigest: image,

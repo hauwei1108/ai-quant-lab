@@ -25,7 +25,7 @@ func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testi
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestTerminalMissingAgentPaperRuntimeRecordsSafeCashPrimarySchedule(t *testi
 
 func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) {
 	ctx := context.Background()
-	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	config, dbPath := newFailedSafetyConfig(t, now)
 	safetyErr := errors.New("broker state unknown")
 	if err := recordAgentEODSafetyEvidence(ctx, config, "agent-paper-20260821", "tmf-agent-paper-canary-operational-release", now, AgentEODSafetyResult{TradingDate: "2026-08-21", Simulation: true, LiveEffect: "none"}, &deferredAgentJournal{}, safetyErr); err != nil {
@@ -100,7 +100,7 @@ func TestRecordAgentEODSafetyEvidenceTerminalsFailedBrokerAttempt(t *testing.T) 
 func TestRunAgentEODSafetyPreservesEachSafetyStageFailureAndTerminalsEvidence(t *testing.T) {
 	for _, stage := range []string{"broker_create", "recovery", "snapshot", "close", "reconcile"} {
 		t.Run(stage, func(t *testing.T) {
-			now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+			now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 			config, dbPath := newFailedSafetyConfig(t, now)
 			sentinel := errors.New(stage + " failed")
 			config.Now = func() time.Time { return now }
@@ -209,7 +209,7 @@ func TestTerminalMissingAgentPaperRuntimeMarksUnexpectedPositionFailedClosed(t *
 		t.Fatal(err)
 	}
 	defer store.Close()
-	now := time.Date(2026, 8, 21, 8, 30, 0, 0, agentTaipei())
+	now := time.Date(2026, 8, 21, 8, 35, 0, 0, agentTaipei())
 	const releaseID = "agent-paper-unexpected-position-test"
 	seedAgentPaperRelease(t, dbPath, releaseID, now)
 	cycle, err := store.OpenAgentPaperCycle(ctx, opsruntime.CycleInput{ReleaseID: releaseID, TradingDate: "2026-08-21", At: now})
@@ -267,11 +267,11 @@ func newFailedSafetyConfig(t *testing.T, now time.Time) (AgentSessionConfig, str
 	const imageSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	imageDigest := "test.invalid/aiql@sha256:" + imageSHA
 	contextValue := agentpaper.RuntimeContext{
-		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.0.0", TaskID: "tmf-agent-paper-canary-operational-release",
+		SchemaVersion: 2, ContextID: "tmf-agent-paper-canary", Version: "1.1.0", TaskID: "tmf-agent-paper-canary-operational-release",
 		Mode: "paper", Status: "active", Product: "TMF", ExecutionSession: "day", MaximumTotalContracts: 1, MaximumPlannedLossTWD: 4000,
 		EligibleStrategyID: "tmf-foreign-options-agreement-only", EligibleStrategyVersion: "0.1.0", MaximumSwitchesPerDay: 0,
 		NotBefore: now.Add(-time.Hour), ExpiresAt: now.Add(24 * time.Hour), OperationalReleaseID: releaseID, ExactImageDigest: imageDigest,
-		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-20-lightweight-experimental-paper-day.md")),
+		DecisionSHA256:            digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "decisions", "2026-08-21-agent-paper-retry-after-missed-schedule.md")),
 		PremarketDefinitionSHA256: digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-premarket.yaml")),
 		IntradayDefinitionSHA256:  digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-intraday.yaml")),
 		RuntimeDefinitionSHA256:   digestTestFile(t, filepath.Join(repositoryRoot, "workspace", "automation", "definitions", "agent-paper-aws-runtime.yaml")),

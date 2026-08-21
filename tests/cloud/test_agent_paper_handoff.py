@@ -75,8 +75,17 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
         workflow = yaml.safe_load(source)
         jobs = workflow["jobs"]
 
-        for cron in ("15 0 * * 1-5", "20 0 * * 1-5", "0 3 * * 1-5", "3 3 * * 1-5"):
+        for cron in (
+            "15 0 * * 1-5",
+            "20 0 * * 1-5",
+            "25 0 * * 1-5",
+            "0 3 * * 1-5",
+            "5 3 * * 1-5",
+            "10 3 * * 1-5",
+        ):
             self.assertIn(cron, source)
+        self.assertIn('"25 0 * * 1-5") phase=premarket; attempt=2; earliest=0825; deadline=0835', source)
+        self.assertIn('"10 3 * * 1-5") phase=intraday; attempt=2; earliest=1110; deadline=1120', source)
         self.assertIn("vars.AGENT_PAPER_SCHEDULE_ENABLED == 'true'", source)
         self.assertIn("openai/codex-action@", source)
         self.assertIn("secrets.OPENAI_API_KEY", source)
@@ -150,7 +159,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             )
             self.assertEqual(
                 entry["contract"],
-                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml",
+                "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml",
             )
             self.assertEqual(
                 entry["eligible_strategy"],
@@ -196,7 +205,7 @@ class AgentPaperHandoffContractTests(unittest.TestCase):
             (ROOT / "workspace/decisions/2026-08-15-foreign-positioning-paper-canary-rollout.md").exists()
         )
         self.assertTrue(
-            (ROOT / "workspace/decisions/2026-08-20-lightweight-experimental-paper-day.md").exists()
+            (ROOT / "workspace/decisions/2026-08-21-agent-paper-retry-after-missed-schedule.md").exists()
         )
 
 

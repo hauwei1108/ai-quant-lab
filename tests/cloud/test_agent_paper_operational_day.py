@@ -11,7 +11,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
     def test_experimental_paper_uses_lightweight_entry_gate_not_operational_qa(self):
         rule = (ROOT / "rules/experimental-paper-entry.md").read_text(encoding="utf-8")
         contract = yaml.safe_load(
-            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml").read_text(encoding="utf-8")
+            (ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml").read_text(encoding="utf-8")
         )
         template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
 
@@ -62,8 +62,8 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("--if-none-match", workflow_path.read_text(encoding="utf-8"))
         publish_source = str(publish)
         self.assertIn('test "$(TZ=Asia/Taipei date +%F)" = "$TRADING_DATE"', publish_source)
-        self.assertIn('premarket) test "$now_hhmm" -lt 0830', publish_source)
-        self.assertIn('intraday) test "$now_hhmm" -lt 1105', publish_source)
+        self.assertIn('premarket) test "$now_hhmm" -lt 0835', publish_source)
+        self.assertIn('intraday) test "$now_hhmm" -lt 1120', publish_source)
 
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = (ROOT / ".github/workflows/agent-paper-decisions.yml").read_text(encoding="utf-8")
@@ -165,7 +165,7 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
         self.assertIn("store.Claim", safety_source)
         self.assertIn("store.Terminal", safety_source)
 
-        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml").read_text(encoding="utf-8"))
+        contract = yaml.safe_load((ROOT / "workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml").read_text(encoding="utf-8"))
         schedules = {item["schedule_id"]: item for item in contract["schedules"]}
         self.assertIn("agent-paper-failure-safety", schedules)
         self.assertIn("agent-paper-eod-safety", schedules)

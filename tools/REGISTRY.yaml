@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-15
+updated_at: 2026-08-21
 tools:
   market:
     contract: tools/market/CLI.md
@@ -1233,13 +1233,13 @@ automations:
     id: ai-quant-lab-paper-premarket
     status: pending_experimental_paper_entry
     definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    definition_sha256: e05ed97314ac08e8ba9df9e68c917baf1cfd7b9fd42eb37924cbf7f86f711507
+    definition_sha256: 955fbcdd257aec5ec9f66ddc71b523c3cc4d66cfcbcca60bca5dcacde059a285
     prompt: workspace/automation/prompts/agent-paper-premarket-1.2.0.md
     prompt_sha256: 597dcd156291c79341fa68bda7ccccdc9036a8921ca63a00e8fd37a0c6988b46
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-premarket.yaml
-    versioned_definition_sha256: e05ed97314ac08e8ba9df9e68c917baf1cfd7b9fd42eb37924cbf7f86f711507
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml
+    versioned_definition_sha256: 955fbcdd257aec5ec9f66ddc71b523c3cc4d66cfcbcca60bca5dcacde059a285
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     control_plane_id: ai-quant-lab-paper-premarket
     control_plane_status: source_candidate_paused
@@ -1250,6 +1250,7 @@ automations:
     weekdays_at:
       - "08:15"
       - "08:20"
+      - "08:25"
     model: gpt-5.6-sol
     reasoning_effort: high
     desired_status: PAUSED
@@ -1262,13 +1263,13 @@ automations:
     id: ai-quant-lab-paper-intraday
     status: pending_experimental_paper_entry
     definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    definition_sha256: 2633251edbf783667ee386636db3f6faab74706fc06b29c23e870cf70914a091
+    definition_sha256: e6d605160b565fbd69b9ed79e9958467407c02f7bda6b1dea6b378ad0be088ae
     prompt: workspace/automation/prompts/agent-paper-intraday-1.2.0.md
     prompt_sha256: 2135a7926ddc54b732715fe2fbb152ef3e3a9410ef144b1c2631b05110b6eede
     prompt_binding_mode: inline_content
     versioned_definition: workspace/automation/definitions/agent-paper-intraday.yaml
-    versioned_definition_sha256: 2633251edbf783667ee386636db3f6faab74706fc06b29c23e870cf70914a091
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml
+    versioned_definition_sha256: e6d605160b565fbd69b9ed79e9958467407c02f7bda6b1dea6b378ad0be088ae
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     control_plane_id: ai-quant-lab-paper-intraday
     control_plane_status: source_candidate_paused
@@ -1278,7 +1279,8 @@ automations:
     timezone: Asia/Taipei
     weekdays_at:
       - "11:00"
-      - "11:03"
+      - "11:05"
+      - "11:10"
     model: gpt-5.6-sol
     reasoning_effort: high
     desired_status: PAUSED
@@ -1291,14 +1293,14 @@ automations:
     id: aiql-agent-paper
     status: pending_experimental_paper_entry
     definition: workspace/automation/definitions/agent-paper-aws-runtime.yaml
-    definition_sha256: 379ba41b27f2aab659ac89700451a9c75e8a5382d252692878b43a91dd93b6b5
-    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.3.0.yaml
+    definition_sha256: 85de291c747c61deb37eac25e20eee16cc083fd143220daa4f98cdfa04af217f
+    contract: workspace/automation/contracts/tmf-foreign-positioning-agent-paper-canary-1.4.0.yaml
     operating_scope: workspace/governance/operating-scope/tmf-foreign-positioning-agent-paper-canary-1.2.0.yaml
     execution_owner: aws_systemd
     timezone: Asia/Taipei
     installed_state: disabled
-    premarket_consume_at: "08:30"
-    intraday_consume_at: "11:05"
+    premarket_consume_at: "08:35"
+    intraday_consume_at: "11:20"
     opening_observation_at: "08:46"
     earliest_entry_at: "08:47"
     primary_flatten_at: "13:45"

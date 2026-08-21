@@ -27,12 +27,13 @@ AI Quant Lab 以 GitHub、Codex Cloud 與 AWS 作為正式開發及 Runtime 路�
 
 `.github/workflows/cloud-operations.yml` 提供固定選項：
 
-- `status`：回報 Host Broker、Operational／Development Container，以及四個 Agent Paper timer 的 `load_state`、`unit_file_state`、`active_state` 與 `safe_paused`。只有 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
+- `status`：回報 Host Broker、Operational／Development Container、四個 Agent Paper timer，以及 session／failure-safety／intraday／eod service 的最後結果與進出時間。只有 timer 的 `disabled` 加 `inactive` 才視為安全暫停；缺失或讀取失敗回報 `unknown`。
 - `logs`
 - `sync-data`
 - `run-tool`
 - `run-host-tool`
 - `upload-artifact`
+- `agent-paper-safe-close`：固定執行 Simulation 取消／歸零／對帳，封存 failure-safety 結果，再停用四個 timers 並移除活動 Context；只會降低風險。
 
 Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳任意 Shell。Tool request 仍由 Go Tool 邊界與活動 Context 驗證；Broker Tool 仍是唯一券商出口。
 
@@ -40,7 +41,7 @@ Workflow 只能呼叫 `CloudOperationsDocument` 的白名單分支，不能傳�
 
 首次且有界的 Experimental Paper 依 `rules/experimental-paper-entry.md`：固定精確 Image、活動 Context、唯一策略與硬上限，執行核心安全測試及同 Runtime 無委託 rehearsal。它不需要 Frozen QA Plan 或獨立 Operational QA，也不宣稱 `operational_ready`。
 
-啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 GitHub Codex 只在 08:15 與 11:00 決策；AWS Runtime 有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳後停用四個 timers 並移除活動 Context。失敗路徑先歸零、對帳再暫停；沒有成交也不得自動跑第二天。
+啟用前必須確認四個 timers 都是 `disabled`／`inactive`。啟用後 GitHub Codex 的主要決策點是 08:15 與 11:00；08:20／08:25 及 11:05／11:10 只喚醒同一個不可變 retry attempt。AWS 08:35 取用盤前決策、11:20 取用盤中決策；有持倉時每 60 秒讀取 simulation snapshot／未實現損益做停損檢查，不讓 AI 盤中持續重新決策。13:45 正常平倉，13:46 獨立歸零與對帳後停用四個 timers 並移除活動 Context。失敗路徑先歸零、對帳再暫停；沒有成交也不得自動跑第二天。
 
 Qualification、延長或擴大 Paper、Risk／Broker 行為變更與 Live 仍走完整 Operational Release 與獨立 QA。
 
