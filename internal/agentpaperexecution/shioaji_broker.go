@@ -124,7 +124,7 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	}
 	artifact, ok := stringValue(result.Data, "artifact")
 	if !ok || filepath.Clean(artifact) != filepath.Clean(output) {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact path mismatch", ErrBrokerStateUnknown)
 	}
 	raw, err := os.ReadFile(output)
 	if err != nil {
@@ -135,20 +135,23 @@ func (b *ShioajiBroker) Snapshot(ctx context.Context, cycleID string) (AccountSn
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&snapshot); err != nil || snapshot.SourceTool != "broker" || !snapshot.Verified || !snapshot.Simulation || snapshot.ProductionAccessed || snapshot.TestFixture {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot artifact invalid", ErrBrokerStateUnknown)
 	}
 	asOf, err := time.Parse(time.RFC3339Nano, snapshot.AsOf)
 	if err != nil {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot timestamp invalid", ErrBrokerStateUnknown)
 	}
 	position, pnl, err := simulationTMFPosition(snapshot.Positions)
-	if err != nil || snapshot.CurrentTotalContracts != int(math.Abs(float64(position))) {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
+	if err != nil {
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position invalid", ErrBrokerStateUnknown)
+	}
+	if snapshot.CurrentTotalContracts != int(math.Abs(float64(position))) {
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot position total mismatch", ErrBrokerStateUnknown)
 	}
 	equity := paperriskCapitalTWD + snapshot.DailyRealizedPNL + pnl
 	available := equity - math.Abs(float64(position))*31_800
 	if available < 0 {
-		return AccountSnapshot{}, ErrBrokerStateUnknown
+		return AccountSnapshot{}, fmt.Errorf("%w: simulation snapshot margin invalid", ErrBrokerStateUnknown)
 	}
 	return AccountSnapshot{Verified: true, AsOf: asOf, EquityTWD: equity, AccountHighWaterTWD: math.Max(paperriskCapitalTWD, equity), AvailableMarginTWD: available, Position: position, DailyRealizedPNLTWD: snapshot.DailyRealizedPNL, DailyUnrealizedPNLTWD: pnl}, nil
 }

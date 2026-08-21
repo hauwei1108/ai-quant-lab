@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,7 +56,10 @@ func CaptureAgentPaperInput(ctx context.Context, config AgentInputConfig) (agent
 	}
 	defer broker.Cleanup()
 	position, err := broker.Snapshot(ctx, cycleID)
-	if err != nil || !position.Verified {
+	if err != nil {
+		return agentpaper.InputSnapshot{}, "", errors.Join(ErrBrokerStateUnknown, err)
+	}
+	if !position.Verified {
 		return agentpaper.InputSnapshot{}, "", ErrBrokerStateUnknown
 	}
 	marketFiles, err := agentInputMarketFiles(config.RepositoryRoot)
