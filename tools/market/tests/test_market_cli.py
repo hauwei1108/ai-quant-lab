@@ -132,14 +132,21 @@ class MarketCliTest(unittest.TestCase):
             repository = root / "repository"
             runtime_root = root / "operational"
             gateway_root = runtime_root / "runtime"
+            automation_root = runtime_root / "workspace" / "automation"
             denied_root = root / "denied"
             repository.mkdir()
             gateway_root.mkdir(parents=True)
+            automation_root.mkdir(parents=True)
             denied_root.mkdir()
             allowed = gateway_root / "market.yaml"
+            operational_automation = automation_root / "agent-paper-market-context.json"
             denied = denied_root / "market.yaml"
+            denied_operational_data = runtime_root / "workspace" / "data" / "market-context.yaml"
+            denied_operational_data.parent.mkdir(parents=True)
             allowed.write_text("status: active\n", encoding="utf-8")
+            operational_automation.write_text("status: active\n", encoding="utf-8")
             denied.write_text("status: active\n", encoding="utf-8")
+            denied_operational_data.write_text("status: active\n", encoding="utf-8")
             original_repository = market_cli.REPOSITORY_ROOT
             original_runtime = market_cli.MARKET_RUNTIME_ROOT
             market_cli.REPOSITORY_ROOT = repository
@@ -148,8 +155,15 @@ class MarketCliTest(unittest.TestCase):
                 context, context_path, _ = market_cli.load_context(str(allowed))
                 self.assertEqual(context["status"], "active")
                 self.assertEqual(context_path, allowed.resolve())
+                context, context_path, _ = market_cli.load_context(
+                    str(operational_automation)
+                )
+                self.assertEqual(context["status"], "active")
+                self.assertEqual(context_path, operational_automation.resolve())
                 with self.assertRaises(market_cli.CliError):
                     market_cli.load_context(str(denied))
+                with self.assertRaises(market_cli.CliError):
+                    market_cli.load_context(str(denied_operational_data))
             finally:
                 market_cli.REPOSITORY_ROOT = original_repository
                 market_cli.MARKET_RUNTIME_ROOT = original_runtime

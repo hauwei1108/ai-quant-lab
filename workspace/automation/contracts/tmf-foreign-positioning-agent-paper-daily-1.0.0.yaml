@@ -8,7 +8,7 @@ timezone: Asia/Taipei
 purpose: 以 GitHub Codex 在兩個固定決策點管理單一 TMF 日盤 Experimental Paper，AWS 每分鐘監控風險並於每個交易日收盤歸零；安全完成後隔日繼續，安全終態不明才暫停。
 operation_mode: daily_until_human_pause_or_safety_failure
 runtime_release:
-  release_id: tmf-foreign-positioning-agent-paper-daily-20260824-r5
+  release_id: tmf-foreign-positioning-agent-paper-daily-20260824-r6
   status: draft
   candidate_automations: [ai-quant-lab-paper-premarket, ai-quant-lab-paper-intraday]
   both_candidate_automations_required: true

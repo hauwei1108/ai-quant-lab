@@ -230,6 +230,7 @@ def allowed_context_roots() -> tuple[Path, ...]:
     runtime_root = MARKET_RUNTIME_ROOT.resolve()
     if runtime_root != roots[0]:
         roots.append((runtime_root / "runtime").resolve())
+        roots.append((runtime_root / "workspace" / "automation").resolve())
     return tuple(roots)
 
 
