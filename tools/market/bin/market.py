@@ -392,6 +392,31 @@ def resolve_futures_contract(api: Any, product: str, contract_code: str) -> Any:
     return contract
 
 
+def futures_contract_info(api: Any, contract: Any) -> Any:
+    """Return metadata for both legacy and Shioaji 1.7 lightweight contracts."""
+    delivery_month = str(object_value(contract, "delivery_month") or "")
+    if re.fullmatch(r"\d{6}", delivery_month):
+        return contract
+
+    query = getattr(getattr(api, "contracts", None), "info", None)
+    if not callable(query):
+        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    try:
+        info = query(contract)
+    except Exception as exc:
+        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份") from exc
+    if (
+        info is None
+        or str(object_value(info, "code") or "")
+        != str(object_value(contract, "code") or "")
+        or not re.fullmatch(
+            r"\d{6}", str(object_value(info, "delivery_month") or "")
+        )
+    ):
+        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    return info
+
+
 def legacy_futures_contract_group(api: Any, product: str) -> Any:
     futures = getattr(getattr(api, "Contracts", None), "Futures", None)
     group = getattr(futures, product, None)
@@ -4018,10 +4043,9 @@ def command_opening_observation(args: argparse.Namespace) -> tuple[dict[str, Any
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             kbars = api.kbars(contract, start=trading_date.isoformat(), end=trading_date.isoformat(), timeout=30000)
+        contract_info = futures_contract_info(api, contract)
     observation = completed_opening_observation(kbars, trading_date=trading_date, evaluated_at=evaluated_at)
-    delivery_month = str(object_value(contract, "delivery_month") or "")
-    if not re.fullmatch(r"\d{6}", delivery_month):
-        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return (
         make_envelope(
             "opening-observation",
@@ -4266,13 +4290,12 @@ def fetch_complete_day_session(
             end=trading_date.isoformat(),
             timeout=30000,
         )
+    contract_info = futures_contract_info(api, contract)
     aggregate = aggregate_complete_day_kbars(
         kbars,
         trading_date=trading_date,
     )
-    delivery_month = str(object_value(contract, "delivery_month") or "")
-    if not re.fullmatch(r"\d{6}", delivery_month):
-        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    delivery_month = str(object_value(contract_info, "delivery_month") or "")
     return contract, {
         "code": contract_code,
         "delivery_month": delivery_month,
@@ -4281,7 +4304,7 @@ def fetch_complete_day_session(
             if product == "TX"
             else f"TMF{delivery_month}"
         ),
-        "delivery_date": str(object_value(contract, "delivery_date") or ""),
+        "delivery_date": str(object_value(contract_info, "delivery_date") or ""),
         **aggregate,
     }
 
@@ -4797,6 +4820,7 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             snapshots = api.snapshots([contract], timeout=30000)
+        contract_info = futures_contract_info(api, contract)
     received_at = datetime.now(TAIPEI)
     if not snapshots or len(snapshots) != 1:
         raise CliError(4, "quote_unavailable", "指定契約沒有即時行情Snapshot")
@@ -4814,9 +4838,7 @@ def command_quote(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     close = numeric(object_value(snapshot, "close"))
     if close is None or close <= 0:
         raise CliError(4, "quote_price_invalid", "即時行情缺少有效成交價")
-    delivery_month = str(object_value(contract, "delivery_month") or "")
-    if not re.fullmatch(r"\d{6}", delivery_month):
-        raise CliError(4, "contract_delivery_month_invalid", "明確契約缺少有效交割月份")
+    delivery_month = str(object_value(contract_info, "delivery_month") or "")
     fresh = -5 <= age_seconds <= args.max_age_seconds
     warnings: list[str] = []
     if age_seconds < -5:

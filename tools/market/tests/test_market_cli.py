@@ -126,6 +126,41 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(market_cli.futures_contracts(api, "TX"), contracts)
         self.assertEqual(query.roots, ["TXF"])
 
+    def test_futures_contract_info_loads_shioaji_1_7_details(self) -> None:
+        contract = SimpleNamespace(code="TMFR1", target_code="TMFU6")
+        details = SimpleNamespace(
+            code="TMFR1",
+            delivery_month="202609",
+            delivery_date="2026-09-16",
+        )
+        seen: list[SimpleNamespace] = []
+        api = SimpleNamespace(
+            contracts=SimpleNamespace(
+                info=lambda value: seen.append(value) or details,
+            )
+        )
+
+        self.assertIs(market_cli.futures_contract_info(api, contract), details)
+        self.assertEqual(seen, [contract])
+
+    def test_futures_contract_info_rejects_mismatched_details(self) -> None:
+        contract = SimpleNamespace(code="TMFR1", target_code="TMFU6")
+        api = SimpleNamespace(
+            contracts=SimpleNamespace(
+                info=lambda _value: SimpleNamespace(
+                    code="TXFR1",
+                    delivery_month="202609",
+                ),
+            )
+        )
+
+        with self.assertRaises(market_cli.CliError) as raised:
+            market_cli.futures_contract_info(api, contract)
+        self.assertEqual(
+            raised.exception.error_code,
+            "contract_delivery_month_invalid",
+        )
+
     def test_load_context_accepts_only_repository_or_explicit_gateway_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
