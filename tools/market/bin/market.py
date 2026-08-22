@@ -520,6 +520,13 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TAIWAN-DAY-TRADING-BREADTH":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanStockDayTradingBreadth"
+            / "TAIWAN-DAY-TRADING-BREADTH"
+        )
     if product.upper() == "TAIWAN-SBL-SHORT-PRESSURE":
         return (
             DATA_ROOT
@@ -880,6 +887,100 @@ def request_finmind_four_digit_top10_turnover_concentration(
         )
     except market_sources.MarketSourceError as exc:
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_four_digit_day_trading_counts(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_four_digit_day_trading_counts(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def load_turnover_denominator_counts(
+    start_date: date,
+    end_date: date,
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    """Load verified positive-turnover counts from immutable concentration snapshots."""
+
+    root = product_root("TAIWAN-TOP10-TURNOVER-CONCENTRATION")
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "day_trading_denominator_missing", "Turnover denominator index is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceTurnoverConcentration"
+        or index.get("product") != "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator identity is invalid")
+    counts: dict[str, int] = {}
+    evidence: list[dict[str, Any]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator entry is invalid")
+        try:
+            requested_start = parse_date(snapshot.get("requested_start"), "denominator start date")
+            requested_end = parse_date(snapshot.get("requested_end"), "denominator end date")
+        except (TypeError, AttributeError) as exc:
+            raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator range is invalid") from exc
+        if requested_end < start_date or requested_start > end_date:
+            continue
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "day_trading_denominator_missing", "Turnover denominator files are missing")
+        manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        data_hash = hashlib.sha256(data_path.read_bytes()).hexdigest()
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "day_trading_denominator_integrity_failed", "Turnover denominator hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator manifest is invalid") from exc
+        if (
+            manifest.get("source") != "finmind"
+            or manifest.get("dataset") != "TaiwanStockPriceTurnoverConcentration"
+            or manifest.get("product") != "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+            or manifest.get("sha256") != data_hash
+            or manifest.get("immutable") is not True
+        ):
+            raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_date = parse_date(row.get("date"), "denominator date")
+                count = int(row["positive_turnover_security_count"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator row is invalid") from exc
+            if start_date <= row_date <= end_date:
+                if count < 100:
+                    raise CliError(4, "day_trading_denominator_invalid", "Turnover denominator coverage is invalid")
+                counts[row_date.isoformat()] = count
+        evidence.append(
+            {
+                "type": "denominator_manifest",
+                "path": str(manifest_path),
+                "sha256": manifest_hash,
+                "data_path": str(data_path),
+                "data_sha256": data_hash,
+            }
+        )
+    if not counts:
+        raise CliError(4, "day_trading_denominator_missing", "Turnover denominator has no matching observations")
+    return counts, evidence
 
 
 def request_finmind_foreign_buy_breadth(
@@ -1278,6 +1379,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 ],
                 "historical_finmind_top10_turnover_concentration": [
                     "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+                ],
+                "historical_finmind_day_trading_breadth": [
+                    "TAIWAN-DAY-TRADING-BREADTH"
                 ],
                 "historical_finmind_sbl_short_pressure": [
                     "TAIWAN-SBL-SHORT-PRESSURE"
@@ -1769,6 +1873,120 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             manifest_extra={
                 "api_endpoint": FINMIND_API,
                 "provider_dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                **contract,
+            },
+        )
+        data.update(contract)
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
+    if args.source == "finmind" and args.dataset == "day-trading-breadth-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-DAY-TRADING-BREADTH":
+            raise CliError(
+                2,
+                "finmind_day_trading_breadth_product_unsupported",
+                "FinMind day-trading breadth contract only accepts TAIWAN-DAY-TRADING-BREADTH",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "breadth_scope": "numeric_four_digit_day_trading_participation_breadth",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "signal_field": "day_trading_participation_breadth",
+            "numerator": "positive_day_trading_four_digit_security_count",
+            "denominator_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+            "denominator_field": "positive_turnover_security_count",
+            "minimum_day_trading_security_count": 100,
+            "minimum_positive_turnover_security_count": 500,
+            "historical_market_membership_join": "forbidden",
+            "decision_usable_from": "next_trading_day_only",
+            "exact_daily_finalization_time": "unknown",
+            "finalized_history_use": "exploratory_screening_only",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanStockDayTradingBreadth",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        numerator_rows = request_finmind_four_digit_day_trading_counts(
+            token,
+            start_date,
+            end_date,
+        )
+        denominator_counts, denominator_evidence = load_turnover_denominator_counts(
+            start_date,
+            end_date,
+        )
+        evidence.extend(denominator_evidence)
+        rows: list[dict[str, Any]] = []
+        for numerator_row in numerator_rows:
+            day_text = str(numerator_row["date"])
+            numerator = int(numerator_row["day_trading_security_count"])
+            denominator = denominator_counts.get(day_text)
+            if denominator is None:
+                raise CliError(
+                    4,
+                    "day_trading_denominator_missing",
+                    "Day-trading date has no matching positive-turnover denominator",
+                    {"date": day_text},
+                )
+            if numerator < 100 or denominator < 500 or numerator > denominator:
+                raise CliError(
+                    4,
+                    "day_trading_breadth_invalid",
+                    "Day-trading breadth violates its frozen coverage contract",
+                    {"date": day_text},
+                )
+            rows.append(
+                {
+                    "date": day_text,
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_day_trading_participation_breadth",
+                    "day_trading_security_count": numerator,
+                    "positive_turnover_security_count": denominator,
+                    "day_trading_participation_breadth": numerator / denominator,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            )
+        data = persist_immutable_snapshot(
+            run_id=run_id,
+            source="finmind",
+            dataset="TaiwanStockDayTradingBreadth",
+            product=product,
+            start_date=start_date,
+            end_date=end_date,
+            rows=rows,
+            evidence=evidence,
+            manifest_extra={
+                "api_endpoint": FINMIND_API,
+                "provider_dataset": "TaiwanStockDayTrading",
                 **contract,
             },
         )

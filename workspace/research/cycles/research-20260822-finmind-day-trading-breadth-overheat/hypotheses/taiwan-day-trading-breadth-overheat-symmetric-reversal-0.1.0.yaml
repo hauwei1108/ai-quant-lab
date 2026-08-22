@@ -1,0 +1,43 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-day-trading-breadth-overheat-symmetric-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-22T11:07:23+08:00
+owner: Research Agent
+family_id: taiwan-day-trading-breadth-overheat
+strategy_role: regime_specialist
+engine_id: tx-taiwan-day-trading-breadth-overheat-reversal-intraday
+hypothesis: 當沖參與股票占比達事前極端且TX當日與Bull／Bear同向時，先驗證下一完整TX日盤反向事件是否足夠。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260822-finmind-day-trading-breadth-overheat/ideas/taiwan-day-trading-breadth-overheat-symmetric-reversal-0.1.0.yaml
+  sha256: 0d31e1d02d13e0cf8a150b6cac5a64c8b15cd48a86d5f2808dd7123794607cfa
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: short}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Sideway, uncertain]
+parameters:
+  source_product: TAIWAN-DAY-TRADING-BREADTH
+  signal_field: day_trading_participation_breadth
+  numerator: positive_day_trading_four_digit_security_count
+  denominator: positive_turnover_four_digit_security_count
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  regime_attribution_lag: prior_completed_day
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+coverage_gate: {minimum_total_events: 60, minimum_Bull_short_events: 20, minimum_Bear_long_events: 20}
+evaluation_use: exploratory_only
+performance_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

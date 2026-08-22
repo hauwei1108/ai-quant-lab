@@ -1,0 +1,83 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-day-trading-breadth-overheat-symmetric-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T11:07:23+08:00
+owner: Research Agent
+engine_id: tx-taiwan-day-trading-breadth-overheat-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: 廣泛當沖過熱且TX方向與Bull／Bear一致後，下一完整TX日盤反向修正。
+falsifiable_claim: Discovery必須先有至少60個真正可執行事件，且Bull-short與Bear-long各至少20個；不足便不開發績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day day-trading participation breadth reaches its prior-only upper extreme while TX return aligns with Bull or Bear
+  direction: Bull positive short; Bear negative long; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-DAY-TRADING-BREADTH
+  signal_field: day_trading_participation_breadth
+  numerator: positive_day_trading_four_digit_security_count
+  denominator: positive_turnover_four_digit_security_count
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_regime_aligned_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - numerator and denominator use the same completed date and numeric four-digit universe
+  - numerator must not exceed denominator
+  - breadth threshold excludes signal day and future observations
+  - TX signal-day return must align with Bull-short or Bear-long
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [short]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [long]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 60 exact executable Discovery events
+  - fewer than 20 Bull-short events
+  - fewer than 20 Bear-long events
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-day-trading-breadth-overheat
+  cycle_id: research-20260822-finmind-day-trading-breadth-overheat
+  hypothesis_fingerprint: 0d31e1d02d13e0cf8a150b6cac5a64c8b15cd48a86d5f2808dd7123794607cfa
+  prior_result_access: rejected day-trading amount-share Bull-High family recalled and not rescued
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 當沖股票參與廣度是不同於當沖成交金額占比、價格廣度與成交集中度的機制。
+  data_reuse_disclosure: TX與Regime歷史重用；2014至2018 Regime樣本數已看過；當沖廣度資料尚未取得，不宣稱獨立OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 60
+  event_filter:
+    source_product: TAIWAN-DAY-TRADING-BREADTH
+    signal_field: day_trading_participation_breadth
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.80
+    minimum_short_events: 20
+    minimum_long_events: 20
+    direction_alignment: Bull_positive_short_Bear_negative_long

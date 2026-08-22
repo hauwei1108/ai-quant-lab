@@ -2329,6 +2329,101 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_day_trading_breadth_public_sync_counts_participating_stocks(self) -> None:
+        provider_rows = [
+            {
+                "date": "2016-01-04",
+                "stock_id": str(1000 + index),
+                "Volume": 10,
+                "BuyAmount": 100,
+                "SellAmount": 100,
+            }
+            for index in range(100)
+        ]
+        provider_rows.extend(
+            [
+                {
+                    "date": "2016-01-04",
+                    "stock_id": "3000",
+                    "Volume": 0,
+                    "BuyAmount": 0,
+                    "SellAmount": 0,
+                },
+                {
+                    "date": "2016-01-04",
+                    "stock_id": "0050",
+                    "Volume": 1000,
+                    "BuyAmount": 10000,
+                    "SellAmount": 10000,
+                },
+            ]
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                market_cli.persist_immutable_snapshot(
+                    run_id="denominator",
+                    source="finmind",
+                    dataset="TaiwanStockPriceTurnoverConcentration",
+                    product="TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                    start_date=date(2016, 1, 4),
+                    end_date=date(2016, 1, 4),
+                    rows=[
+                        {
+                            "date": "2016-01-04",
+                            "positive_turnover_security_count": 500,
+                        }
+                    ],
+                    evidence=[],
+                )
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="day-trading-breadth-four-digit",
+                            product="TAIWAN-DAY-TRADING-BREADTH",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2016-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_day_trading_participation_breadth",
+                "day_trading_security_count": 100,
+                "positive_turnover_security_count": 500,
+                "day_trading_participation_breadth": 0.2,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
         rows = [
             {

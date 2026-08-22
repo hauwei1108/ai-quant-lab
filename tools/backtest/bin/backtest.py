@@ -26,8 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.59.0"
+ENGINE_VERSION = "1.60.0"
 COVERAGE_ONLY_ENGINES = {
+    "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
 }
 SUPPORTED_STRATEGIES = [
@@ -276,6 +277,15 @@ TAIWAN_TOP10_TURNOVER_CONCENTRATION_ROOT = (
     / "finmind"
     / "TaiwanStockPriceTurnoverConcentration"
     / "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+)
+TAIWAN_DAY_TRADING_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockDayTradingBreadth"
+    / "TAIWAN-DAY-TRADING-BREADTH"
 )
 TAIWAN_SBL_SHORT_PRESSURE_ROOT = (
     ROOT
@@ -672,6 +682,36 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": event_filter["minimum_long_events"],
             "minimum_short_events": event_filter["minimum_short_events"],
         }
+    if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-DAY-TRADING-BREADTH",
+            "signal_field": "day_trading_participation_breadth",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.80,
+            "direction_alignment": "Bull_positive_short_Bear_negative_long",
+        }
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 1
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 1
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "當沖廣度 Coverage 必須固定資料欄位、事前門檻及多空最低事件數",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+        }
     if engine_id == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
@@ -815,6 +855,89 @@ def total_turnover_participation_event_coverage(
             long_events += 1
         elif direction == "Bear" and signal_move < 0:
             short_events += 1
+        else:
+            continue
+        applicable_by_regime[f"{direction}|{tag['volatility']}"] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def day_trading_breadth_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    breadth_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count exact symmetric reversal events without calculating returns or P&L."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    thresholds: dict[str, float] = {}
+    values: dict[str, float] = {}
+    prior_values: list[float] = []
+    for row in sorted(breadth_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        value = float(row["day_trading_participation_breadth"])
+        if len(prior_values) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_values[-window:], upper_fraction)
+        values[day_text] = value
+        prior_values.append(value)
+
+    long_events = 0
+    short_events = 0
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        value = values.get(str(observation["date"]))
+        threshold = thresholds.get(str(observation["date"]))
+        signal_field_ready += int(value is not None)
+        threshold_ready += int(threshold is not None)
+        if value is None or threshold is None or value < threshold or index + 1 >= len(series):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        direction = tag.get("direction")
+        if not coverage_regime_applicable(tag, profile["regime_eligibility"]):
+            continue
+        signal_move = float(observation["close"]) - float(observation["open"])
+        if direction == "Bull" and signal_move > 0:
+            short_events += 1
+        elif direction == "Bear" and signal_move < 0:
+            long_events += 1
         else:
             continue
         applicable_by_regime[f"{direction}|{tag['volatility']}"] += 1
@@ -3077,6 +3200,132 @@ def load_taiwan_top10_turnover_concentration(
         )
     if not selected:
         raise CliError(4, "turnover_concentration_market_missing", "Turnover-concentration data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_day_trading_breadth(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable four-digit day-trading participation breadth."""
+
+    root = TAIWAN_DAY_TRADING_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "day_trading_breadth_market_missing", "Day-trading breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "day_trading_breadth_index_invalid", "Day-trading breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockDayTradingBreadth"
+        or index.get("product") != "TAIWAN-DAY-TRADING-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "day_trading_breadth_index_invalid", "Day-trading breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "day_trading_breadth_index_invalid", "Day-trading breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "day-trading breadth requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "day-trading breadth requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "day_trading_breadth_bounded_snapshot_missing",
+            "Sealed day-trading breadth snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockDayTradingBreadth",
+        "product": "TAIWAN-DAY-TRADING-BREADTH",
+        "provider_dataset": "TaiwanStockDayTrading",
+        "breadth_scope": "numeric_four_digit_day_trading_participation_breadth",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "signal_field": "day_trading_participation_breadth",
+        "numerator": "positive_day_trading_four_digit_security_count",
+        "denominator_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+        "denominator_field": "positive_turnover_security_count",
+        "minimum_day_trading_security_count": 100,
+        "minimum_positive_turnover_security_count": 500,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "finalized_history_use": "exploratory_screening_only",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "day_trading_breadth_market_missing", "Day-trading breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "day_trading_breadth_integrity_failed", "Day-trading breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "day_trading_breadth_manifest_invalid", "Day-trading breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "day_trading_breadth_manifest_invalid", "Day-trading breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "day-trading breadth date")
+                numerator = int(row["day_trading_security_count"])
+                denominator = int(row["positive_turnover_security_count"])
+                breadth = float(row["day_trading_participation_breadth"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "day_trading_breadth_data_invalid", "Day-trading breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_day_trading_participation_breadth"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or numerator < 100
+                or denominator < 500
+                or numerator > denominator
+                or not math.isfinite(breadth)
+                or not math.isclose(breadth, numerator / denominator, rel_tol=1e-12, abs_tol=1e-15)
+            ):
+                raise CliError(4, "day_trading_breadth_data_invalid", "Day-trading breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "day_trading_breadth_data_duplicate", "Day-trading breadth data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "day_trading_breadth_market_missing", "Day-trading breadth data has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -10820,6 +11069,8 @@ def command_coverage(args: argparse.Namespace):
     series = front_series(rows, "day")
     turnover_rows: list[dict[str, Any]] = []
     turnover_evidence: list[dict[str, Any]] = []
+    breadth_rows: list[dict[str, Any]] = []
+    breadth_evidence: list[dict[str, Any]] = []
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -10845,6 +11096,28 @@ def command_coverage(args: argparse.Namespace):
             start,
             end,
         )
+    if profile.get("engine_id") == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "當沖廣度 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "當沖廣度 Coverage Config 必須與 Candidate 凍結事件門檻一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "當沖廣度 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        breadth_rows, breadth_evidence = load_taiwan_day_trading_breadth(start, end)
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -10943,6 +11216,21 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
+        exact_event_coverage = day_trading_breadth_event_coverage(
+            series,
+            coverage_tags,
+            breadth_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     minimum = profile["minimum_eligible_regime_observations"]
     coverage_passed = eligible_regime_observations >= minimum
     if exact_event_coverage:
@@ -10972,7 +11260,8 @@ def command_coverage(args: argparse.Namespace):
     decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
         "|".join(
-            item["sha256"] for item in [*market_evidence, *turnover_evidence]
+            item["sha256"]
+            for item in [*market_evidence, *turnover_evidence, *breadth_evidence]
         ).encode("utf-8")
     ).hexdigest()
     profile_hash = canonical_sha256(profile)
@@ -11025,6 +11314,7 @@ def command_coverage(args: argparse.Namespace):
             },
             *market_evidence,
             *turnover_evidence,
+            *breadth_evidence,
         ],
         "backtest_executed": False,
         "performance_metrics_calculated": False,

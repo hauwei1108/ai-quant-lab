@@ -1,0 +1,59 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-breadth-overheat
+created_at: 2026-08-22T11:26:41+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-day-trading-breadth-overheat-symmetric-reversal@0.1.0
+plain_language_conclusion: 當沖活動廣泛擴散且TX與Bull／Bear同向後，符合隔日反轉與實際契約安全條件的機會只有48次，低於事前要求的60次。雖然Bull-short有26次、Bear-long有22次，兩側各自都達到20次，但總樣本仍不足，因此不做績效回測，也不降低門檻救結果。
+data_evidence:
+  numerator_product: TAIWAN-DAY-TRADING-BREADTH
+  provider_dataset: TaiwanStockDayTrading
+  provider_fields: [Volume, BuyAmount, SellAmount]
+  denominator_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  denominator_field: positive_turnover_security_count
+  observation_count: 1218
+  tx_market_day_observations: 1229
+  period: 2014-01-06 through 2018-12-28
+  market_sync_run_id: f0eb93ad621a409789cdb4be7b371232
+  market_manifest_sha256: c3f8d0aa331930c432c37efee6c6e8cd7f1c278641f59e46d75d338c4b600f54
+  market_data_sha256: f6fb2789ff22f4ca37d4410bf05bc9360d097919124ea358c3afac2c18adaa20
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+coverage:
+  artifact: coverage/discovery.json
+  sha256: bd61097221b65b4d86751e0989fd99b0cd1fcbfd55e84f8ae680ae513c1f990f
+  precheck_id: coverage-30fbd856f3f28c616058
+  evaluation_observations: 1229
+  classification_ready_observations: 956
+  signal_field_ready_observations: 1218
+  threshold_ready_observations: 1092
+  exact_executable_events: 48
+  Bull_short_events: 26
+  Bear_long_events: 22
+  regime_breakdown: {Bear_High: 22, Bull_High: 2, Bull_Low: 16, Bull_Normal: 8}
+falsification_gate:
+  minimum_total_events: {required: 60, observed: 48, passed: false}
+  minimum_Bull_short_events: {required: 20, observed: 26, passed: true}
+  minimum_Bear_long_events: {required: 20, observed: 22, passed: true}
+  overall_passed: false
+performance:
+  backtest_executed: false
+  metrics_calculated: false
+  reason: coverage failed before performance implementation
+no_rescue:
+  threshold_changed: false
+  total_minimum_lowered: false
+  direction_changed: false
+  regime_changed: false
+  holding_period_changed: false
+  data_universe_changed: false
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+research_implication:
+  rejected_claim: 80th-percentile當沖參與廣度能在2014至2018提供至少60個Bull-short與Bear-long對稱反轉事件
+  useful_observation: 多空兩側並未失衡，真正問題是整體事件密度不足；若降低百分位或總樣本門檻會是事後改規則，不能用來救本次候選。
+  next_frontier: 尋找事件密度更高、且不依賴同一當沖廣度門檻的獨立Regime機制。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -1,0 +1,39 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-breadth-overheat
+created_at: 2026-08-22T11:07:23+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證當沖參與廣度極端且TX與Bull／Bear同向後，下一TX日盤是否有足夠的對稱反轉事件。
+research_family: taiwan-day-trading-breadth-overheat
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 89a45b10226b482ebef3f275958a7f51, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-d9584b3b63b17aa66a51.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-da93807a79897940b0aa.json
+  mechanism: workspace/memory/recalls/2026-08-22/memory-recall-d52123cc2fe86353ce71.json
+  result: Memory沒有命中；Repository已淘汰的當沖金額占比Bull／High版本已明確區分且不得救援。
+idea: ideas/taiwan-day-trading-breadth-overheat-symmetric-reversal-0.1.0.yaml
+config: configs/discovery.yaml
+discovery_window: 2014-01-01 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 onward}
+stop_rule: 少於60個精確事件、Bull-short少於20個或Bear-long少於20個便淘汰，不做績效回測、不改門檻、不改方向、不擴張Regime或改資料公式救援。
+tool_gap: tool-gaps/day-trading-breadth-market-and-coverage.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: bd61097221b65b4d86751e0989fd99b0cd1fcbfd55e84f8ae680ae513c1f990f
+  exact_events: 48
+  Bull_short: 26
+  Bear_long: 22
+  minimums: {total: 60, Bull_short: 20, Bear_long: 20}
+  decision: coverage_insufficient
+candidate_handling:
+  strategy_registered: false
+  performance_engine_created: false
+  reason: 多空兩側各自達標，但總事件只有48次，低於事前固定的60次；依停止規則直接淘汰。
+outputs:
+  conclusion: conclusion.yaml
+  decision: rejected_before_performance

@@ -652,6 +652,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             "validate_product_alignment": BACKTEST.validate_product_alignment,
             "load_market": BACKTEST.load_market,
             "load_taiwan_top10_turnover_concentration": BACKTEST.load_taiwan_top10_turnover_concentration,
+            "load_taiwan_day_trading_breadth": getattr(
+                BACKTEST,
+                "load_taiwan_day_trading_breadth",
+                None,
+            ),
             "front_series": BACKTEST.front_series,
             "term_structure_series": BACKTEST.term_structure_series,
             "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
@@ -733,7 +738,12 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
 
     def tearDown(self):
         for name, value in self.originals.items():
-            setattr(BACKTEST, name, value)
+            if value is None and not hasattr(BACKTEST, name):
+                continue
+            if value is None:
+                delattr(BACKTEST, name)
+            else:
+                setattr(BACKTEST, name, value)
         self.temporary.cleanup()
 
     def args(self, name="coverage.json"):
@@ -896,6 +906,98 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
         self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 7)
         self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 6)
+        self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_day_trading_breadth_coverage_counts_symmetric_reversal_events_without_performance(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        },
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        },
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-DAY-TRADING-BREADTH",
+                        "signal_field": "day_trading_participation_breadth",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "minimum_short_events": 6,
+                        "minimum_long_events": 6,
+                        "direction_alignment": "Bull_positive_short_Bear_negative_long",
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = []
+        self.tags = []
+        breadth_rows = []
+        for index, trading_day in enumerate(dates):
+            positive = index % 2 == 0
+            self.series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202512",
+                    "open": 100.0,
+                    "close": 101.0 if positive else 99.0,
+                }
+            )
+            self.tags.append(
+                {
+                    "direction": "Bull" if positive else "Bear",
+                    "volatility": "Normal",
+                }
+            )
+            breadth_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "day_trading_participation_breadth": 0.10 if index < 126 else 0.30,
+                }
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.load_taiwan_day_trading_breadth = lambda *_args: (
+            breadth_rows,
+            [{"type": "market_manifest", "sha256": "day-trading-breadth-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("day-trading-breadth.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 7)
+        self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 6)
         self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))

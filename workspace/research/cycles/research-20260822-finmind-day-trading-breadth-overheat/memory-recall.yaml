@@ -1,0 +1,23 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-breadth-overheat
+created_at: 2026-08-22T10:40:27+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-22/memory-index-d9584b3b63b17aa66a51.json
+  sha256: 801063c722ebdaf413fa6100fe06780ebd6229d2e1f7c2d49a8bec84851d1f58
+  as_of: 2026-08-22T09:44:59+08:00
+queries:
+  - query: Taiwan day trading overheat reversal turnover ratio rejected coverage Bull High
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-da93807a79897940b0aa.json
+    sha256: 31966240a22e46a57466e1f87bb29808bdb89de98c2a4aa395478abc4aee13c5
+    result_count: 0
+  - query: 當沖 過熱 反轉 次日 台指期 Regime 樣本不足
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-d52123cc2fe86353ce71.json
+    sha256: 363cd378180c039da417b9fb3b46d59d95092201ce9a4a908382cfadcd927062
+    result_count: 0
+repository_recall:
+  rejected_hypothesis: taiwan-day-trading-overheat-bull-high-reversal@0.1.0
+  rejection: Bull／High 在2014至2018只有21個可能交易日，低於60筆事前門檻。
+  prohibited_rescue: 不降低交易數、不擴張同一成交金額占比策略的Regime、不改方向救援。
+frontier_distinction: 本次使用參與股票家數占比，不使用當沖成交金額占市場成交金額的比例；並事前固定Bull與Bear對稱反轉。
+authority_effect: none

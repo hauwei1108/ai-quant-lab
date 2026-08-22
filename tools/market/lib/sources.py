@@ -1188,6 +1188,171 @@ def fetch_finmind_all_stock_institutional_daily(
     return rows
 
 
+def fetch_finmind_all_stock_day_trading(
+    token: str,
+    trading_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch one Sponsor all-market day-trading snapshot."""
+
+    query = urllib.parse.urlencode(
+        {
+            "dataset": "TaiwanStockDayTrading",
+            "start_date": trading_date.isoformat(),
+        }
+    )
+    request = urllib.request.Request(
+        f"{FINMIND_API}?{query}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_http_error",
+            "FinMind rejected the all-market day-trading request",
+            {"http_status": exc.code},
+        ) from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_unavailable",
+            "FinMind all-market day-trading service is unavailable",
+        ) from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind all-market day-trading response is not valid JSON",
+        ) from exc
+
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise MarketSourceError(
+            6,
+            "finmind_invalid_response",
+            "FinMind all-market day-trading response has no data array",
+        )
+    if not rows:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no all-market day-trading data for the date",
+        )
+    required_fields = {
+        "date",
+        "stock_id",
+        "Volume",
+        "BuyAmount",
+        "SellAmount",
+    }
+    seen_stock_ids: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind day-trading row is not an object")
+        missing = required_fields - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind day-trading fields do not match the contract",
+                {"missing_fields": sorted(missing)},
+            )
+        if row["date"] != trading_date.isoformat():
+            raise MarketSourceError(4, "date_mismatch", "FinMind day-trading data contains a different date")
+        stock_id = str(row["stock_id"]).strip()
+        if not stock_id or stock_id in seen_stock_ids:
+            raise MarketSourceError(4, "stock_identity_invalid", "FinMind day-trading stock identity is invalid")
+        seen_stock_ids.add(stock_id)
+        for field in ("Volume", "BuyAmount", "SellAmount"):
+            value = row[field]
+            if isinstance(value, bool):
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid") from exc
+            if not math.isfinite(number) or number < 0 or not number.is_integer():
+                raise MarketSourceError(4, "numeric_value_invalid", f"{field} is invalid")
+    return rows
+
+
+def fetch_finmind_four_digit_day_trading_counts(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Count four-digit securities with positive completed day-trading activity."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_day_trading(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        participating = 0
+        for row in rows:
+            stock_id = str(row["stock_id"]).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            volume = int(float(row["Volume"]))
+            buy_amount = int(float(row["BuyAmount"]))
+            sell_amount = int(float(row["SellAmount"]))
+            activity_values = (volume, buy_amount, sell_amount)
+            if any(value > 0 for value in activity_values) and min(activity_values) <= 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_day_trading_value_invalid",
+                    "FinMind day-trading activity has inconsistent positive Volume/BuyAmount/SellAmount",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if volume > 0:
+                participating += 1
+        if participating < 100:
+            raise MarketSourceError(
+                4,
+                "finmind_day_trading_coverage_invalid",
+                "FinMind day-trading observation has insufficient four-digit coverage",
+                {
+                    "date": trading_day.isoformat(),
+                    "day_trading_security_count": participating,
+                },
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "day_trading_security_count": participating,
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(4, "empty_dataset", "FinMind returned no complete day-trading observations")
+    return normalized
+
+
 def fetch_finmind_four_digit_breadth(
     token: str,
     start_date: date,

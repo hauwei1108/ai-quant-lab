@@ -1,0 +1,33 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-breadth-overheat
+selected_at: 2026-08-22T11:07:23+08:00
+owner: Research Agent
+status: completed_rejected_after_coverage
+maximum_ideas: 4
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-day-trading-breadth-overheat-symmetric-reversal-0.1.0
+    rank: 1
+    selected: true
+    reason: 衡量有多少股票同時發生當沖，可區分廣泛投機參與與少數熱門股金額膨脹；事件頻率預期高於已淘汰的Bull／High限定版本，但仍須由正式Coverage否證。
+formal_candidates_selected: 1
+human_resolution:
+  direction_choice: A
+  direction_interpretation: Bull上漲後做空、Bear下跌後做多，Sideway現金。
+  denominator_choice: A
+  denominator_interpretation: 當沖股票數除以當天所有有交易的四碼股票數，不使用原始檔數。
+frozen_coverage_gate:
+  minimum_total_events: 60
+  minimum_short_events: 20
+  minimum_long_events: 20
+  insufficient_effect: reject_without_performance_backtest
+required_public_seams: [market_data_sync_and_status, backtest_exact_event_coverage]
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage_result:
+  artifact: coverage/discovery.json
+  sha256: bd61097221b65b4d86751e0989fd99b0cd1fcbfd55e84f8ae680ae513c1f990f
+  total_events: 48
+  Bull_short_events: 26
+  Bear_long_events: 22
+  decision: coverage_insufficient
+  failed_gate: minimum_total_events

@@ -108,6 +108,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `total_turnover_money_twd`，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位，
   並只計入 Bull 上漲多方或 Bear 下跌空方、下一完整日仍是同一明確契約且到期安全的事件。
   Artifact 分開記錄多方與空方事件數；此 Engine 不支援 `run`、`signal` 或任何績效與交易效果。
+- `tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 也是 coverage-only Engine。它使用四碼證券
+  當沖參與家數除以同日正成交家數，以排除當日的前 252 筆、最少 126 筆參考資料計算第 80 百分位；
+  只計入 Bull 上漲後隔日做空或 Bear 下跌後隔日做多，且下一完整日必須仍是同一明確契約並保持到期
+  安全。Artifact 分開記錄 Bull-short 與 Bear-long 次數；此 Engine 同樣不支援 `run`、`signal`、
+  績效或交易效果。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

@@ -193,6 +193,29 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_day_trading_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockDayTrading
+      dataset: day-trading-breadth-four-digit
+      product: TAIWAN-DAY-TRADING-BREADTH
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_day_trading_participation_breadth
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      signal_field: day_trading_participation_breadth
+      numerator: positive_day_trading_four_digit_security_count
+      denominator_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+      denominator: positive_turnover_four_digit_security_count
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_sbl_short_pressure:
       command: data sync
       source: finmind
@@ -475,8 +498,9 @@ tools:
       - tx-taiwan-sbl-short-pressure-intraday
       - tx-dealer-hedging-pressure-intraday
     coverage_only_engines:
+      - tx-taiwan-day-trading-breadth-overheat-reversal-intraday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.59.0
+    engine_version: 1.60.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -750,6 +774,13 @@ tools:
         expiry_safe: required
         post_night_session_position: zero
       exact_event_filters:
+        tx-taiwan-day-trading-breadth-overheat-reversal-intraday:
+          source_product: TAIWAN-DAY-TRADING-BREADTH
+          signal_field: day_trading_participation_breadth
+          threshold_reference: prior_only_252_observations_minimum_126_percentile_0.80
+          direction_alignment: Bull_positive_short_Bear_negative_long
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe
+          performance_support: false
         tx-taiwan-total-turnover-participation-intraday:
           source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
           signal_field: total_turnover_money_twd
