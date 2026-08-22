@@ -2146,8 +2146,10 @@ def select_bounded_snapshot_ranges(
     normalized: list[tuple[date, date, dict[str, Any]]],
     start: date,
     end: date,
+    *,
+    required_dates: set[date] | None = None,
 ) -> list[tuple[date, date, dict[str, Any]]]:
-    """Choose complete calendar coverage while ignoring nested probe snapshots."""
+    """Choose complete required-date coverage while ignoring nested probe snapshots."""
 
     full = [item for item in normalized if item[0] <= start and item[1] >= end]
     if full:
@@ -2161,7 +2163,10 @@ def select_bounded_snapshot_ranges(
         for (range_start, range_end), snapshot in latest_by_range.items()
     ]
     selected: list[tuple[date, date, dict[str, Any]]] = []
-    cursor = start
+    required = sorted(
+        value for value in (required_dates or set()) if start <= value <= end
+    )
+    cursor = required[0] if required else start
     while cursor <= end:
         candidates = [
             item
@@ -2172,7 +2177,13 @@ def select_bounded_snapshot_ranges(
             return []
         chosen = max(candidates, key=lambda item: (item[1], item[0]))
         selected.append(chosen)
-        cursor = chosen[1] + timedelta(days=1)
+        if required:
+            remaining = [value for value in required if value > chosen[1]]
+            if not remaining:
+                break
+            cursor = remaining[0]
+        else:
+            cursor = chosen[1] + timedelta(days=1)
     return selected
 
 
@@ -3329,6 +3340,8 @@ def load_taiwan_top10_turnover_concentration(
 def load_taiwan_day_trading_breadth(
     start: date,
     end: date,
+    *,
+    required_dates: set[date] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load bounded immutable four-digit day-trading participation breadth."""
 
@@ -3356,7 +3369,12 @@ def load_taiwan_day_trading_breadth(
         requested_end = parse_day(snapshot.get("requested_end"), "day-trading breadth requested end")
         if requested_end <= end and requested_start <= requested_end:
             normalized.append((requested_start, requested_end, snapshot))
-    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
     if not selected_snapshots:
         raise CliError(
             4,
@@ -3449,6 +3467,19 @@ def load_taiwan_day_trading_breadth(
         )
     if not selected:
         raise CliError(4, "day_trading_breadth_market_missing", "Day-trading breadth data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "day_trading_breadth_required_date_missing",
+            "Day-trading breadth data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -11366,7 +11397,17 @@ def command_coverage(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
-        breadth_rows, breadth_evidence = load_taiwan_day_trading_breadth(start, end)
+        breadth_rows, breadth_evidence = load_taiwan_day_trading_breadth(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if evaluation_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+            },
+        )
     if profile.get("engine_id") == "tx-taiwan-cross-sectional-coherence-continuation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "橫截面同步 Coverage 必須驗證 TX 到期安全")

@@ -27,6 +27,133 @@ def business_days(start: date, count: int) -> list[date]:
 
 
 class TwseBreadthCliTests(unittest.TestCase):
+    def test_bounded_snapshot_selection_allows_only_non_trading_calendar_gaps(self) -> None:
+        before_holiday = {"id": "before-holiday"}
+        after_holiday = {"id": "after-holiday"}
+
+        selected = BACKTEST.select_bounded_snapshot_ranges(
+            [
+                (date(2018, 1, 2), date(2018, 12, 28), before_holiday),
+                (date(2019, 1, 2), date(2021, 12, 30), after_holiday),
+            ],
+            date(2018, 1, 2),
+            date(2021, 12, 30),
+            required_dates={date(2018, 12, 28), date(2019, 1, 2)},
+        )
+
+        self.assertEqual(
+            [item[2]["id"] for item in selected],
+            ["before-holiday", "after-holiday"],
+        )
+
+    def test_bounded_snapshot_selection_rejects_missing_required_trading_date(self) -> None:
+        selected = BACKTEST.select_bounded_snapshot_ranges(
+            [
+                (date(2018, 1, 2), date(2018, 12, 28), {"id": "before-gap"}),
+                (date(2019, 1, 2), date(2021, 12, 30), {"id": "after-gap"}),
+            ],
+            date(2018, 1, 2),
+            date(2021, 12, 30),
+            required_dates={
+                date(2018, 12, 28),
+                date(2018, 12, 31),
+                date(2019, 1, 2),
+            },
+        )
+
+        self.assertEqual(selected, [])
+
+    def test_day_trading_breadth_loader_rejects_missing_required_trading_row(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_path = root / "breadth.jsonl"
+            data_path.write_text(
+                json.dumps(
+                    {
+                        "date": "2019-01-02",
+                        "market": "TAIWAN_MIXED",
+                        "scope": "numeric_four_digit_day_trading_participation_breadth",
+                        "day_trading_security_count": 100,
+                        "positive_turnover_security_count": 500,
+                        "day_trading_participation_breadth": 0.2,
+                        "observation_status": "complete",
+                        "decision_usable_from": "next_trading_day_only",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            data_hash = BACKTEST.file_hash(data_path)
+            manifest_path = root / "breadth.manifest.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "source": "finmind",
+                        "dataset": "TaiwanStockDayTradingBreadth",
+                        "product": "TAIWAN-DAY-TRADING-BREADTH",
+                        "provider_dataset": "TaiwanStockDayTrading",
+                        "breadth_scope": "numeric_four_digit_day_trading_participation_breadth",
+                        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                        "stock_id_pattern": "^[1-9][0-9]{3}$",
+                        "signal_field": "day_trading_participation_breadth",
+                        "numerator": "positive_day_trading_four_digit_security_count",
+                        "denominator_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+                        "denominator_field": "positive_turnover_security_count",
+                        "minimum_day_trading_security_count": 100,
+                        "minimum_positive_turnover_security_count": 500,
+                        "historical_market_membership_join": "forbidden",
+                        "decision_usable_from": "next_trading_day_only",
+                        "exact_daily_finalization_time": "unknown",
+                        "finalized_history_use": "exploratory_screening_only",
+                        "qualification_eligible": False,
+                        "research_only": True,
+                        "immutable": True,
+                        "read_only": True,
+                        "order_effect": "none",
+                        "paper_effect": "none",
+                        "live_effect": "none",
+                        "data_path": str(data_path),
+                        "sha256": data_hash,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            snapshot = {
+                "requested_start": "2019-01-02",
+                "requested_end": "2019-01-03",
+                "manifest_path": str(manifest_path),
+                "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                "data_path": str(data_path),
+                "data_sha256": data_hash,
+            }
+            (root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "source": "finmind",
+                        "dataset": "TaiwanStockDayTradingBreadth",
+                        "product": "TAIWAN-DAY-TRADING-BREADTH",
+                        "snapshots": [snapshot],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.TAIWAN_DAY_TRADING_BREADTH_ROOT
+            BACKTEST.TAIWAN_DAY_TRADING_BREADTH_ROOT = root
+            try:
+                with self.assertRaises(BACKTEST.CliError) as error:
+                    BACKTEST.load_taiwan_day_trading_breadth(
+                        date(2019, 1, 2),
+                        date(2019, 1, 3),
+                        required_dates={date(2019, 1, 2), date(2019, 1, 3)},
+                    )
+            finally:
+                BACKTEST.TAIWAN_DAY_TRADING_BREADTH_ROOT = original_root
+
+        self.assertEqual(
+            error.exception.error_code,
+            "day_trading_breadth_required_date_missing",
+        )
+
     def test_bounded_snapshot_selection_ignores_nested_probe_ranges(self) -> None:
         annual_2015 = {"id": "2015"}
         annual_2016 = {"id": "2016"}

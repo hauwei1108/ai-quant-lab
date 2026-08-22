@@ -1,0 +1,11 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+created_at: 2026-08-22T13:45:11+08:00
+owner: Research Agent
+command: strategy list
+run_id: a667a85a654141d8b4a39df5038b97cf
+strategy_count: 20
+matching_registered_family_count: 0
+prior_unregistered_family_result: coverage_insufficient_before_performance
+classification: explicit_recency_replication_not_new_mechanism
+authority_effect: none

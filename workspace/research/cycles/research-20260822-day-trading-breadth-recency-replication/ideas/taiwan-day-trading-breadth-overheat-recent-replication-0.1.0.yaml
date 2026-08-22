@@ -1,0 +1,49 @@
+research_idea_schema_version: 1
+idea_id: taiwan-day-trading-breadth-overheat-recent-replication-0.1.0
+created_at: 2026-08-22T13:45:11+08:00
+owner: Research Agent
+status: selected_for_frozen_recent_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-day-trading-breadth-overheat
+replication_of: taiwan-day-trading-breadth-overheat-symmetric-reversal@0.1.0
+hypothesis: 2019年以後當沖參與更普遍的市場結構中，原封不動的當沖參與廣度極端與Bull／Bear反向規則，應有足夠事件可做近期時間序驗證。
+economic_mechanism: 當沖必須同日沖銷；若參與擴散到異常多股票，短線需求或供給可能影響整體指數，收盤後短線部位消失，隔日可能均值回復。近期重檢只驗證事件是否足夠，不預設盈虧。
+unchanged_from_prior_trial:
+  signal_formula: positive_day_trading_four_digit_security_count / positive_turnover_four_digit_security_count
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  short_rule: Bull positive signal day then next-day short
+  long_rule: Bear negative signal day then next-day long
+  execution: next complete TX day open-to-close on the signal-day explicit near contract
+  minimum_trading_days_to_expiry: 3
+  coverage_gate: {minimum_total_events: 60, minimum_Bull_short_events: 20, minimum_Bear_long_events: 20}
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  provider: FinMind Sponsor
+  provider_datasets: [TaiwanStockDayTrading, TaiwanStockPrice]
+  source_products: [TAIWAN-DAY-TRADING-BREADTH, TAIWAN-TOP10-TURNOVER-CONCENTRATION]
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+sample_plan:
+  research_as_of: 2026-08-22T13:43:25+08:00
+  latest_complete_target_date: 2026-08-19
+  old_stress_reference: 2014-01-01 through 2018-12-28, already observed and not reclassified
+  recent_combined_gate: 2019-01-02 through 2025-08-19
+  recent_oos_window_1: 2019-01-02 through 2021-12-30
+  recent_oos_window_2: 2022-01-03 through 2025-08-19
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  holdout_access: forbidden_until_unchanged_recent_combined_gate_and_window_activity_pass
+coverage_falsification:
+  combined_gate: {minimum_total_events: 60, minimum_Bull_short_events: 20, minimum_Bear_long_events: 20}
+  window_activity_floor: at least 12 exact events in each recent OOS window
+  failure_effect: stop_without_performance_and_keep_holdout_sealed
+  no_rescue: do not change threshold, direction, Regime, formula, denominator, holding period, cost, or dates after coverage
+lineage:
+  prior_result_seen: 2014-2018 coverage was 48 total, 26 Bull-short, 22 Bear-long; no performance was run
+  recent_data_previously_accessed_for_this_family: false
+  evaluation_use: exploratory_only
+  replication_label_required: true
+effects: {strategy_library: none, performance: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

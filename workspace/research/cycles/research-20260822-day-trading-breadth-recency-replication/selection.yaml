@@ -1,0 +1,34 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+selected_at: 2026-08-22T13:45:11+08:00
+owner: Research Agent
+status: coverage_sufficient_waiting_backtest_capability
+maximum_ideas: 1
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-day-trading-breadth-overheat-recent-replication-0.1.0
+    rank: 1
+    selected: true
+    reason: 原試驗只因2014至2018總事件48低於60而停止，且沒有看績效；當沖參與是最可能受近期市場結構影響的三個重檢家族。
+formal_candidates_selected: 1
+user_approval:
+  approved_at_or_before: 2026-08-22T13:43:25+08:00
+  approved_order: [day_trading_breadth, cross_sectional_coherence, total_turnover_participation]
+sampling_decision:
+  recent_combined_gate: 2019-01-02 through 2025-08-19
+  recent_oos_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  holdout_data_sync: forbidden_until_gate_pass
+frozen_coverage_gate:
+  combined: {minimum_total_events: 60, minimum_Bull_short_events: 20, minimum_Bear_long_events: 20}
+  per_recent_window_minimum_total_events: 12
+  insufficient_effect: stop_without_performance_and_keep_holdout_sealed
+coverage_result:
+  combined: {events: 107, Bull_short: 75, Bear_long: 32, decision: pass, artifact_sha256: 065d0b51741bc8cbad025621758b6cee656f660c10ae32c6a45a092f5cc8cd83}
+  window_1: {events: 42, decision_against_frozen_window_gate: pass, artifact_sha256: 17985ece52a60ca739af2c899c860a8426e2f2da6f1df8f83a190278aa5d8a53}
+  window_2: {events: 64, decision_against_frozen_window_gate: pass, artifact_sha256: e1403d85d7bae6c05d6a0309b5cdd14094407b7915f097e310369d2539669d2e}
+  interpretation: CLI window_1 decision is coverage_insufficient only because the combined 60/20/20 gate is encoded in the shared Candidate; the frozen per-window gate is 12 total events and was not changed after observation.
+  performance_accessed: false
+  final_holdout_accessed: false
+next_blocker: Backtest CLI registers this engine as coverage-only and cannot calculate costed performance.
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

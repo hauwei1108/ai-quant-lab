@@ -1,0 +1,20 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+created_at: 2026-08-22T13:45:11+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-22/memory-index-d8b3169e0c86e096f566.json
+  sha256: 99ae89f428a0d0022e29153b504ad2cf659cf56c499f935267deab01b04002f5
+  as_of: 2026-08-22T13:43:25+08:00
+recall:
+  query: day trading breadth overheat symmetric reversal coverage insufficient
+  artifact: workspace/memory/recalls/2026-08-22/memory-recall-ff64182862856a4302e9.json
+  sha256: 1be54dc456ec428a3659af02019321fa5755b912515ad4cdfb88954703a52607
+  result_count: 1
+  matched_source: workspace/research/cycles/research-20260822-finmind-day-trading-breadth-overheat/batch.yaml
+repository_recall:
+  prior_decision: coverage_insufficient_before_performance
+  prior_counts: {total: 48, Bull_short: 26, Bear_long: 22}
+  prohibited_rescue: thresholds, formula, directions, Regime and execution remain unchanged
+  recent_family_data_accessed: false
+authority_effect: none

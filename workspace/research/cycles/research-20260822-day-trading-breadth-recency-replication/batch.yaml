@@ -1,0 +1,43 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+created_at: 2026-08-22T13:45:11+08:00
+owner: Research Agent
+status: coverage_sufficient_waiting_backtest_capability
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 以不變規則確認當沖參與廣度反轉家族在2019年後是否有足夠近期事件可進績效研究。
+research_family: taiwan-day-trading-breadth-overheat
+replication_of_cycle: research-20260822-finmind-day-trading-breadth-overheat
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: a667a85a654141d8b4a39df5038b97cf, strategy_count: 20, matching_registered_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-d8b3169e0c86e096f566.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-ff64182862856a4302e9.json
+idea: ideas/taiwan-day-trading-breadth-overheat-recent-replication-0.1.0.yaml
+hypothesis: hypotheses/taiwan-day-trading-breadth-overheat-recent-replication-0.1.0.yaml
+candidate: candidates/tx-taiwan-day-trading-breadth-overheat-recent-replication-0.1.0.yaml
+configs:
+  combined: configs/recent-combined.yaml
+  window_1: configs/recent-window-1.yaml
+  window_2: configs/recent-window-2.yaml
+  sealed_holdout: configs/sealed-final-holdout.yaml
+stop_rule: Combined少於60、Bull-short少於20、Bear-long少於20，或任一近期窗口少於12個精確事件，便停止且不開績效、不下載最後Holdout、不改任何規則。
+data_sync_scope:
+  allowed: 2019-01-02 through 2025-08-19 for TAIWAN-TOP10-TURNOVER-CONCENTRATION and TAIWAN-DAY-TRADING-BREADTH
+  forbidden: 2025-08-20 through 2026-08-19 for this family before gate pass
+data_sync_result:
+  day_trading_breadth_window_1: {record_count: 731, start: 2019-01-02, end: 2021-12-30, sha256: c49064189e57c8dda1ffcdd973aba5c5b4a35b31ba8cdf435190cf7a1388f8e2}
+  day_trading_breadth_window_2: {record_count: 879, start: 2022-01-03, end: 2025-08-19, sha256: 0b03ca1847542a8b089bdd3389db0f65c0d122efe2068b9b2d64a1371d7897f4}
+  final_holdout_downloaded: false
+coverage_attempt:
+  decision: coverage_sufficient
+  combined: {events: 107, Bull_short: 75, Bear_long: 32, artifact: coverage/recent-combined.json, sha256: 065d0b51741bc8cbad025621758b6cee656f660c10ae32c6a45a092f5cc8cd83}
+  window_1: {events: 42, frozen_minimum: 12, decision: pass, artifact: coverage/recent-window-1.json, sha256: 17985ece52a60ca739af2c899c860a8426e2f2da6f1df8f83a190278aa5d8a53}
+  window_2: {events: 64, frozen_minimum: 12, decision: pass, artifact: coverage/recent-window-2.json, sha256: e1403d85d7bae6c05d6a0309b5cdd14094407b7915f097e310369d2539669d2e}
+  performance_accessed: false
+  final_holdout_accessed: false
+resolved_tool_gap: tool-gaps/partitioned-snapshot-calendar-gap.md
+current_tool_gap: tool-gaps/day-trading-breadth-performance-engine.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

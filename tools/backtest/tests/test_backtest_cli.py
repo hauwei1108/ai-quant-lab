@@ -991,10 +991,17 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             )
         BACKTEST.front_series = lambda *_args: self.series
         BACKTEST.tag_regimes = lambda *_args: self.tags
-        BACKTEST.load_taiwan_day_trading_breadth = lambda *_args: (
-            breadth_rows,
-            [{"type": "market_manifest", "sha256": "day-trading-breadth-hash"}],
-        )
+        required_dates_seen = None
+
+        def load_day_trading_breadth(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                breadth_rows,
+                [{"type": "market_manifest", "sha256": "day-trading-breadth-hash"}],
+            )
+
+        BACKTEST.load_taiwan_day_trading_breadth = load_day_trading_breadth
 
         payload, code = BACKTEST.command_coverage(self.args("day-trading-breadth.json"))
 
@@ -1004,6 +1011,10 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 7)
         self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 6)
         self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
         self.assertFalse(payload["data"]["backtest_executed"])
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         self.assertFalse(artifact["performance_metrics_calculated"])
