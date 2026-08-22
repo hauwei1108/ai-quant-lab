@@ -1,0 +1,32 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-bear-up-gap-rejection-fade
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T20:10:12+08:00
+owner: Research Agent
+engine_id: tx-taiwan-gap-rejection-breadth-intraday
+strategy_role: regime_specialist
+hypothesis: Bear中廣泛向上跳空若被同日日盤跌回，隔一完整TX日盤做空。
+falsifiable_claim: Bear近期事件至少30、每個近期窗口至少12，且家族兩方向合計至少120；不足即停止本候選績效。
+market: {product: TX, session: day, frequency: daily}
+rules: {signal: prior complete day up-gap rejection breadth at prior-only upper threshold in Bear, direction: short_only, entry: next complete day explicit near contract open, exit: same contract day-session close, contract_change: cash, unsafe_expiry: cash}
+parameters: {source_product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH, signal_field: up_gap_rejection_share, gap_count_field: up_gap_security_count, significant_gap_fraction: 0.005, minimum_gap_security_count: 50, reference_observations: 252, minimum_prior_observations: 126, upper_percentile: 0.80, direction: short, regime_gate_enabled: true, regime_attribution_lag: prior_completed_day}
+parameter_space: {significant_gap_fraction: [0.005], minimum_gap_security_count: [50], reference_observations: [252], minimum_prior_observations: [126], upper_percentile: [0.80], minimum_trading_days_to_expiry: [3]}
+parameter_constraints: [previous close equals close minus provider spread, threshold excludes signal day and future observations, at least 50 significant up-gap securities, Bear only and short only, next complete day open-to-close only, contract change or unsafe expiry results in cash]
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions: [fewer than 30 combined Bear-short events, fewer than 12 Bear-short events in either recent window, family combined events below 120, any integrity failure]
+research_lineage: {family_id: taiwan-four-digit-gap-rejection-breadth, cycle_id: research-20260822-finmind-gap-rejection-breadth, hypothesis_fingerprint: 147a44ac03ffd83503ee62fa0197779e478483967c900424190c8178726c6b7d, prior_result_access: none_for_this_metric, evaluation_use: exploratory_only, trial_declared_before_coverage: true}
+trial_governance: {ideas_considered: 2, formal_candidates_selected: 2, formal_candidate_rank: 2, family_trial_number: 1, selection_basis: user predeclared separate Bull and Bear specialists before new family data}
+research_coverage:
+  minimum_eligible_regime_observations: 30
+  event_filter: {source_product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH, signal_field: up_gap_rejection_share, gap_count_field: up_gap_security_count, significant_gap_fraction: 0.005, minimum_gap_security_count: 50, reference_observations: 252, minimum_prior_observations: 126, upper_percentile: 0.80, direction: short, regime_direction: Bear, minimum_direction_events: 30}

@@ -1,0 +1,11 @@
+research_idea_schema_version: 1
+idea_id: taiwan-bull-down-gap-rejection-recovery-0.1.0
+created_at: 2026-08-22T20:10:12+08:00
+owner: Research Agent
+strategy_role: regime_specialist
+economic_mechanism: Bull市場中，許多股票明顯向下跳空但在同日日盤收回開盤價，代表隔夜恐慌未能維持；廣泛否定比少數權值股反彈更可能顯示原多頭力量仍在，隔日可能延續回復。
+falsifiable_claim: 在事前近期樣本中有足夠Bull事件，且隔日TX日盤做多能承受一般與壓力成本、移除最大贏家後仍為正；否則淘汰。
+signal: 前一完整日至少50檔四碼證券向下跳空0.5%，其收回比例進入排除當日的前252筆最高20%，且前一完成Regime為Bull。
+execution: 下一完整TX日盤明確near契約open做多、close歸零；換約或到期不安全時現金。
+prohibited_regimes: [Bear, Sideway, uncertain]
+failure_conditions: [combined_recent_events_below_30, either_recent_window_events_below_12, cost_stress_nonpositive, pnl_without_best_trade_nonpositive, integrity_failure]

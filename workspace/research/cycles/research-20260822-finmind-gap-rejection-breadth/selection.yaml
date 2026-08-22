@@ -1,0 +1,29 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-finmind-gap-rejection-breadth
+selected_at: 2026-08-22T20:10:12+08:00
+owner: Research Agent
+status: frozen_before_new_family_data
+maximum_ideas: 2
+maximum_formal_candidates: 2
+ideas_considered:
+  - {idea_id: taiwan-bull-down-gap-rejection-recovery-0.1.0, rank: 1, selected: true, regime: Bull, direction: long}
+  - {idea_id: taiwan-bear-up-gap-rejection-fade-0.1.0, rank: 2, selected: true, regime: Bear, direction: short}
+selection_reason: 使用者事前選擇把Bull與Bear拆成兩條Regime專家；兩條均使用同一未看新資料契約，不能在看結果後互相救援。
+frontier_distinction: 訊號衡量隔夜跳空在同日日盤是否被全市場廣泛否定，不是收盤漲跌家數、日內分散度、成交量、法人、融資、借券或當沖參與。
+public_tool_seams:
+  market: market data sync
+  coverage: backtest coverage
+  performance: backtest run
+  dedicated_research_command: forbidden
+user_decisions:
+  trade_with_existing_regime: true
+  significant_gap_fraction: 0.005
+  threshold_method: prior_only_top_20_percent
+  minimum_gap_security_count: 50
+  sample_gate: strict_120_family_30_each_direction_12_each_window
+  separate_regime_specialists: true
+no_result_peeking:
+  new_family_data_accessed_before_freeze: false
+  performance_accessed_before_freeze: false
+  final_holdout_accessed: false
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

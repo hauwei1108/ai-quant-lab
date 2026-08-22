@@ -80,6 +80,29 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_four_digit_gap_rejection_breadth:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: gap-rejection-breadth-four-digit
+      product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH
+      universe_filter: '^[1-9][0-9]{3}$'
+      breadth_scope: numeric_four_digit_gap_rejection_breadth
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      previous_close_formula: close - spread
+      significant_gap_fraction: 0.005
+      signal_fields: [down_gap_rejection_share, up_gap_rejection_share]
+      minimum_eligible_security_count: 500
+      historical_market_membership_join: forbidden
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_foreign_buy_breadth:
       command: data sync
       source: finmind
@@ -520,12 +543,13 @@ tools:
       - tx-taiwan-down-turnover-capitulation-intraday
       - tx-taiwan-top10-turnover-concentration-intraday
       - tx-taiwan-day-trading-breadth-overheat-reversal-intraday
+      - tx-taiwan-gap-rejection-breadth-intraday
       - tx-taiwan-sbl-short-pressure-intraday
       - tx-dealer-hedging-pressure-intraday
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.63.0
+    engine_version: 1.64.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -756,6 +780,22 @@ tools:
         execution_window: next_complete_day_open_to_close
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
+      tx-taiwan-gap-rejection-breadth-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses:
+          - taiwan-bull-down-gap-rejection-recovery
+          - taiwan-bear-up-gap-rejection-fade
+        provider_dataset: TaiwanStockPrice
+        breadth_scope: numeric_four_digit_gap_rejection_breadth
+        signal: prior_only_extreme_same_direction_gap_rejection_share
+        signal_cutoff: prior_completed_gap_rejection_and_regime_day
+        threshold_reference: prior_only_252_eligible_observations_minimum_126_percentile_0.80
+        regime_gate: split_Bull_long_and_Bear_short_specialists
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
       tx-taiwan-sbl-short-pressure-intraday:
         signal_runtime: unsupported
         paper_runtime: unsupported
@@ -813,6 +853,15 @@ tools:
           direction_alignment: Bull_positive_short_Bear_negative_long
           next_day_execution: complete_same_explicit_contract_and_expiry_safe
           performance_support: false
+        tx-taiwan-gap-rejection-breadth-intraday:
+          source_product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH
+          signal_fields: [down_gap_rejection_share, up_gap_rejection_share]
+          significant_gap_fraction: 0.005
+          minimum_gap_security_count: 50
+          threshold_reference: prior_only_252_eligible_observations_minimum_126_percentile_0.80
+          direction_alignment: Bull_down_gap_rejection_long_Bear_up_gap_rejection_short
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe
+          performance_support: true
         tx-taiwan-total-turnover-participation-intraday:
           source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
           signal_field: total_turnover_money_twd
@@ -827,7 +876,7 @@ tools:
       signal_generated: false
       strategy_registered: false
       lifecycle_effect: none
-      milestone_tests: backtest_123_and_strategy_29_passed_2026-08-15
+      milestone_tests: market_106_backtest_218_strategy_29_report_109_passed_2026-08-22
     strategy_engine_routing:
       schema_v4_independent_strategy_id: supported
       registered_engine_id_required: true

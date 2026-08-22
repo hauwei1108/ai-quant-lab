@@ -1,0 +1,81 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-finmind-gap-rejection-breadth
+created_at: 2026-08-22T20:10:12+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 檢驗全市場明顯隔夜跳空在日盤被廣泛否定後，隔一完整TX日盤是否回到原Bull或Bear Regime方向。
+research_family: taiwan-four-digit-gap-rejection-breadth
+selection_completed_before_new_results: true
+maximum_ideas: 2
+formal_hypotheses_selected: 2
+strategy_library_snapshot: {command_run_id: 417024c0d0c74c7ba3786fad919d3930, strategy_count: 20, matching_registered_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-cd0c5afd984715fff662.json
+  frontier: workspace/memory/recalls/2026-08-22/memory-recall-0114ac3c6689d0adf810.json
+ideas:
+  - ideas/taiwan-bull-down-gap-rejection-recovery-0.1.0.yaml
+  - ideas/taiwan-bear-up-gap-rejection-fade-0.1.0.yaml
+hypotheses:
+  - hypotheses/taiwan-bull-down-gap-rejection-recovery-0.1.0.yaml
+  - hypotheses/taiwan-bear-up-gap-rejection-fade-0.1.0.yaml
+candidates:
+  - candidates/tx-taiwan-bull-down-gap-rejection-recovery-0.1.0.yaml
+  - candidates/tx-taiwan-bear-up-gap-rejection-fade-0.1.0.yaml
+sample_plan:
+  old_mechanism_stress: 2010-01-04 through 2018-12-28
+  recent_combined: 2019-01-02 through 2025-08-19
+  recent_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  final_holdout_data_sync: forbidden_until_all_prior_gates_pass
+coverage_gate:
+  family_combined_minimum_events: 120
+  each_candidate_combined_minimum_events: 30
+  each_candidate_each_recent_window_minimum_events: 12
+  failure_effect: stop_candidate_before_performance_without_lowering_thresholds
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_both_costs: required
+  pnl_without_best_trade_positive_at_baseline: required
+  every_recent_window_profitable: not_required
+  sealed_final_holdout_open_condition: coverage_and_baseline_and_stress_and_best_trade_gates_all_pass
+  qualification_effect: none_until_exact_aws_development_rerun
+fixed_signal_contract:
+  source_product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  previous_close_formula: close - spread
+  significant_gap_fraction: 0.005
+  minimum_gap_security_count: 50
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  decision_usable_from: next_trading_day_only
+input_contract_repairs:
+  - artifacts:
+      - hypotheses/taiwan-bull-down-gap-rejection-recovery-0.1.0.yaml
+      - hypotheses/taiwan-bear-up-gap-rejection-fade-0.1.0.yaml
+    repair: 補入事前已固定的TX市場商品身分，使Backtest CLI可驗證商品一致性。
+    timing: before_any_performance_execution
+    research_effect: none
+    unchanged: [signal, threshold, sample, cost, direction, regime]
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+data_result:
+  available_period: 2018-01-02 through 2025-08-19
+  sealed_final_holdout_accessed: false
+  saturday_make_up_sessions_preserved: [2018-03-31, 2018-12-22]
+  exact_window_1_end_snapshot: 2021-12-30
+coverage_result:
+  family_combined_events: 132
+  family_combined_minimum: 120
+  bull: {combined: 81, recent_window_1: 38, recent_window_2: 41, passed: true}
+  bear: {combined: 51, recent_window_1: 10, recent_window_2: 41, passed: false, failed_gate: recent_window_1_minimum_12}
+performance_result:
+  bull_baseline_6_points_per_side: {round_trips: 81, gross_pnl_points: -908, net_pnl_points: -1880, pnl_without_best_trade_points: -2236, passed: false}
+  bull_stress_8_points_per_side: {round_trips: 81, net_pnl_points: -2204, passed: false}
+  bull_recent_window_1_net_pnl_points: -1529
+  bull_recent_window_2_net_pnl_points: -404
+  bear_backtest_executed: false
+  final_holdout_opened: false
+conclusion: conclusion.yaml

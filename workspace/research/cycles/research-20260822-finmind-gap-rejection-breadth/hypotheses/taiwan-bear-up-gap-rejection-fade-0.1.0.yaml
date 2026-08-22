@@ -1,0 +1,43 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-bear-up-gap-rejection-fade
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-22T20:10:12+08:00
+owner: Research Agent
+family_id: taiwan-four-digit-gap-rejection-breadth
+strategy_role: regime_specialist
+engine_id: tx-taiwan-gap-rejection-breadth-intraday
+hypothesis: Bear中全市場向上跳空被日盤廣泛跌回，代表暫時樂觀被否定，隔一完整TX日盤做空。
+market: {product: TX, execution_session: day, frequency: daily}
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH
+  signal_field: up_gap_rejection_share
+  gap_count_field: up_gap_security_count
+  significant_gap_fraction: 0.005
+  minimum_gap_security_count: 50
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  direction: short
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable: [{direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}]
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+sample_plan: {recent_combined: 2019-01-02 through 2025-08-19, recent_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19], sealed_final_holdout: 2025-08-20 through 2026-08-19}
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

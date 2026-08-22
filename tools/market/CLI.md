@@ -88,6 +88,18 @@ FinMind 全台四碼證券日內報酬分散度保存於：
 Artifact 固定只供本機 Research 與淘汰，不得授予 Signal、Paper、Risk、Broker、Automation、
 部署或 Live 權限。
 
+FinMind 全台四碼證券隔夜缺口收回廣度保存於：
+
+`workspace/data/market/finmind/TaiwanStockPriceGapRejectionBreadth/TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH/`
+
+`gap-rejection-breadth-four-digit` 對每個指定日期使用 Sponsor `TaiwanStockPrice` 全市場資料，
+只保留代碼符合 `^[1-9][0-9]{3}$` 且前收、開盤、收盤皆為正的證券。前收固定由
+`close - spread` 重建；開盤相對前收跌或漲至少 0.5% 才算顯著跳空。向下跳空後收盤高於開盤
+計入 `down_gap_rejection_share`，向上跳空後收盤低於開盤計入 `up_gap_rejection_share`；每日合格
+四碼證券至少 500 檔。資料混合上市、上櫃、興櫃與 TDR，不使用目前成分股名單回填歷史身分。
+精確每日定稿時間為 `UNKNOWN`，訊號只能從下一交易日使用。Artifact 固定只供本機 Research
+與淘汰，不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
 FinMind 外資與投信同向家數廣度保存於：
 
 `workspace/data/market/finmind/TaiwanStockInstitutionalAgreementBreadth/TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH/`

@@ -116,6 +116,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   只計入 Bull 上漲後隔日做空或 Bear 下跌後隔日做多，且下一完整日必須仍是同一明確契約並保持到期
   安全。Artifact 分開記錄 Bull-short 與 Bear-long 次數；通過 Coverage 後可用凍結 Research Hypothesis
   執行 `run`，但仍不支援 `signal` 或任何交易效果。
+- `tx-taiwan-gap-rejection-breadth-intraday` 的 `coverage` 把兩個事前固定方向分開計數：Bull
+  專家只看至少 50 檔顯著向下跳空時的收回比例並做多，Bear 專家只看至少 50 檔顯著向上
+  跳空時的跌回比例並做空。門檻只使用當日前最近 252 筆合格觀察、至少 126 筆，取第 80
+  百分位；下一完整日必須仍是同一明確契約且到期安全。通過 Coverage 後可用各自的凍結
+  Research Hypothesis 執行 `run`，但仍不支援 `signal` 或任何交易效果。
 - `tx-taiwan-cross-sectional-coherence-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   開盤到收盤報酬的中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 30 百分位；
   只計入 Bull 上漲後隔日做多或 Bear 下跌後隔日做空，且下一完整日必須仍是同一明確契約並保持到期
@@ -345,6 +350,19 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - Artifact 保存完整往返交易、成本後績效與各 Regime 分解。本地結果只供探索與淘汰；進入正式
   Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結資料契約重跑。
   此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
+
+`tx-taiwan-gap-rejection-breadth-intraday` 是 Research Hypothesis 專用的全市場缺口收回計算器：
+
+- 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券缺口收回比例；顯著跳空固定為前收的
+  0.5%，且該方向當日至少要有 50 檔跳空證券。
+- 上分位門檻只使用訊號日前最近 252 筆同方向且家數合格的觀察，至少 126 筆，不含訊號日或未來資料。
+- 兩條候選完全分開：Bull 中向下跳空廣泛收回只允許次日做多；Bear 中向上跳空廣泛跌回只允許
+  次日做空。其他 Regime、方向衝突或資料不完整都保持現金。
+- 執行契約固定為訊號日明確 near 契約；次日換月、跨過長假或到期不安全時持有現金。有效部位
+  只使用次日日盤 open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
+- Artifact 保存完整往返交易、成本後績效、最佳交易剔除結果與各 Regime 分解。本地結果只供探索與
+  淘汰；進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結
+  資料契約重跑。此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-taiwan-sbl-short-pressure-intraday` 是 Research Hypothesis 專用的 Bear 借券賣出壓力延續計算器：
 

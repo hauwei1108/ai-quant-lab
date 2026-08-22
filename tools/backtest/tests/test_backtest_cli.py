@@ -19,6 +19,18 @@ BACKTEST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BACKTEST)
 
 
+class BacktestHealthCapabilityTests(unittest.TestCase):
+    def test_health_exposes_gap_rejection_exact_event_count(self):
+        (payload, code) = BACKTEST.command_health(Namespace())
+
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            payload["data"]["research_regime_coverage_precheck"][
+                "gap_rejection_exact_event_count"
+            ]
+        )
+
+
 def operational_session_envelope(
     trading_date: date,
 ) -> dict:
@@ -662,6 +674,16 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_intraday_return_dispersion",
                 None,
             ),
+            "load_taiwan_gap_rejection_breadth": getattr(
+                BACKTEST,
+                "load_taiwan_gap_rejection_breadth",
+                None,
+            ),
+            "TAIWAN_GAP_REJECTION_BREADTH_ROOT": getattr(
+                BACKTEST,
+                "TAIWAN_GAP_REJECTION_BREADTH_ROOT",
+                None,
+            ),
             "front_series": BACKTEST.front_series,
             "term_structure_series": BACKTEST.term_structure_series,
             "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
@@ -1133,6 +1155,248 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
+
+    def test_gap_rejection_coverage_counts_predeclared_bull_long_events(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-gap-rejection-breadth-intraday",
+                "market": {"product": "TX"},
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+                        "signal_field": "down_gap_rejection_share",
+                        "gap_count_field": "down_gap_security_count",
+                        "significant_gap_fraction": 0.005,
+                        "minimum_gap_security_count": 50,
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "direction": "long",
+                        "regime_direction": "Bull",
+                        "minimum_direction_events": 12,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "significant_gap_fraction": 0.005,
+                "minimum_gap_security_count": 50,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 101.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bull", "volatility": "Normal"} for _ in dates]
+        gap_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "down_gap_security_count": 50,
+                "down_gap_rejection_share": 0.5 if index < 126 else 0.9,
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        required_dates_seen = None
+
+        def load_gap_rejection(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                gap_rows,
+                [{"type": "market_manifest", "sha256": "gap-rejection-hash"}],
+            )
+
+        BACKTEST.load_taiwan_gap_rejection_breadth = load_gap_rejection
+
+        payload, code = BACKTEST.command_coverage(self.args("gap-rejection-bull.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 0)
+        self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
+        self.assertFalse(payload["data"]["backtest_executed"])
+
+    def test_gap_rejection_coverage_reads_verified_immutable_market_snapshot(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-gap-rejection-breadth-intraday",
+                "market": {"product": "TX"},
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+                        "signal_field": "down_gap_rejection_share",
+                        "gap_count_field": "down_gap_security_count",
+                        "significant_gap_fraction": 0.005,
+                        "minimum_gap_security_count": 50,
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "upper_percentile": 0.80,
+                        "direction": "long",
+                        "regime_direction": "Bull",
+                        "minimum_direction_events": 12,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "significant_gap_fraction": 0.005,
+                "minimum_gap_security_count": 50,
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "upper_percentile": 0.80,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202512",
+                "open": 100.0,
+                "close": 101.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [{"direction": "Bull", "volatility": "Normal"} for _ in dates]
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+
+        market_root = self.root / "gap-rejection-market"
+        market_root.mkdir()
+        rows = [
+            {
+                "date": trading_day.isoformat(),
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_gap_rejection_breadth",
+                "eligible_security_count": 500,
+                "down_gap_security_count": 50,
+                "down_gap_rejected_security_count": 25 if index < 126 else 45,
+                "down_gap_rejection_share": 0.5 if index < 126 else 0.9,
+                "up_gap_security_count": 50,
+                "up_gap_rejected_security_count": 25,
+                "up_gap_rejection_share": 0.5,
+                "significant_gap_fraction": 0.005,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        data_path = market_root / "gap-rejection.jsonl"
+        data_path.write_text(
+            "".join(json.dumps(row) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+        data_hash = BACKTEST.file_hash(data_path)
+        manifest_path = market_root / "gap-rejection.manifest.json"
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceGapRejectionBreadth",
+                    "product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+                    "provider_dataset": "TaiwanStockPrice",
+                    "breadth_scope": "numeric_four_digit_gap_rejection_breadth",
+                    "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                    "stock_id_pattern": "^[1-9][0-9]{3}$",
+                    "previous_close_formula": "close - spread",
+                    "significant_gap_fraction": 0.005,
+                    "signal_fields": [
+                        "down_gap_rejection_share",
+                        "up_gap_rejection_share",
+                    ],
+                    "minimum_eligible_security_count": 500,
+                    "historical_market_membership_join": "forbidden",
+                    "decision_usable_from": "next_trading_day_only",
+                    "exact_daily_finalization_time": "unknown",
+                    "finalized_history_use": "exploratory_screening_only",
+                    "qualification_eligible": False,
+                    "research_only": True,
+                    "immutable": True,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                    "data_path": str(data_path),
+                    "sha256": data_hash,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (market_root / "latest-index.json").write_text(
+            json.dumps(
+                {
+                    "source": "finmind",
+                    "dataset": "TaiwanStockPriceGapRejectionBreadth",
+                    "product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+                    "snapshots": [
+                        {
+                            "requested_start": dates[0].isoformat(),
+                            "requested_end": dates[-1].isoformat(),
+                            "manifest_path": str(manifest_path),
+                            "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                            "data_path": str(data_path),
+                            "data_sha256": data_hash,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        BACKTEST.TAIWAN_GAP_REJECTION_BREADTH_ROOT = market_root
+
+        payload, code = BACKTEST.command_coverage(self.args("gap-rejection-integrated.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 13)
 
     def test_night_coverage_rejects_missing_session_intersection_declaration(self):
         self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"

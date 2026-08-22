@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.63.0"
+ENGINE_VERSION = "1.64.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
@@ -62,6 +62,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
+    "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 ]
@@ -85,6 +86,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
+    "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 }
@@ -106,6 +108,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
+    "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 }
@@ -165,6 +168,10 @@ from tools.backtest.lib.dealer_hedging_pressure_intraday import (
 from tools.backtest.lib.twse_breadth_intraday import (
     TwseBreadthIntradayError,
     evaluate_twse_breadth_intraday,
+)
+from tools.backtest.lib.gap_rejection_intraday import (
+    GapRejectionIntradayError,
+    evaluate_gap_rejection_intraday,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -298,6 +305,15 @@ TAIWAN_INTRADAY_RETURN_DISPERSION_ROOT = (
     / "finmind"
     / "TaiwanStockPriceIntradayReturnDispersion"
     / "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION"
+)
+TAIWAN_GAP_REJECTION_BREADTH_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceGapRejectionBreadth"
+    / "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH"
 )
 TAIWAN_SBL_SHORT_PRESSURE_ROOT = (
     ROOT
@@ -754,6 +770,57 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_long_events": event_filter["minimum_long_events"],
             "minimum_short_events": event_filter["minimum_short_events"],
         }
+    if engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_common = {
+            "source_product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+            "significant_gap_fraction": 0.005,
+            "minimum_gap_security_count": 50,
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.80,
+        }
+        allowed_direction_contracts = {
+            ("long", "Bull"): (
+                "down_gap_rejection_share",
+                "down_gap_security_count",
+            ),
+            ("short", "Bear"): (
+                "up_gap_rejection_share",
+                "up_gap_security_count",
+            ),
+        }
+        direction_key = (
+            event_filter.get("direction") if isinstance(event_filter, dict) else None,
+            event_filter.get("regime_direction") if isinstance(event_filter, dict) else None,
+        )
+        expected_fields = allowed_direction_contracts.get(direction_key)
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_common.items())
+            or expected_fields is None
+            or event_filter.get("signal_field") != expected_fields[0]
+            or event_filter.get("gap_count_field") != expected_fields[1]
+            or not isinstance(event_filter.get("minimum_direction_events"), int)
+            or isinstance(event_filter.get("minimum_direction_events"), bool)
+            or event_filter["minimum_direction_events"] < 1
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "跳空收回 Coverage 必須固定資料欄位、方向、Regime 與事前門檻",
+            )
+        minimum_direction_events = event_filter["minimum_direction_events"]
+        profile["event_filter"] = {
+            **expected_common,
+            "signal_field": expected_fields[0],
+            "gap_count_field": expected_fields[1],
+            "direction": direction_key[0],
+            "regime_direction": direction_key[1],
+            "minimum_direction_events": minimum_direction_events,
+            "minimum_long_events": minimum_direction_events if direction_key[0] == "long" else 0,
+            "minimum_short_events": minimum_direction_events if direction_key[0] == "short" else 0,
+        }
     if engine_id == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
@@ -1066,6 +1133,105 @@ def cross_sectional_coherence_event_coverage(
         else:
             continue
         applicable_by_regime[f"{direction}|{tag['volatility']}"] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def gap_rejection_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    gap_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count one predeclared Regime direction after broad gap rejection."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    minimum_gap_count = int(event_filter["minimum_gap_security_count"])
+    value_field = str(event_filter["signal_field"])
+    count_field = str(event_filter["gap_count_field"])
+    thresholds: dict[str, float] = {}
+    values: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    prior_values: list[float] = []
+    for row in sorted(gap_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        value = float(row[value_field])
+        count = int(row[count_field])
+        values[day_text] = value
+        counts[day_text] = count
+        if count < minimum_gap_count:
+            continue
+        if len(prior_values) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_values[-window:], upper_fraction)
+        prior_values.append(value)
+
+    long_events = 0
+    short_events = 0
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        day_text = str(observation["date"])
+        value = values.get(day_text)
+        count = counts.get(day_text)
+        threshold = thresholds.get(day_text)
+        signal_field_ready += int(value is not None and count is not None)
+        threshold_ready += int(threshold is not None)
+        if (
+            value is None
+            or count is None
+            or count < minimum_gap_count
+            or threshold is None
+            or value < threshold
+            or index + 1 >= len(series)
+        ):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != event_filter["regime_direction"]
+        ):
+            continue
+        if event_filter["direction"] == "long":
+            long_events += 1
+        else:
+            short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
 
     return {
         "eligible_regime_observations": long_events + short_events,
@@ -3644,6 +3810,177 @@ def load_taiwan_intraday_return_dispersion(
             4,
             "intraday_return_dispersion_required_date_missing",
             "Intraday-return dispersion data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_gap_rejection_breadth(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable four-digit overnight-gap rejection breadth."""
+
+    root = TAIWAN_GAP_REJECTION_BREADTH_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "gap_rejection_market_missing", "Gap-rejection breadth data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "gap_rejection_index_invalid", "Gap-rejection breadth index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceGapRejectionBreadth"
+        or index.get("product") != "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "gap_rejection_index_invalid", "Gap-rejection breadth identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "gap_rejection_index_invalid", "Gap-rejection breadth entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "gap-rejection requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "gap-rejection requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "gap_rejection_bounded_snapshot_missing",
+            "Sealed gap-rejection breadth snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceGapRejectionBreadth",
+        "product": "TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+        "provider_dataset": "TaiwanStockPrice",
+        "breadth_scope": "numeric_four_digit_gap_rejection_breadth",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "previous_close_formula": "close - spread",
+        "significant_gap_fraction": 0.005,
+        "signal_fields": [
+            "down_gap_rejection_share",
+            "up_gap_rejection_share",
+        ],
+        "minimum_eligible_security_count": 500,
+        "historical_market_membership_join": "forbidden",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "finalized_history_use": "exploratory_screening_only",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "gap_rejection_market_missing", "Gap-rejection breadth files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "gap_rejection_integrity_failed", "Gap-rejection breadth hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "gap_rejection_manifest_invalid", "Gap-rejection breadth manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "gap_rejection_manifest_invalid", "Gap-rejection breadth safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "gap-rejection breadth date")
+                eligible = int(row["eligible_security_count"])
+                down_count = int(row["down_gap_security_count"])
+                down_rejected = int(row["down_gap_rejected_security_count"])
+                down_share = float(row["down_gap_rejection_share"])
+                up_count = int(row["up_gap_security_count"])
+                up_rejected = int(row["up_gap_rejected_security_count"])
+                up_share = float(row["up_gap_rejection_share"])
+                gap_fraction = float(row["significant_gap_fraction"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "gap_rejection_data_invalid", "Gap-rejection breadth row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_gap_rejection_breadth"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or eligible < 500
+                or not math.isclose(gap_fraction, 0.005, rel_tol=0, abs_tol=1e-15)
+                or down_count < 0
+                or down_count > eligible
+                or down_rejected < 0
+                or down_rejected > down_count
+                or up_count < 0
+                or up_count > eligible
+                or up_rejected < 0
+                or up_rejected > up_count
+                or not math.isfinite(down_share)
+                or not math.isfinite(up_share)
+                or not math.isclose(
+                    down_share,
+                    down_rejected / down_count if down_count else 0.0,
+                    rel_tol=1e-12,
+                    abs_tol=1e-15,
+                )
+                or not math.isclose(
+                    up_share,
+                    up_rejected / up_count if up_count else 0.0,
+                    rel_tol=1e-12,
+                    abs_tol=1e-15,
+                )
+            ):
+                raise CliError(4, "gap_rejection_data_invalid", "Gap-rejection breadth row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "gap_rejection_data_duplicate", "Gap-rejection breadth data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "gap_rejection_market_missing", "Gap-rejection breadth data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "gap_rejection_required_date_missing",
+            "Gap-rejection breadth data is missing required TX trading dates",
             {"missing_dates": missing_required_dates},
         )
     return [selected[key] for key in sorted(selected)], evidence
@@ -11330,6 +11667,7 @@ def command_health(_: argparse.Namespace):
                 "minimum_eligible_regime_observations": 12,
                 "same_contract_day_to_night_intersection": True,
                 "total_turnover_exact_event_count": True,
+                "gap_rejection_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -11393,6 +11731,8 @@ def command_coverage(args: argparse.Namespace):
     breadth_evidence: list[dict[str, Any]] = []
     dispersion_rows: list[dict[str, Any]] = []
     dispersion_evidence: list[dict[str, Any]] = []
+    gap_rejection_rows: list[dict[str, Any]] = []
+    gap_rejection_evidence: list[dict[str, Any]] = []
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -11485,6 +11825,40 @@ def command_coverage(args: argparse.Namespace):
                 parse_day(observation.get("date"), "資料日期")
                 for observation in series
                 if evaluation_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+            },
+        )
+    if profile.get("engine_id") == "tx-taiwan-gap-rejection-breadth-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "跳空收回 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "significant_gap_fraction",
+            "minimum_gap_security_count",
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "跳空收回 Coverage Config 必須與 Candidate 凍結事件門檻一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "跳空收回 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        gap_rejection_rows, gap_rejection_evidence = load_taiwan_gap_rejection_breadth(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if start
                 <= parse_day(observation.get("date"), "資料日期")
                 <= evaluation_end
             },
@@ -11617,6 +11991,21 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-gap-rejection-breadth-intraday":
+        exact_event_coverage = gap_rejection_event_coverage(
+            series,
+            coverage_tags,
+            gap_rejection_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     minimum = profile["minimum_eligible_regime_observations"]
     coverage_passed = eligible_regime_observations >= minimum
     if exact_event_coverage:
@@ -11652,6 +12041,7 @@ def command_coverage(args: argparse.Namespace):
                 *turnover_evidence,
                 *breadth_evidence,
                 *dispersion_evidence,
+                *gap_rejection_evidence,
             ]
         ).encode("utf-8")
     ).hexdigest()
@@ -12003,6 +12393,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
         "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
+        "tx-taiwan-gap-rejection-breadth-intraday",
         "tx-taiwan-sbl-short-pressure-intraday",
         "tx-dealer-hedging-pressure-intraday",
     }:
@@ -12029,6 +12420,7 @@ def command_run(args: argparse.Namespace):
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
     day_trading_breadth_rows: list[dict[str, Any]] | None = None
+    gap_rejection_rows: list[dict[str, Any]] | None = None
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
@@ -12144,6 +12536,22 @@ def command_run(args: argparse.Namespace):
             },
         )
         data_evidence = [*data_evidence, *day_trading_breadth_evidence]
+    if engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
+        gap_rejection_rows, gap_rejection_evidence = load_taiwan_gap_rejection_breadth(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= parse_day(
+                    config.get("evaluation_end_date", config.get("end_date")),
+                    "評估結束日期",
+                )
+            },
+        )
+        data_evidence = [*data_evidence, *gap_rejection_evidence]
     if engine_id == "tx-taiwan-sbl-short-pressure-intraday":
         sbl_short_pressure_rows, sbl_short_pressure_evidence = load_taiwan_sbl_short_pressure(
             start,
@@ -12201,6 +12609,10 @@ def command_run(args: argparse.Namespace):
                 / "lib"
                 / "dealer_hedging_pressure_intraday.py"
             ).resolve()
+        )
+    elif engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
+        engine_source_paths.append(
+            (ROOT / "tools" / "backtest" / "lib" / "gap_rejection_intraday.py").resolve()
         )
     elif engine_id in {
         "tx-twse-market-breadth-intraday",
@@ -12421,6 +12833,19 @@ def command_run(args: argparse.Namespace):
                     regime_tags=tag_regimes(series, regime_spec),
                 )
             except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Gap-rejection breadth requires a versioned Regime specification")
+            try:
+                result = evaluate_gap_rejection_intraday(
+                    series,
+                    gap_rejection_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except GapRejectionIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-dealer-hedging-pressure-intraday":
             if regime_spec is None:

@@ -2502,6 +2502,136 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_four_digit_gap_rejection_public_sync_counts_broad_reversals(self) -> None:
+        def provider_row(
+            stock_id: str,
+            *,
+            previous_close: float,
+            open_price: float,
+            close_price: float,
+        ) -> dict[str, object]:
+            return {
+                "date": "2018-03-31",
+                "stock_id": stock_id,
+                "Trading_Volume": 100,
+                "Trading_money": 1000,
+                "open": open_price,
+                "max": max(previous_close, open_price, close_price),
+                "min": min(previous_close, open_price, close_price),
+                "close": close_price,
+                "spread": close_price - previous_close,
+                "Trading_turnover": 10,
+            }
+
+        provider_rows = [
+            *(
+                provider_row(
+                    str(1000 + index),
+                    previous_close=100.0,
+                    open_price=99.0,
+                    close_price=100.5,
+                )
+                for index in range(20)
+            ),
+            *(
+                provider_row(
+                    str(1100 + index),
+                    previous_close=100.0,
+                    open_price=99.0,
+                    close_price=98.5,
+                )
+                for index in range(5)
+            ),
+            *(
+                provider_row(
+                    str(1200 + index),
+                    previous_close=100.0,
+                    open_price=101.0,
+                    close_price=99.5,
+                )
+                for index in range(15)
+            ),
+            *(
+                provider_row(
+                    str(1300 + index),
+                    previous_close=100.0,
+                    open_price=101.0,
+                    close_price=101.5,
+                )
+                for index in range(10)
+            ),
+            *(
+                provider_row(
+                    str(2000 + index),
+                    previous_close=100.0,
+                    open_price=100.0,
+                    close_price=100.0,
+                )
+                for index in range(450)
+            ),
+            provider_row(
+                "0050",
+                previous_close=100.0,
+                open_price=90.0,
+                close_price=110.0,
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="gap-rejection-breadth-four-digit",
+                            product="TAIWAN-FOUR-DIGIT-GAP-REJECTION-BREADTH",
+                            start="2018-03-31",
+                            end="2018-03-31",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2018-03-31",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_gap_rejection_breadth",
+                "eligible_security_count": 500,
+                "down_gap_security_count": 25,
+                "down_gap_rejected_security_count": 20,
+                "down_gap_rejection_share": 0.8,
+                "up_gap_security_count": 25,
+                "up_gap_rejected_security_count": 15,
+                "up_gap_rejection_share": 0.6,
+                "significant_gap_fraction": 0.005,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
         rows = [
             {

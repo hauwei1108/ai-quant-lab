@@ -1539,6 +1539,120 @@ def fetch_finmind_four_digit_intraday_return_dispersion(
     return normalized
 
 
+def fetch_finmind_four_digit_gap_rejection_breadth(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate broad rejection of significant overnight gaps for four-digit securities."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        # Taiwan exchanges can hold make-up trading sessions on Saturdays.
+        # Query every calendar date and let an empty provider response mark a
+        # true non-trading day instead of assuming all weekends are closed.
+        request_days.append(current)
+        current += timedelta(days=1)
+
+    significant_gap_fraction = 0.005
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        eligible = 0
+        down_gap = down_rejected = 0
+        up_gap = up_rejected = 0
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                open_price = float(row.get("open"))
+                close_price = float(row.get("close"))
+                spread = float(row.get("spread"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_gap_rejection_value_invalid",
+                    "FinMind gap-rejection breadth contains an invalid price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not all(math.isfinite(value) for value in (open_price, close_price, spread)):
+                raise MarketSourceError(
+                    4,
+                    "finmind_gap_rejection_value_invalid",
+                    "FinMind gap-rejection breadth contains a non-finite price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if open_price < 0 or close_price < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_gap_rejection_value_invalid",
+                    "FinMind gap-rejection breadth contains a negative price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            previous_close = close_price - spread
+            if open_price == 0 or close_price == 0 or previous_close <= 0:
+                continue
+            eligible += 1
+            gap_return = open_price / previous_close - 1.0
+            if gap_return <= -significant_gap_fraction:
+                down_gap += 1
+                if close_price > open_price:
+                    down_rejected += 1
+            elif gap_return >= significant_gap_fraction:
+                up_gap += 1
+                if close_price < open_price:
+                    up_rejected += 1
+        if eligible < 500:
+            raise MarketSourceError(
+                4,
+                "finmind_gap_rejection_coverage_invalid",
+                "FinMind gap-rejection breadth has insufficient four-digit coverage",
+                {"date": trading_day.isoformat(), "eligible_security_count": eligible},
+            )
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_gap_rejection_breadth",
+            "eligible_security_count": eligible,
+            "down_gap_security_count": down_gap,
+            "down_gap_rejected_security_count": down_rejected,
+            "down_gap_rejection_share": down_rejected / down_gap if down_gap else 0.0,
+            "up_gap_security_count": up_gap,
+            "up_gap_rejected_security_count": up_rejected,
+            "up_gap_rejection_share": up_rejected / up_gap if up_gap else 0.0,
+            "significant_gap_fraction": significant_gap_fraction,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no calendar dates")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete gap-rejection breadth observations",
+        )
+    return normalized
+
+
 def fetch_finmind_four_digit_down_turnover_share(
     token: str,
     start_date: date,
