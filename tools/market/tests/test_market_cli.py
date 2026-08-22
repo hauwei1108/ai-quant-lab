@@ -2424,6 +2424,84 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_four_digit_intraday_return_dispersion_public_sync_uses_robust_mad(self) -> None:
+        def provider_row(stock_id: str, close: float) -> dict[str, object]:
+            return {
+                "date": "2016-01-04",
+                "stock_id": stock_id,
+                "Trading_Volume": 100,
+                "Trading_money": 1000,
+                "open": 100.0,
+                "max": max(100.0, close),
+                "min": min(100.0, close),
+                "close": close,
+                "spread": close - 100.0,
+                "Trading_turnover": 10,
+            }
+
+        provider_rows = [
+            *(
+                provider_row(str(1000 + index), 100.0 if index < 250 else 102.0)
+                for index in range(500)
+            ),
+            provider_row("0050", 200.0),
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="intraday-return-dispersion-four-digit",
+                            product="TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                            start="2016-01-04",
+                            end="2016-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                    )
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(status_exit, 0)
+        self.assertEqual(status["data"]["record_count"], 1)
+        self.assertEqual(artifact_row["date"], "2016-01-04")
+        self.assertEqual(
+            artifact_row["scope"],
+            "numeric_four_digit_intraday_return_dispersion",
+        )
+        self.assertEqual(artifact_row["eligible_security_count"], 500)
+        self.assertAlmostEqual(artifact_row["cross_sectional_median_return"], 0.01)
+        self.assertAlmostEqual(artifact_row["intraday_return_mad"], 0.01)
+        self.assertEqual(artifact_row["observation_status"], "complete")
+        self.assertEqual(artifact_row["decision_usable_from"], "next_trading_day_only")
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
     def test_finmind_foreign_buy_breadth_sync_persists_research_only_contract(self) -> None:
         rows = [
             {

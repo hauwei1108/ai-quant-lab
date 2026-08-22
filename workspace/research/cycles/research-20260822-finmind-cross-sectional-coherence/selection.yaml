@@ -1,0 +1,37 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-finmind-cross-sectional-coherence
+selected_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+status: completed_rejected_after_coverage
+maximum_ideas: 4
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-cross-sectional-coherence-regime-continuation-0.1.0
+    rank: 1
+    selected: true
+    reason: 低橫截面分散度直接衡量多數股票是否被共同市場力量帶動，機制不同於已拒絕的價格廣度與成交集中，且30%事件門檻預期較不稀疏。
+formal_candidates_selected: 1
+human_resolution:
+  direction_choice: A
+  direction_interpretation: Bull上漲後做多、Bear下跌後做空，Sideway現金。
+  dispersion_measure_choice: A
+  dispersion_measure_interpretation: 使用橫截面中位數絕對偏差，不讓少數異常股票主導。
+  frequency_choice: A
+  frequency_interpretation: 使用排除當日的過去252筆第30百分位，最少126筆。
+  tool_scope_choice: A
+  tool_scope_interpretation: 只新增Market sync/status與Backtest coverage，不支援績效或交易。
+frozen_coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  insufficient_effect: reject_without_performance_backtest
+required_public_seams: [market_data_sync_and_status, backtest_exact_event_coverage]
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage_result:
+  artifact: coverage/discovery.json
+  sha256: 6873a75108e7cd56b1cbd73c093b6e00a71693ef1d0d7826143c730353f06a38
+  total_events: 82
+  Bull_long_events: 65
+  Bear_short_events: 17
+  decision: coverage_insufficient
+  failed_gates: [minimum_total_events, minimum_short_events]

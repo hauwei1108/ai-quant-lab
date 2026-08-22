@@ -1,0 +1,81 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-cross-sectional-coherence-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+engine_id: tx-taiwan-cross-sectional-coherence-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: 多數四碼股票同步移動且TX符合既有Bull／Bear方向後，下一完整TX日盤延續。
+falsifiable_claim: Discovery必須先有至少120個真正可執行事件，且Bull-long與Bear-short各至少30個；不足便不開發績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day four-digit intraday-return MAD is at or below its prior-only lower threshold while TX return aligns with Bull or Bear
+  direction: Bull positive long; Bear negative short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  signal_field: intraday_return_mad
+  dispersion_formula: median_absolute_deviation_from_cross_sectional_median_of_open_to_close_returns
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.30
+  require_regime_aligned_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  lower_percentile: [0.30]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - universe is numeric four-digit securities with finite positive same-day open and close
+  - dispersion threshold excludes signal day and future observations
+  - TX signal-day return must align with Bull-long or Bear-short
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable Discovery events
+  - fewer than 30 Bull-long events
+  - fewer than 30 Bear-short events
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-cross-sectional-coherence
+  cycle_id: research-20260822-finmind-cross-sectional-coherence
+  hypothesis_fingerprint: 7e5b4b0ef8e1c679aa0763e82012a884f2cb035c60df200991235d23be2c3389
+  prior_result_access: adjacent breadth, turnover-concentration and day-trading breadth rejections recalled and not rescued
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 低橫截面分散度衡量股票共同因子同步程度，與漲跌家數、成交集中及當沖參與是不同機制。
+  data_reuse_disclosure: TX與TaiwanStockPrice歷史重用；精確MAD訊號未看過；不宣稱獨立OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+    signal_field: intraday_return_mad
+    reference_observations: 252
+    minimum_prior_observations: 126
+    lower_percentile: 0.30
+    minimum_long_events: 30
+    minimum_short_events: 30
+    direction_alignment: Bull_positive_long_Bear_negative_short

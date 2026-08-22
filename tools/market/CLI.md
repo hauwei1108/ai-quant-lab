@@ -10,6 +10,7 @@ market entitlement
 market data sync --source finmind --dataset futures-daily --product TX|TMF --start <date> --end <date>
 market data sync --source finmind --dataset stock-daily-all --product TAIWAN-STOCK-DAILY-ALL --start <date> --end <same-date> [--dry-run]
 market data sync --source finmind --dataset stock-breadth-four-digit --product TAIWAN-FOUR-DIGIT-BREADTH --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset intraday-return-dispersion-four-digit --product TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-buy-breadth-four-digit --product TAIWAN-FOREIGN-BUY-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-trust-agreement-breadth-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH --start <date> --end <date> [--dry-run]
 market data sync --source finmind --dataset foreign-trust-agreement-close-value-four-digit --product TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE --start <date> --end <date> [--dry-run]
@@ -24,7 +25,7 @@ market data sync --source finmind --dataset institutional-derivatives --product 
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-DAY-TRADING-BREADTH|TAIWAN-SBL-SHORT-PRESSURE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -74,6 +75,18 @@ FinMind 全台四碼混合市場廣度保存於：
 歷史 universe，但仍混合上市、上櫃、興櫃與 TDR，不稱為普通股或 TWSE 股票資料。
 Artifact 固定 `research_only=true`、`qualification_eligible=false`，只能從下一交易日使用，
 不得授予 Signal、Paper、Risk、Broker、Automation、部署或 Live 權限。
+
+FinMind 全台四碼證券日內報酬分散度保存於：
+
+`workspace/data/market/finmind/TaiwanStockPriceIntradayReturnDispersion/TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION/`
+
+`intraday-return-dispersion-four-digit` 對每個指定日期使用 Sponsor `TaiwanStockPrice` 全市場資料，
+只保留代碼符合 `^[1-9][0-9]{3}$` 且開盤、收盤皆為正的證券。每檔日內報酬固定為
+`close / open - 1`；先取全市場中位數，再取各檔報酬距離中位數的中位數，形成
+`intraday_return_mad`。這個穩健分散度不會被少數極端股票主導，每日至少需要 500 檔合格證券。
+資料混合上市、上櫃、興櫃與 TDR，精確每日定稿時間為 `UNKNOWN`，只能從下一交易日使用。
+Artifact 固定只供本機 Research 與淘汰，不得授予 Signal、Paper、Risk、Broker、Automation、
+部署或 Live 權限。
 
 FinMind 外資與投信同向家數廣度保存於：
 

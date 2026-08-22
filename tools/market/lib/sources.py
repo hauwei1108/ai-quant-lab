@@ -15,6 +15,7 @@ import math
 import os
 import re
 import ssl
+import statistics
 import time
 import urllib.error
 import urllib.parse
@@ -1437,6 +1438,103 @@ def fetch_finmind_four_digit_breadth(
             4,
             "empty_dataset",
             "FinMind returned no complete four-digit breadth observations",
+        )
+    return normalized
+
+
+def fetch_finmind_four_digit_intraday_return_dispersion(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Aggregate robust open-to-close return dispersion for numeric four-digit securities."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days: list[date] = []
+    current = start_date
+    while current <= end_date:
+        if current.weekday() < 5:
+            request_days.append(current)
+        current += timedelta(days=1)
+
+    def one_day(trading_day: date) -> dict[str, Any] | None:
+        try:
+            rows = fetch_finmind_all_stock_daily(token, trading_day)
+        except MarketSourceError as exc:
+            if exc.error_code == "empty_dataset":
+                return None
+            raise
+        returns: list[float] = []
+        for row in rows:
+            stock_id = str(row.get("stock_id", "")).strip()
+            if re.fullmatch(r"[1-9][0-9]{3}", stock_id) is None:
+                continue
+            try:
+                open_price = float(row.get("open"))
+                close_price = float(row.get("close"))
+            except (TypeError, ValueError) as exc:
+                raise MarketSourceError(
+                    4,
+                    "finmind_intraday_return_dispersion_value_invalid",
+                    "FinMind intraday-return dispersion contains an invalid price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                ) from exc
+            if not math.isfinite(open_price) or not math.isfinite(close_price):
+                raise MarketSourceError(
+                    4,
+                    "finmind_intraday_return_dispersion_value_invalid",
+                    "FinMind intraday-return dispersion contains a non-finite price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if open_price < 0 or close_price < 0:
+                raise MarketSourceError(
+                    4,
+                    "finmind_intraday_return_dispersion_value_invalid",
+                    "FinMind intraday-return dispersion contains a negative price",
+                    {"date": trading_day.isoformat(), "stock_id": stock_id},
+                )
+            if open_price == 0 or close_price == 0:
+                continue
+            returns.append(close_price / open_price - 1.0)
+        if len(returns) < 500:
+            raise MarketSourceError(
+                4,
+                "finmind_intraday_return_dispersion_coverage_invalid",
+                "FinMind intraday-return dispersion has insufficient four-digit coverage",
+                {
+                    "date": trading_day.isoformat(),
+                    "eligible_security_count": len(returns),
+                },
+            )
+        center = statistics.median(returns)
+        mad = statistics.median(abs(value - center) for value in returns)
+        return {
+            "date": trading_day.isoformat(),
+            "market": "TAIWAN_MIXED",
+            "scope": "numeric_four_digit_intraday_return_dispersion",
+            "eligible_security_count": len(returns),
+            "cross_sectional_median_return": center,
+            "intraday_return_mad": mad,
+            "observation_status": "complete",
+            "decision_usable_from": "next_trading_day_only",
+        }
+
+    if not request_days:
+        raise MarketSourceError(4, "empty_dataset", "Requested range has no weekdays")
+    normalized: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(request_days))) as executor:
+        futures = {executor.submit(one_day, day): day for day in request_days}
+        for future in as_completed(futures):
+            row = future.result()
+            if row is not None:
+                normalized.append(row)
+    normalized.sort(key=lambda row: row["date"])
+    if not normalized:
+        raise MarketSourceError(
+            4,
+            "empty_dataset",
+            "FinMind returned no complete intraday-return dispersion observations",
         )
     return normalized
 

@@ -1,0 +1,15 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260822-finmind-cross-sectional-coherence
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+command: strategy list
+run_id: 7e8aecda62b04df5bf088cac783978de
+strategy_count: 20
+matching_family_count: 0
+exact_cross_sectional_coherence_family_in_library: false
+nearby_families:
+  - {family: taiwan-four-digit-market-breadth, status: rejected, distinction: extreme advance-decline direction rather than return dispersion}
+  - {family: taiwan-top10-turnover-concentration, status: rejected, distinction: turnover concentration rather than price coherence}
+  - {family: taiwan-day-trading-breadth-overheat, status: rejected_before_performance, distinction: day-trading participation breadth and reversal rather than all-stock price coherence and continuation}
+conclusion: Strategy Library 沒有相同訊號家族；本次是新探索，不是既有Candidate的門檻救援。
+authority_effect: none

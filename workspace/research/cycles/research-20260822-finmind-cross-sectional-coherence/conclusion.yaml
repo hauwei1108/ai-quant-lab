@@ -1,0 +1,59 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-finmind-cross-sectional-coherence
+created_at: 2026-08-22T12:15:41+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-cross-sectional-coherence-regime-continuation@0.1.0
+plain_language_conclusion: 多數股票同步移動且TX符合Bull／Bear方向後，真正能照規則執行的機會只有82次，低於事前要求的120次；其中Bull做多65次，但Bear做空只有17次，也低於30次。這個現象偏向多頭，不能成為原先定義的雙向Regime策略，因此不做績效回測，也不事後改成只做多。
+data_evidence:
+  product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  provider_dataset: TaiwanStockPrice
+  signal_field: intraday_return_mad
+  formula: median absolute deviation from cross-sectional median of numeric-four-digit open-to-close returns
+  observation_count: 2208
+  tx_market_day_observations: 2223
+  period: 2010-01-04 through 2018-12-28
+  market_sync_run_id: 07bf9117f1734d46ba1cd1c02dbb6c44
+  market_manifest_sha256: b13e3b7d4ece20df976db74bdfbe4ff9d125e51b4b9e210ff6d0b90a85585e93
+  market_data_sha256: a091b7af60b86f74af11f139f30e9c755092b2034a2c09d12bc2bdca21837c40
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 6873a75108e7cd56b1cbd73c093b6e00a71693ef1d0d7826143c730353f06a38
+  precheck_id: coverage-5f47e2bf95f22fb2a499
+  evaluation_observations: 2223
+  classification_ready_observations: 1950
+  signal_field_ready_observations: 2208
+  threshold_ready_observations: 2082
+  exact_executable_events: 82
+  Bull_long_events: 65
+  Bear_short_events: 17
+  regime_breakdown: {Bear_High: 5, Bear_Low: 1, Bear_Normal: 11, Bull_High: 11, Bull_Low: 40, Bull_Normal: 14}
+falsification_gate:
+  minimum_total_events: {required: 120, observed: 82, passed: false}
+  minimum_Bull_long_events: {required: 30, observed: 65, passed: true}
+  minimum_Bear_short_events: {required: 30, observed: 17, passed: false}
+  overall_passed: false
+performance:
+  backtest_executed: false
+  metrics_calculated: false
+  reason: coverage failed before performance implementation
+no_rescue:
+  threshold_changed: false
+  total_minimum_lowered: false
+  long_only_variant_created: false
+  direction_changed: false
+  regime_changed: false
+  formula_changed: false
+  data_universe_changed: false
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+research_implication:
+  rejected_claim: 低橫截面分散度可同時支撐足量Bull多方與Bear空方的次日日盤延續事件
+  useful_observation: 低分散同步事件明顯偏向Bull，Bear樣本稀少；若未來研究Bull-only，必須是新的事前假設，不能用本次結果事後改寫。
+  next_frontier: 離開同一低分散同步口徑，尋找在Bear也有足量事件的獨立壓力或風險轉折機制。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

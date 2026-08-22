@@ -657,6 +657,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_day_trading_breadth",
                 None,
             ),
+            "load_taiwan_intraday_return_dispersion": getattr(
+                BACKTEST,
+                "load_taiwan_intraday_return_dispersion",
+                None,
+            ),
             "front_series": BACKTEST.front_series,
             "term_structure_series": BACKTEST.term_structure_series,
             "apply_contract_expiry_calendar": BACKTEST.apply_contract_expiry_calendar,
@@ -998,6 +1003,98 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
         self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 7)
         self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 6)
+        self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+
+    def test_cross_sectional_coherence_coverage_counts_aligned_events_without_performance(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-cross-sectional-coherence-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bull",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["long"],
+                        },
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        },
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                        "signal_field": "intraday_return_mad",
+                        "reference_observations": 252,
+                        "minimum_prior_observations": 126,
+                        "lower_percentile": 0.30,
+                        "minimum_long_events": 6,
+                        "minimum_short_events": 6,
+                        "direction_alignment": "Bull_positive_long_Bear_negative_short",
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[0].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "reference_observations": 252,
+                "minimum_prior_observations": 126,
+                "lower_percentile": 0.30,
+                "minimum_trading_days_to_expiry": 3,
+            }
+        )
+        self.series = []
+        self.tags = []
+        dispersion_rows = []
+        for index, trading_day in enumerate(dates):
+            positive = index % 2 == 0
+            self.series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202512",
+                    "open": 100.0,
+                    "close": 101.0 if positive else 99.0,
+                }
+            )
+            self.tags.append(
+                {
+                    "direction": "Bull" if positive else "Bear",
+                    "volatility": "Normal",
+                }
+            )
+            dispersion_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "intraday_return_mad": 0.02 if index < 126 else 0.01,
+                }
+            )
+        BACKTEST.front_series = lambda *_args: self.series
+        BACKTEST.tag_regimes = lambda *_args: self.tags
+        BACKTEST.load_taiwan_intraday_return_dispersion = lambda *_args: (
+            dispersion_rows,
+            [{"type": "market_manifest", "sha256": "dispersion-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("coherence.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertEqual(payload["data"]["coverage"]["eligible_regime_observations"], 13)
+        self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 7)
+        self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 6)
         self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
         self.assertFalse(payload["data"]["backtest_executed"])
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))

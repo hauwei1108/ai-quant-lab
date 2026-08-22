@@ -1,0 +1,19 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260822-finmind-cross-sectional-coherence
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-22/memory-index-21c9bbd50f22588587cb.json
+  sha256: 94f55fcbfbab255126170d7865c195a4559a9dab93801caff0249293ada81f10
+  as_of: 2026-08-22T11:29:47.071269+08:00
+queries:
+  - query: cross-sectional return dispersion low dispersion coherent market move continuation TaiwanStockPrice
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-0f1d4e7e257b9265e7ad.json
+    sha256: 79b0db701cd7bf31b137598cab07f2ac4dac4781e6197165a6baa0e23d19ea47
+    result_count: 0
+repository_recall:
+  exact_family_match: false
+  adjacent_rejected_families: [taiwan-four-digit-market-breadth, taiwan-top10-turnover-concentration, taiwan-day-trading-breadth-overheat]
+  prior_frontier: research-20260821-finmind-four-digit-breadth explicitly identified cross-sectional dispersion as not tested and potentially valuable.
+  prohibited_rescue: 不重跑價格廣度極端、成交集中或當沖廣度門檻；本次公式、方向與Coverage門檻在新資料前固定。
+authority_effect: none

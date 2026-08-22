@@ -1,0 +1,45 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-cross-sectional-coherence-regime-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+family_id: taiwan-cross-sectional-coherence
+strategy_role: regime_specialist
+engine_id: tx-taiwan-cross-sectional-coherence-continuation-intraday
+hypothesis: 在 Bull 或 Bear 中，多數四碼股票的日內報酬位於事前定義的低分散狀態且 TX 當日同向時，下一個 TX 日盤延續該方向。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260822-finmind-cross-sectional-coherence/ideas/taiwan-cross-sectional-coherence-regime-continuation-0.1.0.yaml
+  sha256: 7e5b4b0ef8e1c679aa0763e82012a884f2cb035c60df200991235d23be2c3389
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  signal_field: intraday_return_mad
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.30
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate: {minimum_total_events: 120, minimum_Bull_long_events: 30, minimum_Bear_short_events: 30}
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

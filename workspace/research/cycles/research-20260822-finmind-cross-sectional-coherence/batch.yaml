@@ -1,0 +1,40 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-finmind-cross-sectional-coherence
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證低股票日內報酬分散、TX與Bull／Bear同向後，下一TX日盤是否有足夠的方向延續事件。
+research_family: taiwan-cross-sectional-coherence
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 7e8aecda62b04df5bf088cac783978de, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-21c9bbd50f22588587cb.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-0f1d4e7e257b9265e7ad.json
+  result: Memory沒有命中；Repository只找到把橫截面分散度列為未測高價值方向的舊結論。
+idea: ideas/taiwan-cross-sectional-coherence-regime-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-cross-sectional-coherence-regime-continuation-0.1.0.yaml
+candidate: candidates/tx-taiwan-cross-sectional-coherence-regime-continuation-0.1.0.yaml
+config: configs/discovery.yaml
+discovery_window: 2010-01-04 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 onward}
+stop_rule: 少於120個精確事件、Bull-long少於30個或Bear-short少於30個便淘汰，不做績效回測、不改門檻、不改方向、不擴張Regime或改資料公式救援。
+tool_gap: tool-gaps/cross-sectional-dispersion-market-and-coverage.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 6873a75108e7cd56b1cbd73c093b6e00a71693ef1d0d7826143c730353f06a38
+  exact_events: 82
+  Bull_long: 65
+  Bear_short: 17
+  minimums: {total: 120, Bull_long: 30, Bear_short: 30}
+  decision: coverage_insufficient
+candidate_handling:
+  strategy_registered: false
+  performance_engine_created: false
+  reason: 總事件只有82次且Bear-short只有17次，低於事前120與30次門檻；依停止規則直接淘汰。
+outputs:
+  conclusion: conclusion.yaml
+  decision: rejected_before_performance

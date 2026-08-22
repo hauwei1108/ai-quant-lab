@@ -1,0 +1,67 @@
+research_idea_schema_version: 1
+idea_id: taiwan-cross-sectional-coherence-regime-continuation-0.1.0
+created_at: 2026-08-22T11:53:55+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-cross-sectional-coherence
+hypothesis: 在已確認的 Bull 或 Bear 中，多數四碼股票的日內報酬異常一致且 TX 當日同向時，代表整體市場資訊仍在擴散，方向可能延續到下一個 TX 日盤。
+economic_mechanism: 低橫截面分散度代表多數股票同步移動，而不是少數權值股、熱門股或個股事件帶動指數；在既有方向 Regime 中，這種市場共同因子衝擊可能需要超過一天完成調整。
+frontier_distinction:
+  rejected_price_breadth: 先前只看上漲與下跌家數的極端水位；本次衡量每檔股票日內報酬彼此距離，不使用漲跌家數方向。
+  rejected_turnover_concentration: 先前衡量成交金額集中於前十大證券；本次不使用成交金額或集中度。
+  rejected_day_trading_breadth: 先前衡量有當沖活動的股票占比並測反轉；本次使用所有合格四碼證券的價格同步程度並測延續。
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  request_mode: one_specific_date_without_data_id
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  market_scope: twse_tpex_emerging_and_tdr_mixed
+  historical_market_membership_join: forbidden
+  eligible_security: finite positive open and close
+  security_intraday_return: close / open - 1
+  center: cross-sectional median of eligible security intraday returns
+  signal_field: intraday_return_mad
+  formula: median absolute deviation of eligible security intraday returns from their cross-sectional median
+  minimum_eligible_security_count: 500
+  duplicate_stock_date: reject_whole_day
+  invalid_or_negative_required_field: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  finalized_history_use: exploratory_screening_only
+  prospective_T_evening_vintage_required_for_operational_use: true
+frozen_event_rule:
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.30
+  threshold_uses: prior eligible observations only, excluding signal day and future observations
+  long: dispersion at or below prior-only lower threshold, TX signal-day open-to-close positive, prior-completed Regime Bull
+  short: dispersion at or below prior-only lower threshold, TX signal-day open-to-close negative, prior-completed Regime Bear
+  otherwise: cash
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  discovery: 2010-01-04 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 onward, sealed
+coverage_falsification:
+  minimum_total_exact_events: 120
+  minimum_Bull_long_events: 30
+  minimum_Bear_short_events: 30
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change threshold, direction, Regime, formula, universe, or event minimum after coverage
+data_reuse:
+  tx_history_used_elsewhere: true
+  TaiwanStockPrice_history_used_for_other_cross_sectional_features: true
+  exact_intraday_return_mad_result_seen: false
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
