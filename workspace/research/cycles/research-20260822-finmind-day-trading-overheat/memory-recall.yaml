@@ -1,0 +1,24 @@
+research_memory_recall_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-overheat
+created_at: 2026-08-22T08:35:22+08:00
+owner: Research Agent
+as_of: 2026-08-22T08:35:11+08:00
+index:
+  artifact: workspace/memory/indexes/2026-08-22/memory-index-6bca337c032f2db7d9ef.json
+  sha256: fffb60e23fc2e3a5c4de533e313d637ea715faa9930304fbef86030c6d56bc34
+  source_count: 197
+  excluded_unknown_knowledge_time: 170
+recalls:
+  - query: TMF TX Taiwan day trading intraday turnover overheating crowding reversal regime specialist rejected hypotheses
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-e06f206c25655142ca68.json
+    sha256: 4cbab5086903f64d999b900065c4c25bcf9ffb69e601c30b48bedb297c79d524
+    result_count: 0
+  - query: Taiwan cash market retail speculation day trading volume extreme Bull High next day reversal prior completed day
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-309311d09d540d3089b7.json
+    sha256: 9f86eb9ccef71be5548626ece81b1b999684386d5b0cf212382084bb684de3b0
+    result_count: 0
+interpretation:
+  memory_direct_matches: none
+  repository_search_exact_family_matches: none
+  repository_conclusions_required: true
+  authority_effect: none

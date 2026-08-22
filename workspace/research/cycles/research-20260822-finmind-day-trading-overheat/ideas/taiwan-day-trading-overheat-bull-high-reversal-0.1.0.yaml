@@ -1,0 +1,39 @@
+idea_schema_version: 1
+idea_id: taiwan-day-trading-overheat-bull-high-reversal-0.1.0
+created_at: 2026-08-22T08:39:00+08:00
+status: selected_pending_data_capability
+owner: Research Agent
+strategy_role: regime_specialist
+research_family: taiwan-day-trading-overheat
+hypothesis: Bull／High Regime 中，TX 當日上漲且全市場當沖金額占比達過去一年極端，代表短線追價與槓桿交易過熱；隔日日盤可能出現空方反轉。
+economic_mechanism: 當沖必須在同日反向沖銷，極端參與率搭配已上漲的高波動市場，可能使收盤前價格吸收過多短線需求，隔日缺少持續買盤並均值回復。
+frontier_distinction: 訊號是已辨識當沖成交占比，不是價格廣度、法人方向、融資、借券、成交方向或前十大集中度。
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+signal:
+  provider_datasets: [TaiwanStockDayTrading, TaiwanStockPrice]
+  stock_id_pattern: ^[1-9][0-9]{3}$
+  day_trading_turnover_share: (sum(BuyAmount) + sum(SellAmount)) / (2 * sum(Trading_money))
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_positive_tx_signal_day_return: true
+  cutoff: completed signal day; historical finalized values are exploratory proxies for the unavailable T-evening vintage
+execution: {day: next complete TX day session, direction: short, entry: signal-day explicit near contract open, exit: same contract close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+regime:
+  spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+  applicable: [{direction: Bull, volatility: High, allowed_position: short}]
+  forbidden: [Bear, Sideway, Bull-Low, Bull-Normal, uncertain]
+  conflict_result: cash
+costs: {baseline_points_per_side: 6, stress_points_per_side: 8}
+discovery: {start: 2014-01-01, end: 2018-12-28, product: TX, use: exploratory_only}
+sealed: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 onward}
+falsification:
+  - fewer than 60 completed round trips
+  - gross, baseline-cost or stress-cost net points are non-positive
+  - net points become non-positive after removing the largest winner
+  - fewer than two of three frozen subperiods are positive after baseline costs
+  - any future observation, forbidden Regime, contract substitution or overnight exposure is used
+  - result is not strong enough to justify prospective T-evening vintage collection
+no_rescue: 不因結果反向、改分位、擴張 Regime、改持有期間或改當沖占比公式。
+historical_vintage_limit: 即使 Discovery 通過，也只能進入前瞻資料蒐集，不得用最終修訂歷史直接升級 Strategy Library 或 Experimental Paper。
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

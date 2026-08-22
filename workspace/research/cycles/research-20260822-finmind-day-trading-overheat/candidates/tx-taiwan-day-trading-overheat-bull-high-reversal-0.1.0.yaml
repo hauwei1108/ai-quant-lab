@@ -1,0 +1,85 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-day-trading-overheat-bull-high-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T08:39:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-day-trading-overheat-intraday
+strategy_role: regime_specialist
+hypothesis: Bull／High 中 TX 上漲且全市場當沖金額占比極端後，隔日做空。
+falsifiable_claim: 當沖過熱反轉必須在一般與壓力成本後維持正 Edge，且值得再蒐集前瞻 T-evening vintage，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day day-trading turnover share reaches its prior-only upper extreme while TX return is positive
+  direction: Bull／High short; otherwise cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_datasets: [TaiwanStockDayTrading, TaiwanStockPrice]
+  signal_scope: numeric_four_digit_day_trading_turnover_share
+  signal_field: day_trading_turnover_share
+  stock_id_pattern: ^[1-9][0-9]{3}$
+  minimum_day_trading_security_count: 100
+  minimum_positive_turnover_security_count: 100
+  numerator: (sum(BuyAmount) + sum(SellAmount)) / 2
+  denominator: sum(Trading_money)
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_positive_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - stock universe is exactly numeric four-digit securities
+  - at least 100 day-trading securities and 100 positive-turnover securities are required per observation
+  - day-trading numerator is the average of aggregate buy and sell amounts
+  - denominator is aggregate Trading_money over the same numeric-four-digit market universe
+  - share threshold excludes signal day and future observations
+  - TX signal-day open-to-close return must be positive
+  - contract change or unsafe expiry results in cash
+  - next complete day open-to-close short only
+  - finalized historical data is exploratory only and cannot replace prospective T-evening vintage evidence
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [High], allowed_positions: [short]}
+  prohibited: {direction: [Bear, Sideway], volatility: [Low, Normal, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 60 discovery round trips
+  - baseline or stress net points not positive
+  - removing largest winner makes net non-positive
+  - fewer than two positive frozen subperiods
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-day-trading-overheat
+  cycle_id: research-20260822-finmind-day-trading-overheat
+  hypothesis_fingerprint: b525a31c3d606c4150cae16ac813639006421e928ca9bc8abbf69e13b81b0938
+  prior_result_access: breadth_institutional_margin_turnover_and_sbl_families_rejected
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 當沖成交占比是不同於成交集中度、方向成交、融資與借券的短線需求機制。
+  data_reuse_disclosure: TX 與 Regime 歷史重用；當沖歷史為目前最終修訂值，不宣稱獨立 OOS 或可營運 vintage。
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  precheck_id: coverage-7faf30306ae22e122ee0
+  decision: coverage_sufficient_for_generic_precheck_but_structurally_below_frozen_trade_minimum
+  eligible_regime_observations: 21
+  artifact: workspace/research/cycles/research-20260822-finmind-day-trading-overheat/coverage/discovery.json
+  artifact_sha256: 94c65a2afdb2a74e2a08201c320a1b62f67d3d7f0ba797cf696e98171dfd8fdb

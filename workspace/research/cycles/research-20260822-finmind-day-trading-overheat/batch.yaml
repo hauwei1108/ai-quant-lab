@@ -1,0 +1,46 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-overheat
+created_at: 2026-08-22T08:39:00+08:00
+owner: Research Agent
+status: completed_rejected_at_frozen_coverage_precheck
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-22-finmind-day-trading-overheat-research.yaml
+objective: 驗證 Bull／High 中 TX 上漲且全市場當沖金額占比極端，能否提供下一 TX 日盤空方反轉 Edge。
+research_family: taiwan-day-trading-overheat
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: dc410576dc6e4b4bb463569e5f5f68a7, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-6bca337c032f2db7d9ef.json
+  similar: workspace/memory/recalls/2026-08-22/memory-recall-e06f206c25655142ca68.json
+  mechanism: workspace/memory/recalls/2026-08-22/memory-recall-309311d09d540d3089b7.json
+  result: no indexed or Repository exact-family matches; rejected turnover families remain distinct
+idea: ideas/taiwan-day-trading-overheat-bull-high-reversal-0.1.0.yaml
+hypothesis: hypotheses/taiwan-day-trading-overheat-bull-high-reversal-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-day-trading-overheat-bull-high-reversal-0.1.0.yaml
+configs: {baseline: configs/discovery.yaml, stress: configs/discovery-stress.yaml}
+discovery_window: 2014-01-01 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 through latest complete approved research date}
+stop_rule: 少於60筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三段少於兩段為正或完整性錯誤即淘汰，不調參救援。
+historical_vintage_limit: 最終修訂歷史只可淘汰或支持前瞻資料蒐集；不能直接授予 Strategy Library、Validation 或 Paper 資格。
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 94c65a2afdb2a74e2a08201c320a1b62f67d3d7f0ba797cf696e98171dfd8fdb
+  precheck_id: coverage-7faf30306ae22e122ee0
+  generic_decision: coverage_sufficient
+  eligible_regime_observations: 21
+  frozen_minimum_round_trips: 60
+  research_decision: structurally_insufficient
+data_download:
+  status: not_attempted_after_decisive_coverage_falsification
+  avoided_provider_requests_estimate: approximately_2600
+candidate_handling:
+  strategy_registered: false
+  reason: 最多21個合格Regime日，不可能達到事前固定的60筆交易下限。
+outputs:
+  conclusion: conclusion.yaml
+  baseline_run: not_run_after_decisive_coverage_falsification
+  stress_run: not_run_after_decisive_coverage_falsification
+  decision: rejected

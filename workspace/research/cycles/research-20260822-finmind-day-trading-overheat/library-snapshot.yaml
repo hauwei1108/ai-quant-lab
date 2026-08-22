@@ -1,0 +1,25 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-overheat
+created_at: 2026-08-22T08:35:07+08:00
+owner: Research Agent
+repository_commit: a68fede280a42eb5c36e071eb70772066500f6c6
+strategy_list_run_id: dc410576dc6e4b4bb463569e5f5f68a7
+strategy_count: 20
+exact_day_trading_overheat_family_in_library: false
+relevant_frontier:
+  experimental_paper:
+    - tmf-foreign-options-agreement-only@0.1.0
+    - tmf-day-price-shock-night-reversal@0.2.0
+  queued_after_current_paper:
+    - tmf-foreign-options-bull-high-short@0.1.0
+  retained_but_not_ready:
+    - tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tmf-prior-day-volume-confirmed-return-long-only@0.1.0
+  recently_rejected_market_wide_families:
+    - price and institutional breadth
+    - total margin crowding
+    - directional turnover and top-ten turnover concentration
+    - SBL short pressure
+deduplication:
+  nearest_rejected_family: top-ten turnover concentration
+  material_difference: 本方向量測已被辨識為當沖的成交金額占市場比重，不以總成交集中度、漲跌成交方向、融資或借券作訊號。

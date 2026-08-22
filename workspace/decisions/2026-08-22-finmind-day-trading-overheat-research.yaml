@@ -1,0 +1,65 @@
+decision_schema_version: 1
+decision_id: finmind-day-trading-overheat-research-20260822
+version: 1.0.0
+created_at: 2026-08-22T08:39:00+08:00
+knowledge_cutoff: 2026-08-22T08:39:00+08:00
+source_agent: Research Agent
+status: completed_rejected_before_development
+decision: 使用 FinMind Sponsor 的全市場當沖成交量值，只探索 Bull／High 中當沖金額占比極端後的次日日盤空方反轉。
+human_approval:
+  source: current Codex task grilling
+  choice: A
+  research_direction: day_trading_overheat_reversal
+  historical_vintage_policy: finalized_history_for_exploratory_screening_only
+  prospective_requirement: surviving result requires daily T-evening vintage collection before Strategy Library or Experimental Paper consideration
+external_contract:
+  owner: FinMind
+  provider_datasets: [TaiwanStockDayTrading, TaiwanStockPrice]
+  request_mode: sponsor_all_market_one_date_per_request
+  authentication: FINMIND_TOKEN
+  account_queries: false
+  official_history_start: 2014-01-01
+  documented_day_trading_update_time: approximately 21:30 Asia/Taipei on T
+  official_finalization_risk: brokers may revise T data through T+2; currently served history does not preserve the T-evening vintage
+data_contract:
+  universe: stock_id matches ^[1-9][0-9]{3}$
+  day_trading_numerator_twd: (sum(BuyAmount) + sum(SellAmount)) / 2
+  market_turnover_denominator_twd: sum(TaiwanStockPrice.Trading_money) over the same numeric-four-digit universe
+  day_trading_turnover_share: day_trading_numerator_twd / market_turnover_denominator_twd
+  minimum_day_trading_security_count: 100
+  minimum_positive_turnover_security_count: 100
+  missing_positive_day_trading_price: reject_whole_day
+  duplicate_stock_date: reject_whole_dataset
+  negative_amount_or_volume: reject_whole_day
+  zero_market_turnover: reject_whole_day
+  signal_operational_use: forbidden_without_prospective_T_evening_vintage_evidence
+  provider_revision_risk: finalized historical values may contain T+1 or T+2 corrections unavailable at the intended T+1 open
+frozen_research_rule:
+  strategy_role: regime_specialist
+  applicable_regime: Bull High only
+  trigger: prior-only 80th percentile day-trading turnover share plus positive TX signal-day open-to-close return
+  execution: next complete TX day-session open short and same-session close flat
+  reference_observations: 252
+  minimum_prior_observations: 126
+  minimum_round_trips: 60
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+boundaries:
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none_until_prospective_vintage_evidence
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+formal_candidate_rule: Finalized-history Discovery may reject the idea or justify prospective data collection only; it cannot by itself authorize Strategy Library registration, historical Validation, Experimental Paper, Signal, Risk, Broker or Live.
+confidence: high
+outcome:
+  coverage_precheck_id: coverage-7faf30306ae22e122ee0
+  eligible_bull_high_observations: 21
+  frozen_minimum_round_trips: 60
+  conclusion: 即使每個合格Regime日都觸發，也不可能達到事前樣本下限，因此不下載當沖資料、不執行績效回測、不建立工具能力。
+  source_change_retained: false
+  paper_or_runtime_effect: none

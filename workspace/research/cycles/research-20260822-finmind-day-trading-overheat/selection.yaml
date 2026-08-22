@@ -1,0 +1,31 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-overheat
+selected_at: 2026-08-22T08:39:00+08:00
+owner: Research Agent
+status: completed_rejected
+maximum_ideas: 4
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-day-trading-overheat-bull-high-reversal-0.1.0
+    rank: 1
+    selected: true
+    reason: 使用已辨識當沖成交占比測量短線交易過熱，經濟機制不同於近期已淘汰的成交集中、方向成交、融資與借券家族。
+formal_candidates_selected: 1
+candidate_registration: not_attempted_because_frozen_coverage_precheck_failed
+backtest_run: not_attempted_after_decisive_coverage_falsification
+capability_resolution:
+  status: withdrawn_as_unnecessary_after_precheck
+  required_public_seams: [market_cli, backtest_cli]
+  safety_effect: 只新增 Research 唯讀資料與回測入口，Paper、Risk、Broker、Automation、部署與 Live 均不得變更。
+  repository_source_change_retained: false
+coverage:
+  precheck_id: coverage-7faf30306ae22e122ee0
+  generic_decision: coverage_sufficient
+  eligible_regime_observations: 21
+  frozen_minimum_round_trips: 60
+  final_decision: rejected_structurally_insufficient
+human_resolution:
+  approved_at: 2026-08-22T08:38:00+08:00
+  choice: A
+  interpretation: 先以最終修訂歷史快速篩選；存活後才收集可營運的 T-evening 前瞻版本。
+  decision: workspace/decisions/2026-08-22-finmind-day-trading-overheat-research.yaml

@@ -1,0 +1,51 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-finmind-day-trading-overheat
+created_at: 2026-08-22T08:55:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-day-trading-overheat-bull-high-reversal@0.1.0
+plain_language_conclusion: 2014至2018年只有21個Bull／High合格日；策略事前要求至少60筆交易，所以即使21天全部觸發也不可能達標。這是樣本數不足淘汰，不是績效虧損淘汰。
+coverage:
+  command: backtest coverage
+  precheck_id: coverage-7faf30306ae22e122ee0
+  artifact: coverage/discovery.json
+  artifact_sha256: 94c65a2afdb2a74e2a08201c320a1b62f67d3d7f0ba797cf696e98171dfd8fdb
+  discovery_period: 2014-01-01 through 2018-12-28
+  market_day_observations: 1229
+  classification_ready_observations: 956
+  eligible_regime_observations: 21
+  applicable_regime_observations: {Bull|High: 21}
+  generic_minimum_eligible_regime_observations: 12
+  generic_tool_decision: coverage_sufficient
+falsification_gate:
+  frozen_minimum_round_trips: 60
+  mathematical_maximum_round_trips_before_signal_filter: 21
+  passed: false
+  reason: 每個合格Regime日最多一筆；21小於60，而且加入當沖極端與TX上漲條件後只會更少。
+execution:
+  finmind_day_trading_download: not_attempted
+  baseline_backtest: not_attempted
+  stress_backtest: not_attempted
+  reason: 覆蓋率已足以否證，不浪費FinMind額度或以績效結果誘惑事後降標。
+historical_vintage_policy:
+  finalized_history_accessed: false
+  prospective_T_evening_collection_started: false
+  strategy_library_eligible: false
+  experimental_paper_eligible: false
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+no_rescue:
+  minimum_trade_count_lowered: false
+  regime_expanded: false
+  threshold_changed: false
+  direction_inverted: false
+  holding_period_changed: false
+  signal_formula_changed: false
+research_implication:
+  rejected_claim: 以2014至2018 Bull／High限定樣本，可驗證當沖過熱後隔日日盤放空的穩健Edge。
+  prohibited_next_step: 不得用同一探索期降低60筆下限、擴張Regime或改訊號救援。
+  reusable_insight: 當策略限定稀有Regime時，先把最大可能交易數與樣本下限比較，再決定是否購買或下載外部資料。
+  next_frontier: 尋找更高事件頻率但仍有明確Regime邏輯的不同機制。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
