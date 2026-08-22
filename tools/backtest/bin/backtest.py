@@ -26,7 +26,10 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.58.0"
+ENGINE_VERSION = "1.59.0"
+COVERAGE_ONLY_ENGINES = {
+    "tx-taiwan-total-turnover-participation-intraday",
+}
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -586,7 +589,9 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
     if candidate.get("stage") != "idea":
         raise CliError(2, "research_coverage_stage_invalid", "預檢 Candidate 必須是 idea")
     engine_id = candidate.get("engine_id")
-    if not isinstance(engine_id, str) or engine_id not in SUPPORTED_STRATEGIES:
+    if not isinstance(engine_id, str) or engine_id not in (
+        set(SUPPORTED_STRATEGIES) | COVERAGE_ONLY_ENGINES
+    ):
         raise CliError(2, "research_coverage_engine_invalid", "預檢 Candidate 必須指定已支援 Engine")
     market = candidate.get("market")
     regime_spec = candidate.get("regime_spec")
@@ -637,6 +642,36 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
         "regime_eligibility": eligibility,
         "minimum_eligible_regime_observations": minimum,
     }
+    if engine_id == "tx-taiwan-total-turnover-participation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-TOP10-TURNOVER-CONCENTRATION",
+            "signal_field": "total_turnover_money_twd",
+            "reference_observations": 252,
+            "minimum_prior_observations": 126,
+            "upper_percentile": 0.70,
+            "direction_alignment": "Bull_positive_long_Bear_negative_short",
+        }
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or not isinstance(event_filter.get("minimum_long_events"), int)
+            or isinstance(event_filter.get("minimum_long_events"), bool)
+            or event_filter["minimum_long_events"] < 1
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 1
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "總成交金額 Coverage 必須固定資料欄位、事前門檻及多空最低事件數",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": event_filter["minimum_long_events"],
+            "minimum_short_events": event_filter["minimum_short_events"],
+        }
     if engine_id == "tx-day-price-shock-night-reversal":
         session_intersection = coverage.get("session_intersection")
         expected_intersection = {
@@ -711,6 +746,89 @@ def coverage_regime_applicable(tag: dict[str, Any], eligibility: dict[str, Any])
         ):
             return True
     return False
+
+
+def total_turnover_participation_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    turnover_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+) -> dict[str, Any]:
+    """Count exact next-day executable events without calculating returns or P&L."""
+
+    event_filter = profile["event_filter"]
+    window = int(event_filter["reference_observations"])
+    minimum_prior = int(event_filter["minimum_prior_observations"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    thresholds: dict[str, float] = {}
+    totals: dict[str, float] = {}
+    prior_totals: list[float] = []
+    for row in sorted(turnover_rows, key=lambda item: str(item["date"])):
+        day_text = str(row["date"])
+        total = float(row["total_turnover_money_twd"])
+        if len(prior_totals) >= minimum_prior:
+            thresholds[day_text] = percentile(prior_totals[-window:], upper_fraction)
+        totals[day_text] = total
+        prior_totals.append(total)
+
+    long_events = 0
+    short_events = 0
+    threshold_ready = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        total = totals.get(str(observation["date"]))
+        threshold = thresholds.get(str(observation["date"]))
+        signal_field_ready += int(total is not None)
+        threshold_ready += int(threshold is not None)
+        if total is None or threshold is None or total < threshold or index + 1 >= len(series):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        direction = tag.get("direction")
+        if not coverage_regime_applicable(tag, profile["regime_eligibility"]):
+            continue
+        signal_move = float(observation["close"]) - float(observation["open"])
+        if direction == "Bull" and signal_move > 0:
+            long_events += 1
+        elif direction == "Bear" and signal_move < 0:
+            short_events += 1
+        else:
+            continue
+        applicable_by_regime[f"{direction}|{tag['volatility']}"] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "threshold_ready_observations": threshold_ready,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
 
 
 def python_node_hashes(
@@ -10619,6 +10737,7 @@ def command_health(_: argparse.Namespace):
             "ready": yaml is not None,
             "engine_version": ENGINE_VERSION,
             "supported_strategies": SUPPORTED_STRATEGIES,
+            "coverage_only_engines": sorted(COVERAGE_ONLY_ENGINES),
             "validation": True,
             "validation_policy_versions": ["legacy-v1", "2.0.0"],
             "regime_aware": True,
@@ -10641,6 +10760,7 @@ def command_health(_: argparse.Namespace):
                 "candidate_schema_version": 5,
                 "minimum_eligible_regime_observations": 12,
                 "same_contract_day_to_night_intersection": True,
+                "total_turnover_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -10698,6 +10818,33 @@ def command_coverage(args: argparse.Namespace):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
     rows, market_evidence = load_market(args.data, start, end)
     series = front_series(rows, "day")
+    turnover_rows: list[dict[str, Any]] = []
+    turnover_evidence: list[dict[str, Any]] = []
+    if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "reference_observations",
+            "minimum_prior_observations",
+            "upper_percentile",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "總成交金額 Coverage Config 必須與 Candidate 凍結事件門檻一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "總成交金額 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        turnover_rows, turnover_evidence = load_taiwan_top10_turnover_concentration(
+            start,
+            end,
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -10780,14 +10927,53 @@ def command_coverage(args: argparse.Namespace):
         ):
             eligible_regime_observations += 1
             applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+    exact_event_coverage: dict[str, Any] = {}
+    if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
+        exact_event_coverage = total_turnover_participation_event_coverage(
+            series,
+            coverage_tags,
+            turnover_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     minimum = profile["minimum_eligible_regime_observations"]
-    decision = (
-        "coverage_sufficient"
-        if eligible_regime_observations >= minimum
-        else "coverage_insufficient"
-    )
+    coverage_passed = eligible_regime_observations >= minimum
+    if exact_event_coverage:
+        exact_event_coverage["failed_gates"] = [
+            gate
+            for gate, failed in (
+                ("minimum_total_events", eligible_regime_observations < minimum),
+                (
+                    "minimum_long_events",
+                    exact_event_coverage["eligible_long_events"]
+                    < profile["event_filter"]["minimum_long_events"],
+                ),
+                (
+                    "minimum_short_events",
+                    exact_event_coverage["eligible_short_events"]
+                    < profile["event_filter"]["minimum_short_events"],
+                ),
+            )
+            if failed
+        ]
+        coverage_passed = coverage_passed and (
+            exact_event_coverage["eligible_long_events"]
+            >= profile["event_filter"]["minimum_long_events"]
+            and exact_event_coverage["eligible_short_events"]
+            >= profile["event_filter"]["minimum_short_events"]
+        )
+    decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
-        "|".join(item["sha256"] for item in market_evidence).encode("utf-8")
+        "|".join(
+            item["sha256"] for item in [*market_evidence, *turnover_evidence]
+        ).encode("utf-8")
     ).hexdigest()
     profile_hash = canonical_sha256(profile)
     precheck_id = "coverage-" + hashlib.sha256(
@@ -10822,6 +11008,11 @@ def command_coverage(args: argparse.Namespace):
                 else 0.0
             ),
             "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+            **{
+                key: value
+                for key, value in exact_event_coverage.items()
+                if key != "applicable_regime_observations"
+            },
         },
         "evidence": [
             {"type": "research_candidate", "path": str(candidate_path), "sha256": candidate_hash},
@@ -10833,6 +11024,7 @@ def command_coverage(args: argparse.Namespace):
                 "sha256": product_spec_hash,
             },
             *market_evidence,
+            *turnover_evidence,
         ],
         "backtest_executed": False,
         "performance_metrics_calculated": False,
@@ -10865,9 +11057,13 @@ def command_coverage(args: argparse.Namespace):
             },
             evidence=artifact["evidence"],
             warnings=(
-                ["適用 Regime 歷史樣本不足；不得登錄 Candidate 或啟動 Backtest Run。"]
-                if decision == "coverage_insufficient"
-                else ["覆蓋率達標只允許進入正式 Candidate 登錄；不代表策略有績效或可交易。"]
+                ["精確可執行事件未通過事前總量或多空分向門檻；不得登錄 Candidate 或啟動 Backtest Run。"]
+                if decision == "coverage_insufficient" and exact_event_coverage
+                else (
+                    ["適用 Regime 歷史樣本不足；不得登錄 Candidate 或啟動 Backtest Run。"]
+                    if decision == "coverage_insufficient"
+                    else ["覆蓋率達標只允許進入正式 Candidate 登錄；不代表策略有績效或可交易。"]
+                )
             ),
         ),
         0,

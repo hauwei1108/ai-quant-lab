@@ -1,0 +1,29 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-finmind-total-turnover-participation
+created_at: 2026-08-22T10:11:33+08:00
+owner: Research Agent
+status: completed_rejected_after_coverage
+selected_idea: taiwan-total-turnover-participation-regime-continuation@0.1.0
+selection_before_new_result: true
+selection_basis: 全市場絕對成交金額代表參與廣度與流動性，與已淘汰的前十大成交集中度是不同經濟機制；現有封存資料已含該欄位，可先零新增資料成本檢查事件數。
+user_approval:
+  choice: A
+  meaning: 只增加公開 coverage 事件計數，不做績效回測。
+coverage_gate:
+  minimum_total_events: 120
+  minimum_long_events: 30
+  minimum_short_events: 30
+  insufficient_effect: reject_without_performance_evaluator
+sealed_after_coverage:
+  performance_metrics: forbidden_in_current_scope
+  validation_2019_2022: sealed
+  later_2023_plus: sealed
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage_result:
+  artifact: coverage/discovery.json
+  sha256: 7c0d02caad6f3aa1be46278b2b720051d85ef6c27616b033dabf81faf1c5df9e
+  total_events: 204
+  long_events: 185
+  short_events: 19
+  decision: coverage_insufficient
+  failed_gate: minimum_short_events

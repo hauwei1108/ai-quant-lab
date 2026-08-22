@@ -1,0 +1,52 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-finmind-total-turnover-participation
+created_at: 2026-08-22T10:13:32+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-total-turnover-participation-regime-continuation@0.1.0
+plain_language_conclusion: 全市場成交金額異常放大且方向一致的事件共有204次，但其中185次是Bull多方、Bear空方只有19次，低於事前要求的30次。這個條件過度偏向多頭，不能成為原先定義的Bull／Bear雙向Regime策略，因此不做績效回測，也不改成只做多來救結果。
+data_evidence:
+  turnover_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  reused_field: total_turnover_money_twd
+  observation_count: 3442
+  tx_market_day_observations: 3465
+  period: 2005-01-03 through 2018-12-28
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  qualification_eligible: false
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 7c0d02caad6f3aa1be46278b2b720051d85ef6c27616b033dabf81faf1c5df9e
+  evaluation_observations: 3465
+  classification_ready_observations: 3192
+  signal_field_ready_observations: 3442
+  threshold_ready_observations: 3316
+  exact_executable_events: 204
+  Bull_long_events: 185
+  Bear_short_events: 19
+  regime_breakdown: {Bear_High: 14, Bear_Normal: 5, Bull_High: 21, Bull_Low: 117, Bull_Normal: 47}
+falsification_gate:
+  minimum_total_events: {required: 120, observed: 204, passed: true}
+  minimum_Bull_long_events: {required: 30, observed: 185, passed: true}
+  minimum_Bear_short_events: {required: 30, observed: 19, passed: false}
+  overall_passed: false
+performance:
+  backtest_executed: false
+  metrics_calculated: false
+  reason: coverage failed before performance implementation
+no_rescue:
+  threshold_changed: false
+  long_only_variant_created: false
+  direction_inverted: false
+  regime_changed: false
+  holding_period_changed: false
+  data_universe_changed: false
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+research_implication:
+  rejected_claim: 高現貨總成交金額能同時支撐Bull多方與Bear空方的次日日盤延續策略
+  useful_observation: 高成交金額事件主要集中在Bull，Bear樣本稀少；若未來要研究只做多，必須視為新的事前假設，不能用本次結果事後改寫。
+  next_frontier: 回到尚未完成的當沖過熱資料研究，或選擇不依賴單一方向稀少事件的獨立機制。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

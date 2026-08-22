@@ -104,6 +104,10 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
 - `tx-day-price-shock-cross-session-reversal` 仍拒絕並回傳
   `research_coverage_session_intersection_unsupported`；日盤 Regime 計數不能充當跨 Session
   執行 Evidence。
+- `tx-taiwan-total-turnover-participation-intraday` 是 coverage-only Engine。它使用既有封存現貨資料的
+  `total_turnover_money_twd`，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位，
+  並只計入 Bull 上漲多方或 Bear 下跌空方、下一完整日仍是同一明確契約且到期安全的事件。
+  Artifact 分開記錄多方與空方事件數；此 Engine 不支援 `run`、`signal` 或任何績效與交易效果。
 - Artifact 只能寫入 `workspace/research/cycles/`，不可覆寫；重試只有內容完全相同時可冪等重用。
 - 結果只有 `coverage_sufficient` 或 `coverage_insufficient`。不足是正常研究停止，不是策略績效失敗。
 - `coverage_sufficient` 只允許草稿補上雜湊綁定 Evidence 後交給 `strategy register`；它不代表有 Edge、不等於交易筆數、不替代 Round Trip、成本、Validation、Paper 或 Live Gate。

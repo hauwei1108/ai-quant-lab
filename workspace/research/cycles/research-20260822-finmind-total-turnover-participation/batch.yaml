@@ -1,0 +1,40 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-finmind-total-turnover-participation
+created_at: 2026-08-22T10:11:33+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 只驗證全市場絕對成交金額高檔、Regime 與 TX 同向的次日可執行事件是否足夠。
+research_family: taiwan-total-turnover-participation
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 4cfcb5836eca491392cfe23dac8aa4f8, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-d9584b3b63b17aa66a51.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-4931169f2578e78802f5.json
+  mechanism: workspace/memory/recalls/2026-08-22/memory-recall-d2594f2304243f21dd77.json
+  result: exact family absent; rejected top-10 concentration is a distinct nearby mechanism
+idea: ideas/taiwan-total-turnover-participation-regime-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-total-turnover-participation-regime-continuation-0.1.0.yaml
+candidate: candidates/tx-taiwan-total-turnover-participation-regime-continuation-0.1.0.yaml
+config: configs/discovery.yaml
+discovery_window: 2005-01-03 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 through latest complete approved research date}
+stop_rule: 少於120個精確事件、Bull-long少於30個或Bear-short少於30個便淘汰，不建績效引擎、不調門檻、不反向、不改Regime或資料口徑救援。
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 7c0d02caad6f3aa1be46278b2b720051d85ef6c27616b033dabf81faf1c5df9e
+  exact_events: 204
+  Bull_long: 185
+  Bear_short: 19
+  minimums: {total: 120, Bull_long: 30, Bear_short: 30}
+  decision: coverage_insufficient
+candidate_handling:
+  strategy_registered: false
+  performance_engine_created: false
+  reason: Bear-short 只有19次，未達事前最低30次；依停止規則直接淘汰。
+outputs:
+  conclusion: conclusion.yaml
+  decision: rejected_before_performance

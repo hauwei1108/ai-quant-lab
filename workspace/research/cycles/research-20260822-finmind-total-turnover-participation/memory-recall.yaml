@@ -1,0 +1,22 @@
+memory_recall_schema_version: 1
+cycle_id: research-20260822-finmind-total-turnover-participation
+created_at: 2026-08-22T10:08:25+08:00
+owner: Research Agent
+index:
+  path: workspace/memory/indexes/2026-08-22/memory-index-d9584b3b63b17aa66a51.json
+  sha256: 801063c722ebdaf413fa6100fe06780ebd6229d2e1f7c2d49a8bec84851d1f58
+  as_of: 2026-08-22T09:44:59+08:00
+queries:
+  - query: TX total market turnover participation liquidity continuation Regime rejected
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-4931169f2578e78802f5.json
+    sha256: e72233de53431e58fdab698be3534f45e4d76fe2aa6688c27ea9db1185f4cfec
+    result_count: 0
+  - query: Taiwan cash equity absolute turnover broad participation futures next day
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-d2594f2304243f21dd77.json
+    sha256: 7ea24845a3c09eacf208ed7c26ea44bcb9d2294b2633b6fdba39fd73cae7b682
+    result_count: 0
+conclusion: 記憶索引沒有找到以全市場絕對成交金額衡量廣泛參與、再測次日 TX 同向延續的既有結果。
+known_nearby_rejection:
+  family: taiwan-top10-turnover-concentration
+  distinction: 既有淘汰研究衡量前十大成交占比；本次只看全體四碼證券成交金額總量，不使用集中度。
+authority_effect: none

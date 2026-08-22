@@ -1,0 +1,79 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-total-turnover-participation-regime-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T10:11:33+08:00
+owner: Research Agent
+engine_id: tx-taiwan-total-turnover-participation-intraday
+strategy_role: regime_specialist
+hypothesis: 現貨全市場成交金額達事前高檔、TX 當日方向與 Bull／Bear 一致時，下一完整 TX 日盤可能延續原方向。
+falsifiable_claim: Discovery 必須先有至少 120 個真正可執行事件，且多空各至少 30 個；不足便不開發績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day total turnover reaches its prior-only upper threshold while TX return aligns with Bull or Bear
+  direction: Bull positive long; Bear negative short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  signal_field: total_turnover_money_twd
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  require_regime_aligned_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.70]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - total-turnover threshold excludes signal day and future observations
+  - TX signal-day return must align with Bull-long or Bear-short
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable Discovery events
+  - fewer than 30 Bull-long events
+  - fewer than 30 Bear-short events
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-total-turnover-participation
+  cycle_id: research-20260822-finmind-total-turnover-participation
+  hypothesis_fingerprint: 4bf7ce386f92f0f60ea445ef5932f56d56e413d4066a1aebd5de409b59b2f344
+  prior_result_access: exact family absent; top10 concentration rejection distinguished
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 整體參與強度與集中度、漲跌家數、法人方向及期貨自身成交量不同。
+  data_reuse_disclosure: TX、Regime 與同一現貨原始資料曾使用，不宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+    signal_field: total_turnover_money_twd
+    reference_observations: 252
+    minimum_prior_observations: 126
+    upper_percentile: 0.70
+    minimum_long_events: 30
+    minimum_short_events: 30
+    direction_alignment: Bull_positive_long_Bear_negative_short

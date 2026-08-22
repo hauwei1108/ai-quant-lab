@@ -1,0 +1,47 @@
+research_idea_schema_version: 1
+idea_id: taiwan-total-turnover-participation-regime-continuation-0.1.0
+created_at: 2026-08-22T10:11:33+08:00
+owner: Research Agent
+status: selected_for_coverage_only
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-total-turnover-participation
+hypothesis: Bull 或 Bear 市場中，現貨全市場成交金額異常放大且 TX 當日同向，代表廣泛資金參與可能延續到下一個 TX 日盤。
+economic_mechanism: 用全部有效四碼證券的成交金額總和衡量整體市場參與與流動性；不是看資金是否集中在少數熱門證券，也不是使用 TX 自身成交量。
+frontier_distinction:
+  rejected_top10_concentration: 衡量前十大成交金額占全市場比例，178 筆交易在成本前後與所有子期間皆虧損。
+  existing_tx_volume: 使用期貨市場自身成交量確認期貨報酬。
+  current_signal: 使用現貨全市場絕對成交金額，僅先檢查高參與且方向一致的歷史事件數。
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  reused_field: total_turnover_money_twd
+  stock_id_pattern: '^[1-9][0-9]{3}$'
+  universe: mixed TWSE, TPEX, emerging and TDR numeric four-digit records
+  minimum_positive_turnover_security_count: 100
+  observation_status: complete
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+frozen_event_rule:
+  reference: prior 252 eligible total-turnover observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  long: total turnover at or above the prior-only threshold, TX signal-day open-to-close positive, applicable Regime Bull
+  short: total turnover at or above the prior-only threshold, TX signal-day open-to-close negative, applicable Regime Bear
+  regime_attribution_lag: prior_completed_day
+  forbidden_regime: Sideway or uncertain remains cash
+  executable_event: next complete TX day has the same explicit near contract, complete open and close, calendar gap at most four days, and more than three trading days to expiry
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+sample_plan:
+  discovery: 2005-01-03 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+coverage_falsification:
+  - at least 120 exact executable events
+  - at least 30 Bull-long events
+  - at least 30 Bear-short events
+  - any failure rejects before performance implementation, without threshold, direction, Regime, holding period or data-universe rescue
+current_scope: event_count_only_no_performance
+effects: {strategy_library: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

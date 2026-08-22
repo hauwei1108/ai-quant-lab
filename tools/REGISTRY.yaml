@@ -474,7 +474,9 @@ tools:
       - tx-taiwan-top10-turnover-concentration-intraday
       - tx-taiwan-sbl-short-pressure-intraday
       - tx-dealer-hedging-pressure-intraday
-    engine_version: 1.58.0
+    coverage_only_engines:
+      - tx-taiwan-total-turnover-participation-intraday
+    engine_version: 1.59.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -747,6 +749,14 @@ tools:
         required_prices: [day_open, day_high, day_low, day_close, night_open, night_close]
         expiry_safe: required
         post_night_session_position: zero
+      exact_event_filters:
+        tx-taiwan-total-turnover-participation-intraday:
+          source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+          signal_field: total_turnover_money_twd
+          threshold_reference: prior_only_252_observations_minimum_126_percentile_0.70
+          direction_alignment: Bull_positive_long_Bear_negative_short
+          next_day_execution: complete_same_explicit_contract_and_expiry_safe
+          performance_support: false
       cross_session_effect: reject_until_session_intersection_coverage_supported
       output_root: workspace/research/cycles/
       historical_regime_only: true

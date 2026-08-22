@@ -1,0 +1,41 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-total-turnover-participation-regime-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-22T10:11:33+08:00
+owner: Research Agent
+family_id: taiwan-total-turnover-participation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-total-turnover-participation-intraday
+hypothesis: 現貨全市場成交金額達事前高檔、TX 當日方向與 Bull／Bear 一致時，先驗證下一完整 TX 日盤可執行事件是否足夠。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260822-finmind-total-turnover-participation/ideas/taiwan-total-turnover-participation-regime-continuation-0.1.0.yaml
+  sha256: 4bf7ce386f92f0f60ea445ef5932f56d56e413d4066a1aebd5de409b59b2f344
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Sideway, uncertain]
+parameters:
+  source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  signal_field: total_turnover_money_twd
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  regime_attribution_lag: prior_completed_day
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+coverage_gate: {minimum_total_events: 120, minimum_long_events: 30, minimum_short_events: 30}
+evaluation_use: exploratory_only
+performance_effect: none
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
