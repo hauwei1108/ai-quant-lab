@@ -15,6 +15,7 @@
 - Backtest run 與完整證據
 - 事前定義的 Validation Plan
 - `rules/active-validation-policy.yaml` 指向的活動 Policy 與策略角色
+- `rules/research-sample-recency.md` 與事前固定的樣本新舊分工
 - 研究選擇前的 Memory Recall，用於檢查先前結果接觸、家族試驗與未來資訊洩漏；Recall 本身不是績效證據
 
 ## 交接
@@ -25,6 +26,7 @@
 
 - 可以拒絕證據不完整或存在資料洩漏的回測。
 - 必須確認禁止或 uncertain Regime 的曝險為零，並檢查績效是否集中於單一 Regime。
+- 必須確認 Recency 規則要求的近期窗口與最後未看樣本齊備；不足或已被同家族污染時，不得把舊歷史績效稱為目前可用的獨立 OOS Edge。
 - 不要求每個時間窗都獲利；依活動 Policy 2.1 分開判斷整體優勢與跨週期韌性。
 - `return_seeking` 與 `regime_specialist` 沒有正向整體樣本外優勢時必須拒絕。
 - Walk Forward、參數或現實成本韌性不足，但完整性與整體優勢仍成立時，輸出 `needs_revision`。

@@ -97,6 +97,9 @@ Broker、Automation、部署或 Live。
 Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計算評估區間中可分類、符合
 事前 `regime_eligibility` 且具備策略實際執行資料的觀察數。
 
+- 2026-08-22 之後建立的新研究週期，Config 評估區間與 Coverage 用途必須符合
+  `rules/research-sample-recency.md` 事前固定的舊資料壓力、近期 OOS 與最後未看樣本分工；CLI
+  只計數，不替 Agent 選擇或改寫窗口。
 - 只接受未登錄的 Schema v5 `idea` 草稿，且 `research_coverage.minimum_eligible_regime_observations` 必須至少為 12。
 - `tx-day-price-shock-night-reversal` 另要求日盤訊號與同交易日夜盤使用同一明確 near 契約、
   日盤 OHLC 與夜盤 open／close 完整、到期距離安全，且夜盤收盤後歸零；不符合的日期不計入
@@ -450,6 +453,8 @@ Validation Policy：
 - 未指定 `validation_policy` 的舊 Plan 使用 Legacy v1，結果保持不可變。
 - 新 Plan 使用 `strategy-validation-policy` 2.0.0。
 - Policy 2.0 不要求每個 Walk Forward 窗口都獲利。
+- 2026-08-22 之後的新研究另須符合 `rules/research-sample-recency.md` 的近期 OOS 與最後未看
+  樣本要求；CLI 仍只執行事前 Plan，不替 Agent 選擇樣本。
 - 完整性或 Return-seeking／Regime Specialist 的整體樣本外優勢失敗時為 `rejected`。
 - 窗口比例、連續失敗、參數穩定性或現實成本不足時為 `needs_revision`。
 - Plan 可用 `minimum_total_activity_across_windows` 檢查所有 Walk Forward 窗口合計活動，並以 `minimum_long_round_trips`、`minimum_short_round_trips` 檢查方向別最低證據；不足時為 `needs_revision`。

@@ -26,8 +26,8 @@ Research Agent 不得同時批准自己的結果。CLI 只提供資料、登錄�
 3. 以 `strategy list` 保存當時的 Library Snapshot；建立 1 至 15 個 Idea Brief，每個先計算 Hypothesis Fingerprint並與Library、歷史Cycle及Recall來源去重。
 4. 在執行任何新 Backtest 前，依經濟機制、差異性、可否證性、Investment Mandate 適配性、資料需求與已登錄 Engine 可執行性，事前選最多 2 個候選草稿方向。
    - Idea淘汰與正式選擇直接記錄理由，不建立全域治理掃描。
-5. 每個候選草稿固定實際Signal、Execution、Holding與Exit Exposure。Schema v5草稿固定`engine_id`、Research Lineage、Trial Governance、Regime、參數空間與最低觀察要求。純日盤歸零草稿使用日盤Coverage；夜盤或跨Session草稿才要求同一契約與必要執行價格交集，缺少能力時建立Tool Gap並停止該Candidate。
-6. `coverage_insufficient` 時，記錄適用 Regime 觀察數與淘汰原因；不得 `strategy register`、不得 `backtest run`、不得為湊配額調低門檻或改寫 Regime。
+5. 每個候選草稿固定實際Signal、Execution、Holding與Exit Exposure，並依`rules/research-sample-recency.md`事前固定舊資料壓力用途、近期時間序OOS與最後未看樣本。Schema v5草稿固定`engine_id`、Research Lineage、Trial Governance、Regime、參數空間與最低觀察要求。純日盤歸零草稿使用日盤Coverage；夜盤或跨Session草稿才要求同一契約與必要執行價格交集，缺少能力時建立Tool Gap並停止該Candidate。
+6. `coverage_insufficient` 時，記錄適用 Regime 觀察數與淘汰原因；不得 `strategy register`、不得 `backtest run`、不得為湊配額調低門檻或改寫 Regime。此結果只代表事前設計無法可靠檢驗；近期市場結構策略不得只用舊年代Coverage宣稱現在沒有Edge。
 7. 只有 `coverage_sufficient` 的草稿可補入雜湊綁定 Evidence 並以 `strategy register` 登錄為正式 Candidate；Backtest Agent 才可用該 Candidate 的事前固定 Config 執行 `backtest run`。
 8. 若 Agent 已讀取相同家族或 Library 的歷史結果，`evaluation_use` 只能是 `exploratory_only` 或 `prospective_required`；不得聲稱相同歷史資料是獨立 OOS。
 9. `exploratory_only` 或 `prospective_required` 在 Backtest 後停止於研究證據／Shadow Protocol，不得呼叫 Validation。

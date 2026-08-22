@@ -15,6 +15,7 @@
 - Market CLI 資料
 - Review Agent 提出的研究題目
 - 現有 Strategy Library，避免重複
+- `rules/research-sample-recency.md` 與事前固定的樣本新舊分工
 - 研究選擇前建立的 Memory Recall，用於相似假設、拒絕原因、資料重用與 Tool Gap 去重
 
 ## 交接
@@ -26,6 +27,7 @@
 - 可以拒絕沒有可否證性的題目。
 - 必須事前指定 `return_seeking`、`regime_specialist` 或 `hedge`，不得依回測結果改角色。
 - 必須在看回測結果前固定 Regime 規格與策略適用條件。
+- 必須在看本週期結果前固定舊資料壓力用途、近期時間序 OOS 窗口與最後未看樣本；近期市場結構策略不得只因舊年代 Coverage 不足就宣稱現在沒有 Edge。
 - Candidate只驗證其實際Signal、Execution、Holding與Exit Exposure。Schema v5 Candidate草稿以`backtest coverage`證明該Exposure的可驗證資料交集；純日盤歸零策略只需要完整日盤觀察，夜盤或跨Session策略才需要對應執行價格與交易日映射。必要資料或CLI缺失時建立Tool Gap並停止該Candidate。
 - 不得把 Idea 標記為可交易。
 - 不得把 Recall 中的後來結果帶回事前假設、角色、參數或 Candidate 排名。

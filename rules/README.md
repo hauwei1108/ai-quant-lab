@@ -13,6 +13,7 @@
 ## 研究、回測與策略 Qualification
 
 - `strategy-lifecycle.md`
+- `research-sample-recency.md` 定義舊資料壓力測試、近期滾動 OOS 與最後未看樣本的分工
 - `active-validation-policy.yaml` 指向的活動 Validation Policy
 - 實際 Signal、Execution、Holding、Exit Exposure 涉及的資料與策略規格
 

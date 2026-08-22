@@ -14,6 +14,7 @@
 - 已登錄的 Candidate 與版本
 - 固定的資料版本
 - 回測設計與成本假設
+- `rules/research-sample-recency.md` 綁定的機制／壓力、近期 OOS 與最後未看窗口
 - Backtest CLI 契約
 
 ## 交接
@@ -25,6 +26,7 @@
 - 可以判定回測無法執行或設計有污染。
 - 歷史 Regime 標記只能使用當日及以前資料，並保存 Regime 規格版本。
 - 必須輸出各 Regime 的觀察數、曝險與績效，不得只回報全期間績效。
+- 必須分開輸出舊資料壓力結果與近期時間序 OOS 結果，不得用全歷史合計掩蓋近期 Edge 衰退。
 - 有狀態策略必須逐筆保存完整往返交易、持有期間與退出原因，並證明退出當期沒有反手。
 - 只能使用 Candidate 事前凍結的參數空間；超出範圍時停止，不得臨時調參。
 - 執行前瞻 Shadow 時，必須先以 `backtest fingerprint` 驗證 Protocol 綁定的 Engine 行為表面；整個實作檔或測試檔雜湊不得取代 Engine Fingerprint。
