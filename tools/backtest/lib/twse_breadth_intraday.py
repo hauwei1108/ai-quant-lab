@@ -55,7 +55,8 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     total_margin = hypothesis_id.startswith("taiwan-total-margin-countertrend-crowding-")
     down_turnover = hypothesis_id.startswith("taiwan-down-turnover-capitulation-")
     turnover_concentration = hypothesis_id.startswith("taiwan-top10-turnover-concentration-")
-    upper_only = total_margin or down_turnover or turnover_concentration
+    sbl_short_pressure = hypothesis_id.startswith("taiwan-sbl-short-pressure-")
+    upper_only = total_margin or down_turnover or turnover_concentration or sbl_short_pressure
     names = (
         (
             "reference_observations",
@@ -87,9 +88,11 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     agreement_close_value = hypothesis_id.startswith(
         "taiwan-foreign-trust-agreement-close-value-"
     )
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or sbl_short_pressure
     expected_scope = (
-        "numeric_four_digit_turnover_concentration"
+        "numeric_four_digit_sbl_short_pressure"
+        if sbl_short_pressure
+        else "numeric_four_digit_turnover_concentration"
         if turnover_concentration
         else "numeric_four_digit_directional_turnover"
         if down_turnover
@@ -108,7 +111,9 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     if (
         frozen.get("signal_field" if upper_only else "signal_scope" if agreement_close_value else "breadth_scope")
         != (
-            "top_10_turnover_share"
+            "sbl_short_pressure_ratio"
+            if sbl_short_pressure
+            else "top_10_turnover_share"
             if turnover_concentration
             else "down_turnover_share"
             if down_turnover
@@ -168,6 +173,17 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
             "twse_breadth_parameters_invalid",
             "Total-margin source identity or TX confirmation is invalid",
         )
+    if sbl_short_pressure and (
+        frozen.get("source_dataset") != "TaiwanDailyShortSaleBalances"
+        or frozen.get("minimum_eligible_security_count") != 100
+        or frozen.get("margin_short_fields_used") is not False
+        or frozen.get("previous_balance_used") is not False
+        or frozen.get("require_negative_tx_signal_day_return") is not True
+    ):
+        raise TwseBreadthIntradayError(
+            "twse_breadth_parameters_invalid",
+            "SBL source identity, exclusions, or TX confirmation is invalid",
+        )
     if down_turnover and (
         frozen.get("source_dataset") != "TaiwanStockPrice"
         or frozen.get("denominator") != "up_turnover_money_twd + down_turnover_money_twd"
@@ -215,6 +231,7 @@ def evaluate_twse_breadth_intraday(
         "taiwan-total-margin-countertrend-crowding-bear-continuation",
         "taiwan-down-turnover-capitulation-bear-reversal",
         "taiwan-top10-turnover-concentration-regime-continuation",
+        "taiwan-sbl-short-pressure-bear-high-continuation",
     }:
         raise TwseBreadthIntradayError(
             "twse_breadth_hypothesis_unsupported", "Only frozen research hypotheses are supported"
@@ -259,10 +276,13 @@ def evaluate_twse_breadth_intraday(
     turnover_concentration = str(hypothesis_id).startswith(
         "taiwan-top10-turnover-concentration-"
     )
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration
+    sbl_short_pressure = str(hypothesis_id).startswith("taiwan-sbl-short-pressure-")
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or sbl_short_pressure
     expected_market = "TAIWAN_TOTAL" if total_margin else "TAIWAN_MIXED" if mixed_market else "TWSE"
     expected_scope = (
-        "numeric_four_digit_turnover_concentration"
+        "numeric_four_digit_sbl_short_pressure"
+        if sbl_short_pressure
+        else "numeric_four_digit_turnover_concentration"
         if turnover_concentration
         else "numeric_four_digit_directional_turnover"
         if down_turnover
@@ -302,7 +322,32 @@ def evaluate_twse_breadth_intraday(
                 "twse_breadth_duplicate", "TWSE breadth contains a duplicate date"
             )
         try:
-            if turnover_concentration:
+            if sbl_short_pressure:
+                eligible_count = int(row["eligible_security_count"])
+                sales = int(row["sbl_short_sales_shares"])
+                returns = int(row["sbl_returns_shares"])
+                adjustments = int(row["sbl_adjustments_shares"])
+                inventory_change = int(row["sbl_inventory_change_shares"])
+                current_balance = int(row["sbl_current_balance_shares"])
+                net_flow = int(row["net_sbl_flow_shares"])
+                pressure = float(row["sbl_short_pressure_ratio"])
+                expected_net_flow = sales - returns + adjustments + inventory_change
+                if (
+                    eligible_count < 100
+                    or min(sales, returns, current_balance) < 0
+                    or current_balance <= 0
+                    or net_flow != expected_net_flow
+                    or not math.isfinite(pressure)
+                    or not math.isclose(
+                        pressure,
+                        net_flow / current_balance,
+                        rel_tol=1e-12,
+                        abs_tol=1e-15,
+                    )
+                ):
+                    raise ValueError("invalid SBL short pressure")
+                observation_value = pressure
+            elif turnover_concentration:
                 total_money = int(row["total_turnover_money_twd"])
                 top_money = int(row["top_10_turnover_money_twd"])
                 top_count = int(row["top_security_count"])
@@ -454,7 +499,12 @@ def evaluate_twse_breadth_intraday(
             lower = _percentile(prior, lower_fraction) if lower_fraction is not None else None
             upper = _percentile(prior, upper_fraction)
             signal_return = float(signal["close"]) - float(signal["open"])
-            if turnover_concentration:
+            if sbl_short_pressure:
+                if ratio >= upper and signal_return < 0:
+                    position, reason = -1, "upper_sbl_short_pressure_confirmed_by_negative_tx"
+                else:
+                    reason = "no_bear_high_sbl_short_pressure"
+            elif turnover_concentration:
                 if ratio >= upper and signal_return > 0:
                     position, reason = 1, "upper_turnover_concentration_positive_tx"
                 elif ratio >= upper and signal_return < 0:
@@ -499,7 +549,13 @@ def evaluate_twse_breadth_intraday(
                 ("uncertain", "uncertain"),
             )
             allowed = False
-            if turnover_concentration:
+            if sbl_short_pressure:
+                allowed = (
+                    position == -1
+                    and regime_direction == "Bear"
+                    and regime_volatility == "High"
+                )
+            elif turnover_concentration:
                 allowed = (
                     (
                         position == 1
@@ -585,7 +641,7 @@ def evaluate_twse_breadth_intraday(
             {
                 "signal_date": signal_date,
                 "execution_date": execution_date,
-                "breadth_ratio": None if agreement_close_value or total_margin or down_turnover or turnover_concentration else ratio,
+                "breadth_ratio": None if agreement_close_value or total_margin or down_turnover or turnover_concentration or sbl_short_pressure else ratio,
                 "signal_value": ratio,
                 "lower_threshold": lower,
                 "upper_threshold": upper,
@@ -635,7 +691,9 @@ def evaluate_twse_breadth_intraday(
         },
         "warnings": [
             (
-                "Research-only institutional agreement close-value result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
+                "Research-only SBL short-pressure result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
+                if sbl_short_pressure
+                else "Research-only institutional agreement close-value result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if agreement_close_value
                 else "Research-only top-ten turnover-concentration result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if turnover_concentration
@@ -649,7 +707,9 @@ def evaluate_twse_breadth_intraday(
                 else "Research-only TWSE breadth result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
             ),
             (
-                "Institutional net shares are valued at the same-day close and used only from the next trading day; this is not execution money"
+                "FinMind SBL short pressure uses only SBL-prefixed fields from the completed day; margin-short and previous-balance fields are excluded"
+                if sbl_short_pressure
+                else "Institutional net shares are valued at the same-day close and used only from the next trading day; this is not execution money"
                 if agreement_close_value
                 else "Top-ten cash-equity turnover concentration is used only from the next trading day and has unknown exact daily finalization time"
                 if turnover_concentration

@@ -1,0 +1,85 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-sbl-short-pressure-bear-high-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T00:05:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-sbl-short-pressure-intraday
+strategy_role: regime_specialist
+hypothesis: Bear／High 中 TX 下跌且全市場借券賣出壓力極端後，隔日做空。
+falsifiable_claim: 借券賣出壓力必須在一般與壓力成本後維持正 Edge，否則淘汰。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day SBL short-pressure reaches its prior-only upper extreme while TX return is negative
+  direction: Bear／High short; otherwise cash
+  entry: next complete day-session open of signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_dataset: TaiwanDailyShortSaleBalances
+  signal_scope: numeric_four_digit_sbl_short_pressure
+  signal_field: sbl_short_pressure_ratio
+  stock_id_pattern: ^[1-9][0-9]{3}$
+  minimum_eligible_security_count: 100
+  margin_short_fields_used: false
+  previous_balance_used: false
+  zero_current_balance_day_policy: preserve_diagnostic_no_signal
+  excluded_inputs: [MarginShortSales, SBLShortSalesPreviousDayBalance]
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  require_negative_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - stock universe is exactly numeric four-digit securities
+  - at least 100 eligible securities are required per observation
+  - zero total current balance is preserved as an unavailable diagnostic and cannot enter thresholds or trades
+  - only SBL fields may enter the signal; margin-short fields and previous balance are excluded
+  - short-pressure threshold excludes signal day and future observations
+  - TX signal-day open-to-close return must be negative
+  - contract change or unsafe expiry results in cash
+  - next complete day open-to-close short only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway], volatility: [Low, Normal, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+failure_conditions:
+  - fewer than 60 discovery round trips
+  - baseline or stress net points not positive
+  - removing largest winner makes net non-positive
+  - fewer than two positive frozen subperiods
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-sbl-short-pressure
+  cycle_id: research-20260821-finmind-sbl-short-pressure
+  hypothesis_fingerprint: 7770167ad80cb7a0030ecafeb81b57dbfdd3b24438662cecdb23e1fe52f39a7a
+  prior_result_access: breadth_institutional_margin_and_turnover_families_rejected
+  evaluation_use: exploratory_only
+  trial_declared_before_backtest: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 借券賣出壓力是不同於價格廣度、法人買賣、融資接刀與成交集中的空方曝險機制。
+  data_reuse_disclosure: TX 與 Regime 歷史重用，不宣稱獨立 OOS。
+research_coverage:
+  minimum_eligible_regime_observations: 12
+  precheck_id: coverage-b70a43db58446833738d
+  decision: coverage_sufficient
+  eligible_regime_observations: 412
+  artifact: workspace/research/cycles/research-20260821-finmind-sbl-short-pressure/coverage/discovery.json
+  artifact_sha256: 88b661415375c6a4f89c59e95da86e6ab1c7ee1444099205daf8485c80ac7790

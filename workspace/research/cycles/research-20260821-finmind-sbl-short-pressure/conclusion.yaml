@@ -1,0 +1,76 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260821-finmind-sbl-short-pressure
+created_at: 2026-08-22T08:28:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: taiwan-sbl-short-pressure-bear-high-continuation@0.1.0
+plain_language_conclusion: Bear／High 中台指下跌且全市場借券賣出壓力極端後，隔日日盤做空沒有可驗證優勢；約 13 年只有 29 筆，成本前已虧 1,305 點，扣除固定成本後虧 1,653 點，因此直接淘汰，不調參救援。
+data_evidence:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanDailyShortSaleBalances
+  product: TAIWAN-SBL-SHORT-PRESSURE
+  observation_count: 3322
+  usable_observation_count: 3320
+  unavailable_zero_balance_dates: [2005-08-04, 2005-08-31]
+  period: 2005-07-01 through 2018-12-28
+  selected_partition_count: 162
+  snapshot_partitioning: calendar_month_resumable
+  decision_usable_from: next_trading_day_only
+  provider_revision_risk: historical response may include later revisions
+  qualification_eligible: false
+  market_index_sha256: 79abcb97d3fc4b185ca5027c55427c4575512466047979b935b36c08d75c9884
+  backtest_data_fingerprint_sha256: 299876847fb5dbfade657a8c0433ad7c74651a6896d4275c2149a26602b3cd6c
+coverage:
+  eligible_regime_observations: 412
+  minimum_required: 12
+  decision: coverage_sufficient
+baseline:
+  run_id: bt-abf413bb97a1732d2d25
+  artifact_sha256: f9d15f1b8ce2416d975e788c367241922587a99c5a40e83f0f87796fdc62238e
+  artifact_status: summarized_then_removed
+  engine_version: 1.57.0
+  hypothesis_sha256: 8a88cff6c5aad57970f6a9436dc47e3357c86c3fd23a880991295ed5bf4b620e
+  cost_points_per_side: 6
+  round_trips: 29
+  short_round_trips: 29
+  gross_pnl_points: -1305.0
+  net_pnl_points: -1653.0
+  largest_net_winner_points: 140.0
+  net_without_largest_winner_points: -1793.0
+  win_rate: 0.2413793103448276
+  sharpe_zero_rate: -0.6610027827619032
+  max_drawdown_price_normalized: -0.19532530921714752
+falsification_gate:
+  minimum_60_round_trips: {required: 60, observed: 29, passed: false}
+  gross_points_positive: {observed: -1305.0, passed: false}
+  baseline_net_positive: {observed: -1653.0, passed: false}
+  net_positive_without_largest_winner: {observed: -1793.0, passed: false}
+  stress_net_positive: {passed: false, execution: not_run_because_baseline_is_already_negative_and_higher_cost_cannot_improve_identical_trades}
+  at_least_two_of_three_positive_subperiods: {passed: false, execution: not_run_after_decisive_falsification}
+  integrity_all_zero: {observed: true, passed: true}
+  overall_passed: false
+integrity:
+  duplicate_signal_dates: 0
+  future_signal_observations_used: 0
+  held_contract_substitutions: 0
+  forbidden_regime_exposures: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+  unavailable_zero_balance_dates_used_for_threshold_or_trade: 0
+sealed_data_policy:
+  validation_2019_2022_accessed: false
+  later_2023_plus_accessed: false
+  reason: discovery failed before validation
+no_rescue:
+  direction_inverted: false
+  threshold_changed: false
+  regime_expanded: false
+  holding_period_changed: false
+  signal_formula_changed: false
+  zero_balance_policy_changed: false
+research_implication:
+  rejected_claim: Bear／High 中的全市場極端借券賣出壓力可預測下一個 TX 日盤空方延續
+  prohibited_next_step: 不得用同一探索期間反向、改分位、改 Regime、延長持有或改借券公式救援
+  next_frontier: 回到不同經濟機制或更高事件頻率的 Regime Specialist，不再研究本借券壓力延續變體
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

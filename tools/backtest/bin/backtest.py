@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.56.0"
+ENGINE_VERSION = "1.57.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -57,6 +57,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-sbl-short-pressure-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -77,6 +78,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-sbl-short-pressure-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -95,6 +97,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-sbl-short-pressure-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -254,6 +257,15 @@ TAIWAN_TOP10_TURNOVER_CONCENTRATION_ROOT = (
     / "finmind"
     / "TaiwanStockPriceTurnoverConcentration"
     / "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
+)
+TAIWAN_SBL_SHORT_PRESSURE_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanDailyShortSaleBalances"
+    / "TAIWAN-SBL-SHORT-PRESSURE"
 )
 SESSION_EVIDENCE_ROOT = ROOT / "workspace" / "data" / "market" / "session-evidence"
 RUN_ROOT = ROOT / "workspace" / "backtests" / "runs"
@@ -2495,6 +2507,161 @@ def load_taiwan_total_margin_purchase_money(
         )
     if not selected:
         raise CliError(4, "total_margin_market_missing", "Total-margin data has no observations")
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_sbl_short_pressure(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable numeric-four-digit SBL short-pressure observations."""
+
+    root = TAIWAN_SBL_SHORT_PRESSURE_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "sbl_short_pressure_market_missing", "SBL short-pressure data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "sbl_short_pressure_index_invalid", "SBL short-pressure index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanDailyShortSaleBalances"
+        or index.get("product") != "TAIWAN-SBL-SHORT-PRESSURE"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "sbl_short_pressure_index_invalid", "SBL short-pressure identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "sbl_short_pressure_index_invalid", "SBL short-pressure entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "SBL requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "SBL requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "sbl_short_pressure_bounded_snapshot_missing",
+            "Sealed SBL short-pressure snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanDailyShortSaleBalances",
+        "product": "TAIWAN-SBL-SHORT-PRESSURE",
+        "provider_datasets": ["TaiwanDailyShortSaleBalances"],
+        "signal_scope": "numeric_four_digit_sbl_short_pressure",
+        "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+        "stock_id_pattern": "^[1-9][0-9]{3}$",
+        "included_field_prefix": "SBLShortSales",
+        "margin_short_fields_used": False,
+        "previous_balance_used": False,
+        "minimum_eligible_security_count": 100,
+        "signal_measure": "sum(net_sbl_flow_shares) / sum(sbl_current_balance_shares)",
+        "zero_current_balance_day_policy": "preserve_diagnostic_no_signal",
+        "snapshot_partitioning": "calendar_month_resumable",
+        "decision_usable_from": "next_trading_day_only",
+        "provider_update_time": "weekdays approximately 21:00 Asia/Taipei",
+        "provider_revision_risk": "historical_current_snapshot",
+        "qualification_eligible": False,
+        "research_only": True,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "sbl_short_pressure_market_missing", "SBL short-pressure files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "sbl_short_pressure_integrity_failed", "SBL short-pressure hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "sbl_short_pressure_manifest_invalid", "SBL short-pressure manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "sbl_short_pressure_manifest_invalid", "SBL short-pressure safety contract is invalid")
+        data_lines = data_path.read_text(encoding="utf-8").splitlines()
+        if (
+            manifest.get("empty_requested_window") != (len(data_lines) == 0)
+            or manifest.get("record_count") != len(data_lines)
+        ):
+            raise CliError(4, "sbl_short_pressure_manifest_invalid", "SBL short-pressure row count contract is invalid")
+        for line in data_lines:
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "SBL short-pressure date")
+                eligible_count = int(row["eligible_security_count"])
+                sales = int(row["sbl_short_sales_shares"])
+                returns = int(row["sbl_returns_shares"])
+                adjustments = int(row["sbl_adjustments_shares"])
+                inventory_change = int(row["sbl_inventory_change_shares"])
+                current_balance = int(row["sbl_current_balance_shares"])
+                net_flow = int(row["net_sbl_flow_shares"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "sbl_short_pressure_data_invalid", "SBL short-pressure row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            expected_net_flow = sales - returns + adjustments + inventory_change
+            if row.get("observation_status") == "unavailable_zero_balance":
+                if (
+                    row.get("market") != "TAIWAN_MIXED"
+                    or row.get("scope") != "numeric_four_digit_sbl_short_pressure"
+                    or row.get("decision_usable_from") != "not_usable"
+                    or eligible_count < 100
+                    or min(sales, returns, current_balance) < 0
+                    or current_balance != 0
+                    or net_flow != expected_net_flow
+                    or row.get("sbl_short_pressure_ratio") is not None
+                ):
+                    raise CliError(4, "sbl_short_pressure_data_invalid", "Unavailable SBL row violates its contract")
+                continue
+            try:
+                pressure = float(row["sbl_short_pressure_ratio"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "sbl_short_pressure_data_invalid", "SBL short-pressure ratio is invalid") from exc
+            if (
+                row.get("market") != "TAIWAN_MIXED"
+                or row.get("scope") != "numeric_four_digit_sbl_short_pressure"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or eligible_count < 100
+                or min(sales, returns, current_balance) < 0
+                or current_balance <= 0
+                or net_flow != expected_net_flow
+                or not math.isfinite(pressure)
+                or not math.isclose(pressure, net_flow / current_balance, rel_tol=1e-12, abs_tol=1e-15)
+            ):
+                raise CliError(4, "sbl_short_pressure_data_invalid", "SBL short-pressure row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "sbl_short_pressure_data_duplicate", "SBL short-pressure data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "sbl_short_pressure_market_missing", "SBL short-pressure data has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -10902,6 +11069,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-total-margin-countertrend-crowding-intraday",
             "tx-taiwan-down-turnover-capitulation-intraday",
             "tx-taiwan-top10-turnover-concentration-intraday",
+            "tx-taiwan-sbl-short-pressure-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -10921,6 +11089,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
+        "tx-taiwan-sbl-short-pressure-intraday",
     }:
         if product_spec is None:
             raise CliError(
@@ -10944,6 +11113,7 @@ def command_run(args: argparse.Namespace):
     total_margin_rows: list[dict[str, Any]] | None = None
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
+    sbl_short_pressure_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -11038,6 +11208,12 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *turnover_concentration_evidence]
+    if engine_id == "tx-taiwan-sbl-short-pressure-intraday":
+        sbl_short_pressure_rows, sbl_short_pressure_evidence = load_taiwan_sbl_short_pressure(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *sbl_short_pressure_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -11083,6 +11259,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
+        "tx-taiwan-sbl-short-pressure-intraday",
     }:
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "twse_breadth_intraday.py").resolve()
@@ -11260,6 +11437,19 @@ def command_run(args: argparse.Namespace):
                 result = evaluate_twse_breadth_intraday(
                     series,
                     turnover_concentration_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-sbl-short-pressure-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "SBL short pressure requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    sbl_short_pressure_rows or [],
                     config,
                     strategy,
                     regime_tags=tag_regimes(series, regime_spec),
@@ -11505,6 +11695,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
                 else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
                 if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+                else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
+                if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
                 else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
                 if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
@@ -11655,6 +11847,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
             else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
             if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+            else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
+            if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
             else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
             if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"

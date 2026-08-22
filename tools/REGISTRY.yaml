@@ -1,5 +1,5 @@
 version: 1
-updated_at: 2026-08-21
+updated_at: 2026-08-22
 tools:
   market:
     contract: tools/market/CLI.md
@@ -186,6 +186,32 @@ tools:
       historical_market_membership_join: forbidden
       decision_usable_from: next_trading_day_only
       exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
+    finmind_sbl_short_pressure:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanDailyShortSaleBalances
+      dataset: sbl-short-pressure-four-digit
+      product: TAIWAN-SBL-SHORT-PRESSURE
+      universe_filter: '^[1-9][0-9]{3}$'
+      signal_scope: numeric_four_digit_sbl_short_pressure
+      market_scope: twse_tpex_emerging_and_tdr_mixed
+      included_field_prefix: SBLShortSales
+      margin_short_fields_used: false
+      previous_balance_used: false
+      signed_inventory_change: true
+      minimum_eligible_security_count: 100
+      signal: net_sbl_flow_shares / sbl_current_balance_shares
+      zero_current_balance_day_policy: preserve_diagnostic_no_signal
+      chunking: bounded_calendar_month_immutable_resumable
+      empty_requested_window_marker: required
+      decision_usable_from: next_trading_day_only
       immutable_artifact: true
       qualification_eligible: false
       research_only: true
@@ -430,7 +456,8 @@ tools:
       - tx-taiwan-total-margin-countertrend-crowding-intraday
       - tx-taiwan-down-turnover-capitulation-intraday
       - tx-taiwan-top10-turnover-concentration-intraday
-    engine_version: 1.56.0
+      - tx-taiwan-sbl-short-pressure-intraday
+    engine_version: 1.57.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -657,6 +684,21 @@ tools:
         threshold_reference: prior_only_252_observations_minimum_126
         regime_gate: required_Bull_long_Bear_short
         provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-sbl-short-pressure-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-sbl-short-pressure-bear-high-continuation]
+        provider_dataset: TaiwanDailyShortSaleBalances
+        signal_scope: numeric_four_digit_sbl_short_pressure
+        excluded_inputs: [MarginShortSales, SBLShortSalesPreviousDayBalance]
+        signal: prior_only_extreme_sbl_short_pressure_with_negative_tx_return
+        signal_cutoff: prior_completed_sbl_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126
+        regime_gate: required_Bear_High_short_only
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close
         maximum_round_trips_per_day: 1

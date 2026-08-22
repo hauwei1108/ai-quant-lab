@@ -1,0 +1,84 @@
+decision_schema_version: 1
+decision_id: finmind-sbl-short-pressure-research-20260822
+version: 1.0.0
+created_at: 2026-08-22T00:05:00+08:00
+knowledge_cutoff: 2026-08-22T00:05:00+08:00
+source_agent: Research Agent
+status: approved_for_minimal_development
+decision: 使用 FinMind Sponsor 的每日借券賣出欄位，只研究 Bear／High 中極端淨借券壓力後的次日日盤空方延續。
+human_approval:
+  source: current Codex task grilling
+  choices:
+    research_direction: sbl_short_pressure
+    public_test_seams: [market_cli, backtest_cli]
+    regime: Bear_High_only
+    execution: next_day_open_to_close_short
+    tool_scope: research_only_market_and_backtest_cli
+external_contract:
+  owner: FinMind
+  provider_dataset: TaiwanDailyShortSaleBalances
+  request_mode: sponsor_all_market_one_date_per_request
+  authentication: FINMIND_TOKEN
+  account_queries: false
+  official_history_start: 2005-07-01
+  documented_update_time: weekdays approximately 21:00 Asia/Taipei
+data_contract:
+  universe: stock_id matches ^[1-9][0-9]{3}$
+  included_fields:
+    - date
+    - stock_id
+    - SBLShortSalesShortSales
+    - SBLShortSalesReturns
+    - SBLShortSalesAdjustments
+    - SBLShortSalesCurrentDayBalance
+    - SBLShortSalesShortCovering
+  explicitly_excluded_signal_fields:
+    - MarginShortSalesPreviousDayBalance
+    - MarginShortSalesShortSales
+    - MarginShortSalesShortCovering
+    - MarginShortSalesStockRedemption
+    - MarginShortSalesCurrentDayBalance
+    - MarginShortSalesQuota
+    - SBLShortSalesPreviousDayBalance
+    - SBLShortSalesQuota
+  rationale_for_excluding_previous_balance: FinMind 官方樣本存在負的 SBLShortSalesPreviousDayBalance；該欄位只可作診斷，不能進入訊號。
+  signed_inventory_fields: [SBLShortSalesAdjustments, SBLShortSalesShortCovering]
+  net_sbl_flow_shares: SBLShortSalesShortSales - SBLShortSalesReturns + SBLShortSalesAdjustments + SBLShortSalesShortCovering
+  sbl_short_pressure_ratio: sum(net_sbl_flow_shares) / sum(SBLShortSalesCurrentDayBalance)
+  minimum_eligible_security_count: 100
+  duplicate_stock_date: reject_whole_dataset
+  missing_required_field: reject_whole_day
+  negative_sales_returns_or_current_balance: reject_whole_day
+  zero_total_current_balance: preserve_unavailable_diagnostic_no_signal
+  negative_total_current_balance: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  provider_revision_risk: historical response may include later revisions
+boundaries:
+  research_only: true
+  qualification_eligible: false
+  strategy_library: none
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+rollback: 移除新 Product、Engine、Registry、CLI 文件與直接測試；不需要資料 Migration，已下載研究快照可依 disposable 規則移除。
+formal_candidate_rule: Coverage 足夠後只允許用凍結 Research Hypothesis 執行本機探索；只有探索存活且在 AWS Development 依相同資料契約重跑後，才可考慮登錄 Strategy Library 或 Experimental Paper。
+confidence: high
+data_contract_revision:
+  timing: before Coverage, Candidate registration or any performance
+  evidence: 2005-07-04 stock 2330 returned a negative SBLShortSalesShortCovering value through the governed Market CLI
+  interpretation: FinMind 官方中文 schema 將該欄位定義為庫存異動，因此保留正負號並直接加進淨流量；不是無符號的回補量
+download_contract:
+  chunking: bounded calendar-month immutable snapshots
+  completed_chunk_reuse: required
+  no_observation_holiday_window: immutable empty marker
+  partial_failure_effect: keep completed chunks and resume missing chunks only
+zero_balance_resolution:
+  approved_at: 2026-08-22T01:23:00+08:00
+  human_choice: A
+  observed_date: 2005-08-04
+  adjacent_observation: 2005-08-03 valid; 2005-08-05 provider returned no rows
+  rule: preserve the zero-balance date as unavailable, exclude it from threshold history and trading
+  performance_seen_before_decision: false

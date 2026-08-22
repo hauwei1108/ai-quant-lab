@@ -1,0 +1,38 @@
+research_selection_schema_version: 1
+cycle_id: research-20260821-finmind-sbl-short-pressure
+selected_at: 2026-08-21T23:46:00+08:00
+owner: Research Agent
+status: completed_rejected
+maximum_ideas: 4
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-sbl-short-pressure-bear-high-continuation-0.1.0
+    rank: 1
+    selected: true
+    reason: 借券賣出是與今日已否證的價格廣度、法人買賣、融資接刀及成交集中度不同的經濟機制，且理論上能在次日開盤前固定。
+formal_candidates_selected: 1
+candidate_registration: not_attempted_because_discovery_failed
+backtest_run:
+  run_id: bt-abf413bb97a1732d2d25
+  artifact_sha256: f9d15f1b8ce2416d975e788c367241922587a99c5a40e83f0f87796fdc62238e
+  result: rejected_at_frozen_baseline
+capability_resolution:
+  status: implemented_in_development
+  market_cli: sbl-short-pressure-four-digit
+  backtest_engine: tx-taiwan-sbl-short-pressure-intraday
+  resumability: bounded calendar-month immutable snapshots
+  safety_effect: 僅新增 Research 唯讀資料與回測入口，Paper、Risk、Broker、Automation、部署與 Live 均無變更。
+coverage:
+  precheck_id: coverage-b70a43db58446833738d
+  decision: coverage_sufficient
+  eligible_regime_observations: 412
+  artifact: workspace/research/cycles/research-20260821-finmind-sbl-short-pressure/coverage/discovery.json
+  artifact_sha256: 88b661415375c6a4f89c59e95da86e6ab1c7ee1444099205daf8485c80ac7790
+registration_probe:
+  result: safely_rejected
+  code: engine_id_invalid
+  interpretation: Strategy Library 只接受已證明值得保存的 Engine；不為未完成 Discovery 的假設擴張登錄入口。
+human_resolution:
+  approved_at: 2026-08-22T00:05:00+08:00
+  choice: 新增只讀 Market CLI 與 Backtest CLI 公開入口
+  decision: workspace/decisions/2026-08-22-finmind-sbl-short-pressure-research.yaml

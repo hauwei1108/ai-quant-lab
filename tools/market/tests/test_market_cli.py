@@ -2572,6 +2572,392 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_sbl_short_pressure_public_sync_uses_only_sbl_fields(self) -> None:
+        provider_rows = [
+            {
+                "date": "2010-01-04",
+                "stock_id": str(stock_id),
+                "MarginShortSalesShortSales": 999999,
+                "MarginShortSalesShortCovering": 999999,
+                "MarginShortSalesCurrentDayBalance": 999999,
+                "SBLShortSalesPreviousDayBalance": -2107339478,
+                "SBLShortSalesShortSales": 30,
+                "SBLShortSalesReturns": 5,
+                "SBLShortSalesAdjustments": -2,
+                "SBLShortSalesCurrentDayBalance": 100,
+                "SBLShortSalesQuota": 500,
+                "SBLShortSalesShortCovering": -3,
+            }
+            for stock_id in range(1000, 1100)
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="sbl-short-pressure-four-digit",
+                            product="TAIWAN-SBL-SHORT-PRESSURE",
+                            start="2010-01-04",
+                            end="2010-01-04",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2010-01-04",
+                "market": "TAIWAN_MIXED",
+                "scope": "numeric_four_digit_sbl_short_pressure",
+                "eligible_security_count": 100,
+                "sbl_short_sales_shares": 3000,
+                "sbl_returns_shares": 500,
+                "sbl_adjustments_shares": -200,
+                "sbl_inventory_change_shares": -300,
+                "sbl_current_balance_shares": 10000,
+                "net_sbl_flow_shares": 2000,
+                "sbl_short_pressure_ratio": 0.2,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertEqual(envelope["data"]["provider_dataset"], "TaiwanDailyShortSaleBalances")
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_sbl_short_pressure_public_sync_requests_each_day_separately(self) -> None:
+        requested_dates: list[str] = []
+
+        def response_for(request, timeout=30):
+            del timeout
+            from urllib.parse import parse_qs, urlparse
+
+            query = parse_qs(urlparse(request.full_url).query)
+            requested_date = query["start_date"][0]
+            requested_dates.append(requested_date)
+            rows = [
+                {
+                    "date": requested_date,
+                    "stock_id": str(stock_id),
+                    "SBLShortSalesShortSales": 10,
+                    "SBLShortSalesReturns": 0,
+                    "SBLShortSalesAdjustments": 0,
+                    "SBLShortSalesCurrentDayBalance": 100,
+                    "SBLShortSalesShortCovering": 0,
+                }
+                for stock_id in range(1000, 1100)
+            ]
+            return FakeHttpResponse(json.dumps({"data": rows}).encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        side_effect=response_for,
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="sbl-short-pressure-four-digit",
+                            product="TAIWAN-SBL-SHORT-PRESSURE",
+                            start="2010-01-04",
+                            end="2010-01-05",
+                            dry_run=False,
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(sorted(requested_dates), ["2010-01-04", "2010-01-05"])
+        self.assertEqual(envelope["data"]["record_count"], 2)
+
+    def test_finmind_sbl_short_pressure_public_sync_rejects_provider_error_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"status": 500, "msg": "failed", "data": []}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    with self.assertRaises(market_cli.CliError) as caught:
+                        market_cli.command_data_sync(
+                            SimpleNamespace(
+                                context=None,
+                                source="finmind",
+                                dataset="sbl-short-pressure-four-digit",
+                                product="TAIWAN-SBL-SHORT-PRESSURE",
+                                start="2010-01-04",
+                                end="2010-01-04",
+                                dry_run=False,
+                            )
+                        )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(caught.exception.error_code, "finmind_provider_error")
+
+    def test_finmind_sbl_short_pressure_public_sync_marks_zero_balance_day_unusable(self) -> None:
+        provider_rows = [
+            {
+                "date": "2005-08-04",
+                "stock_id": str(stock_id),
+                "SBLShortSalesShortSales": 0,
+                "SBLShortSalesReturns": 0,
+                "SBLShortSalesAdjustments": 0,
+                "SBLShortSalesCurrentDayBalance": 0,
+                "SBLShortSalesShortCovering": 0,
+            }
+            for stock_id in range(1000, 1100)
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"status": 200, "data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="sbl-short-pressure-four-digit",
+                            product="TAIWAN-SBL-SHORT-PRESSURE",
+                            start="2005-08-04",
+                            end="2005-08-04",
+                            dry_run=False,
+                        )
+                    )
+                    artifact = Path(envelope["data"]["artifact"])
+                    rows = [json.loads(line) for line in artifact.read_text(encoding="utf-8").splitlines()]
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["observation_status"], "unavailable_zero_balance")
+        self.assertEqual(rows[0]["decision_usable_from"], "not_usable")
+        self.assertIsNone(rows[0]["sbl_short_pressure_ratio"])
+
+    def test_finmind_sbl_short_pressure_public_sync_retries_transient_network_error(self) -> None:
+        provider_rows = [
+            {
+                "date": "2010-01-04",
+                "stock_id": str(stock_id),
+                "SBLShortSalesShortSales": 10,
+                "SBLShortSalesReturns": 0,
+                "SBLShortSalesAdjustments": 0,
+                "SBLShortSalesCurrentDayBalance": 100,
+                "SBLShortSalesShortCovering": 0,
+            }
+            for stock_id in range(1000, 1100)
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        side_effect=[
+                            market_cli.market_sources.urllib.error.URLError("temporary"),
+                            market_cli.market_sources.urllib.error.URLError("temporary"),
+                            FakeHttpResponse(json.dumps({"status": 200, "data": provider_rows}).encode("utf-8")),
+                        ],
+                    ) as request,
+                    patch.object(market_cli.market_sources.time, "sleep", return_value=None),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="sbl-short-pressure-four-digit",
+                            product="TAIWAN-SBL-SHORT-PRESSURE",
+                            start="2010-01-04",
+                            end="2010-01-04",
+                            dry_run=False,
+                        )
+                    )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(envelope["data"]["record_count"], 1)
+        self.assertEqual(request.call_count, 3)
+
+    def test_finmind_sbl_short_pressure_public_sync_reuses_completed_month_chunks(self) -> None:
+        def rows_for(_token, chunk_start, _chunk_end):
+            return [
+                {
+                    "date": chunk_start.isoformat(),
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_sbl_short_pressure",
+                    "eligible_security_count": 100,
+                    "sbl_short_sales_shares": 100,
+                    "sbl_returns_shares": 0,
+                    "sbl_adjustments_shares": 0,
+                    "sbl_inventory_change_shares": 0,
+                    "sbl_current_balance_shares": 1000,
+                    "net_sbl_flow_shares": 100,
+                    "sbl_short_pressure_ratio": 0.1,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="sbl-short-pressure-four-digit",
+                product="TAIWAN-SBL-SHORT-PRESSURE",
+                start="2010-01-04",
+                end="2010-02-02",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_sbl_short_pressure",
+                        side_effect=rows_for,
+                    ) as request,
+                ):
+                    first, first_exit = market_cli.command_data_sync(args)
+                self.assertEqual(first_exit, 0)
+                self.assertEqual(request.call_count, 2)
+                self.assertEqual(first["data"]["snapshot_count"], 2)
+                self.assertEqual(first["data"]["reused_snapshot_count"], 0)
+
+                with patch.object(
+                    market_cli,
+                    "request_finmind_sbl_short_pressure",
+                    side_effect=AssertionError("completed SBL chunk must be reused"),
+                ):
+                    second, second_exit = market_cli.command_data_sync(args)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(second_exit, 0)
+        self.assertEqual(second["data"]["snapshot_count"], 2)
+        self.assertEqual(second["data"]["reused_snapshot_count"], 2)
+
+    def test_finmind_sbl_short_pressure_public_sync_records_empty_holiday_chunk(self) -> None:
+        def rows_for(_token, chunk_start, _chunk_end):
+            if chunk_start == date(2010, 1, 4):
+                return []
+            return [
+                {
+                    "date": chunk_start.isoformat(),
+                    "market": "TAIWAN_MIXED",
+                    "scope": "numeric_four_digit_sbl_short_pressure",
+                    "eligible_security_count": 100,
+                    "sbl_short_sales_shares": 100,
+                    "sbl_returns_shares": 0,
+                    "sbl_adjustments_shares": 0,
+                    "sbl_inventory_change_shares": 0,
+                    "sbl_current_balance_shares": 1000,
+                    "net_sbl_flow_shares": 100,
+                    "sbl_short_pressure_ratio": 0.1,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="sbl-short-pressure-four-digit",
+                product="TAIWAN-SBL-SHORT-PRESSURE",
+                start="2010-01-04",
+                end="2010-02-02",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_sbl_short_pressure",
+                        side_effect=rows_for,
+                    ),
+                ):
+                    first, first_exit = market_cli.command_data_sync(args)
+                status, status_exit = market_cli.command_data_status(
+                    SimpleNamespace(
+                        context=None,
+                        product="TAIWAN-SBL-SHORT-PRESSURE",
+                    )
+                )
+                with patch.object(
+                    market_cli,
+                    "request_finmind_sbl_short_pressure",
+                    side_effect=AssertionError("holiday marker must be reused"),
+                ):
+                    second, second_exit = market_cli.command_data_sync(args)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(first_exit, 0)
+        self.assertEqual(first["data"]["record_count"], 1)
+        self.assertEqual(first["data"]["snapshot_count"], 2)
+        self.assertEqual(status_exit, 0)
+        self.assertEqual(status["data"]["data_start"], "2010-02-01")
+        self.assertEqual(status["data"]["data_end"], "2010-02-01")
+        self.assertEqual(second_exit, 0)
+        self.assertEqual(second["data"]["reused_snapshot_count"], 2)
+
     def test_finmind_total_margin_money_public_sync_records_two_thousand_twd_rounding_difference(self) -> None:
         provider_rows = [
             {

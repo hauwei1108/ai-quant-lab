@@ -1,0 +1,23 @@
+research_memory_recall_schema_version: 1
+cycle_id: research-20260821-finmind-sbl-short-pressure
+created_at: 2026-08-21T23:44:30+08:00
+owner: Research Agent
+as_of: 2026-08-21T23:44:13+08:00
+index:
+  artifact: workspace/memory/indexes/2026-08-21/memory-index-4013cd71ebbe169ec696.json
+  sha256: 6233babebe50e21921b06afdb2d5321e03102cf1299ebb75011424b3e693f153
+  source_count: 187
+  excluded_unknown_knowledge_time: 168
+recalls:
+  - query: TMF TAIFEX rejected failed strategy hypotheses regime specialist FinMind breadth margin turnover positioning continuation reversal tool gaps
+    artifact: workspace/memory/recalls/2026-08-21/memory-recall-42512b48ffdeec753280.json
+    sha256: f14f8119eb0ca3d5c8f0cd9991bcbd649d1a76fbdb3b4537957ccee3ad91d9e8
+    result_count: 0
+  - query: Taiwan stock market-wide data rejected hypotheses foreign trust breadth total margin down turnover concentration and remaining useful directions
+    artifact: workspace/memory/recalls/2026-08-21/memory-recall-1ba8198c67dd8457e07e.json
+    sha256: cd44685bcf6b17464c7bb4069c027151529823e6126aaf0c1103dc638c540d70
+    result_count: 0
+interpretation:
+  memory_direct_matches: none
+  repository_conclusions_required: true
+  authority_effect: none

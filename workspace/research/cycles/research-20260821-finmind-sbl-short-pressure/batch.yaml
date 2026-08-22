@@ -1,0 +1,49 @@
+research_batch_schema_version: 1
+cycle_id: research-20260821-finmind-sbl-short-pressure
+created_at: 2026-08-21T23:44:19+08:00
+owner: Research Agent
+status: completed_rejected
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-22-finmind-sbl-short-pressure-research.yaml
+objective: 驗證 Bear／High 中 TX 下跌且全市場借券賣出壓力極端，能否提供下一 TX 日盤空方 Edge。
+research_family: taiwan-sbl-short-pressure
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-21/memory-index-7eab0f67d97491857e3e.json
+  similar: workspace/memory/recalls/2026-08-21/memory-recall-58868292146ac278f8a1.json
+  rejected_families: workspace/memory/recalls/2026-08-21/memory-recall-717e4f03f4c94346d2a9.json
+  result: no indexed matches; Repository review preserves rejection of breadth, institutional continuation, margin and turnover families
+idea: ideas/taiwan-sbl-short-pressure-bear-high-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-sbl-short-pressure-bear-high-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-sbl-short-pressure-bear-high-continuation-0.1.0.yaml
+configs: {baseline: configs/discovery.yaml, stress: configs/discovery-stress.yaml}
+discovery_window: 2005-07-01 through 2018-12-28
+sealed_windows: {validation: 2019-01-02 through 2022-12-30, later_holdout: 2023-01-03 through latest complete approved research date}
+stop_rule: 少於60筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三段少於兩段為正或完整性錯誤即淘汰，不調參救援。
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 88b661415375c6a4f89c59e95da86e6ab1c7ee1444099205daf8485c80ac7790
+  eligible_regime_observations: 412
+  decision: coverage_sufficient
+candidate_handling:
+  strategy_registered: false
+  reason: 本機 Discovery 先用凍結 Research Hypothesis 淘汰；存活且 AWS Development 重跑前不建立 Strategy Library 項目。
+data_download:
+  provider: FinMind Sponsor
+  product: TAIWAN-SBL-SHORT-PRESSURE
+  chunking: bounded_calendar_month_immutable_resumable
+  status: completed
+  selected_partition_count: 162
+  observation_count: 3322
+  usable_observation_count: 3320
+  unavailable_zero_balance_dates: [2005-08-04, 2005-08-31]
+  period: 2005-07-01 through 2018-12-28
+outputs:
+  conclusion: conclusion.yaml
+  baseline_run: {run_id: bt-abf413bb97a1732d2d25, sha256: f9d15f1b8ce2416d975e788c367241922587a99c5a40e83f0f87796fdc62238e}
+  stress_run: not_run_after_decisive_baseline_falsification
+  decision: rejected

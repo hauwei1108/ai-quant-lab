@@ -1,0 +1,29 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260821-finmind-sbl-short-pressure
+created_at: 2026-08-21T23:44:19+08:00
+owner: Research Agent
+repository_commit: 469502a47d1bba8df872e9f5da933bba6c9af5ba
+strategy_list_run_id: 75a6723c81d34873a8d19dcda1091255
+strategy_count: 20
+relevant_frontier:
+  experimental_paper:
+    - tmf-foreign-options-agreement-only@0.1.0
+    - tmf-day-price-shock-night-reversal@0.2.0
+  queued_after_current_paper:
+    - tmf-foreign-options-bull-high-short@0.1.0
+  retained_but_not_ready:
+    - tmf-bull-slow-dual-moving-average-regime-specialist@0.1.0
+    - tmf-prior-day-volume-confirmed-return-long-only@0.1.0
+  rejected_2026_08_21_families:
+    - four-digit price breadth continuation and reversal
+    - foreign buy breadth continuation
+    - foreign and investment-trust agreement breadth continuation
+    - foreign and investment-trust agreement close-value continuation
+    - total margin countertrend crowding continuation
+    - down-turnover capitulation reversal
+    - top-ten turnover concentration continuation
+deduplication:
+  exact_sbl_net_short_pressure_family_in_library: false
+  exact_finmind_taiwan_daily_short_sale_balances_family_in_repository: false
+  nearest_rejected_family: total margin purchase crowding
+  material_difference: 本方向只看借券賣出新增壓力與回補，不使用融資接刀、價格廣度、法人買賣家數或成交集中度。

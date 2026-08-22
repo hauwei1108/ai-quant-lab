@@ -520,6 +520,13 @@ def require_read_only_shioaji_context(
 
 
 def product_root(product: str) -> Path:
+    if product.upper() == "TAIWAN-SBL-SHORT-PRESSURE":
+        return (
+            DATA_ROOT
+            / "finmind"
+            / "TaiwanDailyShortSaleBalances"
+            / "TAIWAN-SBL-SHORT-PRESSURE"
+        )
     if product.upper() == "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY":
         return (
             DATA_ROOT
@@ -624,6 +631,7 @@ def persist_immutable_snapshot(
     rows: list[dict[str, Any]],
     evidence: list[dict[str, Any]],
     manifest_extra: dict[str, Any] | None = None,
+    allow_empty: bool = False,
 ) -> dict[str, Any]:
     target_root = product_root(product)
     snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
@@ -633,8 +641,10 @@ def persist_immutable_snapshot(
     raw = canonical_rows(rows)
     digest = hashlib.sha256(raw).hexdigest()
     dates = sorted({str(row["date"]) for row in rows})
-    if not dates:
+    if not dates and not allow_empty:
         raise CliError(4, "data_unavailable", f"{dataset} returned no dated observations")
+    data_start = dates[0] if dates else None
+    data_end = dates[-1] if dates else None
 
     target_root.mkdir(parents=True, exist_ok=True)
     temporary_path = target_root / f".{snapshot_name}.jsonl.tmp"
@@ -650,8 +660,8 @@ def persist_immutable_snapshot(
         "product": product,
         "requested_start": start_date.isoformat(),
         "requested_end": end_date.isoformat(),
-        "data_start": dates[0],
-        "data_end": dates[-1],
+        "data_start": data_start,
+        "data_end": data_end,
         "fetched_at": fetched_at,
         "record_count": len(rows),
         "data_path": str(data_path),
@@ -702,8 +712,8 @@ def persist_immutable_snapshot(
                 "snapshot_id": run_id,
                 "requested_start": start_date.isoformat(),
                 "requested_end": end_date.isoformat(),
-                "data_start": dates[0],
-                "data_end": dates[-1],
+                "data_start": data_start,
+                "data_end": data_end,
                 "fetched_at": fetched_at,
                 "manifest_path": str(manifest_path),
                 "manifest_sha256": manifest_hash,
@@ -734,8 +744,8 @@ def persist_immutable_snapshot(
         "dataset": dataset,
         "product": product,
         "record_count": len(rows),
-        "data_start": dates[0],
-        "data_end": dates[-1],
+        "data_start": data_start,
+        "data_end": data_end,
         "artifact": str(data_path),
         "manifest": str(manifest_path),
         "manifest_sha256": manifest_hash,
@@ -915,6 +925,21 @@ def request_finmind_total_margin_purchase_money(
         raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
 
 
+def request_finmind_sbl_short_pressure(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_sbl_short_pressure(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
 def request_taifex_large_trader_open_interest(
     start_date: date,
     end_date: date,
@@ -962,6 +987,24 @@ def twse_breadth_date_ranges(
             current + timedelta(days=6),
             next_month - timedelta(days=1),
         )
+        ranges.append((current, chunk_end))
+        current = chunk_end + timedelta(days=1)
+    return ranges
+
+
+def sbl_short_pressure_date_ranges(
+    start_date: date,
+    end_date: date,
+) -> list[tuple[date, date]]:
+    ranges: list[tuple[date, date]] = []
+    current = start_date
+    while current <= end_date:
+        next_month = (
+            date(current.year + 1, 1, 1)
+            if current.month == 12
+            else date(current.year, current.month + 1, 1)
+        )
+        chunk_end = min(end_date, next_month - timedelta(days=1))
         ranges.append((current, chunk_end))
         current = chunk_end + timedelta(days=1)
     return ranges
@@ -1023,6 +1066,73 @@ def existing_twse_breadth_chunk(
         or manifest.get("sha256") != selected.get("data_sha256")
     ):
         raise CliError(4, "market_manifest_invalid", "Cached TWSE breadth manifest contract is invalid")
+    return {
+        "record_count": int(manifest.get("record_count", 0)),
+        "data_start": manifest.get("data_start"),
+        "data_end": manifest.get("data_end"),
+        "data_path": str(data_path),
+        "data_sha256": selected.get("data_sha256"),
+        "manifest_path": str(manifest_path),
+        "manifest_sha256": selected.get("manifest_sha256"),
+        "reused": True,
+    }
+
+
+def existing_sbl_short_pressure_chunk(
+    root: Path,
+    start_date: date,
+    end_date: date,
+    contract: dict[str, Any],
+) -> dict[str, Any] | None:
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        return None
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "snapshot_index_invalid", "SBL Snapshot Index is invalid") from exc
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanDailyShortSaleBalances"
+        or index.get("product") != "TAIWAN-SBL-SHORT-PRESSURE"
+        or not isinstance(index.get("snapshots"), list)
+    ):
+        raise CliError(4, "snapshot_index_invalid", "SBL Snapshot Index identity is inconsistent")
+    candidates = [
+        item
+        for item in index["snapshots"]
+        if isinstance(item, dict)
+        and item.get("requested_start") == start_date.isoformat()
+        and item.get("requested_end") == end_date.isoformat()
+    ]
+    if not candidates:
+        return None
+    selected = candidates[-1]
+    manifest_path = resolve_relocated_artifact_path(root, selected.get("manifest_path", ""))
+    data_path = resolve_relocated_artifact_path(root, selected.get("data_path", ""))
+    if not manifest_path.is_file() or not data_path.is_file():
+        raise CliError(4, "market_data_integrity_failed", "Cached SBL chunk is missing")
+    if (
+        hashlib.sha256(manifest_path.read_bytes()).hexdigest() != selected.get("manifest_sha256")
+        or hashlib.sha256(data_path.read_bytes()).hexdigest() != selected.get("data_sha256")
+    ):
+        raise CliError(4, "market_data_integrity_failed", "Cached SBL chunk hash check failed")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "market_manifest_invalid", "Cached SBL manifest is invalid") from exc
+    if (
+        manifest.get("source") != "finmind"
+        or manifest.get("dataset") != "TaiwanDailyShortSaleBalances"
+        or manifest.get("product") != "TAIWAN-SBL-SHORT-PRESSURE"
+        or manifest.get("requested_start") != start_date.isoformat()
+        or manifest.get("requested_end") != end_date.isoformat()
+        or any(manifest.get(field) != value for field, value in contract.items())
+        or manifest.get("empty_requested_window") != (int(manifest.get("record_count", -1)) == 0)
+        or manifest.get("immutable") is not True
+        or manifest.get("sha256") != selected.get("data_sha256")
+    ):
+        raise CliError(4, "market_manifest_invalid", "Cached SBL manifest contract is invalid")
     return {
         "record_count": int(manifest.get("record_count", 0)),
         "data_start": manifest.get("data_start"),
@@ -1149,6 +1259,9 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "historical_finmind_top10_turnover_concentration": [
                     "TAIWAN-TOP10-TURNOVER-CONCENTRATION"
                 ],
+                "historical_finmind_sbl_short_pressure": [
+                    "TAIWAN-SBL-SHORT-PRESSURE"
+                ],
                 "summary": True,
                 "indicators": sorted(SUPPORTED_INDICATORS),
                 "curve": True,
@@ -1203,6 +1316,150 @@ def command_finmind_entitlement(args: argparse.Namespace) -> tuple[dict[str, Any
 
 def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
+    if args.source == "finmind" and args.dataset == "sbl-short-pressure-four-digit":
+        product = args.product.upper()
+        if product != "TAIWAN-SBL-SHORT-PRESSURE":
+            raise CliError(
+                2,
+                "finmind_sbl_short_pressure_product_unsupported",
+                "SBL short-pressure contract only accepts TAIWAN-SBL-SHORT-PRESSURE",
+            )
+        start_date = parse_date(args.start, "start date")
+        end_date = parse_date(args.end, "end date")
+        if end_date < start_date:
+            raise CliError(2, "invalid_date_range", "End date cannot precede start date")
+        run_id = uuid.uuid4().hex
+        target_root = product_root(product)
+        snapshot_name = f"{start_date.isoformat()}_{end_date.isoformat()}.{run_id}"
+        data_path = target_root / f"{snapshot_name}.jsonl"
+        contract = {
+            "signal_scope": "numeric_four_digit_sbl_short_pressure",
+            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+            "stock_id_pattern": "^[1-9][0-9]{3}$",
+            "provider_dataset": "TaiwanDailyShortSaleBalances",
+            "included_field_prefix": "SBLShortSales",
+            "margin_short_fields_used": False,
+            "previous_balance_used": False,
+            "minimum_eligible_security_count": 100,
+            "signal_measure": "sum(net_sbl_flow_shares) / sum(sbl_current_balance_shares)",
+            "zero_current_balance_day_policy": "preserve_diagnostic_no_signal",
+            "snapshot_partitioning": "calendar_month_resumable",
+            "decision_usable_from": "next_trading_day_only",
+            "provider_update_time": "weekdays approximately 21:00 Asia/Taipei",
+            "provider_revision_risk": "historical_current_snapshot",
+            "research_only": True,
+            "qualification_eligible": False,
+        }
+        if args.dry_run:
+            return make_envelope(
+                "data sync",
+                run_id=run_id,
+                data={
+                    "dry_run": True,
+                    "source": "finmind",
+                    "dataset": "TaiwanDailyShortSaleBalances",
+                    "product": product,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "target": str(data_path),
+                    **contract,
+                    "read_only": True,
+                    "order_effect": "none",
+                    "paper_effect": "none",
+                    "live_effect": "none",
+                },
+                evidence=evidence,
+            ), 0
+        token = os.environ.get("FINMIND_TOKEN")
+        if not token:
+            raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
+        chunks: list[dict[str, Any]] = []
+        for chunk_start, chunk_end in sbl_short_pressure_date_ranges(start_date, end_date):
+            existing = existing_sbl_short_pressure_chunk(
+                target_root,
+                chunk_start,
+                chunk_end,
+                contract,
+            )
+            if existing is not None:
+                chunks.append(existing)
+                continue
+            rows = request_finmind_sbl_short_pressure(token, chunk_start, chunk_end)
+            chunk_id = uuid.uuid4().hex
+            chunk_evidence: list[dict[str, Any]] = []
+            persisted = persist_immutable_snapshot(
+                run_id=chunk_id,
+                source="finmind",
+                dataset="TaiwanDailyShortSaleBalances",
+                product=product,
+                start_date=chunk_start,
+                end_date=chunk_end,
+                rows=rows,
+                evidence=chunk_evidence,
+                allow_empty=True,
+                manifest_extra={
+                    "api_endpoint": FINMIND_API,
+                    "provider_datasets": ["TaiwanDailyShortSaleBalances"],
+                    "empty_requested_window": not rows,
+                    **contract,
+                },
+            )
+            chunks.append(
+                {
+                    "record_count": persisted["record_count"],
+                    "data_start": persisted["data_start"],
+                    "data_end": persisted["data_end"],
+                    "data_path": persisted["artifact"],
+                    "data_sha256": persisted["sha256"],
+                    "manifest_path": persisted["manifest"],
+                    "manifest_sha256": persisted["manifest_sha256"],
+                    "reused": False,
+                }
+            )
+        index_path = target_root / "latest-index.json"
+        evidence.extend(
+            [
+                {"type": "dataset", "path": chunk["data_path"], "sha256": chunk["data_sha256"]}
+                for chunk in chunks
+            ]
+            + [
+                {"type": "manifest", "path": chunk["manifest_path"], "sha256": chunk["manifest_sha256"]}
+                for chunk in chunks
+            ]
+            + [
+                {
+                    "type": "snapshot_index",
+                    "path": str(index_path),
+                    "sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+                    "mutable_selector_only": True,
+                }
+            ]
+        )
+        observed_starts = [str(chunk["data_start"]) for chunk in chunks if chunk["data_start"]]
+        observed_ends = [str(chunk["data_end"]) for chunk in chunks if chunk["data_end"]]
+        data = {
+            "source": "finmind",
+            "dataset": "TaiwanDailyShortSaleBalances",
+            "product": product,
+            "record_count": sum(int(chunk["record_count"]) for chunk in chunks),
+            "data_start": min(observed_starts) if observed_starts else None,
+            "data_end": max(observed_ends) if observed_ends else None,
+            "snapshot_count": len(chunks),
+            "reused_snapshot_count": sum(bool(chunk["reused"]) for chunk in chunks),
+            "empty_snapshot_count": sum(int(chunk["record_count"]) == 0 for chunk in chunks),
+            "snapshot_index": str(index_path),
+            "snapshot_index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+            "immutable_snapshot": True,
+            "artifact": chunks[0]["data_path"] if len(chunks) == 1 else None,
+            "manifest": chunks[0]["manifest_path"] if len(chunks) == 1 else None,
+            "sha256": chunks[0]["data_sha256"] if len(chunks) == 1 else None,
+            **contract,
+            "read_only": True,
+            "order_effect": "none",
+            "paper_effect": "none",
+            "live_effect": "none",
+        }
+        return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "total-margin-purchase-money":
         product = args.product.upper()
         if product != "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY":
@@ -2987,7 +3244,14 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     evidence = validate_context(args.context)
     product = args.product.upper()
     manifests = load_manifests(product)
-    latest_date = max(str(item["data_end"]) for item in manifests)
+    observed_manifests = [
+        item
+        for item in manifests
+        if item.get("data_start") is not None and item.get("data_end") is not None
+    ]
+    if not observed_manifests:
+        raise CliError(4, "data_unavailable", f"找不到 {product} 的有效資料列")
+    latest_date = max(str(item["data_end"]) for item in observed_manifests)
     latest = date.fromisoformat(latest_date)
     days_old = (datetime.now(TAIPEI).date() - latest).days
     warnings: list[str] = []
@@ -3002,7 +3266,7 @@ def command_data_status(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "product": product,
             "partition_count": len(manifests),
             "record_count": sum(int(item.get("record_count", 0)) for item in manifests),
-            "data_start": min(str(item["data_start"]) for item in manifests),
+            "data_start": min(str(item["data_start"]) for item in observed_manifests),
             "data_end": latest_date,
             "days_old": days_old,
             "sources": sorted({str(item.get("source")) for item in manifests}),

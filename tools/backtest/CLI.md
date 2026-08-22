@@ -308,6 +308,19 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
+`tx-taiwan-sbl-short-pressure-intraday` 是 Research Hypothesis 專用的 Bear 借券賣出壓力延續計算器：
+
+- 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券借券賣出淨變化除以當日借券賣出餘額；
+  融券欄位與前日餘額不得進入訊號，所有加總值與壓力比率都必須能由每日欄位重算。
+- 當日借券賣出餘額合計為零時，該日只保留不可用診斷，不進 prior-only 參考分布、不產生訊號也不交易。
+- 上分位門檻只使用訊號日前最近 252 筆合格觀察，至少 126 筆，不含訊號日或未來資料。
+- 只有壓力比率達 prior-only 80% 上分位、訊號日 TX open-to-close 為負，且已完成 Regime 同時為
+  Bear 與 High 時，才允許下一完整 TX 日盤做空；其他市場狀態都保持現金。
+- 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
+  open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
+- 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
+  以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
+
 `tx-prior-day-session-feature-intraday` 是刻意受限的探索計算器：
 
 - 每個 Candidate 只能選 `prior_return`、`close_location` 或 `volume_confirmed_return` 其中一種主訊號，並事先固定 `continuation` 或 `reversal`；兩個方向視為兩次不同試驗。

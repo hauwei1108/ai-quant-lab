@@ -1,0 +1,76 @@
+research_idea_schema_version: 1
+idea_id: taiwan-sbl-short-pressure-bear-high-continuation-0.1.0
+created_at: 2026-08-21T23:46:00+08:00
+owner: Research Agent
+status: selected_pending_data_capability
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-sbl-short-pressure
+hypothesis: Bear／High Regime 中，市場整體借券賣出新增量扣除回補後仍異常偏高，代表空方部位正在擴張；尚未完成的賣壓可能延續到下一個 TX 日盤。
+economic_mechanism: 借券賣出相較一般成交或融資，更直接反映可被持續建立的空方曝險。在已是空頭且波動偏高的市場，極端淨借券賣出可能來自資訊型交易或風險降低，而非單日價格雜訊，因此只檢驗隔一個日盤的空方延續。
+plain_language_rule: 只有市場已經是空頭且波動大，而且前一日新增借券放空明顯大於回補時，下一個台指日盤才做空；其他情況全部休息。
+data_contract_draft:
+  provider: FinMind Sponsor
+  primary_dataset: TaiwanDailyShortSaleBalances
+  universe: stock_id matches ^[1-9][0-9]{3}$
+  required_provider_fields:
+    - date
+    - stock_id
+    - SBLShortSalesShortSales
+    - SBLShortSalesReturns
+    - SBLShortSalesAdjustments
+    - SBLShortSalesCurrentDayBalance
+    - SBLShortSalesShortCovering
+  ignored_margin_short_fields: all MarginShortSales prefixed fields
+  ignored_sbl_fields: [SBLShortSalesPreviousDayBalance, SBLShortSalesQuota]
+  signed_inventory_fields: [SBLShortSalesAdjustments, SBLShortSalesShortCovering]
+  signal_measure: sum(SBLShortSalesShortSales - SBLShortSalesReturns + SBLShortSalesAdjustments + SBLShortSalesShortCovering) divided by sum(SBLShortSalesCurrentDayBalance)
+  minimum_eligible_security_count: 100
+  missing_or_ambiguous_sbl_field: reject_whole_day
+  duplicate_stock_date: reject_whole_dataset
+  negative_sales_returns_or_current_balance: reject_whole_day
+  zero_total_current_balance: preserve unavailable diagnostic; no threshold observation and no signal
+  negative_total_current_balance: reject_whole_day
+  decision_usable_from: next_trading_day_only
+  provider_update_time: weekdays approximately 21:00 Asia/Taipei per official FinMind documentation
+frozen_rule_before_performance:
+  reference: prior 252 eligible signal observations, excluding signal day and future observations
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  applicable_regime: {direction: Bear, volatility: High}
+  short_signal: net SBL short-pressure ratio is at or above its prior-only upper percentile and TX signal-day open-to-close return is negative
+  forbidden_regime: Bull, Sideway, Bear-Low, Bear-Normal or uncertain remains cash
+  execution: next complete TX day open-to-close short
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8}
+sample_plan:
+  discovery: 2005-07-01 through 2018-12-28
+  validation: 2019-01-02 through 2022-12-30, sealed
+  later_holdout: 2023-01-03 through latest complete approved research date, sealed
+falsification:
+  - at least 60 complete round trips after Bear／High gating
+  - gross points and net points after 6 points per side must both be positive
+  - net points after 8 points per side must remain positive
+  - net points after removing the largest winner must remain positive
+  - at least two of 2005-2009, 2010-2014 and 2015-2018 must be positive after baseline cost
+  - all duplicate, future-use, held-contract-substitution, forbidden-regime, overnight and end-of-day-open-position counters must be zero
+  - any failure rejects without inversion, percentile, Regime, holding-period, universe or field rescue
+known_failure_modes:
+  - 借券可能是造市、套利或避險，不一定是方向性看空
+  - 賣壓可能已在訊號當日完全反映，隔日不再延續
+  - 股本變動、除權息或錯誤欄位映射可能製造假的總量變化
+  - FinMind 歷史資料可能包含事後修訂，不能直接成為正式 Qualification Evidence
+data_reuse:
+  tx_and_regime_history_seen: true
+  total_margin_crowding_result_seen_and_rejected: true
+  price_breadth_and_turnover_results_seen_and_rejected: true
+  exact_sbl_short_pressure_performance_seen: false
+  evaluation_use_if_backtested: exploratory_only
+  independent_oos_claim: forbidden
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+data_contract_revision:
+  timing: before any performance, Coverage or Candidate registration
+  reason: 官方欄位確認 TaiwanDailyShortSaleBalances 同時包含融券與借券賣出；訊號只使用 SBL 欄位。官方樣本的 SBLShortSalesPreviousDayBalance 可為異常負值，因此排除該欄位。正式 Market CLI 探針另確認 SBLShortSalesShortCovering 可為負，與官方中文「庫存異動」一致，故保留正負號並直接加進淨流量。2005-08-04 在績效產生前確認全市場當日餘額為零，使用者選擇保留不可用診斷並保持現金，不補值、不進門檻。
