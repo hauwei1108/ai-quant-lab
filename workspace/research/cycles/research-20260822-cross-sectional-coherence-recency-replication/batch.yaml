@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260822-cross-sectional-coherence-recency-replication
 created_at: 2026-08-22T15:00:46+08:00
 owner: Research Agent
-status: blocked_data_tool_gap_before_coverage
+status: blocked_partitioned_snapshot_loader_before_coverage
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 sampling_rule: rules/research-sample-recency.md
 objective: 以不變規則確認橫截面同步延續家族在2019年後是否有足夠近期事件可進績效研究。
@@ -32,10 +32,15 @@ data_sync_result:
     - {period: 2019-01-02 through 2021-12-30, records: 731, run_id: 6e15416bc8db4a61999696aaba69cd29, sha256: f3363495101ff690fb36f37cbf9d8cf3d8d111831d2a10735a4b0f143e8385b5}
     - {period: 2022-01-03 through 2022-12-30, records: 246, run_id: 6e35b40c16a446a389ab01081064fbd9, sha256: 8f5699a335f616d9580cf8516f961ff42998ad3b27bb4c840fd675d8fb984955}
     - {period: 2023-01-03 through 2023-12-29, records: 239, run_id: 24c0b127328c4b939f16b02615e861aa, sha256: 76548e36563a152b96070f5df0502a0d412c2d13688d665f15af8ed516ea6a16}
-  failed:
-    - {period: 2022-01-03 through 2025-08-19, run_id: e52424b195574084ad94458f27d56514, error: internal_error}
-    - {period: 2024-01-02 through 2024-12-31, run_id: 926a14ff9eb84741841df51bda23e099, error: internal_error}
+    - {period: 2024-01-02 through 2024-12-31, records: 242, run_id: 4aa147e3f7a74b93ad0ce4be06440ad7, sha256: 607eb895cf13fa52faba8619c74bc19a58c6bbeb9a0853eaddb6c00f742e96a4}
+    - {period: 2025-01-02 through 2025-08-19, records: 152, run_id: a041fdc224ed45d7a98c2804a0c77749, sha256: 1841a22cd47a67c32ff9b4f1686a7951a7f9a12e6bbecd237e6985cb1773fa5c}
   performance_accessed: false
   final_holdout_accessed: false
-tool_gap: tool-gaps/dispersion-2024-sync-internal-error.md
+coverage_attempt:
+  combined: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
+  window_1: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
+  window_2: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
+  performance_accessed: false
+  final_holdout_accessed: false
+tool_gap: tool-gaps/partitioned-dispersion-snapshot-loader.md
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
