@@ -1,0 +1,29 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-cross-sectional-coherence-recency-replication
+created_at: 2026-08-22T17:48:23+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-cross-sectional-coherence-recent-replication@0.1.0
+plain_language_conclusion: 2019年後低橫截面離散度的可執行事件只有92次，低於事前要求的120次；其中85次是Bull多方，Bear空方只有7次，也遠低於事前要求的30次。近期資料沒有修復原本的空方樣本不足，因此維持淘汰，不改門檻、不改成只做多，也不開績效或最後Holdout。
+coverage:
+  artifact: coverage/recent-combined.json
+  sha256: 11979ab6d58363f157fae9ae16fa01e4f1d123cdfbf543bd143c7cbefc858c42
+  period: 2019-01-02 through 2025-08-19
+  exact_executable_events: 92
+  Bull_long_events: 85
+  Bear_short_events: 7
+  regime_breakdown: {Bear_High: 3, Bear_Low: 1, Bear_Normal: 3, Bull_High: 2, Bull_Low: 57, Bull_Normal: 26}
+falsification_gate:
+  minimum_total_events: {required: 120, observed: 92, passed: false}
+  minimum_Bull_long_events: {required: 30, observed: 85, passed: true}
+  minimum_Bear_short_events: {required: 30, observed: 7, passed: false}
+  overall_passed: false
+performance: {backtest_executed: false, metrics_calculated: false, reason: coverage failed before performance}
+remaining_windows: {executed: false, reason: combined frozen gate already falsified the hypothesis}
+no_rescue: {threshold_changed: false, long_only_variant_created: false, direction_changed: false, regime_changed: false, formula_changed: false, date_changed: false}
+sealed_data_policy: {final_holdout_2025_08_20_through_2026_08_19_accessed: false}
+research_implication:
+  rejected_claim: 低現貨橫截面報酬離散度能同時支撐Bull多方與Bear空方的次日日盤延續策略
+  useful_observation: 這個機制在舊資料與2019年後近期資料都強烈偏向Bull；若未來研究Bull-only，必須是新的事前假設並要求獨立或前瞻證據，不能回頭救本策略。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

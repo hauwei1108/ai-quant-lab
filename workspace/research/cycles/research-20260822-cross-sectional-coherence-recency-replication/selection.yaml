@@ -2,7 +2,7 @@ research_selection_schema_version: 1
 cycle_id: research-20260822-cross-sectional-coherence-recency-replication
 selected_at: 2026-08-22T15:00:46+08:00
 owner: Research Agent
-status: blocked_partitioned_snapshot_loader_before_coverage
+status: completed_rejected_before_performance
 maximum_ideas: 1
 maximum_formal_candidates: 2
 ideas_considered:
@@ -30,5 +30,10 @@ data_sync_result:
   year_2024: {records: 242, start: 2024-01-02, end: 2024-12-31, sha256: 607eb895cf13fa52faba8619c74bc19a58c6bbeb9a0853eaddb6c00f742e96a4}
   year_2025_pre_holdout: {records: 152, start: 2025-01-02, end: 2025-08-19, sha256: 1841a22cd47a67c32ff9b4f1686a7951a7f9a12e6bbecd237e6985cb1773fa5c}
   final_holdout_accessed: false
-blocker: Backtest dispersion loader rejects the complete year-partitioned snapshots because it does not select by required TX trading dates.
+coverage_result:
+  combined: {events: 92, Bull_long: 85, Bear_short: 7, decision: fail, artifact_sha256: 11979ab6d58363f157fae9ae16fa01e4f1d123cdfbf543bd143c7cbefc858c42}
+  failed_gates: [minimum_total_events, minimum_Bear_short_events]
+  remaining_windows_executed: false
+  performance_accessed: false
+  final_holdout_accessed: false
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

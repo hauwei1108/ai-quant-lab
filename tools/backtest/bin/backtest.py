@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.62.0"
+ENGINE_VERSION = "1.63.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
@@ -3508,6 +3508,8 @@ def load_taiwan_day_trading_breadth(
 def load_taiwan_intraday_return_dispersion(
     start: date,
     end: date,
+    *,
+    required_dates: set[date] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load bounded immutable four-digit intraday-return dispersion."""
 
@@ -3535,7 +3537,12 @@ def load_taiwan_intraday_return_dispersion(
         requested_end = parse_day(snapshot.get("requested_end"), "dispersion requested end")
         if requested_end <= end and requested_start <= requested_end:
             normalized.append((requested_start, requested_end, snapshot))
-    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
     if not selected_snapshots:
         raise CliError(
             4,
@@ -3626,6 +3633,19 @@ def load_taiwan_intraday_return_dispersion(
         )
     if not selected:
         raise CliError(4, "intraday_return_dispersion_market_missing", "Intraday-return dispersion data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "intraday_return_dispersion_required_date_missing",
+            "Intraday-return dispersion data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -11458,7 +11478,17 @@ def command_coverage(args: argparse.Namespace):
         for observation in series:
             observation["near_contract"] = observation.get("contract")
         apply_contract_expiry_calendar(series, product_spec)
-        dispersion_rows, dispersion_evidence = load_taiwan_intraday_return_dispersion(start, end)
+        dispersion_rows, dispersion_evidence = load_taiwan_intraday_return_dispersion(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if evaluation_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+            },
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:

@@ -154,6 +154,97 @@ class TwseBreadthCliTests(unittest.TestCase):
             "day_trading_breadth_required_date_missing",
         )
 
+    def test_intraday_return_dispersion_loader_combines_partitioned_trading_dates(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshots = []
+            for index, trading_day in enumerate((date(2019, 12, 31), date(2020, 1, 2))):
+                data_path = root / f"dispersion-{index}.jsonl"
+                data_path.write_text(
+                    json.dumps(
+                        {
+                            "date": trading_day.isoformat(),
+                            "market": "TAIWAN_MIXED",
+                            "scope": "numeric_four_digit_intraday_return_dispersion",
+                            "eligible_security_count": 500,
+                            "cross_sectional_median_return": 0.001,
+                            "intraday_return_mad": 0.01,
+                            "observation_status": "complete",
+                            "decision_usable_from": "next_trading_day_only",
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                data_hash = BACKTEST.file_hash(data_path)
+                manifest_path = root / f"dispersion-{index}.manifest.json"
+                manifest_path.write_text(
+                    json.dumps(
+                        {
+                            "source": "finmind",
+                            "dataset": "TaiwanStockPriceIntradayReturnDispersion",
+                            "product": "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                            "provider_dataset": "TaiwanStockPrice",
+                            "dispersion_scope": "numeric_four_digit_intraday_return_dispersion",
+                            "market_scope": "twse_tpex_emerging_and_tdr_mixed",
+                            "stock_id_pattern": "^[1-9][0-9]{3}$",
+                            "security_return": "close / open - 1",
+                            "center_method": "cross_sectional_median",
+                            "dispersion_method": "median_absolute_deviation",
+                            "signal_field": "intraday_return_mad",
+                            "minimum_eligible_security_count": 500,
+                            "historical_market_membership_join": "forbidden",
+                            "decision_usable_from": "next_trading_day_only",
+                            "exact_daily_finalization_time": "unknown",
+                            "finalized_history_use": "exploratory_screening_only",
+                            "qualification_eligible": False,
+                            "research_only": True,
+                            "immutable": True,
+                            "read_only": True,
+                            "order_effect": "none",
+                            "paper_effect": "none",
+                            "live_effect": "none",
+                            "data_path": str(data_path),
+                            "sha256": data_hash,
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                snapshots.append(
+                    {
+                        "requested_start": trading_day.isoformat(),
+                        "requested_end": trading_day.isoformat(),
+                        "manifest_path": str(manifest_path),
+                        "manifest_sha256": BACKTEST.file_hash(manifest_path),
+                        "data_path": str(data_path),
+                        "data_sha256": data_hash,
+                    }
+                )
+            (root / "latest-index.json").write_text(
+                json.dumps(
+                    {
+                        "source": "finmind",
+                        "dataset": "TaiwanStockPriceIntradayReturnDispersion",
+                        "product": "TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION",
+                        "snapshots": snapshots,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            original_root = BACKTEST.TAIWAN_INTRADAY_RETURN_DISPERSION_ROOT
+            BACKTEST.TAIWAN_INTRADAY_RETURN_DISPERSION_ROOT = root
+            try:
+                rows, evidence = BACKTEST.load_taiwan_intraday_return_dispersion(
+                    date(2019, 12, 31),
+                    date(2020, 1, 2),
+                    required_dates={date(2019, 12, 31), date(2020, 1, 2)},
+                )
+            finally:
+                BACKTEST.TAIWAN_INTRADAY_RETURN_DISPERSION_ROOT = original_root
+
+        self.assertEqual([row["date"] for row in rows], ["2019-12-31", "2020-01-02"])
+        self.assertEqual(len(evidence), 2)
+
     def test_bounded_snapshot_selection_ignores_nested_probe_ranges(self) -> None:
         annual_2015 = {"id": "2015"}
         annual_2016 = {"id": "2016"}

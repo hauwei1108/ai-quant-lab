@@ -525,7 +525,7 @@ tools:
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.62.0
+    engine_version: 1.63.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

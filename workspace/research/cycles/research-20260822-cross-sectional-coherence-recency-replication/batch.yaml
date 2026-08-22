@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260822-cross-sectional-coherence-recency-replication
 created_at: 2026-08-22T15:00:46+08:00
 owner: Research Agent
-status: blocked_partitioned_snapshot_loader_before_coverage
+status: completed_rejected_before_performance
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 sampling_rule: rules/research-sample-recency.md
 objective: 以不變規則確認橫截面同步延續家族在2019年後是否有足夠近期事件可進績效研究。
@@ -36,11 +36,18 @@ data_sync_result:
     - {period: 2025-01-02 through 2025-08-19, records: 152, run_id: a041fdc224ed45d7a98c2804a0c77749, sha256: 1841a22cd47a67c32ff9b4f1686a7951a7f9a12e6bbecd237e6985cb1773fa5c}
   performance_accessed: false
   final_holdout_accessed: false
-coverage_attempt:
-  combined: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
-  window_1: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
-  window_2: {status: blocked, error: intraday_return_dispersion_bounded_snapshot_missing}
+coverage_result:
+  decision: coverage_insufficient
+  artifact: coverage/recent-combined.json
+  sha256: 11979ab6d58363f157fae9ae16fa01e4f1d123cdfbf543bd143c7cbefc858c42
+  combined_events: 92
+  Bull_long_events: 85
+  Bear_short_events: 7
+  failed_gates: [minimum_total_events, minimum_short_events]
+  remaining_windows_executed: false
+  stop_reason: combined frozen gate failed, so later windows cannot rescue the hypothesis
   performance_accessed: false
   final_holdout_accessed: false
-tool_gap: tool-gaps/partitioned-dispersion-snapshot-loader.md
+loader_gap_resolution: Backtest 1.63.0 selects immutable dispersion partitions by required TX trading dates and still rejects a missing required row.
+conclusion: conclusion.yaml
 effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
