@@ -3207,6 +3207,8 @@ def load_taiwan_down_turnover_share(
 def load_taiwan_top10_turnover_concentration(
     start: date,
     end: date,
+    *,
+    required_dates: set[date] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load bounded immutable four-digit top-ten turnover concentration observations."""
 
@@ -3234,7 +3236,12 @@ def load_taiwan_top10_turnover_concentration(
         requested_end = parse_day(snapshot.get("requested_end"), "turnover-concentration requested end")
         if requested_end <= end and requested_start <= requested_end:
             normalized.append((requested_start, requested_end, snapshot))
-    selected_snapshots = select_bounded_snapshot_ranges(normalized, start, end)
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
     if not selected_snapshots:
         raise CliError(
             4,
@@ -3334,6 +3341,19 @@ def load_taiwan_top10_turnover_concentration(
         )
     if not selected:
         raise CliError(4, "turnover_concentration_market_missing", "Turnover-concentration data has no observations")
+    required_date_keys = {
+        value.isoformat()
+        for value in (required_dates or set())
+        if start <= value <= end
+    }
+    missing_required_dates = sorted(required_date_keys - set(selected))
+    if missing_required_dates:
+        raise CliError(
+            4,
+            "turnover_concentration_required_date_missing",
+            "Turnover-concentration data is missing required TX trading dates",
+            {"missing_dates": missing_required_dates},
+        )
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -11375,6 +11395,13 @@ def command_coverage(args: argparse.Namespace):
         turnover_rows, turnover_evidence = load_taiwan_top10_turnover_concentration(
             start,
             end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if evaluation_start
+                <= parse_day(observation.get("date"), "資料日期")
+                <= evaluation_end
+            },
         )
     if profile.get("engine_id") == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
         if product_spec is None:

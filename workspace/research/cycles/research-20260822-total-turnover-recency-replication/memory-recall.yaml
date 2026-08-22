@@ -1,0 +1,12 @@
+research_memory_recall_schema_version: 1
+cycle_id: research-20260822-total-turnover-recency-replication
+selection_as_of: 2026-08-22T13:43:25+08:00
+index: {path: workspace/memory/indexes/2026-08-22/memory-index-d8b3169e0c86e096f566.json, sha256: 99ae89f428a0d0022e29153b504ad2cf659cf56c499f935267deab01b04002f5}
+recall: {path: workspace/memory/recalls/2026-08-22/memory-recall-d4ea7240b1b0893abc74.json, sha256: 99d4452d048395ce837cdca8b6a531d2b3778ec33bf0b0da9b9daf3f1bb46b60}
+matched_prior:
+  cycle: research-20260822-finmind-total-turnover-participation
+  decision: rejected_before_performance
+  reason: old 2005-2018 coverage had 204 total, 185 Bull-long and 19 Bear-short versus frozen 120/30/30 gate
+  performance_accessed: false
+  recent_family_data_accessed: false
+authority_effect: none

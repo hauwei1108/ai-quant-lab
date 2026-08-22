@@ -1,0 +1,41 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-total-turnover-recency-replication
+created_at: 2026-08-22T15:34:08+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 以不變規則確認總成交熱度延續家族在2019年後是否有足夠近期事件可進績效研究。
+research_family: taiwan-total-turnover-participation
+replication_of_cycle: research-20260822-finmind-total-turnover-participation
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: a75d7fca72bd44a995a6edf0567e3c77, strategy_count: 20, matching_registered_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-d8b3169e0c86e096f566.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-d4ea7240b1b0893abc74.json
+idea: ideas/taiwan-total-turnover-participation-recent-replication-0.1.0.yaml
+hypothesis: hypotheses/taiwan-total-turnover-participation-recent-replication-0.1.0.yaml
+candidate: candidates/tx-taiwan-total-turnover-participation-recent-replication-0.1.0.yaml
+configs:
+  combined: configs/recent-combined.yaml
+  window_1: configs/recent-window-1.yaml
+  window_2: configs/recent-window-2.yaml
+  sealed_holdout: configs/sealed-final-holdout.yaml
+stop_rule: Combined少於120、Bull-long少於30、Bear-short少於30，或任一近期窗口少於12個精確事件，便停止且不開績效、不下載最後Holdout、不改任何規則。
+data_reuse:
+  allowed: existing immutable TAIWAN-TOP10-TURNOVER-CONCENTRATION snapshots through 2025-08-19
+  forbidden: 2025-08-20 through 2026-08-19 before gate pass
+coverage_result:
+  decision: coverage_insufficient
+  artifact: coverage/recent-combined.json
+  sha256: 751e33ffa0f8900eb46d85867720e94999f1b7f1203066889d5622eef2648926
+  combined_events: 194
+  Bull_long_events: 182
+  Bear_short_events: 12
+  failed_gates: [minimum_short_events]
+  performance_accessed: false
+  final_holdout_accessed: false
+conclusion: conclusion.yaml
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

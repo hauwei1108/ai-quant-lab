@@ -1,0 +1,31 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-total-turnover-recency-replication
+selected_at: 2026-08-22T15:34:08+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+maximum_ideas: 1
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: taiwan-total-turnover-participation-recent-replication-0.1.0
+    rank: 1
+    selected: true
+    reason: 原試驗總事件足夠但Bear-short只有19次，沒有看績效；近期市場成交規模與波動結構可能讓Bear事件增加。
+formal_candidates_selected: 1
+user_approval:
+  approved_at_or_before: 2026-08-22T13:43:25+08:00
+  approved_order: [day_trading_breadth, cross_sectional_coherence, total_turnover_participation]
+sampling_decision:
+  recent_combined_gate: 2019-01-02 through 2025-08-19
+  recent_oos_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  holdout_data_sync: forbidden_until_gate_pass
+frozen_coverage_gate:
+  combined: {minimum_total_events: 120, minimum_Bull_long_events: 30, minimum_Bear_short_events: 30}
+  per_recent_window_minimum_total_events: 12
+  insufficient_effect: stop_without_performance_and_keep_holdout_sealed
+coverage_result:
+  combined: {events: 194, Bull_long: 182, Bear_short: 12, decision: fail, artifact_sha256: 751e33ffa0f8900eb46d85867720e94999f1b7f1203066889d5622eef2648926}
+  failed_gate: minimum_Bear_short_events
+  performance_accessed: false
+  final_holdout_accessed: false
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

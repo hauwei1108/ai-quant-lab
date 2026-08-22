@@ -1,0 +1,28 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-total-turnover-recency-replication
+created_at: 2026-08-22T15:41:14+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-total-turnover-participation-recent-replication@0.1.0
+plain_language_conclusion: 2019年後高成交熱度的可執行事件有194次，但182次是Bull多方，Bear空方只有12次，低於事前要求的30次。近期市場沒有修復原本的單邊偏差，因此維持淘汰，不改成只做多，也不開績效或最後Holdout。
+coverage:
+  artifact: coverage/recent-combined.json
+  sha256: 751e33ffa0f8900eb46d85867720e94999f1b7f1203066889d5622eef2648926
+  period: 2019-01-02 through 2025-08-19
+  exact_executable_events: 194
+  Bull_long_events: 182
+  Bear_short_events: 12
+  regime_breakdown: {Bear_High: 11, Bear_Low: 1, Bull_High: 51, Bull_Low: 68, Bull_Normal: 63}
+falsification_gate:
+  minimum_total_events: {required: 120, observed: 194, passed: true}
+  minimum_Bull_long_events: {required: 30, observed: 182, passed: true}
+  minimum_Bear_short_events: {required: 30, observed: 12, passed: false}
+  overall_passed: false
+performance: {backtest_executed: false, metrics_calculated: false, reason: coverage failed before performance}
+no_rescue: {threshold_changed: false, long_only_variant_created: false, direction_changed: false, regime_changed: false, formula_changed: false, date_changed: false}
+sealed_data_policy: {final_holdout_2025_08_20_through_2026_08_19_accessed: false}
+research_implication:
+  rejected_claim: 高現貨總成交金額能同時支撐Bull多方與Bear空方的次日日盤延續策略
+  useful_observation: 這個機制在舊資料與2019年後近期資料都強烈偏向Bull；若未來研究Bull-only，必須是新的事前假設並要求獨立或前瞻證據，不能回頭救本策略。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

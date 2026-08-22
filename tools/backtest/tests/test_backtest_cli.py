@@ -899,10 +899,17 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             )
         BACKTEST.front_series = lambda *_args: self.series
         BACKTEST.tag_regimes = lambda *_args: self.tags
-        BACKTEST.load_taiwan_top10_turnover_concentration = lambda *_args: (
-            turnover_rows,
-            [{"type": "market_manifest", "sha256": "turnover-hash"}],
-        )
+        required_dates_seen = None
+
+        def load_turnover(_start, _end, *, required_dates):
+            nonlocal required_dates_seen
+            required_dates_seen = required_dates
+            return (
+                turnover_rows,
+                [{"type": "market_manifest", "sha256": "turnover-hash"}],
+            )
+
+        BACKTEST.load_taiwan_top10_turnover_concentration = load_turnover
 
         payload, code = BACKTEST.command_coverage(self.args("total-turnover.json"))
 
@@ -912,6 +919,10 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["coverage"]["eligible_long_events"], 7)
         self.assertEqual(payload["data"]["coverage"]["eligible_short_events"], 6)
         self.assertEqual(payload["data"]["coverage"]["failed_gates"], [])
+        self.assertEqual(
+            required_dates_seen,
+            {date.fromisoformat(row["date"]) for row in self.series},
+        )
         self.assertFalse(payload["data"]["backtest_executed"])
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         self.assertFalse(artifact["performance_metrics_calculated"])

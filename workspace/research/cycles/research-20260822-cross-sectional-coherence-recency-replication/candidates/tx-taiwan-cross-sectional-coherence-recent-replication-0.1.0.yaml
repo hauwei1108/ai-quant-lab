@@ -1,0 +1,82 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-cross-sectional-coherence-recent-replication
+version: 0.1.0
+stage: idea
+created_at: 2026-08-22T15:00:46+08:00
+owner: Research Agent
+engine_id: tx-taiwan-cross-sectional-coherence-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: 不改原橫截面同步延續規則，確認2019年後是否有足夠近期事件。
+falsifiable_claim: 2019-01-02至2025-08-19合計至少120個精確事件，Bull-long與Bear-short各至少30個，且兩個近期窗口各至少12個；不足即停止並保持最後Holdout封存。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day four-digit intraday-return MAD is at or below its prior-only lower threshold while TX return aligns with Bull or Bear
+  direction: Bull positive long; Bear negative short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  signal_field: intraday_return_mad
+  dispersion_formula: median_absolute_deviation_from_cross_sectional_median_of_open_to_close_returns
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.30
+  require_regime_aligned_tx_signal_day_return: true
+parameter_space:
+  reference_observations: [252]
+  minimum_prior_observations: [126]
+  lower_percentile: [0.30]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - universe is numeric four-digit securities with finite positive same-day open and close
+  - dispersion threshold excludes signal day and future observations
+  - TX signal-day return must align with Bull-long or Bear-short
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_positions: [long]}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable combined recent events
+  - fewer than 30 combined Bull-long events
+  - fewer than 30 combined Bear-short events
+  - fewer than 12 exact events in either recent OOS window
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-cross-sectional-coherence
+  cycle_id: research-20260822-cross-sectional-coherence-recency-replication
+  hypothesis_fingerprint: aeaa0ec7117cbc2c51ec7d09a3fc734fdc2545735ed97282a50309751c365391
+  prior_result_access: 2010-2018 coverage 82 total, 65 Bull-long, 17 Bear-short; performance never run
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 2
+  selection_basis: user-approved recency replication after repository sample-recency rule; formula and combined gates unchanged
+  data_reuse_disclosure: TX and Regime history reused; old family coverage known; 2019-2026 dispersion for this family remained unaccessed before freeze
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+    signal_field: intraday_return_mad
+    reference_observations: 252
+    minimum_prior_observations: 126
+    lower_percentile: 0.30
+    minimum_long_events: 30
+    minimum_short_events: 30
+    direction_alignment: Bull_positive_long_Bear_negative_short

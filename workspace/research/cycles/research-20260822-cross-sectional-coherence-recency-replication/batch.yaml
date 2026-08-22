@@ -1,0 +1,41 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-cross-sectional-coherence-recency-replication
+created_at: 2026-08-22T15:00:46+08:00
+owner: Research Agent
+status: blocked_data_tool_gap_before_coverage
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 以不變規則確認橫截面同步延續家族在2019年後是否有足夠近期事件可進績效研究。
+research_family: taiwan-cross-sectional-coherence
+replication_of_cycle: research-20260822-finmind-cross-sectional-coherence
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: a75d7fca72bd44a995a6edf0567e3c77, strategy_count: 20, matching_registered_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-22/memory-index-d8b3169e0c86e096f566.json
+  exact_family: workspace/memory/recalls/2026-08-22/memory-recall-f426997ffa4558f2405b.json
+idea: ideas/taiwan-cross-sectional-coherence-recent-replication-0.1.0.yaml
+hypothesis: hypotheses/taiwan-cross-sectional-coherence-recent-replication-0.1.0.yaml
+candidate: candidates/tx-taiwan-cross-sectional-coherence-recent-replication-0.1.0.yaml
+configs:
+  combined: configs/recent-combined.yaml
+  window_1: configs/recent-window-1.yaml
+  window_2: configs/recent-window-2.yaml
+  sealed_holdout: configs/sealed-final-holdout.yaml
+stop_rule: Combined少於120、Bull-long少於30、Bear-short少於30，或任一近期窗口少於12個精確事件，便停止且不開績效、不下載最後Holdout、不改任何規則。
+data_sync_scope:
+  allowed: 2019-01-02 through 2025-08-19 for TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  forbidden: 2025-08-20 through 2026-08-19 for this family before gate pass
+data_sync_result:
+  completed:
+    - {period: 2019-01-02 through 2021-12-30, records: 731, run_id: 6e15416bc8db4a61999696aaba69cd29, sha256: f3363495101ff690fb36f37cbf9d8cf3d8d111831d2a10735a4b0f143e8385b5}
+    - {period: 2022-01-03 through 2022-12-30, records: 246, run_id: 6e35b40c16a446a389ab01081064fbd9, sha256: 8f5699a335f616d9580cf8516f961ff42998ad3b27bb4c840fd675d8fb984955}
+    - {period: 2023-01-03 through 2023-12-29, records: 239, run_id: 24c0b127328c4b939f16b02615e861aa, sha256: 76548e36563a152b96070f5df0502a0d412c2d13688d665f15af8ed516ea6a16}
+  failed:
+    - {period: 2022-01-03 through 2025-08-19, run_id: e52424b195574084ad94458f27d56514, error: internal_error}
+    - {period: 2024-01-02 through 2024-12-31, run_id: 926a14ff9eb84741841df51bda23e099, error: internal_error}
+  performance_accessed: false
+  final_holdout_accessed: false
+tool_gap: tool-gaps/dispersion-2024-sync-internal-error.md
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

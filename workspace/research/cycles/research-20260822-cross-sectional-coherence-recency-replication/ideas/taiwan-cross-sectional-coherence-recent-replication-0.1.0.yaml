@@ -1,0 +1,37 @@
+research_idea_schema_version: 1
+idea_id: taiwan-cross-sectional-coherence-recent-replication-0.1.0
+created_at: 2026-08-22T15:00:46+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+family_id: taiwan-cross-sectional-coherence
+replication_of: taiwan-cross-sectional-coherence-regime-continuation@0.1.0
+plain_language_hypothesis: 不改原本規則，檢查2019年後「多數股票走勢一致時，台指隔日延續」是否出現足夠的多空機會。
+mechanism: 以前一完整交易日四碼證券開盤到收盤報酬的橫截面MAD衡量同步程度；MAD位於歷史低檔且TX方向符合Bull或Bear時，隔一完整日盤延續該方向。
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+exposure: {signal: prior_complete_day, entry: next_day_open, holding: same_day, exit: same_day_close, overnight: forbidden}
+frozen_parameters:
+  source_product: TAIWAN-FOUR-DIGIT-INTRADAY-RETURN-DISPERSION
+  signal_field: intraday_return_mad
+  dispersion_formula: median_absolute_deviation_from_cross_sectional_median_of_open_to_close_returns
+  reference_observations: 252
+  minimum_prior_observations: 126
+  lower_percentile: 0.30
+  regime_attribution_lag: prior_completed_day
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+sampling:
+  old_stress_result: 2010-01-04 through 2018-12-28 had 82 events, 65 Bull-long and 17 Bear-short; performance was not opened
+  recent_combined_gate: 2019-01-02 through 2025-08-19
+  recent_oos_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+falsification:
+  combined_minimum_total_events: 120
+  combined_minimum_Bull_long_events: 30
+  combined_minimum_Bear_short_events: 30
+  minimum_each_recent_window_events: 12
+  insufficient_result: stop_without_performance_and_keep_final_holdout_sealed
+no_rescue: {formula_change: forbidden, threshold_change: forbidden, long_only_conversion: forbidden, regime_change: forbidden, date_change_after_observation: forbidden}
+effects: {strategy_library: none, performance: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

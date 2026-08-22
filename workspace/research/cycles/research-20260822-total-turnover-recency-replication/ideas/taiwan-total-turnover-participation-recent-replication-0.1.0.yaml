@@ -1,0 +1,36 @@
+research_idea_schema_version: 1
+idea_id: taiwan-total-turnover-participation-recent-replication-0.1.0
+created_at: 2026-08-22T15:34:08+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+family_id: taiwan-total-turnover-participation
+replication_of: taiwan-total-turnover-participation-regime-continuation@0.1.0
+plain_language_hypothesis: 不改原本規則，檢查2019年後「全市場成交熱度異常放大時，台指隔日延續」是否有足夠的多空機會。
+mechanism: 前一完整交易日的四碼證券總成交金額位於自身歷史高檔，且TX方向符合Bull或Bear時，隔一完整日盤延續該方向。
+market: {signal_market: Taiwan numeric-four-digit mixed cash securities, execution_product: TX, execution_session: day, frequency: daily}
+exposure: {signal: prior_complete_day, entry: next_day_open, holding: same_day, exit: same_day_close, overnight: forbidden}
+frozen_parameters:
+  source_product: TAIWAN-TOP10-TURNOVER-CONCENTRATION
+  signal_field: total_turnover_money_twd
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.70
+  regime_attribution_lag: prior_completed_day
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+sampling:
+  old_stress_result: 2005-01-03 through 2018-12-28 had 204 events, 185 Bull-long and 19 Bear-short; performance was not opened
+  recent_combined_gate: 2019-01-02 through 2025-08-19
+  recent_oos_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+falsification:
+  combined_minimum_total_events: 120
+  combined_minimum_Bull_long_events: 30
+  combined_minimum_Bear_short_events: 30
+  minimum_each_recent_window_events: 12
+  insufficient_result: stop_without_performance_and_keep_final_holdout_sealed
+no_rescue: {formula_change: forbidden, threshold_change: forbidden, long_only_conversion: forbidden, regime_change: forbidden, date_change_after_observation: forbidden}
+effects: {strategy_library: none, performance: none, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

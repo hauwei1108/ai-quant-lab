@@ -1,0 +1,9 @@
+research_library_snapshot_schema_version: 1
+cycle_id: research-20260822-cross-sectional-coherence-recency-replication
+captured_at: 2026-08-22T15:00:46+08:00
+strategy_list_run_id: a75d7fca72bd44a995a6edf0567e3c77
+strategy_count: 20
+matching_registered_family_count: 0
+family_id: taiwan-cross-sectional-coherence
+classification: explicit_recency_replication_not_new_mechanism
+authority_effect: none
