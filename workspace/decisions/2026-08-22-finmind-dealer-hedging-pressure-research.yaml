@@ -1,0 +1,59 @@
+decision_schema_version: 1
+decision_id: finmind-dealer-hedging-pressure-research-20260822
+version: 1.0.0
+created_at: 2026-08-22T09:20:00+08:00
+knowledge_cutoff: 2026-08-22T09:20:00+08:00
+source_agent: Research Agent
+status: completed_rejected
+decision: 使用 FinMind 的 TX／TXO 自營商成交資料，研究「期貨避險壓力解除後，價格回到既有 Bull／Bear 方向」的隔日日盤策略。
+human_approval:
+  source: current Codex task
+  choice: A
+  approved_direction: dealer_hedging_pressure_unwind
+external_contract:
+  owner: FinMind
+  provider_datasets: [TaiwanFuturesInstitutionalInvestors, TaiwanOptionInstitutionalInvestors]
+  products: [TX, TXO]
+  participant: 自營商
+  authentication: FINMIND_TOKEN
+  account_queries: false
+  historical_start: 2018-06-05
+  stable_same_day_operational_availability: unknown
+data_contract:
+  dealer_futures_net_flow: long_deal_volume - short_deal_volume
+  dealer_options_directional_flow: (call_long_deal_volume - call_short_deal_volume) - (put_long_deal_volume - put_short_deal_volume)
+  hedging_shape: futures and options directional flows have opposite nonzero signs
+  strength: absolute dealer futures net flow reaches the prior-only 70th percentile
+  bull_signal: Bull regime, negative TX day return, dealer futures flow negative, dealer options directional flow positive
+  bear_signal: Bear regime, positive TX day return, dealer futures flow positive, dealer options directional flow negative
+  operational_use: forbidden_without_prospective_availability_evidence
+frozen_research_rule:
+  strategy_role: regime_specialist
+  applicable_regimes: [Bull, Bear]
+  volatility: [Low, Normal, High]
+  execution: next complete TX day-session open in Regime direction, same-session close flat
+  reference_observations: 252
+  minimum_prior_observations: 126
+  minimum_round_trips: 60
+  minimum_round_trips_per_direction: 20
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+boundaries:
+  research_only: true
+  strategy_library: none_until_discovery_survives_and_AWS_development_repeats
+  paper: none
+  risk: none
+  broker: none
+  automation: none
+  deployment: none
+  live: none
+confidence: medium
+outcome:
+  discovery_run_id: bt-f8b23fb0a91edbe3d387
+  total_round_trips: 13
+  long_round_trips: 5
+  short_round_trips: 8
+  total_net_pnl_points: 332.0
+  decision: rejected_insufficient_trade_count
+  validation_data_accessed: false
+  experimental_paper_eligible: false

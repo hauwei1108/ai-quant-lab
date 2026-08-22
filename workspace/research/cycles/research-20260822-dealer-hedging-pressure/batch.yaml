@@ -1,0 +1,51 @@
+research_batch_schema_version: 1
+cycle_id: research-20260822-dealer-hedging-pressure
+created_at: 2026-08-22T09:21:00+08:00
+owner: Research Agent
+status: completed_rejected_at_frozen_baseline
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+decision: workspace/decisions/2026-08-22-finmind-dealer-hedging-pressure-research.yaml
+objective: 驗證自營商TX期貨避險壓力與TXO方向相反時，隔日是否回到既有Bull／Bear方向。
+research_family: dealer-derivatives-hedging-pressure
+selection_completed_before_performance: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: 94b47246d5384da39cd74c8c5c2dff60, strategy_count: 20, matching_family_count: 0}
+memory_recall: {artifact: memory-recall.yaml, result: no exact indexed or Repository family match}
+idea: ideas/tx-dealer-hedging-pressure-unwind-0.1.0.yaml
+hypothesis: hypotheses/tx-dealer-hedging-pressure-unwind-0.1.0.yaml
+candidate_draft: candidates/tx-dealer-hedging-pressure-unwind-0.1.0.yaml
+configs: {baseline: configs/discovery.yaml, stress: configs/discovery-stress.yaml}
+discovery_window: 2019-01-02 through 2022-12-30 with warmup from 2018-06-05
+sealed_windows: {validation: 2023-01-03 through 2024-12-31, later_holdout: 2025-01-02 through latest complete approved research date}
+stop_rule: 少於60筆或任一方向少於20筆、6點或8點單邊成本後不為正、移除最大贏家後不為正、三段少於兩段為正或完整性錯誤即淘汰，不調參救援。
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+coverage:
+  artifact: coverage/discovery.json
+  sha256: 84645e55c12ab94f59817001da267eb9df6c7307fc19f5c8a756cfa078c7790f
+  precheck_id: coverage-9707bc9e14d8c1e558c3
+  eligible_regime_observations: 516
+  minimum_required: 120
+  decision: coverage_sufficient
+public_capabilities:
+  status: resolved_research_only
+  market_product: TX-DEALER-HEDGING
+  backtest_engine_id: tx-dealer-hedging-pressure-intraday
+  authority: read_only_research
+data:
+  dealer_complete_dates: 1124
+  dealer_rows: 3372
+  dealer_snapshot_sha256: d4ab3e4194ff10f60c89bd2f185d13c7fee1768bd286848331ce6dbf2309ee28
+  tx_snapshot_sha256: 6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5
+baseline:
+  run_id: bt-f8b23fb0a91edbe3d387
+  artifact_sha256: c0574df3ed0d6ef1b1783d87d7af07c965ba6ed6e8ffe56a3e3bb5a070e6ec15
+  round_trips: 13
+  long_round_trips: 5
+  short_round_trips: 8
+  gross_pnl_points: 488.0
+  net_pnl_points: 332.0
+  decision: rejected_insufficient_trade_count
+stress: {status: not_run, reason: decisive baseline sample gate failed}
+sealed_windows_accessed: {validation_2023_2024: false, holdout_2025_plus: false}
+outputs: {conclusion: conclusion.yaml, baseline_run_artifact: removed_after_summary, stress_run: not_run, decision: rejected}

@@ -303,6 +303,22 @@ tools:
       maintenance_margin_twd: 24400
       initial_margin_twd: 31800
       user_specific_fee_evidence: pending
+    finmind_dealer_derivatives:
+      command: data sync
+      source: finmind
+      provider_datasets: [TaiwanFuturesInstitutionalInvestors, TaiwanOptionInstitutionalInvestors]
+      dataset: InstitutionalDerivatives
+      product: TX-DEALER-HEDGING
+      investor: dealer
+      required_daily_identities: [TX_futures, TXO_call, TXO_put]
+      decision_usable_from: next_trading_day_only
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     large_trader_open_interest:
       command: data sync
       source: taifex
@@ -457,7 +473,8 @@ tools:
       - tx-taiwan-down-turnover-capitulation-intraday
       - tx-taiwan-top10-turnover-concentration-intraday
       - tx-taiwan-sbl-short-pressure-intraday
-    engine_version: 1.57.0
+      - tx-dealer-hedging-pressure-intraday
+    engine_version: 1.58.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -699,6 +716,20 @@ tools:
         signal_cutoff: prior_completed_sbl_tx_and_regime_day
         threshold_reference: prior_only_252_observations_minimum_126
         regime_gate: required_Bear_High_short_only
+        qualification_eligible: false
+        execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-dealer-hedging-pressure-intraday:
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [tx-dealer-hedging-pressure-unwind]
+        provider_datasets: [TaiwanFuturesInstitutionalInvestors, TaiwanOptionInstitutionalInvestors]
+        participant: dealer
+        signal: prior_only_extreme_opposite_tx_txo_dealer_flows_with_opposite_regime_day_return
+        signal_cutoff: prior_completed_dealer_tx_txo_tx_and_regime_day
+        threshold_reference: prior_only_252_observations_minimum_126_percentile_0.70
+        regime_gate: required_Bull_long_Bear_short
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close
         maximum_round_trips_per_day: 1

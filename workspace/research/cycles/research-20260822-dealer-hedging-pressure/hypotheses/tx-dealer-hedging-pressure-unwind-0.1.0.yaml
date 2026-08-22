@@ -1,0 +1,48 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: tx-dealer-hedging-pressure-unwind
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-22T09:21:00+08:00
+owner: Research Agent
+family_id: dealer-derivatives-hedging-pressure
+strategy_role: regime_specialist
+engine_id: tx-dealer-hedging-pressure-intraday
+hypothesis: 自營商 TX 期貨避險流造成的逆 Regime 壓力，在 TXO 方向相反確認後，於下一完整 TX 日盤解除。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260822-dealer-hedging-pressure/ideas/tx-dealer-hedging-pressure-unwind-0.1.0.yaml
+  sha256: 4868c343536a4f54595ef637d52d18e628b09c29d608e5a5abb0cd6d814cb264
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Sideway, uncertain]
+  signal_conflict: cash
+  missing_prior_complete_regime: cash
+parameters:
+  participant: dealer
+  source_datasets: [TaiwanFuturesInstitutionalInvestors, TaiwanOptionInstitutionalInvestors]
+  futures_product: TX
+  options_product: TXO
+  futures_net_flow_formula: long_deal_volume - short_deal_volume
+  options_directional_flow_formula: (call_long_deal_volume - call_short_deal_volume) - (put_long_deal_volume - put_short_deal_volume)
+  reference_observations: 252
+  minimum_prior_observations: 126
+  absolute_futures_flow_percentile: 0.70
+  require_opposite_nonzero_futures_options_signs: true
+  require_signal_day_tx_return_opposite_regime: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+  minimum_trading_days_to_expiry: 3
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

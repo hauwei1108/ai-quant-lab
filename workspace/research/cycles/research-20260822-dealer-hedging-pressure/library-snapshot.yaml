@@ -1,0 +1,19 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260822-dealer-hedging-pressure
+created_at: 2026-08-22T09:17:00+08:00
+owner: Research Agent
+command: strategy list
+run_id: 94b47246d5384da39cd74c8c5c2dff60
+strategy_count: 20
+matching_dealer_hedging_family_count: 0
+nearest_active_strategy:
+  strategy_id: tmf-foreign-options-agreement-only
+  version: 0.1.0
+  distinction: follows foreign directional futures/options agreement; does not use dealer flows or opposite-sign hedge packages
+rejected_frontier_checked:
+  - market-wide TXO put-call sentiment
+  - foreign positioning variants
+  - large-trader and market open interest
+  - Regime transitions and opening impulse
+  - cash breadth, institutional breadth, margin, turnover, SBL and day-trading overheat
+decision: new_independent_participant_mechanism

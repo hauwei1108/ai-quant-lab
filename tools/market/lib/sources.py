@@ -2187,12 +2187,15 @@ def fetch_finmind_sbl_short_pressure(
     return normalized
 
 
-def fetch_finmind_foreign_derivatives_positioning(
+def _fetch_finmind_derivatives_positioning(
     token: str,
     start_date: date,
     end_date: date,
+    *,
+    participant_label: str,
+    normalized_investor: str,
 ) -> list[dict[str, Any]]:
-    """Fetch and normalize foreign TX futures and TXO options positioning."""
+    """Fetch and normalize one exact TX/TXO institutional participant."""
 
     if end_date < start_date:
         raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
@@ -2278,13 +2281,14 @@ def fetch_finmind_foreign_derivatives_positioning(
         ("options", "TXO", "TaiwanOptionInstitutionalInvestors"),
     ):
         identifier_fields = ("name", "futures_id", "option_id")
-        foreign_rows = [
+        participant_rows = [
             row
             for row in provider_rows(dataset, data_id)
-            if str(row.get("institutional_investors", "")).strip() == "外資"
+            if str(row.get("institutional_investors", "")).strip()
+            == participant_label
             and any(str(row.get(field, "")).strip() == data_id for field in identifier_fields)
         ]
-        for row in foreign_rows:
+        for row in participant_rows:
             option_type = None
             if market == "options":
                 option_type_map = {
@@ -2331,7 +2335,7 @@ def fetch_finmind_foreign_derivatives_positioning(
                     "market": market,
                     "product": data_id,
                     "option_type": option_type,
-                    "investor": "foreign",
+                    "investor": normalized_investor,
                     **values,
                     "observation_status": "complete",
                 }
@@ -2340,7 +2344,7 @@ def fetch_finmind_foreign_derivatives_positioning(
         raise MarketSourceError(
             4,
             "institutional_dataset_empty",
-            "FinMind returned no foreign derivatives observations",
+            f"FinMind returned no {normalized_investor} derivatives observations",
         )
     identities = [
         (row["date"], row["market"], row["option_type"])
@@ -2377,6 +2381,38 @@ def fetch_finmind_foreign_derivatives_positioning(
     return sorted(
         normalized,
         key=lambda row: (row["date"], row["market"], str(row["option_type"])),
+    )
+
+
+def fetch_finmind_foreign_derivatives_positioning(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch and normalize foreign TX futures and TXO options positioning."""
+
+    return _fetch_finmind_derivatives_positioning(
+        token,
+        start_date,
+        end_date,
+        participant_label="外資",
+        normalized_investor="foreign",
+    )
+
+
+def fetch_finmind_dealer_derivatives_positioning(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch and normalize dealer TX futures and TXO options positioning."""
+
+    return _fetch_finmind_derivatives_positioning(
+        token,
+        start_date,
+        end_date,
+        participant_label="自營商",
+        normalized_investor="dealer",
     )
 
 

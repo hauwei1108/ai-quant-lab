@@ -26,7 +26,7 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.57.0"
+ENGINE_VERSION = "1.58.0"
 SUPPORTED_STRATEGIES = [
     "tx-trend-following",
     "tx-sideway-mean-reversion",
@@ -58,6 +58,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
+    "tx-dealer-hedging-pressure-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -79,6 +80,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
+    "tx-dealer-hedging-pressure-intraday",
 }
 RESEARCH_ONLY_ENGINES = {
     "tx-same-day-opening-intraday",
@@ -98,6 +100,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
+    "tx-dealer-hedging-pressure-intraday",
 }
 TAIPEI = ZoneInfo("Asia/Taipei")
 ROOT = Path(__file__).resolve().parents[3]
@@ -148,6 +151,10 @@ from tools.backtest.lib.bull_pullback_recovery import (
     BullPullbackRecoveryError,
     evaluate_bull_pullback_recovery,
 )
+from tools.backtest.lib.dealer_hedging_pressure_intraday import (
+    DealerHedgingPressureError,
+    evaluate_dealer_hedging_pressure_intraday,
+)
 from tools.backtest.lib.twse_breadth_intraday import (
     TwseBreadthIntradayError,
     evaluate_twse_breadth_intraday,
@@ -167,6 +174,15 @@ INSTITUTIONAL_DERIVATIVES_ROOT = (
     / "finmind"
     / "InstitutionalDerivatives"
     / "TX-INSTITUTIONAL"
+)
+DEALER_HEDGING_DERIVATIVES_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "InstitutionalDerivatives"
+    / "TX-DEALER-HEDGING"
 )
 LARGE_TRADER_OPEN_INTEREST_ROOT = (
     ROOT
@@ -1336,12 +1352,17 @@ def load_official_us_risk_market(
 def load_institutional_derivatives_market(
     start: date,
     end: date,
+    *,
+    product: str = "TX-INSTITUTIONAL",
+    investor: str = "foreign",
+    root: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load immutable foreign TX/TXO positioning under its read-only contract."""
+    """Load immutable TX/TXO participant positioning under a read-only contract."""
 
-    index_path = INSTITUTIONAL_DERIVATIVES_ROOT / "latest-index.json"
+    source_root = root or INSTITUTIONAL_DERIVATIVES_ROOT
+    index_path = source_root / "latest-index.json"
     if not index_path.is_file():
-        raise CliError(4, "institutional_market_missing", "Foreign derivatives positioning is unavailable")
+        raise CliError(4, "institutional_market_missing", "Institutional derivatives positioning is unavailable")
     try:
         index = json.loads(index_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -1350,15 +1371,15 @@ def load_institutional_derivatives_market(
     if (
         index.get("source") != "finmind"
         or index.get("dataset") != "InstitutionalDerivatives"
-        or index.get("product") != "TX-INSTITUTIONAL"
+        or index.get("product") != product
         or not isinstance(snapshots, list)
     ):
         raise CliError(4, "institutional_market_index_invalid", "Institutional snapshot identity is invalid")
     expected_manifest = {
         "source": "finmind",
         "dataset": "InstitutionalDerivatives",
-        "product": "TX-INSTITUTIONAL",
-        "investor": "foreign",
+        "product": product,
+        "investor": investor,
         "markets": ["futures", "options"],
         "immutable": True,
         "read_only": True,
@@ -1376,11 +1397,11 @@ def load_institutional_derivatives_market(
         if requested_end < start or requested_start > end:
             continue
         manifest_path = resolve_relocated_artifact_path(
-            INSTITUTIONAL_DERIVATIVES_ROOT,
+            source_root,
             snapshot.get("manifest_path", ""),
         )
         data_path = resolve_relocated_artifact_path(
-            INSTITUTIONAL_DERIVATIVES_ROOT,
+            source_root,
             snapshot.get("data_path", ""),
         )
         if not manifest_path.is_file() or not data_path.is_file():
@@ -1400,7 +1421,7 @@ def load_institutional_derivatives_market(
             any(manifest.get(field) != value for field, value in expected_manifest.items())
             or manifest.get("sha256") != data_hash
             or resolve_relocated_artifact_path(
-                INSTITUTIONAL_DERIVATIVES_ROOT,
+                source_root,
                 manifest.get("data_path", ""),
             )
             != data_path
@@ -1441,7 +1462,7 @@ def load_institutional_derivatives_market(
                 )
             )
             if (
-                row.get("investor") != "foreign"
+                row.get("investor") != investor
                 or row.get("observation_status") != "complete"
                 or not identity_valid
                 or any(value < 0 for value in values)
@@ -1462,6 +1483,19 @@ def load_institutional_derivatives_market(
     if any(identities != required_identities for identities in identities_by_date.values()):
         raise CliError(4, "institutional_market_incomplete", "Institutional date is missing a directional identity")
     return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_dealer_hedging_derivatives_market(
+    start: date,
+    end: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    return load_institutional_derivatives_market(
+        start,
+        end,
+        product="TX-DEALER-HEDGING",
+        investor="dealer",
+        root=DEALER_HEDGING_DERIVATIVES_ROOT,
+    )
 
 
 def load_large_trader_open_interest_market(
@@ -11070,6 +11104,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-down-turnover-capitulation-intraday",
             "tx-taiwan-top10-turnover-concentration-intraday",
             "tx-taiwan-sbl-short-pressure-intraday",
+            "tx-dealer-hedging-pressure-intraday",
         }
         else load_market(args.data, start, end)
     )
@@ -11090,6 +11125,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
         "tx-taiwan-sbl-short-pressure-intraday",
+        "tx-dealer-hedging-pressure-intraday",
     }:
         if product_spec is None:
             raise CliError(
@@ -11114,6 +11150,7 @@ def command_run(args: argparse.Namespace):
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
+    dealer_hedging_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
         engine_id == "tx-global-risk-night-response-intraday"
         and strategy.get("parameters", {}).get("mechanism")
@@ -11214,6 +11251,12 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *sbl_short_pressure_evidence]
+    if engine_id == "tx-dealer-hedging-pressure-intraday":
+        dealer_hedging_rows, dealer_hedging_evidence = load_dealer_hedging_derivatives_market(
+            start,
+            end,
+        )
+        data_evidence = [*data_evidence, *dealer_hedging_evidence]
     data_hash = hashlib.sha256(
         "|".join(item["sha256"] for item in data_evidence).encode("utf-8")
     ).hexdigest()
@@ -11249,6 +11292,16 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-bull-pullback-recovery":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "bull_pullback_recovery.py").resolve()
+        )
+    elif engine_id == "tx-dealer-hedging-pressure-intraday":
+        engine_source_paths.append(
+            (
+                ROOT
+                / "tools"
+                / "backtest"
+                / "lib"
+                / "dealer_hedging_pressure_intraday.py"
+            ).resolve()
         )
     elif engine_id in {
         "tx-twse-market-breadth-intraday",
@@ -11455,6 +11508,19 @@ def command_run(args: argparse.Namespace):
                     regime_tags=tag_regimes(series, regime_spec),
                 )
             except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-dealer-hedging-pressure-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Dealer hedging pressure requires a versioned Regime specification")
+            try:
+                result = evaluate_dealer_hedging_pressure_intraday(
+                    series,
+                    dealer_hedging_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except DealerHedgingPressureError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-sideway-mean-reversion":
             result = run_mean_reversion(series, config, strategy, regime_spec)
@@ -11697,6 +11763,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
                 else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
                 if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
+                else "prior_finmind_dealer_tx_txo_opposite_hedging_flows_and_completed_bull_or_bear_regime_next_tx_day_open_to_close"
+                if engine_id == "tx-dealer-hedging-pressure-intraday"
                 else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
                 if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
                 else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"
@@ -11849,6 +11917,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
             else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
             if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
+            else "prior_finmind_dealer_tx_txo_opposite_hedging_flows_and_completed_bull_or_bear_regime_next_tx_day_open_to_close"
+            if engine_id == "tx-dealer-hedging-pressure-intraday"
             else "prior_finmind_total_margin_growth_and_completed_bear_regime_next_tx_day_open_to_close_short"
             if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday"
             else "prior_complete_day_price_shock_next_day_open_to_close_explicit_near_contract"

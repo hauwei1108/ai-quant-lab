@@ -589,6 +589,8 @@ def product_root(product: str) -> Path:
         return DATA_ROOT / "official" / "GlobalDailyClose" / "US-RISK"
     if product.upper() == "TX-INSTITUTIONAL":
         return DATA_ROOT / "finmind" / "InstitutionalDerivatives" / "TX-INSTITUTIONAL"
+    if product.upper() == "TX-DEALER-HEDGING":
+        return DATA_ROOT / "finmind" / "InstitutionalDerivatives" / "TX-DEALER-HEDGING"
     if product.upper() == "TX-LARGE-TRADER":
         return DATA_ROOT / "taifex" / "LargeTraderOpenInterest" / "TX-LARGE-TRADER"
     if product.upper() == "TXO-PUT-CALL":
@@ -795,6 +797,21 @@ def request_finmind_foreign_derivatives_positioning(
 ) -> list[dict[str, Any]]:
     try:
         return market_sources.fetch_finmind_foreign_derivatives_positioning(
+            token,
+            start_date,
+            end_date,
+        )
+    except market_sources.MarketSourceError as exc:
+        raise CliError(exc.exit_code, exc.error_code, exc.message, exc.details) from exc
+
+
+def request_finmind_dealer_derivatives_positioning(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    try:
+        return market_sources.fetch_finmind_dealer_derivatives_positioning(
             token,
             start_date,
             end_date,
@@ -1231,7 +1248,10 @@ def command_health(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "data_status": True,
                 "historical_futures_kbars": ["TX", "TMF"],
                 "historical_global_daily": ["US-RISK"],
-                "historical_institutional_derivatives": ["TX-INSTITUTIONAL"],
+                "historical_institutional_derivatives": [
+                    "TX-INSTITUTIONAL",
+                    "TX-DEALER-HEDGING",
+                ],
                 "historical_large_trader_open_interest": ["TX-LARGE-TRADER"],
                 "historical_txo_put_call_ratio": ["TXO-PUT-CALL"],
                 "historical_twse_market_breadth": ["TWSE-BREADTH"],
@@ -2319,12 +2339,23 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         return make_envelope("data sync", run_id=run_id, data=data, evidence=evidence), 0
     if args.source == "finmind" and args.dataset == "institutional-derivatives":
         product = args.product.upper()
-        if product != "TX-INSTITUTIONAL":
+        supported_products = {
+            "TX-INSTITUTIONAL": (
+                "foreign",
+                request_finmind_foreign_derivatives_positioning,
+            ),
+            "TX-DEALER-HEDGING": (
+                "dealer",
+                request_finmind_dealer_derivatives_positioning,
+            ),
+        }
+        if product not in supported_products:
             raise CliError(
                 2,
                 "institutional_product_unsupported",
-                "Institutional derivatives research contract only accepts TX-INSTITUTIONAL",
+                "Institutional derivatives research contract only accepts registered products",
             )
+        investor, positioning_request = supported_products[product]
         start_date = parse_date(args.start, "start date")
         end_date = parse_date(args.end, "end date")
         if end_date < start_date:
@@ -2357,7 +2388,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         token = os.environ.get("FINMIND_TOKEN")
         if not token:
             raise CliError(3, "secret_unavailable", "FINMIND_TOKEN 不可用")
-        rows = request_finmind_foreign_derivatives_positioning(
+        rows = positioning_request(
             token,
             start_date,
             end_date,
@@ -2366,7 +2397,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             raise CliError(
                 4,
                 "institutional_data_unavailable",
-                "FinMind returned no complete foreign derivatives observations",
+                f"FinMind returned no complete {investor} derivatives observations",
             )
         raw = canonical_rows(rows)
         digest = hashlib.sha256(raw).hexdigest()
@@ -2388,7 +2419,7 @@ def command_data_sync(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             ],
             "dataset": "InstitutionalDerivatives",
             "product": product,
-            "investor": "foreign",
+            "investor": investor,
             "markets": ["futures", "options"],
             "requested_start": start_date.isoformat(),
             "requested_end": end_date.isoformat(),

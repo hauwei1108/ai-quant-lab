@@ -1,0 +1,36 @@
+research_selection_schema_version: 1
+cycle_id: research-20260822-dealer-hedging-pressure
+selected_at: 2026-08-22T09:20:00+08:00
+owner: Research Agent
+status: completed_rejected
+maximum_ideas: 4
+maximum_formal_candidates: 2
+ideas_considered:
+  - idea_id: tx-dealer-hedging-pressure-unwind-0.1.0
+    rank: 1
+    selected: true
+    reason: 自營商跨期貨與選擇權的相反流量可代表短期避險壓力，與已研究的外資方向信念及現貨擁擠訊號不同。
+formal_candidates_selected: 1
+candidate_registration: withdrawn_after_discovery_rejection
+backtest_run: bt-f8b23fb0a91edbe3d387
+capability_resolution:
+  status: resolved_research_only
+  required_public_seams: [market_cli, backtest_cli]
+  safety_effect: 只允許Research唯讀資料與回測；Paper、Risk、Broker、Automation、部署與Live不得變更。
+human_resolution:
+  approved_at: 2026-08-22T09:15:00+08:00
+  choice: A
+  interpretation: 研究自營商跨TX／TXO避險壓力解除，不使用美股或夜盤資訊。
+  decision: workspace/decisions/2026-08-22-finmind-dealer-hedging-pressure-research.yaml
+coverage:
+  precheck_id: coverage-9707bc9e14d8c1e558c3
+  decision: coverage_sufficient
+  eligible_regime_observations: 516
+  artifact: workspace/research/cycles/research-20260822-dealer-hedging-pressure/coverage/discovery.json
+  artifact_sha256: 84645e55c12ab94f59817001da267eb9df6c7307fc19f5c8a756cfa078c7790f
+discovery:
+  total_round_trips: 13
+  long_round_trips: 5
+  short_round_trips: 8
+  frozen_minimums: {total: 60, long: 20, short: 20}
+  final_decision: rejected_insufficient_trade_count

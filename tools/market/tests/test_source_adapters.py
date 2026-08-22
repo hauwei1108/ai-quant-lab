@@ -753,6 +753,39 @@ class MarketSourceAdapterTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.error_code, "institutional_dataset_incomplete")
 
+    def test_finmind_dealer_derivatives_adapter_selects_exact_participant(self) -> None:
+        common = {
+            "date": "2026-07-30",
+            "institutional_investors": "自營商",
+            "long_deal_volume": 12,
+            "short_deal_volume": 10,
+            "long_open_interest_balance_volume": 32,
+            "short_open_interest_balance_volume": 28,
+        }
+        futures_rows = [{"futures_id": "TX", **common}]
+        options_rows = [
+            {"option_id": "TXO", "call_put": "買權", **common},
+            {"option_id": "TXO", "call_put": "賣權", **common},
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            side_effect=[
+                FakeResponse(json.dumps({"data": futures_rows}).encode("utf-8")),
+                FakeResponse(json.dumps({"data": options_rows}).encode("utf-8")),
+            ],
+        ):
+            result = sources.fetch_finmind_dealer_derivatives_positioning(
+                "test-token", date(2026, 7, 30), date(2026, 7, 30)
+            )
+
+        self.assertEqual(len(result), 3)
+        self.assertEqual({row["investor"] for row in result}, {"dealer"})
+        self.assertEqual(
+            {(row["market"], row["option_type"]) for row in result},
+            {("futures", None), ("options", "call"), ("options", "put")},
+        )
+
     def test_shioaji_adapter_separates_readonly_sdk_lifecycle(self) -> None:
         calls: list[object] = []
 

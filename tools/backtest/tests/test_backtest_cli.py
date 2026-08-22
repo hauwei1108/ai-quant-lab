@@ -799,6 +799,16 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
             BACKTEST.command_coverage(self.args("invalid.json"))
         self.assertEqual(error.exception.error_code, "research_coverage_minimum_invalid")
 
+    def test_coverage_accepts_dealer_hedging_research_engine_without_running_performance(self):
+        self.candidate["engine_id"] = "tx-dealer-hedging-pressure-intraday"
+
+        payload, code = BACKTEST.command_coverage(self.args("dealer-hedging.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        self.assertFalse(payload["data"]["backtest_executed"])
+        self.assertFalse(payload["data"]["strategy_registered"])
+
     def test_night_coverage_rejects_missing_session_intersection_declaration(self):
         self.candidate["engine_id"] = "tx-day-price-shock-night-reversal"
 

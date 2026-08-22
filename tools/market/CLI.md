@@ -19,11 +19,11 @@ market data sync --source finmind --dataset top10-turnover-concentration-four-di
 market data sync --source finmind --dataset sbl-short-pressure-four-digit --product TAIWAN-SBL-SHORT-PRESSURE --start <date> --end <date> [--dry-run]
 market data sync --source shioaji --dataset futures-kbars --product TX|TMF --start <date> --end <date> [--dry-run]
 market data sync --source official-us-close --dataset global-daily --product US-RISK --start <date> --end <date> [--dry-run]
-market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL --start <date> --end <date> [--dry-run]
+market data sync --source finmind --dataset institutional-derivatives --product TX-INSTITUTIONAL|TX-DEALER-HEDGING --start <date> --end <date> [--dry-run]
 market data sync --source taifex --dataset large-trader-open-interest --product TX-LARGE-TRADER --start <date> --end <date>
 market data sync --source taifex --dataset put-call-ratio --product TXO-PUT-CALL --start <date> --end <date>
 market data sync --source twse --dataset market-breadth --product TWSE-BREADTH --start <date> --end <date>
-market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-SBL-SHORT-PRESSURE
+market data status --product TX|TMF|US-RISK|TX-INSTITUTIONAL|TX-DEALER-HEDGING|TX-LARGE-TRADER|TXO-PUT-CALL|TWSE-BREADTH|TAIWAN-FOUR-DIGIT-BREADTH|TAIWAN-FOREIGN-BUY-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-BREADTH|TAIWAN-FOREIGN-TRUST-AGREEMENT-CLOSE-VALUE|TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY|TAIWAN-DOWN-TURNOVER-SHARE|TAIWAN-TOP10-TURNOVER-CONCENTRATION|TAIWAN-SBL-SHORT-PRESSURE
 market data reconcile --source finmind --product TX|TMF --date <date> --primary <session-evidence.json> --output <workspace/data/market/reconciliations/*.json>
 market summary --product TX|TMF --session day|night|all [--session-evidence <artifact>]
 market indicators --product TX|TMF --indicators <list> [--session-evidence <artifact>]
@@ -168,6 +168,10 @@ FinMind 外資期貨與選擇權部位資料保存於：
 
 `workspace/data/market/finmind/InstitutionalDerivatives/TX-INSTITUTIONAL/`
 
+FinMind 自營商期貨與選擇權部位資料保存於：
+
+`workspace/data/market/finmind/InstitutionalDerivatives/TX-DEALER-HEDGING/`
+
 期交所大額交易人未沖銷部位資料保存於：
 
 `workspace/data/market/taifex/LargeTraderOpenInterest/TX-LARGE-TRADER/`
@@ -191,8 +195,9 @@ Risk、Broker 或 Live 副作用。由於官方網站會限制大量逐日請求
 
 `large-trader-open-interest` 是研究與回測專用的唯讀能力。它直接讀取期交所 TX 期貨與 TXO 選擇權官方下載，固定使用「所有契約」口徑，並將前十大交易人與特定法人中的前十大交易人分開保存。每個完整報告日必須同時具有期貨、買權與賣權兩種身分範圍共六個觀察；缺任一項或出現衝突即拒絕，不補值。官方下載每次最多三個日曆月，因此 CLI 會自動分段後合併為單一不可變 Snapshot。資料只能從報告日後的下一個交易日開始使用，不查帳戶，也沒有 Order、Paper 或 Live 副作用。未來每日決策前能否穩定取得最新報告仍為 `UNKNOWN`。
 
-`institutional-derivatives` 是研究與回測專用的唯讀能力。每個完整交易日必須同時具有外資 TX
-期貨、TXO 買權與 TXO 賣權三個觀察；缺任一項、身分重複或欄位無法正規化即拒絕，不補值。
+`institutional-derivatives` 是研究與回測專用的唯讀能力。`TX-INSTITUTIONAL` 只接受外資，
+`TX-DEALER-HEDGING` 只接受自營商；每個完整交易日都必須同時具有 TX 期貨、TXO 買權與
+TXO 賣權三個觀察。缺任一項、身分重複或欄位無法正規化即拒絕，不補值。
 它使用既有 `FINMIND_TOKEN`，不查帳戶，也沒有 Order、Paper 或 Live 副作用。FinMind 文件標示期貨約
 18:00、選擇權約 16:00 更新，但實際能否在每日研究排程前穩定取得仍為 `UNKNOWN`；若未來用於
 Paper，必須另行驗證當日可用性。原始 Snapshot 保留於本機忽略路徑，不提交 Repository。

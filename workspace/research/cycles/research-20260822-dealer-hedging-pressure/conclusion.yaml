@@ -1,0 +1,79 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-dealer-hedging-pressure
+created_at: 2026-08-22T09:36:30+08:00
+owner: Research Agent
+status: completed
+decision: rejected
+hypothesis: tx-dealer-hedging-pressure-unwind@0.1.0
+plain_language_conclusion: 2019至2022年固定規則只有13筆交易，雖然成本後合計賺332點，但遠低於事前要求的60筆，而且多單只有5筆、空單8筆；證據不足，不能把表面獲利當成可重複Edge。
+coverage:
+  command: backtest coverage
+  precheck_id: coverage-9707bc9e14d8c1e558c3
+  artifact: coverage/discovery.json
+  artifact_sha256: 84645e55c12ab94f59817001da267eb9df6c7307fc19f5c8a756cfa078c7790f
+  market_day_observations: 1124
+  classification_ready_observations: 851
+  eligible_bull_bear_regime_observations: 516
+  decision: coverage_sufficient
+data:
+  tx_frozen_snapshot:
+    requested_period: 2018-06-05 through 2022-12-30
+    record_count: 21847
+    sha256: 6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5
+    manifest_sha256: 02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae
+  dealer_derivatives_frozen_snapshot:
+    requested_period: 2018-06-05 through 2022-12-30
+    complete_dates: 1124
+    record_count: 3372
+    identities_per_date: [TX_futures, TXO_call, TXO_put]
+    investor: dealer
+    sha256: d4ab3e4194ff10f60c89bd2f185d13c7fee1768bd286848331ce6dbf2309ee28
+    manifest_sha256: 80fd8046ce7f0a17c91fae5be44f9f486920781f2cc99dce09123176e0c3bbf9
+baseline:
+  run_id: bt-f8b23fb0a91edbe3d387
+  artifact_sha256: c0574df3ed0d6ef1b1783d87d7af07c965ba6ed6e8ffe56a3e3bb5a070e6ec15
+  artifact_status: removed_after_research_summary
+  evaluation_period: 2019-01-02 through 2022-12-30
+  cost_points_per_side: 6
+  metrics:
+    round_trips: 13
+    long_round_trips: 5
+    short_round_trips: 8
+    total_gross_pnl_points: 488.0
+    total_net_pnl_points: 332.0
+    average_net_pnl_points_per_trade: 25.53846153846154
+    win_rate: 0.6923076923076923
+    profit_factor: 1.8117359413202934
+    sharpe_zero_rate: 0.5100283437621322
+    max_drawdown: -0.014287002158757334
+    trade_pnl_two_sided_normal_p_value: 0.3751064017625678
+falsification_gate:
+  frozen_minimum_round_trips: 60
+  frozen_minimum_long_round_trips: 20
+  frozen_minimum_short_round_trips: 20
+  passed: false
+  failed_conditions:
+    - 13 total round trips is below 60
+    - 5 long round trips is below 20
+    - 8 short round trips is below 20
+  interpretation: 正收益不能彌補樣本不足；統計結果也無法排除運氣。
+stress_and_subperiods:
+  status: not_run_after_decisive_baseline_sample_failure
+  reason: 事前停止規則已觸發，繼續測試只會增加事後挑選誘惑。
+sealed_data_policy:
+  validation_2023_2024_accessed: false
+  holdout_2025_plus_accessed: false
+no_rescue:
+  minimum_trade_count_lowered: false
+  percentile_changed: false
+  opposite_sign_condition_removed: false
+  regime_expanded_to_sideway: false
+  direction_inverted: false
+  holding_period_changed: false
+  signal_formula_changed: false
+research_implication:
+  rejected_claim: 自營商TX與TXO相反流量、極端期貨流量及逆Regime價格日的三重組合，能形成足量且可驗證的隔日回歸Edge。
+  prohibited_next_step: 不得在同一探索期放寬70百分位、移除相反流量或逆Regime價格條件來救援。
+  reusable_insight: 自營商衍生品資料完整，但三重確認把四年交易數壓到13筆；下一個不同假設必須在看績效前先證明事件頻率足夠。
+  next_frontier: 尋找機制不同、訊號頻率更高且仍能由既有日盤資料驗證的Regime策略。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

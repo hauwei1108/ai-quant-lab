@@ -1,0 +1,40 @@
+idea_schema_version: 1
+idea_id: tx-dealer-hedging-pressure-unwind-0.1.0
+created_at: 2026-08-22T09:20:00+08:00
+status: selected_pending_coverage
+owner: Research Agent
+strategy_role: regime_specialist
+research_family: dealer-derivatives-hedging-pressure
+hypothesis: Bull 中自營商以賣出 TX 期貨對沖偏多 TXO 流量、且 TX 當日回落時，壓力解除後隔日可能恢復上漲；Bear 中方向完全相反。
+economic_mechanism: 自營商的期貨腿可能是選擇權風險的短期 Delta 對沖，不必然代表方向信念；當對沖期貨流與選擇權方向相反，且價格暫時逆既有 Regime，隔日可能回到原趨勢。
+frontier_distinction: 使用自營商跨 TX／TXO 的相反方向成交流，不是外資部位同向確認、全市場 put-call 比、現貨廣度或價格訊號。
+market: {signal_market: TAIFEX TX and TXO institutional flows, execution_product: TX, execution_session: day, frequency: daily}
+signal:
+  participant: dealer
+  futures_net_flow: long_deal_volume - short_deal_volume
+  options_directional_flow: (call_long_deal_volume - call_short_deal_volume) - (put_long_deal_volume - put_short_deal_volume)
+  reference_observations: 252
+  minimum_prior_observations: 126
+  absolute_futures_flow_percentile: 0.70
+  require_opposite_nonzero_futures_options_signs: true
+  require_signal_day_tx_return_opposite_regime: true
+  information_cutoff: prior complete institutional date and TX day close
+execution: {day: next complete TX day session, direction: Regime aligned, entry: signal-day explicit near contract open, exit: same contract close, maximum_round_trips_per_day: 1, end_of_day_flat: true}
+regime:
+  spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: long}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: short}
+  forbidden: [Sideway, uncertain]
+  conflict_result: cash
+costs: {baseline_points_per_side: 6, stress_points_per_side: 8}
+discovery: {start: 2018-06-05, evaluation_start: 2019-01-02, evaluation_end: 2022-12-30, product: TX}
+sealed: {validation: 2023-01-03 through 2024-12-31, later_holdout: 2025-01-02 onward}
+falsification:
+  - fewer than 60 completed round trips or fewer than 20 in either direction
+  - gross, baseline-cost or stress-cost net points are non-positive
+  - net points become non-positive after removing the largest winner
+  - fewer than two of three frozen subperiods are positive after baseline costs
+  - any future observation, forbidden Regime, contract substitution or overnight exposure is used
+no_rescue: 不因結果反向、改分位、移除期貨選擇權相反條件、擴張Sideway、改持有期間或改流量公式。
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

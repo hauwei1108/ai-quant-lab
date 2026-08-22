@@ -1,0 +1,24 @@
+research_memory_recall_schema_version: 1
+cycle_id: research-20260822-dealer-hedging-pressure
+created_at: 2026-08-22T09:18:00+08:00
+owner: Research Agent
+as_of: 2026-08-22T09:17:11+08:00
+index:
+  artifact: workspace/memory/indexes/2026-08-22/memory-index-9b02caa6727a08186d83.json
+  sha256: 3c14a62f3026aa43ab111a00d38846ea4db4ec2a5e1ef7b82d9dcb6f6c2a277f
+  source_count: 207
+  excluded_unknown_knowledge_time: 172
+recalls:
+  - query: TAIFEX dealer proprietary hedging futures options positioning next day TX regime specialist
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-17ea208ffd33584a6335.json
+    sha256: df5c10c1576af1e7649496a947327047faffe7d04347e8a8dca50bea9f9ead30
+    result_count: 0
+  - query: high frequency independent mechanism Taiwan futures next day regime specialist rejected hypotheses
+    artifact: workspace/memory/recalls/2026-08-22/memory-recall-d90f837c99ad6c23f22a.json
+    sha256: f74d4a16a41a013056f9e4f06df65f83aefcaab7df3cc8643ece792eb78ad071
+    result_count: 0
+interpretation:
+  exact_family_match: none
+  nearest_existing_family: foreign derivatives positioning
+  distinction: participant is dealer and the mechanism is opposite-sign hedge pressure unwind, not foreign directional conviction
+  authority_effect: none
