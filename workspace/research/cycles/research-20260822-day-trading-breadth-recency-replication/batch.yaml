@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260822-day-trading-breadth-recency-replication
 created_at: 2026-08-22T13:45:11+08:00
 owner: Research Agent
-status: coverage_sufficient_waiting_backtest_capability
+status: completed_rejected_after_performance
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 sampling_rule: rules/research-sample-recency.md
 objective: 以不變規則確認當沖參與廣度反轉家族在2019年後是否有足夠近期事件可進績效研究。
@@ -22,7 +22,13 @@ configs:
   combined: configs/recent-combined.yaml
   window_1: configs/recent-window-1.yaml
   window_2: configs/recent-window-2.yaml
-  sealed_holdout: configs/sealed-final-holdout.yaml
+  sealed_holdout: configs/performance-final-holdout-normal-sealed.yaml
+  performance_plan: performance-plan.yaml
+  performance_hypothesis: hypotheses/taiwan-day-trading-breadth-overheat-performance-0.2.1.yaml
+  performance_combined_normal: configs/performance-recent-combined-normal.yaml
+  performance_combined_stress: configs/performance-recent-combined-stress.yaml
+  performance_window_1_normal: configs/performance-recent-window-1-normal.yaml
+  performance_window_2_normal: configs/performance-recent-window-2-normal.yaml
 stop_rule: Combined少於60、Bull-short少於20、Bear-long少於20，或任一近期窗口少於12個精確事件，便停止且不開績效、不下載最後Holdout、不改任何規則。
 data_sync_scope:
   allowed: 2019-01-02 through 2025-08-19 for TAIWAN-TOP10-TURNOVER-CONCENTRATION and TAIWAN-DAY-TRADING-BREADTH
@@ -38,6 +44,29 @@ coverage_attempt:
   window_2: {events: 64, frozen_minimum: 12, decision: pass, artifact: coverage/recent-window-2.json, sha256: e1403d85d7bae6c05d6a0309b5cdd14094407b7915f097e310369d2539669d2e}
   performance_accessed: false
   final_holdout_accessed: false
-resolved_tool_gap: tool-gaps/partitioned-snapshot-calendar-gap.md
-current_tool_gap: tool-gaps/day-trading-breadth-performance-engine.md
-effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+performance_result:
+  decision: rejected
+  coverage_to_performance_parity: {coverage_events: 107, performance_round_trips: 107, passed: true}
+  combined_normal:
+    run_id: bt-2b37cafbdbdaddde0c60
+    artifact_sha256: 837e7ddc90f03c497c9aec4a11fb665a2707af3699945a6ebfb6447c9df80679
+    round_trips: 107
+    gross_pnl_points: -344
+    net_pnl_points: -1628
+  combined_stress:
+    run_id: bt-bf4cc6b188a3f148dfd9
+    artifact_sha256: 21cffb9ef9ff2530321b5cf97d4df55ef4cb5da8ed0529bab34f975cedc61816
+    net_pnl_points: -2056
+  window_1_normal: {run_id: bt-811dff8ce5a6965259e7, artifact_sha256: 17eef842f6e174836f175493391e70b157e8758f78d0bf1eec9548f1323dbec8, round_trips: 42, net_pnl_points: 104}
+  window_2_normal: {run_id: bt-19f3aa78a43c85979f29, artifact_sha256: 542a6a971e469e2852d2beaaf4d90c4a9ae580d8354211316e0e67c228bb5600, round_trips: 64, net_pnl_points: -1832}
+  direction_normal: {Bull_short_net_pnl_points: -291, Bear_long_net_pnl_points: -1337}
+  best_trade_net_pnl_points: 439
+  pnl_after_removing_best_trade_points: -2067
+  final_holdout_accessed: false
+  final_holdout_data_synced: false
+tool_capability_result:
+  engine_version: 1.62.0
+  command: backtest run
+  resolved: true
+  paper_or_live_capability: none
+effects: {strategy_library: none, performance: local_exploratory_evidence_only, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

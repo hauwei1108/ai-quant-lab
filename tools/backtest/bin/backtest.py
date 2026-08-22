@@ -26,10 +26,9 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.61.0"
+ENGINE_VERSION = "1.62.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
-    "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
 }
 SUPPORTED_STRATEGIES = [
@@ -62,6 +61,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 ]
@@ -84,6 +84,7 @@ RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 }
@@ -104,6 +105,7 @@ RESEARCH_ONLY_ENGINES = {
     "tx-taiwan-total-margin-countertrend-crowding-intraday",
     "tx-taiwan-down-turnover-capitulation-intraday",
     "tx-taiwan-top10-turnover-concentration-intraday",
+    "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
 }
@@ -11970,6 +11972,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
+        "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
         "tx-taiwan-sbl-short-pressure-intraday",
         "tx-dealer-hedging-pressure-intraday",
     }:
@@ -11995,6 +11998,7 @@ def command_run(args: argparse.Namespace):
     total_margin_rows: list[dict[str, Any]] | None = None
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
+    day_trading_breadth_rows: list[dict[str, Any]] | None = None
     sbl_short_pressure_rows: list[dict[str, Any]] | None = None
     dealer_hedging_rows: list[dict[str, Any]] | None = None
     regime_shock_flip = bool(
@@ -12091,6 +12095,25 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *turnover_concentration_evidence]
+    if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
+        day_trading_breadth_rows, day_trading_breadth_evidence = load_taiwan_day_trading_breadth(
+            start,
+            end,
+            required_dates={
+                parse_day(observation.get("date"), "資料日期")
+                for observation in series
+                if parse_day(
+                    config.get("evaluation_start_date", config.get("start_date")),
+                    "評估開始日期",
+                )
+                <= parse_day(observation.get("date"), "資料日期")
+                <= parse_day(
+                    config.get("evaluation_end_date", config.get("end_date")),
+                    "評估結束日期",
+                )
+            },
+        )
+        data_evidence = [*data_evidence, *day_trading_breadth_evidence]
     if engine_id == "tx-taiwan-sbl-short-pressure-intraday":
         sbl_short_pressure_rows, sbl_short_pressure_evidence = load_taiwan_sbl_short_pressure(
             start,
@@ -12158,6 +12181,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
+        "tx-taiwan-day-trading-breadth-overheat-reversal-intraday",
         "tx-taiwan-sbl-short-pressure-intraday",
     }:
         engine_source_paths.append(
@@ -12349,6 +12373,19 @@ def command_run(args: argparse.Namespace):
                 result = evaluate_twse_breadth_intraday(
                     series,
                     sbl_short_pressure_rows or [],
+                    config,
+                    strategy,
+                    regime_tags=tag_regimes(series, regime_spec),
+                )
+            except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
+            if regime_spec is None:
+                raise CliError(4, "regime_spec_required", "Day-trading breadth requires a versioned Regime specification")
+            try:
+                result = evaluate_twse_breadth_intraday(
+                    series,
+                    day_trading_breadth_rows or [],
                     config,
                     strategy,
                     regime_tags=tag_regimes(series, regime_spec),
@@ -12607,6 +12644,8 @@ def command_run(args: argparse.Namespace):
                 if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
                 else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
                 if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+                else "prior_finmind_day_trading_participation_breadth_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_reversal"
+                if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday"
                 else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
                 if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
                 else "prior_finmind_dealer_tx_txo_opposite_hedging_flows_and_completed_bull_or_bear_regime_next_tx_day_open_to_close"
@@ -12761,6 +12800,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
             else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"
             if engine_id == "tx-taiwan-top10-turnover-concentration-intraday"
+            else "prior_finmind_day_trading_participation_breadth_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_reversal"
+            if engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday"
             else "prior_finmind_sbl_short_pressure_and_completed_bear_high_regime_next_tx_day_open_to_close_short"
             if engine_id == "tx-taiwan-sbl-short-pressure-intraday"
             else "prior_finmind_dealer_tx_txo_opposite_hedging_flows_and_completed_bull_or_bear_regime_next_tx_day_open_to_close"

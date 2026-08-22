@@ -519,13 +519,13 @@ tools:
       - tx-taiwan-total-margin-countertrend-crowding-intraday
       - tx-taiwan-down-turnover-capitulation-intraday
       - tx-taiwan-top10-turnover-concentration-intraday
+      - tx-taiwan-day-trading-breadth-overheat-reversal-intraday
       - tx-taiwan-sbl-short-pressure-intraday
       - tx-dealer-hedging-pressure-intraday
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
-      - tx-taiwan-day-trading-breadth-overheat-reversal-intraday
       - tx-taiwan-total-turnover-participation-intraday
-    engine_version: 1.61.0
+    engine_version: 1.62.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only

@@ -111,11 +111,11 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `total_turnover_money_twd`，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位，
   並只計入 Bull 上漲多方或 Bear 下跌空方、下一完整日仍是同一明確契約且到期安全的事件。
   Artifact 分開記錄多方與空方事件數；此 Engine 不支援 `run`、`signal` 或任何績效與交易效果。
-- `tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 也是 coverage-only Engine。它使用四碼證券
+- `tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 的 `coverage` 使用四碼證券
   當沖參與家數除以同日正成交家數，以排除當日的前 252 筆、最少 126 筆參考資料計算第 80 百分位；
   只計入 Bull 上漲後隔日做空或 Bear 下跌後隔日做多，且下一完整日必須仍是同一明確契約並保持到期
-  安全。Artifact 分開記錄 Bull-short 與 Bear-long 次數；此 Engine 同樣不支援 `run`、`signal`、
-  績效或交易效果。
+  安全。Artifact 分開記錄 Bull-short 與 Bear-long 次數；通過 Coverage 後可用凍結 Research Hypothesis
+  執行 `run`，但仍不支援 `signal` 或任何交易效果。
 - `tx-taiwan-cross-sectional-coherence-continuation-intraday` 是 coverage-only Engine。它使用四碼證券
   開盤到收盤報酬的中位數絕對偏差，以排除當日的前 252 筆、最少 126 筆參考資料計算第 30 百分位；
   只計入 Bull 上漲後隔日做多或 Bear 下跌後隔日做空，且下一完整日必須仍是同一明確契約並保持到期
@@ -332,6 +332,19 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
   open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
 - 本地結果只供探索與淘汰。進入正式 Strategy Library 或 Experimental Paper 前，仍須在 AWS Development
   以相同凍結資料契約重跑；此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
+
+`tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 是 Research Hypothesis 專用的當沖過熱反轉計算器：
+
+- 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券當沖參與家數，除以同日正成交四碼證券家數；
+  當沖家數至少 100、正成交家數至少 500，且分子不得大於分母。
+- 上分位門檻只使用訊號日前最近 252 筆合格觀察，至少 126 筆，不含訊號日或未來資料。
+- 只有參與廣度達 prior-only 80% 上分位且 TX 訊號日方向與 Regime 一致時才反向交易：Bull 上漲
+  次日做空，Bear 下跌次日做多；Sideway、uncertain 與方向衝突都保持現金。
+- 執行契約固定為訊號日明確 near 契約；次日換月或到期不安全時持有現金。有效部位只使用次日日盤
+  open 到 close，進出各扣一個 outright side 成本，收盤後固定歸零。
+- Artifact 保存完整往返交易、成本後績效與各 Regime 分解。本地結果只供探索與淘汰；進入正式
+  Strategy Library 或 Experimental Paper 前，仍須在 AWS Development 以相同凍結資料契約重跑。
+  此 Engine 不提供 Signal、Paper、Risk、Broker 或 Live 能力。
 
 `tx-taiwan-sbl-short-pressure-intraday` 是 Research Hypothesis 專用的 Bear 借券賣出壓力延續計算器：
 

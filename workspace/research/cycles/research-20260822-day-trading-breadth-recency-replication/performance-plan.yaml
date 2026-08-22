@@ -1,0 +1,36 @@
+research_performance_plan_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+created_at: 2026-08-22T16:53:11+08:00
+owner: Research Agent
+status: frozen_before_performance_access
+hypothesis: hypotheses/taiwan-day-trading-breadth-overheat-performance-0.2.1.yaml
+user_decision:
+  selected: balanced_symmetric_regime_specialist_gate
+  approved_at_or_before: 2026-08-22T16:53:11+08:00
+normal_cost_points_per_side: 6
+stress_cost_points_per_side: 8
+pre_holdout_required_gates:
+  integrity_failures: 0
+  combined_normal_cost_net_pnl_points: positive
+  combined_Bull_short_normal_cost_net_pnl_points: positive
+  combined_Bear_long_normal_cost_net_pnl_points: positive
+  minimum_positive_recent_window_ratio: 0.50
+  combined_stress_cost_net_pnl_points: positive
+  combined_normal_cost_pnl_after_removing_best_trade_points: positive
+not_required:
+  - every recent window profitable
+  - every year profitable
+  - forbidden Regime performance because forbidden Regimes remain cash
+pre_holdout_failure_effect: reject_symmetric_hypothesis_without_direction_or_threshold_rescue
+sealed_final_holdout:
+  period: 2025-08-20 through 2026-08-19
+  access: forbidden_until_all_pre_holdout_required_gates_pass
+  open_once: true
+  minimum_round_trips_for_historical_decision: 12
+  if_at_least_12_round_trips:
+    normal_cost_net_pnl_points: positive_required
+    failure_effect: reject
+  if_fewer_than_12_round_trips:
+    effect: historical_sample_insufficient_prospective_evidence_required
+  parameter_or_rule_change_after_open: forbidden
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -45,6 +45,47 @@ def _max_drawdown(returns: list[float]) -> float:
     return drawdown
 
 
+def _regime_evidence(
+    period_log: list[dict[str, Any]],
+    round_trips: list[dict[str, Any]],
+) -> dict[str, Any]:
+    buckets: dict[str, dict[str, Any]] = {}
+    for period in period_log:
+        key = f"{period.get('regime_direction')}|{period.get('regime_volatility')}"
+        bucket = buckets.setdefault(
+            key,
+            {
+                "observations": 0,
+                "round_trips": 0,
+                "long_round_trips": 0,
+                "short_round_trips": 0,
+                "net_pnl_points": 0.0,
+                "win_rate": None,
+                "best_trade_pnl_points": None,
+                "pnl_without_best_trade_points": None,
+            },
+        )
+        bucket["observations"] += 1
+    for trade in round_trips:
+        key = f"{trade.get('regime_direction')}|{trade.get('regime_volatility')}"
+        bucket = buckets[key]
+        bucket["round_trips"] += 1
+        bucket[f"{trade['direction']}_round_trips"] += 1
+        bucket["net_pnl_points"] += float(trade["net_pnl_points"])
+    for key, bucket in buckets.items():
+        trade_points = [
+            float(trade["net_pnl_points"])
+            for trade in round_trips
+            if f"{trade.get('regime_direction')}|{trade.get('regime_volatility')}" == key
+        ]
+        if trade_points:
+            best = max(trade_points)
+            bucket["win_rate"] = sum(value > 0 for value in trade_points) / len(trade_points)
+            bucket["best_trade_pnl_points"] = best
+            bucket["pnl_without_best_trade_points"] = bucket["net_pnl_points"] - best
+    return {"by_regime": dict(sorted(buckets.items()))}
+
+
 def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str, Any]:
     frozen = hypothesis.get("parameters")
     if not isinstance(frozen, dict):
@@ -55,8 +96,9 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     total_margin = hypothesis_id.startswith("taiwan-total-margin-countertrend-crowding-")
     down_turnover = hypothesis_id.startswith("taiwan-down-turnover-capitulation-")
     turnover_concentration = hypothesis_id.startswith("taiwan-top10-turnover-concentration-")
+    day_trading_breadth = hypothesis_id.startswith("taiwan-day-trading-breadth-overheat-")
     sbl_short_pressure = hypothesis_id.startswith("taiwan-sbl-short-pressure-")
-    upper_only = total_margin or down_turnover or turnover_concentration or sbl_short_pressure
+    upper_only = total_margin or down_turnover or turnover_concentration or day_trading_breadth or sbl_short_pressure
     names = (
         (
             "reference_observations",
@@ -88,10 +130,12 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
     agreement_close_value = hypothesis_id.startswith(
         "taiwan-foreign-trust-agreement-close-value-"
     )
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or sbl_short_pressure
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or day_trading_breadth or sbl_short_pressure
     expected_scope = (
         "numeric_four_digit_sbl_short_pressure"
         if sbl_short_pressure
+        else "numeric_four_digit_day_trading_participation_breadth"
+        if day_trading_breadth
         else "numeric_four_digit_turnover_concentration"
         if turnover_concentration
         else "numeric_four_digit_directional_turnover"
@@ -113,6 +157,8 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
         != (
             "sbl_short_pressure_ratio"
             if sbl_short_pressure
+            else "day_trading_participation_breadth"
+            if day_trading_breadth
             else "top_10_turnover_share"
             if turnover_concentration
             else "down_turnover_share"
@@ -137,7 +183,7 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
             "twse_breadth_parameters_invalid", "TWSE breadth frozen parameters are invalid"
         )
     if mixed_market and (
-        (not total_margin and frozen.get("stock_id_pattern") != "^[1-9][0-9]{3}$")
+        (not total_margin and not day_trading_breadth and frozen.get("stock_id_pattern") != "^[1-9][0-9]{3}$")
         or frozen.get("regime_gate_enabled") is not True
         or frozen.get("regime_attribution_lag") != "prior_completed_day"
     ):
@@ -206,6 +252,16 @@ def _parameters(config: dict[str, Any], hypothesis: dict[str, Any]) -> dict[str,
             "twse_breadth_parameters_invalid",
             "Turnover-concentration source identity or Regime alignment is invalid",
         )
+    if day_trading_breadth and (
+        frozen.get("source_product") != "TAIWAN-DAY-TRADING-BREADTH"
+        or frozen.get("numerator") != "positive_day_trading_four_digit_security_count"
+        or frozen.get("denominator") != "positive_turnover_four_digit_security_count"
+        or frozen.get("require_regime_aligned_tx_signal_day_return") is not True
+    ):
+        raise TwseBreadthIntradayError(
+            "twse_breadth_parameters_invalid",
+            "Day-trading breadth source identity or Regime alignment is invalid",
+        )
     return values
 
 
@@ -231,6 +287,7 @@ def evaluate_twse_breadth_intraday(
         "taiwan-total-margin-countertrend-crowding-bear-continuation",
         "taiwan-down-turnover-capitulation-bear-reversal",
         "taiwan-top10-turnover-concentration-regime-continuation",
+        "taiwan-day-trading-breadth-overheat-recent-replication",
         "taiwan-sbl-short-pressure-bear-high-continuation",
     }:
         raise TwseBreadthIntradayError(
@@ -276,12 +333,17 @@ def evaluate_twse_breadth_intraday(
     turnover_concentration = str(hypothesis_id).startswith(
         "taiwan-top10-turnover-concentration-"
     )
+    day_trading_breadth = str(hypothesis_id).startswith(
+        "taiwan-day-trading-breadth-overheat-"
+    )
     sbl_short_pressure = str(hypothesis_id).startswith("taiwan-sbl-short-pressure-")
-    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or sbl_short_pressure
+    mixed_market = price_breadth or foreign_breadth or agreement_breadth or agreement_close_value or total_margin or down_turnover or turnover_concentration or day_trading_breadth or sbl_short_pressure
     expected_market = "TAIWAN_TOTAL" if total_margin else "TAIWAN_MIXED" if mixed_market else "TWSE"
     expected_scope = (
         "numeric_four_digit_sbl_short_pressure"
         if sbl_short_pressure
+        else "numeric_four_digit_day_trading_participation_breadth"
+        if day_trading_breadth
         else "numeric_four_digit_turnover_concentration"
         if turnover_concentration
         else "numeric_four_digit_directional_turnover"
@@ -347,6 +409,24 @@ def evaluate_twse_breadth_intraday(
                 ):
                     raise ValueError("invalid SBL short pressure")
                 observation_value = pressure
+            elif day_trading_breadth:
+                day_trading_count = int(row["day_trading_security_count"])
+                positive_turnover_count = int(row["positive_turnover_security_count"])
+                participation = float(row["day_trading_participation_breadth"])
+                if (
+                    day_trading_count < 100
+                    or positive_turnover_count < 500
+                    or day_trading_count > positive_turnover_count
+                    or not math.isfinite(participation)
+                    or not math.isclose(
+                        participation,
+                        day_trading_count / positive_turnover_count,
+                        rel_tol=1e-12,
+                        abs_tol=1e-15,
+                    )
+                ):
+                    raise ValueError("invalid day-trading breadth")
+                observation_value = participation
             elif turnover_concentration:
                 total_money = int(row["total_turnover_money_twd"])
                 top_money = int(row["top_10_turnover_money_twd"])
@@ -444,23 +524,36 @@ def evaluate_twse_breadth_intraday(
         _day(day_text)
         breadth_by_date[day_text] = observation_value
 
-    regime_by_date: dict[str, tuple[str, str]] = {}
+    regime_by_date: dict[str, tuple[str, str, str | None]] = {}
     if mixed_market:
         if not isinstance(regime_tags, list):
             raise TwseBreadthIntradayError(
                 "twse_breadth_regime_missing",
                 "Mixed-market breadth requires prior-complete Regime tags",
             )
+        raw_regime_by_date: dict[str, dict[str, Any]] = {}
         for tag in regime_tags:
             day_text = str(tag.get("date"))
-            if day_text in regime_by_date:
+            if day_text in raw_regime_by_date:
                 raise TwseBreadthIntradayError(
                     "twse_breadth_regime_duplicate",
                     "Mixed-market breadth contains duplicate Regime dates",
                 )
-            regime_by_date[day_text] = (
-                str(tag.get("direction")),
-                str(tag.get("volatility")),
+            raw_regime_by_date[day_text] = tag
+        for index, observation in enumerate(series):
+            signal_date = str(observation.get("date"))
+            if day_trading_breadth:
+                if index == 0:
+                    regime_by_date[signal_date] = ("uncertain", "uncertain", None)
+                    continue
+                information_date = str(series[index - 1].get("date"))
+            else:
+                information_date = signal_date
+            tag = raw_regime_by_date.get(information_date, {})
+            regime_by_date[signal_date] = (
+                str(tag.get("direction", "uncertain")),
+                str(tag.get("volatility", "uncertain")),
+                information_date,
             )
 
     evaluation_start = _day(config.get("evaluation_start_date", config.get("start_date")))
@@ -477,6 +570,7 @@ def evaluate_twse_breadth_intraday(
     reference_ready = 0
     missing_breadth = 0
     contract_change_cash = 0
+    calendar_gap_cash = 0
     expiry_cash = 0
     regime_gate_cash = 0
     for index, signal in enumerate(series[:-1]):
@@ -504,6 +598,13 @@ def evaluate_twse_breadth_intraday(
                     position, reason = -1, "upper_sbl_short_pressure_confirmed_by_negative_tx"
                 else:
                     reason = "no_bear_high_sbl_short_pressure"
+            elif day_trading_breadth:
+                if ratio >= upper and signal_return > 0:
+                    position, reason = -1, "upper_day_trading_breadth_positive_tx_reversal"
+                elif ratio >= upper and signal_return < 0:
+                    position, reason = 1, "upper_day_trading_breadth_negative_tx_reversal"
+                else:
+                    reason = "no_regime_aligned_day_trading_breadth_overheat"
             elif turnover_concentration:
                 if ratio >= upper and signal_return > 0:
                     position, reason = 1, "upper_turnover_concentration_positive_tx"
@@ -542,11 +643,11 @@ def evaluate_twse_breadth_intraday(
                 else:
                     reason = "no_breadth_tx_divergence"
 
-        regime_direction = regime_volatility = None
+        regime_direction = regime_volatility = regime_information_date = None
         if mixed_market:
-            regime_direction, regime_volatility = regime_by_date.get(
+            regime_direction, regime_volatility, regime_information_date = regime_by_date.get(
                 signal_date,
-                ("uncertain", "uncertain"),
+                ("uncertain", "uncertain", None),
             )
             allowed = False
             if sbl_short_pressure:
@@ -555,6 +656,17 @@ def evaluate_twse_breadth_intraday(
                     and regime_direction == "Bear"
                     and regime_volatility == "High"
                 )
+            elif day_trading_breadth:
+                allowed = (
+                    (
+                        position == -1
+                        and regime_direction == "Bull"
+                    )
+                    or (
+                        position == 1
+                        and regime_direction == "Bear"
+                    )
+                ) and regime_volatility in {"Low", "Normal", "High"}
             elif turnover_concentration:
                 allowed = (
                     (
@@ -599,14 +711,30 @@ def evaluate_twse_breadth_intraday(
                 regime_gate_cash += 1
 
         signal_contract = str(signal.get("contract"))
+        if (
+            position
+            and day_trading_breadth
+            and (_day(execution_date) - _day(signal_date)).days > 4
+        ):
+            position, reason = 0, "calendar_gap_before_execution"
+            calendar_gap_cash += 1
         if position and signal_contract != str(execution.get("contract")):
             position, reason = 0, "contract_changed_before_execution"
             contract_change_cash += 1
         expiry_distance = signal.get("trading_days_to_last_trading_day")
+        execution_expiry_distance = execution.get("trading_days_to_last_trading_day")
         if position and (
             signal.get("verified_last_trading_day") is None
             or expiry_distance is None
             or int(expiry_distance) <= minimum_expiry
+            or (
+                day_trading_breadth
+                and (
+                    execution.get("verified_last_trading_day") is None
+                    or execution_expiry_distance is None
+                    or int(execution_expiry_distance) <= minimum_expiry
+                )
+            )
         ):
             position, reason = 0, "expiry_not_safe"
             expiry_cash += 1
@@ -634,6 +762,9 @@ def evaluate_twse_breadth_intraday(
                     "net_pnl_points": net,
                     "entry_reason": reason,
                     "exit_reason": "end_of_day_flat",
+                    "regime_direction": regime_direction,
+                    "regime_volatility": regime_volatility,
+                    "regime_information_date": regime_information_date,
                 }
             )
         daily_returns.append(normalized_return)
@@ -649,6 +780,7 @@ def evaluate_twse_breadth_intraday(
                 "reason": reason,
                 "regime_direction": regime_direction,
                 "regime_volatility": regime_volatility,
+                "regime_information_date": regime_information_date,
                 "gross_pnl_points": gross,
                 "net_pnl_points": net,
                 "end_of_day_position": 0,
@@ -673,6 +805,7 @@ def evaluate_twse_breadth_intraday(
             "max_drawdown": _max_drawdown(daily_returns),
             "reference_ready_observations": reference_ready,
             "contract_change_cash_observations": contract_change_cash,
+            "calendar_gap_cash_observations": calendar_gap_cash,
             "expiry_cash_observations": expiry_cash,
             "regime_gate_cash_observations": regime_gate_cash,
             "missing_breadth_observations": missing_breadth,
@@ -680,6 +813,7 @@ def evaluate_twse_breadth_intraday(
         },
         "round_trip_log": round_trips,
         "period_log": period_log,
+        "regime_evidence": _regime_evidence(period_log, round_trips),
         "integrity": {
             "future_breadth_observations_used": 0,
             "non_stock_breadth_observations_used": 0,
@@ -693,6 +827,8 @@ def evaluate_twse_breadth_intraday(
             (
                 "Research-only SBL short-pressure result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if sbl_short_pressure
+                else "Research-only day-trading breadth result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
+                if day_trading_breadth
                 else "Research-only institutional agreement close-value result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
                 if agreement_close_value
                 else "Research-only top-ten turnover-concentration result; it cannot authorize Signal, Paper, Risk, Broker, or Live"
@@ -709,6 +845,8 @@ def evaluate_twse_breadth_intraday(
             (
                 "FinMind SBL short pressure uses only SBL-prefixed fields from the completed day; margin-short and previous-balance fields are excluded"
                 if sbl_short_pressure
+                else "FinMind day-trading participation breadth is used only from the next trading day and has unknown exact daily finalization time"
+                if day_trading_breadth
                 else "Institutional net shares are valued at the same-day close and used only from the next trading day; this is not execution money"
                 if agreement_close_value
                 else "Top-ten cash-equity turnover concentration is used only from the next trading day and has unknown exact daily finalization time"

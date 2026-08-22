@@ -1,5 +1,5 @@
 backtest_config_schema_version: 1
-config_id: taiwan-day-trading-breadth-overheat-sealed-final-holdout
+config_id: taiwan-day-trading-breadth-overheat-final-holdout-normal-cost
 status: sealed_not_accessed
 mode: research
 product: TX
@@ -12,10 +12,12 @@ reference_observations: 252
 minimum_prior_observations: 126
 upper_percentile: 0.80
 minimum_trading_days_to_expiry: 3
+cost_points_per_side: 6
+annualization_periods: 252
 point_value_twd: 200
-open_condition: unchanged recent combined gate and both recent-window activity floors pass
+parameter_search: forbidden
+open_condition: all frozen pre-holdout performance gates pass
 data_sync_before_open_condition: forbidden
-performance_metrics: forbidden_until_opened
 paper_effect: none
 risk_effect: none
 broker_effect: none

@@ -1,0 +1,70 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260822-day-trading-breadth-recency-replication
+concluded_at: 2026-08-22T17:01:26+08:00
+owner: Research Agent
+decision: rejected
+plain_conclusion: 當沖參與廣度過熱後的對稱反轉，在近期資料扣除成本後整體虧損；不打開最後封存一年，也不進Strategy Library或Paper。
+hypothesis: hypotheses/taiwan-day-trading-breadth-overheat-performance-0.2.1.yaml
+performance_plan: performance-plan.yaml
+data_scope:
+  recent_combined: 2019-01-02 through 2025-08-19
+  window_1: 2019-01-02 through 2021-12-30
+  window_2: 2022-01-03 through 2025-08-19
+  final_holdout: 2025-08-20 through 2026-08-19, sealed and unaccessed
+costs:
+  normal_points_per_side: 6
+  stress_points_per_side: 8
+integrity:
+  coverage_events: 107
+  performance_round_trips: 107
+  coverage_performance_count_match: true
+  long_round_trips: 32
+  short_round_trips: 75
+  future_breadth_observations_used: 0
+  overnight_exposure_observations: 0
+  end_of_day_open_positions: 0
+results:
+  combined_normal:
+    run_id: bt-2b37cafbdbdaddde0c60
+    artifact_sha256: 837e7ddc90f03c497c9aec4a11fb665a2707af3699945a6ebfb6447c9df80679
+    round_trips: 107
+    gross_pnl_points: -344
+    total_cost_points: 1284
+    net_pnl_points: -1628
+    win_rate: 0.5046728971962616
+    max_drawdown: -0.14810505107878658
+    Bull_short_net_pnl_points: -291
+    Bear_long_net_pnl_points: -1337
+    best_trade_net_pnl_points: 439
+    pnl_after_removing_best_trade_points: -2067
+  window_1_normal:
+    run_id: bt-811dff8ce5a6965259e7
+    artifact_sha256: 17eef842f6e174836f175493391e70b157e8758f78d0bf1eec9548f1323dbec8
+    round_trips: 42
+    net_pnl_points: 104
+  window_2_normal:
+    run_id: bt-19f3aa78a43c85979f29
+    artifact_sha256: 542a6a971e469e2852d2beaaf4d90c4a9ae580d8354211316e0e67c228bb5600
+    round_trips: 64
+    net_pnl_points: -1832
+  combined_stress:
+    run_id: bt-bf4cc6b188a3f148dfd9
+    artifact_sha256: 21cffb9ef9ff2530321b5cf97d4df55ef4cb5da8ed0529bab34f975cedc61816
+    net_pnl_points: -2056
+gate_results:
+  integrity_failures_zero: passed
+  combined_normal_positive: failed
+  Bull_short_normal_positive: failed
+  Bear_long_normal_positive: failed
+  minimum_positive_recent_window_ratio: {required: 0.50, observed: 0.50, result: passed}
+  combined_stress_positive: failed
+  combined_normal_positive_after_removing_best_trade: failed
+failed_gate_effect: reject_symmetric_hypothesis_without_direction_threshold_or_regime_rescue
+holdout:
+  opened: false
+  data_synced: false
+  reason: pre-holdout required gates failed
+artifact_lifecycle:
+  backtest_run_artifacts: removed_after_research_summary
+  permanent_evidence: this conclusion plus Git history
+effects: {strategy_library: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

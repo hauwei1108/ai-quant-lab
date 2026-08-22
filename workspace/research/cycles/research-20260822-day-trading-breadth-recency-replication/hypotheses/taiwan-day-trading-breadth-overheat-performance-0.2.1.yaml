@@ -1,0 +1,57 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-day-trading-breadth-overheat-recent-replication
+version: 0.2.1
+status: frozen
+mode: research
+created_at: 2026-08-22T16:53:11+08:00
+owner: Research Agent
+family_id: taiwan-day-trading-breadth-overheat
+strategy_role: regime_specialist
+engine_id: tx-taiwan-day-trading-breadth-overheat-reversal-intraday
+hypothesis: 當沖參與廣度達到事前極端，且TX方向與Bull或Bear一致時，下一完整日盤存在成本後反轉Edge。
+market: {product: TX, execution_session: day, frequency: daily}
+rule_unchanged_from:
+  path: workspace/research/cycles/research-20260822-day-trading-breadth-recency-replication/hypotheses/taiwan-day-trading-breadth-overheat-recent-replication-0.1.0.yaml
+  sha256: 44ac12fb75d14aaa80985eba339d9c43edc6ba2c405e9fa6463a4f400ffd7429
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bull, volatility: [Low, Normal, High], allowed_position: short}
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_position: long}
+  forbidden: [Sideway, uncertain]
+parameters:
+  source_product: TAIWAN-DAY-TRADING-BREADTH
+  signal_field: day_trading_participation_breadth
+  numerator: positive_day_trading_four_digit_security_count
+  denominator: positive_turnover_four_digit_security_count
+  reference_observations: 252
+  minimum_prior_observations: 126
+  upper_percentile: 0.80
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+  require_regime_aligned_tx_signal_day_return: true
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+execution:
+  signal_information: completed_signal_day_only
+  entry: next_complete_day_session_open
+  exit: same_day_session_close
+  contract: signal_day_explicit_near_contract
+  contract_change: cash
+  unsafe_expiry: cash
+performance_design:
+  normal_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  recent_combined: 2019-01-02 through 2025-08-19
+  recent_windows: [2019-01-02 through 2021-12-30, 2022-01-03 through 2025-08-19]
+  sealed_final_holdout: 2025-08-20 through 2026-08-19
+  parameter_search: forbidden
+  direction_or_regime_rescue_after_results: forbidden
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
