@@ -1,0 +1,18 @@
+research_selection_schema_version: 1
+cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+selected_before_new_family_results: true
+user_selection:
+  data_choice: A
+  regime_choice: A
+selected_idea: taiwan-leveraged-inverse-etf-attention-sideway-reversal@0.1.0
+plain_language_rule: Sideway 中，00631L 或 00632R 的成交注意力相對過去一年擠向單邊，且 TX 當日同向移動，下一完整 TX 日盤反向交易。
+selection_reason: 成交金額可由既有 FinMind Sponsor 日資料驗證；Sideway 的追價較可能回復，且不把成交注意力冒充 ETF 真實申購贖回資金流。
+excluded_scope:
+  - 不使用 ETF 發行單位、申購贖回或估計淨資金流
+  - 不研究 Bull 或 Bear
+  - 不加入當日盤中資料
+  - 不修改現有 Paper、Risk、Broker、Automation 或 Runtime
+next_step: freeze exact data, rolling percentile, coverage, cost and falsification contracts before any ETF result
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

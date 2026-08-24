@@ -1,0 +1,59 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-leveraged-inverse-etf-attention-sideway-reversal
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+family_id: taiwan-leveraged-inverse-etf-attention-sideway-reversal
+strategy_role: regime_specialist
+engine_id: tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
+hypothesis: Sideway Low 或 Normal 中，固定 ETF 配對的成交注意力極端且 TX 同向移動後，下一完整 TX 日盤反向。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-finmind-leveraged-inverse-etf-attention/ideas/taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml
+  sha256: d3f58e5e0da177f749f3c77cbf1411073c77745dc958358754320860fdfda970
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+  source_dataset: TaiwanStockPrice
+  leveraged_etf: 00631L
+  inverse_etf: 00632R
+  value_field: Trading_money
+  reference_window_complete_pair_days: 252
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  threshold_comparison: strict
+  quantile_method: nearest_rank
+  reference_excludes_current: true
+  require_same_direction_tx_signal_day: true
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  recent_minimum_total_events: 100
+  recent_minimum_long_events: 20
+  recent_minimum_short_events: 20
+  recent_minimum_events_each_window: 30
+sample_plan:
+  warmup_data: 2017-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

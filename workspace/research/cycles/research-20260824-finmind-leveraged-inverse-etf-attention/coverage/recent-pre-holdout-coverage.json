@@ -1,0 +1,1048 @@
+{
+  "backtest_executed": false,
+  "candidate_coverage_profile": {
+    "engine_id": "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+    "event_filter": {
+      "lower_percentile": 0.2,
+      "maximum_calendar_gap_days": 4,
+      "minimum_events_each_recent_window": 30,
+      "minimum_long_events": 20,
+      "minimum_short_events": 20,
+      "minimum_total_events": 100,
+      "quantile_method": "nearest_rank",
+      "recent_windows": [
+        {
+          "end": "2022-12-30",
+          "name": "recent_oos_1",
+          "start": "2019-01-02"
+        },
+        {
+          "end": "2025-08-19",
+          "name": "recent_oos_2",
+          "start": "2023-01-03"
+        }
+      ],
+      "reference_excludes_current": true,
+      "reference_window_complete_pair_days": 252,
+      "regime_direction": "Sideway",
+      "regime_volatility": [
+        "Low",
+        "Normal"
+      ],
+      "require_same_direction_tx_signal_day": true,
+      "source_product": "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+      "threshold_comparison": "strict",
+      "upper_percentile": 0.8
+    },
+    "minimum_eligible_regime_observations": 100,
+    "product": "TX",
+    "regime_attribution_lag": "prior_completed_day",
+    "regime_eligibility": {
+      "applicable": [
+        {
+          "allowed_positions": [
+            "long",
+            "short"
+          ],
+          "direction": "Sideway",
+          "volatility": [
+            "Low",
+            "Normal"
+          ]
+        }
+      ],
+      "exit_on_regime_change": "day_session_close",
+      "minimum_live_market_agent_confidence": 0.7,
+      "no_matching_regime_result": "cash",
+      "prohibited": {
+        "direction": [
+          "Bull",
+          "Bear",
+          "uncertain"
+        ],
+        "volatility": [
+          "High",
+          "uncertain"
+        ]
+      },
+      "signal_conflict_result": "cash"
+    },
+    "regime_spec": {
+      "id": "tx-daily-two-dimensional",
+      "path": "rules/market-regime/tx-daily-1.0.0.yaml",
+      "version": "1.0.0"
+    },
+    "research_coverage_schema_version": 1
+  },
+  "candidate_coverage_profile_sha256": "ac3fc48e1b1f283ccc096c7b99a99a9426a6d7c07b19f2ab757888c424426503",
+  "candidate_source": {
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-leveraged-inverse-etf-attention\\candidates\\tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml",
+    "sha256": "d7bb57ae201181ee45113a23530f85d7f50b291ecfe1662fb509bd8c2761bf1d"
+  },
+  "config": {
+    "end_date": "2025-08-19",
+    "evaluation_end_date": "2025-08-19",
+    "evaluation_start_date": "2019-01-02",
+    "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-leveraged-inverse-etf-attention\\configs\\recent-pre-holdout-coverage.yaml",
+    "sha256": "efef960abbd7da653217acc722e7d0c1f3bc6999e9a686b163f3d1dd83307ffe",
+    "start_date": "2019-01-02"
+  },
+  "coverage": {
+    "applicable_regime_observations": {
+      "Sideway|Low": 32,
+      "Sideway|Normal": 44
+    },
+    "classification_ready_observations": 1610,
+    "eligible_long_events": 19,
+    "eligible_regime_observations": 76,
+    "eligible_regime_ratio": 0.04720496894409938,
+    "eligible_short_events": 57,
+    "evaluation_observations": 1610,
+    "failed_gates": [
+      "minimum_total_events",
+      "minimum_long_events"
+    ],
+    "lower_attention_extreme_observations": 210,
+    "market_day_observations": 2103,
+    "minimum_eligible_regime_observations": 100,
+    "minimum_events_each_recent_window": 30,
+    "minimum_long_events": 20,
+    "minimum_short_events": 20,
+    "recent_window_event_counts": {
+      "recent_oos_1": 41,
+      "recent_oos_2": 35
+    },
+    "reference_ready_observations": 1605,
+    "session_intersection_observations": 1610,
+    "signal_field_ready_observations": 1605,
+    "upper_attention_extreme_observations": 601
+  },
+  "created_at": "2026-08-24T19:30:26.587277+08:00",
+  "decision": "coverage_insufficient",
+  "evidence": [
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-leveraged-inverse-etf-attention\\candidates\\tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml",
+      "sha256": "d7bb57ae201181ee45113a23530f85d7f50b291ecfe1662fb509bd8c2761bf1d",
+      "type": "research_candidate"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\research\\cycles\\research-20260824-finmind-leveraged-inverse-etf-attention\\configs\\recent-pre-holdout-coverage.yaml",
+      "sha256": "efef960abbd7da653217acc722e7d0c1f3bc6999e9a686b163f3d1dd83307ffe",
+      "type": "config"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\market-regime\\tx-daily-1.0.0.yaml",
+      "sha256": "784f071c4766f860738f6c172bf4c39115c83ba5854b1f84cb945c6b853b9f2b",
+      "type": "regime_spec"
+    },
+    {
+      "path": "C:\\repos\\AI Quant Lab\\rules\\product-specs\\tx-1.0.0.json",
+      "sha256": "2742cf3f4888d283ac28df025fae6a7de70277e38c9c40288c7ae5a78155f563",
+      "type": "product_spec"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.jsonl",
+      "manifest_sha256": "32ac87684c574130706f21b502d9c5b14e6e66d58ce94fd2b15d7947b7d4458e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\1998-07-01_2026-08-10.36ea9df130af4afbbf260a7e1789c83f.manifest.json",
+      "sha256": "51c7c5b6f110c9eeeac2e1665e77b13cfd9bb2f08121fc41f605b2b0fa4f169f",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.jsonl",
+      "manifest_sha256": "de0230cedd9e73532d54e1fef9a99a3b36dbcb9ceb97bb3994fd7ee151ab4f98",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2022-12-30.659edac90ddf4b6a9f3f7ca74c26b291.manifest.json",
+      "sha256": "b6a966b5fcdf50340d60d49aaff886bb878e7decd52d5bc25e2f14d5fbef2fff",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.jsonl",
+      "manifest_sha256": "a31f99dbf2af69c1615768758e4c81f91e14136874467d8310ed8388be1c5b66",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2010-01-04_2018-12-28.af862d2ca8d144f585660e7223c747ff.manifest.json",
+      "sha256": "d3da7f0c5ce217e4f26ce5bf3a0cad5230ef9ba1a39b6d6c0c1743670760386c",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.jsonl",
+      "manifest_sha256": "351cc9d9758e8ab2b1f07382d8da2c0b4192b17817b5841e9df50e38b4f33aae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-11_2026-08-12.564e5e8fbcac4380bb1792c9eb30adbb.manifest.json",
+      "sha256": "5193020a49183893a18bb81d7726cf21c8a4bbc877417aaade41eb0b5d5adccc",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.jsonl",
+      "manifest_sha256": "199c9a18ea8f49467cc5911dfdb140db8b560b43b7fa3f1a24dafa55ee5ef653",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-13_2026-08-13.6b42f56d6ce041a78e9858adaba961ea.manifest.json",
+      "sha256": "4294ad2e47438073c89206a4ed91823dcd0dc006453428f35680a115556872c9",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.jsonl",
+      "manifest_sha256": "25eae60583758b72bf56dfdb729d29ef497ee883983f702c9cef08e2c1ee6d03",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2026-08-14_2026-08-19.18544647e42a4f548f38b7044abfaadd.manifest.json",
+      "sha256": "3cba91ecf44cbadc33a8ea24daefffae2d17d6cffcbad7a5b59c01be72fcffe0",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.jsonl",
+      "manifest_sha256": "8caf0c9d0a8522d9ec3d82376dfdd79c3b96a710a9c95d845a95f08a1a6e0fb4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2005-01-03_2018-12-28.e7bd9d86d80f4a4ea0415b26af5be7ce.manifest.json",
+      "sha256": "5acfe7f3dcc0ab2e8360faa1d734ffd2ac209857c7316506f4a7fc530367a6bd",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.jsonl",
+      "manifest_sha256": "02a4cc62bab362551fcb953d91c87cf2382a4c8466ba6b5bea701da0007f90ae",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2018-06-05_2022-12-30.b88420eac3bd49c7ba87236abbbb6f50.manifest.json",
+      "sha256": "6bc37aa7d06c2cb6ff7b10f3635ec7c9e1ccf4909d18508aaa791655153a62d5",
+      "type": "market_manifest"
+    },
+    {
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.jsonl",
+      "manifest_sha256": "6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanFuturesDaily\\TX\\2019-01-02_2025-08-19.74b7ca1bb89b4ff89d1f33e2113e2500.manifest.json",
+      "sha256": "10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-01-03_2017-01-31.939637c5cb2d4ae191b3fd19aa9ad0db.jsonl",
+      "manifest_sha256": "a8b50fd096bdc19db4e12947c962692fbead96219c27f1fa621c6fd4c86707e1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-01-03_2017-01-31.939637c5cb2d4ae191b3fd19aa9ad0db.manifest.json",
+      "sha256": "77faa63591c714b910a55612b297fb0895fb1646def70d07f677aad510d043a7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-02-01_2017-02-28.da72017216fc41368dcd18a80cd4de96.jsonl",
+      "manifest_sha256": "653e02348d9d28d89bc5ea6e7d66bd6ebef87f7b6a601464a7552d693d7b125d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-02-01_2017-02-28.da72017216fc41368dcd18a80cd4de96.manifest.json",
+      "sha256": "fc324292929a97c04037362b26d107e981ac7f05e48d595e5f4b3bf61123fc54",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-03-01_2017-03-31.dbd4373afe3e4849992a225e3912d08e.jsonl",
+      "manifest_sha256": "486f531af92d90e041a23de06f1d7f8e3cdfbb19aa4846114e1a81ef91ff796d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-03-01_2017-03-31.dbd4373afe3e4849992a225e3912d08e.manifest.json",
+      "sha256": "70eef75dbc04757b7d5931fdbf5c781da9cf449df0d305da768dfcbe237d1b17",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-04-01_2017-04-30.fa51481da42e48c386e7d4f7d3b6b4c2.jsonl",
+      "manifest_sha256": "e8393004713666f0ef8329063d6e831dcd8debab297f4512fa826c8c56d095bf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-04-01_2017-04-30.fa51481da42e48c386e7d4f7d3b6b4c2.manifest.json",
+      "sha256": "a6ae77381eb7c8a4d348222f34feefc20aed3d8c50c523f656d2a9da62fa8bab",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-05-01_2017-05-31.bf8bb260c3ff445f9abfe273a31ed3a1.jsonl",
+      "manifest_sha256": "695577b33b01661aa938b2396b2284ccc736e22c40ba79178709d14e10dbdb47",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-05-01_2017-05-31.bf8bb260c3ff445f9abfe273a31ed3a1.manifest.json",
+      "sha256": "e0f455ccd73ae68386ef8eb8db57cad221e60ba8a70930e11dfc010a3fa5865d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-06-01_2017-06-30.56164486ac54455297e2451b85fe299c.jsonl",
+      "manifest_sha256": "df0c3d56aeb004387e11e985f44602fdb8d594d32724c14682190a53b540ff2f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-06-01_2017-06-30.56164486ac54455297e2451b85fe299c.manifest.json",
+      "sha256": "461bbe2d60cc121bc6291ccb4c08dde17c0a4e9ddbf9dc3ae82f7fa1ace0d1e0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-07-01_2017-07-31.4f076964e4b24244a146a8e8b29c0922.jsonl",
+      "manifest_sha256": "a8cdb29e34a95376f514ab14806b5a6b9579f5cf9b65b5173f13fdd08f553b2d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-07-01_2017-07-31.4f076964e4b24244a146a8e8b29c0922.manifest.json",
+      "sha256": "eb4cb9c15997235f0ea041b34de48ce4a89a1a66747ec9f3bba9123cd049f244",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-08-01_2017-08-31.9ea7cfe890ba40488fe27c9baf0f9cbb.jsonl",
+      "manifest_sha256": "9f70b6c1ebe247600afcf0a22e9f8e0349d34a3f67331813d050eee24bda72e1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-08-01_2017-08-31.9ea7cfe890ba40488fe27c9baf0f9cbb.manifest.json",
+      "sha256": "123b89e6dd254572607399e6d9bd6617d7fa2b1a5a8f37f3082c2a5c987b2f07",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-09-01_2017-09-30.beb813684f444036b8eefed7def9323b.jsonl",
+      "manifest_sha256": "27bda6fcc45fc62a96db79584ae7f47970953995d0235c4188b636717bb8a17b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-09-01_2017-09-30.beb813684f444036b8eefed7def9323b.manifest.json",
+      "sha256": "06a2864ca1c5a2f8249b9df3db370420abc51f1ec02b7ca41a1eee27c0b1bfb6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-10-01_2017-10-31.13176e982ae74a9e817bd16a12bb6e7a.jsonl",
+      "manifest_sha256": "6de7a175f86be396afae79d1d9ee9b0cfe52a69c6b04341702ded66f2478d5f6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-10-01_2017-10-31.13176e982ae74a9e817bd16a12bb6e7a.manifest.json",
+      "sha256": "cdfb7b352b370815621114be534f04a7ac8c07986514a802a10faabcf849754f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-11-01_2017-11-30.97d6976bac2644028aaf9196b5db0013.jsonl",
+      "manifest_sha256": "090472f3c6b639a6d56f069e478d02262e72769644939862821b1168d6af52fd",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-11-01_2017-11-30.97d6976bac2644028aaf9196b5db0013.manifest.json",
+      "sha256": "4d478c4b47b9b842fc7c089acdd4739093c25c3f1d16c1b895f22e46b096cfd6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-12-01_2017-12-31.5e71bd8276f748c8a0aa7e4f3572e6dc.jsonl",
+      "manifest_sha256": "9dec5456e291db6fce861b0e927609c34e3747cedff4093fa1f799c9dd71b7b4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2017-12-01_2017-12-31.5e71bd8276f748c8a0aa7e4f3572e6dc.manifest.json",
+      "sha256": "41f4d63f6a567c8bd4579c0442d6c09e53f57699df415aaa7ecd2b9b1b827fd9",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-01-01_2018-01-31.2bb654545e8f44078e188bac6da7c222.jsonl",
+      "manifest_sha256": "2cabecb083293331bdbbb16db5eb403a34b4c3399cf665e29e353c422578c56f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-01-01_2018-01-31.2bb654545e8f44078e188bac6da7c222.manifest.json",
+      "sha256": "8838fa3d6785eefef1fb07a7d384738cebe7fd44d15e32b22df6dd4be713bd37",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-02-01_2018-02-28.4c67b91d5f7c463285baf67b3b988ddc.jsonl",
+      "manifest_sha256": "0322746745f601d1d4cce8b05453a544397e498a3c5b206d5e2d9ddb1f4c0887",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-02-01_2018-02-28.4c67b91d5f7c463285baf67b3b988ddc.manifest.json",
+      "sha256": "99c9aa69b781523bedb777d052a6d93d4e8baeb8bcf51be4918f8e4f0f6a528d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-03-01_2018-03-31.2a770dedf82c4a12a1ef9d031197e9b0.jsonl",
+      "manifest_sha256": "6e488e70ede38e18c2a096e79da78ff91dcdfeb5cbb524474fcb211269ead354",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-03-01_2018-03-31.2a770dedf82c4a12a1ef9d031197e9b0.manifest.json",
+      "sha256": "fe11d0a6524296d01a23dbb92c71bee7a3a574cc38591886d5d6a642e7b6d0d7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-04-01_2018-04-30.afa593bf40f14689a7588fe04e641727.jsonl",
+      "manifest_sha256": "a8dcc040d24af33c770aad5f352bca3bbc6a4eb9a225b6bf88c9f9acd5801700",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-04-01_2018-04-30.afa593bf40f14689a7588fe04e641727.manifest.json",
+      "sha256": "5ba4c60f207b2bce4324da49139504b9d3b37667dd04afff82fa3d7eed94df9b",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-05-01_2018-05-31.bf611a70e47247cca64e379988746688.jsonl",
+      "manifest_sha256": "3c82d31717a53a8b4306ff66d7a203e3b18848cf2e481f813bbb2bd3ba5a1c38",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-05-01_2018-05-31.bf611a70e47247cca64e379988746688.manifest.json",
+      "sha256": "a5376e242053631177894c9c30e8114cb149245416c2c370a15aeab9696b235c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-06-01_2018-06-30.de3de430efd141fe8599546f8c31dadc.jsonl",
+      "manifest_sha256": "addea37e72a21a0d84d8794c2ddbdbc17241959a67e741783e6ddf16495a5bc2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-06-01_2018-06-30.de3de430efd141fe8599546f8c31dadc.manifest.json",
+      "sha256": "9d39ed07d9aab818fcb935b8bfcf1a27ae818b8d3670e5f7a304c80900966ffb",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-07-01_2018-07-31.e496280ab4f44841a1cac417471ba18e.jsonl",
+      "manifest_sha256": "4f5e08cb355fdbde373b701ea3ee8a60bd88b2cb8d9d1c18f9f7e59686c29be8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-07-01_2018-07-31.e496280ab4f44841a1cac417471ba18e.manifest.json",
+      "sha256": "11c4bd8d9a8ee78e4cb78c5991acf923dc94f4d0c7749f7f8534bc9046a95eaa",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-08-01_2018-08-31.96008cbcb4a34170b5a11e77c57de0c3.jsonl",
+      "manifest_sha256": "0ae0060716bc79b5bf009f53f0e1c9e8485993e5267e9cfdd099b086ca1b15d1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-08-01_2018-08-31.96008cbcb4a34170b5a11e77c57de0c3.manifest.json",
+      "sha256": "4f45541b07bd354ac48eab515cd61b8176cb54794f386d5021c936933d10cc79",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-09-01_2018-09-30.a1f164112816495eb3c87672e2703814.jsonl",
+      "manifest_sha256": "6f6ad1438697c50b11897629799c4f130af8c37e017a2a20180f0e096596f2e7",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-09-01_2018-09-30.a1f164112816495eb3c87672e2703814.manifest.json",
+      "sha256": "962c3b2e4878163bfff0ed7af682a6e509b4f17e91e106e06a4a0e87aed5aec3",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-10-01_2018-10-31.8481713c856441cdb8664aac754c9b47.jsonl",
+      "manifest_sha256": "663a77584ddeb1a33dfdda467451536e544e49ce983f5ab1955300083d5df361",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-10-01_2018-10-31.8481713c856441cdb8664aac754c9b47.manifest.json",
+      "sha256": "885fa3f8c92ae2a9328fe138b0529b6a52478f6ef0700d3cc33c55b3c7135358",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-11-01_2018-11-30.f4fe2fdc6689423a868f3bab75426a70.jsonl",
+      "manifest_sha256": "adc204cf7504bc9a6dd0b498fbb9ead323a14d98903876ab2ccf781481a441b5",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-11-01_2018-11-30.f4fe2fdc6689423a868f3bab75426a70.manifest.json",
+      "sha256": "087123fcc1ece4795bd646c4bb4a6317d7725e86c2b4d150908f3f04bef9a17a",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-12-01_2018-12-31.3fd53cf8fb264c6bbffbbcc93f681025.jsonl",
+      "manifest_sha256": "634841a7d8a65951843c71e014b9dcc6170105527beeaa8f8c17290deb7a800a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2018-12-01_2018-12-31.3fd53cf8fb264c6bbffbbcc93f681025.manifest.json",
+      "sha256": "f67fa0347adbe349251a38a0ec320753ecc052e7a90064d0edcb7f7ca1c55277",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-01-01_2019-01-31.2d8ab9c4276447ea832f33b589807601.jsonl",
+      "manifest_sha256": "e5e240df4bcfc7e42889faf7536581c01fd46ce3d31b1c49d24cac1069404abf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-01-01_2019-01-31.2d8ab9c4276447ea832f33b589807601.manifest.json",
+      "sha256": "7cc69f5439c15d83f68c3fb4edc56ae463bf6e0cb388fac04f8cb1c03c2bacd5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-02-01_2019-02-28.649327d05acd4785a0a6fefb54d14ccf.jsonl",
+      "manifest_sha256": "8a6cf13b54009824792b75a871f993bbf85f67d4074a9e2fa7c25cf22bade225",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-02-01_2019-02-28.649327d05acd4785a0a6fefb54d14ccf.manifest.json",
+      "sha256": "edf8e44449a01faafc043516395fc64cdb97c844100dfb2f6315c1ce575a0a2b",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-03-01_2019-03-31.89e40dd3e32643309758d89ed0cb6cde.jsonl",
+      "manifest_sha256": "dbf613e013ff723e76c675684371dc5ee4cfc2676b618b1c6c5395317b2514a1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-03-01_2019-03-31.89e40dd3e32643309758d89ed0cb6cde.manifest.json",
+      "sha256": "ccc1be0afd11c9c537edc896ee64b858cfc36a3902ece67699db1dcb53e395dc",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-04-01_2019-04-30.0eb27b0ee7b24ae2b5aaad7fd804f992.jsonl",
+      "manifest_sha256": "edc8929e02fe3eec616848de2510b095cd44dc4cb2592b1e9d3a0c69c9a1c977",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-04-01_2019-04-30.0eb27b0ee7b24ae2b5aaad7fd804f992.manifest.json",
+      "sha256": "2406e8dd66c3dcb5dd92409372d784d6c908b3a4b9ce7078c598f7739d3eb64a",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-05-01_2019-05-31.cdd85cacdc7645fb83c3f4f70554a6bf.jsonl",
+      "manifest_sha256": "d8784d3c0e939d1d6bc60a8c1952f5916be67f7a02c4993103f709c4fb398182",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-05-01_2019-05-31.cdd85cacdc7645fb83c3f4f70554a6bf.manifest.json",
+      "sha256": "bcb312a0488ec48ff67fb45224b862c6e7bd26f323ab897e2eb09b3b20a8bb29",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-06-01_2019-06-30.2524b1db6eb245fe8f45dd0fe53a0f4e.jsonl",
+      "manifest_sha256": "a1eb66e72d249793180dbd1a1ad71915f09440065aed91ab63f039423d9ddcb0",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-06-01_2019-06-30.2524b1db6eb245fe8f45dd0fe53a0f4e.manifest.json",
+      "sha256": "ec9e66a27851924175c68e1cbfed6ea88e8d5d993570c38f246ea74c7bf1f003",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-07-01_2019-07-31.e9e07cabb8bd444d810795886488aa57.jsonl",
+      "manifest_sha256": "0ea54cac19b943bf8dcb073a6b1a19fe87950b8970a7fed1c612e538b85f4555",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-07-01_2019-07-31.e9e07cabb8bd444d810795886488aa57.manifest.json",
+      "sha256": "1c01c5e0872e4c8e05566ef3883d37a3bf9a7bc4a3b1cf18eb6f5c71267fbb83",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-08-01_2019-08-31.60f18eb991c74e8ca87b54b9fe6a3f6a.jsonl",
+      "manifest_sha256": "24774ff6800d6e48f4b54b37a96fc1711dca23c4cf1e17e5a6122499f6723015",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-08-01_2019-08-31.60f18eb991c74e8ca87b54b9fe6a3f6a.manifest.json",
+      "sha256": "2aee47ba31b5232b9cd24c243ea3dca3dbc51b9a67d897beef5e6c1a528e686f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-09-01_2019-09-30.0abc268885aa4b87a7da361a2f2438e8.jsonl",
+      "manifest_sha256": "37af0392b9cf701f8a48a0c90765c1e4bae1b8c81dde7e6c0bf4a7ab4348f0de",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-09-01_2019-09-30.0abc268885aa4b87a7da361a2f2438e8.manifest.json",
+      "sha256": "4f544407cced79a47db56d8ac0f17462c2ba1d8cec09369f0a28c43998ec5dd6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-10-01_2019-10-31.cad6f60c8fd146e49aaa3f9575085441.jsonl",
+      "manifest_sha256": "d589d50c34de6104ea2377064b53b33494f5ccdb885c0d6f20a6caab377e2ae6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-10-01_2019-10-31.cad6f60c8fd146e49aaa3f9575085441.manifest.json",
+      "sha256": "58304caa8d11ff256e14de5649bd60933184bb395e41ba7c120d659ce076c00c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-11-01_2019-11-30.173f1de994cc4b6d9f722cdb2438dac7.jsonl",
+      "manifest_sha256": "685a5e889c5b34190ef182d38714d0363102329b3b344e85fec9a52eca6d1af4",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-11-01_2019-11-30.173f1de994cc4b6d9f722cdb2438dac7.manifest.json",
+      "sha256": "b20c900cd90a239e39432c01bd664e275e23285ceec48ca18f8dc332e05305a1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-12-01_2019-12-31.0feb3ae0133d46aaab88afbd167d0af7.jsonl",
+      "manifest_sha256": "5e74a89f487b3bdf3c1cbbfa06b7aeaba3a45d8dd93e54498583bf286b92ba01",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2019-12-01_2019-12-31.0feb3ae0133d46aaab88afbd167d0af7.manifest.json",
+      "sha256": "a3aba684014d66cd7d7acffeb92df4f301eae5f3685808dedfb4bef25da46b46",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-01-01_2020-01-31.c611b243348a4aa380a7e07e3a1868f8.jsonl",
+      "manifest_sha256": "f0ea960278d894a66afa92a4208f070461830aa38bdf72705051970adedbcdc1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-01-01_2020-01-31.c611b243348a4aa380a7e07e3a1868f8.manifest.json",
+      "sha256": "70a68a0be73c948caefdb2eb2ea20b71bf63f4e4447e36f9772ce8196a39a389",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-02-01_2020-02-29.9aa699f15325479db391c3e8d2c868e4.jsonl",
+      "manifest_sha256": "9c087324b8e46cf2873da9c96aa06ca02718eba6ba38add3540906cd05274afc",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-02-01_2020-02-29.9aa699f15325479db391c3e8d2c868e4.manifest.json",
+      "sha256": "cb4f69a4f91ff6bb4b1dd011ab5cddd0fd909817b31969c243782f05d1e2bc4a",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-03-01_2020-03-31.e761ad5211214046b761d37090048f71.jsonl",
+      "manifest_sha256": "bc22dbc767e7c0b69f4193f2ea108fcd9279cb2db7502c072a7428bbe4cc5add",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-03-01_2020-03-31.e761ad5211214046b761d37090048f71.manifest.json",
+      "sha256": "299e7e8e2c7dc0bd3eb7a2d4035bc34047ff137638c31873b37b2743be366760",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-04-01_2020-04-30.c6e8c737804246e79c42cc59e319349c.jsonl",
+      "manifest_sha256": "00d95906f066650b7b8b95197a94aa26e1b21da4eb6b7e43624450f11aa6ed41",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-04-01_2020-04-30.c6e8c737804246e79c42cc59e319349c.manifest.json",
+      "sha256": "305336f5398e9db103c248027d87e9524d50c079693fee0dbd93d7ee191b7426",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-05-01_2020-05-31.20d325ac5e03476dbd56ef32f8a9dca2.jsonl",
+      "manifest_sha256": "e0c6133528002c163ab595c3e314a8f5e8d13d3c67e51cb707fe77451d4107aa",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-05-01_2020-05-31.20d325ac5e03476dbd56ef32f8a9dca2.manifest.json",
+      "sha256": "e8d3f7baed53f940218a5955a98ec42e7aece3ed7ef2ce79d699ddbba7c71e11",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-06-01_2020-06-30.5880a2cda06044eaa5fd221ade0d7eed.jsonl",
+      "manifest_sha256": "37183d6492f1c55e678063aa033110df41fcaad3614a37281b32ec224ea5b6c6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-06-01_2020-06-30.5880a2cda06044eaa5fd221ade0d7eed.manifest.json",
+      "sha256": "da50f07ca6e029abb9a740cfe1056358a9c7d77f8656436d22e4473ed1bd23e0",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-07-01_2020-07-31.225a3f3fb3fb45e99a5aa078bba1d199.jsonl",
+      "manifest_sha256": "2ecd3cd4cc61596c5c12a92aa9d5e9751453292b0043aa0d214380d936c5dbd7",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-07-01_2020-07-31.225a3f3fb3fb45e99a5aa078bba1d199.manifest.json",
+      "sha256": "0da8b7e7accbb74b18b16c864ba1cee19676348451b81abf5fce45c9bddf0995",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-08-01_2020-08-31.c67cf3c9a35d4f518d54c3ed404e9fc2.jsonl",
+      "manifest_sha256": "e3d5ff598ce57bb1d76c0df51bd787a6656af7bb4690241440fbea9fd81d811f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-08-01_2020-08-31.c67cf3c9a35d4f518d54c3ed404e9fc2.manifest.json",
+      "sha256": "9943c07f7583bee8b0ecc6de5f5815a96b1156f0b26869dc5314e173f516a4f7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-09-01_2020-09-30.e52e6e1efab147da978814231f1add5c.jsonl",
+      "manifest_sha256": "c43fd97700920dbab334ed131d4d6ece9c5ca881fd51360f2fdcfa6673a69c3a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-09-01_2020-09-30.e52e6e1efab147da978814231f1add5c.manifest.json",
+      "sha256": "9125cf3c8041619a175f1c7dfeabafe43c3f2b482aeadd3dbffd5a3087b12415",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-10-01_2020-10-31.9e33dda3beaf4c76a8c20834de829a0b.jsonl",
+      "manifest_sha256": "2fdb0a47ac63d8b8482b96c7d04b0081f4c8eb99cc521f61e7c1573be248ff73",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-10-01_2020-10-31.9e33dda3beaf4c76a8c20834de829a0b.manifest.json",
+      "sha256": "69cc6d59d14ac340eed1ed03c4cfab92fa673101c2222e5cdc3a76d6c6c93b29",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-11-01_2020-11-30.702815afceac41f792e093b343e15924.jsonl",
+      "manifest_sha256": "145ad9c1ed3c9c3b8f72fa066ea704b660512c26422c194e728a8c0484653d89",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-11-01_2020-11-30.702815afceac41f792e093b343e15924.manifest.json",
+      "sha256": "ff13e6fe9981c816e0a81036a07f83a892f584d40cf8a2c8315b26bdfadea779",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-12-01_2020-12-31.27f7d3f39af44fe2bf7deb27cd60c47a.jsonl",
+      "manifest_sha256": "e7491102d49353d430f5a6fe5cb1928ee244c1a4f3c856dd975310c47afb75e1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2020-12-01_2020-12-31.27f7d3f39af44fe2bf7deb27cd60c47a.manifest.json",
+      "sha256": "52956d25eb338bdb8ef392a83249027d10a34233c6a9ce9cb83219342078c421",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-01-01_2021-01-31.a04ff5c6d453458699635feec81eba7a.jsonl",
+      "manifest_sha256": "0a3f373dee57ababb6d1e0aed549a14ed796f97de4a1b3a66cc73327e24ff94d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-01-01_2021-01-31.a04ff5c6d453458699635feec81eba7a.manifest.json",
+      "sha256": "b4276cbdacb2b02e3c6a74fc200653e2cea75892ce98d4df35956b018d3f0670",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-02-01_2021-02-28.81cd9e63d47e4a70bbca40f42b40b830.jsonl",
+      "manifest_sha256": "a35890d2e18c334ec1377e5fce88830c08febd661034037d5067c7fc559ef780",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-02-01_2021-02-28.81cd9e63d47e4a70bbca40f42b40b830.manifest.json",
+      "sha256": "8b1c13e699489863c91911cf0c151f6035526ff01ea3f536390fcddcc7b74fef",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-03-01_2021-03-31.58fb1b49b96940de95c32d3e573721de.jsonl",
+      "manifest_sha256": "e8682cdfbc39e7348a96aeeeba7755c2a501bc4a1561892764af3f6441dada0b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-03-01_2021-03-31.58fb1b49b96940de95c32d3e573721de.manifest.json",
+      "sha256": "f5c2037d9610f9f81c21e94e6357488a8f775b9e1ae22e70b5b7486d8b6ebd80",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-04-01_2021-04-30.86a0c6c4ba7841259b432a5141ced687.jsonl",
+      "manifest_sha256": "d735173eef6782163d40dede41173d53f9237cf2f1ce9d58d553cdbc3d9ec592",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-04-01_2021-04-30.86a0c6c4ba7841259b432a5141ced687.manifest.json",
+      "sha256": "6bd790d8775ce957a5aa5196f17d2d7098d218c1be097cae615b6d28fc76c733",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-05-01_2021-05-31.24ff0c753b744cd8a0f0ce8af3647f7c.jsonl",
+      "manifest_sha256": "e2150d1cdfbd8df918b322056010738d71afb7c3fb1c4c281286df46fa5bd49f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-05-01_2021-05-31.24ff0c753b744cd8a0f0ce8af3647f7c.manifest.json",
+      "sha256": "0a622e35f219b69a2014de3d06edebac628b3652f8690554993b8f309d18be6c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-06-01_2021-06-30.5be3230057954ae5806cec5940708d29.jsonl",
+      "manifest_sha256": "ff3c5251589832868d7f214100a210ee755ef775732af2a654d55eac463c6da7",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-06-01_2021-06-30.5be3230057954ae5806cec5940708d29.manifest.json",
+      "sha256": "3973d59040bc381c40b3050b6a074cc4520ced1f2d3355528ab7d1d3d26a22b1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-07-01_2021-07-31.763c825d727940528e1120aafd081ea2.jsonl",
+      "manifest_sha256": "2d39b6a0e77134878d6482a9d04aa9a9dbef73de0cdc52f93bbf28e8dcf4fb4a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-07-01_2021-07-31.763c825d727940528e1120aafd081ea2.manifest.json",
+      "sha256": "d119d66e4322198e18eef85569b1bf0a532ff1fbef4d9bad6ab33a5a897c39b1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-08-01_2021-08-31.be744f5def5841a9b0e52ea5bea06676.jsonl",
+      "manifest_sha256": "8b4350724d9c5c59a08a1be9352a183a805b0f776a58b1d0433e9f6551b727cb",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-08-01_2021-08-31.be744f5def5841a9b0e52ea5bea06676.manifest.json",
+      "sha256": "24c8bc246f60cde638c85771a96bf310763af253ae9705556b8f3bf99a732648",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-09-01_2021-09-30.883ad44ababc4868864712ed713a50bb.jsonl",
+      "manifest_sha256": "5012fd73f39095cce1115e9155161b9b888a7d458ae09f00858bb6aa0ee14831",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-09-01_2021-09-30.883ad44ababc4868864712ed713a50bb.manifest.json",
+      "sha256": "5e94f00573778fb75db92094daa2b3e687bf9d87037cff4b4f22809756139c3a",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-10-01_2021-10-31.46b0290423644a5da804ed004edfe908.jsonl",
+      "manifest_sha256": "65e6b80b8bde5c938916dd98fa8d77a982a1f0cc6787ba8da7265d06360b0949",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-10-01_2021-10-31.46b0290423644a5da804ed004edfe908.manifest.json",
+      "sha256": "9eef94a1066391ff446316f05b36aea694a16d9e21c619efdfd973b1e676841c",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-11-01_2021-11-30.6b3ecaace6004ead93cd112ad4c183eb.jsonl",
+      "manifest_sha256": "73f61a5ee927057ac5e53086024bb76a58bb5089d5d9bcb071f13d30c8561bc1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-11-01_2021-11-30.6b3ecaace6004ead93cd112ad4c183eb.manifest.json",
+      "sha256": "2698de53eed989653600934803fa7f47519255b0d2e6b1f242e8473bcc660688",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-12-01_2021-12-31.fd67dcd5df1a4317bb63d36597c1e016.jsonl",
+      "manifest_sha256": "bd210348781436e55e801af0b37d0f1382dc0331419c3e610e56d94b668928a2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2021-12-01_2021-12-31.fd67dcd5df1a4317bb63d36597c1e016.manifest.json",
+      "sha256": "e15aeb17d417da4183afd6e7850a671c7e20cd13a705fdf354fe57526e1e2314",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-01-01_2022-01-31.f426794d0bda469e9a58cc0a18799bc2.jsonl",
+      "manifest_sha256": "362262988429f7d499e9215cc3e86ed99ec60f127c62d47f3fc8a9710b48ec9a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-01-01_2022-01-31.f426794d0bda469e9a58cc0a18799bc2.manifest.json",
+      "sha256": "9e8a6044d6dd13d43d0f576fef8fd547f0c25969ee17e970d257762d800f5bf5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-02-01_2022-02-28.8dc0bed92aac4682a904f37bfc36c141.jsonl",
+      "manifest_sha256": "8f8306c01b54097f0be23d201b527357d21cb218a368d1848519624c1e46666a",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-02-01_2022-02-28.8dc0bed92aac4682a904f37bfc36c141.manifest.json",
+      "sha256": "c6bb586400ab2f41b5c8ff60812b5ae0c2c1b125bc40eebf458b6438cb92bcde",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-03-01_2022-03-31.c244a6d353e34a42b8bc3923135b4b1c.jsonl",
+      "manifest_sha256": "848e1f0a2334664249c8db0966635febe1db9df4adce5cdcaa0203fae8b322d1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-03-01_2022-03-31.c244a6d353e34a42b8bc3923135b4b1c.manifest.json",
+      "sha256": "02c4b53fc0f51a5e33c1dedd4a429e933d439c06d666fc64a5c7c6b7e583847b",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-04-01_2022-04-30.3dd57699181c4973929f6fdeea68d8ea.jsonl",
+      "manifest_sha256": "b58bcaeaeba6c684159bdb066b1278bdab331e33b33733c9b12c89a5f3c4681d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-04-01_2022-04-30.3dd57699181c4973929f6fdeea68d8ea.manifest.json",
+      "sha256": "9c4085cfd3c8b5d809446608dc849ceb0ea3fd30f7819cb3ebd12a65d913ec28",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-05-01_2022-05-31.16844f576cf64b82bbcdeaf7c7ef1287.jsonl",
+      "manifest_sha256": "341e88c12ce7d02bc49b81f8ba649a00ee964fdc36eb8e4bfd15ec77dc0d2e5d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-05-01_2022-05-31.16844f576cf64b82bbcdeaf7c7ef1287.manifest.json",
+      "sha256": "4d572b4327d4a6ea0cd5fc945b061db6afc0288cbee2a655ac8540424bd7c60e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-06-01_2022-06-30.f3b0ad39962e4425a30e8144774567c7.jsonl",
+      "manifest_sha256": "977b8850a5f8b90040c78bf7b076500700b06f3573d87a0502516580177f5bc3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-06-01_2022-06-30.f3b0ad39962e4425a30e8144774567c7.manifest.json",
+      "sha256": "cfcc5fac6e195a509fa7c89ca4ba38160d78b8c35874dc62060600b1d47ca69f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-07-01_2022-07-31.2dbf5c9897c642fd9a6d79d242024824.jsonl",
+      "manifest_sha256": "6828dc19672818d4c549a61a91b20fc91795388601c6079fbc9672b83e552f2d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-07-01_2022-07-31.2dbf5c9897c642fd9a6d79d242024824.manifest.json",
+      "sha256": "5dc9fa6f50c6d7d12f534c689ea3b99234fa6259d1fe380efc60a7fc48fbaa84",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-08-01_2022-08-31.d5118157156f4a3895a120838952d0fa.jsonl",
+      "manifest_sha256": "1f1cf2b7b292d85a7e2a7643cb836b16fe1e2a445162ca60ede52ad0353f5ebc",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-08-01_2022-08-31.d5118157156f4a3895a120838952d0fa.manifest.json",
+      "sha256": "6b7b3043497a0932f7456749380a4122c48e114bce3d449bc65398450c865924",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-09-01_2022-09-30.c6ed1947152348fbaea285cc300517df.jsonl",
+      "manifest_sha256": "c8c2b02d5ee7b6d0b32ec7cb6d86336bb4e1d42dee51282253b858feca62e984",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-09-01_2022-09-30.c6ed1947152348fbaea285cc300517df.manifest.json",
+      "sha256": "0e81b34cf1a06685b9be40d202d4b448ae6b0f931ba99236a92407594e61f9b1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-10-01_2022-10-31.377f26bcce3a47e295662aa80b750a24.jsonl",
+      "manifest_sha256": "fb217c5d117985aad46075e76a4c7ecdcb1d2a692e9aabd8ecbe9dc63bb2c871",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-10-01_2022-10-31.377f26bcce3a47e295662aa80b750a24.manifest.json",
+      "sha256": "e5ed53eaf63795c3acc6d2a5cd5d2df3ec55a62579ca6528d5f9907247816e78",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-11-01_2022-11-30.78fddacd71a84f35b02b1c05559a330a.jsonl",
+      "manifest_sha256": "a3d0474a14a55d6803276e6ff71c38d96895ddb365963cb90495960dbcbbacaf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-11-01_2022-11-30.78fddacd71a84f35b02b1c05559a330a.manifest.json",
+      "sha256": "54de44a5fba4bfa735ba2a12e57ca7922845c1e28305b879dad7d842392b8754",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-12-01_2022-12-31.48aff96dea984e92a43bc984affafa5e.jsonl",
+      "manifest_sha256": "65df84e38c8a422633b9a99ea81a000d87b4911de7d59c3af5473b9a925129b6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2022-12-01_2022-12-31.48aff96dea984e92a43bc984affafa5e.manifest.json",
+      "sha256": "ab3f60f0db4d952eb835c0ffce33011bff3df902e5715103692b52f607341e67",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-01-01_2023-01-31.007a06f1f06549ff8f98bf665b0f5323.jsonl",
+      "manifest_sha256": "2cfed9a1402d570ec94477bd9ace9fac632eb697bd4e2aa83dabb14837dad736",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-01-01_2023-01-31.007a06f1f06549ff8f98bf665b0f5323.manifest.json",
+      "sha256": "cbb5bb54d645bcf2635e2f19076176f02a624a9b5c12f9cce85af483bc11c1d5",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-02-01_2023-02-28.94cf08c3e10842ccad110dc1041bac48.jsonl",
+      "manifest_sha256": "d2b597b47a6facb65117e8e9d90bc914d5f63e761d3d03fc01e7c38605e9ebb3",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-02-01_2023-02-28.94cf08c3e10842ccad110dc1041bac48.manifest.json",
+      "sha256": "ae22ee14f7e8b08f71043042d3c78804d85375aa02fedb6c72416a5b68739274",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-03-01_2023-03-31.e18c9f5ef08a4c7da9170c6579de82a8.jsonl",
+      "manifest_sha256": "6dbf8efb4581546f09e10623d108fcdcad22fbc847c26fd91e7a0b306c566bcf",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-03-01_2023-03-31.e18c9f5ef08a4c7da9170c6579de82a8.manifest.json",
+      "sha256": "74f03a5a739c6d57f164b86d245834b608089a67576856b12be1cb540e8ddf65",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-04-01_2023-04-30.b8631d5a614843248acd2b84aa3eda86.jsonl",
+      "manifest_sha256": "a84a0b633d3d14bf89f73a37d328a294efeb09d3ac23c82230cbbd92fd3a985d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-04-01_2023-04-30.b8631d5a614843248acd2b84aa3eda86.manifest.json",
+      "sha256": "457ef97d301998bb065702c57ae2e1dc848d63000b36d60a2aa2a01760987484",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-05-01_2023-05-31.bbda62576206420a8eddf821f622859d.jsonl",
+      "manifest_sha256": "c3d407d4e873a57122b7d20034027d26c66f32e7f676069a0380fd10b251d8c6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-05-01_2023-05-31.bbda62576206420a8eddf821f622859d.manifest.json",
+      "sha256": "ebcf00abe5326ed5f87a91173d89030ec16f9c7280421dab7e0b29e7aa17a4e1",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-06-01_2023-06-30.eeba67df13124cd7a40341874b46a004.jsonl",
+      "manifest_sha256": "246d6130da9bb2bbe13431e5bc0c36bbb73b806fd0daf93a24eeb1f47bc81e59",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-06-01_2023-06-30.eeba67df13124cd7a40341874b46a004.manifest.json",
+      "sha256": "87415b291642dab433fd3b8ce95f3b101892d246018f1e8ff95d288ccc3d079d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-07-01_2023-07-31.b4a3937e24904cedaa2b6dce0c1deb87.jsonl",
+      "manifest_sha256": "db4dfb7a7f9059fbc2864fd47e06294347a1a98bc7dd558af138f6f5090ff8d1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-07-01_2023-07-31.b4a3937e24904cedaa2b6dce0c1deb87.manifest.json",
+      "sha256": "0e5966155a84f3f94d90ce5a10218f817569643bf1c0d86bcb029fedfca9b56d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-08-01_2023-08-31.b725940fab274c22b5c80e056413aef6.jsonl",
+      "manifest_sha256": "4044057635a31bc02373da35ef7f0e0b0dbf938c35685328cdb6cdcf847b04f2",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-08-01_2023-08-31.b725940fab274c22b5c80e056413aef6.manifest.json",
+      "sha256": "8f6454ee0380ed53df3c2b159f0b8b783bd0eef1380f3b13b1e2d315699e21d7",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-09-01_2023-09-30.62354ccb658b4c999c93bc191ae69f3a.jsonl",
+      "manifest_sha256": "5a09634b6092e6fbc420bc74a842c20af5192d09f75e7b6c0a263367bf3080a1",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-09-01_2023-09-30.62354ccb658b4c999c93bc191ae69f3a.manifest.json",
+      "sha256": "412c02305c663729480790e3f8a7cda2e49504d87b217da25fcc0868d9d43051",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-10-01_2023-10-31.d8eb2c6fba68470abbb729b3f7c76e68.jsonl",
+      "manifest_sha256": "86dbe9895f5baed75ae36b069eea7dac156e382e6d6295f0a3f58644a0287c21",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-10-01_2023-10-31.d8eb2c6fba68470abbb729b3f7c76e68.manifest.json",
+      "sha256": "21e269bee2503e16b228ed61be228b1bec24cf9b6a1c75752f57e102a241f450",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-11-01_2023-11-30.46368322aa034c9eae6d7b041dcbc2b8.jsonl",
+      "manifest_sha256": "963ad106a7946885156cf50a43e73f65337a45eef4d6c4a76847496900fe5471",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-11-01_2023-11-30.46368322aa034c9eae6d7b041dcbc2b8.manifest.json",
+      "sha256": "e45006022845cea07b8659e315297cdb5d3c78e2796fc0bc9774e493c66f47f2",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-12-01_2023-12-31.cfbe8ff473904cb98d65db95eeab46a9.jsonl",
+      "manifest_sha256": "b9eaa28d38c1474e0eca609ccc8b267b8b320de49706def4776f6ee305e0d2de",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2023-12-01_2023-12-31.cfbe8ff473904cb98d65db95eeab46a9.manifest.json",
+      "sha256": "e7f43c2f6b8bce5d80a2f4a6c5e324d5f8ec8b9a51f74e6bfb4b603989f5172d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-01-01_2024-01-31.3196ce60afb4469fb775b2d76bbf3dc6.jsonl",
+      "manifest_sha256": "0cffdc90bb9feb2e325e13e48462a905dad6078e0ccbd0adb19bcf9c698c95d5",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-01-01_2024-01-31.3196ce60afb4469fb775b2d76bbf3dc6.manifest.json",
+      "sha256": "78673cf9e7a2a97470e6098d145c086896a1f89c31985bf8e23840da000a5314",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-02-01_2024-02-29.3d8e748144d64ed4979819519fa434f2.jsonl",
+      "manifest_sha256": "60dd4f6e9083f223e35cd9cb8ee3d677130984a0df1321ac4fbb5dc9f8f325fc",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-02-01_2024-02-29.3d8e748144d64ed4979819519fa434f2.manifest.json",
+      "sha256": "121e0891453896130fd0c7ab82f064b5f10a2ccead5e0ae3f52e2c833e9ff9d6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-03-01_2024-03-31.154f4c921cff44668018ab8a127225df.jsonl",
+      "manifest_sha256": "c1255e128dc4a42a32c09f09c74238a68420a2b6267e8552428e7e1e51c06a60",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-03-01_2024-03-31.154f4c921cff44668018ab8a127225df.manifest.json",
+      "sha256": "51c9cf483f5b244ebf79b285ade8f89a917c18347a1497bc0a72d7aeb3179248",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-04-01_2024-04-30.11578e773d754239a1dd58fdd0f63f53.jsonl",
+      "manifest_sha256": "a2ad392cdac039d3b0af615a171fc8d311b661dc37ca8d9ed91f7c3c153b8ea6",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-04-01_2024-04-30.11578e773d754239a1dd58fdd0f63f53.manifest.json",
+      "sha256": "27769118a8e663820aa3e7cb33f10059e752a34fb8ace4dff52912b1b43926d6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-05-01_2024-05-31.a48165870bc44bc19a3e39496ade49c5.jsonl",
+      "manifest_sha256": "48027f2eaf318b84818295cca7986a5258f6863a538a3419e31955fdbc6aa61f",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-05-01_2024-05-31.a48165870bc44bc19a3e39496ade49c5.manifest.json",
+      "sha256": "eb08b402463fc31738e7ea26e9233eb920b1418dd8bdbca2629c143b0a2c7186",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-06-01_2024-06-30.df2a8892b2de4c6aaa82334db9e87fc6.jsonl",
+      "manifest_sha256": "19bfaaa058fb2e8c1419846d3c8821dac7f839829971e8ffe65f3d3d7fdab222",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-06-01_2024-06-30.df2a8892b2de4c6aaa82334db9e87fc6.manifest.json",
+      "sha256": "d8deefd592bde8ac82081af46066da2f1a1a6d3da093fe50e51ef397f9e584f2",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-07-01_2024-07-31.16f90584f37547128b04e0b144d95998.jsonl",
+      "manifest_sha256": "b234c39ab99334c25d3519afcc4c10e836ec88abf2f99ba36bc06888e64fbbe9",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-07-01_2024-07-31.16f90584f37547128b04e0b144d95998.manifest.json",
+      "sha256": "3ae741f6138814e14654478573348729a4646d461d9d7aa5709d1d878fec798f",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-08-01_2024-08-31.b48677ee276949b2a0f6633c59b35941.jsonl",
+      "manifest_sha256": "10e56040a35f93a6154da73889ca87b7a434ddc7971775e62ab70a3f977473df",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-08-01_2024-08-31.b48677ee276949b2a0f6633c59b35941.manifest.json",
+      "sha256": "c583086804293c87d32bf1289788431f25e073e13145f6b69b606b1c8daa0fa6",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-09-01_2024-09-30.ce3682a255ec4c8abae289ef8817010a.jsonl",
+      "manifest_sha256": "44ee61fef82ad185485f97b4cd80e012e29be8246c730cec3d1088b08df909d8",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-09-01_2024-09-30.ce3682a255ec4c8abae289ef8817010a.manifest.json",
+      "sha256": "b3ed30a6be6e7bd14f7da0d0960ff49ed5bb89e49798a5bbe420b06642e36a53",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-10-01_2024-10-31.7b6200d806e34189bb1c5aea4ac46e65.jsonl",
+      "manifest_sha256": "2aa9b75c24f5329bf2feefc8c294da24dd4cbfdcf27ac4636beb4f85650ca206",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-10-01_2024-10-31.7b6200d806e34189bb1c5aea4ac46e65.manifest.json",
+      "sha256": "5b7c9d8029d87706794ca3efdadca3a7a42f450098824990780fded36f057aca",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-11-01_2024-11-30.85f34e2e4aed4d7e9d64603b2370aaff.jsonl",
+      "manifest_sha256": "97e3737b4fd77d7644dc74f221e2b7e2838741ca455aa0de95ddec63a2f7429e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-11-01_2024-11-30.85f34e2e4aed4d7e9d64603b2370aaff.manifest.json",
+      "sha256": "b08d8e4447b927c157a9b50a93158e51dc38e17571b523253507a2a12c9e0a38",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-12-01_2024-12-31.b7cc3ba7a9b2410f917b11b552f02006.jsonl",
+      "manifest_sha256": "56746e62cf59191de403db9b4082c7ec0662c600dcfbcfe6ebaded099447856b",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2024-12-01_2024-12-31.b7cc3ba7a9b2410f917b11b552f02006.manifest.json",
+      "sha256": "06782bb63235e67303dbfcec97306c7240c46f2ff4a5cd3f3086ff872c4ab093",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-01-01_2025-01-31.89cf6999f4e7438badeee8675912288c.jsonl",
+      "manifest_sha256": "b79740e863c51f8fc4d45db3073b6d91aa4c7c5bce1ac5c375b9c4662b081de0",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-01-01_2025-01-31.89cf6999f4e7438badeee8675912288c.manifest.json",
+      "sha256": "898f09c210a8bfc1a1e62a36efd3ec031161bd7d0bd34ed96ce1ae48e3de8ba2",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-02-01_2025-02-28.75343c43c031424683a7958ff3efe286.jsonl",
+      "manifest_sha256": "9cbcd45caa3e683391c4f2cfc13a659b42fe749a0933b0d50b94dd229372d33d",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-02-01_2025-02-28.75343c43c031424683a7958ff3efe286.manifest.json",
+      "sha256": "5a36fb9764b0720dbf27880e93d15fcfcc78d6197f9f7ec412c0aa1c19a19d74",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-03-01_2025-03-31.621b998fb6bc43be81fd19dfcccfe36a.jsonl",
+      "manifest_sha256": "fbfcb148aa61588eea266b37ad78c618cd644c08eff854855acd6ad6842ddd43",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-03-01_2025-03-31.621b998fb6bc43be81fd19dfcccfe36a.manifest.json",
+      "sha256": "3178e5cc9d028021b74cf3c78342edaf083b6e51c17ed78fafdf246c30318968",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-04-01_2025-04-30.fe62e2f7357f41e18b09aa790dc026da.jsonl",
+      "manifest_sha256": "7181dc13581800973d4ff1504a0862594d78a27104aa05d2b22be26a8c475726",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-04-01_2025-04-30.fe62e2f7357f41e18b09aa790dc026da.manifest.json",
+      "sha256": "144c90be6dc82772240277c873378fe7a85d668a1d9bb1b7368fe3056c4a5012",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-05-01_2025-05-31.4a4fc41790a44fbb9e808e68bd793459.jsonl",
+      "manifest_sha256": "0bec81593f07c63e582559b21e97ad260c86a38bcd85908cd13d5b7fe3391d9e",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-05-01_2025-05-31.4a4fc41790a44fbb9e808e68bd793459.manifest.json",
+      "sha256": "3325e3cc56fe088c22b79f8a321e90a680c10e9b42f858f91b793eb94ff91d8e",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-06-01_2025-06-30.c1304d019ad94f759027bdce084bc092.jsonl",
+      "manifest_sha256": "a6a9c071695f23ee3c2a02c6653957ca1ecda66cc5925e7e57af8286c97f8dc0",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-06-01_2025-06-30.c1304d019ad94f759027bdce084bc092.manifest.json",
+      "sha256": "13daa58cc4286173aafd707753899a74e3307d39c54879616a9e5d364aba2854",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-07-01_2025-07-31.a3e68b60138448cbabf83cdf95ba354c.jsonl",
+      "manifest_sha256": "7a028e2f420784fcc1f405ca82a5c8f6a8694aa2353fba3cde82414477098381",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-07-01_2025-07-31.a3e68b60138448cbabf83cdf95ba354c.manifest.json",
+      "sha256": "90ae3013193fde93cbf37ad12a1a1fc94351faa23ae10e718af8fe5527536d3d",
+      "type": "market_manifest"
+    },
+    {
+      "bounded_research_snapshot": true,
+      "data_path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-08-01_2025-08-19.7c7cf3166f194d069cff00778f06867a.jsonl",
+      "manifest_sha256": "d7d3fd55b8427bfc532f464c52e2e7c55c7ed8ff0ae34e25816574d34a39a128",
+      "path": "C:\\repos\\AI Quant Lab\\workspace\\data\\market\\finmind\\TaiwanStockPriceLeveragedInverseEtfAttention\\TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION\\2025-08-01_2025-08-19.7c7cf3166f194d069cff00778f06867a.manifest.json",
+      "sha256": "2bfc0cd8596eb93315068cb95cdcbb57c29b4ac4006ce179e4f2be2dd3d904c3",
+      "type": "market_manifest"
+    }
+  ],
+  "execution_authorized": false,
+  "lifecycle_effect": "none",
+  "performance_metrics_calculated": false,
+  "portfolio_decision": false,
+  "precheck_id": "coverage-f828f705e835ea480daa",
+  "research_coverage_precheck_schema_version": 1,
+  "risk_approved": false,
+  "signal_generated": false,
+  "strategy_registered": false
+}

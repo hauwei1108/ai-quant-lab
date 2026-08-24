@@ -354,6 +354,14 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 此 Engine 不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、Risk、Broker、
   Automation、Deployment 或 Live 能力。只有 Coverage 達標後才可另行新增凍結規則的績效能力。
 
+`tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday` 是 Coverage-only 的 Sideway 雙向反轉計算器：
+
+- 唯一注意力輸入是 00631L 與 00632R 的 `Trading_money`；不使用成交量、價格或申購贖回資料，也不把成交金額稱為資金流。
+- 每日 00631L 占比只和前 252 個完整配對日比較，使用 nearest-rank p20／p80，嚴格小於或大於才算極端，訊號日不進入自己的參考窗。
+- 00631L 過熱且 TX 訊號日上漲，下一完整日盤做空；00632R 相對過熱且 TX 訊號日下跌，下一完整日盤做多。只有 prior-completed Sideway Low／Normal 可計入。
+- Coverage 只數同一明確契約、次日 open／close 完整、日期跳空不超過四天且到期安全的事件，分列多空及兩段近期窗口，不計損益。
+- 此 Engine 不支援 `backtest run` 或 `signal`。達標後才可另行新增績效能力；本機結果不得授予 Strategy、Paper、Risk、Broker 或 Live 權限。
+
 `tx-taiwan-down-turnover-capitulation-intraday` 是 Research Hypothesis 專用的 Bear 恐慌賣壓反彈計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券下跌成交金額占比；平盤成交金額不進入方向分母，

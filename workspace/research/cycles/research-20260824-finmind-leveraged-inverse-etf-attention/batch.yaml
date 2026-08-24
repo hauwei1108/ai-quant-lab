@@ -1,0 +1,88 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+sampling_rule: rules/research-sample-recency.md
+objective: 驗證 Sideway Low／Normal 中固定槓桿與反向 ETF 配對的成交注意力極端、且 TX 同向移動後，下一完整 TX 日盤反轉是否自然足量且具有成本後優勢。
+research_family: taiwan-leveraged-inverse-etf-attention-sideway-reversal
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot:
+  artifact: library-snapshot.yaml
+  command_run_id: c873f050220c4474bde5469e029a2398
+  strategy_count: 21
+  matching_registered_family_count: 0
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-4c0e490072eff29be854.json
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-527a93ad664ac87dee6b.json
+  sha256: 185d19a20118a404bd2630655ffdd5c54429d8f9ccac20fc2560f6a8824fe677
+  result_count: 0
+idea: ideas/taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml
+hypothesis: hypotheses/taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml
+configs:
+  recent_pre_holdout: configs/recent-pre-holdout-coverage.yaml
+  recent_combined_baseline: configs/recent-combined-baseline.yaml
+  recent_combined_stress: configs/recent-combined-stress.yaml
+  recent_oos_1: configs/recent-oos-1.yaml
+  recent_oos_2: configs/recent-oos-2.yaml
+  final_holdout: configs/sealed-final-holdout.yaml
+selection: selection.yaml
+tool_gap: tool-gaps/leveraged-inverse-etf-attention-market-and-backtest.md
+sample_plan:
+  warmup_data: 2017-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+  old_mechanism_stress: only after all recent pre-holdout gates pass
+coverage_gate:
+  combined_recent_minimum_events: 100
+  minimum_long_events: 20
+  minimum_short_events: 20
+  each_recent_window_minimum_events: 30
+  failure_effect: reject_before_performance_without_lowering_thresholds
+performance_gate:
+  baseline_cost_points_per_side: 6
+  stress_cost_points_per_side: 8
+  combined_recent_net_positive_at_both_costs: required
+  recent_oos_2_net_positive_at_baseline: required
+  at_least_one_recent_window_net_positive_at_baseline: required
+  pnl_without_best_trade_positive_at_baseline: required
+  sealed_final_holdout_open_condition: all_preholdout_gates_pass
+  qualification_effect: none_until_exact_aws_development_rerun
+effects: {strategy_library: none, performance: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+precheck:
+  market:
+    run_id: e7c6035279d0468f8606cba73a409934
+    status: blocked_before_download
+    error: capability_unavailable
+  coverage:
+    run_id: c787fb3bb747413ba6bed69b892a3f35
+    status: blocked_before_event_count
+    error: research_coverage_engine_invalid
+  new_etf_value_seen: false
+  event_count_seen: false
+  performance_seen: false
+  final_holdout_accessed: false
+result:
+  decision: rejected_before_performance
+  market_sync_run_id: 3894c5980eaa452e915bb24f8f06f928
+  market_monthly_partitions: 104
+  market_complete_pair_observations: 2093
+  market_period: 2017-01-03 through 2025-08-19
+  coverage_run_id: c81aa909733147698ec6a83e795b6a99
+  coverage_precheck_id: coverage-f828f705e835ea480daa
+  coverage_artifact: coverage/recent-pre-holdout-coverage.json
+  coverage_artifact_sha256: 8cae042ef1de0f24e1446e9d52c1bde7387516d8b34a36a5d79f908447224057
+  exact_events: 76
+  long_events: 19
+  short_events: 57
+  recent_oos_1_events: 41
+  recent_oos_2_events: 35
+  failed_gates: [minimum_total_events, minimum_long_events]
+  performance_seen: false
+  final_holdout_accessed: false
+conclusion: conclusion.yaml

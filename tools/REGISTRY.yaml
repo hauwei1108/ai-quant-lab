@@ -360,6 +360,27 @@ tools:
       order_effect: none
       paper_effect: none
       live_effect: none
+    finmind_leveraged_inverse_etf_attention:
+      command: data sync
+      source: finmind
+      provider_dataset: TaiwanStockPrice
+      dataset: leveraged-inverse-etf-attention
+      product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+      exact_securities: [00631L, 00632R]
+      included_field: Trading_money
+      measurement: trading_attention_not_fund_flow
+      signal: 00631L_trading_money / pair_trading_money
+      chunking: bounded_calendar_month_immutable_resumable
+      empty_requested_window_marker: required
+      decision_usable_from: next_trading_day_only
+      exact_daily_finalization_time: unknown
+      immutable_artifact: true
+      qualification_eligible: false
+      research_only: true
+      account_queries: false
+      order_effect: none
+      paper_effect: none
+      live_effect: none
     finmind_four_digit_large_holder_share:
       command: data sync
       source: finmind
@@ -646,10 +667,11 @@ tools:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday
+      - tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.71.0
+    engine_version: 1.72.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -901,6 +923,24 @@ tools:
         signal_cutoff: prior_completed_margin_short_tx_and_regime_day
         percentile_threshold: none
         regime_gate: required_prior_completed_Bear_long_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_intersection: next_complete_day_same_contract_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday:
+        capability: coverage_only
+        run_runtime: unsupported
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-leveraged-inverse-etf-attention-sideway-reversal]
+        provider_dataset: TaiwanStockPrice
+        exact_securities: [00631L, 00632R]
+        included_field: Trading_money
+        measurement: trading_attention_not_fund_flow
+        threshold_reference: prior_only_252_complete_pair_days_nearest_rank_p20_p80
+        signal: crowded_leveraged_positive_tx_short_or_crowded_inverse_negative_tx_long
+        regime_gate: required_prior_completed_Sideway_Low_or_Normal
         provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_intersection: next_complete_day_same_contract_open_to_close

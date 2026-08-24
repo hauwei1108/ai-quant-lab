@@ -3284,6 +3284,144 @@ class MarketCliTest(unittest.TestCase):
         self.assertEqual(envelope["data"]["paper_effect"], "none")
         self.assertEqual(envelope["data"]["live_effect"], "none")
 
+    def test_finmind_leveraged_inverse_etf_attention_public_sync_uses_only_exact_pair_trading_money(self) -> None:
+        provider_rows = [
+            {
+                "date": "2019-01-02",
+                "stock_id": "00631L",
+                "Trading_money": 600,
+                "Trading_Volume": 999999,
+                "close": 999,
+            },
+            {
+                "date": "2019-01-02",
+                "stock_id": "00632R",
+                "Trading_money": 400,
+                "Trading_Volume": 1,
+                "close": 1,
+            },
+            {
+                "date": "2019-01-02",
+                "stock_id": "0050",
+                "Trading_money": 999999999,
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli.market_sources.urllib.request,
+                        "urlopen",
+                        return_value=FakeHttpResponse(
+                            json.dumps({"data": provider_rows}).encode("utf-8")
+                        ),
+                    ),
+                ):
+                    envelope, exit_code = market_cli.command_data_sync(
+                        SimpleNamespace(
+                            context=None,
+                            source="finmind",
+                            dataset="leveraged-inverse-etf-attention",
+                            product="TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+                            start="2019-01-02",
+                            end="2019-01-02",
+                            dry_run=False,
+                        )
+                    )
+                artifact_row = json.loads(
+                    Path(envelope["data"]["artifact"]).read_text(encoding="utf-8")
+                )
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            artifact_row,
+            {
+                "date": "2019-01-02",
+                "market": "TAIWAN_ETF_PAIR",
+                "scope": "leveraged_inverse_etf_trading_attention",
+                "leveraged_etf": "00631L",
+                "inverse_etf": "00632R",
+                "leveraged_trading_money": 600,
+                "inverse_trading_money": 400,
+                "pair_trading_money": 1000,
+                "leveraged_attention_share": 0.6,
+                "inverse_attention_share": 0.4,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            },
+        )
+        self.assertEqual(envelope["data"]["provider_dataset"], "TaiwanStockPrice")
+        self.assertEqual(envelope["data"]["measurement"], "trading_attention_not_fund_flow")
+        self.assertTrue(envelope["data"]["research_only"])
+        self.assertFalse(envelope["data"]["qualification_eligible"])
+        self.assertEqual(envelope["data"]["paper_effect"], "none")
+        self.assertEqual(envelope["data"]["live_effect"], "none")
+
+    def test_finmind_leveraged_inverse_etf_attention_sync_reuses_completed_month_chunks(self) -> None:
+        def rows_for(_token, chunk_start, _chunk_end):
+            return [
+                {
+                    "date": chunk_start.isoformat(),
+                    "market": "TAIWAN_ETF_PAIR",
+                    "scope": "leveraged_inverse_etf_trading_attention",
+                    "leveraged_etf": "00631L",
+                    "inverse_etf": "00632R",
+                    "leveraged_trading_money": 600,
+                    "inverse_trading_money": 400,
+                    "pair_trading_money": 1000,
+                    "leveraged_attention_share": 0.6,
+                    "inverse_attention_share": 0.4,
+                    "observation_status": "complete",
+                    "decision_usable_from": "next_trading_day_only",
+                }
+            ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original_root = market_cli.DATA_ROOT
+            market_cli.DATA_ROOT = Path(temp_dir)
+            args = SimpleNamespace(
+                context=None,
+                source="finmind",
+                dataset="leveraged-inverse-etf-attention",
+                product="TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+                start="2019-01-02",
+                end="2019-02-04",
+                dry_run=False,
+            )
+            try:
+                with (
+                    patch.dict(os.environ, {"FINMIND_TOKEN": "secret"}, clear=False),
+                    patch.object(
+                        market_cli,
+                        "request_finmind_leveraged_inverse_etf_attention",
+                        side_effect=rows_for,
+                    ) as request,
+                ):
+                    first, first_exit = market_cli.command_data_sync(args)
+                self.assertEqual(first_exit, 0)
+                self.assertEqual(request.call_count, 2)
+                self.assertEqual(first["data"]["snapshot_count"], 2)
+                self.assertEqual(first["data"]["reused_snapshot_count"], 0)
+
+                with patch.object(
+                    market_cli,
+                    "request_finmind_leveraged_inverse_etf_attention",
+                    side_effect=AssertionError("completed ETF attention chunk must be reused"),
+                ):
+                    second, second_exit = market_cli.command_data_sync(args)
+            finally:
+                market_cli.DATA_ROOT = original_root
+
+        self.assertEqual(second_exit, 0)
+        self.assertEqual(second["data"]["snapshot_count"], 2)
+        self.assertEqual(second["data"]["reused_snapshot_count"], 2)
+
     def test_finmind_margin_short_covering_breadth_public_sync_uses_only_margin_short_fields(self) -> None:
         provider_rows = []
         for stock_id in range(1000, 1100):

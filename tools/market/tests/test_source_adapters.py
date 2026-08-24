@@ -26,6 +26,53 @@ class FakeResponse:
 
 
 class MarketSourceAdapterTests(unittest.TestCase):
+    def test_finmind_etf_attention_omits_date_when_exact_pair_is_incomplete(self) -> None:
+        rows = [
+            {
+                "date": "2024-12-04",
+                "stock_id": "00631L",
+                "Trading_money": 600,
+            }
+        ]
+        with patch.object(
+            sources.urllib.request,
+            "urlopen",
+            return_value=FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+        ):
+            result = sources.fetch_finmind_leveraged_inverse_etf_attention(
+                "test-token",
+                date(2024, 12, 4),
+                date(2024, 12, 4),
+            )
+
+        self.assertEqual(result, [])
+
+    def test_finmind_etf_attention_retries_connection_reset(self) -> None:
+        rows = [
+            {"date": "2024-12-05", "stock_id": "00631L", "Trading_money": 600},
+            {"date": "2024-12-05", "stock_id": "00632R", "Trading_money": 400},
+        ]
+        with (
+            patch.object(
+                sources.urllib.request,
+                "urlopen",
+                side_effect=[
+                    ConnectionResetError("temporary"),
+                    FakeResponse(json.dumps({"data": rows}).encode("utf-8")),
+                ],
+            ) as urlopen,
+            patch.object(sources.time, "sleep") as sleep,
+        ):
+            result = sources.fetch_finmind_leveraged_inverse_etf_attention(
+                "test-token",
+                date(2024, 12, 5),
+                date(2024, 12, 5),
+            )
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
     def test_finmind_entitlement_adapter_returns_only_usage_and_limit(self) -> None:
         payload = json.dumps(
             {

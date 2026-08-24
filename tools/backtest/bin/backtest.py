@@ -26,13 +26,14 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.71.0"
+ENGINE_VERSION = "1.72.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
     "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
+    "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -364,6 +365,15 @@ TAIWAN_MARGIN_SHORT_COVERING_BREADTH_ROOT = (
     / "finmind"
     / "TaiwanDailyShortSaleBalances"
     / "TAIWAN-MARGIN-SHORT-COVERING-BREADTH"
+)
+TAIWAN_LEVERAGED_INVERSE_ETF_ATTENTION_ROOT = (
+    ROOT
+    / "workspace"
+    / "data"
+    / "market"
+    / "finmind"
+    / "TaiwanStockPriceLeveragedInverseEtfAttention"
+    / "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION"
 )
 TAIWAN_LARGE_HOLDER_SHARE_ROOT = (
     ROOT
@@ -971,6 +981,64 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "recent_windows": normalized_windows,
             "minimum_long_events": minimum_direction_events,
             "minimum_short_events": 0,
+        }
+    if engine_id == "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+            "reference_window_complete_pair_days": 252,
+            "lower_percentile": 0.20,
+            "upper_percentile": 0.80,
+            "quantile_method": "nearest_rank",
+            "threshold_comparison": "strict",
+            "reference_excludes_current": True,
+            "require_same_direction_tx_signal_day": True,
+            "maximum_calendar_gap_days": 4,
+            "regime_direction": "Sideway",
+            "regime_volatility": ["Low", "Normal"],
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        integer_fields = (
+            "minimum_total_events",
+            "minimum_long_events",
+            "minimum_short_events",
+            "minimum_events_each_recent_window",
+        )
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or any(
+                not isinstance(event_filter.get(field), int)
+                or isinstance(event_filter.get(field), bool)
+                or event_filter[field] < 1
+                for field in integer_fields
+            )
+            or event_filter["minimum_total_events"] != minimum
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "槓反 ETF 注意力 Coverage 必須固定ETF配對、252日分位、Sideway雙向規則與兩段近期門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            **{field: event_filter[field] for field in integer_fields},
+            "recent_windows": normalized_windows,
         }
     if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
         event_filter = coverage.get("event_filter")
@@ -1599,6 +1667,136 @@ def margin_short_covering_breadth_event_coverage(
         "recent_window_event_counts": recent_window_event_counts,
         "signal_field_ready_observations": signal_field_ready,
         "covering_majority_observations": covering_majority_observations,
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+
+
+def nearest_rank(values: list[float], fraction: float) -> float:
+    """Return the frozen nearest-rank quantile for a non-empty reference."""
+    if not values or not 0 < fraction <= 1:
+        raise ValueError("nearest-rank requires values and 0 < fraction <= 1")
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
+
+
+def leveraged_inverse_etf_attention_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    attention_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count exact Sideway ETF-attention reversals without returns or P&L."""
+
+    event_filter = profile["event_filter"]
+    reference_window = int(event_filter["reference_window_complete_pair_days"])
+    lower_fraction = float(event_filter["lower_percentile"])
+    upper_fraction = float(event_filter["upper_percentile"])
+    maximum_gap_days = int(event_filter["maximum_calendar_gap_days"])
+    rows_by_date = {str(row["date"]): row for row in attention_rows}
+    attention_history = [
+        (parse_day(row["date"], "ETF attention date"), float(row["leveraged_attention_share"]))
+        for row in attention_rows
+    ]
+    history_index = {day.isoformat(): index for index, (day, _) in enumerate(attention_history)}
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in configured_recent_windows
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    long_events = 0
+    short_events = 0
+    signal_field_ready = 0
+    reference_ready = 0
+    lower_extreme_observations = 0
+    upper_extreme_observations = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+
+    for series_index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        row = rows_by_date.get(str(observation["date"]))
+        signal_field_ready += int(row is not None)
+        if row is None:
+            continue
+        attention_index = history_index.get(observation_date.isoformat())
+        if attention_index is None or attention_index < reference_window:
+            continue
+        reference = [
+            share
+            for _, share in attention_history[
+                attention_index - reference_window : attention_index
+            ]
+        ]
+        if len(reference) != reference_window:
+            continue
+        reference_ready += 1
+        share = float(row["leveraged_attention_share"])
+        lower_boundary = nearest_rank(reference, lower_fraction)
+        upper_boundary = nearest_rank(reference, upper_fraction)
+        lower_extreme = share < lower_boundary
+        upper_extreme = share > upper_boundary
+        lower_extreme_observations += int(lower_extreme)
+        upper_extreme_observations += int(upper_extreme)
+        signal_move = float(observation["close"]) - float(observation["open"])
+        direction = 1 if lower_extreme and signal_move < 0 else -1 if upper_extreme and signal_move > 0 else 0
+        if direction == 0 or series_index + 1 >= len(series):
+            continue
+        next_observation = series[series_index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > maximum_gap_days:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Sideway"
+            or tag.get("volatility") not in ("Low", "Normal")
+        ):
+            continue
+        if direction > 0:
+            long_events += 1
+        else:
+            short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    return {
+        "eligible_regime_observations": long_events + short_events,
+        "eligible_long_events": long_events,
+        "eligible_short_events": short_events,
+        "minimum_long_events": int(event_filter["minimum_long_events"]),
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "minimum_events_each_recent_window": int(
+            event_filter["minimum_events_each_recent_window"]
+        ),
+        "recent_window_event_counts": recent_window_event_counts,
+        "signal_field_ready_observations": signal_field_ready,
+        "reference_ready_observations": reference_ready,
+        "lower_attention_extreme_observations": lower_extreme_observations,
+        "upper_attention_extreme_observations": upper_extreme_observations,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
 
@@ -5419,6 +5617,146 @@ def load_taiwan_margin_short_covering_breadth(
             "Margin-short covering data is missing required TX trading dates",
             {"missing_dates": missing_required_dates},
         )
+    return [selected[key] for key in sorted(selected)], evidence
+
+
+def load_taiwan_leveraged_inverse_etf_attention(
+    start: date,
+    end: date,
+    *,
+    required_dates: set[date] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load bounded immutable exact-pair ETF trading-money attention."""
+
+    root = TAIWAN_LEVERAGED_INVERSE_ETF_ATTENTION_ROOT
+    index_path = root / "latest-index.json"
+    if not index_path.is_file():
+        raise CliError(4, "etf_attention_market_missing", "ETF attention data is unavailable")
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(4, "etf_attention_index_invalid", "ETF attention index is invalid") from exc
+    snapshots = index.get("snapshots")
+    if (
+        index.get("source") != "finmind"
+        or index.get("dataset") != "TaiwanStockPriceLeveragedInverseEtfAttention"
+        or index.get("product") != "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION"
+        or not isinstance(snapshots, list)
+    ):
+        raise CliError(4, "etf_attention_index_invalid", "ETF attention identity is invalid")
+    normalized: list[tuple[date, date, dict[str, Any]]] = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            raise CliError(4, "etf_attention_index_invalid", "ETF attention entry is invalid")
+        requested_start = parse_day(snapshot.get("requested_start"), "ETF attention requested start")
+        requested_end = parse_day(snapshot.get("requested_end"), "ETF attention requested end")
+        if requested_end <= end and requested_start <= requested_end:
+            normalized.append((requested_start, requested_end, snapshot))
+    selected_snapshots = select_bounded_snapshot_ranges(
+        normalized,
+        start,
+        end,
+        required_dates={start, *(required_dates or set())},
+    )
+    if not selected_snapshots:
+        raise CliError(
+            4,
+            "etf_attention_bounded_snapshot_missing",
+            "Sealed ETF attention snapshots do not cover the research window",
+        )
+    expected_manifest = {
+        "source": "finmind",
+        "dataset": "TaiwanStockPriceLeveragedInverseEtfAttention",
+        "product": "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+        "provider_dataset": "TaiwanStockPrice",
+        "provider_datasets": ["TaiwanStockPrice"],
+        "signal_scope": "leveraged_inverse_etf_trading_attention",
+        "market_scope": "exact_etf_pair",
+        "leveraged_etf": "00631L",
+        "inverse_etf": "00632R",
+        "included_field": "Trading_money",
+        "measurement": "trading_attention_not_fund_flow",
+        "both_etfs_positive_required": True,
+        "snapshot_partitioning": "calendar_month_resumable",
+        "decision_usable_from": "next_trading_day_only",
+        "exact_daily_finalization_time": "unknown",
+        "provider_revision_risk": "historical_current_snapshot",
+        "research_only": True,
+        "qualification_eligible": False,
+        "immutable": True,
+        "read_only": True,
+        "order_effect": "none",
+        "paper_effect": "none",
+        "live_effect": "none",
+    }
+    selected: dict[str, dict[str, Any]] = {}
+    evidence: list[dict[str, Any]] = []
+    for _, _, snapshot in selected_snapshots:
+        manifest_path = resolve_relocated_artifact_path(root, snapshot.get("manifest_path", ""))
+        data_path = resolve_relocated_artifact_path(root, snapshot.get("data_path", ""))
+        if not manifest_path.is_file() or not data_path.is_file():
+            raise CliError(4, "etf_attention_market_missing", "ETF attention files are missing")
+        manifest_hash = file_hash(manifest_path)
+        data_hash = file_hash(data_path)
+        if manifest_hash != snapshot.get("manifest_sha256") or data_hash != snapshot.get("data_sha256"):
+            raise CliError(4, "etf_attention_integrity_failed", "ETF attention hash check failed")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise CliError(4, "etf_attention_manifest_invalid", "ETF attention manifest is invalid") from exc
+        if (
+            any(manifest.get(field) != value for field, value in expected_manifest.items())
+            or manifest.get("empty_requested_window") != (int(manifest.get("record_count", -1)) == 0)
+            or manifest.get("sha256") != data_hash
+            or resolve_relocated_artifact_path(root, manifest.get("data_path", "")) != data_path
+        ):
+            raise CliError(4, "etf_attention_manifest_invalid", "ETF attention safety contract is invalid")
+        for line in data_path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+                row_day = parse_day(row.get("date"), "ETF attention date")
+                leveraged_money = int(row["leveraged_trading_money"])
+                inverse_money = int(row["inverse_trading_money"])
+                pair_money = int(row["pair_trading_money"])
+                leveraged_share = float(row["leveraged_attention_share"])
+                inverse_share = float(row["inverse_attention_share"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise CliError(4, "etf_attention_data_invalid", "ETF attention row is invalid") from exc
+            if not (start <= row_day <= end):
+                continue
+            if (
+                row.get("market") != "TAIWAN_ETF_PAIR"
+                or row.get("scope") != "leveraged_inverse_etf_trading_attention"
+                or row.get("leveraged_etf") != "00631L"
+                or row.get("inverse_etf") != "00632R"
+                or row.get("observation_status") != "complete"
+                or row.get("decision_usable_from") != "next_trading_day_only"
+                or leveraged_money <= 0
+                or inverse_money <= 0
+                or pair_money != leveraged_money + inverse_money
+                or not math.isfinite(leveraged_share)
+                or not math.isfinite(inverse_share)
+                or not math.isclose(leveraged_share, leveraged_money / pair_money, rel_tol=1e-12, abs_tol=1e-15)
+                or not math.isclose(inverse_share, inverse_money / pair_money, rel_tol=1e-12, abs_tol=1e-15)
+                or not math.isclose(leveraged_share + inverse_share, 1.0, rel_tol=1e-12, abs_tol=1e-15)
+            ):
+                raise CliError(4, "etf_attention_data_invalid", "ETF attention row violates its contract")
+            key = row_day.isoformat()
+            if key in selected:
+                raise CliError(4, "etf_attention_data_duplicate", "ETF attention data contains a duplicate date")
+            selected[key] = row
+        evidence.append(
+            {
+                "type": "market_manifest",
+                "path": str(manifest_path),
+                "manifest_sha256": manifest_hash,
+                "data_path": str(data_path),
+                "sha256": data_hash,
+                "bounded_research_snapshot": True,
+            }
+        )
+    if not selected:
+        raise CliError(4, "etf_attention_market_missing", "ETF attention data has no observations")
     return [selected[key] for key in sorted(selected)], evidence
 
 
@@ -13107,6 +13445,7 @@ def command_health(_: argparse.Namespace):
                 "weak_close_breadth_exact_event_count": True,
                 "margin_deleveraging_exact_event_count": True,
                 "margin_short_covering_breadth_exact_event_count": True,
+                "leveraged_inverse_etf_attention_exact_event_count": True,
                 "institutional_disagreement_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
@@ -13168,7 +13507,12 @@ def command_coverage(args: argparse.Namespace):
     )
     if not (start <= evaluation_start <= evaluation_end <= end):
         raise CliError(2, "research_coverage_window_invalid", "覆蓋率評估區間必須位於 Config 資料期間內")
-    rows, market_evidence = load_market(args.data, start, end)
+    market_start = start
+    if profile.get("engine_id") == "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday":
+        market_start = parse_day(config.get("data_start_date"), "資料暖身開始日期")
+        if market_start > start:
+            raise CliError(2, "research_coverage_window_invalid", "ETF attention 暖身資料必須早於評估期間")
+    rows, market_evidence = load_market(args.data, market_start, end)
     series = front_series(rows, "day")
     large_holder_rows: list[dict[str, Any]] = []
     large_holder_evidence: list[dict[str, Any]] = []
@@ -13223,6 +13567,9 @@ def command_coverage(args: argparse.Namespace):
     institutional_disagreement_rows: list[dict[str, Any]] = []
     institutional_disagreement_evidence: list[dict[str, Any]] = []
     institutional_disagreement_recent_windows: list[dict[str, Any]] | None = None
+    etf_attention_rows: list[dict[str, Any]] = []
+    etf_attention_evidence: list[dict[str, Any]] = []
+    etf_attention_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -13541,6 +13888,56 @@ def command_coverage(args: argparse.Namespace):
         institutional_disagreement_rows, institutional_disagreement_evidence = (
             load_taiwan_foreign_trust_disagreement_breadth(start, end)
         )
+    if profile.get("engine_id") == "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "槓反 ETF 注意力 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        expected_config = {
+            "leveraged_etf": "00631L",
+            "inverse_etf": "00632R",
+            "value_field": "Trading_money",
+            "reference_window_complete_pair_days": event_filter["reference_window_complete_pair_days"],
+            "lower_percentile": event_filter["lower_percentile"],
+            "upper_percentile": event_filter["upper_percentile"],
+            "quantile_method": event_filter["quantile_method"],
+            "threshold_comparison": event_filter["threshold_comparison"],
+            "reference_excludes_current": event_filter["reference_excludes_current"],
+            "require_same_direction_tx_signal_day": event_filter["require_same_direction_tx_signal_day"],
+            "maximum_calendar_gap_days": event_filter["maximum_calendar_gap_days"],
+        }
+        if any(config.get(field) != value for field, value in expected_config.items()):
+            raise CliError(
+                2,
+                "research_coverage_event_config_mismatch",
+                "槓反 ETF 注意力 Coverage Config 必須與 Candidate 凍結規則一致",
+            )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "槓反 ETF 注意力 Coverage 必須凍結到期安全距離")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows != event_filter["recent_windows"]:
+            raise CliError(
+                2,
+                "research_coverage_recent_window_invalid",
+                "槓反 ETF 注意力 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+            )
+        etf_attention_recent_windows = configured_recent_windows
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        apply_contract_expiry_calendar(series, product_spec)
+        etf_attention_rows, etf_attention_evidence = (
+            load_taiwan_leveraged_inverse_etf_attention(
+                market_start,
+                end,
+                required_dates={
+                    parse_day(observation.get("date"), "資料日期")
+                    for observation in series
+                    if market_start
+                    <= parse_day(observation.get("date"), "資料日期")
+                    <= evaluation_end
+                },
+            )
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -13633,6 +14030,22 @@ def command_coverage(args: argparse.Namespace):
             evaluation_start,
             evaluation_end,
             int(config["minimum_trading_days_to_expiry"]),
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
+    if profile.get("engine_id") == "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday":
+        exact_event_coverage = leveraged_inverse_etf_attention_event_coverage(
+            series,
+            coverage_tags,
+            etf_attention_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            etf_attention_recent_windows or [],
         )
         eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
         applicable_by_regime = defaultdict(
@@ -13845,6 +14258,7 @@ def command_coverage(args: argparse.Namespace):
             profile.get("engine_id") in {
                 "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
+                "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -13892,6 +14306,7 @@ def command_coverage(args: argparse.Namespace):
             profile.get("engine_id") in {
                 "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
                 "tx-taiwan-margin-short-covering-breadth-bear-rebound-intraday",
+                "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
             }
             and "recent_window_event_counts" in exact_event_coverage
         ):
@@ -13921,6 +14336,7 @@ def command_coverage(args: argparse.Namespace):
                 *margin_deleveraging_evidence,
                 *margin_short_covering_evidence,
                 *institutional_disagreement_evidence,
+                *etf_attention_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -13982,6 +14398,7 @@ def command_coverage(args: argparse.Namespace):
             *margin_deleveraging_evidence,
             *margin_short_covering_evidence,
             *institutional_disagreement_evidence,
+            *etf_attention_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

@@ -1,0 +1,16 @@
+backtest_config_schema_version: 1
+config_id: leveraged-inverse-etf-attention-sideway-reversal-recent-oos-2
+status: frozen_conditional_on_coverage_pass
+mode: research
+product: TX
+session: day
+start_date: 2023-01-03
+end_date: 2025-08-19
+cost_points_per_side: 6
+rule_source: ideas/taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0.yaml
+parameter_search: forbidden
+final_unseen_history_access: forbidden
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

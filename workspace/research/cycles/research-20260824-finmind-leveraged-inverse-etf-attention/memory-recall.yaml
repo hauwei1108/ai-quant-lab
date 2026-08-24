@@ -1,0 +1,24 @@
+memory_recall_summary_schema_version: 1
+cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+index:
+  artifact: workspace/memory/indexes/2026-08-24/memory-index-4c0e490072eff29be854.json
+  sha256: 13b20a40d41eb57f7a5196e93e4f014d03f2a28f9a53fbcf76e7361b27637015
+  as_of: 2026-08-24T17:42:25.509869+08:00
+  audit_checks_passed: 6
+recall:
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-527a93ad664ac87dee6b.json
+  sha256: 185d19a20118a404bd2630655ffdd5c54429d8f9ccac20fc2560f6a8824fe677
+  query: 00631L 00632R 槓桿 ETF 反向 ETF 成交擁擠 散戶 情緒 反轉
+  result_count: 0
+repository_fallback_review:
+  exact_family_found: false
+  reviewed_families:
+    - same-day opening and minute mechanisms
+    - four-digit breadth and Sideway divergence
+    - foreign and investment-trust agreement or disagreement
+    - total margin, SBL and margin-short covering
+    - market-wide TXO put-call sentiment
+  distinction: 本輪只比較固定 ETF 配對的成交金額注意力，不使用全市場廣度、法人、融資融券、TXO 或單純開盤價格形態。
+authority_effect: none

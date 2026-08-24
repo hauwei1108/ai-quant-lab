@@ -3078,6 +3078,171 @@ def fetch_finmind_sbl_short_pressure(
     return normalized
 
 
+def fetch_finmind_leveraged_inverse_etf_attention(
+    token: str,
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Fetch the exact 00631L/00632R trading-money attention pair."""
+
+    if end_date < start_date:
+        raise MarketSourceError(2, "invalid_date_range", "End date cannot precede start date")
+    request_days = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+        if (start_date + timedelta(days=offset)).weekday() < 5
+    ]
+
+    def fetch_one_day(trading_day: date) -> list[dict[str, Any]]:
+        query = urllib.parse.urlencode(
+            {
+                "dataset": "TaiwanStockPrice",
+                "start_date": trading_day.isoformat(),
+                "end_date": trading_day.isoformat(),
+            }
+        )
+        request = urllib.request.Request(
+            f"{FINMIND_API}?{query}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+                "User-Agent": "AI-Quant-Lab-Market-Tool/1",
+            },
+        )
+        payload: Any = None
+        for attempt in range(1, 4):
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                raise MarketSourceError(
+                    6,
+                    "finmind_http_error",
+                    "FinMind rejected the leveraged/inverse ETF attention request",
+                    {"http_status": exc.code, "date": trading_day.isoformat()},
+                ) from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt < 3:
+                    time.sleep(0.5 * attempt)
+                    continue
+                raise MarketSourceError(
+                    6,
+                    "finmind_unavailable",
+                    "FinMind ETF attention service is unavailable after three attempts",
+                    {"date": trading_day.isoformat(), "attempts": attempt},
+                ) from exc
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise MarketSourceError(
+                    6,
+                    "finmind_invalid_response",
+                    "FinMind ETF attention response is not valid JSON",
+                    {"date": trading_day.isoformat()},
+                ) from exc
+        provider_status = payload.get("status") if isinstance(payload, dict) else None
+        if provider_status not in (None, 200, "200"):
+            raise MarketSourceError(
+                6,
+                "finmind_provider_error",
+                "FinMind reported an unsuccessful ETF attention response",
+                {"date": trading_day.isoformat(), "provider_status": provider_status},
+            )
+        day_rows = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(day_rows, list):
+            raise MarketSourceError(
+                6,
+                "finmind_invalid_response",
+                "FinMind ETF attention response has no data array",
+                {"date": trading_day.isoformat()},
+            )
+        return day_rows
+
+    rows: list[dict[str, Any]] = []
+    if request_days:
+        with ThreadPoolExecutor(max_workers=min(24, len(request_days))) as executor:
+            futures = [executor.submit(fetch_one_day, day) for day in request_days]
+            for future in as_completed(futures):
+                rows.extend(future.result())
+
+    exact_pair = {"00631L", "00632R"}
+    provider_dates: set[str] = set()
+    by_date: dict[str, dict[str, int]] = {}
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise MarketSourceError(4, "invalid_dataset", "FinMind row is not an object")
+        row_date = str(row.get("date", "")).strip()
+        try:
+            parsed_date = date.fromisoformat(row_date)
+        except ValueError as exc:
+            raise MarketSourceError(4, "date_invalid", "FinMind ETF attention date is invalid") from exc
+        if parsed_date < start_date or parsed_date > end_date:
+            raise MarketSourceError(4, "date_mismatch", "FinMind ETF attention date is outside request")
+        provider_dates.add(row_date)
+        stock_id = str(row.get("stock_id", "")).strip()
+        if stock_id not in exact_pair:
+            continue
+        missing = {"date", "stock_id", "Trading_money"} - set(row)
+        if missing:
+            raise MarketSourceError(
+                4,
+                "schema_mismatch",
+                "FinMind ETF attention fields do not match the contract",
+                {"date": row_date, "stock_id": stock_id, "missing_fields": sorted(missing)},
+            )
+        identity = (row_date, stock_id)
+        if identity in seen:
+            raise MarketSourceError(
+                4,
+                "etf_attention_stock_date_duplicated",
+                "FinMind returned duplicate ETF attention stock-date rows",
+                {"date": row_date, "stock_id": stock_id},
+            )
+        seen.add(identity)
+        value = row["Trading_money"]
+        if isinstance(value, bool):
+            raise MarketSourceError(4, "numeric_value_invalid", "Trading_money is invalid")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise MarketSourceError(4, "numeric_value_invalid", "Trading_money is invalid") from exc
+        if not math.isfinite(number) or not number.is_integer() or number <= 0:
+            raise MarketSourceError(
+                4,
+                "numeric_value_invalid",
+                "Trading_money must be a positive integer",
+                {"date": row_date, "stock_id": stock_id},
+            )
+        by_date.setdefault(row_date, {})[stock_id] = int(number)
+
+    normalized: list[dict[str, Any]] = []
+    for row_date in sorted(provider_dates):
+        pair = by_date.get(row_date, {})
+        if set(pair) != exact_pair:
+            continue
+        leveraged_money = pair["00631L"]
+        inverse_money = pair["00632R"]
+        pair_money = leveraged_money + inverse_money
+        leveraged_share = leveraged_money / pair_money
+        normalized.append(
+            {
+                "date": row_date,
+                "market": "TAIWAN_ETF_PAIR",
+                "scope": "leveraged_inverse_etf_trading_attention",
+                "leveraged_etf": "00631L",
+                "inverse_etf": "00632R",
+                "leveraged_trading_money": leveraged_money,
+                "inverse_trading_money": inverse_money,
+                "pair_trading_money": pair_money,
+                "leveraged_attention_share": leveraged_share,
+                "inverse_attention_share": 1.0 - leveraged_share,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+        )
+    return normalized
+
+
 def fetch_finmind_margin_short_covering_breadth(
     token: str,
     start_date: date,

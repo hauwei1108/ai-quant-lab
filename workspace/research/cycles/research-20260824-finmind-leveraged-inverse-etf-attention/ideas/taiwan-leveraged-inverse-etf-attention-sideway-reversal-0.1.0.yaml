@@ -1,0 +1,81 @@
+research_idea_schema_version: 1
+idea_id: taiwan-leveraged-inverse-etf-attention-sideway-reversal-0.1.0
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-leveraged-inverse-etf-attention-sideway-reversal
+hypothesis: Sideway Low 或 Normal 中，若 00631L 與 00632R 的成交金額注意力相對過去252個完整配對日極端偏向一邊，且 TX 同日往該方向移動，代表追價可能過度；下一完整 TX 日盤可能反向。
+economic_mechanism: 槓桿與反向 ETF 是方向表達工具。盤整市場缺乏持續趨勢時，成交注意力突然擠向單邊並伴隨同向指數移動，可能反映短線追價而不是持久資訊，隔日較可能回復。
+measurement_limit: 成交金額只表示交易注意力，不表示 ETF 受益權單位新增、申購贖回或真實淨資金流。
+frontier_distinction:
+  price_breadth: 不使用全市場漲跌家數或 TX 與廣度背離。
+  institutional_flow: 不使用外資、投信、自營商或大額交易人部位。
+  financing_and_shorting: 不使用融資、融券或借券。
+  opening_mechanisms: 訊號在前一完整日結束後形成，不使用執行日盤中分鐘資料。
+market: {signal_market: Taiwan leveraged and inverse ETF pair, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-527a93ad664ac87dee6b.json
+  sha256: 185d19a20118a404bd2630655ffdd5c54429d8f9ccac20fc2560f6a8824fe677
+  result_count: 0
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  source_product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+  securities: {leveraged: 00631L, inverse: 00632R}
+  required_fields: [date, stock_id, Trading_money]
+  one_row_per_security_date: required
+  nonnegative_trading_money: required
+  both_securities_positive_trading_money: required
+  other_securities: forbidden
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+frozen_event_rule:
+  leveraged_attention_share: trading_money_00631L / (trading_money_00631L + trading_money_00632R)
+  reference_window: prior 252 complete pair observations excluding the signal day
+  minimum_reference_observations: 252
+  quantile_method: nearest_rank_sorted_ascending_index_ceiling_p_times_n_minus_one
+  upper_threshold: trailing p80
+  lower_threshold: trailing p20
+  short: leveraged_attention_share > trailing_p80, TX signal-day open-to-close > 0, and prior-completed Regime is Sideway Low or Normal
+  long: leveraged_attention_share < trailing_p20, TX signal-day open-to-close < 0, and prior-completed Regime is Sideway Low or Normal
+  equality_or_conflict: cash
+  percentile_reference_includes_signal_day: false
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  warmup_data: 2017-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+  old_mechanism_stress: pre-2019 only after all recent pre-holdout gates pass
+coverage_falsification:
+  recent_minimum_total_exact_events: 100
+  recent_minimum_long_events: 20
+  recent_minimum_short_events: 20
+  recent_minimum_exact_events_each_window: 30
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not change ETFs, p20 or p80, reference window, TX confirmation, Regime, directions, event minimums or holdout access after coverage
+later_performance_falsification_if_coverage_passes:
+  - recent pre-holdout combined net points must be positive after both 6 and 8 points per side
+  - recent_oos_2 net points must be positive after 6 points per side
+  - at least one recent window must be positive after 6 points per side; both windows need not be profitable
+  - net points after removing the largest winner must remain positive
+  - all integrity counters must be zero
+data_reuse:
+  tx_history_used_elsewhere: true
+  exact_etf_pair_attention_result_seen: false
+  independent_oos_claim: forbidden
+  final_unseen_history_must_remain_sealed_until_prior_rule_passes: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

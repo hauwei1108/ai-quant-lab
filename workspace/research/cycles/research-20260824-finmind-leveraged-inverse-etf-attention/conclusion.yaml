@@ -1,0 +1,66 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+created_at: 2026-08-24T19:31:00+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-leveraged-inverse-etf-attention-sideway-reversal@0.1.0
+plain_language_conclusion: Sideway中，00631L或00632R成交注意力極端且TX同向移動後做隔日反轉，兩段近期各自有41與35次事件，但合計只有76次，低於事前要求100次；多方也只有19次，低於20次。事件總量與多方樣本不足，所以不看獲利、不降低門檻救援。
+data:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockPrice
+  product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+  exact_securities: [00631L, 00632R]
+  selected_field: Trading_money
+  interpretation: trading_attention_not_fund_flow
+  period: 2017-01-03 through 2025-08-19
+  monthly_partitions: 104
+  complete_pair_observations: 2093
+  sync_run_id: 3894c5980eaa452e915bb24f8f06f928
+  immutable: true
+  research_only: true
+  qualification_eligible: false
+coverage:
+  command: backtest coverage
+  run_id: c81aa909733147698ec6a83e795b6a99
+  precheck_id: coverage-f828f705e835ea480daa
+  artifact: coverage/recent-pre-holdout-coverage.json
+  artifact_sha256: 8cae042ef1de0f24e1446e9d52c1bde7387516d8b34a36a5d79f908447224057
+  evaluation_observations: 1610
+  signal_field_ready_observations: 1605
+  reference_ready_observations: 1605
+  exact_events: 76
+  long_events: 19
+  short_events: 57
+  total_gate: {events: 76, minimum: 100, passed: false}
+  long_gate: {events: 19, minimum: 20, passed: false}
+  short_gate: {events: 57, minimum: 20, passed: true}
+  recent_oos_1: {period: 2019-01-02 through 2022-12-30, events: 41, minimum: 30, passed: true}
+  recent_oos_2: {period: 2023-01-03 through 2025-08-19, events: 35, minimum: 30, passed: true}
+  failed_gates: [minimum_total_events, minimum_long_events]
+  decision: coverage_insufficient
+performance:
+  backtest_run_executed: false
+  metrics_calculated: false
+  reason: 事件總量與多方樣本已在看績效前失敗。
+sealed_data_policy:
+  final_holdout: 2025-08-20 through 2026-08-19
+  accessed: false
+  reason: Coverage Gate失敗已足以淘汰，不增加不必要結果。
+no_rescue:
+  exact_etf_pair_changed: false
+  trading_money_field_changed: false
+  reference_window_changed: false
+  percentiles_changed: false
+  tx_confirmation_removed: false
+  regime_expanded: false
+  minimum_event_count_lowered: false
+  direction_inverted: false
+  holding_period_changed: false
+research_implication:
+  rejected_claim: 固定槓反ETF成交注意力極端加上TX同向確認，能在Sideway Low或Normal提供足量且多空平衡的隔日反轉事件。
+  not_proven: 此規則一定虧損；本輪完全沒有計算績效。
+  reusable_insight: 兩段近期窗口都各自超過30次，但事件明顯偏向空方57比多方19，對稱規則無法提供事前要求的總量與多方證據。
+  prohibited_next_step: 不得在同一結果上降低100次或20次門檻、移動p20或p80、移除TX確認、擴張Regime或打開final holdout救援。
+  next_frontier: 離開同一槓反ETF對稱極端規則，改找Sideway中自然頻率更高、方向樣本較平衡且機制不同的連續型訊號。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

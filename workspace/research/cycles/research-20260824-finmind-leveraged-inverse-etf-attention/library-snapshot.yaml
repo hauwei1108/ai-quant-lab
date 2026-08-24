@@ -1,0 +1,23 @@
+strategy_library_snapshot_schema_version: 1
+cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+command: strategy list
+command_run_id: c873f050220c4474bde5469e029a2398
+strategy_count: 21
+matching_registered_family_count: 0
+matching_registered_strategy_count: 0
+related_registered_strategies: []
+related_research_outside_library:
+  - family: taiwan-four-digit-breadth-sideway-divergence-reversal
+    decision: rejected
+    distinction: 全市場漲跌家數與 TX 背離，不是固定槓桿／反向 ETF 成交注意力。
+  - family: taiwan-institutional-flow-disagreement
+    decision: rejected_recent_edge_negative
+    distinction: 外資與投信對做的 Sideway 反轉，不是 ETF 投機工具擁擠。
+  - family: same-day-opening-mechanisms
+    decision: rejected
+    distinction: 使用 TX 當日開盤後分鐘價格，不使用前一完整日 ETF 成交資料。
+independent_oos_claim: forbidden
+reason: TX 歷史與相鄰 Sideway 反轉概念已被看過；精確 ETF 配對訊號未看過，但本機結果仍只供探索與淘汰。
+authority_effect: none

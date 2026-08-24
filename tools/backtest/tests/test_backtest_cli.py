@@ -735,6 +735,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_margin_short_covering_breadth",
                 None,
             ),
+            "load_taiwan_leveraged_inverse_etf_attention": getattr(
+                BACKTEST,
+                "load_taiwan_leveraged_inverse_etf_attention",
+                None,
+            ),
             "load_taiwan_foreign_trust_disagreement_breadth": getattr(
                 BACKTEST,
                 "load_taiwan_foreign_trust_disagreement_breadth",
@@ -1124,6 +1129,137 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
         self.assertFalse(artifact["performance_metrics_calculated"])
         self.assertFalse(artifact["signal_generated"])
+
+    def test_leveraged_inverse_etf_attention_coverage_counts_exact_sideway_reversals(self):
+        dates = [date(2024, 1, 1) + timedelta(days=offset) for offset in range(265)]
+        windows = [
+            {
+                "name": "recent_oos_1",
+                "start": dates[252].isoformat(),
+                "end": dates[258].isoformat(),
+            },
+            {
+                "name": "recent_oos_2",
+                "start": dates[258].isoformat(),
+                "end": dates[264].isoformat(),
+            },
+        ]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Sideway",
+                            "volatility": ["Low", "Normal"],
+                            "allowed_positions": ["long", "short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION",
+                        "reference_window_complete_pair_days": 252,
+                        "lower_percentile": 0.20,
+                        "upper_percentile": 0.80,
+                        "quantile_method": "nearest_rank",
+                        "threshold_comparison": "strict",
+                        "reference_excludes_current": True,
+                        "require_same_direction_tx_signal_day": True,
+                        "maximum_calendar_gap_days": 4,
+                        "regime_direction": "Sideway",
+                        "regime_volatility": ["Low", "Normal"],
+                        "minimum_total_events": 12,
+                        "minimum_long_events": 6,
+                        "minimum_short_events": 6,
+                        "minimum_events_each_recent_window": 6,
+                        "recent_windows": windows,
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "data_start_date": dates[0].isoformat(),
+                "start_date": dates[252].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[252].isoformat(),
+                "evaluation_end_date": dates[-1].isoformat(),
+                "session": "day",
+                "leveraged_etf": "00631L",
+                "inverse_etf": "00632R",
+                "value_field": "Trading_money",
+                "reference_window_complete_pair_days": 252,
+                "lower_percentile": 0.20,
+                "upper_percentile": 0.80,
+                "quantile_method": "nearest_rank",
+                "threshold_comparison": "strict",
+                "reference_excludes_current": True,
+                "require_same_direction_tx_signal_day": True,
+                "minimum_trading_days_to_expiry": 3,
+                "maximum_calendar_gap_days": 4,
+                "recent_oos_windows": windows,
+            }
+        )
+        self.series = []
+        attention_rows = []
+        for index, trading_day in enumerate(dates):
+            if index < 252:
+                share = 0.4 if index % 2 == 0 else 0.6
+                open_price, close_price = 100.0, 100.0
+            elif index < 264 and index % 2 == 0:
+                share = 0.2
+                open_price, close_price = 100.0, 99.0
+            elif index < 264:
+                share = 0.8
+                open_price, close_price = 100.0, 101.0
+            else:
+                share = 0.5
+                open_price, close_price = 100.0, 100.0
+            self.series.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "contract": "202501",
+                    "open": open_price,
+                    "close": close_price,
+                }
+            )
+            attention_rows.append(
+                {
+                    "date": trading_day.isoformat(),
+                    "leveraged_attention_share": share,
+                }
+            )
+        self.tags = [
+            {"direction": "Sideway", "volatility": "Normal"}
+            for _ in dates
+        ]
+        BACKTEST.load_taiwan_leveraged_inverse_etf_attention = lambda *_args, **_kwargs: (
+            attention_rows,
+            [{"type": "market_manifest", "sha256": "etf-attention-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("etf-attention.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 6)
+        self.assertEqual(coverage["eligible_short_events"], 6)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
+        self.assertNotIn("pnl", json.dumps(artifact).lower())
 
     def test_institutional_disagreement_coverage_counts_sideway_reversals_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(14)]

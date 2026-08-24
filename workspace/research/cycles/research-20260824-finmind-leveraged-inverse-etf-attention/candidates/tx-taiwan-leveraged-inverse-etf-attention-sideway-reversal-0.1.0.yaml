@@ -1,0 +1,106 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T18:38:00+08:00
+owner: Research Agent
+engine_id: tx-taiwan-leveraged-inverse-etf-attention-sideway-reversal-intraday
+strategy_role: regime_specialist
+hypothesis: Sideway Low／Normal 中固定 ETF 配對的成交注意力極端且 TX 同向移動後，下一完整 TX 日盤反向。
+falsifiable_claim: 2019至2025的近期完整事件至少100次、多空各至少20次、兩個近期窗口各至少30次；通過才看績效，失敗不改門檻救援。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete day 00631L share of 00631L plus 00632R trading money is outside its prior-252-day p20/p80 band, TX moves with the crowded ETF, and prior-completed Regime is Sideway Low or Normal
+  direction: crowded leveraged ETF means short; crowded inverse ETF means long; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+  source_dataset: TaiwanStockPrice
+  leveraged_etf: 00631L
+  inverse_etf: 00632R
+  value_field: Trading_money
+  reference_window_complete_pair_days: 252
+  lower_percentile: 0.20
+  upper_percentile: 0.80
+  quantile_method: nearest_rank
+  threshold_comparison: strict
+  reference_excludes_current: true
+  require_same_direction_tx_signal_day: true
+  regime_gate_enabled: true
+  regime_attribution_lag: prior_completed_day
+parameter_space:
+  reference_window_complete_pair_days: [252]
+  lower_percentile: [0.20]
+  upper_percentile: [0.80]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only exact securities 00631L and 00632R enter the pair
+  - each security-date must be unique and both Trading_money values must be positive
+  - attention share uses trading money and must not be described as net fund flow
+  - percentile reference uses exactly the prior 252 complete pair days and excludes current day
+  - nearest-rank thresholds are recomputed without future observations
+  - leveraged share strictly above p80 plus positive TX maps to short
+  - leveraged share strictly below p20 plus negative TX maps to long
+  - equality, opposite TX confirmation or missing data results in cash
+  - only prior-completed Sideway Low or Normal permits exposure
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only and end-of-day flat
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Sideway, volatility: [Low, Normal], allowed_positions: [long, short]}
+  prohibited: {direction: [Bull, Bear, uncertain], volatility: [High, uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 100 exact executable events across both recent windows
+  - fewer than 20 exact long events or fewer than 20 exact short events
+  - fewer than 30 exact executable events in either recent window
+  - combined recent net points are nonpositive at either 6 or 8 points per side
+  - recent_oos_2 net points are nonpositive at 6 points per side
+  - net points after removing the largest winner are nonpositive
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-leveraged-inverse-etf-attention-sideway-reversal
+  cycle_id: research-20260824-finmind-leveraged-inverse-etf-attention
+  hypothesis_fingerprint: d3f58e5e0da177f749f3c77cbf1411073c77745dc958358754320860fdfda970
+  prior_result_access: Sideway breadth divergence, institutional disagreement and same-day opening rejections reviewed; none used exact ETF-pair trading-money attention
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 使用者選擇成交金額注意力及純Sideway雙向反轉；固定ETF配對與rolling percentile避免使用事後挑選的市場廣度或資金流說法。
+  data_reuse_disclosure: TaiwanStockPrice 與 TX 歷史曾用於其他研究，但精確ETF配對規則未看過；本輪只作探索，正式升級仍需 AWS Development 重跑。
+research_coverage:
+  minimum_eligible_regime_observations: 100
+  event_filter:
+    source_product: TAIWAN-LEVERAGED-INVERSE-ETF-ATTENTION
+    reference_window_complete_pair_days: 252
+    lower_percentile: 0.20
+    upper_percentile: 0.80
+    quantile_method: nearest_rank
+    threshold_comparison: strict
+    reference_excludes_current: true
+    require_same_direction_tx_signal_day: true
+    maximum_calendar_gap_days: 4
+    regime_direction: Sideway
+    regime_volatility: [Low, Normal]
+    minimum_total_events: 100
+    minimum_long_events: 20
+    minimum_short_events: 20
+    minimum_events_each_recent_window: 30
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}

@@ -1,0 +1,16 @@
+backtest_config_schema_version: 1
+config_id: leveraged-inverse-etf-attention-sideway-reversal-sealed-final-holdout
+status: sealed
+mode: research
+product: TX
+session: day
+start_date: 2025-08-20
+end_date: 2026-08-19
+cost_points_per_side: 6
+open_condition: all frozen recent coverage and performance gates pass without rule changes
+parameter_search: forbidden
+access_before_open_condition: forbidden
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none
