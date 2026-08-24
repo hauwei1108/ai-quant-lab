@@ -324,6 +324,18 @@ Directional Carry Signal 另驗證年度版本化 TAIFEX 官方開休市日曆�
 - 資料每日精確定稿時間仍為 `UNKNOWN`，所以結果只供本機探索與淘汰；不提供 Signal、Paper、Risk、
   Broker 或 Live 能力。
 
+`tx-taiwan-total-margin-deleveraging-bear-continuation-intraday` 是 Coverage-only 的 Bear 融資去槓桿計算器：
+
+- 唯一融資輸入同樣是 Market CLI 不可變 Snapshot 中的 `MarginPurchaseMoney`，並沿用唯一日期、會計
+  恆等式、昨日餘額為正、次交易日才可使用及歷史定稿時間未知的資料契約。
+- 訊號不使用分位或極端門檻。當日 `TodayBalance` 必須低於五個合格觀察日前，且最近五次日變化至少
+  三次為負；只使用當日及以前的完整融資觀察。
+- 只有 prior-completed Bear Regime 才計為下一完整 TX 日盤空方機會；Bull、Sideway、uncertain、
+  換月、到期不安全、日期缺口或價格不完整都不計入。
+- Coverage 可依凍結 Config 分列兩段近期窗口，只計同一明確契約、次日日盤可進出且完整歸零的事件。
+- 此 Engine 不計算 PnL、不支援 `backtest run` 或 `signal`，也不提供 Strategy Qualification、Paper、
+  Risk、Broker、Automation、Deployment 或 Live 能力。
+
 `tx-taiwan-down-turnover-capitulation-intraday` 是 Research Hypothesis 專用的 Bear 恐慌賣壓反彈計算器：
 
 - 唯一現貨訊號是 Market CLI 不可變 Snapshot 的四碼證券下跌成交金額占比；平盤成交金額不進入方向分母，

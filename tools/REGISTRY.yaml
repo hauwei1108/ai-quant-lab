@@ -596,9 +596,10 @@ tools:
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
+      - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.67.0
+    engine_version: 1.68.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -797,6 +798,24 @@ tools:
         provider_daily_finalization_time: unknown
         qualification_eligible: false
         execution_window: next_complete_day_open_to_close
+        maximum_round_trips_per_day: 1
+        overnight_exposure: forbidden
+      tx-taiwan-total-margin-deleveraging-bear-continuation-intraday:
+        capability: coverage_only
+        run_runtime: unsupported
+        signal_runtime: unsupported
+        paper_runtime: unsupported
+        frozen_hypotheses: [taiwan-total-margin-deleveraging-bear-continuation]
+        provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+        provider_name: MarginPurchaseMoney
+        accounting_identity_tolerance_twd: 2000
+        signal: five_observation_margin_balance_contraction_with_at_least_three_negative_changes
+        signal_cutoff: prior_completed_total_margin_and_regime_day
+        percentile_threshold: none
+        regime_gate: required_prior_completed_Bear_short_only
+        provider_daily_finalization_time: unknown
+        qualification_eligible: false
+        execution_intersection: next_complete_day_same_contract_open_to_close
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
       tx-taiwan-down-turnover-capitulation-intraday:

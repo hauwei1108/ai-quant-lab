@@ -1,0 +1,48 @@
+research_hypothesis_schema_version: 1
+hypothesis_id: taiwan-total-margin-deleveraging-bear-continuation
+version: 0.1.0
+status: frozen
+mode: research
+created_at: 2026-08-24T14:58:41+08:00
+owner: Research Agent
+family_id: taiwan-total-margin-deleveraging-bear-continuation
+strategy_role: regime_specialist
+engine_id: tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
+hypothesis: Bear 中全市場融資餘額五日持續收縮時，下一個 TX 日盤偏空。
+market: {product: TX, execution_session: day, frequency: daily}
+frozen_rule_source:
+  path: workspace/research/cycles/research-20260824-finmind-margin-deleveraging/ideas/taiwan-total-margin-deleveraging-bear-continuation-0.1.0.yaml
+  sha256: 69e020e9afb9db38b7247375ea4887e228c0e835759e4ebbb4b9886397b0fd7c
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+parameters:
+  source_product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+  source_name: MarginPurchaseMoney
+  lookback_intervals: 5
+  minimum_negative_daily_changes: 3
+  require_negative_cumulative_change: true
+  percentile_threshold: none
+  require_tx_signal_day_direction: false
+  minimum_trading_days_to_expiry: 3
+  maximum_calendar_gap_days: 4
+  maximum_round_trips_per_day: 1
+  end_of_day_flat: true
+regime_attribution_lag: prior_completed_day
+coverage_gate:
+  historical_minimum_total_events: 120
+  recent_minimum_events_each_window: 40
+  recent_minimum_total_events: 120
+evaluation_use: exploratory_only
+signal_effect: none
+paper_effect: none
+risk_effect: none
+broker_effect: none
+live_effect: none

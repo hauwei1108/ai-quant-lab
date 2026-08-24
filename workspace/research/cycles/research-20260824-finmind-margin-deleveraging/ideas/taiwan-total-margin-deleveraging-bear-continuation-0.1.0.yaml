@@ -1,0 +1,74 @@
+research_idea_schema_version: 1
+idea_id: taiwan-total-margin-deleveraging-bear-continuation-0.1.0
+created_at: 2026-08-24T14:58:41+08:00
+owner: Research Agent
+status: selected_for_frozen_coverage
+mode: research
+strategy_role: regime_specialist
+family_id: taiwan-total-margin-deleveraging-bear-continuation
+hypothesis: 已確認 Bear 中，若全市場融資餘額在最近五個合格觀察日持續收縮，代表槓桿買盤退場仍在進行；下一個 TX 日盤可能延續偏空。
+economic_mechanism: 融資餘額下降代表借錢買股票的資金縮手或被迫還款。這種去槓桿通常不是單日極端事件，而可能持續數日；只在已確認 Bear 中檢驗，可避免把多頭正常降槓桿誤當空方訊號。
+frontier_distinction:
+  rejected_margin_crowding: 舊規則測的是融資單日極端增加、TX同日下跌後的隔日空方；本次測五日餘額收縮狀態，不使用極端分位，也不要求TX訊號日下跌。
+  rejected_prior_return_pullback: 本次方向不由TX前一日漲跌決定，不是強漲後做空的換名版本。
+  rejected_sbl_pressure: 本次衡量融資買方去槓桿，不衡量借券賣出壓力。
+market: {signal_market: Taiwan aggregate margin financing, execution_product: TX, execution_session: day, frequency: daily}
+memory_recall:
+  query: Bear regime sustained margin balance contraction deleveraging multi-day short; avoid total-margin countertrend crowding and prior-day pullback
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-5c22d06d771ed925245b.json
+  sha256: ef9dfb9c8d7326f1f81945d237d2c4cea5ef744a2a05378380bfc74c73437bb1
+  result_count: 0
+data_contract:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  source_product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+  selected_name: MarginPurchaseMoney
+  required_fields: [date, name, TodayBalance, YesBalance, buy, sell, Return]
+  accounting_identity: TodayBalance == YesBalance + buy - sell - Return
+  accounting_identity_tolerance_twd: 2000
+  one_row_per_date: required
+  invalid_or_nonpositive_balance: reject_observation
+  decision_usable_from: next_trading_day_only
+  exact_daily_finalization_time: unknown
+  finalized_history_use: exploratory_screening_only
+  qualification_eligible: false
+frozen_event_rule:
+  lookback_intervals: 5
+  minimum_negative_daily_changes: 3
+  cumulative_change_requirement: current TodayBalance is lower than TodayBalance five eligible observations earlier
+  short: both deleveraging conditions are true and prior-completed Regime is Bear
+  otherwise: cash
+  percentile_or_extreme_threshold: none
+execution:
+  entry: next complete TX day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  missing_open_or_close: cash
+  maximum_calendar_gap_days: 4
+  minimum_trading_days_to_expiry: 3
+  maximum_round_trips_per_day: 1
+  overnight_exposure: forbidden
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+sample_plan:
+  historical_mechanism_stress: 2005-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19, sealed
+coverage_falsification:
+  historical_minimum_exact_events: 120
+  recent_minimum_exact_events_each_window: 40
+  recent_minimum_total_exact_events: 120
+  insufficient_effect: reject_without_performance_backtest
+  no_rescue: do not add or remove price confirmation, change lookback, lower event minimums, invert direction, or expand Regime after coverage
+later_performance_falsification_if_coverage_passes:
+  - recent pre-holdout combined net points must be positive after both 6 and 8 points per side
+  - net points after removing the largest winner must remain positive
+  - both recent windows must be disclosed; no requirement that every window be profitable
+  - all integrity counters must be zero
+data_reuse:
+  tx_history_used_elsewhere: true
+  same_margin_dataset_used_for_rejected_countertrend_crowding: true
+  exact_sustained_deleveraging_result_seen: false
+  independent_oos_claim: forbidden
+  final_unseen_history_must_remain_sealed_until_prior_rule_passes: true
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

@@ -26,11 +26,12 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.67.0"
+ENGINE_VERSION = "1.68.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
+    "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -844,6 +845,56 @@ def research_coverage_profile(candidate: dict[str, Any]) -> dict[str, Any]:
             "minimum_events_each_recent_window": minimum_each_window,
             "recent_windows": normalized_windows,
         }
+    if engine_id == "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday":
+        event_filter = coverage.get("event_filter")
+        expected_fixed = {
+            "source_product": "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+            "source_name": "MarginPurchaseMoney",
+            "lookback_intervals": 5,
+            "minimum_negative_daily_changes": 3,
+            "require_negative_cumulative_change": True,
+            "direction_alignment": "Bear_short",
+        }
+        windows = event_filter.get("recent_windows") if isinstance(event_filter, dict) else None
+        normalized_windows = [
+            {
+                "name": item.get("name"),
+                "start": str(item.get("start")),
+                "end": str(item.get("end")),
+            }
+            for item in windows
+        ] if isinstance(windows, list) and all(isinstance(item, dict) for item in windows) else None
+        minimum_each_window = event_filter.get("minimum_events_each_recent_window") if isinstance(event_filter, dict) else None
+        if (
+            not isinstance(event_filter, dict)
+            or any(event_filter.get(key) != value for key, value in expected_fixed.items())
+            or event_filter.get("minimum_long_events") != 0
+            or not isinstance(event_filter.get("minimum_short_events"), int)
+            or isinstance(event_filter.get("minimum_short_events"), bool)
+            or event_filter["minimum_short_events"] < 1
+            or not isinstance(minimum_each_window, int)
+            or isinstance(minimum_each_window, bool)
+            or minimum_each_window < 1
+            or not isinstance(normalized_windows, list)
+            or [item["name"] for item in normalized_windows] != ["recent_oos_1", "recent_oos_2"]
+            or any(
+                parse_day(item["start"], "近期窗口開始日期")
+                > parse_day(item["end"], "近期窗口結束日期")
+                for item in normalized_windows
+            )
+        ):
+            raise CliError(
+                2,
+                "research_coverage_event_filter_invalid",
+                "融資去槓桿 Coverage 必須固定五日下降規則、Bear 空方與兩段近期事件門檻",
+            )
+        profile["event_filter"] = {
+            **expected_fixed,
+            "minimum_long_events": 0,
+            "minimum_short_events": event_filter["minimum_short_events"],
+            "minimum_events_each_recent_window": minimum_each_window,
+            "recent_windows": normalized_windows,
+        }
     if engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
         event_filter = coverage.get("event_filter")
         expected_common = {
@@ -1222,6 +1273,113 @@ def day_trading_breadth_event_coverage(
         "threshold_ready_observations": threshold_ready,
         "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
     }
+
+
+def margin_deleveraging_event_coverage(
+    series: list[dict[str, Any]],
+    tags: list[dict[str, Any]],
+    margin_rows: list[dict[str, Any]],
+    profile: dict[str, Any],
+    evaluation_start: date,
+    evaluation_end: date,
+    minimum_expiry_days: int,
+    configured_recent_windows: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """Count exact Bear short opportunities from sustained margin contraction without P&L."""
+
+    event_filter = profile["event_filter"]
+    lookback = int(event_filter["lookback_intervals"])
+    minimum_negative = int(event_filter["minimum_negative_daily_changes"])
+    ordered_rows = sorted(margin_rows, key=lambda item: str(item["date"]))
+    balances_by_date: dict[str, float] = {}
+    signal_dates: set[str] = set()
+    balances: list[float] = []
+    for index, row in enumerate(ordered_rows):
+        day_text = str(row["date"])
+        balance = float(row["today_balance_twd"])
+        balances_by_date[day_text] = balance
+        balances.append(balance)
+        if index < lookback:
+            continue
+        changes = [
+            balances[position] - balances[position - 1]
+            for position in range(index - lookback + 1, index + 1)
+        ]
+        if (
+            balance < balances[index - lookback]
+            and sum(change < 0 for change in changes) >= minimum_negative
+        ):
+            signal_dates.add(day_text)
+
+    recent_windows = {
+        str(item["name"]): (
+            parse_day(item["start"], "近期窗口開始日期"),
+            parse_day(item["end"], "近期窗口結束日期"),
+        )
+        for item in (configured_recent_windows or [])
+    }
+    recent_window_event_counts = {name: 0 for name in recent_windows}
+    short_events = 0
+    signal_field_ready = 0
+    applicable_by_regime: dict[str, int] = defaultdict(int)
+    for index, (observation, tag) in enumerate(zip(series, tags)):
+        observation_date = parse_day(observation["date"], "資料日期")
+        if not evaluation_start <= observation_date <= evaluation_end:
+            continue
+        day_text = str(observation["date"])
+        signal_field_ready += int(day_text in balances_by_date)
+        if day_text not in signal_dates or index + 1 >= len(series):
+            continue
+        next_observation = series[index + 1]
+        next_date = parse_day(next_observation["date"], "下一交易日期")
+        if next_date > evaluation_end or (next_date - observation_date).days > 4:
+            continue
+        if not observation.get("contract") or observation.get("contract") != next_observation.get("contract"):
+            continue
+        if any(
+            item.get(field) is None
+            for item in (observation, next_observation)
+            for field in ("open", "close")
+        ):
+            continue
+        if any(
+            item.get("verified_last_trading_day") is None
+            or item.get("trading_days_to_last_trading_day") is None
+            or int(item["trading_days_to_last_trading_day"]) <= minimum_expiry_days
+            for item in (observation, next_observation)
+        ):
+            continue
+        if (
+            not coverage_regime_applicable(tag, profile["regime_eligibility"])
+            or tag.get("direction") != "Bear"
+        ):
+            continue
+        short_events += 1
+        applicable_by_regime[f"{tag['direction']}|{tag['volatility']}"] += 1
+        for name, (window_start, window_end) in recent_windows.items():
+            if window_start <= observation_date and next_date <= window_end:
+                recent_window_event_counts[name] += 1
+
+    result = {
+        "eligible_regime_observations": short_events,
+        "eligible_long_events": 0,
+        "eligible_short_events": short_events,
+        "minimum_long_events": 0,
+        "minimum_short_events": int(event_filter["minimum_short_events"]),
+        "signal_field_ready_observations": signal_field_ready,
+        "deleveraging_signal_observations": len(signal_dates),
+        "applicable_regime_observations": dict(sorted(applicable_by_regime.items())),
+    }
+    if configured_recent_windows is not None:
+        result.update(
+            {
+                "minimum_events_each_recent_window": int(
+                    event_filter["minimum_events_each_recent_window"]
+                ),
+                "recent_window_event_counts": recent_window_event_counts,
+            }
+        )
+    return result
 
 
 def cross_sectional_coherence_event_coverage(
@@ -12338,6 +12496,7 @@ def command_health(_: argparse.Namespace):
                 "total_turnover_exact_event_count": True,
                 "gap_rejection_exact_event_count": True,
                 "weak_close_breadth_exact_event_count": True,
+                "margin_deleveraging_exact_event_count": True,
                 "cross_session_intersection": False,
                 "performance_metrics_calculated": False,
                 "signal_generated": False,
@@ -12444,6 +12603,9 @@ def command_coverage(args: argparse.Namespace):
     gap_rejection_evidence: list[dict[str, Any]] = []
     weak_close_rows: list[dict[str, Any]] = []
     weak_close_evidence: list[dict[str, Any]] = []
+    margin_deleveraging_rows: list[dict[str, Any]] = []
+    margin_deleveraging_evidence: list[dict[str, Any]] = []
+    margin_deleveraging_recent_windows: list[dict[str, Any]] | None = None
     if profile.get("engine_id") == "tx-taiwan-total-turnover-participation-intraday":
         if product_spec is None:
             raise CliError(4, "product_spec_required", "總成交金額 Coverage 必須驗證 TX 到期安全")
@@ -12651,6 +12813,39 @@ def command_coverage(args: argparse.Namespace):
                 <= evaluation_end
             },
         )
+    if profile.get("engine_id") == "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday":
+        if product_spec is None:
+            raise CliError(4, "product_spec_required", "融資去槓桿 Coverage 必須驗證 TX 到期安全")
+        event_filter = profile["event_filter"]
+        for field in (
+            "lookback_intervals",
+            "minimum_negative_daily_changes",
+            "require_negative_cumulative_change",
+        ):
+            if config.get(field) != event_filter[field]:
+                raise CliError(
+                    2,
+                    "research_coverage_event_config_mismatch",
+                    "融資去槓桿 Coverage Config 必須與 Candidate 凍結規則一致",
+                )
+        minimum_expiry_days = int(config.get("minimum_trading_days_to_expiry", 0))
+        if minimum_expiry_days < 1:
+            raise CliError(2, "config_invalid", "融資去槓桿 Coverage 必須凍結到期安全距離")
+        for observation in series:
+            observation["near_contract"] = observation.get("contract")
+        configured_recent_windows = config.get("recent_oos_windows")
+        if configured_recent_windows is not None:
+            if configured_recent_windows != event_filter["recent_windows"]:
+                raise CliError(
+                    2,
+                    "research_coverage_recent_window_invalid",
+                    "融資去槓桿 Coverage Config 必須與 Candidate 凍結近期窗口一致",
+                )
+            margin_deleveraging_recent_windows = configured_recent_windows
+        apply_contract_expiry_calendar(series, product_spec)
+        margin_deleveraging_rows, margin_deleveraging_evidence = (
+            load_taiwan_total_margin_purchase_money(start, end)
+        )
     night_session_intersection_dates: set[str] | None = None
     if profile.get("engine_id") == "tx-day-price-shock-night-reversal":
         if product_spec is None:
@@ -12825,6 +13020,22 @@ def command_coverage(args: argparse.Namespace):
             int,
             exact_event_coverage["applicable_regime_observations"],
         )
+    if profile.get("engine_id") == "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday":
+        exact_event_coverage = margin_deleveraging_event_coverage(
+            series,
+            coverage_tags,
+            margin_deleveraging_rows,
+            profile,
+            evaluation_start,
+            evaluation_end,
+            int(config["minimum_trading_days_to_expiry"]),
+            margin_deleveraging_recent_windows,
+        )
+        eligible_regime_observations = exact_event_coverage["eligible_regime_observations"]
+        applicable_by_regime = defaultdict(
+            int,
+            exact_event_coverage["applicable_regime_observations"],
+        )
     if profile.get("engine_id") == "tx-taiwan-large-holder-exit-diffusion-multiday":
         recent_windows = config.get("recent_oos_windows")
         recent_oos_2 = [
@@ -12903,6 +13114,16 @@ def command_coverage(args: argparse.Namespace):
                 for name, count in exact_event_coverage["recent_window_event_counts"].items()
                 if count < minimum_each_window
             )
+        if (
+            profile.get("engine_id") == "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
+            minimum_each_window = exact_event_coverage["minimum_events_each_recent_window"]
+            exact_event_coverage["failed_gates"].extend(
+                f"minimum_{name}_events"
+                for name, count in exact_event_coverage["recent_window_event_counts"].items()
+                if count < minimum_each_window
+            )
         coverage_passed = coverage_passed and (
             exact_event_coverage["eligible_long_events"]
             >= profile["event_filter"]["minimum_long_events"]
@@ -12927,6 +13148,14 @@ def command_coverage(args: argparse.Namespace):
                 count >= exact_event_coverage["minimum_events_each_recent_window"]
                 for count in exact_event_coverage["recent_window_event_counts"].values()
             )
+        if (
+            profile.get("engine_id") == "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday"
+            and "recent_window_event_counts" in exact_event_coverage
+        ):
+            coverage_passed = coverage_passed and all(
+                count >= exact_event_coverage["minimum_events_each_recent_window"]
+                for count in exact_event_coverage["recent_window_event_counts"].values()
+            )
     decision = "coverage_sufficient" if coverage_passed else "coverage_insufficient"
     data_hash = hashlib.sha256(
         "|".join(
@@ -12938,6 +13167,7 @@ def command_coverage(args: argparse.Namespace):
                 *dispersion_evidence,
                 *gap_rejection_evidence,
                 *weak_close_evidence,
+                *margin_deleveraging_evidence,
                 *large_holder_evidence,
             ]
         ).encode("utf-8")
@@ -12996,6 +13226,7 @@ def command_coverage(args: argparse.Namespace):
             *dispersion_evidence,
             *gap_rejection_evidence,
             *weak_close_evidence,
+            *margin_deleveraging_evidence,
             *large_holder_evidence,
         ],
         "backtest_executed": False,

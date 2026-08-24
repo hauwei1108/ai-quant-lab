@@ -1,0 +1,67 @@
+research_batch_schema_version: 1
+cycle_id: research-20260824-finmind-margin-deleveraging
+created_at: 2026-08-24T14:58:41+08:00
+owner: Research Agent
+status: completed_rejected_before_performance
+context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
+objective: 驗證 Bear 中全市場融資餘額持續下降時，下一個 TX 日盤空方事件是否自然足量，且近期兩段樣本都有可驗證覆蓋。
+research_family: taiwan-total-margin-deleveraging-bear-continuation
+selection_completed_before_new_results: true
+maximum_ideas: 1
+formal_hypotheses_selected: 1
+strategy_library_snapshot: {command_run_id: ba063ebf84fa42dca731b72fd14b6f99, strategy_count: 20, matching_family_count: 0}
+memory_recall:
+  index: workspace/memory/indexes/2026-08-24/memory-index-03d4e5af90619b3bc419.json
+  artifact: workspace/memory/recalls/2026-08-24/memory-recall-5c22d06d771ed925245b.json
+  sha256: ef9dfb9c8d7326f1f81945d237d2c4cea5ef744a2a05378380bfc74c73437bb1
+  result_count: 0
+idea: ideas/taiwan-total-margin-deleveraging-bear-continuation-0.1.0.yaml
+hypothesis: hypotheses/taiwan-total-margin-deleveraging-bear-continuation-0.1.0.yaml
+candidate_draft: candidates/tx-taiwan-total-margin-deleveraging-bear-continuation-0.1.0.yaml
+configs:
+  historical_stress: configs/historical-stress-coverage.yaml
+  recent_pre_holdout: configs/recent-pre-holdout-coverage.yaml
+tool_gap: tool-gaps/margin-deleveraging-coverage.md
+sample_plan:
+  historical_mechanism_stress: 2005-01-03 through 2018-12-28
+  recent_oos_1: 2019-01-02 through 2022-12-30
+  recent_oos_2: 2023-01-03 through 2025-08-19
+  final_unseen_history: 2025-08-20 through 2026-08-19
+stop_rule: 舊樣本少於120次、近期合計少於120次、或任一近期窗口少於40次即淘汰；不看績效、不加極端門檻、不改方向、不擴張Regime。
+data_reuse:
+  same_provider_dataset_previously_seen: true
+  prior_rule: Bear中融資逆勢極端增加且TX下跌後隔日做空
+  current_distinct_rule: Bear中融資餘額五日持續收縮，不要求TX訊號日下跌，隔日做空
+  independent_oos_claim: forbidden
+  evaluation_use: exploratory_only
+recent_data:
+  market_sync_run_id: ea1058b40fb44320b6d46a86c32d22b5
+  period: 2018-12-20 through 2025-08-19
+  record_count: 1618
+  data_sha256: 291637fd7d0250709a8b37a44d13dfb5388399083a4cd2822498476dc8e80f7c
+  manifest_sha256: d1f077526d779fe75f427b48b63fa1255b50db78ca588590bcf681211e2183ba
+  final_unseen_history_accessed: false
+coverage_attempt:
+  run_id: b62081842c73427ebd0177844b319284
+  status: blocked_before_event_count
+  error: research_coverage_engine_invalid
+  performance_accessed: false
+coverage_result:
+  artifact: coverage/recent-pre-holdout.json
+  sha256: 70fba0b425c1115f58b06a6d964503437400857d3bf111a0e671bd7afa4c09ba
+  precheck_id: coverage-1c5e97d8a677300945fa
+  exact_events: 95
+  recent_oos_1_events: 75
+  recent_oos_2_events: 20
+  minimums: {total: 120, each_recent_window: 40}
+  decision: coverage_insufficient
+candidate_handling:
+  strategy_registered: false
+  performance_engine_created: false
+  historical_stress_coverage_executed: false
+  final_unseen_history_accessed: false
+  reason: 近期合計與2023至2025窗口已明確失敗，任何一項失敗即淘汰，不再開其他結果。
+outputs:
+  conclusion: conclusion.yaml
+  decision: rejected_before_performance
+effects: {strategy_library: none, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

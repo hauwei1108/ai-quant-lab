@@ -30,6 +30,24 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
             ]
         )
 
+    def test_health_exposes_margin_deleveraging_coverage_without_run_support(self):
+        (payload, code) = BACKTEST.command_health(Namespace())
+
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            payload["data"]["research_regime_coverage_precheck"][
+                "margin_deleveraging_exact_event_count"
+            ]
+        )
+        self.assertIn(
+            "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+            payload["data"]["coverage_only_engines"],
+        )
+        self.assertNotIn(
+            "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+            payload["data"]["supported_strategies"],
+        )
+
 
 def operational_session_envelope(
     trading_date: date,
@@ -689,6 +707,11 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
                 "load_taiwan_weak_close_breadth",
                 None,
             ),
+            "load_taiwan_total_margin_purchase_money": getattr(
+                BACKTEST,
+                "load_taiwan_total_margin_purchase_money",
+                None,
+            ),
             "TAIWAN_WEAK_CLOSE_BREADTH_ROOT": getattr(
                 BACKTEST,
                 "TAIWAN_WEAK_CLOSE_BREADTH_ROOT",
@@ -856,6 +879,115 @@ class ResearchCoveragePrecheckTests(unittest.TestCase):
         self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
         self.assertFalse(payload["data"]["backtest_executed"])
         self.assertFalse(payload["data"]["strategy_registered"])
+
+    def test_margin_deleveraging_coverage_counts_only_executable_bear_short_events(self):
+        dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(19)]
+        self.candidate.update(
+            {
+                "engine_id": "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
+                "market": {"product": "TX"},
+                "regime_attribution_lag": "prior_completed_day",
+                "regime_eligibility": {
+                    "applicable": [
+                        {
+                            "direction": "Bear",
+                            "volatility": ["Low", "Normal", "High"],
+                            "allowed_positions": ["short"],
+                        }
+                    ]
+                },
+                "research_coverage": {
+                    "minimum_eligible_regime_observations": 12,
+                    "event_filter": {
+                        "source_product": "TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY",
+                        "source_name": "MarginPurchaseMoney",
+                        "lookback_intervals": 5,
+                        "minimum_negative_daily_changes": 3,
+                        "require_negative_cumulative_change": True,
+                        "minimum_long_events": 0,
+                        "minimum_short_events": 12,
+                        "minimum_events_each_recent_window": 6,
+                        "recent_windows": [
+                            {
+                                "name": "recent_oos_1",
+                                "start": dates[6].isoformat(),
+                                "end": dates[12].isoformat(),
+                            },
+                            {
+                                "name": "recent_oos_2",
+                                "start": dates[12].isoformat(),
+                                "end": dates[18].isoformat(),
+                            },
+                        ],
+                        "direction_alignment": "Bear_short",
+                    },
+                },
+            }
+        )
+        self.config.update(
+            {
+                "start_date": dates[0].isoformat(),
+                "end_date": dates[-1].isoformat(),
+                "evaluation_start_date": dates[6].isoformat(),
+                "evaluation_end_date": dates[18].isoformat(),
+                "session": "day",
+                "lookback_intervals": 5,
+                "minimum_negative_daily_changes": 3,
+                "require_negative_cumulative_change": True,
+                "minimum_trading_days_to_expiry": 3,
+                "recent_oos_windows": self.candidate["research_coverage"]["event_filter"]["recent_windows"],
+            }
+        )
+        self.series = [
+            {
+                "date": trading_day.isoformat(),
+                "contract": "202502",
+                "open": 100.0,
+                "close": 99.0,
+            }
+            for trading_day in dates
+        ]
+        self.tags = [
+            {"direction": "Bear", "volatility": "Normal"}
+            for _ in dates
+        ]
+        margin_rows = [
+            {
+                "date": trading_day.isoformat(),
+                "name": "MarginPurchaseMoney",
+                "today_balance_twd": 1_000_000 - 1_000 * index,
+                "yesterday_balance_twd": 1_001_000 - 1_000 * index,
+                "buy_twd": 0,
+                "sell_twd": 1_000,
+                "cash_repayment_twd": 0,
+                "accounting_difference_twd": 0,
+                "observation_status": "complete",
+                "decision_usable_from": "next_trading_day_only",
+            }
+            for index, trading_day in enumerate(dates)
+        ]
+        BACKTEST.load_taiwan_total_margin_purchase_money = lambda *_args: (
+            margin_rows,
+            [{"type": "market_manifest", "sha256": "margin-hash"}],
+        )
+
+        payload, code = BACKTEST.command_coverage(self.args("margin-deleveraging.json"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["data"]["decision"], "coverage_sufficient")
+        coverage = payload["data"]["coverage"]
+        self.assertEqual(coverage["eligible_regime_observations"], 12)
+        self.assertEqual(coverage["eligible_long_events"], 0)
+        self.assertEqual(coverage["eligible_short_events"], 12)
+        self.assertEqual(
+            coverage["recent_window_event_counts"],
+            {"recent_oos_1": 6, "recent_oos_2": 6},
+        )
+        self.assertEqual(coverage["failed_gates"], [])
+        self.assertFalse(payload["data"]["backtest_executed"])
+        artifact = json.loads(Path(payload["data"]["artifact"]).read_text(encoding="utf-8"))
+        self.assertFalse(artifact["performance_metrics_calculated"])
+        self.assertFalse(artifact["signal_generated"])
 
     def test_total_turnover_coverage_counts_exact_long_and_short_events_without_performance(self):
         dates = [date(2025, 1, 1) + timedelta(days=offset) for offset in range(140)]

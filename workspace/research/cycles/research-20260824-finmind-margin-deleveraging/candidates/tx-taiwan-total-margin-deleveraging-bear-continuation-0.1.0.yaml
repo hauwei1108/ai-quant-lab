@@ -1,0 +1,85 @@
+candidate_schema_version: 5
+strategy_id: tx-taiwan-total-margin-deleveraging-bear-continuation
+version: 0.1.0
+stage: idea
+created_at: 2026-08-24T14:58:41+08:00
+owner: Research Agent
+engine_id: tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
+strategy_role: regime_specialist
+hypothesis: Bear 中全市場融資餘額五日持續收縮後，下一完整 TX 日盤做空。
+falsifiable_claim: 舊樣本至少120個、兩段近期窗口各至少40個且近期合計至少120個真正可執行事件，才允許交接績效回測。
+market: {product: TX, session: day, frequency: daily}
+rules:
+  signal: prior complete margin report has lower TodayBalance than five eligible observations earlier and at least three of the five daily changes are negative, while prior-completed Regime is Bear
+  direction: short; otherwise cash
+  entry: next complete day-session open of the signal-day explicit near contract
+  exit: same contract at day-session close
+  contract_change: cash
+  unsafe_expiry: cash
+parameters:
+  source_product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+  source_name: MarginPurchaseMoney
+  lookback_intervals: 5
+  minimum_negative_daily_changes: 3
+  require_negative_cumulative_change: true
+  percentile_threshold: none
+  require_tx_signal_day_direction: false
+parameter_space:
+  lookback_intervals: [5]
+  minimum_negative_daily_changes: [3]
+  minimum_trading_days_to_expiry: [3]
+parameter_constraints:
+  - only one valid MarginPurchaseMoney row may exist per observation date
+  - accounting identity must hold within 2000 TWD
+  - signal uses only completed observations and never uses future or execution-day data
+  - no percentile or extreme-event threshold is allowed
+  - only prior-completed Bear permits a short position
+  - next day must keep the signal-day explicit near contract
+  - contract change, missing open or close, gap over four calendar days, or unsafe expiry results in cash
+  - next complete day open-to-close only
+regime_attribution_lag: prior_completed_day
+regime_spec: {id: tx-daily-two-dimensional, version: 1.0.0, path: rules/market-regime/tx-daily-1.0.0.yaml}
+regime_eligibility:
+  applicable:
+    - {direction: Bear, volatility: [Low, Normal, High], allowed_positions: [short]}
+  prohibited: {direction: [Bull, Sideway, uncertain], volatility: [uncertain]}
+  signal_conflict_result: cash
+  no_matching_regime_result: cash
+  exit_on_regime_change: day_session_close
+  minimum_live_market_agent_confidence: 0.7
+product_spec: {id: taifex-tx-monthly-contract, version: 1.0.0, path: rules/product-specs/tx-1.0.0.json}
+cost_assumption: {points_per_side: 6, stress_points_per_side: 8, current_scope: not_calculated}
+failure_conditions:
+  - fewer than 120 exact executable events in historical mechanism stress
+  - fewer than 40 exact executable events in either recent pre-holdout window
+  - fewer than 120 exact executable events across both recent pre-holdout windows
+  - any integrity failure
+research_lineage:
+  family_id: taiwan-total-margin-deleveraging-bear-continuation
+  cycle_id: research-20260824-finmind-margin-deleveraging
+  hypothesis_fingerprint: 69e020e9afb9db38b7247375ea4887e228c0e835759e4ebbb4b9886397b0fd7c
+  prior_result_access: total-margin countertrend crowding and prior-return pullback rejections were reviewed and are not rescued
+  evaluation_use: exploratory_only
+  trial_declared_before_coverage: true
+trial_governance:
+  ideas_considered: 1
+  formal_candidates_selected: 1
+  formal_candidate_rank: 1
+  family_trial_number: 1
+  selection_basis: 融資去槓桿是每日狀態訊號，不依賴罕見極端事件，且與融資逆勢暴增、借券壓力及TX前日漲跌機制不同。
+  data_reuse_disclosure: 相同融資資料曾用於另一條已拒絕規則；本訊號結果未看過，只能作探索，正式升級仍需AWS與前瞻證據。
+research_coverage:
+  minimum_eligible_regime_observations: 120
+  event_filter:
+    source_product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+    source_name: MarginPurchaseMoney
+    lookback_intervals: 5
+    minimum_negative_daily_changes: 3
+    require_negative_cumulative_change: true
+    minimum_long_events: 0
+    minimum_short_events: 120
+    minimum_events_each_recent_window: 40
+    recent_windows:
+      - {name: recent_oos_1, start: '2019-01-02', end: '2022-12-30'}
+      - {name: recent_oos_2, start: '2023-01-03', end: '2025-08-19'}
+    direction_alignment: Bear_short

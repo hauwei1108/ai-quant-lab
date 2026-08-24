@@ -1,0 +1,59 @@
+research_conclusion_schema_version: 1
+cycle_id: research-20260824-finmind-margin-deleveraging
+created_at: 2026-08-24T15:08:09+08:00
+owner: Research Agent
+status: completed
+decision: rejected_before_performance
+hypothesis: taiwan-total-margin-deleveraging-bear-continuation@0.1.0
+plain_language_conclusion: Bear中融資五日持續下降確實比極端事件常見，但2019至2025只有95個真正可執行事件，低於事前要求的120個；其中2019至2022有75個，2023至2025只剩20個，也低於每段40個。近期事件明顯變少，所以不看獲利、不降低門檻救援。
+data:
+  provider: FinMind Sponsor
+  provider_dataset: TaiwanStockTotalMarginPurchaseShortSale
+  product: TAIWAN-TOTAL-MARGIN-PURCHASE-MONEY
+  selected_name: MarginPurchaseMoney
+  period: 2018-12-20 through 2025-08-19
+  observations: 1618
+  data_sha256: 291637fd7d0250709a8b37a44d13dfb5388399083a4cd2822498476dc8e80f7c
+  manifest_sha256: d1f077526d779fe75f427b48b63fa1255b50db78ca588590bcf681211e2183ba
+  immutable: true
+  research_only: true
+  qualification_eligible: false
+coverage:
+  command: backtest coverage
+  run_id: aa535637f9524dc596e79b375034a39e
+  precheck_id: coverage-1c5e97d8a677300945fa
+  artifact: coverage/recent-pre-holdout.json
+  artifact_sha256: 70fba0b425c1115f58b06a6d964503437400857d3bf111a0e671bd7afa4c09ba
+  market_day_observations: 1618
+  evaluation_observations: 1610
+  classification_ready_observations: 1345
+  deleveraging_signal_observations_before_regime_and_execution_gates: 440
+  exact_bear_short_events: 95
+  applicable_regime_breakdown: {Bear_High: 66, Bear_Low: 1, Bear_Normal: 28}
+  recent_oos_1: {period: 2019-01-02 through 2022-12-30, events: 75, minimum: 40, passed: true}
+  recent_oos_2: {period: 2023-01-03 through 2025-08-19, events: 20, minimum: 40, passed: false}
+  total_gate: {events: 95, minimum: 120, passed: false}
+  decision: coverage_insufficient
+performance:
+  backtest_run_executed: false
+  metrics_calculated: false
+  reason: 近期總數與recent_oos_2已在看績效前失敗。
+sealed_data_policy:
+  historical_mechanism_stress_2005_2018_accessed_for_this_rule: false
+  final_holdout_2025_08_20_through_2026_08_19_accessed: false
+  reason: 任一Coverage Gate失敗即足以淘汰，不增加不必要結果。
+no_rescue:
+  lookback_changed: false
+  minimum_negative_days_changed: false
+  minimum_event_count_lowered: false
+  price_confirmation_added_or_removed: false
+  direction_inverted: false
+  regime_expanded: false
+  holding_period_changed: false
+research_implication:
+  rejected_claim: 五日融資去槓桿狀態能在兩段近期市場都提供足量Bear隔日日盤空方事件。
+  not_proven: 此規則一定虧損；本輪完全沒有計算績效。
+  reusable_insight: 融資收縮原始狀態有440次，但真正結合Bear、同契約、到期安全與次日完整日盤後只剩95次，而且2023年後事件密度明顯下降。
+  prohibited_next_step: 不得在同一資料上把五日改短、把三次下降改少、降低120或40門檻、加入Sideway或打開final holdout救援。
+  next_frontier: 離開同一融資資料家族，找不依賴極端尾端、且2023年後仍自然常見的Sideway狀態訊號。
+effects: {strategy_library: none, validation: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
