@@ -111,11 +111,12 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
   `total_turnover_money_twd`，以排除當日的前 252 筆、最少 126 筆參考資料計算第 70 百分位，
   並只計入 Bull 上漲多方或 Bear 下跌空方、下一完整日仍是同一明確契約且到期安全的事件。
   Artifact 分開記錄多方與空方事件數；此 Engine 不支援 `run`、`signal` 或任何績效與交易效果。
-- `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday` 是 coverage-only Engine。它只接受
+- `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday` 先以 `coverage` 檢查事件數。它只接受
   Market CLI 封存的外資／投信每日同向與分歧家數；分歧家數嚴格大於同向家數、前一完成 Regime 為
   Sideway 且訊號日 TX 有漲跌時，才計入下一完整日盤反向事件。下一日必須維持同一明確契約且到期安全。
-  Artifact 分開記錄多方、空方與兩段近期窗口事件數，不計算 PnL、勝率或 Sharpe，也不支援 `run`、
-  `signal`、Paper、Risk、Broker 或 Live。
+  Coverage Artifact 分開記錄多方、空方與兩段近期窗口事件數，不計算 PnL、勝率或 Sharpe。通過後，
+  已登錄的同一凍結 Strategy 可用 `run` 計算次日日盤 open-to-close 的成本後績效；仍不支援 `signal`、
+  Paper、Risk、Broker 或 Live。
 - `tx-taiwan-day-trading-breadth-overheat-reversal-intraday` 的 `coverage` 使用四碼證券
   當沖參與家數除以同日正成交家數，以排除當日的前 252 筆、最少 126 筆參考資料計算第 80 百分位；
   只計入 Bull 上漲後隔日做空或 Bear 下跌後隔日做多，且下一完整日必須仍是同一明確契約並保持到期
@@ -181,6 +182,7 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
 - `tx-taiwan-four-digit-breadth-intraday`：研究專用；只執行兩條凍結的全台四碼混合市場 Regime 專用規則，不提供門檻、方向、universe 或 Regime 搜尋。
 - `tx-taiwan-foreign-buy-breadth-intraday`：研究專用；只執行一條凍結的全台四碼外資買賣家數 Regime 順勢規則，不提供門檻、方向、投資人身分、universe 或 Regime 搜尋。
 - `tx-taiwan-foreign-trust-agreement-breadth-intraday`：研究專用；只執行一條凍結的外資與投信同向家數 Regime 順勢規則，不提供門檻、方向、身分、universe 或 Regime 搜尋。
+- `tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday`：研究專用；只執行已登錄的固定 Sideway 法人分歧隔日反轉規則，不提供門檻、方向、身分、universe 或 Regime 搜尋。
 - `tx-taiwan-foreign-trust-agreement-close-value-intraday`：研究專用；只執行一條凍結的外資與投信同方向淨股數乘同日收盤價的 Regime 順勢規則；換算值不是實際成交金額，不提供門檻、方向、身分、價格、universe 或 Regime 搜尋。
 - `tx-dealer-hedging-pressure-intraday`：研究專用；只執行凍結的自營商 TX／TXO 相反避險流量與 Bull／Bear 隔日解除規則，不提供門檻、方向、身分、公式或 Regime 搜尋。
 - `tx-day-price-shock-night-reversal`：以同交易日完整日盤明確 near 契約的價格衝擊與真實波幅，決定15:00至次日05:00夜盤反向 open-to-close 部位，05:00後強制為現金。
@@ -188,7 +190,7 @@ Config、版本化 Regime／Product Spec 與 Market Tool 已驗證資料，計�
 
 `signal` 支援 `tx-directional-carry`、`tx-prior-day-carry-intraday`、`tx-prior-day-price-shock-intraday-reversal`、`tx-day-price-shock-night-reversal`、`tx-day-price-shock-cross-session-reversal`與`tx-foreign-positioning-global-intraday` Engine（含 Schema v4／v5 明確引用這些 Engine 的 Strategy ID）。它使用截至 `as-of` 的不可變 Market Artifact 重建策略狀態，輸出已凍結執行Session的 `long`／`short`／`flat` 原始訊號，不計算或讀取未來報酬，不做 Portfolio 決策，也不產生委託。
 
-`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday`、`tx-market-wide-options-sentiment-intraday`、`tx-twse-market-breadth-intraday`、`tx-taiwan-four-digit-breadth-intraday`、`tx-taiwan-foreign-buy-breadth-intraday`、`tx-taiwan-foreign-trust-agreement-breadth-intraday`、`tx-taiwan-foreign-trust-agreement-close-value-intraday` 與 `tx-dealer-hedging-pressure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
+`tx-prior-day-session-feature-intraday`、`tx-prior-day-minute-structure-intraday`、`tx-same-day-opening-intraday`、`tx-large-trader-open-interest-intraday`、`tx-market-open-interest-intraday`、`tx-market-wide-options-sentiment-intraday`、`tx-twse-market-breadth-intraday`、`tx-taiwan-four-digit-breadth-intraday`、`tx-taiwan-foreign-buy-breadth-intraday`、`tx-taiwan-foreign-trust-agreement-breadth-intraday`、`tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday`、`tx-taiwan-foreign-trust-agreement-close-value-intraday` 與 `tx-dealer-hedging-pressure-intraday` 明確不在 `signal` 支援清單；它們只能產生歷史探索證據。若某一固定規則通過研究，必須另行移植到 Go Runtime 並完成相同輸入輸出的 parity test，才能進入 Paper。
 
 `signal`預設要求`as-of`位於凍結Config的`start_date`與`end_date`內。`--allow-prospective-as-of`只允許把`as-of`延伸至`end_date`之後的新完整市場資料，不允許早於`start_date`，也不修改Config、參數、歷史評估期間或既有證據。輸出必須保存Config期間、`as-of`、市場資料截止日、是否請求及是否實際使用前瞻延伸。此旗標本身沒有Portfolio、Risk、Execution、Paper或Live權限；營運流程只應由Strategy CLI在通過對應purpose生命週期閘門後使用。
 

@@ -1,0 +1,23 @@
+performance_plan_schema_version: 1
+cycle_id: research-20260824-finmind-institutional-disagreement
+created_at: 2026-08-24T16:25:00+08:00
+status: frozen_before_performance
+strategy: {id: tx-taiwan-foreign-trust-disagreement-sideway-reversal, version: 0.1.0}
+engine_id: tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
+data_product: TX
+data_window: {start: '2019-01-02', end: '2025-08-19'}
+recent_windows:
+  - {name: recent_discovery, start: '2019-01-02', end: '2022-12-30'}
+  - {name: recent_validation, start: '2023-01-03', end: '2025-08-19'}
+final_unseen_history: {start: '2025-08-20', end: '2026-08-19', access: forbidden_in_this_batch}
+runs:
+  - {name: combined_cost6, config: performance-recent-combined-cost6.yaml, cost_points_per_side: 6}
+  - {name: discovery_cost6, config: performance-recent-discovery-cost6.yaml, cost_points_per_side: 6}
+  - {name: validation_cost6, config: performance-recent-validation-cost6.yaml, cost_points_per_side: 6}
+  - {name: combined_cost8, config: performance-recent-combined-cost8.yaml, cost_points_per_side: 8}
+reporting:
+  required: [round_trips, long_round_trips, short_round_trips, gross_pnl_points, total_cost_points, net_pnl_points, win_rate, best_trade_pnl_points, pnl_without_best_trade_points, sharpe_zero_rate, max_drawdown]
+  window_profitability: report_each_window_without_requiring_each_window_to_profit
+  qualification_decision: forbidden_for_backtest_agent
+  parameter_search: forbidden
+effects: {signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

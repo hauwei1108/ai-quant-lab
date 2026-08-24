@@ -26,13 +26,12 @@ except ImportError:
 
 
 TOOL_NAME = "backtest"
-ENGINE_VERSION = "1.69.0"
+ENGINE_VERSION = "1.70.0"
 COVERAGE_ONLY_ENGINES = {
     "tx-taiwan-cross-sectional-coherence-continuation-intraday",
     "tx-taiwan-cross-sectional-dispersion-bear-reversal-intraday",
     "tx-taiwan-large-holder-exit-diffusion-multiday",
     "tx-taiwan-total-margin-deleveraging-bear-continuation-intraday",
-    "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
     "tx-taiwan-total-turnover-participation-intraday",
     "tx-taiwan-weak-close-breadth-bear-continuation-intraday",
 }
@@ -70,6 +69,7 @@ SUPPORTED_STRATEGIES = [
     "tx-taiwan-gap-rejection-breadth-intraday",
     "tx-taiwan-sbl-short-pressure-intraday",
     "tx-dealer-hedging-pressure-intraday",
+    "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
 ]
 RESEARCH_HYPOTHESIS_ENGINES = {
     "tx-prior-day-minute-structure-intraday",
@@ -181,6 +181,10 @@ from tools.backtest.lib.gap_rejection_intraday import (
 from tools.backtest.lib.large_holder_exit_diffusion import (
     LargeHolderExitDiffusionError,
     evaluate_large_holder_exit_diffusion_coverage,
+)
+from tools.backtest.lib.institutional_disagreement_intraday import (
+    InstitutionalDisagreementIntradayError,
+    evaluate_institutional_disagreement_intraday,
 )
 
 LIBRARY = ROOT / "strategies" / "library"
@@ -13854,6 +13858,7 @@ def command_run(args: argparse.Namespace):
             "tx-taiwan-foreign-buy-breadth-intraday",
             "tx-taiwan-foreign-trust-agreement-breadth-intraday",
             "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+            "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
             "tx-taiwan-total-margin-countertrend-crowding-intraday",
             "tx-taiwan-down-turnover-capitulation-intraday",
             "tx-taiwan-top10-turnover-concentration-intraday",
@@ -13875,6 +13880,7 @@ def command_run(args: argparse.Namespace):
         "tx-taiwan-foreign-buy-breadth-intraday",
         "tx-taiwan-foreign-trust-agreement-breadth-intraday",
         "tx-taiwan-foreign-trust-agreement-close-value-intraday",
+        "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
         "tx-taiwan-total-margin-countertrend-crowding-intraday",
         "tx-taiwan-down-turnover-capitulation-intraday",
         "tx-taiwan-top10-turnover-concentration-intraday",
@@ -13902,6 +13908,7 @@ def command_run(args: argparse.Namespace):
     foreign_buy_breadth_rows: list[dict[str, Any]] | None = None
     agreement_breadth_rows: list[dict[str, Any]] | None = None
     agreement_close_value_rows: list[dict[str, Any]] | None = None
+    disagreement_breadth_rows: list[dict[str, Any]] | None = None
     total_margin_rows: list[dict[str, Any]] | None = None
     down_turnover_rows: list[dict[str, Any]] | None = None
     turnover_concentration_rows: list[dict[str, Any]] | None = None
@@ -13985,6 +13992,11 @@ def command_run(args: argparse.Namespace):
             end,
         )
         data_evidence = [*data_evidence, *agreement_close_value_evidence]
+    if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        disagreement_breadth_rows, disagreement_breadth_evidence = (
+            load_taiwan_foreign_trust_disagreement_breadth(start, end)
+        )
+        data_evidence = [*data_evidence, *disagreement_breadth_evidence]
     if engine_id == "tx-taiwan-total-margin-countertrend-crowding-intraday":
         total_margin_rows, total_margin_evidence = load_taiwan_total_margin_purchase_money(
             start,
@@ -14099,6 +14111,16 @@ def command_run(args: argparse.Namespace):
     elif engine_id == "tx-taiwan-gap-rejection-breadth-intraday":
         engine_source_paths.append(
             (ROOT / "tools" / "backtest" / "lib" / "gap_rejection_intraday.py").resolve()
+        )
+    elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+        engine_source_paths.append(
+            (
+                ROOT
+                / "tools"
+                / "backtest"
+                / "lib"
+                / "institutional_disagreement_intraday.py"
+            ).resolve()
         )
     elif engine_id in {
         "tx-twse-market-breadth-intraday",
@@ -14306,6 +14328,23 @@ def command_run(args: argparse.Namespace):
                     regime_tags=tag_regimes(series, regime_spec),
                 )
             except TwseBreadthIntradayError as exc:
+                raise CliError(2, exc.code, exc.message) from exc
+        elif engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday":
+            if regime_spec is None:
+                raise CliError(
+                    4,
+                    "regime_spec_required",
+                    "Institutional disagreement requires a versioned Regime specification",
+                )
+            try:
+                result = evaluate_institutional_disagreement_intraday(
+                    series,
+                    disagreement_breadth_rows or [],
+                    tag_regimes(series, regime_spec),
+                    config,
+                    strategy,
+                )
+            except InstitutionalDisagreementIntradayError as exc:
                 raise CliError(2, exc.code, exc.message) from exc
         elif engine_id == "tx-taiwan-day-trading-breadth-overheat-reversal-intraday":
             if regime_spec is None:
@@ -14737,6 +14776,8 @@ def command_run(args: argparse.Namespace):
             if engine_id == "tx-taiwan-foreign-trust-agreement-breadth-intraday"
             else "prior_finmind_foreign_trust_agreement_close_value_and_completed_regime_next_tx_day_open_to_close"
             if engine_id == "tx-taiwan-foreign-trust-agreement-close-value-intraday"
+            else "prior_finmind_foreign_trust_disagreement_and_prior_completed_sideway_regime_next_tx_day_open_to_close_reversal"
+            if engine_id == "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday"
             else "prior_finmind_cash_equity_down_turnover_and_completed_bear_regime_next_tx_day_open_to_close_long"
             if engine_id == "tx-taiwan-down-turnover-capitulation-intraday"
             else "prior_finmind_top10_turnover_concentration_and_completed_bull_or_bear_regime_next_tx_day_open_to_close_continuation"

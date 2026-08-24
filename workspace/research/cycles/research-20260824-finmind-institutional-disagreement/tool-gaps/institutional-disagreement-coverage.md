@@ -47,3 +47,10 @@ Backtest 1.69.0 已新增 Coverage-only Engine，只計算 Sideway 隔日反轉�
 
 本步驟沒有計算績效，沒有打開 2025-08-20 之後的 final holdout，也沒有 Strategy Library、
 Experimental Paper、Risk、Broker、Automation、Deployment 或 Live 效果。
+
+## 後續有界擴充
+
+Coverage 達標並完成 Strategy `idea` 登錄後，使用者另於 2026-08-24 明確選擇加入同一凍結規則的
+Research-only `backtest run`。Backtest 1.70.0 因此可對已登錄的
+`tx-taiwan-foreign-trust-disagreement-sideway-reversal@0.1.0` 計算固定日盤成本後績效；原 Coverage
+結果與假說不改寫，仍不支援 Signal、Paper、Risk、Broker、Automation、Deployment 或 Live。

@@ -615,14 +615,14 @@ tools:
       - tx-taiwan-gap-rejection-breadth-intraday
       - tx-taiwan-sbl-short-pressure-intraday
       - tx-dealer-hedging-pressure-intraday
+      - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
     coverage_only_engines:
       - tx-taiwan-cross-sectional-coherence-continuation-intraday
-      - tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday
       - tx-taiwan-large-holder-exit-diffusion-multiday
       - tx-taiwan-total-margin-deleveraging-bear-continuation-intraday
       - tx-taiwan-total-turnover-participation-intraday
       - tx-taiwan-weak-close-breadth-bear-continuation-intraday
-    engine_version: 1.69.0
+    engine_version: 1.70.0
     qualification_export:
       command: export
       source_scope: workspace/backtests/runs/completed_canonical_run_only
@@ -790,11 +790,11 @@ tools:
         maximum_round_trips_per_day: 1
         overnight_exposure: forbidden
       tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday:
-        capability: coverage_only
-        run_runtime: unsupported
+        capability: coverage_and_historical_run
+        run_runtime: registered_strategy_research_only
         signal_runtime: unsupported
         paper_runtime: unsupported
-        frozen_hypotheses: [taiwan-foreign-trust-disagreement-sideway-reversal]
+        frozen_strategies: [tx-taiwan-foreign-trust-disagreement-sideway-reversal@0.1.0]
         provider_dataset: TaiwanStockInstitutionalInvestorsBuySell
         investor_names: [Foreign_Investor, Investment_Trust]
         breadth_scope: numeric_four_digit_foreign_trust_disagreement_flow

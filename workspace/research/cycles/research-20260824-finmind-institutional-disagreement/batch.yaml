@@ -2,7 +2,7 @@ research_batch_schema_version: 1
 cycle_id: research-20260824-finmind-institutional-disagreement
 created_at: 2026-08-24T15:16:00+08:00
 owner: Research Agent
-status: candidate_registered_awaiting_performance_backtest
+status: rejected_recent_edge_negative
 context: workspace/context/tmf-first-qualified-strategies-research-1.1.0.yaml
 objective: 驗證 Sideway 中外資與投信互相對做是否能提供自然足量、可執行的隔日日盤反轉事件。
 research_family: taiwan-institutional-flow-disagreement
@@ -70,4 +70,15 @@ strategy_registration:
   stage: idea
   library_artifact: strategies/library/tx-taiwan-foreign-trust-disagreement-sideway-reversal/0.1.0.yaml
   sha256: 43c2c7e7104889105920c701e10b362c996ecac495b078d72846b172fb73c9cf
-effects: {strategy_library: idea_only, performance: none, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
+performance_backtest:
+  plan: backtests/performance-plan.yaml
+  conclusion: conclusions/performance-result.yaml
+  corrected_tx_market_sync_run_id: 74b7ca1bb89b4ff89d1f33e2113e2500
+  exact_round_trips: 267
+  combined_cost6_net_pnl_points: -3424
+  discovery_cost6_net_pnl_points: 657
+  validation_cost6_net_pnl_points: -4249
+  combined_cost8_net_pnl_points: -4492
+  final_unseen_history_accessed: false
+  decision: rejected_recent_edge_negative
+effects: {strategy_library: idea_unchanged, performance: rejected, experimental_paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}

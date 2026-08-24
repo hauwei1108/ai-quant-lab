@@ -48,7 +48,7 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
             payload["data"]["supported_strategies"],
         )
 
-    def test_health_exposes_institutional_disagreement_coverage_without_run_support(self):
+    def test_health_exposes_institutional_disagreement_coverage_and_run_support(self):
         (payload, code) = BACKTEST.command_health(Namespace())
 
         self.assertEqual(code, 0)
@@ -57,11 +57,11 @@ class BacktestHealthCapabilityTests(unittest.TestCase):
                 "institutional_disagreement_exact_event_count"
             ]
         )
-        self.assertIn(
+        self.assertNotIn(
             "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
             payload["data"]["coverage_only_engines"],
         )
-        self.assertNotIn(
+        self.assertIn(
             "tx-taiwan-foreign-trust-disagreement-sideway-reversal-intraday",
             payload["data"]["supported_strategies"],
         )

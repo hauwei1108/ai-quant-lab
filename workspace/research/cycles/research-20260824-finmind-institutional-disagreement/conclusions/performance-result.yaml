@@ -1,0 +1,65 @@
+performance_result_schema_version: 1
+cycle_id: research-20260824-finmind-institutional-disagreement
+created_at: 2026-08-24T16:30:00+08:00
+strategy: {id: tx-taiwan-foreign-trust-disagreement-sideway-reversal, version: 0.1.0}
+decision: rejected_recent_edge_negative
+reason: 早期窗口曾為正，但2023至2025近期窗口大幅虧損；合併期間未扣成本已為負，不支持目前仍有Edge。
+corrected_market_snapshot:
+  sync_run_id: 74b7ca1bb89b4ff89d1f33e2113e2500
+  period: 2019-01-02 through 2025-08-19
+  record_count: 35255
+  data_sha256: 10b217456db79469373857f280579901ce055cd44034b55fbc30dc8cf603bf89
+  manifest_sha256: 6d14d6dfa42adf24e3b21c5be61c110a5111b33789842b29e8d344745cc4445a
+valid_runs:
+  combined_cost6:
+    run_id: bt-a177b1e0aa0eeb74b437
+    sha256: d572b6652f1dc685c7eb0722af3e1abac0e8926b17858dfc32ba3976a663bd1b
+    round_trips: 267
+    long_round_trips: 131
+    short_round_trips: 136
+    gross_pnl_points: -220
+    total_cost_points: 3204
+    net_pnl_points: -3424
+    win_rate: 0.4868913857677903
+    best_trade_pnl_points: 344
+    pnl_without_best_trade_points: -3768
+    sharpe_zero_rate: -0.5242591802790411
+    max_drawdown: -0.22687962960585017
+  discovery_cost6:
+    run_id: bt-5723ee152859d1059b03
+    sha256: f0dd980813bffc7aef5d5831d806d84601774bd223faf4e61ad3ae6a176d4712
+    round_trips: 107
+    net_pnl_points: 657
+  validation_cost6:
+    run_id: bt-5e89b8b5170b7392a910
+    sha256: 629804e2c48693dbbab4dfcddee1b7b7e7e613fd1b1f8892799d66604e562258
+    round_trips: 159
+    net_pnl_points: -4249
+    sharpe_zero_rate: -1.513491734763554
+  cross_window_boundary_trade_cost6:
+    signal_date: '2022-12-30'
+    execution_date: '2023-01-03'
+    direction: long
+    net_pnl_points: 168
+    treatment: included_in_combined_only_because_each_window_requires_signal_and_execution_inside_the_same_window
+  combined_cost8:
+    run_id: bt-ae00740f5079fd60c4b0
+    sha256: 23d8a5e84666a4ae49fd91e6bfd2514bd4a81d3fb4e4dd183881c037f45129bc
+    round_trips: 267
+    net_pnl_points: -4492
+    pnl_without_best_trade_points: -4832
+invalid_preliminary_runs:
+  reason: 首次執行只綁到2022-12-30截止的舊TX快照，不能代表凍結的2019至2025窗口。
+  run_ids: [bt-cc2478e6de3b0a5d8ea9, bt-8f10174f3ea0906ce140, bt-362286acd6db9afca4cc, bt-51f3dcd3a5990ba6fec2]
+  artifacts_removed_after_diagnosis: true
+integrity:
+  exact_event_count_matches_coverage: true
+  coverage_events: 267
+  performance_round_trips: 267
+  missing_institutional_observations: 0
+  future_institutional_observations_used: 0
+  overnight_exposure_observations: 0
+  final_unseen_history_accessed: false
+  parameter_search_performed: false
+next_action: 不開啟最後封存窗口、不調整分歧定義或方向、不進Validation或Paper；回到研究frontier尋找新的自然高頻Bear或Sideway狀態訊號。
+effects: {strategy_stage: unchanged_idea, signal: none, paper: none, risk: none, broker: none, automation: none, deployment: none, live: none}
