@@ -96,6 +96,19 @@ class AgentPaperOperationalDayContractTests(unittest.TestCase):
             template,
         )
 
+    def test_isolated_codex_uses_the_outer_container_as_its_sandbox(self):
+        decision_script = (ROOT / "deploy/container/agent-paper-decision.sh").read_text(
+            encoding="utf-8"
+        )
+        template = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
+        self.assertIn("--sandbox danger-full-access", decision_script)
+        self.assertNotIn("--sandbox workspace-write", decision_script)
+        self.assertIn("--cap-drop ALL --security-opt no-new-privileges:true", template)
+        self.assertNotIn(
+            "--mount type=bind,source=/run/aiql-broker,target=/run/aiql-broker",
+            template[template.index("run_decision_container()") :],
+        )
+
     def test_intraday_requires_same_day_premarket_and_position_snapshot(self):
         source = (ROOT / "deploy/aws/template.yaml").read_text(encoding="utf-8")
         self.assertIn('src=$premarket_host,dst=/opt/aiql/.paper-inputs/premarket.json,readonly', source)

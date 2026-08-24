@@ -62,7 +62,7 @@ exclude = ["OPENAI_API_KEY", "CODEX_HOME", "AWS_.*", "SHIOAJI_.*", "FINMIND_TOKE
 TOML
     CODEX_HOME="$codex_home" codex --ask-for-approval never exec --ephemeral --strict-config --skip-git-repo-check \
         --model gpt-5.6-sol \
-        --sandbox workspace-write \
+        --sandbox danger-full-access \
         --cd "$root" \
         --output-schema "$schema" \
         --output-last-message "$last_message" \
